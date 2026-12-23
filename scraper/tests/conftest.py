@@ -3,9 +3,11 @@
 Database fixtures
 -----------------
 ``pg_conn``  an open connection (scraper.core.db.connect: autocommit off, dict
-             rows) to a fresh database with db/migrations (and db/seeds, if
-             present) applied exactly as the Go API's runner applies them,
-             including the ``schema_migrations`` table.
+             rows) to a fresh database with db/migrations applied exactly as the
+             Go API's runner applies them, including the ``schema_migrations``
+             table. No seeds (server-interfaces.md 4.1): every table starts
+             empty and each test inserts the synthetic rows it needs. A test
+             that wants the real seed data applies db/seeds/*.sql itself.
 ``pg_url``   the conninfo string of that database (for code that connects itself).
 ``settings`` a Settings pointing at it, with a fake OpenRouter key and the
              published TEST signing key from docs/specs/fixtures/catalog.
@@ -43,7 +45,6 @@ from scraper.core.fakes import FakeLLMClient
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS_DIR = REPO_ROOT / "db" / "migrations"
-SEEDS_DIR = REPO_ROOT / "db" / "seeds"
 SPECS_DIR = REPO_ROOT / "docs" / "specs"
 PG_IMAGE = os.environ.get("SCRAPER_TEST_PG_IMAGE", "postgres:18")
 PG_PASSWORD = "scraper-test"  # throwaway container only
@@ -70,10 +71,11 @@ def fake_llm() -> FakeLLMClient:
 
 
 def apply_migrations(
-    conninfo: str, migrations_dir: Path = MIGRATIONS_DIR, seeds_dir: Path = SEEDS_DIR
+    conninfo: str, migrations_dir: Path = MIGRATIONS_DIR, seeds_dir: Path | None = None
 ) -> list[str]:
-    """Apply every not-yet-recorded migration, then every seed, each in its own
-    transaction together with its schema_migrations row. Returns the names applied."""
+    """Apply every not-yet-recorded migration, then every seed of seeds_dir if one is
+    given, each in its own transaction together with its schema_migrations row.
+    Returns the names applied."""
     applied: list[str] = []
     with psycopg.connect(conninfo, autocommit=True) as conn:
         conn.execute(
@@ -82,7 +84,7 @@ def apply_migrations(
         )
         done = {r[0] for r in conn.execute("SELECT name FROM schema_migrations").fetchall()}
         batches = [(p.stem, p) for p in sorted(migrations_dir.glob("*.sql"))]
-        if seeds_dir.is_dir():
+        if seeds_dir is not None:
             batches += [(f"seed:{p.stem}", p) for p in sorted(seeds_dir.glob("*.sql"))]
         for name, path in batches:
             if name in done:
@@ -161,8 +163,8 @@ def _admin_exec(server: str, statement: sql.Composable) -> None:
 def pg_template(pg_server: str) -> Iterator[str]:
     """Name of a migrated template database, created once per session.
 
-    Migrations only, no seeds (spec 4.1): tests insert the synthetic rows they need,
-    and the real catalog seeds now live at the top of db/seeds."""
+    db/migrations only, no seeds (server-interfaces.md 4.1): tests insert the
+    synthetic rows they need, so none can pass by accident of seed data."""
     name = f"scraper_tmpl_{uuid.uuid4().hex[:10]}"
     _admin_exec(pg_server, sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
     try:

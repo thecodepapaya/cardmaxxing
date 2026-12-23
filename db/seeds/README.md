@@ -41,7 +41,7 @@ The same files reach the database through every other path, unchanged:
 
 - **The API** (`platform.Migrate`, server-interfaces.md 3.2) applies `SEEDS_DIR/*.sql`, default `db/seeds`, once each.
 - **The API image** (`deploy/api.Dockerfile`, seeds stage) copies the top-level files as they are; the per-topic subdirectories hold no SQL any more.
-- **`tools/spec-check -db`, `tests/e2e` and the scraper's test database** take the seed files the same way.
+- **`tools/spec-check -db` and `tests/e2e`** take the seed files the same way. The scraper's test database applies `db/migrations` only (server-interfaces.md 4.1); the one scraper test that checks the seeded lounges applies these files itself.
 - The per-topic `load.sh` and `verify.sh` scripts are kept for existing callers as thin wrappers over `load.sh` and `verify.sh`.
 
 ## Changing seed data

@@ -85,13 +85,17 @@ class ApiClientEdgeTest {
         val cases = listOf(
             Triple(422, "not json", TemplateBackendResult.Refused("http_422")),
             Triple(413, "", TemplateBackendResult.Refused("http_413")),
-            Triple(401, """{"error":{"code":"unauthorized","message":"bad token"}}""", TemplateBackendResult.Refused("unauthorized")),
+            Triple(400, """{"error":{"code":"bad_request","message":"no"}}""", TemplateBackendResult.Refused("bad_request")),
             Triple(502, "<html>bad gateway</html>", TemplateBackendResult.Refused("invalid_model_output")),
         )
         for ((status, body, expected) in cases) {
             server.on("POST", "/v1/templates/generate") { MockApiServer.Reply(status, body.toByteArray()) }
             assertEquals("status $status", expected, generate())
         }
+        // A rejected token is a refusal, not an outage to retry. (The JDK's HttpURLConnection may hide a 401 body in
+        // streaming mode, so only the outcome kind is checked.)
+        server.on("POST", "/v1/templates/generate") { MockApiServer.Reply.json(401, """{"error":{"code":"unauthorized","message":"x"}}""") }
+        assertTrue(generate() is TemplateBackendResult.Refused)
         server.on("POST", "/v1/templates/generate") { MockApiServer.Reply(500, "boom".toByteArray()) }
         assertTrue(generate() is TemplateBackendResult.Unavailable)
         server.on("POST", "/v1/templates/generate") { MockApiServer.Reply.json(200, "{") }
