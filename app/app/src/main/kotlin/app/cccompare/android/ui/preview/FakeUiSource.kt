@@ -11,17 +11,23 @@ import app.cccompare.core.model.BenefitType
 import app.cccompare.core.model.BillingCycleEstimate
 import app.cccompare.core.model.EntitlementState
 import app.cccompare.core.model.Event
+import app.cccompare.core.model.EventId
 import app.cccompare.core.model.Instrument
 import app.cccompare.core.model.InstrumentId
 import app.cccompare.core.model.RawSmsId
+import app.cccompare.core.model.Refund
+import app.cccompare.core.model.Spend
 import app.cccompare.core.model.ReviewResolution
 import app.cccompare.core.model.catalog.CatalogSnapshot
+import app.cccompare.core.model.catalog.SpendCategory
 import app.cccompare.core.ports.LlmAvailability
 import app.cccompare.core.ports.Placeholder
 import app.cccompare.core.ports.ScrubResult
 import app.cccompare.core.ports.ScrubSpan
 import java.time.Instant
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 /**
@@ -105,6 +111,35 @@ class FakeUiSource(
     override suspend fun dismissReview(id: RawSmsId) {
         writeError?.let { throw it }
         actions += "dismiss ${id.value}"; resolve(id, ReviewResolution.DISMISSED)
+    }
+
+    override val spendCategories: Flow<List<SpendCategory>> = this.catalog.map { it?.spendCategories.orEmpty() }
+
+    /**
+     * Recategorises every spend and refund of the event's merchant in [events], like the real source. Unknown
+     * category ids throw, as there. Recorded as "category <eventId> <categoryId>".
+     */
+    override suspend fun setMerchantCategory(eventId: EventId, categoryId: String?): Boolean {
+        writeError?.let { throw it }
+        require(categoryId == null || catalog.value?.spendCategories?.any { it.id == categoryId } == true) {
+            "'$categoryId' is not a spend category of the installed catalog"
+        }
+        val key = when (val e = events.value.firstOrNull { it.id == eventId }) {
+            is Spend -> e.merchantKey
+            is Refund -> e.merchantKey
+            else -> null
+        } ?: return false
+        actions += "category ${eventId.value} $categoryId"
+        events.update { list ->
+            list.map { e ->
+                when {
+                    e is Spend && e.merchantKey == key -> e.copy(category = categoryId)
+                    e is Refund && e.merchantKey == key -> e.copy(category = categoryId)
+                    else -> e
+                }
+            }
+        }
+        return true
     }
 
     override fun startFirstLaunchSync() { actions += "firstSync" }

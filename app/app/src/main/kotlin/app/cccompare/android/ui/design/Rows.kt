@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +29,9 @@ import app.cccompare.android.theme.CcTheme
 import app.cccompare.android.theme.Sizes
 import app.cccompare.android.theme.Spacing
 
+/** Default padding of every row: 16dp sides, 12dp top and bottom. */
+val RowPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md)
+
 /**
  * The list row (ui-design.md "List row"). Optional leading tile, a headline, up to two supporting lines, and a
  * trailing slot (amount, chip, switch) or a chevron when it navigates. 56dp minimum (64dp with supporting text),
@@ -45,6 +49,7 @@ fun ListRow(
     onClickLabel: String? = null,
     showChevron: Boolean = onClick != null && trailing == null,
     supportingColor: Color = Color.Unspecified,
+    contentPadding: PaddingValues = RowPadding,
 ) {
     Row(
         modifier
@@ -52,7 +57,7 @@ fun ListRow(
             .rowClick(onClick, onClickLabel)
             .semantics(mergeDescendants = true) {}
             .heightIn(min = if (supporting == null) Sizes.rowMin else Sizes.rowTwoLine)
-            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+            .padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
@@ -142,6 +147,7 @@ fun BalanceLine(
     modifier: Modifier = Modifier,
     name: String? = null,
     onClick: (() -> Unit)? = null,
+    contentPadding: PaddingValues = RowPadding,
 ) {
     Row(
         modifier
@@ -149,7 +155,7 @@ fun BalanceLine(
             .rowClick(onClick, null)
             .semantics(mergeDescendants = true) {}
             .heightIn(min = Sizes.rowTwoLine)
-            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+            .padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = Spacing.md), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -181,6 +187,7 @@ fun DueLine(
     predicted: Boolean = false,
     urgency: Tone = Tone.Neutral,
     onClick: (() -> Unit)? = null,
+    contentPadding: PaddingValues = RowPadding,
 ) {
     val whenColor = when (urgency) {
         Tone.Warning, Tone.Negative -> urgency.colors().content
@@ -204,6 +211,7 @@ fun DueLine(
         },
         onClick = onClick,
         showChevron = false,
+        contentPadding = contentPadding,
     )
 }
 

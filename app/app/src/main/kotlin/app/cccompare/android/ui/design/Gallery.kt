@@ -1,0 +1,287 @@
+package app.cccompare.android.ui.design
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import app.cccompare.android.theme.CcTheme
+import app.cccompare.android.theme.Radii
+import app.cccompare.android.theme.Spacing
+
+/**
+ * Every design-system component with synthetic sample data, in pages that each fit a 360x800dp phone screen.
+ * Rendered by the screenshot test (DesignGalleryScreenshotTest) and shown in previews. All names, digits and
+ * merchants are made up.
+ */
+object DesignGallery {
+    val pages: List<Pair<String, @Composable () -> Unit>> = listOf(
+        "1_money" to { MoneyPage() },
+        "2_rows" to { RowsPage() },
+        "3_benefits" to { BenefitsPage() },
+        "4_feedback" to { FeedbackPage() },
+        "5_controls" to { ControlsPage() },
+        "6_sheet" to { SheetPage() },
+        "7_loading" to { LoadingPage() },
+        "8_screen" to { SampleScreen() },
+    )
+}
+
+@Composable
+private fun Page(content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.md)) { content() }
+}
+
+@Composable
+fun MoneyPage() = Page {
+    MoneyHeadline(
+        label = "Spent this month",
+        amount = "₹1,02,450.50",
+        caption = "86 transactions, after refunds",
+        modifier = Modifier.gutter(),
+    )
+    Spacer(Modifier.height(Spacing.xs))
+    StatTileRow {
+        StatTile("Unbilled", "₹18,240", Modifier.tile(), supporting = "Statement on 14 Jan")
+        StatTile("Predicted bill", "₹42,300", Modifier.tile(), supporting = "Due 3 Feb", estimated = true)
+    }
+    SectionTitle("Spend to unlock")
+    CcCard(Modifier.gutter()) {
+        Text("Quarterly lounge unlock · Aurora x4401", style = MaterialTheme.typography.titleSmall)
+        ThresholdProgress("₹42,300", "₹50,000", 0.846f, met = false, remaining = "₹7,700", window = "1 Jan – 31 Mar")
+    }
+    CcCard(Modifier.gutter()) {
+        ThresholdProgress("₹1,20,000", "₹1,00,000", 1f, met = true, window = "anniversary year to 4 Aug")
+    }
+    SectionTitle("By category", actionLabel = "See all", onAction = {})
+    CardGroup(
+        listOf(Triple("Groceries", "₹12,480", 1f), Triple("Dining out", "₹8,215.40", 0.66f), Triple("Fuel", "₹4,900", 0.39f), Triple("Travel", "₹2,150", 0.17f)),
+        Modifier.gutter(),
+        dividerInset = Spacing.lg,
+    ) { (label, amount, f) ->
+        val i = listOf("Groceries", "Dining out", "Fuel", "Travel").indexOf(label)
+        BreakdownRow(label, amount, f, seriesIndex = i, share = "${(f * 45).toInt()}%")
+    }
+}
+
+@Composable
+fun RowsPage() = Page {
+    SectionTitle("Cards")
+    CardGroup(listOf("Aurora Credit" to "4401", "Harbor Rewards" to "7720", "Meadow Debit" to "1093"), Modifier.gutter(), dividerInset = 72.dp) { (name, last4) ->
+        ListRow(
+            "$name x$last4",
+            supporting = if (last4 == "7720") "Choose which card this is" else "Northwind Bank · Credit card",
+            supportingColor = if (last4 == "7720") CcTheme.colors.warning else androidx.compose.ui.graphics.Color.Unspecified,
+            leading = { CardGlyph(last4, name) },
+            onClick = {},
+        )
+    }
+    SectionTitle("Balances")
+    CardGroup(listOf(0, 1), Modifier.gutter()) { i ->
+        if (i == 0) BalanceLine("Available balance", "₹64,210.75", "Observed 2 h ago", estimated = false, name = "Meadow Savings x1093")
+        else BalanceLine("Available limit", "₹1,48,900", "Estimated · last observed yesterday, 3 transactions since", estimated = true, name = "Aurora Credit x4401")
+    }
+    SectionTitle("Upcoming dues")
+    CardGroup(listOf(0, 1, 2), Modifier.gutter()) { i ->
+        when (i) {
+            0 -> DueLine("Harbor Rewards x7720", "28", "Dec", "overdue by 2 days", "₹8,450", minimumDue = "₹500", urgency = Tone.Negative)
+            1 -> DueLine("Aurora Credit x4401", "2", "Jan", "due in 3 days", "₹24,118.20", minimumDue = "₹1,210", urgency = Tone.Warning)
+            else -> DueLine("Cedar Platinum x5531", "19", "Jan", "due in 20 days", "₹11,900", predicted = true)
+        }
+    }
+}
+
+@Composable
+fun BenefitsPage() = Page {
+    var period by remember { mutableStateOf(1) }
+    ChipRow {
+        listOf("This cycle", "This month", "Last month", "This year").forEachIndexed { i, p -> SelectChip(p, period == i, { period = i }) }
+    }
+    Row(Modifier.gutter(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        StatusChip("Available", tone = Tone.Accent)
+        StatusChip("Met", tone = Tone.Positive, icon = CcIcons.Check)
+        StatusChip("Needs setup", tone = Tone.Warning)
+        StatusChip("Estimated")
+    }
+    BenefitCard(
+        title = "Domestic airport lounge",
+        subtitle = "Aurora Credit x4401",
+        status = "Available",
+        statusTone = Tone.Accent,
+        icon = CcIcons.Lounge,
+        headline = "2",
+        usage = "of 4 visits left this quarter",
+        explanation = "4 visits per calendar quarter; 2 used (vouchers on 4 Nov and 19 Dec).",
+        period = "Period 1 Oct – 31 Dec",
+        actionLabel = "Log a visit",
+        onAction = {},
+        modifier = Modifier.gutter(),
+    )
+    BenefitCard(
+        title = "Annual fee waiver",
+        subtitle = "Harbor Rewards x7720",
+        status = "In progress",
+        icon = CcIcons.Percent,
+        explanation = "Spend ₹3,00,000 in the card year to waive the ₹2,500 renewal fee.",
+        progress = { ThresholdProgress("₹2,12,400", "₹3,00,000", 0.708f, met = false, remaining = "₹87,600", window = "5 Aug – 4 Aug 2027") },
+        modifier = Modifier.gutter(),
+    )
+}
+
+@Composable
+fun FeedbackPage() = Page {
+    Banner("3 messages need a look before they can be read.", Modifier.gutter(), title = "Review queue", actionLabel = "Open", onAction = {})
+    Banner("New card found in SMS: x7720. Choose which card it is to track its benefits.", Modifier.gutter(), tone = Tone.Warning)
+    Banner("Couldn't reach the server. Templates will refresh on the next daily check.", Modifier.gutter(), tone = Tone.Negative, actionLabel = "Retry", onAction = {})
+    Banner("Catalog updated with 2 changes to your cards.", Modifier.gutter(), tone = Tone.Positive)
+    CcCard(Modifier.gutter(), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+        EmptyState(
+            title = "No dues coming up",
+            body = "Bills appear here once a statement SMS arrives or a statement day is known.",
+            icon = CcIcons.Calendar,
+        )
+    }
+    CcCard(Modifier.gutter(), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+        ErrorState("Couldn't load spend", "Something went wrong reading your data. Nothing was lost.", onRetry = {})
+    }
+}
+
+@Composable
+fun ControlsPage() = Page {
+    var q by remember { mutableStateOf("") }
+    var adv by remember { mutableStateOf(true) }
+    SearchField(q, { q = it }, "City, airport or station code", Modifier.gutter())
+    SearchField("BLR", {}, "City, airport or station code", Modifier.gutter())
+    CardGroup(listOf(0, 1, 2), Modifier.gutter()) { i ->
+        when (i) {
+            0 -> SwitchRow("Advanced settings", adv, { adv = it }, supporting = "Billing cycles, sync details, on-device model")
+            1 -> ListRow("Messages to review", supporting = "3 waiting", leading = { IconTile(CcIcons.Review) }, onClick = {})
+            else -> ListRow("Privacy", supporting = "What stays on this phone", leading = { IconTile(CcIcons.Shield, tone = Tone.Positive) }, onClick = {})
+        }
+    }
+    CcCard(Modifier.gutter()) {
+        KeyValueRow("Spent this cycle", "₹18,240")
+        KeyValueRow("Unbilled", "₹6,105.50")
+        KeyValueRow("Predicted statement", "₹42,300", emphasise = true, estimated = true)
+        KeyValueRow("Statement day", "14th")
+    }
+    Column(Modifier.gutter(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        PrimaryButton("Continue", {}, Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            SecondaryButton("Check for updates", {}, icon = CcIcons.Refresh)
+            TextAction("Dismiss", {})
+        }
+    }
+}
+
+@Composable
+fun SheetPage() = Page {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = Radii.xl, topEnd = Radii.xl)).background(CcTheme.colors.card).padding(top = Spacing.lg),
+    ) {
+        SheetContent(
+            title = "Send this scrubbed text?",
+            supporting = "Only the text below leaves the phone. It is used to write a reading template for this message format.",
+            actions = {
+                PrimaryButton("Send", {}, Modifier.fillMaxWidth(), icon = CcIcons.Send)
+                SecondaryButton("Don't send", {}, Modifier.fillMaxWidth())
+            },
+        ) {
+            ScrubbedText("Txn of INR {AMT} on NWB card XX{CARD4} at {MERCHANT} on {DATE:dd-MMM-yy}. Avl lmt INR {BAL}")
+            Text("5 values replaced. Check that no name or number of yours is left.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+fun LoadingPage() = Page {
+    ScreenSkeleton(rows = 3)
+    SectionTitle("Setting up")
+    CcCard(Modifier.gutter(), spacing = 0.dp) {
+        StepRow("Card catalog", StepStatus.Done, detail = "412 cards, 2,108 lounges")
+        StepRow("SMS formats", StepStatus.Done)
+        StepRow("Reading past messages", StepStatus.Running, detail = "340 of 1,200", fraction = 0.28f)
+        StepRow("Working out billing cycles", StepStatus.Todo)
+    }
+}
+
+/** A Home-like screen built only from design components, as a reference for screen agents. */
+@Composable
+fun SampleScreen() {
+    ScreenScaffold(title = "Home", subtitle = "Wednesday, 23 December", actions = { IconAction(CcIcons.Review, "Messages to review", {}) }) {
+        item(key = "hero") {
+            MoneyHeadline("Spent this month", "₹48,215", Modifier.gutter(), caption = "41 transactions across 3 cards")
+        }
+        item(key = "tiles") {
+            Column(Modifier.padding(top = Spacing.lg)) {
+                StatTileRow {
+                    StatTile("Lounge visits", "3", Modifier.tile(), supporting = "2 airport · 1 railway", tone = Tone.Accent)
+                    StatTile("Next due", "₹24,118", Modifier.tile(), supporting = "Aurora · in 3 days", tone = Tone.Warning)
+                }
+            }
+        }
+        item(key = "banner") { Banner("New card found in SMS: x7720.", Modifier.gutter().padding(top = Spacing.lg), tone = Tone.Warning, actionLabel = "Set up", onAction = {}) }
+        sectionHeader("dues", "Upcoming dues")
+        item(key = "dues") {
+            CardGroup(listOf(0, 1), Modifier.gutter()) { i ->
+                if (i == 0) DueLine("Aurora Credit x4401", "2", "Jan", "due in 3 days", "₹24,118.20", minimumDue = "₹1,210", urgency = Tone.Warning, onClick = {})
+                else DueLine("Cedar Platinum x5531", "19", "Jan", "due in 20 days", "₹11,900", predicted = true, onClick = {})
+            }
+        }
+        sectionHeader("balances", "Balances")
+        item(key = "balances") {
+            CardGroup(listOf(0), Modifier.gutter()) {
+                BalanceLine("Available balance", "₹64,210.75", "Observed 2 h ago", estimated = false, name = "Meadow Savings x1093", onClick = {})
+            }
+        }
+    }
+}
+
+@CcPreviews
+@Composable
+private fun MoneyPagePreview() = PreviewSurface { MoneyPage() }
+
+@CcPreviews
+@Composable
+private fun RowsPagePreview() = PreviewSurface { RowsPage() }
+
+@CcPreviews
+@Composable
+private fun BenefitsPagePreview() = PreviewSurface { BenefitsPage() }
+
+@CcPreviews
+@Composable
+private fun FeedbackPagePreview() = PreviewSurface { FeedbackPage() }
+
+@CcPreviews
+@Composable
+private fun ControlsPagePreview() = PreviewSurface { ControlsPage() }
+
+@CcPreviews
+@Composable
+private fun SheetPagePreview() = PreviewSurface { SheetPage() }
+
+@CcPreviews
+@Composable
+private fun LoadingPagePreview() = PreviewSurface { LoadingPage() }
+
+@Preview(name = "Screen light", widthDp = 360, heightDp = 800)
+@Preview(name = "Screen dark", widthDp = 360, heightDp = 800, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun SampleScreenPreview() = PreviewSurface { SampleScreen() }

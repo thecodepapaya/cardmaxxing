@@ -39,6 +39,7 @@ object DatabaseFactory {
         return Room.databaseBuilder(appContext, AppDatabase::class.java, AppDatabase.FILE_NAME)
             .setDriver(driver)
             .setQueryCoroutineContext(queryContext)
+            .addMigrations(*AppDatabase.MIGRATIONS)
             .build()
     }
 

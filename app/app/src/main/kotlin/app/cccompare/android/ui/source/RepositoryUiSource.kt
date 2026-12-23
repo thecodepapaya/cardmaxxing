@@ -15,6 +15,7 @@ import app.cccompare.core.model.ManualEntry
 import app.cccompare.core.model.RawSmsId
 import app.cccompare.core.model.ReviewReason
 import app.cccompare.core.model.catalog.CatalogSnapshot
+import app.cccompare.core.model.catalog.SpendCategory
 import app.cccompare.core.model.serialization.INDIA
 import app.cccompare.core.ports.BalanceTracker
 import app.cccompare.core.ports.BenefitsEngine
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -93,6 +95,8 @@ class RepositoryUiSource(
     scope: CoroutineScope,
     private val clock: Clock = Clock.system(INDIA),
     today: Flow<LocalDate> = indiaDates(clock),
+    /** Merchant category corrections; null where they are not wired (setMerchantCategory then throws). */
+    private val merchantCategories: MerchantCategories? = null,
 ) : UiSource {
 
     private val sharing = SharingStarted.WhileSubscribed(5_000)
@@ -145,6 +149,18 @@ class RepositoryUiSource(
             lastError = error,
             running = running,
         )
+    }
+
+    override val spendCategories: Flow<List<SpendCategory>> =
+        catalog.map { it?.spendCategories.orEmpty() }.distinctUntilChanged()
+
+    override suspend fun setMerchantCategory(eventId: EventId, categoryId: String?): Boolean {
+        val corrections = merchantCategories
+            ?: throw UnsupportedOperationException("merchant category corrections are not wired")
+        val event = store.observeEvents().first().firstOrNull { it.id == eventId } ?: return false
+        val merchantKey = event.merchantKeyOrNull() ?: return false
+        corrections.setCategory(merchantKey, categoryId)
+        return true
     }
 
     override val setupProgress: Flow<SetupProgress> = hooks.setupProgress

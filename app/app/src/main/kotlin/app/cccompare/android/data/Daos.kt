@@ -101,6 +101,9 @@ interface EventDao {
     @Query("SELECT * FROM events WHERE raw_sms_id = :rawSmsId ORDER BY id")
     suspend fun forRawSms(rawSmsId: String): List<EventEntity>
 
+    @Query("SELECT * FROM events WHERE source = :source AND type IN (:types) ORDER BY occurred_at, id")
+    suspend fun withSourceAndTypes(source: String, types: List<String>): List<EventEntity>
+
     @Upsert
     suspend fun upsertAll(entities: List<EventEntity>)
 

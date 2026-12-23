@@ -181,6 +181,7 @@ fun buildUiEnv(container: AppContainer, onDeviceLlm: OnDeviceLlm? = null): UiEnv
         scrubber = container.scrubber,
         onDeviceLlm = onDeviceLlm ?: NoOnDeviceLlm,
         scope = container.appScope,
+        merchantCategories = CatalogMerchantCategories(container.merchants, container.categoryOverrides, container::activeCatalog),
     )
     return UiEnv(source)
 }

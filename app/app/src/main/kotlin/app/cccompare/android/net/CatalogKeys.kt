@@ -43,6 +43,35 @@ class CatalogKeys private constructor(private val keys: Map<String, ByteArray>) 
         }
 
         /**
+         * Parses the build's key list, BuildConfig.CATALOG_KEYS (Gradle property ccCatalogKeys, see app/README.md):
+         * `keyId=base64` pairs separated by commas, semicolons or whitespace. A base64 key may end in `=` padding;
+         * only the first `=` of a pair separates id from key. Throws [IllegalArgumentException] on a malformed list.
+         */
+        fun parseSpec(spec: String): Map<String, String> {
+            val pairs = LinkedHashMap<String, String>()
+            for (item in spec.split(',', ';', ' ', '\n', '\t', '\r').map { it.trim() }.filter { it.isNotEmpty() }) {
+                val eq = item.indexOf('=')
+                require(eq > 0 && eq < item.length - 1) { "catalog key entry is not keyId=base64" }
+                val id = item.substring(0, eq)
+                require(pairs.put(id, item.substring(eq + 1)) == null) { "catalog key id $id is listed twice" }
+            }
+            return pairs
+        }
+
+        /**
+         * The keys for this build from BuildConfig.CATALOG_KEYS ([parseSpec]). Two keys may be listed while a new
+         * signing key is rolled out. A build that refuses the test key ([allowTestKey] false: release) must list at
+         * least one key; the Gradle build already refuses to package such a release.
+         */
+        fun forBuild(spec: String, allowTestKey: Boolean): CatalogKeys {
+            val pairs = parseSpec(spec)
+            require(allowTestKey || pairs.isNotEmpty()) {
+                "release build has no catalog public key configured (BuildConfig.CATALOG_KEYS); it would reject every snapshot"
+            }
+            return of(pairs, allowTestKey)
+        }
+
+        /**
          * The keys for this build: the production key from build config (if configured) plus, only when
          * [allowTestKey], the published test key.
          */

@@ -2,6 +2,9 @@ package app.cccompare.android.data
 
 import androidx.room3.Database
 import androidx.room3.RoomDatabase
+import androidx.room3.migration.Migration
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
 
 /**
  * The phone's single SQLCipher-encrypted database (D33). Tables and lifetimes: phone-data-model.md section 10.
@@ -21,8 +24,9 @@ import androidx.room3.RoomDatabase
         BillingCycleEstimateEntity::class,
         CatalogSnapshotEntity::class,
         SyncStateEntity::class,
+        CategoryOverrideEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -36,8 +40,22 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun billingCycleEstimateDao(): BillingCycleEstimateDao
     abstract fun catalogSnapshotDao(): CatalogSnapshotDao
     abstract fun syncStateDao(): SyncStateDao
+    abstract fun categoryOverrideDao(): CategoryOverrideDao
 
     companion object {
         const val FILE_NAME = "cccompare.db"
+
+        /** Version 2 adds category_overrides (user data). Nothing else changes, so existing data is kept. */
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `category_overrides` (`merchant_key` TEXT NOT NULL, `category` TEXT, " +
+                        "`updated_at` INTEGER NOT NULL, PRIMARY KEY(`merchant_key`))",
+                )
+            }
+        }
+
+        /** Every migration, in order; DatabaseFactory registers them. */
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
     }
 }

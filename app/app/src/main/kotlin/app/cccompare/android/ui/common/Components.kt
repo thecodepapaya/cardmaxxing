@@ -1,120 +1,128 @@
 package app.cccompare.android.ui.common
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.cccompare.android.theme.Spacing
+import app.cccompare.android.ui.design.BalanceLine
+import app.cccompare.android.ui.design.BreakdownRow
+import app.cccompare.android.ui.design.CcCard
+import app.cccompare.android.ui.design.DueLine
+import app.cccompare.android.ui.design.InlineEmpty
+import app.cccompare.android.ui.design.KeyValueRow
+import app.cccompare.android.ui.design.ScreenSkeleton
+import app.cccompare.android.ui.design.SectionTitle
+import app.cccompare.android.ui.design.ThresholdProgress
+import app.cccompare.android.ui.design.Tone
+import app.cccompare.android.ui.design.gutter
+import java.time.format.TextStyle
+import java.util.Locale
 
+/*
+ * Row-model adapters over the design system (ui/design, docs/specs/ui-design.md). They take the presenters' row types
+ * (BalanceRow, DueRow, GateRow) so screens can keep their state contracts; new screen code should prefer the design
+ * components directly.
+ */
+
+/** Section header at the gutter. See [SectionTitle]. */
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
-    )
+    SectionTitle(text, modifier)
 }
 
+/** A card at the gutter, with 6dp between consecutive cards. See [CcCard]. */
 @Composable
 fun SectionCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Card(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
-    }
+    CcCard(modifier.gutter().padding(vertical = 6.dp), spacing = Spacing.sm) { content() }
 }
 
+/** Full-screen loading state: a skeleton shaped like a typical screen, never a lone spinner. */
 @Composable
 fun Loading() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.statusBars)) {
+        Column(Modifier.padding(top = Spacing.xxl)) { ScreenSkeleton() }
+    }
 }
 
+/** One muted sentence where a section has nothing yet. See [InlineEmpty]. */
 @Composable
 fun EmptyNote(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Start,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-    )
+    InlineEmpty(text, modifier.gutter().padding(vertical = 6.dp))
 }
 
+/** Label and value on one line; money values use tabular figures. See [KeyValueRow]. */
 @Composable
 fun LabelValue(label: String, value: String, modifier: Modifier = Modifier, emphasise: Boolean = false) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-        Spacer(Modifier.width(12.dp))
-        Text(value, style = if (emphasise) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
-            fontWeight = if (emphasise) FontWeight.SemiBold else null)
-    }
+    val estimated = value.startsWith("≈")
+    KeyValueRow(label, value.removePrefix("≈").trim(), modifier, emphasise = emphasise, estimated = estimated)
 }
 
 /** A balance with its provenance line (D46). Deliberately has no alert styling: re-anchoring is silent (D47). */
 @Composable
 fun BalanceItem(row: BalanceRow, showInstrument: Boolean = true) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                if (showInstrument) Text(row.instrumentName, style = MaterialTheme.typography.bodyLarge)
-                Text(row.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Text((if (row.estimated) "≈ " else "") + row.amount, style = MaterialTheme.typography.titleMedium)
-        }
-        Text(row.provenance, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    BalanceLine(
+        label = row.label,
+        amount = row.amount,
+        provenance = row.provenance,
+        estimated = row.estimated,
+        name = if (showInstrument) row.instrumentName else null,
+        contentPadding = InCardPadding,
+    )
 }
 
+/** Spend-gate progress. See [ThresholdProgress]. */
 @Composable
 fun GateProgress(gate: GateRow) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        LinearProgressIndicator(progress = { gate.fraction }, modifier = Modifier.fillMaxWidth())
-        Text(
-            if (gate.met) "${gate.spent} of ${gate.threshold} spent · met" else "${gate.spent} of ${gate.threshold} spent · ${gate.remaining} to go",
-            style = MaterialTheme.typography.labelMedium,
-        )
-        Text("Counted ${gate.window}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    ThresholdProgress(
+        spent = gate.spent,
+        threshold = gate.threshold,
+        fraction = gate.fraction,
+        met = gate.met,
+        remaining = gate.remaining,
+        window = gate.window,
+    )
 }
 
+/** An upcoming payment with a date badge. Overdue is red, within three days amber. See [DueLine]. */
 @Composable
 fun DueItem(row: DueRow) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(row.instrumentName, style = MaterialTheme.typography.bodyLarge)
-                Text("${row.dueDateText} · ${row.whenText}", style = MaterialTheme.typography.bodySmall,
-                    color = if (row.whenText.startsWith("overdue")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(row.amount?.let { (if (row.predicted) "≈ " else "") + it } ?: "Amount not stated", style = MaterialTheme.typography.titleMedium)
-                row.minimumDue?.let { Text("min $it", style = MaterialTheme.typography.labelSmall) }
-                if (row.predicted) Text("predicted", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
+    DueLine(
+        name = row.instrumentName,
+        day = row.dueDate.dayOfMonth.toString(),
+        month = row.dueDate.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
+        whenText = row.whenText,
+        amount = row.amount,
+        minimumDue = row.minimumDue,
+        predicted = row.predicted,
+        urgency = dueUrgency(row.whenText),
+        contentPadding = InCardPadding,
+    )
 }
 
+/** Urgency of a due from its "due in N days" text (Format.dueIn). */
+internal fun dueUrgency(whenText: String): Tone = when {
+    whenText.startsWith("overdue") -> Tone.Negative
+    whenText == "due today" || whenText == "due tomorrow" -> Tone.Warning
+    whenText.startsWith("due in ") -> whenText.removePrefix("due in ").substringBefore(' ').toIntOrNull()
+        ?.let { if (it <= 3) Tone.Warning else Tone.Neutral } ?: Tone.Neutral
+    else -> Tone.Neutral
+}
+
+/** One line of a breakdown, coloured by its label so a category keeps its colour across filters. See [BreakdownRow]. */
 @Composable
 fun BarRow(label: String, amount: String, fraction: Float) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Row { Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium); Text(amount, style = MaterialTheme.typography.bodyMedium) }
-        Spacer(Modifier.height(2.dp))
-        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-    }
+    BreakdownRow(label, amount, fraction, seriesIndex = label.hashCode(), contentPadding = InCardPadding)
 }
+
+/** Rows nested in a [SectionCard] already sit inside its 16dp padding. */
+private val InCardPadding = PaddingValues(vertical = Spacing.sm)

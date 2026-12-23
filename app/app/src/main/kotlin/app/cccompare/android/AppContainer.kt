@@ -5,6 +5,7 @@ import android.util.Log
 import app.cccompare.android.data.AppDatabase
 import app.cccompare.android.data.DataModule
 import app.cccompare.android.data.DatabaseFactory
+import app.cccompare.android.data.repository.CategoryOverrideRepository
 import app.cccompare.android.llm.GeminiNanoLlm
 import app.cccompare.android.llm.MlKitPromptModel
 import app.cccompare.android.llm.NoPromptModel
@@ -59,8 +60,14 @@ class AppContainer(context: Context) {
     val detector = KeywordEventDetector()
     val guard = LiteralExtractionGuard()
 
-    /** Merchant keys and spend categories (core-merchant), for the installed catalog. */
-    val merchants = CatalogMerchants()
+    /**
+     * The user's merchant category corrections (P1), persisted in the encrypted database. Loaded into memory before
+     * the first message is categorised (see loadSenders below) and on the first correction.
+     */
+    val categoryOverrides: CategoryOverrideRepository by lazy { CategoryOverrideRepository(database, appScope, clock) }
+
+    /** Merchant keys and spend categories (core-merchant), for the installed catalog, with the user's corrections. */
+    val merchants: CatalogMerchants by lazy { CatalogMerchants(categoryOverrides) }
 
     /** Every spend category stored on an event comes from [merchants]. */
     val eventFactory = DefaultEventFactory { merchants.normaliser }
@@ -92,8 +99,7 @@ class AppContainer(context: Context) {
                 config = NetBuildConfig(
                     apiBaseUrl = BuildConfig.API_BASE_URL,
                     appToken = BuildConfig.APP_TOKEN,
-                    catalogKeyId = BuildConfig.CATALOG_KEY_ID,
-                    catalogPublicKeyBase64 = BuildConfig.CATALOG_PUBLIC_KEY,
+                    catalogKeys = BuildConfig.CATALOG_KEYS,
                     debug = BuildConfig.DEBUG,
                 ),
                 catalogStore = RepositoryCatalogStore(data),
@@ -124,7 +130,11 @@ class AppContainer(context: Context) {
                 backend = templateBackend,
                 factory = eventFactory,
                 installedCatalogVersion = { data.syncState.catalogVersion() },
-                loadSenders = { activeCatalog()?.also(merchants::update)?.senders },
+                loadSenders = {
+                    // Corrections must be in memory before the pipeline categorises anything.
+                    categoryOverrides.load()
+                    activeCatalog()?.also(merchants::update)?.senders
+                },
                 clock = clock,
             )
         }.onFailure { Log.e(TAG, "SMS processing unavailable: ${it.javaClass.simpleName}") }.getOrNull()

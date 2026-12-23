@@ -24,4 +24,10 @@ class CatalogMerchants(private val overrides: CategoryOverrideStore = InMemoryCa
     fun update(snapshot: CatalogSnapshot) {
         current = DefaultMerchantNormaliser.forCatalog(snapshot, overrides)
     }
+
+    /** The spend category ids of the catalog last passed to [update]; empty before that. */
+    val allowedCategories: Set<String> get() = current.allowedCategories
+
+    /** The merchant key corrections are stored under: [MerchantNormaliser.key] of [merchant] (idempotent on a key). */
+    fun keyFor(merchant: String?): String? = current.key(merchant)
 }

@@ -5,16 +5,19 @@ import app.cccompare.core.model.BenefitType
 import app.cccompare.core.model.BillingCycleEstimate
 import app.cccompare.core.model.EntitlementState
 import app.cccompare.core.model.Event
+import app.cccompare.core.model.EventId
 import app.cccompare.core.model.Instrument
 import app.cccompare.core.model.InstrumentId
 import app.cccompare.core.model.RawSms
 import app.cccompare.core.model.RawSmsId
 import app.cccompare.core.model.ReviewItem
 import app.cccompare.core.model.catalog.CatalogSnapshot
+import app.cccompare.core.model.catalog.SpendCategory
 import app.cccompare.core.ports.LlmAvailability
 import app.cccompare.core.ports.ScrubResult
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 /** An open review queue item with its message. The body never leaves the phone; only a scrub preview is shown for upload. */
 data class ReviewEntry(val item: ReviewItem, val sms: RawSms)
@@ -103,4 +106,24 @@ interface UiSource {
     fun startBackfill()
     fun syncNow()
     suspend fun completeOnboarding()
+
+    // ---------------------------------------------------------------- merchant categories (P1)
+    /**
+     * The installed catalog's spend categories, in catalog order: what a transaction's category can be corrected to.
+     * Empty before a catalog is installed.
+     */
+    val spendCategories: Flow<List<SpendCategory>>
+        get() = catalog.map { it?.spendCategories.orEmpty() }
+
+    /**
+     * Corrects the spend category of the merchant of transaction [eventId] (a spend or refund) to [categoryId], one
+     * of [spendCategories]' ids, or null for "no category". The correction is stored on the phone and applies to
+     * that merchant from then on: every stored transaction of the merchant is re-categorised now (so [events] and
+     * the derived views update), and every later one gets it too, across restarts and catalog updates.
+     *
+     * Returns false, changing nothing, when the event is not found or has no merchant. Throws
+     * [IllegalArgumentException] when [categoryId] is not a spend category of the installed catalog.
+     */
+    suspend fun setMerchantCategory(eventId: EventId, categoryId: String?): Boolean =
+        throw UnsupportedOperationException("merchant category corrections are not available from this source")
 }
