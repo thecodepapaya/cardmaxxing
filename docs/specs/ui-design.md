@@ -515,7 +515,7 @@ add a tap haptic.
 `OutlinedTextField` with `shape = MaterialTheme.shapes.medium`.
 
 **Empty state** (`EmptyState` for a whole screen or section, `InlineEmpty` for one sentence in a section). A 56dp
-`MeterGlyph` that pops in (`MeterMood.Empty`: four dim bars; `MeterMood.Done` for "All caught up": the full mark,
+`MeterGlyph` that pops in (`MeterMood.Empty`: four dim bars, the outline at 40%; `MeterMood.Done` for "All caught up": the full mark,
 lit bar by bar), `titleLarge` title, one short sentence that says what will appear, at most one secondary action.
 
 **Copy.** Short, not verbose (owner, 2026-12-23): the fewest words that stay clear; no explanatory second sentence

@@ -209,7 +209,10 @@ enum class MeterMood {
  */
 @Composable
 fun MeterGlyph(mood: MeterMood, modifier: Modifier = Modifier, height: Dp = Sizes.meterGlyph) {
-    val colors = meterColors()
+    // Standing alone on the canvas, the dim bars use the outline at low strength rather than the progress track,
+    // which all but vanishes on the light canvas.
+    val base = meterColors()
+    val colors = MeterColors(MaterialTheme.colorScheme.outline.copy(alpha = GLYPH_DIM), base.low, base.ink, base.accent)
     val danger = MaterialTheme.colorScheme.error
     val target = when (mood) {
         MeterMood.Empty -> 0f
@@ -235,6 +238,9 @@ fun MeterGlyph(mood: MeterMood, modifier: Modifier = Modifier, height: Dp = Size
 }
 
 private const val GLYPH_BARS = 4
+
+/** Strength of the unlit bars of a [MeterGlyph]. */
+private const val GLYPH_DIM = 0.4f
 
 /**
  * The brand mark (ui-design.md "Brand mark", D79): the four Slant Meter bars at [height], drawn from theme tokens
