@@ -143,9 +143,14 @@ fun TransactionRow(
 }
 
 /**
- * A balance with its provenance (ui-design.md "Balance", D46, D47). An estimated figure carries `≈` and the
- * "Estimated" chip; the provenance line always says when it was last observed. Never alert-coloured: a re-anchored
- * balance looks exactly like any other.
+ * A balance with its provenance (ui-design.md "Balance", D46, D47), the one balance row of the app (Home, Cards, Card
+ * detail). Kind and provenance on the left, the amount in the trailing column; an estimate carries `≈` and the
+ * "Estimated" chip under the amount, and its provenance line ("Last observed yesterday, 3 transactions since") never
+ * repeats the word. Never alert-coloured: a re-anchored balance looks exactly like any other.
+ *
+ * With a [name] (lists), the name spans the full width above that pair and [leading] (a `CardGlyph` or bank tile)
+ * top-aligns beside the name: a glyph leaves too little room to share a line with the amount, and at font scale 1.3
+ * the name would break mid-word. Without a name (card detail), the kind is the headline.
  */
 @Composable
 fun BalanceLine(
@@ -155,27 +160,40 @@ fun BalanceLine(
     estimated: Boolean,
     modifier: Modifier = Modifier,
     name: String? = null,
+    leading: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
     contentPadding: PaddingValues = RowPadding,
 ) {
     Row(
         modifier
             .fillMaxWidth()
-            .rowClick(onClick, null)
+            .rowClick(onClick, onClickLabel)
             .semantics(mergeDescendants = true) {}
             .heightIn(min = Sizes.rowTwoLine)
             .padding(contentPadding),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = if (name != null) Alignment.Top else Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).padding(end = Spacing.md), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (name != null) Text(name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(label, style = if (name == null) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
-                color = if (name == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(provenance, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(Spacing.md))
         }
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            MoneyText(amount, estimated = estimated)
-            if (estimated) StatusChip("Estimated")
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (name != null) Text(name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f).padding(end = Spacing.md), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        label,
+                        style = if (name == null) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
+                        color = if (name == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(provenance, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+                }
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    MoneyText(amount, estimated = estimated)
+                    if (estimated) StatusChip("Estimated")
+                }
+            }
         }
     }
 }

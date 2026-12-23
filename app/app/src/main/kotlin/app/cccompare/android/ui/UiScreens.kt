@@ -1,6 +1,14 @@
 package app.cccompare.android.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -13,7 +21,8 @@ import app.cccompare.android.shell.TopLevelDestination
 import app.cccompare.android.ui.benefits.BenefitsRoute
 import app.cccompare.android.ui.carddetail.CardDetailRoute
 import app.cccompare.android.ui.cards.CardsRoute
-import app.cccompare.android.ui.common.Loading
+import app.cccompare.android.theme.Spacing
+import app.cccompare.android.ui.design.ScreenSkeleton
 import app.cccompare.android.ui.home.HomeRoute
 import app.cccompare.android.ui.onboarding.OnboardingRoute
 import app.cccompare.android.ui.review.ReviewRoute
@@ -65,5 +74,13 @@ fun AppUi(env: UiEnv) {
             false -> OnboardingRoute(onDone = {})
             true -> AppShell(UiScreens)
         }
+    }
+}
+
+/** The moment before the onboarding flag is read: a skeleton shaped like a typical screen, never a lone spinner. */
+@Composable
+private fun Loading() {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.statusBars)) {
+        Column(Modifier.padding(top = Spacing.xxl)) { ScreenSkeleton() }
     }
 }

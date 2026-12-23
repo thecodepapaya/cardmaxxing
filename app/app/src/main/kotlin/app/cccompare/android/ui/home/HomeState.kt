@@ -365,7 +365,7 @@ object HomePresenter {
             label = r.label,
             amount = r.amount,
             provenance = r.provenance,
-            caption = r.provenance.removePrefix("Estimated · ").replaceFirstChar { it.uppercase() },
+            caption = r.provenance,
             estimated = r.estimated,
             last4 = last4,
             isCard = isCard,

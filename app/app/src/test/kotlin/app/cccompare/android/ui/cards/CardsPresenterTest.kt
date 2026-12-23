@@ -37,7 +37,7 @@ class CardsPresenterTest {
 
         val savings = s.bankAccounts.single().balance!!
         assertTrue(savings.estimated)
-        assertTrue(savings.provenance.startsWith("Estimated · last observed"))
+        assertTrue(savings.provenance.startsWith("Last observed"))
         // Re-anchoring is never surfaced (D47).
         assertFalse(savings.provenance.contains("correct", ignoreCase = true))
     }

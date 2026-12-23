@@ -37,7 +37,7 @@ data class BalanceUi(
     val label: String,
     /** `Format.money` string, without the `≈`. */
     val amount: String,
-    /** "Observed 3 days ago" or "Estimated · last observed yesterday, 1 transaction since". */
+    /** "Observed 3 days ago" or "Last observed yesterday, 1 transaction since". */
     val provenance: String,
     val estimated: Boolean,
 )
@@ -127,7 +127,7 @@ object CardsPresenter {
         Network.DINERS -> "Diners Club"
     }
 
-    /** "Observed 2 h ago" or "Estimated · last observed yesterday, 1 transaction since" (D46); never a correction (D47). */
+    /** "Observed 2 h ago" or "Last observed yesterday, 1 transaction since" (D46); never a correction (D47). */
     fun balance(b: BalanceEstimate, now: Instant): BalanceUi = BalanceUi(
         label = Format.balanceKind(b.anchor.kind),
         amount = Format.money(b.amount),

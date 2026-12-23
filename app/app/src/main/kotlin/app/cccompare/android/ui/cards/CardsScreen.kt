@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.cccompare.android.theme.CcTheme
 import app.cccompare.android.theme.Spacing
+import app.cccompare.android.ui.design.BalanceLine
 import app.cccompare.android.ui.design.Banner
 import app.cccompare.android.ui.design.CardGlyph
 import app.cccompare.android.ui.design.CardGroup
@@ -219,50 +220,26 @@ private fun LazyListScope.hiddenSection(rows: List<InstrumentRow>, expanded: Boo
 
 // ----- Rows ---------------------------------------------------------------------------------------------------------
 
-private val RowContentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, top = Spacing.md + Spacing.xxs, bottom = Spacing.md + Spacing.xxs)
 
 /**
- * A card or account, drawn with the same anatomy as the shared `BalanceLine` on Home and Card detail: balance kind
- * and provenance on the left, the amount in the trailing column with the "Estimated" chip under an estimate (D46).
- * Never alert-coloured, never marked as corrected (D47). The one difference is that the name spans the full width
- * above that pair: a leading card glyph leaves too little room to share a line with the amount, and at font scale
- * 1.3 the name would break mid-word. Like Home's balance rows, the whole row is the target and carries no chevron.
- * Without a balance the second line names the issuer and network.
+ * A card or account. With a balance it is the shared [BalanceLine] (as on Home and Card detail); without one, a list
+ * row whose second line names the issuer and network. The whole row is the target and carries no chevron.
  */
 @Composable
 private fun InstrumentRowView(row: InstrumentRow, onClick: () -> Unit) {
     val b = row.balance
     val name = if (row.kind == InstrumentKind.BANK_ACCOUNT) row.name else row.title
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClickLabel = "Open details", onClick = onClick)
-            .semantics(mergeDescendants = true) {}
-            .heightIn(min = Sizes.rowTwoLine)
-            .padding(RowContentPadding),
-        // With a balance the row runs to three or more lines: top-align so the glyph sits beside the name instead of
-        // adrift in the middle. Shorter rows centre, like every other list row.
-        verticalAlignment = if (b != null) Alignment.Top else Alignment.CenterVertically,
-    ) {
-        Leading(row)
-        Spacer(Modifier.width(Spacing.md))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (b != null) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f).padding(end = Spacing.md), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(b.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(b.provenance, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
-                    }
-                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                        MoneyText(b.amount, estimated = b.estimated)
-                        if (b.estimated) StatusChip("Estimated")
-                    }
-                }
-            } else if (row.detail.isNotBlank()) {
-                Text(row.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
+    if (b != null) {
+        BalanceLine(b.label, b.amount, b.provenance, b.estimated, name = name, leading = { Leading(row) }, onClick = onClick, onClickLabel = "Open details")
+    } else {
+        ListRow(
+            headline = name,
+            supporting = row.detail.ifBlank { null },
+            leading = { Leading(row) },
+            onClick = onClick,
+            onClickLabel = "Open details",
+            showChevron = false,
+        )
     }
 }
 
@@ -286,7 +263,6 @@ private fun NewCardRow(row: InstrumentRow, catalogReady: Boolean, onClick: () ->
         showChevron = !catalogReady,
         onClick = onClick,
         onClickLabel = "Choose which card this is",
-        contentPadding = RowContentPadding,
     )
 }
 

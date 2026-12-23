@@ -109,7 +109,7 @@ class HomePresenterTest {
         assertTrue(savings.estimated)
         assertFalse(savings.isCard)
         // The full honest line stays; the caption drops the word the chip already shows.
-        assertTrue(savings.provenance.startsWith("Estimated · last observed"))
+        assertTrue(savings.provenance.startsWith("Last observed"))
         assertTrue(savings.caption.startsWith("Last observed"))
         // An account has no glyph to carry its digits, so its name keeps them.
         assertTrue(savings.instrumentName.endsWith("x${savings.last4}"))

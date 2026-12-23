@@ -94,7 +94,7 @@ fun RowsPage() = Page {
     SectionTitle("Balances")
     CardGroup(listOf(0, 1), Modifier.gutter()) { i ->
         if (i == 0) BalanceLine("Available balance", "₹64,210.75", "Observed 2 h ago", estimated = false, name = "Meadow Savings x1093")
-        else BalanceLine("Available limit", "₹1,48,900", "Estimated · last observed yesterday, 3 transactions since", estimated = true, name = "Aurora Credit x4401")
+        else BalanceLine("Available limit", "₹1,48,900", "Last observed yesterday, 3 transactions since", estimated = true, name = "Aurora Credit x4401")
     }
     SectionTitle("Upcoming dues")
     CardGroup(listOf(0, 1, 2), Modifier.gutter()) { i ->

@@ -1,6 +1,5 @@
 package app.cccompare.android.ui.design
 
-import app.cccompare.android.ui.common.dueUrgency
 import app.cccompare.android.ui.format.Format
 import app.cccompare.android.ui.format.MoneyParts
 import app.cccompare.android.ui.format.moneyCompact
@@ -52,11 +51,4 @@ class MoneyPartsTest {
         assertEquals("−₹50", moneyAnnotated("-₹50", androidx.compose.ui.text.TextStyle(), androidx.compose.ui.graphics.Color.Gray).text)
     }
 
-    @Test
-    fun `due urgency follows the due text`() {
-        assertEquals(Tone.Negative, dueUrgency("overdue by 2 days"))
-        assertEquals(Tone.Warning, dueUrgency("due today"))
-        assertEquals(Tone.Warning, dueUrgency("due in 3 days"))
-        assertEquals(Tone.Neutral, dueUrgency("due in 4 days"))
-    }
 }

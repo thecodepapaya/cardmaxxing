@@ -59,8 +59,8 @@ class FormatTest {
         val observed = Format.balanceProvenance(BalanceBasis.OBSERVED, 0, now.minusSeconds(7200), now)
         val estimated = Format.balanceProvenance(BalanceBasis.ESTIMATED, 3, now.minusSeconds(7200), now)
         assertEquals("Observed 2 h ago", observed)
-        assertEquals("Estimated · last observed 2 h ago, 3 transactions since", estimated)
-        assertEquals("Estimated · last observed 2 h ago, 1 transaction since", Format.balanceProvenance(BalanceBasis.ESTIMATED, 1, now.minusSeconds(7200), now))
+        assertEquals("Last observed 2 h ago, 3 transactions since", estimated)
+        assertEquals("Last observed 2 h ago, 1 transaction since", Format.balanceProvenance(BalanceBasis.ESTIMATED, 1, now.minusSeconds(7200), now))
         // D47: re-anchoring is silent.
         for (s in listOf(observed, estimated)) {
             for (word in listOf("changed", "corrected", "mismatch", "differ", "anchor")) assertFalse(s.lowercase().contains(word))

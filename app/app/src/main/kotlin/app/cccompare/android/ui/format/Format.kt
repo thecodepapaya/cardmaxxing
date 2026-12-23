@@ -103,11 +103,12 @@ object Format {
 
     /**
      * Balance provenance line (D46): whether the figure is what the SMS said or an estimate, and when it was last
-     * observed. Never mentions re-anchoring or disagreement (D47).
+     * observed. An estimate reads "Last observed yesterday, 3 transactions since": the `≈` and the "Estimated" chip
+     * beside it (`BalanceLine`) carry the word. Never mentions re-anchoring or disagreement (D47).
      */
     fun balanceProvenance(basis: BalanceBasis, eventsApplied: Int, observedAt: Instant, now: Instant): String = when (basis) {
         BalanceBasis.OBSERVED -> "Observed ${ago(observedAt, now)}"
-        BalanceBasis.ESTIMATED -> "Estimated · last observed ${ago(observedAt, now)}, " +
+        BalanceBasis.ESTIMATED -> "Last observed ${ago(observedAt, now)}, " +
             if (eventsApplied == 1) "1 transaction since" else "$eventsApplied transactions since"
     }
 

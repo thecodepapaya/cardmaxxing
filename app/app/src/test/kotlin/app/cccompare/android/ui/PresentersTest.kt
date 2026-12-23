@@ -48,7 +48,7 @@ class PresentersTest {
         val savings = s.balances.first { it.instrumentId == f.SAVINGS }
         assertTrue(savings.estimated)
         assertEquals("₹42,110", savings.amount)
-        assertTrue(savings.provenance.startsWith("Estimated · last observed"))
+        assertTrue(savings.provenance.startsWith("Last observed"))
         assertEquals("Observed 2 days ago", s.balances.first { it.instrumentId == f.HARBOR }.provenance)
 
         assertEquals(listOf(f.AURORA, f.HARBOR), s.dues.map { it.instrumentId })

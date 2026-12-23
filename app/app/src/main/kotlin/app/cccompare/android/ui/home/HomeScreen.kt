@@ -40,6 +40,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.cccompare.android.theme.CcTheme
 import app.cccompare.android.theme.Radii
 import app.cccompare.android.theme.Spacing
+import app.cccompare.android.ui.design.BalanceLine
 import app.cccompare.android.ui.design.AnimatedCount
 import app.cccompare.android.ui.design.CardGlyph
 import app.cccompare.android.ui.design.CardGroup
@@ -454,29 +455,21 @@ private fun AttentionLine(a: AttentionRow, onClick: () -> Unit) {
     )
 }
 
-/**
- * A balance with its provenance. Deliberately plain: a balance that was re-anchored looks like any other (D47). An
- * estimate carries `≈` and the "Estimated" chip; the caption still says when it was last observed (D46).
- */
+/** A balance row on Home: the shared [BalanceLine] with the card's glyph (or the bank tile for an account). */
 @Composable
 private fun BalanceItem(b: HomeBalanceRow, onClick: () -> Unit) {
-    ListRow(
-        headline = b.instrumentName,
-        supporting = b.label,
-        caption = b.caption,
+    BalanceLine(
+        label = b.label,
+        amount = b.amount,
+        provenance = b.caption,
+        estimated = b.estimated,
+        name = b.instrumentName,
         leading = {
             if (b.isCard) Glyph(b.last4, b.instrumentId)
             else Box(Modifier.width(GlyphWidth), contentAlignment = Alignment.Center) { IconTile(CcIcons.Bank) }
         },
-        trailing = {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                MoneyText(b.amount, estimated = b.estimated)
-                if (b.estimated) StatusChip("Estimated")
-            }
-        },
         onClick = onClick,
         onClickLabel = if (b.isCard) "Open card" else "Open account",
-        showChevron = false,
     )
 }
 
