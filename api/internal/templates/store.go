@@ -186,9 +186,13 @@ func insertCandidateTx(ctx context.Context, q queryer, t Template) (Template, bo
 	}
 	// Conflict on the pattern index or the id. Under READ COMMITTED a
 	// concurrent winner is visible now.
-	if existing, err := byPattern(ctx, q, t.EventType, t.Pattern, true); err == nil {
+	existing, err := byPattern(ctx, q, t.EventType, t.Pattern, true)
+	if err == nil {
 		got, err := addSender(ctx, q, existing, t)
 		return got, true, err
+	}
+	if !errors.Is(err, ErrNotFound) {
+		return Template{}, false, err
 	}
 	return Template{}, false, fmt.Errorf("templates: id %q is already used by a different template", t.ID)
 }
