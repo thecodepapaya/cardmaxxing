@@ -190,7 +190,8 @@ fun ThresholdProgress(
 
 /**
  * One line of a breakdown (ui-design.md "Breakdown"): coloured dot, label, amount, and a thin bar for its share.
- * Give consecutive rows consecutive [seriesIndex]es.
+ * Give consecutive rows consecutive [seriesIndex]es. For a card, pass the name as [label] and its last four as
+ * [digits]: the name ellipsizes, the digits never do.
  */
 @Composable
 fun BreakdownRow(
@@ -201,6 +202,7 @@ fun BreakdownRow(
     modifier: Modifier = Modifier,
     share: String? = null,
     contentPadding: PaddingValues = RowPadding,
+    digits: String = "",
 ) {
     val series = CcTheme.colors.series
     val color = series[Math.floorMod(seriesIndex, series.size)]
@@ -211,8 +213,9 @@ fun BreakdownRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Canvas(Modifier.size(8.dp)) { drawCircle(color) }
             Spacer(Modifier.width(Spacing.sm + 2.dp))
-            Text(label, Modifier.weight(1f).padding(end = Spacing.md), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // A card's name ellipsizes before its last four ([digits]) ever do.
+            NameWithDigits(label, digits, Modifier.weight(1f).padding(end = Spacing.md), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface)
             share?.let {
                 Text(it, style = CcTheme.numbers.small.copy(fontWeight = null), color = CcTheme.colors.inkFaint)
                 Spacer(Modifier.width(Spacing.sm))

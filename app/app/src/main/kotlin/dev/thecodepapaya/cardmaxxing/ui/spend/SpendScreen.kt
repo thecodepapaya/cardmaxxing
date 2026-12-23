@@ -64,6 +64,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.AmountTone
 import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedMoneyText
 import dev.thecodepapaya.cardmaxxing.ui.design.Banner
 import dev.thecodepapaya.cardmaxxing.ui.design.BreakdownRow
+import dev.thecodepapaya.cardmaxxing.ui.design.NameWithDigits
 import dev.thecodepapaya.cardmaxxing.ui.design.CcBottomSheet
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
 import dev.thecodepapaya.cardmaxxing.ui.design.ChipRow
@@ -308,7 +309,7 @@ private fun LazyListScope.populated(
             val c = CcTheme.colors
             Box(reflowItem().gutter().groupSlice(GroupPosition.of(i, rows.size), c.card, c.hairline, edgeTop = c.edgeTop, edgeBottom = c.edgeBottom)) {
                 BreakdownRow(
-                    r.label, r.amount, r.fraction, r.seriesIndex, share = r.share,
+                    r.name, r.amount, r.fraction, r.seriesIndex, share = r.share, digits = r.digits,
                     modifier = if (view == Breakdown.Card) Modifier.clickable(onClickLabel = "Show only ${r.label}") { onInstrument(InstrumentId(r.key)) }
                     else Modifier,
                 )
@@ -472,17 +473,17 @@ private fun TxnRow(t: SpendTxn, onClick: (() -> Unit)?, modifier: Modifier = Mod
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             Text(t.title, style = MaterialTheme.typography.bodyLarge, color = s.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
             // The whole line cross-fades when the category changes; the card half is identical, so only the
-            // category visibly swaps. One Text, so a long card name wraps as words, never as a stray " · ".
+            // category visibly swaps. One line: the card's name ellipsizes, its last four never do.
             ContentSwap(t.categoryLabel, label = "category") { category ->
                 val muted = s.onSurfaceVariant
                 val faint = CcTheme.colors.inkFaint
-                val line = remember(category, t.detail, muted, faint) {
+                val line = remember(category, t.detailName, muted, faint) {
                     buildAnnotatedString {
                         withStyle(SpanStyle(color = muted)) { append(category) }
-                        if (t.detail.isNotEmpty()) withStyle(SpanStyle(color = faint)) { append(" · "); append(t.detail) }
+                        if (t.detailName.isNotEmpty()) withStyle(SpanStyle(color = faint)) { append(" · "); append(t.detailName) }
                     }
                 }
-                Text(line, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                NameWithDigits(line, t.detailDigits, style = MaterialTheme.typography.bodyMedium, digitsColor = faint)
             }
         }
         Spacer(Modifier.width(Spacing.md))

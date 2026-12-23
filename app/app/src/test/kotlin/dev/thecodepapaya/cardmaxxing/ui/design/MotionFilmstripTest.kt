@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import dev.thecodepapaya.cardmaxxing.shell.AppNavigationBar
@@ -111,6 +112,96 @@ class MotionFilmstripTest : ScreenshotTest() {
                     Modifier.then(if (i == 0) Modifier.testTag("row") else Modifier),
                     supporting = if (i == 0) "3 waiting" else "What stays on this phone",
                     leading = { IconTile(if (i == 0) CcIcons.Review else CcIcons.Shield) },
+                    onClick = {},
+                )
+            }
+        }
+    }
+
+    /**
+     * [ContentSwap] inside a list item: the old content fades out first (90ms), the box then changes size while the
+     * card below follows it exactly (the scaffold's ListFold), and only then does the new content fade in. No frame
+     * shows both, and nothing is cut.
+     */
+    @Test fun contentSwap() {
+        var done by mutableStateOf(false)
+        captureFilmstrip(
+            "content_swap",
+            frames = listOf(0L, 40L, 80L, 120L, 170L, 220L, 300L, 450L),
+            heightDp = 420,
+            action = { done = true },
+        ) {
+            ScreenScaffold(title = "Swap") {
+                item(key = "swap", contentType = "swap") {
+                    CcCard(Modifier.animateItem().gutter()) {
+                        ContentSwap(done, label = "filmstrip") { d ->
+                            if (!d) {
+                                ListRow("Sending the scrubbed copy", supporting = "This takes a moment", leading = { IconTile(CcIcons.Refresh) }, contentPadding = androidx.compose.foundation.layout.PaddingValues())
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                                    ListRow("Template received", supporting = "The message was read on this phone", leading = { IconTile(CcIcons.CheckCircle, tone = Tone.Positive) }, contentPadding = androidx.compose.foundation.layout.PaddingValues())
+                                    Text("It now reads like any other bank SMS, and the next one from this sender is read on its own.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+                item(key = "below", contentType = "below") { InlineEmpty("The card below follows the size change.", Modifier.animateItem().gutter().padding(top = Spacing.md)) }
+            }
+        }
+    }
+
+    /**
+     * [AnimatedReveal] inside a list item: the card springs open and the items below stay glued to its bottom edge
+     * (no placement spring while the fold is held), so nothing slides over the opening card.
+     */
+    @Test fun revealInList() {
+        var open by mutableStateOf(false)
+        captureFilmstrip(
+            "reveal_in_list",
+            frames = listOf(0L, 40L, 80L, 120L, 180L, 260L, 400L, 700L),
+            heightDp = 560,
+            action = { open = true },
+        ) {
+            ScreenScaffold(title = "Reveal") {
+                item(key = "card", contentType = "card") {
+                    CcCard(Modifier.animateItem().gutter(), spacing = 0.dp) {
+                        DisclosureRow("Statement details", expanded = open, onToggle = { open = !open })
+                        AnimatedReveal(open) {
+                            Column(Modifier.padding(bottom = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                                KeyValueRow("Statement total", "₹42,300")
+                                KeyValueRow("Minimum due", "₹2,115")
+                                KeyValueRow("Paid so far", "₹10,000")
+                            }
+                        }
+                    }
+                }
+                sectionHeader("below", "Below")
+                groupedItems(listOf("Aurora Credit", "Harbor Credit"), key = { it }) { t ->
+                    ListRow(t, supporting = "Follows the card above", leading = { IconTile(CcIcons.Cards) }, onClick = {})
+                }
+            }
+        }
+    }
+
+    /**
+     * A row of a grouped list pressed: the slice's fill sinks with the row (not just the text inside), on the same
+     * springs as every press; the slices around it stay put.
+     */
+    @Test fun pressGroupedRow() = captureFilmstrip(
+        "press_grouped_row",
+        frames = listOf(0L, 30L, 60L, 120L, 160L, 200L, 260L, 400L),
+        heightDp = 320,
+        action = { composeRule.onNodeWithTag("middle").performTouchInput { down(center) } },
+        events = mapOf(120L to { composeRule.onNodeWithTag("middle").performTouchInput { up() } }),
+    ) {
+        ScreenScaffold(title = "Press") {
+            groupedItems(listOf(0, 1, 2), key = { it }, dividerInset = TileRowInset) { i ->
+                ListRow(
+                    listOf("Aurora Credit", "Harbor Credit", "Compass Debit")[i],
+                    Modifier.then(if (i == 1) Modifier.testTag("middle") else Modifier),
+                    supporting = "Tap to open",
+                    leading = { IconTile(CcIcons.Cards) },
                     onClick = {},
                 )
             }

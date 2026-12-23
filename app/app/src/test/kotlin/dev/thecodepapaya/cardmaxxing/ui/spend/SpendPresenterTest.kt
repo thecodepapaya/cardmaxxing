@@ -81,7 +81,11 @@ class SpendPresenterTest {
         // The row's split fields: the card (or the time with one card picked) beside the category, the rail under the amount.
         assertEquals("Aurora Credit\u00A0x4401", cafe.detail)
         assertEquals("Card", cafe.rail)
+        assertEquals("Aurora Credit", cafe.detailName)
+        assertEquals("x4401", cafe.detailDigits)
         assertEquals("6:42\u00A0PM", aurora.detail)
+        assertEquals("6:42\u00A0PM", aurora.detailName)
+        assertEquals("", aurora.detailDigits)
         assertEquals("Card", aurora.rail)
     }
 
@@ -96,10 +100,16 @@ class SpendPresenterTest {
     @Test fun filterLabelsAndChoices() {
         val s = build(SpendFilters(instrumentId = f.HARBOR, rail = Rail.UPI))
         assertEquals("Harbor Credit x7720", s.cardLabel)
-        assertEquals("UPI on Lakeshore Harbor Credit x7720 · 1 – 23 Dec · 1 spend", s.heroCaption)
+        // The card and rail picked are on the chips; the hero caption does not repeat them.
+        assertEquals("1 – 23 Dec · 1 spend", s.heroCaption)
         assertEquals("Meridian bank account x778", SpendPresenter.cardLabel(dev.thecodepapaya.cardmaxxing.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = true))
         assertEquals("Meridian bank account x778", SpendPresenter.cardLabel(dev.thecodepapaya.cardmaxxing.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = false))
-        assertEquals("Harbor Credit x7720", build().byCard.first { it.key == f.HARBOR.value }.label)
+        val harbor = build().byCard.first { it.key == f.HARBOR.value }
+        assertEquals("Harbor Credit x7720", harbor.label)
+        // Drawn in two parts, so the name can ellipsize and the last four never do.
+        assertEquals("Harbor Credit", harbor.name)
+        assertEquals("x7720", harbor.digits)
+        assertEquals("", build().byCategory.first().digits)
         assertEquals("Northwind credit card x9087", SpendPresenter.cardLabel(dev.thecodepapaya.cardmaxxing.ui.common.Names(f.catalog, f.instruments), f.NEW_CARD, medium = false))
         assertEquals("UPI", s.railLabel)
         assertTrue(s.filtered)

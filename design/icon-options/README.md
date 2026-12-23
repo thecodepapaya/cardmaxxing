@@ -12,6 +12,10 @@ Six launcher icon concepts for CardMaxxing (`dev.thecodepapaya.cardmaxxing`). Th
 - `build.py`: makes all of the files above (`python3 design/icon-options/build.py`; needs Google Chrome for the PNGs).
   Edit a concept's geometry there and run it again.
 
+**In use: concept 4, Slant Meter** (owner's choice, 2026-12-23, decision D79). Its layers are converted to VectorDrawables in
+`app/app/src/main/res/drawable/` (`ic_launcher_foreground`, `ic_launcher_background`, `ic_launcher_monochrome`, and `ic_brand_mark`,
+the bars alone), wired by `res/mipmap-anydpi/ic_launcher.xml` and `ic_launcher_round.xml`. The other five are kept as reference.
+
 ## Geometry and conversion notes
 
 - Canvas is 108x108 dp and masks show the central 72. Every mark is drawn in a box of about 48 dp, then scaled by

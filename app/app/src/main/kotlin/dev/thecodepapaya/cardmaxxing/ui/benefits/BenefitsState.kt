@@ -36,6 +36,13 @@ data class CardBenefitRow(
      * a count, the trailing "(1 of 2 used)". Built by [BenefitsPresenter.reason]; shown when the card is opened.
      */
     val reason: String = benefit.explanation,
+    /**
+     * What the row leads with. Every row of a Benefits section is the same kind of benefit ("Domestic airport lounge
+     * access" four times), so the card is the headline ([cardLabel]) and the kind ([kindLabel]) the line under it.
+     */
+    val headline: String = cardLabel,
+    /** The benefit's kind, the row's secondary line: the engine's title ("Domestic airport lounge access"). */
+    val kindLabel: String = benefit.title,
 ) {
     val type: BenefitType get() = benefit.type
 }

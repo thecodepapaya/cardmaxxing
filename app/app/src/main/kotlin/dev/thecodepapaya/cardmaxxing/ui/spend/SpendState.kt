@@ -60,6 +60,10 @@ data class AmountRow(
     val share: String = "",
     val shareOfTotal: Float = 0f,
     val seriesIndex: Int = 0,
+    /** [label] as drawn when it ends in a card's last four: the name part, ellipsized when short of room. */
+    val name: String = label,
+    /** The card's last four ("x7720") drawn after [name]; never ellipsized. Empty for categories and rails. */
+    val digits: String = "",
 )
 
 /**
@@ -82,6 +86,10 @@ data class SpendTxn(
     val detail: String = "",
     /** The rail under the amount: "UPI", "Card". */
     val rail: String = "",
+    /** [detail] as drawn: the card's name (or the time), ellipsized when short of room... */
+    val detailName: String = detail,
+    /** ...and the card's last four after it ("x7720"), never ellipsized. Empty when [detail] is the time. */
+    val detailDigits: String = "",
 )
 
 /** The transactions of one India day, newest first, with the day's net spend ([credit] when refunds outweigh it). */
@@ -188,7 +196,12 @@ object SpendPresenter {
      */
     fun cardSeries(id: InstrumentId): Int = Format.cardSeries(id)
 
-    private fun rows(map: Map<String, Long>, seriesOf: (String) -> Int, label: (String) -> String): List<AmountRow> {
+    private fun rows(
+        map: Map<String, Long>,
+        seriesOf: (String) -> Int,
+        parts: ((String) -> Pair<String, String>)? = null,
+        label: (String) -> String,
+    ): List<AmountRow> {
         val positive = map.filterValues { it > 0 }
         val max = positive.values.maxOrNull() ?: return emptyList()
         val sum = positive.values.sum()
@@ -197,6 +210,8 @@ object SpendPresenter {
                 AmountRow(
                     key = it.key,
                     label = label(it.key),
+                    name = parts?.invoke(it.key)?.first ?: label(it.key),
+                    digits = parts?.invoke(it.key)?.second.orEmpty(),
                     amount = wholeRupees(it.value),
                     fraction = (it.value.toDouble() / max).toFloat(),
                     share = percent(it.value, sum),
@@ -264,6 +279,8 @@ object SpendPresenter {
                 canRecategorise = merchantKey != null && catalogCategories.isNotEmpty(),
                 // A no-break space before the digits, so "x7720" never wraps away from its card name.
                 detail = if (filters.instrumentId == null) cardLabel(names, e.instrumentId, medium = false).replace(" x", "${NBSP}x") else at,
+                detailName = if (filters.instrumentId == null) cardParts(names, e.instrumentId).first else at,
+                detailDigits = if (filters.instrumentId == null) cardParts(names, e.instrumentId).second else "",
                 rail = rail,
             )
         }
@@ -292,14 +309,13 @@ object SpendPresenter {
             instrumentChoices = active.map { it.id to names.of(it) }.sortedBy { it.second },
             total = Format.money(Paise(net)),
             count = spends,
-            byCard = rows(byCard, { cardSeries(InstrumentId(it)) }) { cardLabel(names, InstrumentId(it), medium = false) },
+            byCard = rows(byCard, { cardSeries(InstrumentId(it)) }, { cardParts(names, InstrumentId(it)) }) { cardLabel(names, InstrumentId(it), medium = false) },
             byRail = rows(byRail, { Rail.valueOf(it).ordinal }) { Format.rail(Rail.valueOf(it)) },
             byCategory = rows(byCat, ::categorySeries) { categoryLabel(it) },
             transactions = txns,
             heroLabel = filters.period.heroLabel,
             heroCaption = buildString {
-                val scope = listOfNotNull(filters.rail?.let { Format.rail(it) }, filters.instrumentId?.let { cardLabel(names, it, medium = true) })
-                if (scope.isNotEmpty()) append(scope.joinToString(" on ")).append(" · ")
+                // The card and rail picked are on the chips right above the hero; the caption does not repeat them.
                 // No-break spaces keep "1 – 23 Dec", "4 spends" and "₹560 refunded" whole when the caption wraps.
                 append(windowText.replace(' ', NBSP))
                 append(" · ")
@@ -329,6 +345,13 @@ object SpendPresenter {
      * caption.
      */
     fun cardLabel(names: Names, id: InstrumentId, medium: Boolean): String = if (medium) names.of(id) else names.shortWithDigits(id)
+
+    /** [cardLabel]'s short form split for drawing: the name ("Harbor Credit") and the digits ("x7720"), kept apart so
+     * a row can ellipsize the name and never the digits. */
+    fun cardParts(names: Names, id: InstrumentId): Pair<String, String> {
+        val i = names.instrument(id) ?: return "Unknown" to ""
+        return names.short(i) to Format.last4(i.last4)
+    }
 
     private fun railOf(e: Event): Rail? = when (e) { is Spend -> e.rail; is Refund -> e.rail; else -> null }
     private fun categoryOf(e: Event): String? = when (e) { is Spend -> e.category; is Refund -> e.category; else -> null }

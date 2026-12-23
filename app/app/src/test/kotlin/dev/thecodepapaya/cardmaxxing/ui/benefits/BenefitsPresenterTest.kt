@@ -103,6 +103,14 @@ class BenefitsPresenterTest {
         assertEquals(3, other.map { it.key }.toSet().size)
     }
 
+    @Test fun rowsLeadWithTheCardAndPutTheKindUnderIt() {
+        // Every lounge row is "Domestic airport lounge access"; the card is what tells them apart, so it leads.
+        val lounge = BenefitsPreviewData.populated.loungeEntitlements.first()
+        assertEquals(lounge.cardLabel, lounge.headline)
+        assertEquals("Lakeshore Harbor Credit\u00A0x7720", lounge.headline)
+        assertEquals(lounge.benefit.title, lounge.kindLabel)
+    }
+
     @Test fun reasonsDropTheCardNameTheCardAlreadyShows() {
         val p = BenefitsPreviewData.populated
         val harbor = p.loungeEntitlements.first()

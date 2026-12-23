@@ -3,6 +3,7 @@ package dev.thecodepapaya.cardmaxxing.ui.design
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -25,7 +26,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
@@ -33,25 +33,64 @@ import dev.thecodepapaya.cardmaxxing.theme.Motion
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
 
+// =====================================================================================================================
+// The benefit family (ui-design.md "Benefit card"). One anatomy, two arrangements:
+//
+//   [BenefitCard]  everything visible: for a screen that shows a few benefits (Home "Spend to unlock", Card detail).
+//   [BenefitItem]  the same card with its detail (status, explanation) behind a tap: for a screen that lists many
+//                  benefits across cards (Benefits).
+//
+// Both draw, top to bottom: header (glyph tile tinted by the status tone, headline, supporting line, and on the
+// item a turning chevron), the one figure (rolling count + caption, else the progress slot, else the status chip),
+// the status line (status chip + caption) and the engine's explanation, then at most one action with the caption
+// beside it. Glyphs come only from [BenefitType.icon], tones only from [EntitlementStatus.tone].
+// =====================================================================================================================
+
 /**
- * The compact benefit card (ui-design.md "Compact benefit card") for screens that list many benefits across cards
- * (Benefits). Same content as [BenefitCard], arranged for scanning, with the explanation behind a tap:
- *
- * - Header: [icon] tile tinted by [statusTone], [title] (two lines at most) with [cardName] under it, and a chevron
- *   that turns on a spring when the card opens. The status chip is not in the header, so the title gets the width.
- * - The one figure that matters: a [RollingCount] (counts up on entrance, rolls when a visit is logged) with its [countCaption], else the [progress] slot
- *   ([ThresholdProgress] or [EarnCapProgress]), else the [status] chip itself.
- * - Details, shown while [expanded] through [AnimatedReveal]: the [status] chip (when a figure took its place above)
- *   with the [caption], then the engine's [explanation] (shortened by the presenter where the card is already named).
- * - At most one action (secondary button) with the [caption] beside it; the row collapses away through
- *   [AnimatedReveal] when the action stops applying (the last visit logged).
- *
- * The whole card toggles [onToggle]; TalkBack hears "Show details" / "Hide details" and the expanded state.
+ * The benefit card with everything visible (see the family note above). [headline] is what the screen leads with
+ * (the benefit's title where the screen is about one card; [supporting] names the card where several cards share the
+ * screen, the presenter keeping "x4401" with the word before it). The status chip sits with the caption under the
+ * figure, so the headline gets the full width beside the glyph and never wraps beside a chip.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BenefitCard(
+    headline: String,
+    status: String,
+    explanation: String,
+    modifier: Modifier = Modifier,
+    statusTone: Tone = Tone.Neutral,
+    icon: ImageVector = CcIcons.Sparkle,
+    supporting: String? = null,
+    count: Int? = null,
+    countCaption: String? = null,
+    caption: String? = null,
+    progress: (@Composable () -> Unit)? = null,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    actionDescription: String? = null,
+    onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
+) {
+    val hasAction = actionLabel != null && onAction != null
+    CcCard(modifier, onClick = onClick, onClickLabel = onClickLabel, spacing = Spacing.md) {
+        BenefitHeader(icon, statusTone, headline, supporting, chevronTurn = null)
+        BenefitFigure(status, statusTone, count, countCaption, progress)
+        BenefitDetails(status, statusTone, explanation, caption.takeIf { !hasAction }, showChip = count != null || progress != null)
+        if (hasAction) BenefitAction(actionLabel!!, onAction!!, actionDescription, caption, enabled = true)
+    }
+}
+
+/**
+ * The compact member of the family (see the note above) for screens that list many benefits across cards
+ * (Benefits): the same header (with a chevron that turns on a spring as it opens), the same figure, and the status
+ * line with the explanation shown while [expanded] through [AnimatedReveal]. The action row ("Log a visit" + caption)
+ * stays visible and collapses away through [AnimatedReveal] once the action no longer applies (the last visit
+ * logged), drawing the last action while it leaves. The whole card toggles [onToggle]; TalkBack hears "Show details"
+ * / "Hide details" and the expanded state.
+ */
 @Composable
 fun BenefitItem(
-    title: String,
+    headline: String,
     status: String,
     explanation: String,
     expanded: Boolean,
@@ -59,7 +98,7 @@ fun BenefitItem(
     modifier: Modifier = Modifier,
     statusTone: Tone = Tone.Neutral,
     icon: ImageVector = CcIcons.Sparkle,
-    cardName: String? = null,
+    supporting: String? = null,
     count: Int? = null,
     countCaption: String? = null,
     caption: String? = null,
@@ -69,7 +108,6 @@ fun BenefitItem(
     actionDescription: String? = null,
 ) {
     val hasAction = actionLabel != null && onAction != null
-    val hasFigure = count != null || progress != null
     val reduce = LocalReduceMotion.current
     val turn by animateFloatAsState(if (expanded) 180f else 0f, if (reduce) Motion.standard(0) else Motion.gentle(), label = "chevron")
     CcCard(
@@ -78,68 +116,104 @@ fun BenefitItem(
         onClickLabel = if (expanded) "Hide details" else "Show details",
         spacing = Spacing.md,
     ) {
-        Row(verticalAlignment = Alignment.Top) {
-            IconTile(icon, tone = statusTone)
-            Spacer(Modifier.width(Spacing.md))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                cardName?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            Spacer(Modifier.width(Spacing.sm))
-            Icon(
-                CcIcons.ChevronDown,
-                contentDescription = null,
-                modifier = Modifier.padding(top = Spacing.xxs).size(Sizes.icon).graphicsLayer { rotationZ = turn },
-                tint = CcTheme.colors.inkFaint,
-            )
-        }
-        when {
-            count != null -> Row(Modifier.clearAndSetSemantics { contentDescription = "$count ${countCaption.orEmpty()}".trim() }) {
-                RollingCount(count.toString(), Modifier.alignByBaseline(), style = CcTheme.numbers.large, color = MaterialTheme.colorScheme.onSurface)
-                countCaption?.let {
-                    Spacer(Modifier.width(Spacing.sm))
-                    Text(it, Modifier.alignByBaseline().weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            progress != null -> progress()
-            else -> StatusChip(status, tone = statusTone)
-        }
+        BenefitHeader(icon, statusTone, headline, supporting, chevronTurn = { turn })
+        BenefitFigure(status, statusTone, count, countCaption, progress)
         AnimatedReveal(expanded) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                val captionHere = caption != null && !hasAction
-                if (hasFigure || captionHere) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (hasFigure) StatusChip(status, tone = statusTone)
-                        if (captionHere) Text(caption!!, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
-                    }
-                }
-                Text(explanation, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                BenefitDetails(status, statusTone, explanation, caption.takeIf { !hasAction }, showChip = count != null || progress != null)
             }
         }
         // Keep drawing the last action while its row collapses, so the button leaves with the row instead of vanishing.
         val held = remember { arrayOfNulls<HeldAction>(1) }
         if (hasAction) held[0] = HeldAction(actionLabel!!, onAction!!, actionDescription)
         AnimatedReveal(hasAction) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                held[0]?.let { a ->
-                    SecondaryButton(
-                        a.label,
-                        { if (hasAction) a.onClick() },
-                        modifier = if (a.description != null) Modifier.semantics { contentDescription = a.description } else Modifier,
-                        icon = CcIcons.Plus,
-                    )
-                }
-                caption?.let {
-                    Spacer(Modifier.width(Spacing.md))
-                    Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, textAlign = TextAlign.End)
-                }
+            held[0]?.let { a -> BenefitAction(a.label, a.onClick, a.description, caption, enabled = hasAction) }
+        }
+    }
+}
+
+/** Header: glyph tile, headline (two lines at most) over the supporting line, and the item's chevron. */
+@Composable
+private fun BenefitHeader(icon: ImageVector, tone: Tone, headline: String, supporting: String?, chevronTurn: (() -> Float)?) {
+    Row(verticalAlignment = Alignment.Top) {
+        IconTile(icon, tone = tone)
+        Spacer(Modifier.width(Spacing.md))
+        Column(Modifier.weight(1f).padding(top = Spacing.xxs), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+            Text(headline, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            supporting?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
+        }
+        if (chevronTurn != null) {
+            Spacer(Modifier.width(Spacing.sm))
+            Icon(
+                CcIcons.ChevronDown,
+                contentDescription = null,
+                modifier = Modifier.padding(top = Spacing.xs).size(Sizes.icon).graphicsLayer { rotationZ = chevronTurn() },
+                tint = CcTheme.colors.inkFaint,
+            )
+        }
+    }
+}
+
+/**
+ * The one figure: a rolling count with its caption (a used-up 0 drawn muted, so "nothing left" does not shout),
+ * else the progress slot, else the status chip. TalkBack reads count and caption as one sentence.
+ */
+@Composable
+private fun BenefitFigure(status: String, tone: Tone, count: Int?, countCaption: String?, progress: (@Composable () -> Unit)?) {
+    when {
+        count != null -> Row(Modifier.clearAndSetSemantics { contentDescription = "$count ${countCaption.orEmpty()}".trim() }) {
+            RollingCount(
+                count.toString(),
+                Modifier.alignByBaseline(),
+                style = CcTheme.numbers.large,
+                color = if (count > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            countCaption?.let {
+                Spacer(Modifier.width(Spacing.sm))
+                Text(it, Modifier.alignByBaseline().weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        progress != null -> progress()
+        else -> StatusChip(status, tone = tone)
+    }
+}
+
+/** The status chip (when a figure took its place) with the caption beside it, then the engine's explanation. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColumnScope.BenefitDetails(status: String, tone: Tone, explanation: String, caption: String?, showChip: Boolean) {
+    if (showChip || caption != null) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (showChip) StatusChip(status, tone = tone)
+            caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
+        }
+    }
+    Text(explanation, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/**
+ * The one action (secondary button) with the caption ("Valid till 31 Dec") at the end of its line; when both do not
+ * fit (font scale 1.3) the caption moves under the button whole instead of wrapping into a narrow column.
+ */
+@Composable
+private fun BenefitAction(label: String, onClick: () -> Unit, description: String?, caption: String?, enabled: Boolean) {
+    EndOrBelow(endAlign = Alignment.Start) {
+        SecondaryButton(
+            label,
+            { if (enabled) onClick() },
+            modifier = if (description != null) Modifier.semantics { contentDescription = description } else Modifier,
+            icon = CcIcons.Plus,
+        )
+        if (caption != null) {
+            Text(caption, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 1, softWrap = false)
+        } else {
+            Spacer(Modifier)
         }
     }
 }

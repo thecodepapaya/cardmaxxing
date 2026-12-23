@@ -31,13 +31,13 @@ fun BenefitRowCard(
     val earnValue = row.earnValue
     val canLog = row.canLogUse && onLogUse != null
     BenefitCard(
-        title = row.title,
+        headline = row.title,
         status = row.statusLabel,
         explanation = row.explanation,
         modifier = modifier,
         statusTone = row.status.tone(),
         icon = row.type.icon(),
-        cardName = cardLabel,
+        supporting = cardLabel,
         count = row.count,
         countCaption = row.countCaption,
         caption = row.caption,

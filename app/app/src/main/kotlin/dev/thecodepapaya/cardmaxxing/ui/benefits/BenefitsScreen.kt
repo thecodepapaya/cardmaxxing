@@ -96,12 +96,12 @@ fun BenefitsScreen(
 
     ScreenScaffold(title = "Benefits", listState = listState, snackbarHostState = snackbar) {
         when {
-            state.loading -> item(key = "loading", contentType = "loading") { BenefitsSkeleton() }
+            state.loading -> item(key = "loading", contentType = "loading") { BenefitsSkeleton(Modifier.animateItem()) }
             state.error -> item(key = "error", contentType = "state") {
                 ErrorState(
                     "Couldn't load your benefits",
                     "Something went wrong reading the data on this phone. Nothing was lost.",
-                    Modifier.padding(top = Spacing.xxl),
+                    Modifier.animateItem().padding(top = Spacing.xxl),
                     onRetry = onRetry,
                 )
             }
@@ -109,7 +109,7 @@ fun BenefitsScreen(
                 EmptyState(
                     "Card catalog on its way",
                     "Lounge visits, milestones and fee waivers appear once the card catalog downloads. It downloads in the background on the next sync.",
-                    Modifier.padding(top = Spacing.xxl),
+                    Modifier.animateItem().padding(top = Spacing.xxl),
                     icon = CcIcons.Refresh,
                 )
             }
@@ -119,7 +119,7 @@ fun BenefitsScreen(
                     if (unmatched) "Match your cards to see benefits" else "No benefits yet",
                     if (unmatched) "Choose which card each of yours is. Its lounge visits, milestones and fee waivers then show up here."
                     else "Cards appear once a bank SMS mentions them. Their lounge visits, milestones and fee waivers then show up here.",
-                    Modifier.padding(top = Spacing.xxl),
+                    Modifier.animateItem().padding(top = Spacing.xxl),
                     icon = CcIcons.Benefits,
                     actionLabel = if (unmatched) "Open Cards" else null,
                     onAction = onOpenCards,
@@ -173,7 +173,7 @@ private fun LazyListScope.content(
         sectionHeader("lounges", "Lounges your cards open")
         if (state.loungeTotal > SEARCH_FROM || state.query.isNotEmpty()) {
             item(key = "lounge-search", contentType = "search") {
-                SearchField(state.query, onQuery, "City, airport or station code", Modifier.gutter().padding(top = Spacing.xs, bottom = Spacing.xs))
+                SearchField(state.query, onQuery, "City, airport or station code", Modifier.animateItem().gutter().padding(top = Spacing.xs, bottom = Spacing.xs))
             }
         }
         if (state.loungeGroups.isEmpty()) {

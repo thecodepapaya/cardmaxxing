@@ -233,37 +233,3 @@ fun CardBalanceRow(
         }
     }
 }
-
-/**
- * Two pieces on one line, the second at the end, when both fit at their natural width; otherwise the second drops
- * under the first ([endAlign]: at the end or the start of its own line), so nothing wraps into a narrow column beside
- * it at large font sizes. Exactly two children.
- */
-@Composable
-private fun EndOrBelow(endAlign: Alignment.Horizontal, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val gap = Spacing.md
-    val rowGap = Spacing.xxs
-    androidx.compose.ui.layout.Layout(content, modifier.fillMaxWidth()) { measurables, constraints ->
-        val (first, second) = measurables
-        val w = constraints.maxWidth
-        val gapPx = gap.roundToPx()
-        val secondP = second.measure(constraints.copy(minWidth = 0, minHeight = 0))
-        val fits = first.maxIntrinsicWidth(constraints.maxHeight) + gapPx + secondP.width <= w
-        if (fits) {
-            val firstP = first.measure(constraints.copy(minWidth = 0, minHeight = 0, maxWidth = (w - gapPx - secondP.width).coerceAtLeast(0)))
-            val h = maxOf(firstP.height, secondP.height)
-            layout(w, h) {
-                firstP.placeRelative(0, (h - firstP.height) / 2)
-                secondP.placeRelative(w - secondP.width, (h - secondP.height) / 2)
-            }
-        } else {
-            val firstP = first.measure(constraints.copy(minWidth = 0, minHeight = 0))
-            val gapY = if (secondP.height > 0) rowGap.roundToPx() else 0
-            layout(w, firstP.height + gapY + secondP.height) {
-                firstP.placeRelative(0, 0)
-                val x = if (endAlign == Alignment.End) w - secondP.width else 0
-                secondP.placeRelative(x, firstP.height + gapY)
-            }
-        }
-    }
-}

@@ -193,8 +193,8 @@ fun BenefitsPage() = Page {
     }
     // The one benefit card, in each of its shapes: count and action, gate, earn cap, needs setup.
     BenefitCard(
-        title = "Domestic airport lounge",
-        cardName = "Northwind Aurora Credit\u00A0x4401",
+        headline = "Domestic airport lounge",
+        supporting = "Northwind Aurora Credit\u00A0x4401",
         status = "Available",
         statusTone = EntitlementStatus.UNLOCKED.tone(),
         icon = BenefitType.DOMESTIC_AIRPORT_LOUNGE.icon(),
@@ -208,8 +208,8 @@ fun BenefitsPage() = Page {
         modifier = Modifier.gutter(),
     )
     BenefitCard(
-        title = "Renewal fee waiver",
-        cardName = "Lakeshore Harbor Rewards\u00A0x7720",
+        headline = "Renewal fee waiver",
+        supporting = "Lakeshore Harbor Rewards\u00A0x7720",
         status = "In progress",
         statusTone = EntitlementStatus.IN_PROGRESS.tone(),
         icon = BenefitType.FEE_WAIVER.icon(),
@@ -219,8 +219,8 @@ fun BenefitsPage() = Page {
         modifier = Modifier.gutter(),
     )
     BenefitCard(
-        title = "5% cashback on dining",
-        cardName = "Cedar Platinum\u00A0x5531",
+        headline = "5% cashback on dining",
+        supporting = "Cedar Platinum\u00A0x5531",
         status = "Cap reached",
         statusTone = EntitlementStatus.CAPPED.tone(),
         icon = BenefitType.CASHBACK.icon(),
@@ -230,8 +230,8 @@ fun BenefitsPage() = Page {
         modifier = Modifier.gutter(),
     )
     BenefitCard(
-        title = "Railway lounge access",
-        cardName = "Meadow Debit\u00A0x1093",
+        headline = "Railway lounge access",
+        supporting = "Meadow Debit\u00A0x1093",
         status = "Needs setup",
         statusTone = EntitlementStatus.NEEDS_SETUP.tone(),
         icon = BenefitType.RAILWAY_LOUNGE.icon(),

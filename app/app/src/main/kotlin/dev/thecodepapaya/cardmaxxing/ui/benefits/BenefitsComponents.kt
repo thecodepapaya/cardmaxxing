@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.Role
 import dev.thecodepapaya.cardmaxxing.theme.Radii
 import dev.thecodepapaya.cardmaxxing.ui.design.RollingCount
 import dev.thecodepapaya.cardmaxxing.ui.design.BenefitItem
+import dev.thecodepapaya.cardmaxxing.ui.design.ActionBesideOrBelow
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
 import dev.thecodepapaya.cardmaxxing.ui.design.EarnCapProgress
 import dev.thecodepapaya.cardmaxxing.ui.design.ThresholdProgress
@@ -66,7 +67,8 @@ internal val LOUNGE_DIVIDER_INSET = TileRowInset
 
 /**
  * One benefit on one of the user's cards as the design system's compact [BenefitItem]: the same [BenefitRow] that
- * Card detail and Home draw (glyph, tone, count, gate or earn progress, caption), the card's name under the title,
+ * Card detail and Home draw (glyph, tone, count, gate or earn progress, caption), the card's name as the headline and
+ * the benefit's kind under it,
  * the engine's reason shortened by the presenter ([CardBenefitRow.reason]) behind a tap, and for an available lounge
  * visit the one-tap log.
  */
@@ -82,7 +84,8 @@ internal fun CardBenefitItem(
     val gate = b.gate
     val earnValue = b.earnValue
     BenefitItem(
-        title = b.title,
+        // Within a section every row is the same kind of benefit, so the card leads and the kind is secondary.
+        headline = row.headline,
         status = b.statusLabel,
         explanation = row.reason,
         expanded = expanded,
@@ -90,7 +93,7 @@ internal fun CardBenefitItem(
         modifier = modifier,
         statusTone = b.status.tone(),
         icon = b.type.icon(),
-        cardName = row.cardLabel,
+        supporting = row.kindLabel,
         count = b.count,
         countCaption = b.countCaption,
         caption = b.caption,
@@ -169,13 +172,23 @@ internal fun UnmatchedNotice(count: Int, onOpenCards: () -> Unit, modifier: Modi
     ) {
         Icon(CcIcons.Alert, contentDescription = null, Modifier.size(Sizes.icon), tint = Tone.Warning.colors().content)
         Spacer(Modifier.width(Spacing.md))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-            Text(if (count == 1) "1 card isn't matched" else "$count cards aren't matched", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            Text(if (count == 1) "Its benefits aren't counted yet" else "Their benefits aren't counted yet", style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
-        }
-        Spacer(Modifier.width(Spacing.sm))
-        Text("Match", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1)
-        Icon(CcIcons.ChevronRight, contentDescription = null, Modifier.size(Sizes.iconSmall + Spacing.xxs), tint = MaterialTheme.colorScheme.primary)
+        // "Match" sits at the end while that costs the text no extra line; at font scale 1.3 it drops under it.
+        ActionBesideOrBelow(
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+                    Text(if (count == 1) "1 card isn't matched" else "$count cards aren't matched", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                    Text(if (count == 1) "Its benefits aren't counted yet" else "Their benefits aren't counted yet", style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+                }
+            },
+            action = {
+                Row(Modifier.heightIn(min = Sizes.touch - Spacing.md), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Match", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                    Icon(CcIcons.ChevronRight, contentDescription = null, Modifier.size(Sizes.iconSmall + Spacing.xxs), tint = MaterialTheme.colorScheme.primary)
+                }
+            },
+            modifier = Modifier.weight(1f),
+            gap = Spacing.sm,
+        )
     }
 }
 
@@ -253,9 +266,9 @@ private fun AccessChip(a: LoungeAccess) {
 
 /** Loading state shaped like the populated screen: the hero's two counts, a section title, two compact benefit cards. */
 @Composable
-internal fun BenefitsSkeleton() {
+internal fun BenefitsSkeleton(modifier: Modifier = Modifier) {
     Column(
-        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading benefits" },
+        modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading benefits" },
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         Column(Modifier.gutter().padding(top = Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
