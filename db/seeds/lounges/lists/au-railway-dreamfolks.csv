@@ -1,0 +1,7 @@
+ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,inferred,note
+4,Executive Lounge,Platform 6 -7,railway,MAS,Chennai Central,Chennai,,,,,"Chennai Central Railway Station; Platform 6-7 cannot be written as one platform, so no terminal"
+5,IRCTC Lounge,Platform 5,railway,DLI,Old Delhi Railway Station,Delhi,PF5,,,,
+6,IRCTC Executive Lounge,Platform 1,railway,JP,Jaipur Junction,Jaipur,PF1,,,,
+7,IRCTC Executive Lounge,Platform 8,railway,SDAH,Sealdah,Kolkata,PF8,,,,
+8,IRCTC Executive Lounge,Platform 1,railway,MDU,Madurai Junction,Madurai,PF1,,,,
+9,IRCTC Executive Lounge,Platform 1,railway,BSB,Varanasi Junction (Varanasi Cantt),Varanasi,PF1,,,,station listed as Varanasi Cantt Railway Station

@@ -1,0 +1,26 @@
+ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,inferred,note
+1,Executive Lounge,Platform 1,railway,AGC,Agra Cantt,Agra,PF1,,IRCTC Executive Lounge,name,"Agra Cantonment, Platform 1: IRCTC's executive lounge there (IRCTC press release, BOBCARD list)"
+2,Premium Lounge,Platform 2,railway,ASN,Asansol Junction,Asansol,PF2,,,,
+3,Beverage Lounge,Platform 5,railway,ASN,Asansol Junction,Asansol,PF5,,,,
+4,Refreshing Lounge,Platform 5,railway,ASN,Asansol Junction,Asansol,PF5,,,,
+5,The Stuti Luxury Lounge,Platform 1,railway,BPL,Bhopal Junction,Bhopal,PF1,,,,station Bhopal Railway Station; code BPL assigned by us
+6,Executive Lounge,Platform 1,railway,BYNR,Byndoor Railway Station,Byndoor,PF1,,,,station code BYNR assigned by us (low confidence; see GAPS.md)
+7,Executive Lounge,Platform 6 -7,railway,MAS,Chennai Central,Chennai,,,,,"Platform 6-7 (concourse between them) cannot be written as one platform, so no terminal; station code MAS assigned by us"
+8,Executive Lounge,Platform 1,railway,CHI,Chiplun Railway Station,Chiplun,PF1,,,,station code CHI assigned by us (low confidence; see GAPS.md)
+9,IRCTC Lounge,Platform 5,railway,DLI,Old Delhi Railway Station,Delhi,PF5,,,,station code DLI assigned by us
+10,Executive Lounge and TFC,Platform 1,railway,DWK,Dwarka Railway Station,Dwarka,PF1,,,,station code DWK assigned by us (low confidence; see GAPS.md)
+11,IRCTC Executive Lounge,Platform 1,railway,JP,Jaipur Junction,Jaipur,PF1,,,,
+12,Namah AC Waiting Lounge,Platform 6,railway,JBP,Jabalpur Junction,Jabalpur,PF6,,,,station code JBP assigned by us
+13,Executive Lounge,Platform 1,railway,KHED,Khed Railway Station,Khed,PF1,,,,station code KHED assigned by us (low confidence; see GAPS.md)
+14,IRCTC Executive Lounge,Platform 8,railway,SDAH,Sealdah,Kolkata,PF8,,,,"kept separate from the Sealdah Platform 1 lounge in the BOBCARD list: platforms differ (see GAPS.md)"
+15,IRCTC Executive Lounge,Platform 1,railway,MDU,Madurai Junction,Madurai,PF1,,,,
+16,INEJ Digital Lounge,Platform 1,railway,MMCT,Mumbai Central,Mumbai,PF1,,,,station code MMCT assigned by us
+17,AC Waiting Hall,Platform 1,railway,NK,Nashik Road,Nashik,PF1,,,,station code NK assigned by us
+18,Executive Lounge,Platform 1,railway,KRMI,Karmali,North Goa,PF1,,,,station code KRMI assigned by us (low confidence; see GAPS.md)
+19,Executive Lounge,Platform 1,railway,THVM,Thivim,North Goa,PF1,,,,station code THVM assigned by us (low confidence; see GAPS.md)
+20,Executive Lounge,NA,railway,RN,Ratnagiri,Ratnagiri,,,,,platform given as NA; station code RN assigned by us
+21,Namah AC Waiting Lounge,Platform 1,railway,STA,Satna,Satna,PF1,,,,station code STA assigned by us
+22,Executive Lounge,Platform 1,railway,MAO,Madgaon,South Goa,PF1,,,,station code MAO assigned by us
+23,Executive Lounge,Platform 1,railway,UD,Udupi,Udupi,PF1,,,,station code UD assigned by us (low confidence; see GAPS.md)
+24,INEJ Digital Lounge,Platform 1,railway,BRC,Vadodara Junction,Vadodara,PF1,,,,station code BRC assigned by us
+25,IRCTC Executive Lounge,Platform 1,railway,BSB,Varanasi Junction (Varanasi Cantt),Varanasi,PF1,,,,"unnumbered last row of the list; station listed as Varanasi Cantt Railway Station, code BSB assigned by us"

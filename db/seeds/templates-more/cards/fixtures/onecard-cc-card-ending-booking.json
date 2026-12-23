@@ -26,9 +26,9 @@
         }
       },
       "priority": 90,
-      "status": "active",
+      "status": "candidate",
       "origin": "curated",
-      "description": "Older OneCard spend wording: 'You've made a booking of Rs. X on MERCHANT on card ending XXNNNN', 'You've fueled up for Rs. X at MERCHANT on card ending XXNNNN'. Known only from an open-source parser's documentation; see GAPS.md."
+      "description": "Older OneCard spend wording: 'You've made a booking of Rs. X on MERCHANT on card ending XXNNNN', 'You've fueled up for Rs. X at MERCHANT on card ending XXNNNN'. Known only from an open-source parser's documentation, so seeded as candidate (not in the shared feed) until a captured message confirms it; see GAPS.md."
     }
   ],
   "sender": "CP-ONECRD-S",

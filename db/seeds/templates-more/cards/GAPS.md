@@ -30,7 +30,7 @@ Nothing below is in `senders.json` or `templates/` unless stated. No sender head
 | BOBCARD | "BOBCARD **NNNN statement for ... is ready ... no payment due ... Min. due: Rs X" | Seen only as a regular-expression rule in another project, not as message text. |
 | BOBCARD | Due reminders | No text found. |
 | OneCard | Payment received ("Hola! that was sweet. We have received payment against your OneCard for Rs.X on dd Mon yyyy.") and reversals | No card digits. Kept as negative samples. |
-| OneCard | `onecard-cc-card-ending-v1` ("You've made a booking of Rs. X on MERCHANT on card ending XXNNNN", "You've fueled up for ...") | Known only from an open-source parser's documentation comments, not from a captured message. Shipped at priority 90 so the confirmed formats are tried first; withdraw it if it never matches. |
+| OneCard | `onecard-cc-card-ending-v1` ("You've made a booking of Rs. X on MERCHANT on card ending XXNNNN", "You've fueled up for ...") | Known only from an open-source parser's documentation comments, not from a captured message. Seeded with status `candidate` (priority 90), so it stays out of the shared feed until a captured message confirms it and a reviewer sets it `active`. |
 | RBL Bank | Payment received, statement, due reminder, UPI-on-RuPay-card spend | Only one masked spend message was found. RBL's card-alert header is RBLCRD per press reports of BP-RBLCRD (2021); the template also lists RBLBNK in case card alerts arrive from it. |
 | Standard Chartered | UPI credits, debit card spends, balance alerts | No text found. |
 | IDBI Bank | AutoPay mandate debit ("Your account has been successfully debited with Rs X on dd-Mon-yy towards MERCHANT for AutoPay MANDATE, RRN N") | No account digits. Kept as a negative sample. |
@@ -39,10 +39,11 @@ Nothing below is in `senders.json` or `templates/` unless stated. No sender head
 | Federal Bank | "Rs 1500 withdrawn@ LOCATION on 21JAN26 17:59 Bal Rs Y Ref N" (ATM) and "Rs X debited via UPI on ... to VPA ..." | No account or card digits. |
 | slice | "Rs. X has been credited to your A/c xxNNNN from PAYER on dd-Mon-yy via RTGS (Ref ID: ...)" | Seen once; different word order from the IMPS/UPI credits. Not templated yet. |
 | slice | Card repayment ("Repayment of Rs.X received for the slice credit card"), autopay bill paid, transfer from the slice account to the card | No card digits, or not an event the spec models. |
-| slice | SLCBNK header | Known from an open-source parser's sender rule ("e.g. VA-SLCBNK-S"), not from a captured message. Registered because the slice templates are shared across its headers; drop it if it proves wrong. |
+| slice | SLCBNK header | Known from an open-source parser's sender rule ("e.g. VA-SLCBNK-S"), not from a captured message. Registered with `"confirmed": false` because the slice templates are shared across its headers; drop it if it proves wrong. |
 
 ## Spec observations
 
+- BOBCARD: UPI spends on a RuPay BOBCARD send the same text as card spends ("ALERT: INR X spent on your BOBCARD ending NNNN at MERCHANT ..."), so `bobcard-cc-spend-v1` cannot tell them apart and records both as rail `card`. Where UPI-on-RuPay credit earns differently, a UPI spend may get the wrong reward or benefit result. If a distinguishing token is found later, add a rail `upi` template with a higher priority.
 - 7.1 `card_last4` cannot express issuers that print five masked digits (Amex). See above.
 - 3: `spend`, `refund` and `payment_received` require an instrument. Several card-first brands (Scapia, Jupiter Edge, OneCard payments, SBI Card BBPS payments) print none, so their messages always fall through to the LLM or review path.
 - server-interfaces.md 3.2 loads only top-level `SEEDS_DIR/*.sql`; `cards.sql` (like `banks.sql` and `db/seeds/templates/seed.sql`) needs the integration step to place it.

@@ -61,7 +61,7 @@ class SmsBacklogProcessorTest {
     }
 
     @Test
-    fun `slow stages run for pending, deferred and backend-failed items; backend failures have no attempt cap`() = runTest {
+    fun `slow stages run for pending, deferred and backend-failed items, backend failures have no attempt cap`() = runTest {
         val report = SmsBacklogProcessor(pipeline, queries, null, derived).run(reparse = false, canReadInbox = false)
 
         assertEquals(ids("pending", "review-consent", "review-backend", "review-tired"), pipeline.retried.map { it.first })

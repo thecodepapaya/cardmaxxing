@@ -64,7 +64,7 @@ class SmsIngestionTest {
             seen += id in inFlight
             FakePipeline.parsed(id)
         }
-        SmsIngestion(senderFilter(), pipeline, derived, consent, { null }, inFlight).onArrival(listOf(incoming(MATCHING_BODY)))
+        SmsIngestion(senderFilter(), pipeline, derived, consent, inFlight) { null }.onArrival(listOf(incoming(MATCHING_BODY)))
         assertEquals(listOf(true), seen)
         assertFalse(id in inFlight)
     }

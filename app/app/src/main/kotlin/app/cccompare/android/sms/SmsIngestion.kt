@@ -22,10 +22,10 @@ class SmsIngestion(
     private val pipeline: SmsPipeline,
     private val derived: DerivedViewsRefresher,
     private val consent: GatedConsent,
-    /** The scrubbed text of a stored message exactly as it would be sent, or null when the message is unknown. */
-    private val scrubbedPreview: suspend (RawSmsId) -> String?,
     /** Shared with [SmsBacklogProcessor] so the batch skips messages being processed here. */
     private val inFlight: InFlightIds = InFlightIds(),
+    /** The scrubbed text of a stored message exactly as it would be sent, or null when the message is unknown. */
+    private val scrubbedPreview: suspend (RawSmsId) -> String?,
 ) {
     /** True when [header] belongs to a registered, non-promotional sender. No I/O. */
     fun accepts(header: String): Boolean = senderFilter.accept(header) != null

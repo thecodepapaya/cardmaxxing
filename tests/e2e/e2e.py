@@ -430,18 +430,41 @@ def q1(dsn: str, sql: str, params: tuple = ()) -> dict | None:
     return rows[0] if rows else None
 
 
-def apply_migrations_like_api(dsn: str) -> None:
+def flatten_seeds(stack: Stack) -> Path:
+    """The API applies SEEDS_DIR/*.sql only (server-interfaces.md 3.2) while
+    db/seeds keeps its SQL in per-topic subdirectories. Produce the flattened
+    set exactly as the API image does (deploy/api.Dockerfile, seeds-export
+    stage, the same command as `make seeds`)."""
+    if shutil.which("docker") is None:
+        raise Skip("docker is not on PATH")
+    out = stack.tmp / "seeds"
+    run = subprocess.run(
+        ["docker", "build", "-q", "-f", str(REPO / "deploy" / "api.Dockerfile"),
+         "--target", "seeds-export", "--output", f"type=local,dest={out}", str(REPO)],
+        capture_output=True, text=True, check=False, timeout=600)
+    if run.returncode != 0:
+        raise AssertionError(f"docker build --target seeds-export failed: {run.stderr.strip()[-800:]}")
+    want = sorted(SEEDS_DIR.rglob("*.sql"))
+    got = sorted(out.glob("*.sql"))
+    check(len(got) == len(want) and want,
+          f"flattened {len(got)} seed files, db/seeds holds {len(want)}")
+    for src in want:
+        check(any(g.read_bytes() == src.read_bytes() for g in got),
+              f"{src.relative_to(REPO)} is missing from the flattened seeds")
+    return out
+
+
+def apply_migrations_like_api(dsn: str, seeds_dir: Path) -> None:
     """Fallback used only when the API cannot run: applies db/migrations and
-    db/seeds exactly as server-interfaces.md 3.2 describes the API's runner, so
-    the scraper half of the test can still run."""
+    the flattened seeds exactly as server-interfaces.md 3.2 describes the API's
+    runner, so the scraper half of the test can still run."""
     with psycopg.connect(dsn, autocommit=True) as c:
         c.execute("SELECT pg_advisory_lock(hashtext('schema_migrations'))")
         c.execute("CREATE TABLE IF NOT EXISTS schema_migrations "
                   "(name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())")
         done = {r[0] for r in c.execute("SELECT name FROM schema_migrations")}
         batches = [(p, p.stem) for p in sorted(MIGRATIONS_DIR.glob("*.sql"))]
-        if SEEDS_DIR.is_dir():
-            batches += [(p, f"seed:{p.stem}") for p in sorted(SEEDS_DIR.glob("*.sql"))]
+        batches += [(p, f"seed:{p.stem}") for p in sorted(seeds_dir.glob("*.sql"))]
         for path, name in batches:
             if name in done:
                 continue
@@ -471,6 +494,7 @@ class Ctx:
     schemas: Schemas | None = None
     dsn: str = ""
     docs_base: str = ""
+    seeds_dir: Path | None = None
     fake_bin: Path | None = None
     api_bin: Path | None = None
     fake_scraper: str = ""
@@ -534,6 +558,11 @@ def phase_infrastructure(ctx: Ctx) -> None:
             ctx.doc_sha[name] = hashlib.sha256((DOCS_DIR / name).read_bytes()).hexdigest()
     r.run("I2", "local issuer-document server serves 2 PDFs and 1 HTML page", docs)
 
+    def seeds() -> None:
+        ctx.seeds_dir = flatten_seeds(ctx.stack)
+    r.run("I2b", "db/seeds flattened as the API image does (deploy/api.Dockerfile seeds-export)",
+          seeds)
+
     def fake() -> None:
         ctx.fake_bin = go_build(ctx.stack, FAKE_DIR, ".", "fake-openrouter")
         ctx.fake_scraper = start_fake(ctx.stack, ctx.fake_bin, "fake-openrouter-scraper",
@@ -558,7 +587,7 @@ def phase_infrastructure(ctx: Ctx) -> None:
             SNAPSHOT_PUBLIC_KEY=ctx.key["public_key_base64"],
             SNAPSHOT_KEY_ID=ctx.key["key_id"],
             MIGRATIONS_DIR=str(MIGRATIONS_DIR),
-            SEEDS_DIR=str(SEEDS_DIR),
+            SEEDS_DIR=str(ctx.seeds_dir),
             TEMPLATE_RATE_PER_MINUTE="600",
             TEMPLATE_RATE_BURST="100",
             TEMPLATE_DAILY_CAP="50",
@@ -571,20 +600,26 @@ def phase_infrastructure(ctx: Ctx) -> None:
                  lambda: httpx.get(ctx.public + "/healthz", trust_env=False).status_code == 200,
                  60, ctx.api)
     r.run("I5", "Go API starts, applies migrations and seeds, /healthz answers", start_api,
-          needs=["I1", "I3", "I4"])
+          needs=["I1", "I2b", "I3", "I4"])
 
     def migrations() -> None:
+        assert ctx.seeds_dir is not None
         if not r.ok("I5"):
-            apply_migrations_like_api(ctx.dsn)
+            apply_migrations_like_api(ctx.dsn, ctx.seeds_dir)
             print("         (API not running: applied db/migrations and db/seeds with the "
                   "harness's copy of the runner)")
         names = {row["name"] for row in q(ctx.dsn, "SELECT name FROM schema_migrations")}
         want = {p.stem for p in MIGRATIONS_DIR.glob("*.sql")}
-        if SEEDS_DIR.is_dir():
-            want |= {f"seed:{p.stem}" for p in SEEDS_DIR.glob("*.sql")}
+        want |= {f"seed:{p.stem}" for p in ctx.seeds_dir.glob("*.sql")}
         check(want <= names, f"schema_migrations lacks {sorted(want - names)}")
-    r.run("I6", "db/migrations and db/seeds are recorded in schema_migrations", migrations,
-          needs=["I1"])
+        # The seeds really loaded: every seeded table has rows.
+        for table, extra in (("spend_categories", ""), ("issuers", ""), ("card_products", ""),
+                             ("lounge_programmes", ""), ("sources", ""), ("senders", ""),
+                             ("lounges", ""), ("sms_templates", " WHERE origin = 'curated'")):
+            n = q1(ctx.dsn, f"SELECT count(*) AS n FROM {table}{extra}")["n"]
+            check(n > 0, f"no {table} rows after seeding")
+    r.run("I6", "db/migrations and db/seeds are recorded in schema_migrations and the seeded "
+          "tables are populated", migrations, needs=["I1", "I2b"])
 
     def seed() -> None:
         sql = (FIXTURES / "e2e_seed.sql").read_text().replace("{{DOCS_BASE_URL}}", ctx.docs_base)

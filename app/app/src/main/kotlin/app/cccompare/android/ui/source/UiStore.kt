@@ -65,18 +65,19 @@ class RepositoryUiStore(private val data: DataModule) : UiStore {
     override suspend fun rawSms(ids: List<RawSmsId>): List<RawSms> = data.rawSms.getMany(ids)
 
     override suspend fun setReviewReason(id: RawSmsId, reason: ReviewReason) {
-        data.database.withWriteTransaction {
-            val item = data.reviewQueue.get(id) ?: return@withWriteTransaction
-            if (item.resolvedAt != null || item.reason == reason) return@withWriteTransaction
-            // ReviewQueueRepository.enqueue counts an attempt when the item exists; removing it first stores the
-            // item exactly as given (attempts and createdAt kept). Both writes are in this one transaction.
-            data.reviewQueue.remove(id)
-            data.reviewQueue.enqueue(item.copy(reason = reason))
+        data.database.withWriteTransaction<Unit> {
+            val item = data.reviewQueue.get(id)
+            if (item != null && item.resolvedAt == null && item.reason != reason) {
+                // ReviewQueueRepository.enqueue counts an attempt when the item exists; removing it first stores the
+                // item exactly as given (attempts and createdAt kept). Both writes are in this one transaction.
+                data.reviewQueue.remove(id)
+                data.reviewQueue.enqueue(item.copy(reason = reason))
+            }
         }
     }
 
     override suspend fun dismiss(id: RawSmsId, at: Instant) {
-        data.database.withWriteTransaction {
+        data.database.withWriteTransaction<Unit> {
             data.reviewQueue.resolve(id, ReviewResolution.DISMISSED, at)
             data.rawSms.get(id)?.let { data.rawSms.update(it.copy(status = ParseStatus.DISMISSED)) }
         }

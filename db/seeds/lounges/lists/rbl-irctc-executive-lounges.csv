@@ -2,5 +2,9 @@ ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,ca
 1,Refreshing Lounge,Platform 5,railway,ASN,Asansol Junction,Asansol,PF5,,,,station code ASN assigned by us
 2,Beverage Lounge,Platform 5,railway,ASN,Asansol Junction,Asansol,PF5,,,,station code ASN assigned by us
 3,Premium Lounge,Platform 2,railway,ASN,Asansol Junction,Asansol,PF2,,,,station code ASN assigned by us
+4,Executive Lounge,Platform 6 -7,railway,MAS,Chennai Central,Chennai,,,,location_code,the list gives the city only; Chennai Central is the station the ICICI and DreamFolks lists give for this Executive Lounge on Platform 6-7
+5,IRCTC Lounge,Platform 5,railway,DLI,Old Delhi Railway Station,Delhi,PF5,,,location_code,the list gives the city only; Old Delhi is the station the ICICI and DreamFolks lists give for this IRCTC Lounge on Platform 5
 6,IRCTC Executive Lounge,Platform 1,railway,JP,Jaipur Junction,Jaipur,PF1,,,,station code JP assigned by us
+7,IRCTC Executive Lounge,Platform 8,railway,SDAH,Sealdah,Kolkata,PF8,,,location_code,the list gives the city only; Sealdah is the station the ICICI and DreamFolks lists give for this lounge on Platform 8
 8,IRCTC Executive Lounge,Platform 1,railway,MDU,Madurai Junction,Madurai,PF1,,,,station code MDU assigned by us
+9,IRCTC Executive Lounge,Platform 1,railway,BSB,Varanasi Junction (Varanasi Cantt),Varanasi,PF1,,,location_code,the list gives the city only; Varanasi Cantt is the station the ICICI and DreamFolks lists give for this lounge on Platform 1

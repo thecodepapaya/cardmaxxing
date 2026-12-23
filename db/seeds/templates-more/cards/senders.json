@@ -90,8 +90,8 @@
     },
     {
       "id": "SLCBNK", "issuer_id": "slice", "display_name": "slice Small Finance Bank", "kind": "transactional",
-      "confirmed": true, "seen_as": ["VA-SLCBNK-S"],
-      "notes": "slice small finance bank alerts; header known from an open-source parser's sender rule, see GAPS.md."
+      "confirmed": false, "seen_as": ["VA-SLCBNK-S"],
+      "notes": "slice small finance bank alerts. Unconfirmed: supported only by an open-source parser's sender rule, no captured message; see GAPS.md."
     }
   ]
 }

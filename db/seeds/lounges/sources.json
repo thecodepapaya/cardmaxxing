@@ -1,5 +1,5 @@
 {
-  "comment": "Lounge programmes and the published lounge lists behind db/seeds/lounges. Every list records the URL it was read from, the date it was read and the sha256 of the bytes read. verification is 'primary' for a card network's or issuer's own document and 'unverified' for anything from a secondary source. See README.md.",
+  "comment": "Lounge programmes and the published lounge lists behind db/seeds/lounges. Every list records the URL it was read from, the date it was read and the sha256 of the bytes read. verification is 'primary' for a card network's or issuer's own document and 'unverified' for anything from a secondary source. See README.md. Lists whose source_owner is 'catalog' come from documents that db/seeds/catalog registers (with their programmes, listed in external_programmes); this seed then inserts no sources row for them and needs the catalog seed applied first.",
   "programmes": [
     {
       "id": "visa-india-domestic-lounges",
@@ -129,6 +129,97 @@
       "effective_from": null,
       "verification": "primary",
       "note": "Undated; mentions covid-era takeaway rules, so it may be older than the other lists."
+    },
+    {
+      "file": "lists/icici-domestic-consolidated.csv",
+      "programme_id": "icici-domestic-airport",
+      "title": "ICICI Bank: Domestic Airport Lounge List, Credit Cards (consolidated list)",
+      "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/domestic_consolidated_lounge_list-1.pdf",
+      "source_type": "issuer_document",
+      "format": "pdf",
+      "retrieved_on": "2026-12-23",
+      "document_sha256": "3619e3fb7ad54c484443f5c3b0413800e7a652705ce6579c9a6643961a9df517",
+      "effective_from": null,
+      "verification": "primary",
+      "source_owner": "catalog",
+      "note": "'Last updated on November, 2026' (no day, so effective_from is null). 86 rows, pages 1 to 6; Annexure 1 lists eligible cards. Rows marked * are complimentary only for Diamant, Emeralde Private Metal and Times Black cards; # marks the Mumbai Travel Club lounge as temporarily closed."
+    },
+    {
+      "file": "lists/icici-railway.csv",
+      "programme_id": "icici-railway",
+      "title": "ICICI Bank: Railway Lounge Programme",
+      "url": "https://www.icici.bank.in/content/dam/icicibank/icici-assets/personal-banking/railway-lounge-programme.pdf",
+      "source_type": "issuer_document",
+      "format": "pdf",
+      "retrieved_on": "2026-12-23",
+      "document_sha256": "80c921b7b43ac490fd70958dba024c9591b74c3e72b29f86314e14e7f953fb3f",
+      "effective_from": null,
+      "verification": "primary",
+      "source_owner": "catalog",
+      "note": "'Last updated on Dec, 2026' (no day). 25 rows by city, lounge name, station and platform; the last row is unnumbered."
+    },
+    {
+      "file": "lists/axis-domestic-airport.csv",
+      "programme_id": "axis-domestic-airport",
+      "title": "Axis Bank: Credit Cards Domestic Airport Lounge Access Program (Sets A and B)",
+      "url": "https://www.axis.bank.in/docs/default-source/default-document-library/axis-bank-airport-lounge-access-program.pdf",
+      "source_type": "issuer_document",
+      "format": "pdf",
+      "retrieved_on": "2026-12-23",
+      "document_sha256": "4e8240f10b28f1b9360382edc93fe8348ba38fc7db85008b61c7c8f1d338712f",
+      "effective_from": null,
+      "verification": "primary",
+      "source_owner": "catalog",
+      "note": "Participating list effective 1 June 2023, with Chennai T4, Jaipur and Goa (Manohar) added from 1 November 2024; mentions the Airtel card change of 12 April 2026. Set A (11 lounges) is a subset of Set B (21 lounges); loaded as the union under one programme, set noted per row (see GAPS.md)."
+    },
+    {
+      "file": "lists/hdfc-debit-airport.csv",
+      "programme_id": "hdfc-debit-airport",
+      "title": "HDFC Bank: Airport Lounge access on Debit Cards (lounge table)",
+      "url": "https://www.hdfc.bank.in/debit-cards/services/airport-lounge-access-on-debit-cards",
+      "source_type": "issuer_page",
+      "format": "html",
+      "retrieved_on": "2026-12-23",
+      "document_sha256": "93265008b3b691a153426c359dc044267fbdb9f5ee22720d60e9cacd922e670e",
+      "effective_from": null,
+      "verification": "primary",
+      "source_owner": "catalog",
+      "note": "HTML page; the sha256 is of the bytes served on 2026-12-23 and will differ on the next fetch. 12 rows; the voucher programme applies from 10 January 2026. Row 2 (Chennai T1 'Travel Club') is not loaded: T1 has two Travel Club lounges (A and B) and the row does not say which (GAPS.md)."
+    },
+    {
+      "file": "lists/au-railway-dreamfolks.csv",
+      "programme_id": "au-railway",
+      "title": "DreamFolks partner lounges page linked as 'All cards (Railways)' from AU Small Finance Bank's railway lounge programme PDF",
+      "url": "https://info.dreamfolks.in/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09",
+      "source_type": "lounge_programme_page",
+      "format": "html",
+      "retrieved_on": "2026-12-23",
+      "document_sha256": "9b895995a3881371c6e39eed125e2e64117e5e42f4d3c330d80f31941e23287a",
+      "effective_from": null,
+      "verification": "primary",
+      "note": "The lounge list of AU's railway programme: AU's own PDF (https://www.au.bank.in/pdf/ixigo-railway-lounge.pdf, dated 04 October 2024, sha256 85c728e632cb9adac992545fabf8237c6d1878a6d3ff5c51b2da976afc632504) links to this DreamFolks page instead of listing lounges. Nine outlets; the three Asansol outlets are marked Non-Operational and are not loaded (GAPS.md)."
+    }
+  ],
+  "external_programmes": [
+    {
+      "id": "icici-domestic-airport",
+      "defined_in": "db/seeds/catalog/0130_catalog_lounge_programmes.sql"
+    },
+    {
+      "id": "icici-railway",
+      "defined_in": "db/seeds/catalog/0130_catalog_lounge_programmes.sql"
+    },
+    {
+      "id": "axis-domestic-airport",
+      "defined_in": "db/seeds/catalog/0130_catalog_lounge_programmes.sql"
+    },
+    {
+      "id": "au-railway",
+      "defined_in": "db/seeds/catalog/0130_catalog_lounge_programmes.sql"
+    },
+    {
+      "id": "hdfc-debit-airport",
+      "defined_in": "db/seeds/catalog/0130_catalog_lounge_programmes.sql"
     }
   ]
 }

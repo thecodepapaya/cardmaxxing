@@ -221,12 +221,52 @@ func TestNoLongDigitRunsLookPersonal(t *testing.T) {
 				run = 0
 			}
 		}
-		if strings.Contains(strings.ToLower(s.SMS), "@") && !strings.Contains(s.SMS, "example") {
-			for _, w := range strings.Fields(s.SMS) {
-				if strings.Contains(w, "@") {
-					t.Logf("sample %s contains %q; confirm it is synthetic", s.Name, w)
-				}
+		for _, w := range strings.Fields(s.SMS) {
+			if strings.Contains(w, "@") && !isSyntheticAddress(w) {
+				t.Errorf("sample %s contains %q; emails and VPAs in samples must use an example domain or a synthetic VPA handle", s.Name, w)
 			}
+		}
+	}
+}
+
+// syntheticVPAHandles are UPI handles reserved for invented VPAs in samples.
+// Real-looking handles (okaxis, ybl, paytm and so on) are rejected so a
+// copied VPA cannot slip in.
+var syntheticVPAHandles = map[string]bool{"example": true, "fakebank": true, "testupi": true}
+
+// isSyntheticAddress reports whether an "@" token is an email on an example
+// domain (example.com, example.org, example.net, *.invalid) or a VPA on a
+// synthetic handle. Trailing punctuation from the SMS is ignored.
+func isSyntheticAddress(w string) bool {
+	w = strings.ToLower(strings.TrimRight(w, ".,;:)]'\""))
+	at := strings.LastIndex(w, "@")
+	if at < 0 {
+		return true
+	}
+	domain := w[at+1:]
+	switch {
+	case domain == "example.com" || domain == "example.org" || domain == "example.net":
+		return true
+	case strings.HasSuffix(domain, ".example.com") || strings.HasSuffix(domain, ".invalid"):
+		return true
+	case syntheticVPAHandles[domain]:
+		return true
+	}
+	return false
+}
+
+func TestIsSyntheticAddress(t *testing.T) {
+	for w, want := range map[string]bool{
+		"user@example.com.": true,
+		"shop@fake.invalid": true,
+		"merchant@fakebank": true,
+		"payee@example":     true,
+		"someone@gmail.com": false,
+		"9876543210@ybl":    false,
+		"shop.name@okaxis,": false,
+	} {
+		if got := isSyntheticAddress(w); got != want {
+			t.Errorf("isSyntheticAddress(%q) = %v, want %v", w, got, want)
 		}
 	}
 }

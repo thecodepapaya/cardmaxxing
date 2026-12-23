@@ -153,8 +153,10 @@ func (lib *Library) Check() []string {
 		if strings.TrimSpace(s.DisplayName) == "" || strings.TrimSpace(s.Notes) == "" {
 			fail("registry: sender %s needs display_name and notes", s.Key)
 		}
-		if !s.Confirmed {
-			fail("registry: sender %s is unconfirmed; unconfirmed headers belong in GAPS.md", s.Key)
+		// An unconfirmed header (no captured message behind it) may be
+		// registered, as in the sibling registries, but its notes must say so.
+		if !s.Confirmed && !strings.Contains(strings.ToLower(s.Notes), "unconfirmed") {
+			fail("registry: sender %s is unconfirmed; its notes must say so and GAPS.md must list it", s.Key)
 		}
 		if len(s.SeenAs) == 0 {
 			fail("registry: sender %s needs seen_as", s.Key)
@@ -179,8 +181,11 @@ func (lib *Library) Check() []string {
 				fail("template %s: sender %s is not in senders.json", t.ID, s)
 			}
 		}
-		if t.Origin != "curated" || t.Status != "active" || t.ScrubbedSample != "" {
-			fail("template %s: seed templates must be curated, active, without scrubbed_sample", t.ID)
+		// candidate is allowed for formats not confirmed by a captured
+		// message: it is seeded but kept out of the shared feed until
+		// reviewed (template-format.md section 10).
+		if t.Origin != "curated" || (t.Status != "active" && t.Status != "candidate") || t.ScrubbedSample != "" {
+			fail("template %s: seed templates must be curated, active or candidate, without scrubbed_sample", t.ID)
 		}
 		key := t.EventType + "\x00" + t.Pattern
 		if other, dup := patterns[key]; dup {
