@@ -71,7 +71,10 @@ class SignedSnapshotVerifierTest {
 
     @Test
     fun releaseKeysNeverAcceptTheTestKey() {
-        val release = SignedSnapshotVerifier(CatalogKeys.forBuild("", "", allowTestKey = false))
+        val otherKey = KeyPairGenerator.getInstance("Ed25519").generateKeyPair().public.encoded.takeLast(32).toByteArray()
+        val release = SignedSnapshotVerifier(
+            CatalogKeys.forBuild("prod-2027-01", Base64.getEncoder().encodeToString(otherKey), allowTestKey = false),
+        )
         assertTrue(reason(release.verify(Fixtures.snapshotBytes, Fixtures.envelope, null)).contains("unknown key id"))
         try {
             CatalogKeys.of(mapOf(CatalogKeys.TEST_KEY_ID to CatalogKeys.TEST_PUBLIC_KEY_BASE64), allowTestKey = false)

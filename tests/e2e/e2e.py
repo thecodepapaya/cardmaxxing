@@ -52,10 +52,8 @@ import time
 import traceback
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 from typing import Any, ClassVar
-from zoneinfo import ZoneInfo
 
 import httpx
 import psycopg
@@ -83,7 +81,8 @@ TEST_KEY = SPECS / "fixtures" / "catalog" / "test-signing-key.json"
 sys.path.insert(0, str(FIXTURES))
 import make_docs  # noqa: E402  (fixture module next to this script)
 
-IST = ZoneInfo("Asia/Kolkata")
+# api/openapi.yaml: Cache-Control of /v1/catalog/{version} and its /signature.
+IMMUTABLE = "public, max-age=31536000, immutable"
 ISSUER_ID = "e2e-test-bank"
 PRODUCT_ID = "e2e-test-bank-orbit-credit"
 SENDER_ID = "E2EBNK"
@@ -483,9 +482,9 @@ class Ctx:
     key: dict = field(default_factory=dict)
     night: Any = None
     sources: dict[str, dict] = field(default_factory=dict)  # file name -> sources row
-    doc_sha: dict[str, str] = field(default_factory=dict)
+    doc_sha: dict[str, str] = field(default_factory=dict)  # sha256 of the served bytes
+    stored_sha: dict[str, str] = field(default_factory=dict)  # what fetch stored in run #1
     run1: dict = field(default_factory=dict)
-    counts_after_run1: dict = field(default_factory=dict)
     latest_version: int = 0
     generated: dict = field(default_factory=dict)
 
@@ -605,19 +604,29 @@ def phase_nightly(ctx: Ctx) -> None:
     r = ctx.report
     terms, fees, product = "orbit-terms.pdf", "orbit-fees.pdf", "orbit-product.html"
 
+    def latest_run() -> dict | None:
+        return q1(ctx.dsn, "SELECT * FROM pipeline_runs ORDER BY id DESC LIMIT 1")
+
     def run1() -> None:
-        ctx.night = datetime.now(IST).date()
-        ctx.run1 = run_scraper(ctx, "run1")
+        try:
+            ctx.run1 = run_scraper(ctx, "run1")
+        finally:
+            # The scraper picks its own night (night_of(now), Asia/Kolkata); take it
+            # from the row it wrote so a run that crosses midnight cannot confuse us.
+            run = latest_run()
+            if run is not None:
+                ctx.night = run["run_date"]
+                ctx.run1["run"] = run
+        check(ctx.run1["run"]["status"] == "succeeded",
+              f"pipeline_runs status {ctx.run1['run']['status']} ({ctx.run1['run']['error']})")
     r.run("N1", "scraper nightly run #1 succeeds against the fake model", run1, needs=["I3", "I7"])
     # Later checks look at what the stages that did run left behind, even when
     # a later stage of run #1 failed.
 
     def fetched() -> None:
-        if ctx.night is None:
-            raise Skip("run #1 did not start")
-        run = q1(ctx.dsn, "SELECT * FROM pipeline_runs WHERE run_date = %s", (ctx.night,))
-        check(run is not None, f"no pipeline_runs row for {ctx.night}")
-        ctx.run1["run"] = run
+        run = ctx.run1.get("run")
+        if run is None:
+            raise Skip("run #1 did not start (no pipeline_runs row)")
         for name, src in ctx.sources.items():
             f = q1(ctx.dsn, "SELECT * FROM source_fetches WHERE run_id = %s AND source_id = %s",
                    (run["id"], src["id"]))
@@ -629,21 +638,24 @@ def phase_nightly(ctx: Ctx) -> None:
             content = bytes(raw["content"])
             check(hashlib.sha256(content).hexdigest() == f["document_sha256"],
                   f"{name}: stored bytes do not hash to their key")
-            if name.endswith(".pdf"):
-                # PDFs are stored exactly as served.
-                check(f["document_sha256"] == ctx.doc_sha[name],
-                      f"{name}: stored sha256 {f['document_sha256']} != served {ctx.doc_sha[name]}")
-                check(content == (DOCS_DIR / name).read_bytes(), f"{name}: bytes differ")
-            else:
-                # The scraper stores HTML as its normalised main text (so page chrome
-                # cannot change the hash); the page's content must survive.
-                text = content.decode("utf-8")
-                check(make_docs.PRODUCT_QUOTE in text and "E2E-DOC-PRODUCT" in text,
-                      f"{name}: stored text lost the page content: {text[:200]!r}")
-                check("not a real bank" not in text and "Home" not in text,
-                      f"{name}: page chrome (nav/footer) leaked into the stored text")
-                ctx.doc_sha[name] = f["document_sha256"]
-    r.run("N2", "fetch stored each document by content hash (outcome new)", fetched, needs=["I7"])
+            ctx.stored_sha[name] = f["document_sha256"]
+    r.run("N2", "fetch stored each document under the sha256 of its stored bytes (outcome new)",
+          fetched, needs=["I7"])
+
+    def stored_as_served() -> None:
+        # server-interfaces.md 4.4 (fetch): "Store bytes under sha256(bytes)";
+        # catalog-schema.md 3: document_sha256 is the hash of the raw document.
+        # This holds for HTML as much as for PDFs.
+        for name in ctx.sources:
+            got = ctx.stored_sha.get(name)
+            check(got is not None, f"{name}: no stored document")
+            raw = q1(ctx.dsn, "SELECT content FROM raw_documents WHERE sha256 = %s", (got,))
+            check(bytes(raw["content"]) == (DOCS_DIR / name).read_bytes(),
+                  f"{name}: stored bytes are not the bytes served (stored sha256 {got}, "
+                  f"served {ctx.doc_sha[name]}; spec 4.4 says store the raw bytes)")
+            check(got == ctx.doc_sha[name], f"{name}: stored sha256 {got} != served")
+    r.run("N2b", "raw documents (PDF and HTML) are stored exactly as served, keyed by "
+          "sha256 of the served bytes", stored_as_served, needs=["N2"])
 
     def facts_for(name: str) -> list[dict]:
         return q(ctx.dsn, "SELECT * FROM extracted_facts WHERE source_id = %s ORDER BY id",
@@ -763,23 +775,73 @@ def phase_nightly(ctx: Ctx) -> None:
     r.run("N8", "each changed document went to the (fake) model with a bearer token",
           model_calls, needs=["N2"])
 
-    def run2() -> None:
-        ctx.counts_after_run1 = table_counts(ctx.dsn)
+    def rerun_changes_nothing(label: str) -> tuple[dict, list[str]]:
+        """Run the scraper again; assert it added no rows and made no model calls
+        and finished as succeeded. Returns its pipeline_runs row and the document
+        server paths it requested."""
+        before = table_counts(ctx.dsn)
+        calls_before = len(fake_requests(ctx.fake_scraper))
         hits_before = len(_DocsHandler.hits)
-        run_scraper(ctx, "run2")
+        run_scraper(ctx, label)
+        hits = _DocsHandler.hits[hits_before:]
         after = table_counts(ctx.dsn)
-        diff = {k: (ctx.counts_after_run1[k], after[k]) for k in after
-                if after[k] != ctx.counts_after_run1[k]}
-        check(not diff, f"second run changed row counts: {diff}")
-        check(len(fake_requests(ctx.fake_scraper)) == ctx.run1["model_calls"],
-              "second run called the model again")
+        diff = {k: (before[k], after[k]) for k in after if after[k] != before[k]}
+        check(not diff, f"{label} changed row counts: {diff}")
+        check(len(fake_requests(ctx.fake_scraper)) == calls_before, f"{label} called the model")
         unstamped = q1(ctx.dsn, "SELECT count(*) AS n FROM change_ledger "
                        "WHERE snapshot_version IS NULL")["n"]
         check(unstamped == 0, f"{unstamped} ledger rows without a snapshot version")
-        print(f"         (document server requests during run #2: "
-              f"{len(_DocsHandler.hits) - hits_before})")
-    r.run("N9", "a second nightly run changes nothing (no new snapshot, ledger rows, facts "
-          "or model calls)", run2, needs=["N1", "N7"])
+        run = latest_run()
+        check(run["status"] == "succeeded", f"{label}: pipeline_runs status {run['status']} "
+              f"({run['error']})")
+        print(f"         ({label}: night {run['run_date']}, run id {run['id']}, "
+              f"document server requests {len(hits)})")
+        return run, hits
+
+    def fetches_for(run_id: int) -> dict[str, dict]:
+        out = {}
+        for name, src in ctx.sources.items():
+            f = q1(ctx.dsn, "SELECT * FROM source_fetches WHERE run_id = %s AND source_id = %s",
+                   (run_id, src["id"]))
+            check(f is not None, f"run {run_id}: no source_fetches row for {name}")
+            out[name] = f
+        return out
+
+    def same_night() -> None:
+        # Same Asia/Kolkata night: the scraper reopens tonight's pipeline_runs row,
+        # and every source was fetched minutes ago, so nothing is due.
+        run, _ = rerun_changes_nothing("run2-same-night")
+        for name, f in fetches_for(run["id"]).items():
+            check(f["outcome"] != "error", f"{name}: run #2 recorded an error: {f['error']}")
+    r.run("N9", "a same-night re-run changes nothing (no new snapshot, ledger rows, facts "
+          "or model calls; run succeeded, no fetch errors)", same_night, needs=["N1", "N7"])
+
+    def next_night() -> None:
+        # The scraper has no clock override, so simulate a night passing: move the
+        # existing run records a week back and make every e2e source due again.
+        # Tonight's run then gets a fresh pipeline_runs row and re-fetches the
+        # unchanged documents (server-interfaces.md 4.4, fetch: same hash ->
+        # 'unchanged', nothing downstream runs for it).
+        with db(ctx.dsn) as c:
+            c.execute("UPDATE pipeline_runs SET run_date = run_date - 7, "
+                      "started_at = started_at - interval '7 days', "
+                      "finished_at = finished_at - interval '7 days'")
+            c.execute("UPDATE sources SET last_fetched_at = last_fetched_at - interval '40 days' "
+                      "WHERE url LIKE %s", (ctx.docs_base + "/%",))
+        prior = q1(ctx.dsn, "SELECT max(id) AS id FROM pipeline_runs")["id"]
+        run, hits = rerun_changes_nothing("run3-next-night")
+        check(run["id"] > prior, "the next-night run reused an old pipeline_runs row")
+        for name in ctx.sources:
+            n = sum(1 for h in hits if h.split("?", 1)[0] == "/" + name)
+            check(n >= 1, f"{name} was not fetched on the next night (paths: {hits})")
+        for name, f in fetches_for(run["id"]).items():
+            check(f["outcome"] == "unchanged",
+                  f"{name}: outcome {f['outcome']} {f.get('error') or ''}, want unchanged")
+            check(f["document_sha256"] == ctx.stored_sha.get(name, f["document_sha256"]),
+                  f"{name}: hash {f['document_sha256']} differs from run #1's")
+    r.run("N10", "next night, unchanged documents are re-fetched, hashed as 'unchanged', and "
+          "nothing downstream runs (no facts, ledger rows, snapshot or model calls)",
+          next_night, needs=["N1", "N7"])
 
 
 def phase_api(ctx: Ctx) -> None:
@@ -802,6 +864,8 @@ def phase_api(ctx: Ctx) -> None:
         check(resp.status_code == 200, f"latest -> {resp.status_code} {resp.text[:200]}")
         meta = resp.json()
         s.component("CatalogMeta", meta)
+        check(resp.headers.get("cache-control") == "no-cache",
+              f"latest Cache-Control {resp.headers.get('cache-control')!r}, want 'no-cache'")
         row = q1(ctx.dsn, "SELECT version, sha256, signature, size_bytes, key_id, schema_version, "
                  "rollback_of FROM catalog_snapshots ORDER BY version DESC LIMIT 1")
         check(meta["snapshot_version"] == row["version"], "latest is not the highest version")
@@ -843,6 +907,8 @@ def phase_api(ctx: Ctx) -> None:
             check(h.get("x-catalog-key-id") == meta["key_id"], "X-Catalog-Key-Id")
             check(h.get("x-catalog-algorithm") == "ed25519-sha256", "X-Catalog-Algorithm")
             check(h.get("etag") == f'"{meta["sha256"]}"', f"ETag {h.get('etag')}")
+            check(h.get("cache-control") == IMMUTABLE,
+                  f"snapshot Cache-Control {h.get('cache-control')!r}, want {IMMUTABLE!r}")
             again = c.get(ctx.public + meta["url"], headers={"If-None-Match": h["etag"]})
             check(again.status_code == 304, f"If-None-Match -> {again.status_code}")
         doc = json.loads(body)
@@ -883,8 +949,10 @@ def phase_api(ctx: Ctx) -> None:
         log = doc.get("changelog", [])
         for entity, eid in (("issuer", ISSUER_ID), ("benefit_rule", rule["id"])):
             entries = [e for e in log if e["entity"] == entity and e["id"] == eid]
-            check(entries and entries[0]["reason"] in ("new_source", "source_changed"),
-                  f"snapshot changelog for {entity} {eid}: {entries}")
+            # server-interfaces.md 4.4 (snapshot): a source's first document maps
+            # auto_publish_tier1 to new_source.
+            check(entries and entries[0]["reason"] == "new_source",
+                  f"snapshot changelog for {entity} {eid}: {entries}, want reason new_source")
     r.run("A4", "snapshot content: published facts with citations in, fabricated and "
           "unreviewed facts out, changelog explains why", snapshot_content, needs=["A2", "N3"])
 
@@ -895,6 +963,8 @@ def phase_api(ctx: Ctx) -> None:
         check(resp.status_code == 200, f"signature -> {resp.status_code}")
         env = resp.json()
         s.component("SignatureEnvelope", env)
+        check(resp.headers.get("cache-control") == IMMUTABLE,
+              f"signature Cache-Control {resp.headers.get('cache-control')!r}, want {IMMUTABLE!r}")
         for k in env:
             check(env[k] == meta[k], f"envelope {k} differs from /latest")
     r.run("A5", "GET /v1/catalog/{version}/signature matches SignatureEnvelope and /latest",

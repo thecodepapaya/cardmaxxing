@@ -15,12 +15,12 @@ INSERT INTO issuers (id, name, short_name) VALUES
     ('centralbank', 'Central Bank of India', 'Central Bank'),
     ('uco', 'UCO Bank', 'UCO'),
     ('iob', 'Indian Overseas Bank', 'IOB'),
-    ('bandhan', 'Bandhan Bank', 'Bandhan'),
-    ('equitas', 'Equitas Small Finance Bank', 'Equitas'),
-    ('federal', 'The Federal Bank', 'Federal Bank'),
-    ('csb', 'CSB Bank', 'CSB'),
-    ('airtel-payments-bank', 'Airtel Payments Bank', 'Airtel PB'),
-    ('ippb', 'India Post Payments Bank', 'IPPB')
+    ('bandhan', 'Bandhan Bank Limited', 'Bandhan'),
+    ('equitas', 'Equitas Small Finance Bank Limited', 'Equitas'),
+    ('federal', 'The Federal Bank Limited', 'Federal Bank'),
+    ('csb', 'CSB Bank Limited', 'CSB'),
+    ('airtel-payments-bank', 'Airtel Payments Bank Limited', 'Airtel PB'),
+    ('ippb', 'India Post Payments Bank Limited', 'IPPB')
 ON CONFLICT DO NOTHING;
 
 -- An issuer seeded elsewhere under another id but the same name wins.
@@ -38,13 +38,13 @@ SELECT v.id,
     ('CENTBK', 'centralbank', 'Central Bank of India', 'Central Bank of India', 'transactional'),
     ('UCOBNK', 'uco', 'UCO Bank', 'UCO Bank', 'transactional'),
     ('IOBCHN', 'iob', 'Indian Overseas Bank', 'Indian Overseas Bank', 'transactional'),
-    ('BDNSMS', 'bandhan', 'Bandhan Bank', 'Bandhan Bank', 'transactional'),
-    ('EQUTAS', 'equitas', 'Equitas Small Finance Bank', 'Equitas Small Finance Bank', 'transactional'),
-    ('FEDBNK', 'federal', 'The Federal Bank', 'Federal Bank', 'transactional'),
-    ('FEDSCP', 'federal', 'The Federal Bank', 'Scapia Federal Credit Card', 'transactional'),
-    ('JTEDGE', 'csb', 'CSB Bank', 'Jupiter Edge CSB Bank RuPay Credit Card', 'transactional'),
-    ('AIRBNK', 'airtel-payments-bank', 'Airtel Payments Bank', 'Airtel Payments Bank', 'transactional'),
-    ('IPBMSG', 'ippb', 'India Post Payments Bank', 'India Post Payments Bank', 'transactional')
+    ('BDNSMS', 'bandhan', 'Bandhan Bank Limited', 'Bandhan Bank', 'transactional'),
+    ('EQUTAS', 'equitas', 'Equitas Small Finance Bank Limited', 'Equitas Small Finance Bank', 'transactional'),
+    ('FEDBNK', 'federal', 'The Federal Bank Limited', 'Federal Bank', 'transactional'),
+    ('FEDSCP', 'federal', 'The Federal Bank Limited', 'Scapia Federal Credit Card', 'transactional'),
+    ('JTEDGE', 'csb', 'CSB Bank Limited', 'Jupiter Edge CSB Bank RuPay Credit Card', 'transactional'),
+    ('AIRBNK', 'airtel-payments-bank', 'Airtel Payments Bank Limited', 'Airtel Payments Bank', 'transactional'),
+    ('IPBMSG', 'ippb', 'India Post Payments Bank Limited', 'India Post Payments Bank', 'transactional')
   ) AS v(id, issuer_id, issuer_name, display_name, kind)
 ON CONFLICT DO NOTHING;
 

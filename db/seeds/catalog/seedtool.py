@@ -312,6 +312,8 @@ def validate(seed: dict[str, Any], *, use_schema: bool = True) -> list[dict[str,
         where = f"rule {rule.get('id')}"
         if not ID_RE.match(rule["id"]) or not ID_RE.match(rule["series"]):
             errors.append(f"{where}: bad id or series")
+        if len(rule["series"]) > 60:
+            errors.append(f"{where}: series longer than 60 characters (server-interfaces.md 4.4)")
         prod = products.get(rule["product_id"])
         if prod is None:
             errors.append(f"{where}: unknown product {rule['product_id']!r}")
@@ -509,9 +511,21 @@ def generate_facts(seed: dict[str, Any], rules: list[dict[str, Any]]) -> str:
                 "citations": cites(f["citations"])})
     for entry in sorted(rules, key=lambda e: e["rule"]["id"]):
         facts["benefit_rules"].append({
-            "rule": entry["rule"], "verified": entry["verified"],
+            "rule": entry["rule"], "fact": rule_fact(entry["rule"]), "verified": entry["verified"],
             "verification_note": entry.get("verification_note"), "citations": cites(entry["citations"])})
     return json.dumps(facts, indent=2, ensure_ascii=False) + "\n"
+
+
+def rule_fact(rule: dict[str, Any]) -> dict[str, Any]:
+    """The extracted_facts row a rule becomes (server-interfaces.md 4.4): half-open dates."""
+    value = {k: v for k, v in rule.items()
+             if k not in ("id", "series", "effective_from", "effective_to", "citations")}
+    to = rule["effective_to"]
+    return {
+        "entity_type": "benefit_rule", "entity_id": rule["series"], "field": "rule", "value": value,
+        "effective_from": rule["effective_from"],
+        "effective_to": None if to is None else (dt.date.fromisoformat(to) + dt.timedelta(days=1)).isoformat(),
+    }
 
 
 def expected_outputs(seed: dict[str, Any], rules: list[dict[str, Any]]) -> dict[Path, str]:

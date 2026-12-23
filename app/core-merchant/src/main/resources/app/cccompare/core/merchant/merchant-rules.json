@@ -29,6 +29,47 @@
     "rajkot", "raipur", "ranchi", "mum", "del", "mh", "ka", "dl", "tn", "ts", "tg", "ap", "hr", "gj", "wb", "rj",
     "kl", "mp", "pb", "or", "od"
   ],
+  "canonical": {
+    "amazon": ["amazon india", "amazon seller services", "amzn", "amzn mktp", "amazon mktplace"],
+    "flipkart": ["flipkart internet", "flipkart com"],
+    "myntra": ["myntra designs", "myntra com"],
+    "tata cliq": ["tatacliq"],
+    "swiggy": ["bundl technologies"],
+    "zomato": ["zomato ltd", "zomato limited"],
+    "uber": ["uber india", "uber trip"],
+    "ola": ["ola cabs", "ani technologies"],
+    "rapido": ["roppen transportation"],
+    "makemytrip": ["make my trip", "mmt"],
+    "easemytrip": ["ease my trip"],
+    "indigo": ["interglobe aviation", "goindigo"],
+    "air india": ["airindia"],
+    "irctc": ["irctc ticketing", "irctc e ticketing"],
+    "oyo": ["oyo rooms", "oravel stays"],
+    "bigbasket": ["big basket"],
+    "blinkit": ["grofers"],
+    "dmart": ["d mart", "avenue supermarts"],
+    "jiomart": ["jio mart"],
+    "dominos": ["domino s", "dominos pizza", "jubilant foodworks"],
+    "mcdonalds": ["mcdonald s", "mc donalds"],
+    "bookmyshow": ["book my show", "bigtree entertainment"],
+    "pvr inox": ["pvrinox"],
+    "sony liv": ["sonyliv"],
+    "jiohotstar": ["hotstar", "disney hotstar", "disney plus hotstar"],
+    "jio cinema": ["jiocinema"],
+    "netflix": ["netflix com"],
+    "cult fit": ["cultfit", "curefit", "cure fit"],
+    "tata 1mg": ["1mg"],
+    "pharmeasy": ["pharm easy"],
+    "netmeds": ["netmeds com"],
+    "medplus": ["med plus"],
+    "tanishq": ["titan tanishq"],
+    "kalyan jewellers": ["kalyan jewellers india"],
+    "joyalukkas": ["joyalukkas india"],
+    "lic": ["lic of india", "life insurance corporation", "licindia"],
+    "airtel": ["bharti airtel"],
+    "policybazaar": ["policy bazaar"],
+    "cred rent": ["credrent"]
+  },
   "merchants": [
     {
       "category": "fuel",
@@ -118,7 +159,7 @@
     {
       "category": "dining",
       "names": [
-        "swiggy", "zomato", "zomato ltd", "eatsure", "eat sure", "dominos", "domino s", "dominos pizza",
+        "swiggy", "bundl technologies", "zomato", "zomato ltd", "zomato limited", "eatsure", "eat sure", "dominos", "domino s", "dominos pizza",
         "jubilant foodworks", "pizza hut", "mcdonalds", "mcdonald s", "mc donalds", "kfc", "burger king",
         "subway", "starbucks", "tata starbucks", "chaayos", "cafe coffee day", "ccd", "coffee day",
         "haldirams", "haldiram s", "barbeque nation", "barbeque nation hospitality", "behrouz biryani",
@@ -154,8 +195,7 @@
         "tata cliq", "tatacliq", "snapdeal", "firstcry", "lenskart", "pepperfry", "urban ladder", "purplle",
         "mamaearth", "boat lifestyle", "shopclues", "limeroad", "bewakoof", "the souled store", "tata neu",
         "jiomart digital", "croma online", "reliance digital online", "decathlon online", "ikea online",
-        "fabindia online", "bluestone online", "caratlane online", "shopsy", "netmeds", "pharmeasy", "1mg",
-        "tata 1mg", "apollo 247"
+        "fabindia online", "shopsy", "flipkart com", "myntra com", "tata cliq luxury"
       ]
     },
     {
@@ -176,17 +216,49 @@
       ]
     },
     {
+      "category": "jewellery",
+      "names": [
+        "tanishq", "titan tanishq", "caratlane", "caratlane online", "kalyan jewellers", "kalyan jewellers india",
+        "malabar gold", "malabar gold and diamonds", "joyalukkas", "joyalukkas india", "bluestone",
+        "bluestone online", "bluestone jewellery", "pc jeweller", "senco gold", "senco gold and diamonds",
+        "tribhovandas bhimji zaveri", "tbz", "png jewellers", "p n gadgil", "pn gadgil", "waman hari pethe",
+        "grt jewellers", "lalithaa jewellery", "khazana jewellery", "bhima jewellers", "candere", "giva",
+        "mia by tanishq", "augmont", "safegold", "mmtc pamp", "digital gold"
+      ]
+    },
+    {
+      "category": "pharmacy",
+      "names": [
+        "apollo pharmacy", "apollo pharmacies", "apollo 247", "medplus", "med plus", "medplus mart",
+        "wellness forever", "netmeds", "netmeds com", "pharmeasy", "pharm easy", "1mg", "tata 1mg",
+        "truemeds", "frank ross", "frank ross pharmacy", "guardian pharmacy", "davaindia", "dawaa dost",
+        "noble plus", "healthkart pharmacy", "medlife", "zeno health", "jan aushadhi", "pradhan mantri bhartiya janaushadhi kendra"
+      ]
+    },
+    {
+      "category": "entertainment",
+      "names": [
+        "bookmyshow", "book my show", "bigtree entertainment", "pvr", "pvr cinemas", "pvr inox", "pvrinox",
+        "inox", "inox leisure", "inox movies", "cinepolis", "carnival cinemas", "miraj cinemas", "mukta a2",
+        "rajhans cinemas", "district by zomato", "paytm insider", "insider in", "ticketnew", "netflix",
+        "netflix com", "spotify", "spotify india", "jio cinema", "jiocinema", "jiohotstar", "hotstar",
+        "disney hotstar", "disney plus hotstar", "sony liv", "sonyliv", "zee5", "voot", "alt balaji",
+        "youtube premium", "gaana", "jiosaavn", "wynk music", "apple tv", "audible", "aha video", "sun nxt",
+        "hoichoi", "mubi", "wonderla", "imagica", "adlabs imagica", "essel world", "smaaash", "timezone",
+        "kidzania"
+      ]
+    },
+    {
       "category": null,
       "names": [
         "paytm", "paytm payments", "one97 communications", "one 97 communications", "phonepe", "google pay",
         "gpay", "bharatpe", "razorpay", "billdesk", "ccavenue", "payu", "cashfree", "amazon pay", "amazonpay",
         "amazon web services", "amazonaws", "aws", "lic housing finance", "lic hfl", "hp", "bp", "cred",
-        "cred club", "dreamplug", "apple com bill", "google play", "google", "microsoft", "netflix",
-        "spotify", "bookmyshow", "jio cinema", "jiohotstar", "hotstar", "vi", "reliance retail",
+        "cred club", "dreamplug", "apple com bill", "google play", "google", "microsoft",
+        "vi", "reliance retail",
         "reliance digital", "croma", "tata", "ola electric", "uber eats", "rentomojo",
         "furlenco", "social security", "credit card payment", "cc payment", "emi", "loan emi", "nach debit",
-        "tanishq", "caratlane", "kalyan jewellers", "malabar gold", "joyalukkas", "bluestone", "pc jeweller",
-        "senco gold", "titan", "sbi card", "hdfc bank", "icici bank", "axis bank"
+        "titan", "titan company", "cult fit", "cultfit", "curefit", "cure fit", "sbi card", "hdfc bank", "icici bank", "axis bank"
       ]
     }
   ],
@@ -280,7 +352,7 @@
     {
       "category": "online_shopping",
       "terms": [
-        "online", "e commerce", "ecommerce", "marketplace", "mktplace", "mktp", "online store", "online shopping",
+        "e commerce", "ecommerce", "marketplace", "mktplace", "mktp", "online store", "online shopping",
         "eshop", "e shop", "webstore", "internet retail"
       ]
     },
@@ -293,6 +365,30 @@
         "hotel booking", "hotels and resorts", "stays", "homestay", "hostel", "metro rail", "metro card",
         "toll", "toll plaza", "tollway", "expressway", "bus", "buses", "roadways", "transport", "transports",
         "ferry", "cruise", "visa fee", "flight", "flights", "ticketing", "tickets", "trip", "trips"
+      ]
+    },
+    {
+      "category": "jewellery",
+      "terms": [
+        "jewellers", "jeweller", "jewellery", "jewelry", "jewelers", "jeweler", "jewels", "jewel", "gold",
+        "gold and diamonds", "diamonds", "ornaments", "bullion", "zaveri", "jhaveri", "sonar", "swarna",
+        "gems and jewellery", "silver ornaments"
+      ]
+    },
+    {
+      "category": "pharmacy",
+      "terms": [
+        "pharmacy", "pharmacies", "chemist", "chemists", "chemist and druggist", "druggist", "druggists",
+        "medicals", "medical store", "medical stores", "medical hall", "medical agency", "medical agencies",
+        "medicos", "medicines", "medicine", "drug house", "drug store", "aushadhi", "aushadhalaya"
+      ]
+    },
+    {
+      "category": "entertainment",
+      "terms": [
+        "cinema", "cinemas", "cineplex", "multiplex", "movies", "movie", "theatre", "theatres", "talkies",
+        "amusement park", "water park", "theme park", "gaming zone", "bowling", "concert", "ott", "streaming",
+        "entertainment", "box office"
       ]
     }
   ]

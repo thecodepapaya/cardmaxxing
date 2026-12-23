@@ -21,8 +21,17 @@ class GeminiNanoLlmTest {
         var answer: String? = null,
         var statusError: Throwable? = null,
         var generateError: Throwable? = null,
+        var downloadError: Throwable? = null,
     ) : PromptModel {
         val prompts = mutableListOf<String>()
+        var downloads = 0
+
+        override suspend fun downloadIfNeeded(): ModelStatus {
+            downloadError?.let { throw it }
+            downloads++
+            if (status == ModelStatus.DOWNLOADABLE) status = ModelStatus.AVAILABLE
+            return status
+        }
 
         override suspend fun status(): ModelStatus {
             statusError?.let { throw it }
@@ -137,5 +146,30 @@ class GeminiNanoLlmTest {
         model.generateError = RuntimeException("inference failed")
         assertNull(runBlocking { llm.extract(sms, null) })
         assertNull(runBlocking { llm.extract("   ", null) })
+    }
+
+    @Test
+    fun downloadableModelIsFetchedAndThenUsed() {
+        val model = FakeModel(status = ModelStatus.DOWNLOADABLE)
+        val llm = GeminiNanoLlm(model)
+        assertEquals(LlmAvailability.DOWNLOADABLE, runBlocking { llm.availability() })
+        assertEquals(LlmAvailability.AVAILABLE, runBlocking { llm.downloadModelIfNeeded() })
+        assertEquals(1, model.downloads)
+        assertEquals(LlmAvailability.AVAILABLE, runBlocking { llm.availability() })
+        // Already present: no second download.
+        runBlocking { llm.downloadModelIfNeeded() }
+        assertEquals(1, model.downloads)
+        // Nothing about any message was given to the model during the download.
+        assertTrue(model.prompts.isEmpty())
+    }
+
+    @Test
+    fun downloadFailuresReportCleanly() {
+        val failing = FakeModel(status = ModelStatus.DOWNLOADABLE, downloadError = IllegalStateException("AICore busy"))
+        assertEquals(LlmAvailability.UNAVAILABLE, runBlocking { GeminiNanoLlm(failing).downloadModelIfNeeded() })
+        assertEquals(LlmAvailability.UNAVAILABLE, runBlocking { GeminiNanoLlm(NoPromptModel).downloadModelIfNeeded() })
+        val unsupported = FakeModel(status = ModelStatus.UNAVAILABLE)
+        assertEquals(LlmAvailability.UNAVAILABLE, runBlocking { GeminiNanoLlm(unsupported).downloadModelIfNeeded() })
+        assertEquals(0, unsupported.downloads)
     }
 }

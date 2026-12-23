@@ -7,7 +7,8 @@ class UnscrubbedPayloadError(message: String) : IllegalStateException(message)
  * The last check before SMS-derived text leaves the phone (architecture: only the scrubbed text of an unmatched
  * message may leave). It is a hard assertion, not a filter: a failure throws [UnscrubbedPayloadError] and nothing
  * is sent. The parse pipeline is meant to refuse such text earlier (phone-data-model 8.1 step 6); reaching this
- * check with bad text means a bug upstream.
+ * check with bad text means a bug upstream. DefaultParsePipeline wraps requestTemplate in a catch-all and queues
+ * the message for review, so a refusal here does not crash the app; nothing is sent either way.
  *
  * Rules, at least as strict as the server's (api/openapi.yaml, template-format.md 9.1):
  * - no run of 4 or more digits. The server counts ASCII digits only; this also counts any Unicode decimal digit

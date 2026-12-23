@@ -111,7 +111,7 @@ type generateRequest struct {
 
 type generateResponse struct {
 	Template templates.Template `json:"template"`
-	Cached   bool            `json:"cached"`
+	Cached   bool               `json:"cached"`
 }
 
 func (s *Service) log() *slog.Logger {

@@ -25,7 +25,8 @@ class CatalogSchemaCheckTest {
     private fun withRule(old: BenefitRule, new: BenefitRule) =
         sample.copy(benefitRules = sample.benefitRules.map { if (it.id == old.id) new else it })
 
-    private fun problem(s: CatalogSnapshot): String = assertNotNull(CatalogSchemaCheck.firstProblem(s)).let { it!! }
+    private fun problem(s: CatalogSnapshot): String =
+        CatalogSchemaCheck.firstProblem(s).also { assertNotNull("expected a schema problem", it) }!!
 
     private fun assertProblem(s: CatalogSnapshot, fragment: String) {
         val p = problem(s)

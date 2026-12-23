@@ -14,7 +14,7 @@ from jsonschema import Draft202012Validator
 
 HERE = pathlib.Path(__file__).resolve().parent
 BANKS = HERE.parent
-REPO = BANKS.parents[2]
+REPO = BANKS.parents[3]
 SCHEMA = REPO / "docs" / "specs" / "template.schema.json"
 
 

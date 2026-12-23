@@ -57,7 +57,7 @@ class NormaliseTest(unittest.TestCase):
         self.assertEqual(bs.lounge_id("BLR", "T1", "080 domestic lounge"), "blr-t1-080-domestic-lounge")
         self.assertEqual(bs.lounge_id("PNQ", None, "elysian lounge"), "pnq-x-elysian-lounge")
         long_id = bs.lounge_id("DEL", "T3", " ".join(["word"] * 40))
-        self.assertLessEqual(len(long_id), 80)
+        self.assertEqual(len(long_id), 80)
         self.assertRegex(long_id, bs.ID_RE)
 
 

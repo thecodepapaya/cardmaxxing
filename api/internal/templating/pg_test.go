@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -276,12 +277,16 @@ func TestPGRepoCountsByDay(t *testing.T) {
 	mk := func(at time.Time, text string) RequestRecord {
 		return RequestRecord{SenderID: "AUBANK", ScrubbedText: text, SHA256: sha(text), CreatedAt: at}
 	}
-	if _, err := repo.InsertPending(ctx, mk(day.Add(-time.Minute), "a {AMT}")); err != nil {
-		t.Fatal(err)
+	if _, ok, err := repo.InsertPending(ctx, mk(day.Add(-time.Minute), "a {AMT}"), day.Add(-24*time.Hour), 10); err != nil || !ok {
+		t.Fatal(ok, err)
 	}
-	id, err := repo.InsertPending(ctx, mk(day.Add(time.Minute), "b {AMT}"))
-	if err != nil {
-		t.Fatal(err)
+	id, ok, err := repo.InsertPending(ctx, mk(day.Add(time.Minute), "b {AMT}"), day, 10)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	// Today already has one model request; with a cap of 1 nothing is inserted.
+	if _, ok, err := repo.InsertPending(ctx, mk(day.Add(2*time.Minute), "c {AMT}"), day, 1); err != nil || ok {
+		t.Fatalf("over cap: ok=%v err=%v", ok, err)
 	}
 	if err := repo.Complete(ctx, id, Completion{Error: "llm_unavailable", LatencyMS: 12}); err != nil {
 		t.Fatal(err)
@@ -301,6 +306,45 @@ func TestPGRepoCountsByDay(t *testing.T) {
 	}
 	if ok, _ := repo.SenderActive(ctx, "OLDBNK"); ok {
 		t.Fatal("OLDBNK is retired")
+	}
+}
+
+// TestPGRepoInsertPendingAtomic races many inserts against a cap: exactly
+// cap rows may be inserted.
+func TestPGRepoInsertPendingAtomic(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	repo := NewPGRepo(pool)
+	day := time.Date(2026, 12, 23, 0, 0, 0, 0, ist)
+	const n, limit = 20, 5
+	var wg sync.WaitGroup
+	var admitted atomic.Int64
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			text := fmt.Sprintf("race %c {AMT}", 'a'+i)
+			_, ok, err := repo.InsertPending(ctx, RequestRecord{SenderID: "AUBANK", ScrubbedText: text,
+				SHA256: sha(text), CreatedAt: day.Add(time.Hour)}, day, limit)
+			if err != nil {
+				errs <- err
+			}
+			if ok {
+				admitted.Add(1)
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	if got := admitted.Load(); got != limit {
+		t.Fatalf("admitted %d, want %d", got, limit)
+	}
+	if c, err := repo.CountModelRequestsSince(ctx, day); err != nil || c != limit {
+		t.Fatalf("rows = %d, %v", c, err)
 	}
 }
 

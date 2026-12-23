@@ -170,6 +170,36 @@
         "effective_from": null,
         "effective_to": null
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "au-ixigo-credit.fuel-surcharge",
+        "field": "rule",
+        "value": {
+          "product_id": "au-ixigo-credit",
+          "benefit_type": "fuel_surcharge_waiver",
+          "title": "1% fuel surcharge waiver",
+          "period": "calendar_month",
+          "quota": null,
+          "spend_gate": null,
+          "earn": {
+            "unit": "paise",
+            "rate_bp": 100
+          },
+          "cap": {
+            "amount": 25000
+          },
+          "eligible_categories": [
+            "fuel"
+          ],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": true,
+          "delivery": "statement_credit",
+          "reward_description": null
+        },
+        "effective_from": null,
+        "effective_to": null
+      },
       "verified": false,
       "verification_note": "From the co-brand partner's page only; transaction band unknown.",
       "citations": [
@@ -203,6 +233,32 @@
         "upi_spend_counts": true,
         "delivery": "reward_points",
         "reward_description": "5,000 bonus reward points",
+        "effective_from": null,
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "au-ixigo-credit.quarterly-milestone",
+        "field": "rule",
+        "value": {
+          "product_id": "au-ixigo-credit",
+          "benefit_type": "milestone_reward",
+          "title": "Quarterly spend milestone",
+          "period": "calendar_quarter",
+          "quota": null,
+          "spend_gate": {
+            "threshold_paise": 7500000,
+            "measured_over": "current_period"
+          },
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": true,
+          "delivery": "reward_points",
+          "reward_description": "5,000 bonus reward points"
+        },
         "effective_from": null,
         "effective_to": null
       },
@@ -251,6 +307,41 @@
         "effective_from": null,
         "effective_to": null
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "au-ixigo-credit.reward-points",
+        "field": "rule",
+        "value": {
+          "product_id": "au-ixigo-credit",
+          "benefit_type": "reward_rate",
+          "title": "5 reward points per Rs 200",
+          "period": "calendar_month",
+          "quota": null,
+          "spend_gate": null,
+          "earn": {
+            "unit": "points",
+            "points": 5,
+            "per_spend_paise": 20000
+          },
+          "cap": {
+            "amount": 10000
+          },
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [
+            "fuel",
+            "government",
+            "jewellery",
+            "rent",
+            "wallet_load"
+          ],
+          "upi_spend_counts": true,
+          "delivery": "reward_points",
+          "reward_description": null
+        },
+        "effective_from": null,
+        "effective_to": null
+      },
       "verified": false,
       "verification_note": "From the co-brand partner's page only; the AU Bank page and MITC could not be fetched. Whether the cap is per calendar month or per statement is not stated.",
       "citations": [
@@ -288,6 +379,29 @@
         "upi_spend_counts": true,
         "delivery": "app",
         "reward_description": "1,000 reward points and Rs 1,000 ixigo money",
+        "effective_from": null,
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "au-ixigo-credit.welcome",
+        "field": "rule",
+        "value": {
+          "product_id": "au-ixigo-credit",
+          "benefit_type": "welcome_benefit",
+          "title": "Welcome points and ixigo money",
+          "period": "calendar_year",
+          "quota": null,
+          "spend_gate": null,
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": true,
+          "delivery": "app",
+          "reward_description": "1,000 reward points and Rs 1,000 ixigo money"
+        },
         "effective_from": null,
         "effective_to": null
       },
@@ -337,6 +451,42 @@
         "effective_from": "2026-04-01",
         "effective_to": null
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "axis-my-zone-credit.annual-milestone",
+        "field": "rule",
+        "value": {
+          "product_id": "axis-my-zone-credit",
+          "benefit_type": "milestone_reward",
+          "title": "Annual spend milestone",
+          "period": "card_anniversary_year",
+          "quota": null,
+          "spend_gate": {
+            "threshold_paise": 15000000,
+            "measured_over": "current_period"
+          },
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [
+            "education",
+            "entertainment",
+            "fuel",
+            "government",
+            "insurance",
+            "jewellery",
+            "rent",
+            "utilities",
+            "wallet_load"
+          ],
+          "upi_spend_counts": false,
+          "delivery": "reward_points",
+          "reward_description": "1,000 EDGE REWARD Points"
+        },
+        "effective_from": "2026-04-01",
+        "effective_to": null
+      },
       "verified": true,
       "verification_note": "'Movie' exclusion is mapped to the entertainment category.",
       "citations": [
@@ -377,6 +527,32 @@
         "upi_spend_counts": false,
         "delivery": "swipe",
         "reward_description": null,
+        "effective_from": "2024-05-01",
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "axis-my-zone-credit.dom-lounge",
+        "field": "rule",
+        "value": {
+          "product_id": "axis-my-zone-credit",
+          "benefit_type": "domestic_airport_lounge",
+          "title": "Domestic airport lounge access",
+          "period": "calendar_quarter",
+          "quota": 1,
+          "spend_gate": {
+            "threshold_paise": 5000000,
+            "measured_over": "previous_period"
+          },
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": false,
+          "delivery": "swipe",
+          "reward_description": null
+        },
         "effective_from": "2024-05-01",
         "effective_to": null
       },
@@ -427,6 +603,36 @@
         "effective_from": null,
         "effective_to": null
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "axis-my-zone-credit.fuel-surcharge",
+        "field": "rule",
+        "value": {
+          "product_id": "axis-my-zone-credit",
+          "benefit_type": "fuel_surcharge_waiver",
+          "title": "1% fuel surcharge waiver",
+          "period": "calendar_month",
+          "quota": null,
+          "spend_gate": null,
+          "earn": {
+            "unit": "paise",
+            "rate_bp": 100
+          },
+          "cap": {
+            "amount": 40000
+          },
+          "eligible_categories": [
+            "fuel"
+          ],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": false,
+          "delivery": "statement_credit",
+          "reward_description": null
+        },
+        "effective_from": null,
+        "effective_to": null
+      },
       "verified": true,
       "verification_note": "Only fuel transactions of Rs 400 to Rs 4,000 qualify; not modelled.",
       "citations": [
@@ -457,6 +663,29 @@
         "upi_spend_counts": false,
         "delivery": "on_request",
         "reward_description": "SonyLIV Premium annual subscription on the first purchase within 30 days of issue",
+        "effective_from": null,
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "axis-my-zone-credit.welcome",
+        "field": "rule",
+        "value": {
+          "product_id": "axis-my-zone-credit",
+          "benefit_type": "welcome_benefit",
+          "title": "SonyLIV Premium annual subscription",
+          "period": "calendar_year",
+          "quota": null,
+          "spend_gate": null,
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": false,
+          "delivery": "on_request",
+          "reward_description": "SonyLIV Premium annual subscription on the first purchase within 30 days of issue"
+        },
         "effective_from": null,
         "effective_to": null
       },
@@ -511,6 +740,50 @@
         "upi_spend_counts": false,
         "delivery": "reward_points",
         "reward_description": null,
+        "effective_from": null,
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "hdfc-millennia-credit.cashback-merchants",
+        "field": "rule",
+        "value": {
+          "product_id": "hdfc-millennia-credit",
+          "benefit_type": "cashback",
+          "title": "5% cashback on 10 online merchants",
+          "period": "calendar_month",
+          "quota": null,
+          "spend_gate": null,
+          "earn": {
+            "unit": "paise",
+            "rate_bp": 500
+          },
+          "cap": {
+            "amount": 100000
+          },
+          "eligible_categories": [],
+          "eligible_merchants": [
+            "amazon",
+            "bookmyshow",
+            "cult fit",
+            "flipkart",
+            "myntra",
+            "sony liv",
+            "swiggy",
+            "tata cliq",
+            "uber",
+            "zomato"
+          ],
+          "excluded_categories": [
+            "fuel",
+            "government",
+            "rent",
+            "wallet_load"
+          ],
+          "upi_spend_counts": false,
+          "delivery": "reward_points",
+          "reward_description": null
+        },
         "effective_from": null,
         "effective_to": null
       },
@@ -571,6 +844,39 @@
         "effective_from": null,
         "effective_to": null
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "hdfc-millennia-credit.cashback-other",
+        "field": "rule",
+        "value": {
+          "product_id": "hdfc-millennia-credit",
+          "benefit_type": "cashback",
+          "title": "1% cashback on other spends",
+          "period": "calendar_month",
+          "quota": null,
+          "spend_gate": null,
+          "earn": {
+            "unit": "paise",
+            "rate_bp": 100
+          },
+          "cap": {
+            "amount": 100000
+          },
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [
+            "fuel",
+            "government",
+            "rent",
+            "wallet_load"
+          ],
+          "upi_spend_counts": false,
+          "delivery": "reward_points",
+          "reward_description": null
+        },
+        "effective_from": null,
+        "effective_to": null
+      },
       "verified": true,
       "verification_note": "The catalog cannot exclude the 10 merchants of the 5% series, so their spend also matches here.",
       "citations": [
@@ -614,6 +920,32 @@
         "effective_from": null,
         "effective_to": null
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "hdfc-millennia-credit.fee-waiver",
+        "field": "rule",
+        "value": {
+          "product_id": "hdfc-millennia-credit",
+          "benefit_type": "fee_waiver",
+          "title": "Renewal fee waiver",
+          "period": "card_anniversary_year",
+          "quota": null,
+          "spend_gate": {
+            "threshold_paise": 10000000,
+            "measured_over": "current_period"
+          },
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": false,
+          "delivery": "statement_credit",
+          "reward_description": "Renewal membership fee waived"
+        },
+        "effective_from": null,
+        "effective_to": null
+      },
       "verified": true,
       "verification_note": null,
       "citations": [
@@ -654,6 +986,36 @@
         "effective_from": null,
         "effective_to": null
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "hdfc-millennia-credit.fuel-surcharge",
+        "field": "rule",
+        "value": {
+          "product_id": "hdfc-millennia-credit",
+          "benefit_type": "fuel_surcharge_waiver",
+          "title": "1% fuel surcharge waiver",
+          "period": "statement_cycle",
+          "quota": null,
+          "spend_gate": null,
+          "earn": {
+            "unit": "paise",
+            "rate_bp": 100
+          },
+          "cap": {
+            "amount": 25000
+          },
+          "eligible_categories": [
+            "fuel"
+          ],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": false,
+          "delivery": "statement_credit",
+          "reward_description": null
+        },
+        "effective_from": null,
+        "effective_to": null
+      },
       "verified": true,
       "verification_note": "The Rs 400 minimum and Rs 5,000 maximum per transaction are not modelled.",
       "citations": [
@@ -687,6 +1049,32 @@
         "upi_spend_counts": false,
         "delivery": "voucher",
         "reward_description": "Rs 1,000 gift voucher or one domestic airport lounge voucher",
+        "effective_from": "2023-12-01",
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "hdfc-millennia-credit.quarterly-milestone",
+        "field": "rule",
+        "value": {
+          "product_id": "hdfc-millennia-credit",
+          "benefit_type": "milestone_reward",
+          "title": "Quarterly spend milestone",
+          "period": "calendar_quarter",
+          "quota": null,
+          "spend_gate": {
+            "threshold_paise": 10000000,
+            "measured_over": "current_period"
+          },
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": false,
+          "delivery": "voucher",
+          "reward_description": "Rs 1,000 gift voucher or one domestic airport lounge voucher"
+        },
         "effective_from": "2023-12-01",
         "effective_to": null
       },
@@ -727,6 +1115,29 @@
         "upi_spend_counts": false,
         "delivery": "reward_points",
         "reward_description": "1,000 CashPoints once the joining fee is paid",
+        "effective_from": null,
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "hdfc-millennia-credit.welcome",
+        "field": "rule",
+        "value": {
+          "product_id": "hdfc-millennia-credit",
+          "benefit_type": "welcome_benefit",
+          "title": "Welcome CashPoints",
+          "period": "calendar_year",
+          "quota": null,
+          "spend_gate": null,
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": false,
+          "delivery": "reward_points",
+          "reward_description": "1,000 CashPoints once the joining fee is paid"
+        },
         "effective_from": null,
         "effective_to": null
       },
@@ -771,6 +1182,40 @@
         "upi_spend_counts": false,
         "delivery": "reward_points",
         "reward_description": null,
+        "effective_from": null,
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "hdfc-millennia-debit.cashback-online",
+        "field": "rule",
+        "value": {
+          "product_id": "hdfc-millennia-debit",
+          "benefit_type": "cashback",
+          "title": "2.5% cashback on online spends",
+          "period": "calendar_month",
+          "quota": null,
+          "spend_gate": null,
+          "earn": {
+            "unit": "paise",
+            "rate_bp": 250
+          },
+          "cap": {
+            "amount": 40000
+          },
+          "eligible_categories": [
+            "online_shopping"
+          ],
+          "eligible_merchants": [],
+          "excluded_categories": [
+            "fuel",
+            "insurance",
+            "jewellery"
+          ],
+          "upi_spend_counts": false,
+          "delivery": "reward_points",
+          "reward_description": null
+        },
         "effective_from": null,
         "effective_to": null
       },
@@ -823,6 +1268,38 @@
         "effective_from": null,
         "effective_to": null
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "hdfc-millennia-debit.cashback-other",
+        "field": "rule",
+        "value": {
+          "product_id": "hdfc-millennia-debit",
+          "benefit_type": "cashback",
+          "title": "1% cashback on other spends",
+          "period": "calendar_month",
+          "quota": null,
+          "spend_gate": null,
+          "earn": {
+            "unit": "paise",
+            "rate_bp": 100
+          },
+          "cap": {
+            "amount": 40000
+          },
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [
+            "fuel",
+            "insurance",
+            "jewellery"
+          ],
+          "upi_spend_counts": false,
+          "delivery": "reward_points",
+          "reward_description": null
+        },
+        "effective_from": null,
+        "effective_to": null
+      },
       "verified": false,
       "verification_note": "Same shared-cap approximation as cashback-online; online spend also matches this rule.",
       "citations": [
@@ -866,6 +1343,32 @@
         "effective_from": null,
         "effective_to": "2026-01-09"
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "hdfc-millennia-debit.dom-lounge",
+        "field": "rule",
+        "value": {
+          "product_id": "hdfc-millennia-debit",
+          "benefit_type": "domestic_airport_lounge",
+          "title": "Domestic airport lounge access",
+          "period": "calendar_quarter",
+          "quota": 1,
+          "spend_gate": {
+            "threshold_paise": 500000,
+            "measured_over": "previous_period"
+          },
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": false,
+          "delivery": "swipe",
+          "reward_description": null
+        },
+        "effective_from": null,
+        "effective_to": "2026-01-10"
+      },
       "verified": true,
       "verification_note": "The programme before the 10 Jan 2026 change. The quota of 1 per quarter is from the product page.",
       "citations": [
@@ -899,6 +1402,32 @@
         "upi_spend_counts": false,
         "delivery": "voucher",
         "reward_description": null,
+        "effective_from": "2026-01-10",
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "hdfc-millennia-debit.dom-lounge",
+        "field": "rule",
+        "value": {
+          "product_id": "hdfc-millennia-debit",
+          "benefit_type": "domestic_airport_lounge",
+          "title": "Domestic airport lounge access",
+          "period": "calendar_quarter",
+          "quota": 1,
+          "spend_gate": {
+            "threshold_paise": 1000000,
+            "measured_over": "current_period"
+          },
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": false,
+          "delivery": "voucher",
+          "reward_description": null
+        },
         "effective_from": "2026-01-10",
         "effective_to": null
       },
@@ -952,6 +1481,42 @@
         "upi_spend_counts": true,
         "delivery": "reward_points",
         "reward_description": null,
+        "effective_from": null,
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "hdfc-upi-rupay-credit.cashpoints-other",
+        "field": "rule",
+        "value": {
+          "product_id": "hdfc-upi-rupay-credit",
+          "benefit_type": "reward_rate",
+          "title": "1% CashPoints on other spends",
+          "period": "calendar_month",
+          "quota": null,
+          "spend_gate": null,
+          "earn": {
+            "unit": "points",
+            "points": 1,
+            "per_spend_paise": 10000
+          },
+          "cap": {
+            "amount": 500
+          },
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [
+            "education",
+            "fuel",
+            "government",
+            "insurance",
+            "rent",
+            "wallet_load"
+          ],
+          "upi_spend_counts": true,
+          "delivery": "reward_points",
+          "reward_description": null
+        },
         "effective_from": null,
         "effective_to": null
       },
@@ -1011,6 +1576,45 @@
         "effective_from": null,
         "effective_to": "2026-12-31"
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "hdfc-upi-rupay-credit.cashpoints-select",
+        "field": "rule",
+        "value": {
+          "product_id": "hdfc-upi-rupay-credit",
+          "benefit_type": "reward_rate",
+          "title": "3% CashPoints on groceries and dining",
+          "period": "calendar_month",
+          "quota": null,
+          "spend_gate": null,
+          "earn": {
+            "unit": "points",
+            "points": 3,
+            "per_spend_paise": 10000
+          },
+          "cap": {
+            "amount": 500
+          },
+          "eligible_categories": [
+            "dining",
+            "groceries"
+          ],
+          "eligible_merchants": [],
+          "excluded_categories": [
+            "education",
+            "fuel",
+            "government",
+            "insurance",
+            "rent",
+            "wallet_load"
+          ],
+          "upi_spend_counts": true,
+          "delivery": "reward_points",
+          "reward_description": null
+        },
+        "effective_from": null,
+        "effective_to": "2027-01-01"
+      },
       "verified": true,
       "verification_note": "'3%' means 3 CashPoints per Rs 100 (the issuer's worked example: 3% of Rs 9,000 = 270). 1 CashPoint = Rs 0.25. PayZapp transactions also earn 3% until 31 Dec 2026, which the catalog cannot express.",
       "citations": [
@@ -1068,6 +1672,46 @@
         "effective_from": "2027-01-01",
         "effective_to": null
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "hdfc-upi-rupay-credit.cashpoints-select",
+        "field": "rule",
+        "value": {
+          "product_id": "hdfc-upi-rupay-credit",
+          "benefit_type": "reward_rate",
+          "title": "3% CashPoints on groceries, dining and pharmacy",
+          "period": "calendar_month",
+          "quota": null,
+          "spend_gate": null,
+          "earn": {
+            "unit": "points",
+            "points": 3,
+            "per_spend_paise": 10000
+          },
+          "cap": {
+            "amount": 500
+          },
+          "eligible_categories": [
+            "dining",
+            "groceries",
+            "pharmacy"
+          ],
+          "eligible_merchants": [],
+          "excluded_categories": [
+            "education",
+            "fuel",
+            "government",
+            "insurance",
+            "rent",
+            "wallet_load"
+          ],
+          "upi_spend_counts": true,
+          "delivery": "reward_points",
+          "reward_description": null
+        },
+        "effective_from": "2027-01-01",
+        "effective_to": null
+      },
       "verified": true,
       "verification_note": "Future-dated: from 1 Jan 2027 pharmacy replaces PayZapp.",
       "citations": [
@@ -1116,6 +1760,44 @@
         "effective_from": null,
         "effective_to": null
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "hdfc-upi-rupay-credit.cashpoints-utility",
+        "field": "rule",
+        "value": {
+          "product_id": "hdfc-upi-rupay-credit",
+          "benefit_type": "reward_rate",
+          "title": "2% CashPoints on utilities",
+          "period": "calendar_month",
+          "quota": null,
+          "spend_gate": null,
+          "earn": {
+            "unit": "points",
+            "points": 2,
+            "per_spend_paise": 10000
+          },
+          "cap": {
+            "amount": 500
+          },
+          "eligible_categories": [
+            "utilities"
+          ],
+          "eligible_merchants": [],
+          "excluded_categories": [
+            "education",
+            "fuel",
+            "government",
+            "insurance",
+            "rent",
+            "wallet_load"
+          ],
+          "upi_spend_counts": true,
+          "delivery": "reward_points",
+          "reward_description": null
+        },
+        "effective_from": null,
+        "effective_to": null
+      },
       "verified": true,
       "verification_note": null,
       "citations": [
@@ -1159,6 +1841,32 @@
         "effective_from": null,
         "effective_to": null
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "hdfc-upi-rupay-credit.fee-waiver",
+        "field": "rule",
+        "value": {
+          "product_id": "hdfc-upi-rupay-credit",
+          "benefit_type": "fee_waiver",
+          "title": "Renewal fee waiver",
+          "period": "card_anniversary_year",
+          "quota": null,
+          "spend_gate": {
+            "threshold_paise": 2500000,
+            "measured_over": "current_period"
+          },
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": true,
+          "delivery": "statement_credit",
+          "reward_description": "Renewal membership fee waived from the 2nd year"
+        },
+        "effective_from": null,
+        "effective_to": null
+      },
       "verified": true,
       "verification_note": "Spend in the current card year waives the next renewal fee.",
       "citations": [
@@ -1194,6 +1902,34 @@
         "upi_spend_counts": false,
         "delivery": "reward_points",
         "reward_description": null,
+        "effective_from": null,
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "icici-amazon-pay-credit.amazon-non-prime",
+        "field": "rule",
+        "value": {
+          "product_id": "icici-amazon-pay-credit",
+          "benefit_type": "cashback",
+          "title": "3% back on Amazon.in (non-Prime)",
+          "period": "statement_cycle",
+          "quota": null,
+          "spend_gate": null,
+          "earn": {
+            "unit": "paise",
+            "rate_bp": 300
+          },
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [
+            "amazon"
+          ],
+          "excluded_categories": [],
+          "upi_spend_counts": false,
+          "delivery": "reward_points",
+          "reward_description": null
+        },
         "effective_from": null,
         "effective_to": null
       },
@@ -1235,6 +1971,34 @@
         "effective_from": null,
         "effective_to": null
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "icici-amazon-pay-credit.amazon-prime",
+        "field": "rule",
+        "value": {
+          "product_id": "icici-amazon-pay-credit",
+          "benefit_type": "cashback",
+          "title": "5% back on Amazon.in (Prime members)",
+          "period": "statement_cycle",
+          "quota": null,
+          "spend_gate": null,
+          "earn": {
+            "unit": "paise",
+            "rate_bp": 500
+          },
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [
+            "amazon"
+          ],
+          "excluded_categories": [],
+          "upi_spend_counts": false,
+          "delivery": "reward_points",
+          "reward_description": null
+        },
+        "effective_from": null,
+        "effective_to": null
+      },
       "verified": true,
       "verification_note": "Applies only to Amazon Prime members; the non-Prime rate is the amazon-non-prime series. Keep exactly one of the two for a given user. Reward points are credited as Amazon Pay balance; 1 point = Rs 1 is assumed from the rate being stated as a percentage of the transaction amount.",
       "citations": [
@@ -1270,6 +2034,34 @@
         "upi_spend_counts": false,
         "delivery": "statement_credit",
         "reward_description": null,
+        "effective_from": null,
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "icici-amazon-pay-credit.fuel-surcharge",
+        "field": "rule",
+        "value": {
+          "product_id": "icici-amazon-pay-credit",
+          "benefit_type": "fuel_surcharge_waiver",
+          "title": "1% fuel surcharge waiver",
+          "period": "statement_cycle",
+          "quota": null,
+          "spend_gate": null,
+          "earn": {
+            "unit": "paise",
+            "rate_bp": 100
+          },
+          "cap": null,
+          "eligible_categories": [
+            "fuel"
+          ],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": false,
+          "delivery": "statement_credit",
+          "reward_description": null
+        },
         "effective_from": null,
         "effective_to": null
       },
@@ -1313,6 +2105,39 @@
         "upi_spend_counts": false,
         "delivery": "reward_points",
         "reward_description": null,
+        "effective_from": "2025-10-11",
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "icici-amazon-pay-credit.other-spends",
+        "field": "rule",
+        "value": {
+          "product_id": "icici-amazon-pay-credit",
+          "benefit_type": "cashback",
+          "title": "1% back on other spends",
+          "period": "statement_cycle",
+          "quota": null,
+          "spend_gate": null,
+          "earn": {
+            "unit": "paise",
+            "rate_bp": 100
+          },
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [
+            "education",
+            "fuel",
+            "government",
+            "jewellery",
+            "rent",
+            "utilities"
+          ],
+          "upi_spend_counts": false,
+          "delivery": "reward_points",
+          "reward_description": null
+        },
         "effective_from": "2025-10-11",
         "effective_to": null
       },
@@ -1366,6 +2191,32 @@
         "effective_from": null,
         "effective_to": null
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "icici-coral-rupay-credit.dom-lounge",
+        "field": "rule",
+        "value": {
+          "product_id": "icici-coral-rupay-credit",
+          "benefit_type": "domestic_airport_lounge",
+          "title": "Domestic airport lounge access",
+          "period": "calendar_quarter",
+          "quota": 1,
+          "spend_gate": {
+            "threshold_paise": 7500000,
+            "measured_over": "previous_period"
+          },
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": true,
+          "delivery": "swipe",
+          "reward_description": null
+        },
+        "effective_from": null,
+        "effective_to": null
+      },
       "verified": true,
       "verification_note": "Primary cardholder only. Whether UPI spend counts toward the gate is not stated; true is assumed because the page says UPI spends earn reward points.",
       "citations": [
@@ -1409,6 +2260,32 @@
         "effective_from": null,
         "effective_to": null
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "icici-coral-rupay-credit.fee-waiver",
+        "field": "rule",
+        "value": {
+          "product_id": "icici-coral-rupay-credit",
+          "benefit_type": "fee_waiver",
+          "title": "Annual fee waiver",
+          "period": "card_anniversary_year",
+          "quota": null,
+          "spend_gate": {
+            "threshold_paise": 15000000,
+            "measured_over": "current_period"
+          },
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": true,
+          "delivery": "statement_credit",
+          "reward_description": "Next year's annual fee waived"
+        },
+        "effective_from": null,
+        "effective_to": null
+      },
       "verified": true,
       "verification_note": "The issuer says 'over Rs 1.5 lakh'; the engine treats the gate as 'at least'.",
       "citations": [
@@ -1444,6 +2321,34 @@
         "upi_spend_counts": true,
         "delivery": "statement_credit",
         "reward_description": null,
+        "effective_from": null,
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "icici-coral-rupay-credit.fuel-surcharge",
+        "field": "rule",
+        "value": {
+          "product_id": "icici-coral-rupay-credit",
+          "benefit_type": "fuel_surcharge_waiver",
+          "title": "1% fuel surcharge waiver at HPCL",
+          "period": "statement_cycle",
+          "quota": null,
+          "spend_gate": null,
+          "earn": {
+            "unit": "paise",
+            "rate_bp": 100
+          },
+          "cap": null,
+          "eligible_categories": [
+            "fuel"
+          ],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": true,
+          "delivery": "statement_credit",
+          "reward_description": null
+        },
         "effective_from": null,
         "effective_to": null
       },
@@ -1483,6 +2388,32 @@
         "effective_from": null,
         "effective_to": null
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "icici-coral-rupay-credit.milestone-10l",
+        "field": "rule",
+        "value": {
+          "product_id": "icici-coral-rupay-credit",
+          "benefit_type": "milestone_reward",
+          "title": "Rs 10 lakh annual spend milestone",
+          "period": "card_anniversary_year",
+          "quota": null,
+          "spend_gate": {
+            "threshold_paise": 100000000,
+            "measured_over": "current_period"
+          },
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": true,
+          "delivery": "reward_points",
+          "reward_description": "1,000 reward points"
+        },
+        "effective_from": null,
+        "effective_to": null
+      },
       "verified": true,
       "verification_note": "Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
       "citations": [
@@ -1516,6 +2447,32 @@
         "upi_spend_counts": true,
         "delivery": "reward_points",
         "reward_description": "2,000 reward points",
+        "effective_from": null,
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "icici-coral-rupay-credit.milestone-2l",
+        "field": "rule",
+        "value": {
+          "product_id": "icici-coral-rupay-credit",
+          "benefit_type": "milestone_reward",
+          "title": "Rs 2 lakh annual spend milestone",
+          "period": "card_anniversary_year",
+          "quota": null,
+          "spend_gate": {
+            "threshold_paise": 20000000,
+            "measured_over": "current_period"
+          },
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": true,
+          "delivery": "reward_points",
+          "reward_description": "2,000 reward points"
+        },
         "effective_from": null,
         "effective_to": null
       },
@@ -1555,6 +2512,32 @@
         "effective_from": null,
         "effective_to": null
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "icici-coral-rupay-credit.milestone-3l",
+        "field": "rule",
+        "value": {
+          "product_id": "icici-coral-rupay-credit",
+          "benefit_type": "milestone_reward",
+          "title": "Rs 3 lakh annual spend milestone",
+          "period": "card_anniversary_year",
+          "quota": null,
+          "spend_gate": {
+            "threshold_paise": 30000000,
+            "measured_over": "current_period"
+          },
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": true,
+          "delivery": "reward_points",
+          "reward_description": "1,000 reward points"
+        },
+        "effective_from": null,
+        "effective_to": null
+      },
       "verified": true,
       "verification_note": "Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
       "citations": [
@@ -1588,6 +2571,32 @@
         "upi_spend_counts": true,
         "delivery": "reward_points",
         "reward_description": "1,000 reward points",
+        "effective_from": null,
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "icici-coral-rupay-credit.milestone-4l",
+        "field": "rule",
+        "value": {
+          "product_id": "icici-coral-rupay-credit",
+          "benefit_type": "milestone_reward",
+          "title": "Rs 4 lakh annual spend milestone",
+          "period": "card_anniversary_year",
+          "quota": null,
+          "spend_gate": {
+            "threshold_paise": 40000000,
+            "measured_over": "current_period"
+          },
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": true,
+          "delivery": "reward_points",
+          "reward_description": "1,000 reward points"
+        },
         "effective_from": null,
         "effective_to": null
       },
@@ -1627,6 +2636,32 @@
         "effective_from": null,
         "effective_to": null
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "icici-coral-rupay-credit.milestone-5l",
+        "field": "rule",
+        "value": {
+          "product_id": "icici-coral-rupay-credit",
+          "benefit_type": "milestone_reward",
+          "title": "Rs 5 lakh annual spend milestone",
+          "period": "card_anniversary_year",
+          "quota": null,
+          "spend_gate": {
+            "threshold_paise": 50000000,
+            "measured_over": "current_period"
+          },
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": true,
+          "delivery": "reward_points",
+          "reward_description": "1,000 reward points"
+        },
+        "effective_from": null,
+        "effective_to": null
+      },
       "verified": true,
       "verification_note": "Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
       "citations": [
@@ -1660,6 +2695,32 @@
         "upi_spend_counts": true,
         "delivery": "reward_points",
         "reward_description": "1,000 reward points",
+        "effective_from": null,
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "icici-coral-rupay-credit.milestone-6l",
+        "field": "rule",
+        "value": {
+          "product_id": "icici-coral-rupay-credit",
+          "benefit_type": "milestone_reward",
+          "title": "Rs 6 lakh annual spend milestone",
+          "period": "card_anniversary_year",
+          "quota": null,
+          "spend_gate": {
+            "threshold_paise": 60000000,
+            "measured_over": "current_period"
+          },
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": true,
+          "delivery": "reward_points",
+          "reward_description": "1,000 reward points"
+        },
         "effective_from": null,
         "effective_to": null
       },
@@ -1699,6 +2760,32 @@
         "effective_from": null,
         "effective_to": null
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "icici-coral-rupay-credit.milestone-7l",
+        "field": "rule",
+        "value": {
+          "product_id": "icici-coral-rupay-credit",
+          "benefit_type": "milestone_reward",
+          "title": "Rs 7 lakh annual spend milestone",
+          "period": "card_anniversary_year",
+          "quota": null,
+          "spend_gate": {
+            "threshold_paise": 70000000,
+            "measured_over": "current_period"
+          },
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": true,
+          "delivery": "reward_points",
+          "reward_description": "1,000 reward points"
+        },
+        "effective_from": null,
+        "effective_to": null
+      },
       "verified": true,
       "verification_note": "Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
       "citations": [
@@ -1732,6 +2819,32 @@
         "upi_spend_counts": true,
         "delivery": "reward_points",
         "reward_description": "1,000 reward points",
+        "effective_from": null,
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "icici-coral-rupay-credit.milestone-8l",
+        "field": "rule",
+        "value": {
+          "product_id": "icici-coral-rupay-credit",
+          "benefit_type": "milestone_reward",
+          "title": "Rs 8 lakh annual spend milestone",
+          "period": "card_anniversary_year",
+          "quota": null,
+          "spend_gate": {
+            "threshold_paise": 80000000,
+            "measured_over": "current_period"
+          },
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": true,
+          "delivery": "reward_points",
+          "reward_description": "1,000 reward points"
+        },
         "effective_from": null,
         "effective_to": null
       },
@@ -1771,6 +2884,32 @@
         "effective_from": null,
         "effective_to": null
       },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "icici-coral-rupay-credit.milestone-9l",
+        "field": "rule",
+        "value": {
+          "product_id": "icici-coral-rupay-credit",
+          "benefit_type": "milestone_reward",
+          "title": "Rs 9 lakh annual spend milestone",
+          "period": "card_anniversary_year",
+          "quota": null,
+          "spend_gate": {
+            "threshold_paise": 90000000,
+            "measured_over": "current_period"
+          },
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": true,
+          "delivery": "reward_points",
+          "reward_description": "1,000 reward points"
+        },
+        "effective_from": null,
+        "effective_to": null
+      },
       "verified": true,
       "verification_note": "Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
       "citations": [
@@ -1801,6 +2940,29 @@
         "upi_spend_counts": true,
         "delivery": "swipe",
         "reward_description": null,
+        "effective_from": null,
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "icici-coral-rupay-credit.railway-lounge",
+        "field": "rule",
+        "value": {
+          "product_id": "icici-coral-rupay-credit",
+          "benefit_type": "railway_lounge",
+          "title": "Railway lounge access",
+          "period": "calendar_quarter",
+          "quota": 1,
+          "spend_gate": null,
+          "earn": null,
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": true,
+          "delivery": "swipe",
+          "reward_description": null
+        },
         "effective_from": null,
         "effective_to": null
       },
@@ -1838,6 +3000,33 @@
         "upi_spend_counts": true,
         "delivery": "reward_points",
         "reward_description": null,
+        "effective_from": null,
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "icici-coral-rupay-credit.reward-points",
+        "field": "rule",
+        "value": {
+          "product_id": "icici-coral-rupay-credit",
+          "benefit_type": "reward_rate",
+          "title": "2 reward points per Rs 100 (domestic)",
+          "period": "statement_cycle",
+          "quota": null,
+          "spend_gate": null,
+          "earn": {
+            "unit": "points",
+            "points": 2,
+            "per_spend_paise": 10000
+          },
+          "cap": null,
+          "eligible_categories": [],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": true,
+          "delivery": "reward_points",
+          "reward_description": null
+        },
         "effective_from": null,
         "effective_to": null
       },

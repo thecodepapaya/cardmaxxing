@@ -153,3 +153,13 @@ def test_sql_files_apply_cleanly_a_second_time(seed):
         conn.commit()
         assert conn.execute("SELECT count(*) FROM issuers WHERE id = ANY(%s)",
                             ([i["id"] for i in seed["issuers"]],)).fetchone()[0] == len(seed["issuers"])
+
+
+def test_rule_fact_uses_half_open_dates_and_drops_identity_fields(seed):
+    entry = rule(seed, "hdfc-millennia-debit.dom-lounge.v1")
+    fact = seedtool.rule_fact(entry["rule"])
+    assert fact["entity_type"] == "benefit_rule"
+    assert fact["entity_id"] == "hdfc-millennia-debit.dom-lounge"
+    assert fact["effective_from"] is None and fact["effective_to"] == "2026-01-10"
+    assert not {"id", "series", "effective_from", "effective_to", "citations"} & set(fact["value"])
+    assert fact["value"]["product_id"] == "hdfc-millennia-debit"

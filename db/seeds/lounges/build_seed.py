@@ -70,7 +70,7 @@ def normalise_lounge_name(name: str) -> str:
 def lounge_id(location_code: str, terminal: str | None, normalised_name: str) -> str:
     """server-interfaces.md 4.4: <code lower>-<terminal lower or x>-<name with ->, max 80."""
     base = f"{location_code.lower()}-{(terminal or 'x').lower()}-{normalised_name.replace(' ', '-')}"
-    return base[:80].rstrip("-")
+    return base[:80]
 
 
 @dataclass

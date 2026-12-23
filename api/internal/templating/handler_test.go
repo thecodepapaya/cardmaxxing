@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -51,6 +52,9 @@ type fakeRepo struct {
 	rows     []fakeRow
 	withdraw map[string]bool // template ids that are withdrawn
 	failNext error
+	// completeFails makes this many Complete calls fail before succeeding.
+	completeFails int
+	completeCalls int
 }
 
 type fakeRow struct {
@@ -108,19 +112,33 @@ func (r *fakeRepo) InsertCacheHit(_ context.Context, rec RequestRecord, id strin
 	return nil
 }
 
-func (r *fakeRepo) InsertPending(_ context.Context, rec RequestRecord) (int64, error) {
+func (r *fakeRepo) InsertPending(_ context.Context, rec RequestRecord, since time.Time, limit int) (int64, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if strings.Contains(rec.ScrubbedText, "0000") {
 		panic("unscrubbed text reached the repository")
 	}
+	n := 0
+	for _, row := range r.rows {
+		if !row.cache && !row.CreatedAt.Before(since) {
+			n++
+		}
+	}
+	if n >= limit {
+		return 0, false, nil
+	}
 	r.rows = append(r.rows, fakeRow{RequestRecord: rec, status: "pending"})
-	return int64(len(r.rows)), nil
+	return int64(len(r.rows)), true, nil
 }
 
 func (r *fakeRepo) Complete(_ context.Context, id int64, c Completion) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.completeCalls++
+	if r.completeFails > 0 {
+		r.completeFails--
+		return errors.New("transient database error")
+	}
 	row := &r.rows[id-1]
 	if row.status != "pending" {
 		return errors.New("not pending")
@@ -351,6 +369,10 @@ func TestGenerateRejectsBadRequests(t *testing.T) {
 		{"amount inr", testToken, reqBody("AUBANK", "INR 75.20 spent on card XX{CARD4}", ""), 422, "unscrubbed_text"},
 		{"vpa", testToken, reqBody("AUBANK", "Rs.{AMT} sent to someone@okbank", ""), 422, "unscrubbed_text"},
 		{"url", testToken, reqBody("AUBANK", "Rs.{AMT} spent. Details https://example.com/x", ""), 422, "unscrubbed_text"},
+		{"full-width digits", testToken, reqBody("AUBANK", "Spent on card XX１２３４ at {MERCHANT}", ""), 422, "unscrubbed_text"},
+		{"devanagari digits", testToken, reqBody("AUBANK", "Spent on card XX१२३४ at {MERCHANT}", ""), 422, "unscrubbed_text"},
+		{"mixed-script digits", testToken, reqBody("AUBANK", "Spent on card XX12３४ at {MERCHANT}", ""), 422, "unscrubbed_text"},
+		{"devanagari amount", testToken, reqBody("AUBANK", "Rs.५ spent on card XX{CARD4}", ""), 422, "unscrubbed_text"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -451,6 +473,83 @@ func TestGenerateDailyCap(t *testing.T) {
 	e.now = time.Date(2026, 12, 24, 0, 0, 1, 0, ist)
 	if r := e.post(t, testToken, reqBody("AUBANK", auSample+" z", "")); r.code != 503 {
 		t.Fatalf("next day: %d %v", r.code, r.body)
+	}
+}
+
+// TestGenerateDailyCapUnderConcurrency sends many requests at once from
+// different client addresses: the cap must hold exactly, because the count
+// and the insert of the pending row are one atomic step.
+func TestGenerateDailyCapUnderConcurrency(t *testing.T) {
+	e := newEnv(t, 100)
+	e.svc.DailyCap = 3
+	release := make(chan struct{})
+	e.llm.Func = func(ctx context.Context, req platform.ChatRequest) (platform.ChatResponse, error) {
+		<-release // hold every admitted call in flight
+		return platform.ChatResponse{}, platform.ErrLLMUnavailable
+	}
+	const n = 12
+	codes := make(chan int, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			r := httptest.NewRequest(http.MethodPost, "/v1/templates/generate",
+				strings.NewReader(reqBody("AUBANK", auSample+strings.Repeat(" x", i+1), "")))
+			r.RemoteAddr = fmt.Sprintf("192.0.2.%d:5555", 20+i)
+			r.Header.Set("X-App-Token", testToken)
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			e.h.ServeHTTP(w, r)
+			codes <- w.Code
+		}(i)
+	}
+	// Let the requests that were refused finish, then release the rest.
+	deadline := time.Now().Add(5 * time.Second)
+	for len(codes) < n-3 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	close(release)
+	wg.Wait()
+	close(codes)
+	got := map[int]int{}
+	for c := range codes {
+		got[c]++
+	}
+	if got[503] != 3 || got[429] != n-3 {
+		t.Fatalf("status counts = %v, want 3 x 503 and %d x 429", got, n-3)
+	}
+}
+
+// TestGenerateCompleteRetried: a transient failure to record the outcome is
+// retried, so the row does not stay pending, and the stored template is
+// still returned.
+func TestGenerateCompleteRetried(t *testing.T) {
+	old := completeRetryDelay
+	completeRetryDelay = time.Millisecond
+	t.Cleanup(func() { completeRetryDelay = old })
+
+	e := newEnv(t, 10)
+	e.llm.Replies = []openrouter.FakeReply{{Response: platform.ChatResponse{Content: auOutput(auPattern)}}}
+	e.repo.completeFails = 1
+	r := e.post(t, testToken, reqBody("AUBANK", auSample, ""))
+	if r.code != http.StatusOK {
+		t.Fatalf("status %d body %v", r.code, r.body)
+	}
+	if row := e.repo.last(); row.status != "succeeded" || e.repo.completeCalls != 2 {
+		t.Fatalf("row = %+v after %d Complete calls", row, e.repo.completeCalls)
+	}
+
+	// Both attempts failing: the template is stored, so the caller still gets
+	// it; the row stays pending and the failure is logged with its id.
+	e.llm.Replies = []openrouter.FakeReply{{Response: platform.ChatResponse{Content: auOutput(auPattern)}}}
+	e.repo.completeFails = 2
+	r = e.post(t, testToken, reqBody("HDFCBK", auSample, ""))
+	if r.code != http.StatusOK || r.body["template"].(map[string]any)["id"] != TemplateID("spend", auPattern) {
+		t.Fatalf("status %d body %v", r.code, r.body)
+	}
+	if row := e.repo.last(); row.status != "pending" {
+		t.Fatalf("row = %+v", row)
 	}
 }
 

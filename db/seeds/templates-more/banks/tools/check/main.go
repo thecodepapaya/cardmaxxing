@@ -33,19 +33,22 @@ type Sample struct {
 }
 
 type Registry struct {
-	RegistryFormat int    `json:"registry_format"`
-	Description    string `json:"description"`
-	Issuers        []struct {
+	RegistryFormat   int             `json:"registry_format"`
+	Updated          string          `json:"updated"`
+	HeaderConvention json.RawMessage `json:"header_convention"`
+	Issuers          []struct {
 		ID        string `json:"id"`
 		Name      string `json:"name"`
 		ShortName string `json:"short_name"`
 	} `json:"issuers"`
 	Senders []struct {
-		Key         string `json:"key"`
-		IssuerID    string `json:"issuer_id"`
-		DisplayName string `json:"display_name"`
-		Kind        string `json:"kind"`
-		Evidence    string `json:"evidence"`
+		Key         string   `json:"id"`
+		IssuerID    string   `json:"issuer_id"`
+		DisplayName string   `json:"display_name"`
+		Kind        string   `json:"kind"`
+		Confirmed   bool     `json:"confirmed"`
+		SeenAs      []string `json:"seen_as"`
+		Notes       string   `json:"notes"`
 	} `json:"senders"`
 }
 
@@ -188,6 +191,14 @@ func (lib *library) check() (map[string][]byte, []error) {
 		case "transactional", "service", "promotional":
 		default:
 			fail("sender %s kind %s", s.Key, s.Kind)
+		}
+		for _, raw := range s.SeenAs {
+			if n, ok := NormalizeSender(raw); !ok || n != s.Key {
+				fail("sender %s: seen_as %q does not normalise to it", s.Key, raw)
+			}
+		}
+		if s.Confirmed != (len(s.SeenAs) > 0) {
+			fail("sender %s: confirmed must be true exactly when seen_as is non-empty", s.Key)
 		}
 		senders[s.Key] = true
 	}
