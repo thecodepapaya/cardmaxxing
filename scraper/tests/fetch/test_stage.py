@@ -1,0 +1,254 @@
+from __future__ import annotations
+
+import hashlib
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+
+from scraper.core.models import Run
+from scraper.fetch import fetch_sources
+from scraper.fetch.http import FetchError
+from scraper.fetch.stage import is_due
+
+pytestmark = pytest.mark.db
+
+NOW = datetime(2026, 12, 23, 20, 30, tzinfo=UTC)
+PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+BODY = (
+    "<html><nav>Menu</nav><main><h1>Example Card</h1><p>"
+    + "Lounge access: eight visits a year on domestic airports for the primary holder. " * 4
+    + "</p></main><footer>Last updated: {stamp}</footer></html>"
+)
+
+
+def new_run(conn, day: date = date(2026, 12, 24)) -> Run:
+    row = conn.execute(
+        "INSERT INTO pipeline_runs (run_date) VALUES (%s) ON CONFLICT (run_date) "
+        "DO UPDATE SET run_date = EXCLUDED.run_date RETURNING id",
+        (day,),
+    ).fetchone()
+    conn.commit()
+    return Run(id=row["id"], run_date=day)
+
+
+TYPE_TIER = {
+    "issuer_document": 1, "issuer_page": 2, "network_page": 3,
+    "lounge_programme_page": 3, "community": 4,
+}
+
+
+def add_source(conn, url, *, source_type="issuer_page", fmt="html", cadence="daily",
+               active=True, last_fetched_at=None, last_sha256=None) -> int:
+    row = conn.execute(
+        """INSERT INTO sources (url, tier, source_type, format, cadence, active, last_fetched_at, last_sha256)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+        (url, TYPE_TIER[source_type], source_type, fmt, cadence, active, last_fetched_at, last_sha256),
+    ).fetchone()
+    conn.commit()
+    return row["id"]
+
+
+def fetches(conn, run: Run):
+    return {r["source_id"]: r for r in conn.execute(
+        "SELECT * FROM source_fetches WHERE run_id = %s", (run.id,)).fetchall()}
+
+
+def source(conn, sid):
+    return conn.execute("SELECT * FROM sources WHERE id = %s", (sid,)).fetchone()
+
+
+def go(conn, run, client, now=NOW, **kw):
+    return fetch_sources(conn, run, http=client, now=now, delay=0, sleep=lambda s: None, **kw)
+
+
+def test_html_new_then_unchanged_despite_timestamp(conn, site, client):
+    site.serve("/card", BODY.format(stamp="1 Dec 2026"))
+    sid = add_source(conn, site.url("/card"))
+    run = new_run(conn)
+
+    r1 = go(conn, run, client)
+    assert (len(r1.changed), r1.unchanged, r1.errors, r1.skipped, r1.signals) == (1, 0, 0, 0, 0)
+    ch = r1.changed[0]
+    assert (ch.source_id, ch.tier) == (sid, 2)
+    doc = conn.execute("SELECT * FROM raw_documents").fetchone()
+    assert doc["sha256"] == ch.sha256 == hashlib.sha256(doc["content"]).hexdigest()
+    text = bytes(doc["content"]).decode()
+    assert "Lounge access" in text and "Menu" not in text and "Last updated" not in text
+    assert fetches(conn, run)[sid]["outcome"] == "new"
+    s = source(conn, sid)
+    assert s["last_sha256"] == ch.sha256 and s["last_fetched_at"] == NOW and s["last_changed_at"] == NOW
+
+    # Next night: only the footer timestamp differs.
+    site.serve("/card", BODY.format(stamp="24 Dec 2026"))
+    run2 = new_run(conn, date(2026, 12, 25))
+    later = NOW + timedelta(days=1)
+    r2 = go(conn, run2, client, now=later)
+    assert (len(r2.changed), r2.unchanged) == (0, 1)
+    assert fetches(conn, run2)[sid]["outcome"] == "unchanged"
+    assert conn.execute("SELECT count(*) AS n FROM raw_documents").fetchone()["n"] == 1
+    s = source(conn, sid)
+    assert s["last_fetched_at"] == later and s["last_changed_at"] == NOW
+
+
+def test_html_real_change_is_new_and_old_document_kept(conn, site, client):
+    site.serve("/card", BODY)
+    add_source(conn, site.url("/card"))
+    go(conn, new_run(conn), client)
+    site.serve("/card", BODY.replace("eight visits", "four visits"))
+    r = go(conn, new_run(conn, date(2026, 12, 25)), client, now=NOW + timedelta(days=1))
+    assert len(r.changed) == 1
+    assert conn.execute("SELECT count(*) AS n FROM raw_documents").fetchone()["n"] == 2
+
+
+def test_pdf_hashed_over_bytes(conn, site, client):
+    site.serve("/terms.pdf", PDF, content_type="application/pdf")
+    sid = add_source(conn, site.url("/terms.pdf"), source_type="issuer_document", fmt="pdf")
+    run = new_run(conn)
+    r = go(conn, run, client)
+    assert r.changed[0].tier == 1
+    assert r.changed[0].sha256 == hashlib.sha256(PDF).hexdigest()
+    doc = conn.execute("SELECT * FROM raw_documents").fetchone()
+    assert bytes(doc["content"]) == PDF and doc["content_type"] == "application/pdf"
+    assert fetches(conn, run)[sid]["http_status"] == 200
+
+
+def test_pdf_source_serving_html_is_an_error(conn, site, client):
+    site.serve("/terms.pdf", "<html>moved</html>")
+    sid = add_source(conn, site.url("/terms.pdf"), source_type="issuer_document", fmt="pdf")
+    run = new_run(conn)
+    r = go(conn, run, client)
+    assert r.errors == 1 and not r.changed
+    f = fetches(conn, run)[sid]
+    assert f["outcome"] == "error" and "expected a PDF" in f["error"]
+
+
+def test_failed_source_recorded_and_does_not_stop_others(conn, site, client):
+    site.serve("/ok", BODY)
+    bad = add_source(conn, site.url("/gone"))
+    good = add_source(conn, site.url("/ok"))
+    run = new_run(conn)
+    r = go(conn, run, client)
+    assert (r.errors, len(r.changed)) == (1, 1)
+    f = fetches(conn, run)
+    assert f[bad]["outcome"] == "error" and f[bad]["http_status"] == 404
+    assert f[good]["outcome"] == "new"
+    # A failure must not mark the source fetched, so tomorrow retries it.
+    assert source(conn, bad)["last_fetched_at"] is None
+
+
+def test_server_error_retried_within_a_fetch(conn, site, client):
+    route = site.serve("/flaky", BODY, fail_first=[503])
+    add_source(conn, site.url("/flaky"))
+    r = go(conn, new_run(conn), client)
+    assert len(r.changed) == 1 and route.hits == 2
+
+
+def test_tier4_is_a_signal_only(conn, site, client):
+    site.serve("/forum", BODY)
+    sid = add_source(conn, site.url("/forum"), source_type="community")
+    run = new_run(conn)
+    r = go(conn, run, client)
+    assert (r.signals, r.changed) == (1, [])
+    assert fetches(conn, run)[sid]["outcome"] == "new"
+    assert source(conn, sid)["last_changed_at"] == NOW
+    # same content again: no signal
+    r2 = go(conn, new_run(conn, date(2026, 12, 25)), client, now=NOW + timedelta(days=1))
+    assert (r2.signals, r2.unchanged) == (0, 1)
+
+
+def test_cadence_and_inactive(conn, site, client):
+    for p in ("/d", "/w", "/m", "/off", "/never"):
+        site.serve(p, BODY)
+    recent = NOW - timedelta(hours=20)
+    d = add_source(conn, site.url("/d"), cadence="daily", last_fetched_at=NOW - timedelta(days=1, minutes=-5))
+    w = add_source(conn, site.url("/w"), cadence="weekly", last_fetched_at=NOW - timedelta(days=3))
+    m = add_source(conn, site.url("/m"), cadence="monthly", last_fetched_at=NOW - timedelta(days=31))
+    off = add_source(conn, site.url("/off"), active=False)
+    never = add_source(conn, site.url("/never"), cadence="monthly")
+    recent_d = add_source(conn, site.url("/d") + "?x=1", cadence="daily", last_fetched_at=recent)
+    run = new_run(conn)
+    r = go(conn, run, client)
+    f = fetches(conn, run)
+    assert f[d]["outcome"] == "new"  # a few minutes inside the grace window still counts as due
+    assert f[w]["outcome"] == "skipped" and f[recent_d]["outcome"] == "skipped"
+    assert f[m]["outcome"] == "new" and f[never]["outcome"] == "new"
+    assert off not in f
+    assert (r.skipped, len(r.changed)) == (2, 3)
+    # skipped sources are not requested at all
+    assert [p for p, _ in site.requests if p == "/w"] == []
+
+
+def test_is_due_boundaries():
+    assert is_due(None, "monthly", NOW)
+    assert is_due(NOW - timedelta(days=7), "weekly", NOW)
+    assert not is_due(NOW - timedelta(days=6, hours=20), "weekly", NOW)
+
+
+def test_rerun_same_night_is_idempotent(conn, site, client):
+    site.serve("/a", BODY)
+    site.serve("/b", BODY.replace("Example", "Other"))
+    ok_a = add_source(conn, site.url("/a"))
+    bad = add_source(conn, site.url("/zzz"))
+    run = new_run(conn)
+    r1 = go(conn, run, client)
+    assert (len(r1.changed), r1.errors) == (1, 1)
+    # the broken source gets fixed; the second pass retries only it
+    site.serve("/zzz", BODY.replace("Example", "Third"))
+    hits_a = len([p for p, _ in site.requests if p == "/a"])
+    r2 = go(conn, run, client)
+    assert len([p for p, _ in site.requests if p == "/a"]) == hits_a
+    assert sorted(c.source_id for c in r2.changed) == sorted([ok_a, bad])
+    assert r2.errors == 0
+    assert conn.execute("SELECT count(*) AS n FROM source_fetches").fetchone()["n"] == 2
+
+
+class FakeRenderer:
+    def __init__(self, html: str | None = None, error: str | None = None):
+        self.html, self.error, self.calls = html, error, []
+
+    def render(self, url):
+        self.calls.append(url)
+        if self.error:
+            raise FetchError(self.error)
+        return self.html
+
+
+SHELL = "<html><body><div id='app'></div><script>boot()</script></body></html>"
+
+
+def test_js_shell_falls_back_to_renderer(conn, site, client):
+    site.serve("/spa", SHELL)
+    add_source(conn, site.url("/spa"))
+    rend = FakeRenderer(BODY)
+    r = go(conn, new_run(conn), client, renderer=rend)
+    assert len(r.changed) == 1 and rend.calls == [site.url("/spa")]
+    assert b"Lounge access" in bytes(conn.execute("SELECT content FROM raw_documents").fetchone()["content"])
+
+
+def test_renderer_not_used_for_rich_pages_and_failure_is_recorded(conn, site, client):
+    site.serve("/rich", BODY)
+    site.serve("/spa", SHELL)
+    add_source(conn, site.url("/rich"))
+    spa = add_source(conn, site.url("/spa"))
+    rend = FakeRenderer(error="browser crashed")
+    run = new_run(conn)
+    r = go(conn, run, client, renderer=rend)
+    assert rend.calls == [site.url("/spa")]
+    assert (len(r.changed), r.errors) == (1, 1)
+    assert "browser crashed" in fetches(conn, run)[spa]["error"]
+
+
+def test_empty_js_page_without_renderer_is_an_error(conn, site, client, monkeypatch):
+    monkeypatch.delenv("SCRAPER_ENABLE_PLAYWRIGHT", raising=False)
+    site.serve("/spa", "<html><body><script>x()</script></body></html>")
+    sid = add_source(conn, site.url("/spa"))
+    run = new_run(conn)
+    r = go(conn, run, client)
+    assert r.errors == 1 and "no extractable text" in fetches(conn, run)[sid]["error"]
+
+
+def test_thin_page_without_renderer_is_still_stored(conn, site, client, monkeypatch):
+    monkeypatch.delenv("SCRAPER_ENABLE_PLAYWRIGHT", raising=False)
+    site.serve("/short", "<html><body><p>Closed for maintenance.</p></body></html>")
+    add_source(conn, site.url("/short"))
+    assert len(go(conn, new_run(conn), client).changed) == 1

@@ -27,6 +27,10 @@ subprojects {
                     allWarningsAsErrors.set(false)
                 }
             }
+            // Fixtures are also on the test classpath under their own layout ("benefits/...", "templates/...").
+            extensions.configure<SourceSetContainer> {
+                named("test") { resources.srcDir(fixturesDir) }
+            }
             tasks.withType<Test>().configureEach {
                 useJUnitPlatform()
                 systemProperty("fixtures.dir", fixturesDir.absolutePath)

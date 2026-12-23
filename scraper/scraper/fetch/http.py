@@ -6,8 +6,8 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import httpx
@@ -81,8 +81,8 @@ class PoliteFetcher:
             try:
                 when = parsedate_to_datetime(value)
                 if when.tzinfo is None:
-                    when = when.replace(tzinfo=timezone.utc)
-                return min(max((when - datetime.now(timezone.utc)).total_seconds(), 0.0), 60.0)
+                    when = when.replace(tzinfo=UTC)
+                return min(max((when - datetime.now(UTC)).total_seconds(), 0.0), 60.0)
             except (TypeError, ValueError):
                 return None
 

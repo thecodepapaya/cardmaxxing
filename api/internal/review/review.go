@@ -19,6 +19,7 @@ import (
 	"time"
 	_ "time/tzdata" // Asia/Kolkata must resolve on minimal images
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"cccompare.app/api/internal/platform"
@@ -240,3 +241,5 @@ func trimNote(s string) *string {
 	}
 	return &s
 }
+
+func noRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }

@@ -133,7 +133,8 @@ class _Extractor(HTMLParser):
 
     def handle_data(self, data: str) -> None:
         if not self._skip_depth:
-            self._emit(data)
+            # Newlines inside text are source formatting; only block tags make line breaks.
+            self._emit(re.sub(r"\s+", " ", data))
 
     def text(self, prefer_main: bool = True) -> str:
         use_main = prefer_main and self.has_main and len("".join(self._main_parts).strip()) >= 80

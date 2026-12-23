@@ -1,0 +1,130 @@
+"""Postgres access (psycopg 3).
+
+Connections are opened with autocommit off and dict rows. Every stage does its
+work inside ``with transaction(conn):`` so a failed stage leaves the database
+as it was (server-interfaces.md 4.3).
+
+The Go API owns migrations; the scraper only checks they were applied
+(``require_schema``).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import fields
+from typing import Any, TypeVar
+
+import psycopg
+from psycopg import sql
+from psycopg.pq import TransactionStatus
+from psycopg.rows import class_row, dict_row
+from psycopg.types.json import Jsonb
+
+from scraper.core.config import Settings
+
+__all__ = [
+    "Jsonb",
+    "SchemaNotReady",
+    "connect",
+    "fetch_all",
+    "fetch_one",
+    "require_schema",
+    "select_rows",
+    "transaction",
+]
+
+T = TypeVar("T")
+Params = Sequence[Any] | Mapping[str, Any] | None
+
+
+class SchemaNotReady(RuntimeError):
+    """The database has not been migrated by the API yet."""
+
+
+def connect(settings: Settings | str, **kwargs: Any) -> psycopg.Connection[dict[str, Any]]:
+    """Open a connection: autocommit off, dict rows, Asia/Kolkata-independent UTC session."""
+    url = settings if isinstance(settings, str) else settings.database_url
+    conn = psycopg.connect(
+        url, autocommit=False, row_factory=dict_row, application_name="scraper", **kwargs
+    )
+    # Timestamps are stored as timestamptz; a fixed session zone keeps
+    # date_trunc/::date casts predictable. "Night" is computed in Python.
+    conn.execute("SET TIME ZONE 'UTC'")
+    conn.commit()
+    return conn
+
+
+def require_schema(conn: psycopg.Connection, migration: str = "0001_init") -> None:
+    """Raise SchemaNotReady unless schema_migrations contains `migration`."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT to_regclass('schema_migrations') IS NOT NULL AS present")
+        row = cur.fetchone()
+        if not row or not row["present"]:
+            _end_read(conn)
+            raise SchemaNotReady("schema_migrations is missing: start the API to apply migrations")
+        cur.execute("SELECT 1 FROM schema_migrations WHERE name = %s", (migration,))
+        found = cur.fetchone() is not None
+    _end_read(conn)
+    if not found:
+        raise SchemaNotReady(f"migration {migration!r} has not been applied")
+
+
+def _end_read(conn: psycopg.Connection) -> None:
+    """Close the implicit transaction a read opened, so the connection is idle again."""
+    if not conn.autocommit and conn.info.transaction_status == TransactionStatus.INTRANS:
+        conn.rollback()
+
+
+@contextmanager
+def transaction(conn: psycopg.Connection) -> Iterator[psycopg.Connection]:
+    """One committed unit of work. Commits on success, rolls back on any error.
+
+    The connection must be idle on entry: a stage's transaction must not silently
+    become a savepoint inside someone else's open transaction. A connection left
+    in an aborted state (INERROR) is rolled back first.
+    """
+    status = conn.info.transaction_status
+    if status == TransactionStatus.INERROR:
+        conn.rollback()
+    elif status == TransactionStatus.INTRANS:
+        raise RuntimeError(
+            "transaction() needs an idle connection; commit or roll back the open transaction first"
+        )
+    with conn.transaction():
+        yield conn
+
+
+def fetch_all(conn: psycopg.Connection, model: type[T], query: Any, params: Params = None) -> list[T]:
+    """Run `query` and build one `model` per row (column names must match fields)."""
+    with conn.cursor(row_factory=class_row(model)) as cur:
+        cur.execute(query, params)
+        return cur.fetchall()
+
+
+def fetch_one(conn: psycopg.Connection, model: type[T], query: Any, params: Params = None) -> T | None:
+    with conn.cursor(row_factory=class_row(model)) as cur:
+        cur.execute(query, params)
+        return cur.fetchone()
+
+
+def select_rows(
+    conn: psycopg.Connection,
+    model: type[T],
+    table: str,
+    where: str | None = None,
+    params: Params = None,
+    order_by: str | None = None,
+) -> list[T]:
+    """SELECT every column of `model` from `table`.
+
+    `where` and `order_by` are trusted SQL fragments written by the caller
+    (never user input); values go in `params`.
+    """
+    columns = sql.SQL(", ").join(sql.Identifier(f.name) for f in fields(model))  # type: ignore[arg-type]
+    query = sql.SQL("SELECT {} FROM {}").format(columns, sql.Identifier(table))
+    if where:
+        query = sql.SQL("{} WHERE {}").format(query, sql.SQL(where))  # type: ignore[arg-type]
+    if order_by:
+        query = sql.SQL("{} ORDER BY {}").format(query, sql.SQL(order_by))  # type: ignore[arg-type]
+    return fetch_all(conn, model, query, params)
