@@ -24,9 +24,15 @@ object HomePreviewStates {
     fun settled(): HomeUiState =
         HomePresenter.build(f.catalog, f.instruments.filterNot { it.id == f.NEW_CARD }, f.events, f.balances, f.cycles, f.entitlements, 0, f.NOW, f.TODAY)
 
-    /** A few days later: the Aurora bill is overdue and Harbor's is close. */
-    fun overdue(): HomeUiState = f.TODAY.plusDays(2).let { later ->
-        HomePresenter.build(f.catalog, f.instruments, f.events, f.balances, f.cycles, f.entitlements, 0, f.NOW.plusSeconds(2 * 86_400), later)
+    /** Bills that need acting on: one overdue, one due in two days. Dates and wording as the presenter writes them. */
+    fun overdue(): HomeUiState = settled().let { s ->
+        val (aurora, harbor) = s.dues
+        s.copy(
+            dues = listOf(
+                aurora.copy(dueDate = f.TODAY.minusDays(2), dueDateText = "21 Dec", whenText = "overdue by 2 days"),
+                harbor.copy(dueDate = f.TODAY.plusDays(2), dueDateText = "25 Dec", whenText = "due in 2 days"),
+            ),
+        )
     }
 
     /** First launch: the catalog is installed but no card or account has been seen yet. */
