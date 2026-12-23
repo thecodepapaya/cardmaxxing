@@ -227,7 +227,7 @@ internal fun ReviewCard(
 @Composable
 private fun CardFooter(row: ReviewRow, preparing: Boolean, onPreview: () -> Unit, onDismiss: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         FooterAction(
             onClick = onDismiss,
             onClickLabel = "Dismiss this message from review",
@@ -236,7 +236,6 @@ private fun CardFooter(row: ReviewRow, preparing: Boolean, onPreview: () -> Unit
         ) {
             Text("Dismiss", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.weight(1f))
         if (row.canSend) {
             FooterAction(
                 onClick = onPreview,
@@ -247,7 +246,7 @@ private fun CardFooter(row: ReviewRow, preparing: Boolean, onPreview: () -> Unit
                 if (preparing) Spinner(Modifier.size(18.dp), color = accent) else Icon(CcIcons.Send, null, Modifier.size(18.dp), tint = accent)
                 Spacer(Modifier.width(Spacing.sm))
                 Text(
-                    if (preparing) "Scrubbing on this phone…" else row.sendLabel,
+                    if (preparing) "Scrubbing…" else row.sendLabel,
                     style = MaterialTheme.typography.labelLarge,
                     color = if (preparing) MaterialTheme.colorScheme.onSurfaceVariant else accent,
                 )

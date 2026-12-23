@@ -40,7 +40,7 @@ class SettingsPresenterTest {
 
     @Test fun reviewCountIsInTheSupportingLine() {
         assertEquals("Nothing waiting", reviewSupporting(0))
-        assertEquals("1 waiting · you decide what gets sent", reviewSupporting(1))
-        assertEquals("2 waiting · you decide what gets sent", reviewSupporting(2))
+        assertEquals("1 waiting for you", reviewSupporting(1))
+        assertEquals("2 waiting for you", reviewSupporting(2))
     }
 }

@@ -29,9 +29,10 @@ object HomePreviewStates {
         val (aurora, harbor) = s.dues
         s.copy(
             dues = listOf(
-                aurora.copy(dueDate = f.TODAY.minusDays(2), dueDateText = "21 Dec", whenText = "overdue by 2 days"),
-                harbor.copy(dueDate = f.TODAY.plusDays(2), dueDateText = "25 Dec", whenText = "due in 2 days"),
+                HomePresenter.redate(aurora, f.TODAY.minusDays(2), f.TODAY),
+                HomePresenter.redate(harbor, f.TODAY.plusDays(2), f.TODAY),
             ),
+            duesTotal = s.duesTotal?.copy(caption = "Across 2 cards · 1 overdue · 1 predicted"),
         )
     }
 

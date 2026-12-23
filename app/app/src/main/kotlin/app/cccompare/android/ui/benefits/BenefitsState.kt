@@ -79,7 +79,7 @@ data class LoungeSummary(
     val label: String,
     val value: String,
     val supporting: String,
-    /** True when at least one visit is available (accent supporting line). */
+    /** True when at least one visit is available. */
     val available: Boolean,
 )
 

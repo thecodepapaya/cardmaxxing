@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -28,6 +29,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -35,8 +37,10 @@ import app.cccompare.android.shell.LocalShellNavigator
 import app.cccompare.android.theme.CcTheme
 import app.cccompare.android.theme.Spacing
 import app.cccompare.android.ui.common.BalanceRow
+import app.cccompare.android.ui.design.AnimatedMoneyText
 import app.cccompare.android.ui.design.BalanceLine
 import app.cccompare.android.ui.design.Banner
+import app.cccompare.android.ui.design.CardGlyph
 import app.cccompare.android.ui.design.CardGroup
 import app.cccompare.android.ui.design.CcCard
 import app.cccompare.android.ui.design.CcIcons
@@ -49,6 +53,7 @@ import app.cccompare.android.ui.design.IconTile
 import app.cccompare.android.ui.design.InlineEmpty
 import app.cccompare.android.ui.design.KeyValueRow
 import app.cccompare.android.ui.design.MoneyHeadline
+import app.cccompare.android.ui.design.MoneyText
 import app.cccompare.android.ui.design.PreviewSurface
 import app.cccompare.android.ui.design.ProgressBar
 import app.cccompare.android.ui.design.ScreenScaffold
@@ -73,6 +78,7 @@ import app.cccompare.android.ui.source.LocalUiEnv
 import app.cccompare.android.ui.source.envFactory
 import app.cccompare.core.model.BenefitType
 import app.cccompare.core.model.InstrumentId
+import app.cccompare.core.model.InstrumentKind
 import app.cccompare.android.ui.design.BenefitCard as DesignBenefitCard
 
 @Composable
@@ -138,7 +144,8 @@ private fun BenefitBlock(row: BenefitRow, onLogUse: ((BenefitType) -> Unit)?, mo
 }
 
 /**
- * One card or account in depth (ui-design.md patterns): the cycle's spend as the hero, unbilled and the predicted
+ * One card or account in depth (ui-design.md patterns): the card glyph by the name, the cycle's spend as the hero (an
+ * account's balance, for a bank account), unbilled and the predicted
  * statement beside each other, the bill and how it stands, limit or balance with provenance, benefits with their
  * explanations and progress, then recent activity. Loading, error and "gone" states keep the same frame.
  */
@@ -155,7 +162,8 @@ fun CardDetailScreen(
     ScreenScaffold(
         // While nothing is known the large title is blank and the state below is drawn into its place.
         title = if (ready) state.title.ifEmpty { state.name } else " ",
-        subtitle = if (ready) state.subtitle.takeIf { it.isNotEmpty() } else null,
+        // The subtitle is drawn below as the identity row, beside the card glyph.
+        subtitle = null,
         onBack = onBack,
         snackbarHostState = snackbarHostState,
     ) {
@@ -179,7 +187,10 @@ fun CardDetailScreen(
                     onAction = onBack,
                 )
             }
-            else -> content(state, onLogUse, onMapCard)
+            else -> {
+                item(key = "identity", contentType = "identity") { Identity(state, Modifier.underTitle()) }
+                content(state, onLogUse, onMapCard)
+            }
         }
     }
 }
@@ -203,14 +214,34 @@ private fun LazyListScope.content(state: CardDetailUiState, onLogUse: (BenefitTy
                         estimated = true,
                     )
                 }
-                cycle.caveat?.let { Footnote(it, Modifier.gutter().padding(top = Spacing.md)) }
+                // Bottom padding plus the header's own top padding give the 24dp section rhythm.
+                cycle.caveat?.let { Footnote(it, Modifier.gutter().padding(top = Spacing.md, bottom = Spacing.md)) }
             }
         }
         if (cycle.dueDate != null) {
             sectionHeader("payment", "Payment")
             item(key = "payment", contentType = "payment") { PaymentCard(cycle, Modifier.animateItem().gutter()) }
         }
+    } else if (state.kind == InstrumentKind.BANK_ACCOUNT && state.balances.isNotEmpty()) {
+        // A bank account is opened for its balance: that is the hero, the month's spend is the detail.
+        val balance = state.balances.first()
+        item(key = "hero", contentType = "hero") {
+            MoneyHeadline(
+                label = balance.label,
+                amount = balance.amount,
+                caption = balance.provenance,
+                estimated = balance.estimated,
+                modifier = Modifier.animateItem().gutter().padding(top = Spacing.sm),
+            )
+        }
+        state.monthSpend?.let { spend ->
+            gap("hero", Spacing.xl)
+            item(key = "month", contentType = "month") {
+                MonthSpendCard(spend, state.monthWindow, Modifier.animateItem().gutter())
+            }
+        }
     } else {
+        // Statement day unknown (D23: no cycle certainty here) or a debit card: this month's spend is the hero.
         state.monthSpend?.let { spend ->
             item(key = "hero", contentType = "hero") {
                 MoneyHeadline(
@@ -222,17 +253,19 @@ private fun LazyListScope.content(state: CardDetailUiState, onLogUse: (BenefitTy
             }
             gap("hero", Spacing.md)
         }
-        state.cycleMissingHint?.let { hint ->
-            sectionHeader("cycle", "Statement cycle")
-            item(key = "cycle-hint", contentType = "note") {
-                NoteCard(CcIcons.Calendar, "Statement day not known yet", hint.substringAfter(". ").ifEmpty { hint }, Modifier.animateItem().gutter())
-            }
-        }
     }
 
-    if (state.balances.isNotEmpty()) {
-        sectionHeader("balance", if (state.isCreditCard) "Credit limit" else "Balance")
-        item(key = "balances", contentType = "balances") { Balances(state.balances, Modifier.animateItem().gutter()) }
+    val otherBalances = if (state.kind == InstrumentKind.BANK_ACCOUNT) state.balances.drop(1) else state.balances
+    if (otherBalances.isNotEmpty()) {
+        sectionHeader(
+            "balance",
+            when {
+                state.isCreditCard -> "Credit limit"
+                state.kind == InstrumentKind.BANK_ACCOUNT -> "Other balances"
+                else -> "Balance"
+            },
+        )
+        item(key = "balances", contentType = "balances") { Balances(otherBalances, Modifier.animateItem().gutter()) }
     }
 
     if (state.showsBenefits) {
@@ -310,7 +343,10 @@ private fun CycleHero(cycle: CycleSection, modifier: Modifier = Modifier) {
     }
 }
 
-/** The bill: when it is due, how it stands, and what is left to pay. */
+/**
+ * The bill. The amount leads (left to pay, or the predicted bill with its `≈` as Home shows it), then when it is due
+ * and how it stands, then the statement's figures as detail.
+ */
 @Composable
 private fun PaymentCard(cycle: CycleSection, modifier: Modifier = Modifier) {
     val urgencyTone = when (cycle.urgency) {
@@ -318,45 +354,99 @@ private fun PaymentCard(cycle: CycleSection, modifier: Modifier = Modifier) {
         DueUrgency.SOON -> Tone.Warning
         DueUrgency.OVERDUE -> Tone.Negative
     }
-    val (chip, chipTone) = when (cycle.standing) {
-        PaymentStanding.PREDICTED -> "Predicted" to Tone.Neutral
-        PaymentStanding.UNPAID -> "Not paid" to (if (urgencyTone == Tone.Neutral) Tone.Neutral else urgencyTone)
-        PaymentStanding.PART_PAID -> "Part paid" to (if (urgencyTone == Tone.Neutral) Tone.Neutral else urgencyTone)
+    val predicted = cycle.standing == PaymentStanding.PREDICTED
+    val chip: Pair<String, Tone>? = when (cycle.standing) {
+        // "Predicted" is already the amount's label.
+        PaymentStanding.PREDICTED -> null
+        PaymentStanding.UNPAID -> "Not paid" to urgencyTone
+        PaymentStanding.PART_PAID -> "Part paid" to urgencyTone
         PaymentStanding.MINIMUM_PAID -> "Minimum paid" to Tone.Neutral
         PaymentStanding.PAYMENT_SEEN -> "Payment seen" to Tone.Neutral
-        PaymentStanding.OVERDUE -> "Overdue" to Tone.Negative
+        // Overdue already reads in red in the due line ("Overdue by 3 days"); a chip would repeat it.
+        PaymentStanding.OVERDUE -> null
     }
-    val predicted = cycle.standing == PaymentStanding.PREDICTED
-    val headline = (cycle.dueWhen ?: "").replaceFirstChar { it.uppercase() }
-    val headlineColor = if (urgencyTone == Tone.Neutral) MaterialTheme.colorScheme.onSurface else urgencyTone.colors().content
+    val amount = if (predicted) cycle.predictedStatement else cycle.dueAmount
+    val amountLabel = if (predicted) "Predicted bill" else "Left to pay"
+    val dueText = (cycle.dueWhen ?: "").replaceFirstChar { it.uppercase() }
+    val dueColor = if (urgencyTone == Tone.Neutral) MaterialTheme.colorScheme.onSurface else urgencyTone.colors().content
     val support = when {
         predicted -> "After the ${cycle.predictedStatementShort} statement"
         cycle.statementDate != null -> "Statement of ${cycle.statementDate}"
         else -> "From a payment reminder"
     }
-    CcCard(modifier, spacing = Spacing.md) {
+    CcCard(modifier, spacing = Spacing.lg) {
+        if (amount != null) {
+            Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text(amountLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AnimatedMoneyText(amount, style = CcTheme.numbers.large, estimated = predicted)
+            }
+        }
         Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
             if (cycle.dueDay != null && cycle.dueMonth != null) {
                 DateBadge(cycle.dueDay, cycle.dueMonth, urgencyTone)
                 Spacer(Modifier.width(Spacing.md))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(headline, style = MaterialTheme.typography.titleSmall, color = headlineColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(dueText, style = MaterialTheme.typography.titleSmall, color = dueColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(support, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                // Under the text, not beside it, so the headline keeps the width at large font sizes.
-                // Overdue already reads in red in the headline ("Overdue by 3 days"); a second "Overdue" would repeat it.
-                if (cycle.standing != PaymentStanding.OVERDUE) StatusChip(chip, Modifier.padding(top = Spacing.xs), tone = chipTone)
+                // Under the text, not beside it, so the due line keeps the width at large font sizes.
+                chip?.let { (label, tone) -> StatusChip(label, Modifier.padding(top = Spacing.xs), tone = tone) }
             }
         }
-        if (!predicted && (cycle.statementTotal != null || cycle.dueAmount != null)) {
+        val details = !predicted && (cycle.statementTotal != null || cycle.minimumDue != null || cycle.paidSoFar != null)
+        if (details) {
             Hairline()
-            // Reads as a small sum: total, what was paid, what is left.
+            // How the amount above was reached: the statement, its minimum, what has been paid.
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 cycle.statementTotal?.let { KeyValueRow("Statement total", it) }
                 cycle.minimumDue?.let { KeyValueRow("Minimum due", it) }
                 cycle.paidSoFar?.let { KeyValueRow("Paid so far", it) }
-                cycle.dueAmount?.let { KeyValueRow("Left to pay", it, emphasise = true) }
             }
+        }
+    }
+}
+
+/** A bank account's spend this month, as one quiet row under the balance hero. */
+@Composable
+private fun MonthSpendCard(spend: String, window: String?, modifier: Modifier = Modifier) {
+    CcCard(modifier) {
+        Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = Spacing.md), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Spent this month", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                window?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
+            }
+            MoneyText(spend)
+        }
+    }
+}
+
+/**
+ * The line under the title: the card glyph in the colour the lists give this card (an account gets the bank tile),
+ * then kind and issuer. The glyph carries the last four digits, so the text does not repeat them.
+ */
+@Composable
+private fun Identity(state: CardDetailUiState, modifier: Modifier = Modifier) {
+    val digits = state.last4.takeIf { it.isNotEmpty() }
+    val text = remember(state.subtitle, digits) {
+        if (digits == null) state.subtitle else state.subtitle.removeSuffix("•• $digits").removeSuffix(" · ").trim()
+    }
+    val spokenDigits = digits?.toCharArray()?.joinToString(" ")
+    Row(
+        modifier.fillMaxWidth().gutter().semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val glyphModifier = Modifier.clearAndSetSemantics { if (spokenDigits != null) contentDescription = "ending $spokenDigits" }
+        val density = LocalDensity.current
+        // The glyph is a drawing, not text: it keeps its size at large font scales, as it does in the Cards list.
+        CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+            when {
+                state.kind == InstrumentKind.BANK_ACCOUNT -> IconTile(CcIcons.Bank, glyphModifier, size = 32.dp)
+                digits != null -> CardGlyph(digits, seed = state.id?.value ?: state.name, modifier = glyphModifier)
+            }
+        }
+        if (text.isNotEmpty()) {
+            Spacer(Modifier.width(Spacing.md))
+            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -364,21 +454,6 @@ private fun PaymentCard(cycle: CycleSection, modifier: Modifier = Modifier) {
 @Composable
 private fun Balances(rows: List<BalanceRow>, modifier: Modifier = Modifier) {
     CardGroup(rows, modifier) { b -> BalanceLine(b.label, b.amount, b.provenance, b.estimated) }
-}
-
-/** A quiet card for something that will fill in by itself: glyph tile, title, one or two sentences. */
-@Composable
-private fun NoteCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String, modifier: Modifier = Modifier) {
-    CcCard(modifier) {
-        Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
-            IconTile(icon)
-            Spacer(Modifier.width(Spacing.md))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
 }
 
 /** A small caveat under the figures it qualifies. */
@@ -416,6 +491,17 @@ private fun Modifier.intoTitleSlot(): Modifier {
         val p = measurable.measure(constraints)
         layout(p.width, (p.height - pullPx).coerceAtLeast(0)) { p.place(0, -pullPx) }
     }
+}
+
+/**
+ * Pulls the identity row up into the large title's bottom padding, so it sits where a subtitle would, and gives the
+ * padding back below it.
+ */
+private fun Modifier.underTitle(): Modifier = layout { measurable, constraints ->
+    val pull = (Spacing.lg - Spacing.xs).roundToPx()
+    val after = Spacing.lg.roundToPx()
+    val p = measurable.measure(constraints)
+    layout(p.width, (p.height - pull + after).coerceAtLeast(0)) { p.place(0, -pull) }
 }
 
 @CcPreviews

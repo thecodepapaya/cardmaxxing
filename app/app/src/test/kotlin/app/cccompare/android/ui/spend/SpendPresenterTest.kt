@@ -39,6 +39,19 @@ class SpendPresenterTest {
         val travelAll = all.byCategory.first { it.key == "travel" }.seriesIndex
         val travelUpi = build(SpendFilters(rail = Rail.UPI)).byCategory.first { it.key == "travel" }.seriesIndex
         assertEquals(travelAll, travelUpi)
+        // Categories draw in distinct colours; a card's dot matches its card face.
+        assertEquals(all.byCategory.size, all.byCategory.map { it.seriesIndex }.toSet().size)
+        all.byCard.forEach { assertEquals(SpendPresenter.cardSeries(app.cccompare.core.model.InstrumentId(it.key)), it.seriesIndex) }
+    }
+
+    @Test fun breakdownAmountsAreWholeRupeesButRowsKeepPaise() {
+        assertEquals("₹53,210", SpendPresenter.wholeRupees(5_320_990))
+        assertEquals("₹24,199", SpendPresenter.wholeRupees(2_419_949))
+        assertEquals("₹0", SpendPresenter.wholeRupees(49))
+        val busy = SpendPresenter.build(SpendFakeData.catalog, f.instruments, SpendFakeData.events, SpendFilters(), f.TODAY)
+        val breakdowns = busy.byCategory + busy.byCard + busy.byRail
+        assertTrue(breakdowns.none { '.' in it.amount })
+        assertTrue("some row keeps its paise", busy.transactions.any { '.' in it.amount })
     }
 
     @Test fun transactionsGroupByDayNewestFirstWithNetTotals() {
@@ -56,7 +69,7 @@ class SpendPresenterTest {
         val cafe = s.transactions.first { it.id == "sms:a1:0" }
         assertEquals("Blue Kettle Cafe", cafe.title)
         assertEquals("Dining", cafe.subtitle)
-        assertEquals("Aurora ··4401 · Card", cafe.caption)
+        assertEquals("Aurora x4401 · Card", cafe.caption)
         assertEquals("dining", cafe.categoryId)
         assertTrue(cafe.canRecategorise)
         val person = s.transactions.first { it.id == "sms:u1:0" }
@@ -77,12 +90,12 @@ class SpendPresenterTest {
 
     @Test fun filterLabelsAndChoices() {
         val s = build(SpendFilters(instrumentId = f.HARBOR, rail = Rail.UPI))
-        assertEquals("Harbor ··7720", s.cardLabel)
-        assertEquals("UPI on Lakeshore Harbor ··7720 · 1 – 23 Dec · 1 spend", s.heroCaption)
-        assertEquals("Meridian account ··778", SpendPresenter.cardLabel(app.cccompare.android.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = true))
-        assertEquals("Meridian ··778", SpendPresenter.cardLabel(app.cccompare.android.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = false))
-        assertEquals("Harbor ··7720", build().byCard.first { it.key == f.HARBOR.value }.label)
-        assertEquals("Northwind credit card ··9087", SpendPresenter.cardLabel(app.cccompare.android.ui.common.Names(f.catalog, f.instruments), f.NEW_CARD, medium = false))
+        assertEquals("Harbor x7720", s.cardLabel)
+        assertEquals("UPI on Lakeshore Harbor x7720 · 1 – 23 Dec · 1 spend", s.heroCaption)
+        assertEquals("Meridian account x778", SpendPresenter.cardLabel(app.cccompare.android.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = true))
+        assertEquals("Meridian x778", SpendPresenter.cardLabel(app.cccompare.android.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = false))
+        assertEquals("Harbor x7720", build().byCard.first { it.key == f.HARBOR.value }.label)
+        assertEquals("Northwind credit card x9087", SpendPresenter.cardLabel(app.cccompare.android.ui.common.Names(f.catalog, f.instruments), f.NEW_CARD, medium = false))
         assertEquals("UPI", s.railLabel)
         assertTrue(s.filtered)
         assertEquals(SpendPeriod.entries.size, s.periodChoices.size)

@@ -1,6 +1,39 @@
 package app.cccompare.android.ui.spend
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import app.cccompare.android.theme.Motion
+import app.cccompare.android.theme.Sizes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,11 +72,9 @@ import app.cccompare.android.ui.design.AmountTone
 import app.cccompare.android.ui.design.Banner
 import app.cccompare.android.ui.design.BreakdownRow
 import app.cccompare.android.ui.design.CardGlyph
-import app.cccompare.android.ui.design.CardGroup
 import app.cccompare.android.ui.design.CcBottomSheet
 import app.cccompare.android.ui.design.CcCard
 import app.cccompare.android.ui.design.CcIcons
-import app.cccompare.android.ui.design.ChipRow
 import app.cccompare.android.ui.design.ChoiceRow
 import app.cccompare.android.ui.design.PickerSheetContent
 import app.cccompare.android.ui.design.EmptyState
@@ -54,7 +85,6 @@ import app.cccompare.android.ui.design.ListRow
 import app.cccompare.android.ui.design.MoneyHeadline
 import app.cccompare.android.ui.design.MoneyText
 import app.cccompare.android.ui.design.Monogram
-import app.cccompare.android.ui.design.PickerChip
 import app.cccompare.android.ui.design.PreviewSurface
 import app.cccompare.android.ui.design.ScreenScaffold
 import app.cccompare.android.ui.design.SheetContent
@@ -64,7 +94,7 @@ import app.cccompare.android.ui.design.SplitBar
 import app.cccompare.android.ui.design.SplitLegendRow
 import app.cccompare.android.ui.design.SplitSegment
 import app.cccompare.android.ui.design.Tone
-import app.cccompare.android.ui.design.gap
+import app.cccompare.android.ui.design.groupedItems
 import app.cccompare.android.ui.design.gutter
 import app.cccompare.android.ui.design.sectionHeader
 import app.cccompare.android.ui.design.skeleton
@@ -104,6 +134,9 @@ private enum class SpendSheet { Period, Card, Rail, Category }
 
 /** How many breakdown rows show before "See all". */
 private const val BREAKDOWN_PREVIEW = 5
+
+/** Transaction hairlines start under the text, past the 40dp monogram. */
+private val TXN_DIVIDER_INSET = 68.dp
 
 /**
  * Spend by period, card, rail and category, then the transactions by day (ui-design.md). The total is the hero;
@@ -189,11 +222,7 @@ private fun LazyListScope.populated(
 ) {
     val f = state.filters
     item(key = "filters", contentType = "filters") {
-        ChipRow(Modifier.animateItem()) {
-            PickerChip(f.period.label, "Period", { openSheet(SpendSheet.Period) })
-            PickerChip(state.cardLabel, "Card", { openSheet(SpendSheet.Card) }, active = f.instrumentId != null)
-            PickerChip(state.railLabel, "Paid by", { openSheet(SpendSheet.Rail) }, active = f.rail != null)
-        }
+        FilterRow(state, openSheet, onClearFilters, Modifier.animateItem())
     }
     if (state.catalogMissing) {
         item(key = "catalog-missing", contentType = "banner") {
@@ -217,10 +246,12 @@ private fun LazyListScope.populated(
 
     if (state.transactions.isEmpty()) {
         item(key = "period-empty", contentType = "state") {
+            // Keep "1 – 23 Dec" on one line when the sentence wraps.
+            val window = state.window.replace(' ', '\u00A0')
             EmptyState(
                 title = "Nothing spent here",
-                body = if (state.filtered) "No spends or refunds match these filters for ${state.window}."
-                else "No spends or refunds for ${state.window}. Try a longer period.",
+                body = if (state.filtered) "No spends or refunds match these filters for $window."
+                else "No spends or refunds for $window. Try a longer period.",
                 icon = CcIcons.Spend,
                 actionLabel = if (state.filtered) "Show all cards and rails" else null,
                 onAction = if (state.filtered) onClearFilters else null,
@@ -260,11 +291,9 @@ private fun LazyListScope.populated(
             actionLabel = if (more) (if (allCategories) "Show less" else "See all") else null,
             onAction = if (more) onToggleCategories else null,
         )
-        item(key = "category", contentType = "breakdown") {
-            val rows = if (allCategories) state.byCategory else state.byCategory.take(BREAKDOWN_PREVIEW)
-            CardGroup(rows, Modifier.animateItem().gutter()) { r ->
-                BreakdownRow(r.label, r.amount, r.fraction, r.seriesIndex, share = r.share)
-            }
+        val rows = if (allCategories) state.byCategory else state.byCategory.take(BREAKDOWN_PREVIEW)
+        groupedItems(rows, key = { "category-" + it.key }, contentType = "breakdown") { r ->
+            BreakdownRow(r.label, r.amount, r.fraction, r.seriesIndex, share = r.share)
         }
     }
 
@@ -275,14 +304,12 @@ private fun LazyListScope.populated(
             actionLabel = if (more) (if (allCards) "Show less" else "See all") else null,
             onAction = if (more) onToggleCards else null,
         )
-        item(key = "card", contentType = "breakdown") {
-            val rows = if (allCards) state.byCard else state.byCard.take(BREAKDOWN_PREVIEW)
-            CardGroup(rows, Modifier.animateItem().gutter()) { r ->
-                BreakdownRow(
-                    r.label, r.amount, r.fraction, r.seriesIndex, share = r.share,
-                    modifier = Modifier.clickableRow("Show only ${r.label}") { onInstrument(InstrumentId(r.key)) },
-                )
-            }
+        val rows = if (allCards) state.byCard else state.byCard.take(BREAKDOWN_PREVIEW)
+        groupedItems(rows, key = { "card-" + it.key }, contentType = "breakdown") { r ->
+            BreakdownRow(
+                r.label, r.amount, r.fraction, r.seriesIndex, share = r.share,
+                modifier = Modifier.clickableRow("Show only ${r.label}") { onInstrument(InstrumentId(r.key)) },
+            )
         }
     }
 
@@ -291,10 +318,9 @@ private fun LazyListScope.populated(
         item(key = "day-label-${day.key}", contentType = "day-label") {
             GroupLabel(day.label, Modifier.animateItem(), trailing = day.total, trailingCredit = day.credit)
         }
-        item(key = "day-${day.key}", contentType = "day") {
-            CardGroup(day.transactions, Modifier.animateItem().gutter().padding(bottom = Spacing.sm), dividerInset = 68.dp) { t ->
-                TxnRow(t, onClick = if (t.canRecategorise) ({ openCategory(t) }) else null)
-            }
+        // One lazy item per transaction: keyed, composed only when on screen and animated on its own.
+        groupedItems(day.transactions, key = { "txn-" + it.id }, contentType = "txn", dividerInset = TXN_DIVIDER_INSET) { t ->
+            TxnRow(t, onClick = if (t.canRecategorise) ({ openCategory(t) }) else null)
         }
     }
     if (state.hiddenCount > 0) {
@@ -322,6 +348,127 @@ private fun LazyListScope.footnote() {
         )
     }
 }
+
+// ----- Filters --------------------------------------------------------------------------------------------------------
+
+/**
+ * The three filters as picker chips (ui-design.md "Chip"): a non-default choice is solid ink with a check. While a card
+ * or rail is picked, a round clear button leads the row so one tap shows everything again. The row scrolls sideways
+ * at large font sizes, and its edges fade where more chips hide, so it reads as scrollable.
+ */
+@Composable
+private fun FilterRow(state: SpendUiState, openSheet: (SpendSheet) -> Unit, onClearFilters: () -> Unit, modifier: Modifier = Modifier) {
+    val f = state.filters
+    val scroll = rememberScrollState()
+    Row(
+        modifier.fillMaxWidth().edgeFade(scroll).horizontalScroll(scroll).padding(horizontal = Spacing.gutter),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AnimatedVisibility(
+            visible = state.filtered,
+            enter = fadeIn(Motion.enter(Motion.SHORT)) + expandHorizontally(Motion.standard(Motion.SHORT), expandFrom = Alignment.Start, clip = false),
+            exit = fadeOut(Motion.exit(Motion.SHORT)) + shrinkHorizontally(Motion.standard(Motion.SHORT), shrinkTowards = Alignment.Start, clip = false),
+        ) { ClearFiltersButton(onClearFilters) } // clip = false: the button's 48dp target spills past the circle.
+        FilterChip(f.period.label, "Period", active = false) { openSheet(SpendSheet.Period) }
+        FilterChip(state.cardLabel, "Card", active = f.instrumentId != null) { openSheet(SpendSheet.Card) }
+        FilterChip(state.railLabel, "Paid by", active = f.rail != null) { openSheet(SpendSheet.Rail) }
+    }
+}
+
+private val Pill = RoundedCornerShape(percent = 50)
+private val CLEAR_SIZE = 36.dp
+
+/** A filter that opens its choice sheet: 36dp pill in a 48dp target, current choice and a chevron; check when active. */
+@Composable
+private fun FilterChip(label: String, description: String, active: Boolean, onClick: () -> Unit) {
+    val s = MaterialTheme.colorScheme
+    val bg by animateColorAsState(if (active) s.onSurface else CcTheme.colors.card, Motion.standard(Motion.SHORT), label = "filterBg")
+    val fg by animateColorAsState(if (active) s.surface else s.onSurface, Motion.standard(Motion.SHORT), label = "filterFg")
+    val border by animateColorAsState(if (active) s.onSurface else s.outline.copy(alpha = 0.45f), Motion.standard(Motion.SHORT), label = "filterBorder")
+    Box(
+        Modifier
+            .heightIn(min = Sizes.touch)
+            .clickable(onClickLabel = "Change", role = Role.DropdownList, indication = null, interactionSource = null, onClick = onClick)
+            .semantics { stateDescription = if (active) "$description filter: $label" else "$description: $label" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.height(36.dp).clip(Pill).background(bg).border(Sizes.hairline, border, Pill)
+                .padding(start = if (active) 12.dp else 14.dp, end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (active) {
+                Icon(CcIcons.Check, contentDescription = null, Modifier.size(14.dp), tint = fg)
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                label,
+                Modifier.widthIn(max = 168.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.width(Spacing.xs))
+            Icon(CcIcons.ChevronDown, contentDescription = null, Modifier.size(16.dp), tint = fg.copy(alpha = 0.8f))
+        }
+    }
+}
+
+/**
+ * One tap back to every card and rail: a 36dp outlined circle in a 48dp target. It lays out as wide as the circle, so
+ * the circle sits on the gutter and the next chip is the usual 8dp away; the target spills 6dp past each side.
+ */
+@Composable
+private fun ClearFiltersButton(onClick: () -> Unit) {
+    val s = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .layout { measurable, constraints ->
+                val p = measurable.measure(constraints.copy(minWidth = 0))
+                val visual = CLEAR_SIZE.roundToPx()
+                layout(visual, p.height) { p.place(-(p.width - visual) / 2, 0) }
+            }
+            .size(Sizes.touch)
+            .clickable(role = Role.Button, indication = null, interactionSource = null, onClick = onClick)
+            .semantics { contentDescription = "Clear filters, show all cards and rails" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(CLEAR_SIZE).clip(CircleShape).background(CcTheme.colors.card).border(Sizes.hairline, s.outline.copy(alpha = 0.45f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(CcIcons.Close, contentDescription = null, Modifier.size(16.dp), tint = s.onSurface)
+        }
+    }
+}
+
+/**
+ * Fades the content out over [width] at an edge with more to scroll to. The scroll position is read in the draw
+ * phase, so scrolling redraws without recomposing.
+ */
+private fun Modifier.edgeFade(scroll: ScrollState, width: Dp = 32.dp): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val w = width.toPx().coerceAtMost(size.width / 2)
+        if (scroll.canScrollBackward) {
+            drawRect(
+                Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = w),
+                size = Size(w, size.height),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+        if (scroll.canScrollForward) {
+            drawRect(
+                Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - w, endX = size.width),
+                topLeft = Offset(size.width - w, 0f),
+                size = Size(w, size.height),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+    }
 
 private fun Modifier.clickableRow(label: String, onClick: () -> Unit): Modifier =
     this.then(Modifier.clickable(onClickLabel = label, onClick = onClick))
@@ -421,7 +568,7 @@ private fun SpendSkeleton() {
         CcCard(Modifier.gutter(), spacing = Spacing.md) {
             Box(Modifier.fillMaxWidth().height(10.dp).skeleton(RoundedCornerShape(percent = 50)))
             repeat(2) { i ->
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(10.dp).skeleton(RoundedCornerShape(3.dp)))
                     Spacer(Modifier.width(Spacing.md))
                     SkeletonLine(if (i == 0) 0.3f else 0.2f, Modifier.weight(1f), height = 14.dp)

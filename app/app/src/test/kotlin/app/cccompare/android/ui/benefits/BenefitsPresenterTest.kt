@@ -103,6 +103,23 @@ class BenefitsPresenterTest {
         assertEquals(3, other.map { it.key }.toSet().size)
     }
 
+    @Test fun dateRangesNameBothYearsWhenTheyCrossOne() {
+        val today = java.time.LocalDate.of(2026, 12, 23)
+        fun d(y: Int, m: Int, day: Int) = java.time.LocalDate.of(y, m, day)
+        assertEquals("1 Oct – 31 Dec", BenefitsPresenter.range(d(2026, 10, 1), d(2026, 12, 31), today))
+        assertEquals("5 Aug 2026 – 4 Aug 2027", BenefitsPresenter.range(d(2026, 8, 5), d(2027, 8, 4), today))
+        assertEquals("1 Jan – 31 Mar 2027", BenefitsPresenter.range(d(2027, 1, 1), d(2027, 3, 31), today))
+        // The card-year fee waiver in the preview data: period and gate window both carry their years.
+        val fee = BenefitsPreviewData.populated.otherBenefits.first { it.benefit.title == "Renewal fee waiver" }
+        assertEquals("Period 5 Aug 2026 – 4 Aug 2027", fee.caption)
+        assertEquals("", fee.gate!!.window) // same as the period in the caption, so not repeated
+    }
+
+    @Test fun loungeChipsCarryLastFourDigits() {
+        val sky = BenefitsPreviewData.populated.lounges.first { it.id == "blr-t1-sky-lounge" }
+        assertTrue(sky.access.all { it.last4.length == 4 && it.cardName.endsWith("x" + it.last4) })
+    }
+
     @Test fun partialAndEmptyStates() {
         val noCatalog = BenefitsPreviewData.noCatalog
         assertFalse(noCatalog.catalogReady)

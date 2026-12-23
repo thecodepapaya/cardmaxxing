@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -69,7 +70,10 @@ class CardsScreenshotTest {
     }
 }
 
-/** A sheet as it sits on screen: scrim above, card colour, top corners. The modal window itself cannot be captured. */
+/**
+ * A sheet as CcBottomSheet shows it: scrim above, card colour, 28dp top corners and the slim drag handle. The modal
+ * window itself cannot be captured.
+ */
 @Composable
 private fun SheetFrame(content: @Composable () -> Unit) {
     Box(
@@ -78,7 +82,14 @@ private fun SheetFrame(content: @Composable () -> Unit) {
     ) {
         Column(
             Modifier.fillMaxWidth().padding(top = 96.dp)
-                .clip(RoundedCornerShape(topStart = Radii.xl, topEnd = Radii.xl)).background(CcTheme.colors.card).padding(top = Spacing.lg),
-        ) { content() }
+                .clip(RoundedCornerShape(topStart = Radii.xl, topEnd = Radii.xl)).background(CcTheme.colors.card),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier.padding(top = Spacing.md, bottom = Spacing.xs).size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+            )
+            content()
+        }
     }
 }

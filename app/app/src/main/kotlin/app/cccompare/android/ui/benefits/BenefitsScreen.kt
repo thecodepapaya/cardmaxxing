@@ -10,10 +10,15 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.cccompare.android.shell.LocalShellNavigator
+import app.cccompare.android.shell.TopLevelDestination
 import app.cccompare.android.theme.Spacing
 import app.cccompare.android.ui.design.Banner
 import app.cccompare.android.ui.design.CcIcons
@@ -27,6 +32,7 @@ import app.cccompare.android.ui.design.ScreenScaffold
 import app.cccompare.android.ui.design.SearchField
 import app.cccompare.android.ui.design.StatTile
 import app.cccompare.android.ui.design.StatTileRow
+import app.cccompare.android.ui.design.TextAction
 import app.cccompare.android.ui.design.Tone
 import app.cccompare.android.ui.design.groupedItems
 import app.cccompare.android.ui.design.gutter
@@ -39,11 +45,13 @@ import app.cccompare.core.model.BenefitType
 import app.cccompare.core.model.InstrumentId
 
 /**
- * Benefits tab. [onOpenCards] opens the Cards tab, where cards are matched to catalog products; when null (the shell
- * does not pass it yet) the "match your cards" prompts show without an action.
+ * Benefits tab. [onOpenCards] opens the Cards tab, where cards are matched to catalog products; when the caller passes
+ * none it goes through the shell's navigator, so the "match your cards" prompts always carry their action.
  */
 @Composable
 fun BenefitsRoute(onOpenCards: (() -> Unit)? = null) {
+    val nav = LocalShellNavigator.current
+    val openCards = onOpenCards ?: remember(nav) { { nav.openTab(TopLevelDestination.CARDS) } }
     val env = LocalUiEnv.current
     val vm: BenefitsViewModel = viewModel(factory = envFactory(env) { BenefitsViewModel(it) })
     val state by vm.state.collectAsStateWithLifecycle()
@@ -53,7 +61,7 @@ fun BenefitsRoute(onOpenCards: (() -> Unit)? = null) {
         onLog = vm::logVisit,
         onMessageShown = vm::messageShown,
         onRetry = vm::retry,
-        onOpenCards = onOpenCards,
+        onOpenCards = openCards,
     )
 }
 
@@ -69,9 +77,11 @@ fun BenefitsScreen(
     onLog: (InstrumentId, BenefitType, String) -> Unit = { _, _, _ -> },
     onMessageShown: () -> Unit = {},
     onRetry: () -> Unit = {},
-    onOpenCards: (() -> Unit)? = null,
+    onOpenCards: () -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
 ) {
+    // Long lounge runs open collapsed; a search always shows every match.
+    var showAllLounges by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(state.message) {
         state.message?.let { snackbar.showSnackbar(it); onMessageShown() }
@@ -104,11 +114,11 @@ fun BenefitsScreen(
                     else "Cards appear once a bank SMS mentions them. Their lounge visits, milestones and fee waivers then show up here.",
                     Modifier.padding(top = Spacing.xxl),
                     icon = CcIcons.Benefits,
-                    actionLabel = if (unmatched && onOpenCards != null) "Open Cards" else null,
+                    actionLabel = if (unmatched) "Open Cards" else null,
                     onAction = onOpenCards,
                 )
             }
-            else -> content(state, onQuery, onLog, onOpenCards)
+            else -> content(state, onQuery, onLog, onOpenCards, showAllLounges) { showAllLounges = true }
         }
     }
 }
@@ -117,13 +127,16 @@ private fun LazyListScope.content(
     state: BenefitsUiState,
     onQuery: (String) -> Unit,
     onLog: (InstrumentId, BenefitType, String) -> Unit,
-    onOpenCards: (() -> Unit)?,
+    onOpenCards: () -> Unit,
+    showAllLounges: Boolean,
+    onShowAllLounges: () -> Unit,
 ) {
     if (state.summary.isNotEmpty()) {
         item(key = "summary", contentType = "summary") {
             StatTileRow(Modifier.animateItem()) {
                 state.summary.forEach { s ->
-                    StatTile(s.label, s.value, tile(), supporting = s.supporting, tone = if (s.available) Tone.Accent else Tone.Neutral)
+                    // Muted supporting line: it is not tappable, so it does not borrow the accent.
+                    StatTile(s.label, s.value, tile(), supporting = s.supporting, tone = Tone.Neutral)
                 }
             }
         }
@@ -136,7 +149,7 @@ private fun LazyListScope.content(
                 else "Their benefits aren't counted until you choose which cards they are.",
                 title = if (state.unmappedCards == 1) "1 card isn't matched yet" else "${state.unmappedCards} cards aren't matched yet",
                 tone = Tone.Warning,
-                actionLabel = if (onOpenCards != null) "Match" else null,
+                actionLabel = "Match",
                 onAction = onOpenCards,
                 modifier = Modifier.animateItem().gutter().padding(top = Spacing.lg),
             )
@@ -173,12 +186,23 @@ private fun LazyListScope.content(
                     Modifier.animateItem().gutter().padding(top = Spacing.sm))
             }
         }
+        val collapse = !showAllLounges && state.query.isBlank()
         state.loungeGroups.forEach { group ->
             item(key = "lounge-group-${group.key}", contentType = "group-label") {
                 GroupLabel(group.title, Modifier.animateItem(), trailing = group.rows.size.toString())
             }
-            groupedItems(group.rows, key = { "lounge-" + it.id }, contentType = "lounge", dividerInset = LOUNGE_DIVIDER_INSET) { row ->
+            val rows = if (collapse && group.rows.size > LOUNGES_COLLAPSED + 1) group.rows.take(LOUNGES_COLLAPSED) else group.rows
+            groupedItems(rows, key = { "lounge-" + it.id }, contentType = "lounge", dividerInset = LOUNGE_DIVIDER_INSET) { row ->
                 LoungeListRow(row)
+            }
+            if (rows.size < group.rows.size) {
+                item(key = "lounge-more-${group.key}", contentType = "more") {
+                    TextAction(
+                        "Show all ${group.rows.size} ${group.title.lowercase()} lounges",
+                        onShowAllLounges,
+                        Modifier.animateItem().gutter().padding(top = Spacing.xs),
+                    )
+                }
             }
         }
     }
@@ -186,6 +210,9 @@ private fun LazyListScope.content(
 
 /** The search field appears once the lounge list is longer than this. */
 private const val SEARCH_FROM = 4
+
+/** Lounges shown per group before "Show all"; a group only one longer shows whole rather than hide one row. */
+private const val LOUNGES_COLLAPSED = 6
 
 @CcPreviews
 @Composable

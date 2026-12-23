@@ -53,10 +53,22 @@ class ReviewScreenLogicTest {
         assertEquals(Tone.Accent, r1.statusTone)
         assertTrue(r1.meta.startsWith("NWBANK · "))
         assertEquals(r1.reason, r1.detail) // never tried: no count
-        assertEquals(Tone.Warning, rows.getValue("r2").statusTone)
+        // Only messages waiting on the user's OK are accented; nothing on this screen is a warning.
+        assertEquals(Tone.Neutral, rows.getValue("r2").statusTone) // unknown card: nothing to do from here
+        assertEquals(Tone.Neutral, rows.getValue("r3").statusTone) // server unreachable: retried by the app
+        assertEquals(Tone.Neutral, rows.getValue("r5").statusTone) // template did not fit
+        assertTrue(rows.values.none { it.statusTone == Tone.Warning || it.statusTone == Tone.Negative })
         assertTrue(rows.getValue("r3").detail.endsWith("tried 2 times"))
         assertTrue(rows.getValue("r2").detail.endsWith("tried once"))
         assertFalse(rows.getValue("r5").canSend) // the server's template did not fit: sending again would not help
+    }
+
+    @Test fun sendLabelNeverContradictsTheStatus() {
+        val rows = ReviewPresenter.build(ReviewFakeData.queue, FakeData.TODAY).associateBy { it.id.value }
+        assertEquals("Check and send", rows.getValue("r1").sendLabel)
+        assertEquals("Try again now", rows.getValue("r3").sendLabel)
+        assertEquals("Send anyway", rows.getValue("r4").sendLabel) // "You chose not to send it"
+        assertEquals(Tone.Accent, ReviewPresenter.status(app.cccompare.core.model.ReviewReason.LLM_GUARD_REJECTED).second)
     }
 
     @Test fun summarySplitsReadyFromOthers() {

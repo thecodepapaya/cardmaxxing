@@ -240,8 +240,7 @@ private fun DataCard(reviewCount: Int, onOpenReview: () -> Unit, modifier: Modif
 /** The count lives in the supporting line, so the headline keeps the full row width at large font scales. */
 internal fun reviewSupporting(count: Int): String = when (count) {
     0 -> "Nothing waiting"
-    1 -> "1 waiting · you decide what gets sent"
-    else -> "$count waiting · you decide what gets sent"
+    else -> "$count waiting for you"
 }
 
 /**
@@ -251,7 +250,7 @@ internal fun reviewSupporting(count: Int): String = when (count) {
 @Composable
 private fun PrivacyNote(modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.sm).semantics(mergeDescendants = true) {},
+        modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.sm, bottom = Spacing.sm).semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.Top,
     ) {
         Icon(

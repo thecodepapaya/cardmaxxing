@@ -3,7 +3,6 @@ package app.cccompare.android.ui.cards
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
@@ -44,7 +43,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.cccompare.android.theme.CcTheme
 import app.cccompare.android.theme.Spacing
-import app.cccompare.android.ui.design.BalanceLine
 import app.cccompare.android.ui.design.Banner
 import app.cccompare.android.ui.design.CardGlyph
 import app.cccompare.android.ui.design.CardGroup
@@ -54,9 +52,11 @@ import app.cccompare.android.ui.design.EmptyState
 import app.cccompare.android.ui.design.ErrorState
 import app.cccompare.android.ui.design.IconTile
 import app.cccompare.android.ui.design.ListRow
+import app.cccompare.android.ui.design.MoneyText
 import app.cccompare.android.ui.design.PreviewSurface
 import app.cccompare.android.ui.design.ScreenScaffold
 import app.cccompare.android.ui.design.SkeletonLine
+import app.cccompare.android.ui.design.StatusChip
 import app.cccompare.android.ui.design.TextAction
 import app.cccompare.android.ui.design.Tone
 import app.cccompare.android.ui.design.gutter
@@ -219,13 +219,15 @@ private fun LazyListScope.hiddenSection(rows: List<InstrumentRow>, expanded: Boo
 
 // ----- Rows ---------------------------------------------------------------------------------------------------------
 
-private val RowContentPadding = PaddingValues(start = Spacing.lg, end = Spacing.md, top = Spacing.md + Spacing.xxs, bottom = Spacing.md + Spacing.xxs)
+private val RowContentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, top = Spacing.md + Spacing.xxs, bottom = Spacing.md + Spacing.xxs)
 
 /**
- * A card or account. With a balance, the body is the shared [BalanceLine] (as on Home and Card detail): name, balance
- * kind and provenance on the left, the amount in the trailing column with the "Estimated" chip under an estimate
- * (D46). Never alert-coloured, never marked as corrected (D47). Without a balance the second line names the issuer
- * and network.
+ * A card or account, drawn with the same anatomy as the shared `BalanceLine` on Home and Card detail: balance kind
+ * and provenance on the left, the amount in the trailing column with the "Estimated" chip under an estimate (D46).
+ * Never alert-coloured, never marked as corrected (D47). The one difference is that the name spans the full width
+ * above that pair: a leading card glyph leaves too little room to share a line with the amount, and at font scale
+ * 1.3 the name would break mid-word. Like Home's balance rows, the whole row is the target and carries no chevron.
+ * Without a balance the second line names the issuer and network.
  */
 @Composable
 private fun InstrumentRowView(row: InstrumentRow, onClick: () -> Unit) {
@@ -237,31 +239,28 @@ private fun InstrumentRowView(row: InstrumentRow, onClick: () -> Unit) {
             .clickable(onClickLabel = "Open details", onClick = onClick)
             .semantics(mergeDescendants = true) {}
             .heightIn(min = Sizes.rowTwoLine)
-            .padding(start = Spacing.lg, end = Spacing.md),
+            .padding(RowContentPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Leading(row)
         Spacer(Modifier.width(Spacing.md))
-        if (b != null) {
-            BalanceLine(
-                label = b.label,
-                amount = b.amount,
-                provenance = b.provenance,
-                estimated = b.estimated,
-                modifier = Modifier.weight(1f),
-                name = name,
-                contentPadding = PaddingValues(vertical = Spacing.md + Spacing.xxs),
-            )
-        } else {
-            Column(Modifier.weight(1f).padding(vertical = Spacing.md + Spacing.xxs), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (row.detail.isNotBlank()) {
-                    Text(row.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (b != null) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f).padding(end = Spacing.md), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(b.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(b.provenance, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+                    }
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                        MoneyText(b.amount, estimated = b.estimated)
+                        if (b.estimated) StatusChip("Estimated")
+                    }
                 }
+            } else if (row.detail.isNotBlank()) {
+                Text(row.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Spacer(Modifier.width(Spacing.xs))
-        Icon(CcIcons.ChevronRight, contentDescription = null, Modifier.size(18.dp), tint = CcTheme.colors.inkFaint)
     }
 }
 
@@ -278,8 +277,8 @@ private fun NewCardRow(row: InstrumentRow, catalogReady: Boolean, onClick: () ->
         leading = { Leading(row) },
         trailing = if (catalogReady) {
             {
-                // Inset so its right edge lines up with the chevrons of the rows below.
-                Text("Set up", Modifier.padding(end = Spacing.xs), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                // Its right edge lines up with the amounts in the rows below.
+                Text("Set up", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1)
             }
         } else null,
         showChevron = !catalogReady,

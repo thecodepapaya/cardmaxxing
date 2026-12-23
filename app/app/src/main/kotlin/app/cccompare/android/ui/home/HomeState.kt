@@ -2,12 +2,14 @@ package app.cccompare.android.ui.home
 
 import androidx.compose.runtime.Immutable
 import app.cccompare.android.ui.common.BalanceRow
+import app.cccompare.android.ui.common.Bills
 import app.cccompare.android.ui.common.DueRow
 import app.cccompare.android.ui.common.GateRow
 import app.cccompare.android.ui.common.Names
 import app.cccompare.android.ui.common.balanceRow
 import app.cccompare.android.ui.common.gateRow
 import app.cccompare.android.ui.common.upcomingDues
+import app.cccompare.android.ui.design.Tone
 import app.cccompare.android.ui.format.Format
 import app.cccompare.core.model.BalanceEstimate
 import app.cccompare.core.model.BenefitType
@@ -17,6 +19,7 @@ import app.cccompare.core.model.EntitlementStatus
 import app.cccompare.core.model.Event
 import app.cccompare.core.model.Instrument
 import app.cccompare.core.model.InstrumentId
+import app.cccompare.core.model.Paise
 import app.cccompare.core.model.RuleShape
 import app.cccompare.core.model.catalog.CatalogSnapshot
 import app.cccompare.core.model.catalog.GateMeasuredOver
@@ -24,6 +27,7 @@ import app.cccompare.core.model.catalog.PeriodType
 import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /** One benefit type summed across cards, with the per-card reasons. */
@@ -60,6 +64,57 @@ data class ContributionRow(
     val usage: String? = null,
     /** Faint third line of the row: usage, plus [until] when the cards lapse on different days. */
     val caption: String? = null,
+    /** The unit after the trailing count, agreeing with [available]: `visit`, `visits`, `uses`. */
+    val availableUnit: String = "",
+)
+
+/**
+ * One upcoming bill on Home: [DueRow] plus everything the row draws, worked out here so composition only lays out.
+ * [urgency] is amber from today to three days ahead and red once overdue (ui-design.md "Due").
+ */
+@Immutable
+data class HomeDueRow(
+    val instrumentId: InstrumentId,
+    val instrumentName: String,
+    val dueDate: LocalDate,
+    val dueDateText: String,
+    val whenText: String,
+    val amount: String?,
+    val minimumDue: String?,
+    val predicted: Boolean,
+    val urgency: Tone,
+    /** Date badge parts: `23`, `Dec`. */
+    val day: String,
+    val month: String,
+)
+
+/** The money headline: what the listed bills add up to. */
+@Immutable
+data class DuesTotal(
+    /** Sum of the stated (or predicted) amounts still to pay. Null when no listed bill states one. */
+    val amount: String?,
+    /** True when a predicted bill is in the sum, so the figure carries `≈`. */
+    val estimated: Boolean,
+    /** `Across 2 cards · next due today · 1 predicted`. */
+    val caption: String,
+)
+
+/**
+ * A balance on Home. [provenance] is the full honest line (D46); [caption] is the same without the leading
+ * `Estimated · `, because the row's chip already says it. Re-anchoring is never marked (D47).
+ */
+@Immutable
+data class HomeBalanceRow(
+    val instrumentId: InstrumentId,
+    /** Card names without the digits (the glyph shows them); account names keep them. */
+    val instrumentName: String,
+    val label: String,
+    val amount: String,
+    val provenance: String,
+    val caption: String,
+    val estimated: Boolean,
+    val last4: String,
+    val isCard: Boolean,
 )
 
 /** A gated benefit still to be unlocked, so the user sees how far they are. */
@@ -86,8 +141,10 @@ data class HomeUiState(
     val loading: Boolean = true,
     val benefitTotals: List<BenefitTotalRow> = emptyList(),
     val gatesInProgress: List<GateWatchRow> = emptyList(),
-    val balances: List<BalanceRow> = emptyList(),
-    val dues: List<DueRow> = emptyList(),
+    val balances: List<HomeBalanceRow> = emptyList(),
+    val dues: List<HomeDueRow> = emptyList(),
+    /** The screen's money headline over [dues]. Null when nothing is due. */
+    val duesTotal: DuesTotal? = null,
     val unmappedCards: Int = 0,
     val reviewCount: Int = 0,
     val needsSetupCount: Int = 0,
@@ -143,6 +200,7 @@ object HomePresenter {
                     shortName = if (last4.isNotEmpty()) compactName(c.instrumentId, name, names).removeSuffix(" x$last4") else name,
                     reason = noWidow(reasonOf(why).substringBefore(" (")),
                     usage = usageOf(why),
+                    availableUnit = shortNoun(t.benefitType, c.available),
                 )
             }
             val sharedUntil = cards.map { it.until }.distinct().singleOrNull()
@@ -192,14 +250,19 @@ object HomePresenter {
         val needsSetup = ents.count { it.status == EntitlementStatus.NEEDS_SETUP && it.shape != RuleShape.INFO }
         val ranked = totals.sortedByDescending { it.available }
         val headline = ranked.firstOrNull()
+        val dueRows = upcomingDues(active, events, cycles, names, today)
+            .map { due(it.copy(instrumentName = keepLast4(compactName(it.instrumentId, it.instrumentName, names))), today) }
+        // With no benefit totals the benefits card itself asks for the mapping, so the attention row would repeat it.
+        val benefitsCardAsks = catalog != null && headline == null
         return HomeUiState(
             loading = false,
             benefitTotals = totals,
             gatesInProgress = gates,
             balances = balances.filter { b -> active.any { it.id == b.anchor.instrumentId } }
                 .sortedWith(compareBy({ names.of(it.anchor.instrumentId) }, { it.anchor.kind }))
-                .map { balanceRow(it, names, now).let { r -> r.copy(instrumentName = keepLast4(compactName(r.instrumentId, r.instrumentName, names))) } },
-            dues = upcomingDues(active, events, cycles, names, today).map { it.copy(instrumentName = keepLast4(compactName(it.instrumentId, it.instrumentName, names))) },
+                .map { homeBalance(balanceRow(it, names, now), names) },
+            dues = dueRows,
+            duesTotal = duesTotal(dueRows, active, events, cycles, names, today),
             unmappedCards = unmapped.size,
             reviewCount = reviewCount,
             needsSetupCount = needsSetup,
@@ -208,8 +271,103 @@ object HomePresenter {
             hasInstruments = active.isNotEmpty(),
             headline = headline,
             moreAvailable = ranked.drop(1).filter { it.available > 0 },
-            attention = attention(unmapped.map { keepLast4(names.of(it)) }, reviewCount, needsSetup),
+            attention = attention(if (benefitsCardAsks) emptyList() else unmapped.map { keepLast4(names.of(it)) }, reviewCount, needsSetup),
         )
+    }
+
+    private val monthShort: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
+
+    /** A bill row with its urgency and badge text, from the due date. */
+    internal fun due(row: DueRow, today: LocalDate): HomeDueRow {
+        val days = ChronoUnit.DAYS.between(today, row.dueDate)
+        return HomeDueRow(
+            instrumentId = row.instrumentId,
+            instrumentName = row.instrumentName,
+            dueDate = row.dueDate,
+            dueDateText = row.dueDateText,
+            whenText = row.whenText,
+            amount = row.amount,
+            minimumDue = row.minimumDue,
+            predicted = row.predicted,
+            urgency = dueTone(days),
+            day = row.dueDate.dayOfMonth.toString(),
+            month = row.dueDate.format(monthShort),
+        )
+    }
+
+    /** Red once overdue, amber from today to three days ahead, otherwise plain. */
+    internal fun dueTone(daysUntilDue: Long): Tone = when {
+        daysUntilDue < 0 -> Tone.Negative
+        daysUntilDue <= 3 -> Tone.Warning
+        else -> Tone.Neutral
+    }
+
+    /** The same bill moved to [date], with its wording and urgency redone (previews of near and overdue bills). */
+    internal fun redate(row: HomeDueRow, date: LocalDate, today: LocalDate): HomeDueRow = due(
+        DueRow(row.instrumentId, row.instrumentName, date, Format.date(date, today), Format.dueIn(date, today), row.amount, row.minimumDue, row.predicted),
+        today,
+    )
+
+    /**
+     * What the listed bills add up to, from the same core-domain entries the rows show ([Bills.currentDue]). Bills
+     * with no stated amount are left out of the sum and said so; a predicted bill makes the sum an estimate.
+     */
+    private fun duesTotal(
+        rows: List<HomeDueRow>,
+        instruments: List<Instrument>,
+        events: List<Event>,
+        cycles: List<BillingCycleEstimate>,
+        names: Names,
+        today: LocalDate,
+    ): DuesTotal? {
+        if (rows.isEmpty()) return null
+        val cycleBy = cycles.associateBy { it.instrumentId }
+        val byId = instruments.associateBy { it.id }
+        val stated = rows.filter { it.amount != null }
+        val sum = stated.sumOf { r ->
+            val i = byId[r.instrumentId] ?: return@sumOf 0L
+            val estimate = Bills.effectiveEstimate(i, cycleBy[i.id], names.issuer(i.issuerId)?.typicalGraceDays)
+            Bills.currentDue(i, events, estimate, today)?.let(Bills::remaining)?.value ?: 0L
+        }
+        val overdue = rows.count { it.urgency == Tone.Negative }
+        val predicted = stated.count { it.predicted }
+        val unstated = rows.size - stated.size
+        val caption = listOfNotNull(
+            if (rows.size == 1) "On 1 card" else "Across ${rows.size} cards",
+            if (overdue > 0) "$overdue overdue" else "next ${rows.first().whenText}",
+            predicted.takeIf { it > 0 }?.let { "$it predicted" },
+            unstated.takeIf { it > 0 }?.let { if (it == 1) "1 amount not stated" else "$it amounts not stated" },
+        ).joinToString(" · ")
+        return DuesTotal(
+            amount = if (stated.isEmpty()) null else Format.money(Paise(sum)),
+            estimated = predicted > 0,
+            caption = caption,
+        )
+    }
+
+    /** Home's balance row: card names lose the digits their glyph shows; the caption drops the chip's word. */
+    internal fun homeBalance(r: BalanceRow, names: Names): HomeBalanceRow {
+        val i = names.instrument(r.instrumentId)
+        val isCard = i?.isCard ?: false
+        val last4 = i?.last4.orEmpty()
+        val compact = compactName(r.instrumentId, r.instrumentName, names)
+        return HomeBalanceRow(
+            instrumentId = r.instrumentId,
+            instrumentName = if (isCard && last4.isNotEmpty()) compact.removeSuffix(" x$last4") else keepLast4(compact),
+            label = r.label,
+            amount = r.amount,
+            provenance = r.provenance,
+            caption = r.provenance.removePrefix("Estimated · ").replaceFirstChar { it.uppercase() },
+            estimated = r.estimated,
+            last4 = last4,
+            isCard = isCard,
+        )
+    }
+
+    /** The unit after a per-card count: `visit`, `visits`, `use`, `uses`. */
+    internal fun shortNoun(type: BenefitType, n: Int): String {
+        val base = if (Format.isLounge(type)) "visit" else "use"
+        return if (n == 1) base else base + "s"
     }
 
     private fun attention(newCards: List<String>, reviewCount: Int, needsSetup: Int): List<AttentionRow> = buildList {

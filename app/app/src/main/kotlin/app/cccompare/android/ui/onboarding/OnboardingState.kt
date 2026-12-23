@@ -202,8 +202,8 @@ object OnboardingPresenter {
             // Android can still show its dialog, so the primary button asks again; settings is the fallback for a
             // phone that has quietly stopped asking.
             PermissionStatus.NOT_GRANTED -> NoticeUi(
-                "SMS access wasn't allowed",
-                "The app tracks cards only from bank SMS, so it has nothing to work with yet.",
+                "SMS access is off",
+                "Cards are tracked only from bank SMS.",
                 Tone.Warning, ActionUi("Open settings", OnboardingAction.OpenSettings),
             )
             // Android won't show its dialog again: the primary button opens settings, so the banner needs no action.
