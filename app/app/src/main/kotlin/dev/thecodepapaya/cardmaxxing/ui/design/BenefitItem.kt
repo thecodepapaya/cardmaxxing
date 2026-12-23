@@ -173,12 +173,11 @@ private fun BenefitFigure(status: String, tone: Tone, count: Int?, countCaption:
                 style = CcTheme.numbers.large,
                 color = if (count > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            // The quota as a level meter right beside the figure, standing on its baseline: one slanted bar per
-            // visit, lit for those left (the brand motif as the figure's picture, D84).
-            if (countTotal != null && countTotal in 1..MAX_BARS) {
-                Spacer(Modifier.width(Spacing.sm + Spacing.xxs))
-                LevelMeter(count, countTotal, Modifier.alignBy { it.measuredHeight })
-            }
+            // The quota as a level meter right beside the figure, standing on its baseline: the visits left mapped
+            // onto at least four stepped bars (the brand motif as the figure's picture, D84); an unknown quota is
+            // four dim bars.
+            Spacer(Modifier.width(Spacing.sm + Spacing.xxs))
+            LevelMeter(count, countTotal ?: 0, Modifier.alignBy { it.measuredHeight })
             countCaption?.let {
                 Spacer(Modifier.width(Spacing.md))
                 Text(it, Modifier.alignByBaseline().weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -332,10 +332,8 @@ private fun HeadlineCard(
                         style = CcTheme.numbers.large,
                         color = if (available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (total.quota > 0) {
-                        Spacer(Modifier.width(Spacing.sm + Spacing.xxs))
-                        LevelMeter(total.available, total.quota, Modifier.alignBy { it.measuredHeight })
-                    }
+                    Spacer(Modifier.width(Spacing.sm + Spacing.xxs))
+                    LevelMeter(total.available, total.quota, Modifier.alignBy { it.measuredHeight })
                 }
                 Spacer(Modifier.height(Spacing.xxs))
                 Text(total.label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)

@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
@@ -43,7 +45,7 @@ import kotlin.math.ceil
 // level meter at max, the last one lit in iris. It is the app's signature and appears in exactly these forms:
 //
 //   SlantTick      the small iris tick that leads every section header and hero label
-//   LevelMeter     "x of y" counts as stepped bars (benefit quotas, the Benefits hero, Home's headline)
+//   LevelMeter     "x of y" counts as stepped bars, at least four (benefit quotas, the Benefits hero, Home's headline)
 //   segmented bar  progress toward a threshold or cap as a row of slanted segments, lit grey → ink → iris tip
 //   MeterGlyph     empty (dim bars), error (last bar red) and done (the full mark) states
 //   BrandMark      the mark itself, drawn from theme tokens so it holds up in both themes
@@ -131,12 +133,40 @@ internal fun DrawScope.drawMeter(path: Path, c: MeterColors, bars: Int, shown: F
 internal fun meterWidth(bars: Int, height: Dp): Dp = height * (BAR_W * bars + BAR_GAP_F * (bars - 1) + SLANT)
 
 /**
- * A level meter (ui-design.md "Level meter"): [of] slanted bars stepping up in height, lit up to [level]. Lit bars
+ * The shape of a level meter: how many bars it draws and how many are lit (ui-design.md "Level meter"). The meter
+ * always has at least [minBars] bars, so it reads as the mark and never as a slash: a quota from [minBars] to
+ * [MAX_BARS] gets one bar per step, lit exactly; a smaller or larger quota is mapped onto the bars in proportion,
+ * rounded to whole bars, but never all lit while some are left to use and never none lit while one is left. An unknown
+ * or zero quota ([of] ≤ 0) is [minBars] dim bars.
+ */
+internal fun meterShape(level: Int, of: Int, minBars: Int = METER_MIN_BARS): MeterShape {
+    if (of <= 0) return MeterShape(minBars, 0)
+    val bars = of.coerceIn(minBars, MAX_BARS)
+    val left = level.coerceIn(0, of)
+    if (bars == of) return MeterShape(bars, left)
+    val lit = when (left) {
+        0 -> 0
+        of -> bars
+        else -> Math.round(left.toFloat() * bars / of).coerceIn(1, bars - 1)
+    }
+    return MeterShape(bars, lit)
+}
+
+/** [bars] drawn, [lit] of them lit. */
+internal data class MeterShape(val bars: Int, val lit: Int)
+
+/** The fewest bars a [LevelMeter] draws: the mark's own four, so one or two steps never read as punctuation. */
+const val METER_MIN_BARS = 4
+
+/**
+ * A level meter (ui-design.md "Level meter"): slanted bars stepping up in height, lit for [level] of [of]. Lit bars
  * step from grey to ink and the top lit bar is iris, exactly like the brand mark; unlit bars are the track colour.
- * Bar width and gap follow the mark's proportions at any [height]. For "x of y" counts (visits left). Bars light one
- * by one: on a change the lit edge travels bar by bar (60ms a bar, linear, so each bar visibly takes its turn), and
- * during an entrance burst it counts up from empty. Snaps when animations are off. More than [MAX_BARS] steps are
- * drawn as [MAX_BARS] bars, lit in proportion. One TalkBack stop ([description], with the range).
+ * Bar width and gap follow the mark's proportions at any [height]. For "x of y" counts (visits left). The quota is
+ * mapped onto at least [minBars] bars ([meterShape]): 1 of 1 lights all four, 1 of 2 two, 0 none, an unknown quota
+ * ([of] ≤ 0) is four dim bars; more than [MAX_BARS] steps are lit in proportion. Pass a smaller [minBars] where the
+ * steps themselves are the point (the onboarding page meter). Bars light one by one: on a change the lit edge travels
+ * bar by bar (60ms a bar, linear, so each bar visibly takes its turn), and during an entrance burst it counts up from
+ * empty. Snaps when animations are off. One TalkBack stop ([description], with the exact range).
  */
 @Composable
 fun LevelMeter(
@@ -145,21 +175,45 @@ fun LevelMeter(
     modifier: Modifier = Modifier,
     height: Dp = Sizes.meter,
     description: String? = null,
+    minBars: Int = METER_MIN_BARS,
 ) {
-    val bars = of.coerceIn(1, MAX_BARS)
-    val lit = if (of <= MAX_BARS) level.coerceIn(0, bars).toFloat() else (level.toFloat() / of * bars).coerceIn(0f, bars.toFloat())
-    val shown = rememberLitEdge(lit)
+    val shape = meterShape(level, of, minBars)
+    val bars = shape.bars
+    val shown = rememberLitEdge(shape.lit.toFloat())
     val colors = meterColors()
     val path = remember { Path() }
     Canvas(
         modifier.width(meterWidth(bars, height)).height(height).clearAndSetSemantics {
             description?.let { contentDescription = it }
-            progressBarRangeInfo = ProgressBarRangeInfo(level.toFloat().coerceIn(0f, of.toFloat()), 0f..of.toFloat().coerceAtLeast(1f), steps = (of - 1).coerceAtLeast(0))
+            if (of > 0) progressBarRangeInfo = ProgressBarRangeInfo(level.toFloat().coerceIn(0f, of.toFloat()), 0f..of.toFloat(), steps = (of - 1).coerceAtLeast(0))
         },
     ) {
         // The iris head travels with the lit edge: whichever bar is lighting (or going out) is the top one.
         val v = shown.value
         drawMeter(path, colors, bars, v, ceil(v - EDGE_EPS).toInt().coerceAtLeast(1), size.height * BAR_W, size.height * BAR_GAP_F)
+    }
+}
+
+/** Width of a [LevelMeter] for [of] at [height], for placeholders shaped like one. */
+fun levelMeterWidth(of: Int, height: Dp, minBars: Int = METER_MIN_BARS): Dp = meterWidth(meterShape(0, of, minBars).bars, height)
+
+/**
+ * The outline of a [bars]-bar level meter as a clip shape, for loading states: `Modifier.skeleton(meterSkeletonShape())`
+ * on a box sized by [levelMeterWidth] gives a shimmering meter in the mark's silhouette.
+ */
+fun meterSkeletonShape(bars: Int = METER_MIN_BARS): Shape = GenericShape { size, _ ->
+    val w = size.height * BAR_W
+    val g = size.height * BAR_GAP_F
+    for (i in 0 until bars) {
+        val h = size.height * meterBarHeight(i, bars)
+        val left = i * (w + g)
+        val top = size.height - h
+        val lean = h * SLANT
+        moveTo(left + lean, top)
+        lineTo(left + w + lean, top)
+        lineTo(left + w, size.height)
+        lineTo(left, size.height)
+        close()
     }
 }
 

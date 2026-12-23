@@ -41,6 +41,8 @@ import dev.thecodepapaya.cardmaxxing.theme.Radii
 import dev.thecodepapaya.cardmaxxing.ui.design.RollingCount
 import dev.thecodepapaya.cardmaxxing.ui.design.HeroLabel
 import dev.thecodepapaya.cardmaxxing.ui.design.LevelMeter
+import dev.thecodepapaya.cardmaxxing.ui.design.levelMeterWidth
+import dev.thecodepapaya.cardmaxxing.ui.design.meterSkeletonShape
 import dev.thecodepapaya.cardmaxxing.ui.design.BenefitItem
 import dev.thecodepapaya.cardmaxxing.ui.design.ActionBesideOrBelow
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
@@ -151,10 +153,8 @@ private fun HeroColumn(s: LoungeSummary, modifier: Modifier) {
                 style = CcTheme.numbers.hero,
                 color = if (s.available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (s.quota > 0) {
-                Spacer(Modifier.width(Spacing.md))
-                LevelMeter(s.count, s.quota, Modifier.alignBy { it.measuredHeight }, height = Sizes.meterHero)
-            }
+            Spacer(Modifier.width(Spacing.md))
+            LevelMeter(s.count, s.quota, Modifier.alignBy { it.measuredHeight }, height = Sizes.meterHero)
         }
         Spacer(Modifier.height(Spacing.xs))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -293,7 +293,11 @@ internal fun BenefitsSkeleton(modifier: Modifier = Modifier) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
                 repeat(2) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        Box(Modifier.width(56.dp).height(44.dp).skeleton())
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Box(Modifier.width(40.dp).height(44.dp).skeleton())
+                            Spacer(Modifier.width(Spacing.md))
+                            Box(Modifier.width(levelMeterWidth(0, Sizes.meterHero)).height(Sizes.meterHero).skeleton(meterSkeletonShape()))
+                        }
                         SkeletonLine(0.5f, height = 12.dp)
                         SkeletonLine(0.7f, height = 10.dp)
                     }
@@ -328,7 +332,9 @@ private fun BenefitItemSkeleton(seed: Int) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(18.dp).height(26.dp).skeleton())
-            Spacer(Modifier.width(Spacing.sm))
+            Spacer(Modifier.width(Spacing.sm + Spacing.xxs))
+            Box(Modifier.width(levelMeterWidth(0, Sizes.meter)).height(Sizes.meter).skeleton(meterSkeletonShape()))
+            Spacer(Modifier.width(Spacing.md))
             SkeletonLine(0.5f, height = 12.dp)
         }
         Box(Modifier.width(132.dp).height(Sizes.touch).skeleton(ControlShape))

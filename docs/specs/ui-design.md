@@ -203,7 +203,7 @@ their corners at 6% of their width (ID-1 cards are nearly square-cornered). Neve
   theme tokens:
   1. `SlantTick`: a small iris bar (36% as wide as tall, the brand lean) that leads every section header and every
      hero label (`HeroLabel`). It grows with the text up to font scale 1.3, so it never reads as a stray "I".
-  2. `LevelMeter`: "x of y" counts as stepped bars (section 8, "Level meter").
+  2. `LevelMeter`: "x of y" counts as stepped bars, never fewer than four (section 8, "Level meter").
   3. Segmented progress (`ProgressBar(segmented = true)`): a row of slanted segments, 12dp tall, 3dp apart, ending
      flush with the bar; accent progress lights them like the mark (grey stepping up to ink, the leading segment
      iris), another tone fills them in that tone (green when met, amber when capped). Used for spend to unlock
@@ -385,16 +385,23 @@ TalkBack stop. Earn caps use `EarnCapProgress` ("₹320 of ₹500 cap" over a ba
 parallelogram fill, a 3dp gap, then the rest of the track; no round caps. `SplitBar` (Spend's card vs UPI) is the
 same: one parallelogram per part, 3dp apart.
 
-**Level meter** (`LevelMeter(level, of, height)`, `ui/design/Slant.kt`). The brand mark as a component, for "x of y"
-counts: `of` slanted bars stepping up in height (in the mark's steps, each bar 23% of the height taller than the
-one before, so two bars read as the mark's top two; from five bars on they start at 30%; at most 8, longer scales
-lit in proportion), lit up to `level`; lit bars step from grey to ink and the top lit bar is iris, unlit bars are
-the track. Bar width (20% of the height) and gap (11%) follow the mark at any height. The meter stands on the
-baseline of the figure it belongs to (`Modifier.alignBy { it.measuredHeight }`), right beside it, as the figure's
-picture. One TalkBack stop with the range. Used by: each benefit card's count (visits left of the quota,
-`BenefitRow.countTotal`, 28dp), Home's "Available now" headline (available of the contributing cards' quota,
-`BenefitTotalRow.quota`), the Benefits hero (visits left per kind of the period's visits, `LoungeSummary.quota`,
-44dp) and the onboarding page meter ("1 of 3" in each page's eyebrow).
+**Level meter** (`LevelMeter(level, of, height, minBars = 4)`, `ui/design/Slant.kt`). The brand mark as a component,
+for "x of y" counts: slanted bars stepping up in height (in the mark's steps, each bar 23% of the height taller than
+the one before; from five bars on they start at 30%), lit for `level` of `of`; lit bars step from grey to ink and the
+top lit bar is iris, unlit bars are the track. It always draws at least four bars (the mark's own silhouette), so a
+small quota never reads as a slash (`meterShape`): a quota of 4 to 8 gets one bar per step, lit exactly; a smaller or
+larger quota is mapped onto the bars in proportion, rounded to whole bars (1 of 1 lights all four, 1 of 2 two, 1 of 3
+one, 2 of 3 three; 6 of 12 four of eight), never all lit while some are left and never none lit while one is; 0 left
+lights none; an unknown or zero quota is four dim bars. TalkBack keeps the exact range ("1 of 2"). The onboarding page
+meter passes `minBars = 3`: there the three steps are the point. Bar width (20% of the height) and gap (11%) follow
+the mark at any height. The meter stands on the baseline of the figure it belongs to (`Modifier.alignBy {
+it.measuredHeight }`), right beside it, as the figure's picture. One TalkBack stop with the range. Used by: each
+benefit card's count (visits left of the quota, `BenefitRow.countTotal`, 28dp), Home's "Available now" headline
+(available of the contributing cards' quota, `BenefitTotalRow.quota`), the Benefits hero (visits left per kind of the
+period's visits, `LoungeSummary.quota`, 44dp; shown in both columns, dim when the quota is zero) and the onboarding
+page meter ("1 of 3" in each page's eyebrow). Loading states draw the meter's outline in the skeleton shimmer
+(`Modifier.skeleton(meterSkeletonShape())`, sized by `levelMeterWidth`), as the Benefits skeleton does in the hero and
+each card's count line.
 
 **Breakdown** (`BreakdownRow` in a `CardGroup`). Series mark (an 8dp square), label, optional share, amount, 4dp
 slanted bar in the series colour. Same category keeps the same colour across filters. A card's row passes the name as

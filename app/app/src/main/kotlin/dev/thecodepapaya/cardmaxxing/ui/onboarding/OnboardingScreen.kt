@@ -301,7 +301,8 @@ private fun PageMeter(page: Int) {
     val label = PAGE_LABELS[page]
     val spoken = PAGE_SPOKEN[page]
     Row(Modifier.clearAndSetSemantics { contentDescription = spoken }, verticalAlignment = Alignment.CenterVertically) {
-        LevelMeter(page + 1, PAGE_COUNT, height = Sizes.tick + Spacing.xs)
+        // Exact steps here (three bars, not the four-bar minimum): the steps are the point.
+        LevelMeter(page + 1, PAGE_COUNT, height = Sizes.tick + Spacing.xs, minBars = PAGE_COUNT)
         Spacer(Modifier.width(Spacing.sm))
         Text(label, style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum, lnum"), color = CcTheme.colors.inkFaint, maxLines = 1)
     }
