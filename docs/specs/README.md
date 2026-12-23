@@ -41,7 +41,7 @@ Authoritative. Each directory has one owning component; nobody else writes in it
 | `api/` | One Go module. `cmd/server` (main, wiring), `internal/platform` (config, db pool, migrations runner, http helpers), `internal/catalog`, `internal/templates`, `internal/templating`, `internal/openrouter`, `internal/ratelimit`, `internal/review`. Each feature package exposes a `Register` function that the server wiring calls. `api/openapi.yaml` belongs to the contracts. |
 | `scraper/` | One uv Python project, package name `scraper`: `scraper/core` (config, db, models, llm client, cli), `scraper/fetch`, `scraper/extract`, `scraper/reconcile`, `scraper/publish`, `scraper/lounges`. Tests under `scraper/tests/<area>/`. |
 | `app/` | One Gradle build, Kotlin and Jetpack Compose. JVM-only modules: `core-model`, `core-parsing`, `core-domain`, `core-benefits`. Android module `app` with packages `data`, `sms`, `llm`, `net`, `ui`. |
-| `deploy/` | Docker Compose, Dockerfiles, cron, backup script. |
+| `deploy/` | Docker Compose (entry: root `compose.yaml`), Dockerfiles, systemd timer, nightly, backup, restore and deploy scripts; runbook in `deploy/README.md`. |
 | `tools/` | Cross-component test tools, each its own Go module (`spec-check`, `fake-openrouter`). |
 | `tests/` | End-to-end tests across components (`tests/e2e`). |
 | `docs/specs/` | Contracts and shared fixtures. |

@@ -138,7 +138,7 @@ func TestMiddlewareRetryAfterRoundsUp(t *testing.T) {
 
 // TestClientKeySpoofing: a client cannot pick its own bucket by sending
 // X-Forwarded-For or other proxy headers directly, and through the proxy the
-// entry Caddy appended (the last) wins over any the client sent.
+// entry the proxy (Nginx Proxy Manager) appended (the last) wins over any the client sent.
 func TestClientKeySpoofing(t *testing.T) {
 	cases := []struct {
 		name   string

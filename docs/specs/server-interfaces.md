@@ -470,7 +470,7 @@ Every stage takes an open connection and commits its own work in one transaction
 | snapshot | `build_snapshot(conn, run: Run, *, signing_key: Ed25519PrivateKey, now: datetime) -> SnapshotResult \| None` | `issuers`, `card_products`, `lounge_programmes`, `lounges`, `programme_lounges`, `card_programmes`, `lounge_aliases`, `seed_documents`, `senders`, `spend_categories`, `extracted_facts` (published), `sources`, `source_fetches`, `raw_documents` (`first_seen_at`), `change_ledger`, `catalog_snapshots` | `catalog_snapshots`, `change_ledger.snapshot_version` |
 | rollback (manual) | `rollback_snapshot(conn, *, to_version: int, reason: str, signing_key: Ed25519PrivateKey, now: datetime) -> int` | `catalog_snapshots` | `catalog_snapshots`, `change_ledger` (`snapshot_rollback`) |
 
-`scraper run` = `start_run` → fetch → extract → reconcile → publish → lounges → snapshot → `finish_run`. Cron runs it nightly (deploy owns the schedule). Other subcommands: `fetch`, `extract`, `reconcile`, `publish`, `lounges`, `snapshot` (single stages against today's run), `rollback --to N --reason TEXT`, `keygen`.
+`scraper run` = `start_run` → fetch → extract → reconcile → publish → lounges → snapshot → `finish_run`. A systemd timer on the VM runs it nightly through `deploy/scripts/nightly.sh` (deploy owns the schedule). Other subcommands: `fetch`, `extract`, `reconcile`, `publish`, `lounges`, `snapshot` (single stages against today's run), `rollback --to N --reason TEXT`, `keygen`.
 
 No stage writes `issuers`, `card_products`, `lounge_programmes`, `sources` rows, `senders` or `spend_categories` (except `sources.last_*`); those come from `db/seeds` and later migrations or seeds. No stage writes `sms_templates` or `template_generation_requests`; those belong to the API.
 

@@ -18,15 +18,18 @@ flowchart LR
     OR["OpenRouter<br/>gpt-6-luna"]
 
     subgraph VM["Oracle free-tier VM, Docker Compose"]
-        SCR["Python scraper<br/>nightly host cron"]
+        SCR["Python scraper<br/>nightly systemd timer"]
         SEED["db/seeds<br/>catalog, lounges, senders, templates"]
         PG[("Postgres<br/>raw docs, facts, staging,<br/>ledger, snapshots, SMS templates")]
         API["Go API"]
-        CAD["Caddy<br/>TLS"]
-        REV["Internal review page<br/>loopback only"]
+        NPM["Nginx Proxy Manager<br/>(existing, not part of this repo)<br/>TLS"]
+        REV["Internal review page<br/>own hostname, Basic auth"]
+        BAK[("Local dumps<br/>deploy/backups")]
     end
 
-    OBJ[("Oracle object storage<br/>nightly database dump")]
+    CF["Cloudflare<br/>proxy, Full strict TLS"]
+
+    OBJ[("Oracle object storage<br/>optional off-VM copy")]
 
     subgraph PHONE["Android app, Kotlin and Jetpack Compose"]
         CAT["Catalog store<br/>rules, lounges, senders, templates"]
@@ -46,13 +49,16 @@ flowchart LR
     PG --> API
     API --> REV
     REV -- "owner confirms seeded lounges<br/>and card programmes (ledger rows)" --> PG
-    API --- CAD
-    PG -. "nightly dump" .-> OBJ
+    API --- NPM
+    NPM --- REV
+    NPM --- CF
+    PG -. "nightly dump" .-> BAK
+    BAK -. "optional copy" .-> OBJ
 
-    CAD -- "signed catalog snapshot, SMS templates<br/>first launch, then daily check" --> CAT
-    ING -- "scrubbed unmatched SMS,<br/>after user consent" --> CAD
+    CF -- "signed catalog snapshot, SMS templates<br/>first launch, then daily check" --> CAT
+    ING -- "scrubbed unmatched SMS,<br/>after user consent" --> CF
     API -- "write template" --> OR
-    CAD -- "new template" --> ING
+    CF -- "new template" --> ING
 
     CAT --> ING
     ING --> DB

@@ -20,7 +20,7 @@ See [system-design.md](system-design.md) for the diagrams.
 
 - **Monorepo.** Layout: `app/` (Kotlin), `api/` (Go), `scraper/` (Python), `db/` (migrations and seeds), `deploy/` (Compose), `docs/`. Also `tools/` (contract checker, fake OpenRouter), `tests/e2e/` and `.github/` (CI/CD). Binding contracts between components are in `docs/specs/`; change them first.
 - **Go API:** a single service.
-- **Python scraper:** a microservice run by nightly cron.
+- **Python scraper:** a microservice run nightly (a systemd timer on the VM, D76).
 - **Postgres** for the catalog, raw document index, staging and ledger.
 - **Docker Compose** on an Oracle Cloud free-tier VM.
 - **Android app** in pure Kotlin with Jetpack Compose.
