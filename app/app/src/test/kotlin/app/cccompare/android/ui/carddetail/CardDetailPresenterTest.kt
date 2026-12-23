@@ -50,8 +50,8 @@ class CardDetailPresenterTest {
         assertEquals("13 days left", c.daysLeft)
         assertEquals(18f / 31f, c.cycleFraction, 1e-6f)
         val lounge = s.benefits.single()
-        assertEquals("1", lounge.headline)
-        assertEquals("of 2 visits left", lounge.headlineCaption)
+        assertEquals(1, lounge.count)
+        assertEquals("of 2 visits left this month", lounge.countCaption)
     }
 
     @Test fun unpaidBillPastItsDueDateIsOverdue() {
@@ -68,7 +68,7 @@ class CardDetailPresenterTest {
         assertEquals(DueUrgency.CALM, s.cycle!!.urgency)
         assertNull(s.cycle!!.statementTotal)
         assertEquals(listOf(EntitlementStatus.UNLOCKED, EntitlementStatus.LOCKED), s.benefits.map { it.status })
-        assertNull("a locked benefit has no 'left' count", s.benefits.last().headline)
+        assertNull("a locked benefit has no 'left' count", s.benefits.last().count)
     }
 
     @Test fun missingCatalogAndUnknownCycle() {

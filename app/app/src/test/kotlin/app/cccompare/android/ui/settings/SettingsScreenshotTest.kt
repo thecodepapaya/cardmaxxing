@@ -2,17 +2,7 @@ package app.cccompare.android.ui.settings
 
 import app.cccompare.android.ui.design.ScreenshotTest
 import android.app.Application
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
-import app.cccompare.android.theme.CcTheme
+import app.cccompare.android.ui.design.SheetPreview
 import app.cccompare.android.ui.design.PHONE_QUALIFIERS
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,14 +40,10 @@ class SettingsScreenshotTest : ScreenshotTest() {
 
     @Test fun overrideSheetSet() = captureVariants("settings_sheet_set", heightDp = 560) { Sheet(s.overriddenCycle) }
 
-    /** The sheet body as the bottom sheet shows it (a modal sheet is a separate window, which the JVM render skips). */
+    /** The sheet drawn in place (a modal sheet is a separate window, which the JVM render skips). */
     @androidx.compose.runtime.Composable
     private fun Sheet(row: CycleRow) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(CcTheme.colors.card)) {
-                StatementDaySheet(row, onSave = {}, onUseEstimate = {}, modifier = Modifier.padding(top = 24.dp))
-            }
-        }
+        SheetPreview { StatementDaySheet(row, onSave = {}, onUseEstimate = {}) }
     }
 }
 

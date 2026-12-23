@@ -62,24 +62,20 @@ import app.cccompare.android.ui.design.SkeletonLine
 import app.cccompare.android.ui.design.StatTile
 import app.cccompare.android.ui.design.StatTileRow
 import app.cccompare.android.ui.design.StatusChip
-import app.cccompare.android.ui.design.ThresholdProgress
 import app.cccompare.android.ui.design.Tone
 import app.cccompare.android.ui.design.TransactionRow
 import app.cccompare.android.ui.design.colors
 import app.cccompare.android.ui.design.gap
 import app.cccompare.android.ui.design.groupedItems
 import app.cccompare.android.ui.design.gutter
-import app.cccompare.android.ui.design.icon
 import app.cccompare.android.ui.design.sectionHeader
 import app.cccompare.android.ui.design.tile
-import app.cccompare.android.ui.design.tone
 import app.cccompare.android.ui.preview.CardDetailSamples
 import app.cccompare.android.ui.source.LocalUiEnv
 import app.cccompare.android.ui.source.envFactory
 import app.cccompare.core.model.BenefitType
 import app.cccompare.core.model.InstrumentId
 import app.cccompare.core.model.InstrumentKind
-import app.cccompare.android.ui.design.BenefitCard as DesignBenefitCard
 
 @Composable
 fun CardDetailRoute(instrumentId: InstrumentId, onMapCard: () -> Unit) {
@@ -98,48 +94,6 @@ fun CardDetailRoute(instrumentId: InstrumentId, onMapCard: () -> Unit) {
         onBack = nav.back,
         onRetry = vm::retry,
         snackbarHostState = snackbar,
-    )
-}
-
-/**
- * One benefit of one card, as the Benefits tab shows it: gutter-padded [DesignBenefitCard] with its progress and, for
- * an available lounge benefit, a "Log a visit" action.
- */
-@Composable
-fun BenefitCard(row: BenefitRow, onLogUse: ((BenefitType) -> Unit)?) {
-    BenefitBlock(row, onLogUse, Modifier.gutter().padding(vertical = 6.dp))
-}
-
-@Composable
-private fun BenefitBlock(row: BenefitRow, onLogUse: ((BenefitType) -> Unit)?, modifier: Modifier = Modifier) {
-    val gate = row.gate
-    val earn = row.earn
-    DesignBenefitCard(
-        title = row.title,
-        status = row.statusLabel,
-        explanation = row.explanation,
-        modifier = modifier,
-        statusTone = row.status.tone(),
-        icon = row.type.icon(),
-        subtitle = row.period,
-        headline = row.headline,
-        usage = row.headlineCaption,
-        progress = when {
-            gate != null -> {
-                { ThresholdProgress(gate.spent, gate.threshold, gate.fraction, gate.met, remaining = gate.remaining, window = gate.window) }
-            }
-            earn != null -> {
-                {
-                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        Text(earn, style = CcTheme.numbers.small, color = MaterialTheme.colorScheme.onSurface)
-                        row.earnFraction?.let { ProgressBar(it, tone = if (it >= 1f) Tone.Warning else Tone.Accent) }
-                    }
-                }
-            }
-            else -> null
-        },
-        actionLabel = if (row.canLogUse && onLogUse != null) "Log a visit" else null,
-        onAction = if (row.canLogUse && onLogUse != null) ({ onLogUse(row.type) }) else null,
     )
 }
 
@@ -284,7 +238,12 @@ private fun LazyListScope.content(state: CardDetailUiState, onLogUse: (BenefitTy
         } else {
             state.benefits.forEachIndexed { i, row ->
                 item(key = "benefit-" + row.ruleId, contentType = "benefit") {
-                    BenefitBlock(row, onLogUse, Modifier.animateItem().gutter().padding(top = if (i == 0) 0.dp else Spacing.md))
+                    BenefitRowCard(
+                        row,
+                        Modifier.animateItem().gutter().padding(top = if (i == 0) 0.dp else Spacing.md),
+                        cardName = state.name,
+                        onLogUse = { onLogUse(row.type) },
+                    )
                 }
             }
         }

@@ -4,6 +4,9 @@ import app.cccompare.android.ui.preview.FakeData
 import app.cccompare.android.ui.preview.FakeUiSource
 import app.cccompare.android.ui.source.UiEnv
 import app.cccompare.core.model.Event
+import app.cccompare.core.model.EventId
+import app.cccompare.core.model.Refund
+import app.cccompare.core.model.Spend
 import app.cccompare.core.model.Rail
 import java.time.Clock
 import java.time.ZoneOffset
@@ -56,6 +59,33 @@ class SpendViewModelTest {
         assertEquals("Acme Store is now Dining, here and from now on", vm.state.value.message)
         vm.messageShown()
         assertNull(vm.state.value.message)
+    }
+
+    /**
+     * The whole correction path the Spend screen uses: a row the user may recategorise, its sheet's choices (the
+     * catalog's spend categories), and the pick reaching the source for that row's merchant with the chosen id.
+     */
+    @Test fun pickingACategoryReachesTheSourceForThatMerchant() = runTest(dispatcher) {
+        val calls = mutableListOf<Pair<String?, String?>>()
+        val recording = object : app.cccompare.android.ui.source.UiSource by source {
+            override suspend fun setMerchantCategory(eventId: EventId, categoryId: String?): Boolean {
+                val e = source.events.value.first { it.id == eventId }
+                calls += ((e as? Spend)?.merchantKey ?: (e as? Refund)?.merchantKey) to categoryId
+                return source.setMerchantCategory(eventId, categoryId)
+            }
+        }
+        val vm = SpendViewModel(UiEnv(recording, Clock.fixed(FakeData.NOW, ZoneOffset.UTC)))
+        collect(vm.state)
+        val state = vm.state.value
+        assertEquals(FakeData.catalog.spendCategories.map { it.id }, state.categoryChoices.map { it.id })
+        val acme = state.transactions.first { it.title == "Acme Store" && !it.refund }
+        assertTrue(acme.canRecategorise)
+
+        vm.setCategory(acme, state.categoryChoices.first { it.label == "Travel" }.id)
+
+        assertEquals(listOf<Pair<String?, String?>>("acme store" to "travel"), calls)
+        assertTrue(vm.state.value.transactions.filter { it.title == "Acme Store" }.all { it.categoryId == "travel" })
+        assertEquals("Acme Store is now Travel, here and from now on", vm.state.value.message)
     }
 
     @Test fun sameCategoryOrNoMerchantDoesNothing() = runTest(dispatcher) {

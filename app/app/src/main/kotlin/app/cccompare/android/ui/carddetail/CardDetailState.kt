@@ -28,6 +28,7 @@ import app.cccompare.core.model.Refund
 import app.cccompare.core.model.Spend
 import app.cccompare.core.model.catalog.CatalogSnapshot
 import app.cccompare.core.model.catalog.EarnUnit
+import app.cccompare.core.model.catalog.PeriodType
 import app.cccompare.core.model.serialization.indiaDate
 import java.time.Instant
 import java.time.LocalDate
@@ -169,15 +170,43 @@ object CardDetailPresenter {
     private val shortMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
     private val dayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 
+    /**
+     * A date range whose ends are never ambiguous: "1 Oct – 31 Dec" inside [today]'s year, "1 Jan – 31 Mar 2027" in
+     * another single year, and both years when the range crosses one ("5 Aug 2026 – 4 Aug 2027").
+     */
+    fun range(start: LocalDate, end: LocalDate, today: LocalDate): String = when {
+        start.year != end.year -> start.format(dayMonthYear) + " – " + end.format(dayMonthYear)
+        end.year == today.year -> start.format(dayMonth) + " – " + end.format(dayMonth)
+        else -> start.format(dayMonth) + " – " + end.format(dayMonthYear)
+    }
+
+    private val dayMonthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+
+    private fun thisPeriod(type: PeriodType?): String? = when (type) {
+        PeriodType.CALENDAR_MONTH -> "this month"
+        PeriodType.CALENDAR_QUARTER -> "this quarter"
+        PeriodType.CALENDAR_YEAR -> "this year"
+        PeriodType.STATEMENT_CYCLE -> "this cycle"
+        PeriodType.CARD_ANNIVERSARY_YEAR -> "this card year"
+        null -> null
+    }
+
+    /** The one [BenefitRow] for an entitlement, the same on every screen that draws it. */
     fun benefitRow(e: Entitlement, title: String, today: LocalDate): BenefitRow {
-        val earnText = e.earn?.let { p ->
-            fun u(v: Long) = if (p.unit == EarnUnit.PAISE) Format.money(Paise(v)) else Format.points(v)
-            if (p.cap != null) "${u(p.earned)} of ${u(p.cap!!)} cap" else "${u(p.earned)} earned"
-        }
-        val earnFraction = e.earn?.let { p -> p.cap?.takeIf { it > 0 }?.let { (p.earned.toDouble() / it).coerceIn(0.0, 1.0).toFloat() } }
+        val p = e.earn
+        fun u(v: Long) = if (p?.unit == EarnUnit.PAISE) Format.money(Paise(v)) else Format.points(v)
+        val earnValue = p?.let { u(it.earned) }
+        val earnRest = p?.let { if (it.cap != null) "of ${u(it.cap!!)} cap" else "earned" }
+        val earnFraction = p?.let { ep -> ep.cap?.takeIf { it > 0 }?.let { (ep.earned.toDouble() / it).coerceIn(0.0, 1.0).toFloat() } }
         val usable = e.quota != null && e.available != null &&
             (e.status == EntitlementStatus.UNLOCKED || e.status == EntitlementStatus.EXHAUSTED)
         val unit = if (Format.isLounge(e.benefitType)) "visit" else "use"
+        val period = e.period?.let { range(it.start, it.end, today) }
+        val usage = if (e.quota != null && e.used != null) "${e.used} of ${e.quota} used" else null
+        val gate = gateRow(e, today)?.takeIf { !it.met }?.let { g ->
+            val window = e.gate?.window?.let { w -> range(w.start, w.end, today) } ?: g.window
+            g.copy(window = if (window == period) "" else window)
+        }
         return BenefitRow(
             ruleId = e.ruleId,
             title = title,
@@ -185,14 +214,23 @@ object CardDetailPresenter {
             status = e.status,
             statusLabel = Format.status(e.status),
             explanation = e.explanation,
-            gate = gateRow(e, today),
-            usage = if (e.quota != null && e.used != null) "${e.used} of ${e.quota} used" else null,
-            earn = earnText,
+            gate = gate,
+            usage = usage,
+            earn = if (earnValue != null) "$earnValue $earnRest" else null,
             earnFraction = earnFraction,
-            period = e.period?.let { Format.date(it.start, today) + " – " + Format.date(it.end, today) },
+            period = period,
             canLogUse = Format.isLounge(e.benefitType) && e.status == EntitlementStatus.UNLOCKED,
-            headline = if (usable) e.available.toString() else null,
-            headlineCaption = if (usable) "of ${e.quota} ${unit}${if (e.quota == 1) "" else "s"} left" else null,
+            count = if (usable) e.available else null,
+            countCaption = if (usable) {
+                listOfNotNull("of ${e.quota} ${unit}${if (e.quota == 1) "" else "s"} left", thisPeriod(e.period?.type)).joinToString(" ")
+            } else null,
+            earnValue = earnValue,
+            earnRest = earnRest,
+            caption = if (usable) {
+                e.period?.let { "Valid till " + Format.date(it.end, today) }
+            } else {
+                listOfNotNull(usage, period?.let { "Period $it" }).joinToString(" · ").ifEmpty { null }
+            },
         )
     }
 
@@ -341,7 +379,7 @@ object CardDetailPresenter {
             monthWindow = if (cycle == null) Format.date(month.start, today).substringBefore(' ') + " – " + Format.date(today, today) else null,
             benefits = entitlements?.entitlements.orEmpty().filter { it.instrumentId == id }
                 .map { benefitRow(it, titles[it.ruleId] ?: Format.benefitType(it.benefitType), today) }
-                .map { it.copy(explanation = cardScopedExplanation(it.explanation, i.last4, it.headline != null)) }
+                .map { it.copy(explanation = cardScopedExplanation(it.explanation, i.last4, it.count != null)) }
                 .sortedBy { rank(it.status) },
             recent = recent,
             kind = i.kind,

@@ -2,6 +2,7 @@ package app.cccompare.android.ui.design
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -42,11 +44,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.cccompare.android.theme.CcTheme
 import app.cccompare.android.theme.Motion
@@ -153,44 +166,121 @@ fun StatusChip(label: String, modifier: Modifier = Modifier, tone: Tone = Tone.N
 }
 
 /**
- * A filter or single choice (ui-design.md "Chip"). 36dp pill inside a 48dp touch target; selected is solid ink with a
- * check, unselected is outlined. Use inside [ChipRow].
+ * A single choice among a few (ui-design.md "Chip"), such as a period. 36dp pill inside a 48dp touch target; selected
+ * is solid ink with a check, unselected is outlined. Use inside [ChipRow].
  */
 @Composable
 fun SelectChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val s = MaterialTheme.colorScheme
-    val bg by animateColorAsState(if (selected) s.onSurface else CcTheme.colors.card, Motion.standard(Motion.SHORT), label = "chipBg")
-    val fg by animateColorAsState(if (selected) s.surface else s.onSurface, Motion.standard(Motion.SHORT), label = "chipFg")
-    val border by animateColorAsState(if (selected) s.onSurface else s.outline.copy(alpha = 0.45f), Motion.standard(Motion.SHORT), label = "chipBorder")
     Box(
         modifier
             .heightIn(min = Sizes.touch)
             .selectable(selected = selected, onClick = onClick, role = Role.Tab, indication = null, interactionSource = null),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            Modifier.height(36.dp).clip(PillShape).background(bg).border(Sizes.hairline, border, PillShape).padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (selected) {
-                Icon(CcIcons.Check, contentDescription = null, Modifier.size(14.dp), tint = fg)
-                Spacer(Modifier.width(6.dp))
-            }
-            Text(label, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
+        ChipPill(selected, end = ChipPadEnd) { fg -> Text(label, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1) }
+    }
+}
+
+/**
+ * A filter that opens a choice sheet (ui-design.md "Chip", picker variant), such as Spend's card filter: the current
+ * choice and a down chevron, in the same pill as [SelectChip]. [active] (a non-default choice, one card instead of
+ * all) draws it solid ink with a check; otherwise it is outlined. Long labels ellipsize at [maxLabelWidth].
+ * [description] is what TalkBack reads before the value ("Card filter: Aurora Credit").
+ */
+@Composable
+fun PickerChip(
+    label: String,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+    maxLabelWidth: Dp = 168.dp,
+) {
+    Box(
+        modifier
+            .heightIn(min = Sizes.touch)
+            .clickable(onClickLabel = "Change", role = Role.DropdownList, indication = null, interactionSource = null, onClick = onClick)
+            .semantics { stateDescription = if (active) "$description filter: $label" else "$description: $label" },
+        contentAlignment = Alignment.Center,
+    ) {
+        ChipPill(active, end = ChipPadEndIcon) { fg ->
+            Text(label, Modifier.widthIn(max = maxLabelWidth), style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(Spacing.xs))
+            Icon(CcIcons.ChevronDown, contentDescription = null, Modifier.size(Sizes.iconSmall), tint = fg.copy(alpha = 0.8f))
         }
     }
 }
 
-/** Horizontally scrolling row of [SelectChip]s, aligned to the gutter. */
+private val ChipPadStart = 14.dp
+private val ChipPadStartChecked = Spacing.md
+private val ChipPadEnd = 14.dp
+private val ChipPadEndIcon = 10.dp
+private val ChipCheck = 14.dp
+private val ChipCheckGap = 6.dp
+
+/**
+ * The pill shared by [SelectChip] and [PickerChip]: [Sizes.chip] tall, solid ink with a leading check when [on],
+ * outlined card colour otherwise; colours cross-fade. [content] gets the text colour to use.
+ */
+@Composable
+private fun ChipPill(on: Boolean, end: Dp, content: @Composable RowScope.(fg: Color) -> Unit) {
+    val s = MaterialTheme.colorScheme
+    val bg by animateColorAsState(if (on) s.onSurface else CcTheme.colors.card, Motion.standard(Motion.SHORT), label = "chipBg")
+    val fg by animateColorAsState(if (on) s.surface else s.onSurface, Motion.standard(Motion.SHORT), label = "chipFg")
+    val border by animateColorAsState(if (on) s.onSurface else s.outline.copy(alpha = 0.45f), Motion.standard(Motion.SHORT), label = "chipBorder")
+    Row(
+        Modifier.height(Sizes.chip).clip(PillShape).background(bg).border(Sizes.hairline, border, PillShape)
+            .padding(start = if (on) ChipPadStartChecked else ChipPadStart, end = end),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (on) {
+            Icon(CcIcons.Check, contentDescription = null, Modifier.size(ChipCheck), tint = fg)
+            Spacer(Modifier.width(ChipCheckGap))
+        }
+        content(fg)
+    }
+}
+
+/**
+ * Horizontally scrolling row of chips ([SelectChip], [PickerChip]), aligned to the gutter. At large font sizes it
+ * scrolls, and its edges fade where more chips hide, so it reads as scrollable.
+ */
 @Composable
 fun ChipRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    val scroll = rememberScrollState()
     Row(
-        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.gutter),
+        modifier.fillMaxWidth().edgeFade(scroll).horizontalScroll(scroll).padding(horizontal = Spacing.gutter),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
 }
+
+/**
+ * Fades the content out over [width] at an edge with more to scroll to. The scroll position is read in the draw
+ * phase, so scrolling redraws without recomposing.
+ */
+private fun Modifier.edgeFade(scroll: ScrollState, width: Dp = Spacing.xxl): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val w = width.toPx().coerceAtMost(size.width / 2)
+        if (scroll.canScrollBackward) {
+            drawRect(
+                Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = w),
+                size = Size(w, size.height),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+        if (scroll.canScrollForward) {
+            drawRect(
+                Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - w, endX = size.width),
+                topLeft = Offset(size.width - w, 0f),
+                size = Size(w, size.height),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+    }
 
 /** Search input (ui-design.md "Inputs"): 48dp pill on the container colour with a leading search glyph and clear. */
 @Composable

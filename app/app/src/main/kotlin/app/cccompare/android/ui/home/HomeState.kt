@@ -1,6 +1,8 @@
 package app.cccompare.android.ui.home
 
 import androidx.compose.runtime.Immutable
+import app.cccompare.android.ui.carddetail.BenefitRow
+import app.cccompare.android.ui.carddetail.CardDetailPresenter
 import app.cccompare.android.ui.common.BalanceRow
 import app.cccompare.android.ui.common.Bills
 import app.cccompare.android.ui.common.DueRow
@@ -128,6 +130,8 @@ data class GateWatchRow(
     val type: BenefitType = BenefitType.OTHER,
     /** What meeting the gate gives: `Unlocks 1 visit this quarter`. */
     val unlocks: String? = null,
+    /** The benefit behind the gate, drawn with the same card as on Benefits and Card detail. */
+    val benefit: BenefitRow,
 )
 
 /** Something on Home the user should act on. */
@@ -241,6 +245,7 @@ object HomePresenter {
                     unlocks = e.quota?.takeIf { q -> q > 0 }?.let { q ->
                         "Unlocks $q ${noun(e.benefitType, q)}" + (e.period?.type?.let { p -> " " + thisPeriod(p) } ?: "")
                     },
+                    benefit = CardDetailPresenter.benefitRow(e, ruleTitles[e.ruleId] ?: Format.benefitType(e.benefitType), today),
                 )
             }
         }

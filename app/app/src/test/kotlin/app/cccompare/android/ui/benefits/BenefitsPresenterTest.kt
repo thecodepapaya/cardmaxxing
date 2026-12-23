@@ -48,15 +48,15 @@ class BenefitsPresenterTest {
         assertEquals(EntitlementStatus.LOCKED, rows.last().benefit.status)
         val harbor = rows.first()
         assertEquals(f.HARBOR, harbor.instrumentId)
-        assertEquals(2, harbor.count)
-        assertEquals("of 2 left this quarter", harbor.availableCaption)
-        assertEquals("Valid till 31 Dec", harbor.validity)
-        assertNull("a met gate is explained in words, not drawn", harbor.pendingGate)
+        assertEquals(2, harbor.benefit.count)
+        assertEquals("of 2 visits left this quarter", harbor.benefit.countCaption)
+        assertEquals("Valid till 31 Dec", harbor.benefit.caption)
+        assertNull("a met gate is explained in words, not drawn", harbor.benefit.gate)
         assertTrue(harbor.benefit.canLogUse)
 
         val rail = rows.last()
-        assertNull(rail.count)
-        assertEquals("₹14,000", rail.pendingGate!!.remaining)
+        assertNull(rail.benefit.count)
+        assertEquals("₹14,000", rail.benefit.gate!!.remaining)
         assertFalse(rail.benefit.canLogUse)
         assertEquals(rows.size, rows.map { it.key }.toSet().size)
     }
@@ -65,7 +65,7 @@ class BenefitsPresenterTest {
         val s = BenefitsPreviewData.usedUp
         val used = s.loungeEntitlements.filter { it.benefit.status == EntitlementStatus.EXHAUSTED }
         assertEquals(3, used.size)
-        assertTrue(used.all { it.count == 0 && !it.benefit.canLogUse })
+        assertTrue(used.all { it.benefit.count == 0 && !it.benefit.canLogUse })
         assertEquals("All used this period", s.summary.first().supporting)
     }
 
@@ -111,8 +111,8 @@ class BenefitsPresenterTest {
         assertEquals("1 Jan – 31 Mar 2027", BenefitsPresenter.range(d(2027, 1, 1), d(2027, 3, 31), today))
         // The card-year fee waiver in the preview data: period and gate window both carry their years.
         val fee = BenefitsPreviewData.populated.otherBenefits.first { it.benefit.title == "Renewal fee waiver" }
-        assertEquals("Period 5 Aug 2026 – 4 Aug 2027", fee.caption)
-        assertEquals("", fee.gate!!.window) // same as the period in the caption, so not repeated
+        assertEquals("Period 5 Aug 2026 – 4 Aug 2027", fee.benefit.caption)
+        assertEquals("", fee.benefit.gate!!.window) // same as the period in the caption, so not repeated
     }
 
     @Test fun loungeChipsCarryLastFourDigits() {

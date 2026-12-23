@@ -21,11 +21,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -34,28 +32,18 @@ import androidx.compose.ui.unit.dp
 import app.cccompare.android.theme.CcTheme
 import app.cccompare.android.theme.Sizes
 import app.cccompare.android.theme.Spacing
-import app.cccompare.android.ui.common.GateRow
+import app.cccompare.android.ui.carddetail.BenefitRowCard
 import app.cccompare.android.ui.design.cardColor
-import app.cccompare.android.ui.design.AnimatedCount
 import app.cccompare.android.ui.design.BenefitCard
-import app.cccompare.android.ui.design.CcIcons
-import app.cccompare.android.ui.design.SecondaryButton
-import app.cccompare.android.ui.design.StatusChip
 import app.cccompare.android.ui.design.CardShape
 import app.cccompare.android.ui.design.CcCard
 import app.cccompare.android.ui.design.IconTile
-import app.cccompare.android.ui.design.MoneyText
-import app.cccompare.android.ui.design.ProgressBar
 import app.cccompare.android.ui.design.RowPadding
 import app.cccompare.android.ui.design.SkeletonLine
-import app.cccompare.android.ui.design.WrappingThresholdProgress
-import app.cccompare.android.ui.design.Tone
 import app.cccompare.android.ui.design.gutter
 import app.cccompare.android.ui.design.icon
 import app.cccompare.android.ui.design.skeleton
-import app.cccompare.android.ui.design.tone
 import app.cccompare.core.model.BenefitType
-import app.cccompare.core.model.EntitlementStatus
 import app.cccompare.core.model.InstrumentId
 import app.cccompare.core.model.catalog.LoungeKind
 
@@ -65,136 +53,19 @@ private val PillShape = RoundedCornerShape(percent = 50)
 /** Lounge rows: divider starts under the text, past the 40dp tile and its 12dp gap. */
 internal val LOUNGE_DIVIDER_INSET = Spacing.lg + Sizes.leading + Spacing.md
 
-/** Spend still needed to unlock, as the design system's threshold bar. */
-@Composable
-private fun Gate(g: GateRow) = WrappingThresholdProgress(g.spent, g.threshold, g.fraction, g.met, remaining = g.remaining, window = g.window.ifBlank { null })
-
 /**
- * One lounge benefit on one card, in the app's one benefit-card anatomy (ui-design.md "Benefit card", the same
- * [BenefitCard] Card detail draws): benefit as title, card as subtitle, [BenefitType.icon], the status chip in the
- * header, the count left, the engine's reason, and the one-tap log.
+ * One benefit on one of the user's cards: the shared [BenefitRowCard] (the same card Card detail and Home draw) with
+ * the card's name under the title and, for an available lounge visit, the one-tap log.
  */
 @Composable
-internal fun LoungeVisitCard(row: LoungeEntitlementRow, onLog: (InstrumentId, BenefitType, String) -> Unit, modifier: Modifier = Modifier) {
-    val b = row.benefit
-    CrossCardBenefitCard(
-        title = b.title,
-        status = b.statusLabel,
-        explanation = b.explanation,
-        modifier = modifier,
-        statusTone = b.status.tone(),
-        icon = row.type.icon(),
+internal fun CardBenefitCard(row: CardBenefitRow, onLog: (InstrumentId, BenefitType, String) -> Unit, modifier: Modifier = Modifier) {
+    BenefitRowCard(
+        row.benefit,
+        modifier,
+        cardLabel = row.cardLabel,
         cardName = row.cardName,
-        count = row.count,
-        countCaption = row.availableCaption,
-        caption = row.validity,
-        progress = row.pendingGate?.let { g -> { Gate(g) } },
-        actionLabel = if (b.canLogUse) "Log a visit" else null,
-        onAction = { onLog(row.instrumentId, row.type, row.cardName) },
-        actionDescription = "Log a lounge visit on ${row.cardName}",
+        onLogUse = { onLog(row.instrumentId, row.type, row.cardName) },
     )
-}
-
-/**
- * A milestone, fee waiver, cashback or reward benefit on one card, in the same anatomy as [LoungeVisitCard]. A met
- * gate is not drawn: the status chip and the explanation already say so, and the card keeps a single chip.
- */
-@Composable
-internal fun OtherBenefitCard(row: OtherBenefitRow, modifier: Modifier = Modifier) {
-    val b = row.benefit
-    val gate = row.gate?.takeIf { !it.met }
-    val progress: (@Composable () -> Unit)? = when {
-        gate != null -> { { Gate(gate) } }
-        b.earn != null -> { { EarnProgress(b.earn, b.earnFraction, capped = b.status == EntitlementStatus.CAPPED) } }
-        else -> null
-    }
-    CrossCardBenefitCard(
-        title = b.title,
-        status = b.statusLabel,
-        explanation = b.explanation,
-        modifier = modifier,
-        statusTone = b.status.tone(),
-        icon = b.type.icon(),
-        cardName = row.cardName,
-        count = b.headline?.toIntOrNull(),
-        countCaption = b.headlineCaption,
-        caption = row.caption,
-        progress = progress,
-    )
-}
-
-/**
- * [BenefitCard]'s anatomy, line for line (ui-design.md "Benefit card": glyph tile, title, card name, status chip in
- * the header; count; explanation; progress; caption; one action), with three differences a list across many cards
- * needs: the card name may wrap to a second line so its last four digits are never cut off, the count rolls when it
- * changes, and the action names its card for TalkBack. Fold back into [BenefitCard] once it takes these options.
- */
-@Composable
-private fun CrossCardBenefitCard(
-    title: String,
-    status: String,
-    explanation: String,
-    cardName: String,
-    modifier: Modifier = Modifier,
-    statusTone: Tone = Tone.Neutral,
-    icon: ImageVector,
-    count: Int? = null,
-    countCaption: String? = null,
-    caption: String? = null,
-    progress: (@Composable () -> Unit)? = null,
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
-    actionDescription: String? = null,
-) {
-    CcCard(modifier, spacing = Spacing.md) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(icon, tone = statusTone)
-            Spacer(Modifier.width(Spacing.md))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                // A no-break space keeps "x4401" with the word before it when the name wraps.
-                val name = remember(cardName) { cardName.replace(Regex(" (?=x\\d{4}$)"), "\u00A0") }
-                Text(name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Spacer(Modifier.width(Spacing.sm))
-            StatusChip(status, tone = statusTone)
-        }
-        if (count != null) {
-            Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "$count ${countCaption.orEmpty()}".trim() }) {
-                AnimatedCount(count, Modifier.alignByBaseline(), style = CcTheme.numbers.large, color = MaterialTheme.colorScheme.onSurface)
-                countCaption?.let {
-                    Spacer(Modifier.width(Spacing.sm))
-                    Text(it, Modifier.alignByBaseline(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        Text(explanation, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        progress?.invoke()
-        caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
-        if (actionLabel != null && onAction != null) {
-            SecondaryButton(
-                actionLabel,
-                onAction,
-                modifier = if (actionDescription != null) Modifier.semantics { contentDescription = actionDescription } else Modifier,
-                icon = CcIcons.Plus,
-            )
-        }
-    }
-}
-
-/** "₹320 of ₹500 cap" over a bar; the amount reads first. */
-@Composable
-private fun EarnProgress(text: String, fraction: Float?, capped: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        val parts = remember(text) { text.split(" of ", limit = 2) }
-        Row {
-            MoneyText(parts[0], Modifier.alignByBaseline(), style = CcTheme.numbers.row)
-            if (parts.size == 2) {
-                Text(" of ${parts[1]}", Modifier.alignByBaseline(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        fraction?.let { ProgressBar(it, tone = if (capped) Tone.Warning else Tone.Accent) }
-    }
 }
 
 /** Glyph of a lounge in the directory: the same lounge glyph as the lounge benefits above it. */

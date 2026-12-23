@@ -40,6 +40,8 @@ object Sizes {
     val rowMin: Dp = 56.dp
     /** Two-line list row. */
     val rowTwoLine: Dp = 64.dp
+    /** Visible height of an interactive chip (inside its [touch] target). */
+    val chip: Dp = 36.dp
     /** Pinned top bar, below the status bar. */
     val topBar: Dp = 56.dp
     /** Bottom navigation bar, above the gesture inset. */

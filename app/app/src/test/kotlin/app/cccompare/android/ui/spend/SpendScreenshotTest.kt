@@ -2,12 +2,8 @@ package app.cccompare.android.ui.spend
 
 import app.cccompare.android.ui.design.ScreenshotTest
 import android.app.Application
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import app.cccompare.android.theme.CcTheme
 import app.cccompare.android.ui.design.PHONE_QUALIFIERS
+import app.cccompare.android.ui.design.SheetPreview
 import app.cccompare.android.ui.preview.FakeData
 import app.cccompare.android.ui.preview.SpendFakeData
 import app.cccompare.core.model.Rail
@@ -58,25 +54,14 @@ class SpendScreenshotTest : ScreenshotTest() {
 
     @Test fun categorySheet() = captureVariants("spend_sheet_category", heightDp = 640) {
         val s = build()
-        SheetFrame { CategorySheet(s.transactions.first { it.title == "Blue Kettle Cafe" }, s.categoryChoices) {} }
+        SheetPreview { CategorySheet(s.transactions.first { it.title == "Blue Kettle Cafe" }, s.categoryChoices) {} }
     }
 
     @Test fun cardSheet() = captureVariants("spend_sheet_card", heightDp = 560) {
-        SheetFrame { CardSheet(build(SpendFilters(instrumentId = FakeData.AURORA))) {} }
+        SheetPreview { CardSheet(build(SpendFilters(instrumentId = FakeData.AURORA))) {} }
     }
 
     @Test fun periodSheet() = captureVariants("spend_sheet_period", heightDp = 480) {
-        SheetFrame { PeriodSheet(build()) {} }
-    }
-}
-
-/** A sheet's content drawn as the sheet draws it: card colour, rounded top, below a strip of screen. */
-@androidx.compose.runtime.Composable
-private fun SheetFrame(content: @androidx.compose.runtime.Composable () -> Unit) {
-    Box(Modifier.padding(top = 40.dp)) {
-        androidx.compose.material3.Surface(
-            color = CcTheme.colors.card,
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        ) { Box(Modifier.padding(top = 24.dp)) { content() } }
+        SheetPreview { PeriodSheet(build()) {} }
     }
 }

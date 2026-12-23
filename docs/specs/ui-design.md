@@ -188,16 +188,31 @@ colour. Same category keeps the same colour across filters.
 Optional headline count ("2" + "of 4 visits left"), the engine's explanation verbatim, optional progress slot, period
 caption, at most one action ("Log a visit", secondary button).
 
-**Chip.** `StatusChip`: 24dp pill tinted by tone, not interactive. `SelectChip`: 36dp pill in a 48dp target, selected
-= solid ink with a check, in a horizontally scrolling `ChipRow` aligned to the gutter. Do not use Material
-`AssistChip` as a status label.
+**Chip.** `StatusChip`: 24dp pill tinted by tone, not interactive. Interactive chips share one pill (`Sizes.chip`
+36dp, inside a 48dp target; solid ink with a check when on, outlined card colour when off): `SelectChip` picks one of a
+few values in place (role tab); `PickerChip` is a filter that opens a picker sheet, showing the current value and a
+down chevron (role dropdown; "on" means a non-default value, such as one card instead of all; long labels ellipsize).
+Put either in a `ChipRow`: horizontally scrolling, aligned to the gutter, edges fading where more chips hide. Spend's
+three filters are `PickerChip`s. Do not use Material `AssistChip` or `FilterChip`.
 
 **Banner** (`Banner`). Tinted container, glyph, optional title, body, one text action. For queue counts, new cards,
 sync failures. Not dismissible by swipe; never for balance re-anchoring.
 
-**Bottom sheet** (`CcBottomSheet` + `SheetContent`). Replaces dialogs for choices and confirmations. Title
-(headlineSmall), supporting text, scrolling body, actions stacked full width at the bottom (primary first). The scrub
-preview is a sheet: `ScrubbedText` shows exactly what would be sent, placeholders highlighted, before Send.
+**Bottom sheet** (`CcBottomSheet`). Replaces dialogs for choices and confirmations; opens fully, no half state. Its
+whole look comes from `SheetSurface`: card colour, `Radii.xl` (28dp) top corners, one drag handle (36x4dp pill, outline
+at 40%, 12dp above and 8dp below; TalkBack "close sheet" action), over the sheet scrim (32% light, 60% dark). Inside, one
+of two layouts, both with a semantic-heading title (headlineSmall) and optional supporting text:
+
+- `SheetContent`: scrolling body, actions stacked full width at the bottom (primary first). A hairline marks the
+  actions only while body content is scrolled under them. Used for confirmations and forms (scrub preview, statement
+  day). The scrub preview shows `ScrubbedText` exactly as it would be sent, placeholders highlighted, before Send.
+- `PickerSheetContent`: pick one from a list that may be long. A fixed `header` (a `SearchField`), a lazy list of
+  `ChoiceRow`s (radio mark, tinted when selected) under optional `pickerGroupLabel`s, optional actions under a
+  hairline. `holdHeight` keeps the sheet at full height while a search is active. Used by every picker (Spend period,
+  card, rail and category; the Cards mapping sheet).
+
+Previews, screenshots and the gallery draw an open sheet in place with `SheetPreview(behind = { screen }) { ... }`,
+which uses the same `SheetSurface` and scrim; never hand-draw a sheet frame.
 
 **Buttons.** `PrimaryButton` (filled accent pill, one per screen or sheet), `SecondaryButton` (outlined pill),
 `TextAction` (accent text), `IconAction` (48dp icon with description). All 48dp tall.
@@ -234,6 +249,8 @@ JVM rendering with Roborazzi 1.82 on Robolectric 4.18 native graphics (SDK 37), 
   360x800dp (2x) in light, dark, and light at font scale 1.3.
 - Test classes need `@RunWith(RobolectricTestRunner::class)`, `@GraphicsMode(GraphicsMode.Mode.NATIVE)`,
   `@Config(qualifiers = PHONE_QUALIFIERS, application = Application::class)`. See `DesignGalleryScreenshotTest`.
+- A modal sheet opens in its own window, which a JVM capture misses: render sheets with `SheetPreview` (see
+  "Bottom sheet").
 - Render: `cd app && ./gradlew :app:recordRoborazziDebug` (narrow with `--tests '*YourScreenshotTest*'`).
 - PNGs: `app/app/build/outputs/roborazzi/<name>_light.png`, `_dark.png`, `_light_font130.png`.
 - `./gradlew :app:testDebugUnitTest` runs the same tests without writing images.

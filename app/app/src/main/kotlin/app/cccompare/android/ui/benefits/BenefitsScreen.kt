@@ -162,14 +162,14 @@ private fun LazyListScope.content(
     } else if (state.loungeEntitlements.isNotEmpty()) {
         sectionHeader("visits", "Lounge visits")
         items(state.loungeEntitlements, key = { it.key }, contentType = { "benefit" }) { row ->
-            LoungeVisitCard(row, onLog, Modifier.animateItem().gutter().padding(bottom = Spacing.md))
+            CardBenefitCard(row, onLog, Modifier.animateItem().gutter().padding(bottom = Spacing.md))
         }
     }
 
     if (state.otherBenefits.isNotEmpty()) {
         sectionHeader("other", "Other benefits")
         items(state.otherBenefits, key = { it.key }, contentType = { "benefit" }) { row ->
-            OtherBenefitCard(row, Modifier.animateItem().gutter().padding(bottom = Spacing.md))
+            CardBenefitCard(row, onLog, Modifier.animateItem().gutter().padding(bottom = Spacing.md))
         }
     }
 

@@ -41,6 +41,7 @@ import app.cccompare.android.theme.CcTheme
 import app.cccompare.android.theme.Radii
 import app.cccompare.android.theme.Spacing
 import app.cccompare.android.ui.design.BalanceLine
+import app.cccompare.android.ui.carddetail.BenefitRowCard
 import app.cccompare.android.ui.design.AnimatedCount
 import app.cccompare.android.ui.design.CardGlyph
 import app.cccompare.android.ui.design.CardGroup
@@ -60,7 +61,6 @@ import app.cccompare.android.ui.design.SkeletonLine
 import app.cccompare.android.ui.design.SkeletonRow
 import app.cccompare.android.ui.design.StatusChip
 import app.cccompare.android.ui.design.TextAction
-import app.cccompare.android.ui.design.ThresholdProgress
 import app.cccompare.android.ui.design.Tone
 import app.cccompare.android.ui.design.colors
 import app.cccompare.android.ui.design.gap
@@ -172,7 +172,7 @@ private fun LazyListScope.populated(
                             headline = t.title,
                             supporting = t.summary,
                             leading = { IconTile(t.type.icon(), tone = Tone.Accent) },
-                            trailing = { AnimatedCount(t.available, color = MaterialTheme.colorScheme.onSurface) },
+                            trailing = { AnimatedCount(t.available.toString(), color = MaterialTheme.colorScheme.onSurface) },
                             onClick = onOpenBenefits,
                             onClickLabel = "Open benefits",
                         )
@@ -291,7 +291,7 @@ private fun HeadlineCard(
             Spacer(Modifier.height(Spacing.md))
             Row(Modifier.clearAndSetSemantics { contentDescription = "${total.available} ${total.unit} available. ${total.summary}" }) {
                 AnimatedCount(
-                    total.available,
+                    total.available.toString(),
                     Modifier.alignByBaseline(),
                     style = CcTheme.numbers.large,
                     color = if (available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -413,28 +413,13 @@ private fun CatalogPendingNote(modifier: Modifier = Modifier) {
     }
 }
 
-/** A gate still to meet this period: what it unlocks, on which card, and how far the spend is. */
+/**
+ * A gate still to meet this period, drawn as the same benefit card Benefits and Card detail show for it (title, card,
+ * chip, the engine's explanation, threshold progress). The whole card opens the card.
+ */
 @Composable
 private fun GateCard(g: GateWatchRow, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    CcCard(modifier, onClick = onClick, onClickLabel = "Open card", spacing = Spacing.lg) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(g.type.icon(), tone = Tone.Accent)
-            Spacer(Modifier.width(Spacing.md))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(g.title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                Text(g.cardName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                g.unlocks?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
-            }
-        }
-        ThresholdProgress(
-            spent = g.gate.spent,
-            threshold = g.gate.threshold,
-            fraction = g.gate.fraction,
-            met = g.gate.met,
-            remaining = g.gate.remaining,
-            window = g.gate.window,
-        )
-    }
+    BenefitRowCard(g.benefit, modifier, cardLabel = g.cardName, cardName = g.cardName, onClick = onClick, onClickLabel = "Open card")
 }
 
 // ----- Attention, balances ------------------------------------------------------------------------------------------

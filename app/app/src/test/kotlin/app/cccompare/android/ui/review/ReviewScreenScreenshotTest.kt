@@ -2,23 +2,8 @@ package app.cccompare.android.ui.review
 
 import app.cccompare.android.ui.design.ScreenshotTest
 import android.app.Application
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
-import app.cccompare.android.theme.CcTheme
-import app.cccompare.android.theme.Radii
-import app.cccompare.android.theme.Spacing
+import app.cccompare.android.ui.design.SheetPreview
 import app.cccompare.android.ui.design.PHONE_QUALIFIERS
 import app.cccompare.android.ui.preview.FakeData
 import app.cccompare.android.ui.preview.ReviewFakeData
@@ -68,26 +53,11 @@ class ReviewScreenScreenshotTest : ScreenshotTest() {
         SheetOver(ScrubPreview(row.id, row.body, ReviewFakeData.SCRUBBED_UNSAFE, 4, unsafe = true), sending = false)
     }
 
-    /**
-     * A modal sheet opens in its own window, which a JVM capture does not include, so the sheet is drawn here the way
-     * CcBottomSheet shows it: scrim over the screen, card-coloured panel with 28dp top corners and a handle.
-     */
+    /** The scrub sheet open over the queue, drawn in place (a modal sheet's own window is not captured). */
     @Composable
     private fun SheetOver(p: ScrubPreview, sending: Boolean) {
-        Box(Modifier.fillMaxSize()) {
-            ReviewScreen(ReviewUiState(loading = false, items = short), onBack = {})
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = if (CcTheme.colors.isDark) 0.6f else 0.32f)))
-            Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = Radii.xl, topEnd = Radii.xl)).background(CcTheme.colors.card),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(
-                    Modifier.padding(top = Spacing.md, bottom = Spacing.xs).size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp))
-                        .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-                )
-                ScrubPreviewSheet(p, sending, onApprove = {}, onDecline = {})
-            }
+        SheetPreview(behind = { ReviewScreen(ReviewUiState(loading = false, items = short), onBack = {}) }) {
+            ScrubPreviewSheet(p, sending, onApprove = {}, onDecline = {})
         }
     }
 }

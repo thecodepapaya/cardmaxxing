@@ -2,23 +2,7 @@ package app.cccompare.android.ui.cards
 
 import app.cccompare.android.ui.design.ScreenshotTest
 import android.app.Application
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
-import app.cccompare.android.theme.CcTheme
-import app.cccompare.android.theme.Radii
-import app.cccompare.android.theme.Spacing
+import app.cccompare.android.ui.design.SheetPreview
 import app.cccompare.android.ui.design.PHONE_QUALIFIERS
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,38 +42,14 @@ class CardsScreenshotTest : ScreenshotTest() {
     @Test fun onlyNewCard() = captureVariants("cards_only_new") { CardsScreen(CardsPreviewStates.onlyNew) }
 
     @Test fun mappingSheet() = captureVariants("cards_sheet") {
-        SheetFrame { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialSelection = "nwb-pulse-upi-credit") }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialSelection = "nwb-pulse-upi-credit") }
     }
 
     @Test fun mappingSheetSearch() = captureVariants("cards_sheet_search") {
-        SheetFrame { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialQuery = "meridian") }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialQuery = "meridian") }
     }
 
     @Test fun mappingSheetNoCatalog() = captureVariants("cards_sheet_no_catalog") {
-        SheetFrame { MappingSheetContent(CardsPreviewStates.newCardNoCatalog, catalogReady = false, onConfirm = {}, onHide = {}) }
-    }
-}
-
-/**
- * A sheet as CcBottomSheet shows it: scrim above, card colour, 28dp top corners and the slim drag handle. The modal
- * window itself cannot be captured.
- */
-@Composable
-private fun SheetFrame(content: @Composable () -> Unit) {
-    Box(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = if (CcTheme.colors.isDark) 0.6f else 0.32f)),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(top = 96.dp)
-                .clip(RoundedCornerShape(topStart = Radii.xl, topEnd = Radii.xl)).background(CcTheme.colors.card),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                Modifier.padding(top = Spacing.md, bottom = Spacing.xs).size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp))
-                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-            )
-            content()
-        }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCardNoCatalog, catalogReady = false, onConfirm = {}, onHide = {}) }
     }
 }

@@ -1,6 +1,5 @@
 package app.cccompare.android.ui.design
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,7 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,12 +15,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.cccompare.android.theme.CcTheme
-import app.cccompare.android.theme.Radii
 import app.cccompare.android.theme.Spacing
+import app.cccompare.core.model.BenefitType
+import app.cccompare.core.model.EntitlementStatus
 
 /**
  * Every design-system component with synthetic sample data, in pages that each fit a 360x800dp phone screen.
@@ -113,32 +111,56 @@ fun BenefitsPage() = Page {
         listOf("This cycle", "This month", "Last month", "This year").forEachIndexed { i, p -> SelectChip(p, period == i, { period = i }) }
     }
     Row(Modifier.gutter(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        StatusChip("Available", tone = Tone.Accent)
+        StatusChip("Available", tone = EntitlementStatus.UNLOCKED.tone())
         StatusChip("Met", tone = Tone.Positive, icon = CcIcons.Check)
-        StatusChip("Needs setup", tone = Tone.Warning)
+        StatusChip("Needs setup", tone = EntitlementStatus.NEEDS_SETUP.tone())
         StatusChip("Estimated")
     }
+    // The one benefit card, in each of its shapes: count and action, gate, earn cap, needs setup.
     BenefitCard(
         title = "Domestic airport lounge",
-        subtitle = "Aurora Credit x4401",
+        cardName = "Northwind Aurora Credit\u00A0x4401",
         status = "Available",
-        statusTone = Tone.Accent,
-        icon = app.cccompare.core.model.BenefitType.DOMESTIC_AIRPORT_LOUNGE.icon(),
-        headline = "2",
-        usage = "of 4 visits left this quarter",
-        explanation = "4 visits per calendar quarter; 2 used (vouchers on 4 Nov and 19 Dec).",
-        period = "Period 1 Oct – 31 Dec",
+        statusTone = EntitlementStatus.UNLOCKED.tone(),
+        icon = BenefitType.DOMESTIC_AIRPORT_LOUNGE.icon(),
+        count = 2,
+        countCaption = "of 4 visits left this quarter",
+        explanation = "2 visits this quarter on Northwind Aurora Credit x4401: included with the card (2 of 4 used)",
+        caption = "Valid till 31 Dec",
         actionLabel = "Log a visit",
         onAction = {},
+        actionDescription = "Log a lounge visit on Northwind Aurora Credit x4401",
         modifier = Modifier.gutter(),
     )
     BenefitCard(
-        title = "Annual fee waiver",
-        subtitle = "Harbor Rewards x7720",
+        title = "Renewal fee waiver",
+        cardName = "Lakeshore Harbor Rewards\u00A0x7720",
         status = "In progress",
-        icon = CcIcons.Percent,
+        statusTone = EntitlementStatus.IN_PROGRESS.tone(),
+        icon = BenefitType.FEE_WAIVER.icon(),
         explanation = "Spend ₹3,00,000 in the card year to waive the ₹2,500 renewal fee.",
-        progress = { ThresholdProgress("₹2,12,400", "₹3,00,000", 0.708f, met = false, remaining = "₹87,600", window = "5 Aug – 4 Aug 2027") },
+        progress = { ThresholdProgress("₹2,12,400", "₹3,00,000", 0.708f, met = false, remaining = "₹87,600") },
+        caption = "Period 5 Aug 2026 – 4 Aug 2027",
+        modifier = Modifier.gutter(),
+    )
+    BenefitCard(
+        title = "5% cashback on dining",
+        cardName = "Cedar Platinum\u00A0x5531",
+        status = "Cap reached",
+        statusTone = EntitlementStatus.CAPPED.tone(),
+        icon = BenefitType.CASHBACK.icon(),
+        explanation = "₹500 cashback this cycle on Cedar Platinum x5531: monthly cap reached",
+        progress = { EarnCapProgress("₹500", "of ₹500 cap", 1f, capped = true) },
+        caption = "Period 1 – 31 Dec",
+        modifier = Modifier.gutter(),
+    )
+    BenefitCard(
+        title = "Railway lounge access",
+        cardName = "Meadow Debit\u00A0x1093",
+        status = "Needs setup",
+        statusTone = EntitlementStatus.NEEDS_SETUP.tone(),
+        icon = BenefitType.RAILWAY_LOUNGE.icon(),
+        explanation = "Railway lounge on Meadow Debit x1093: card variant not known, choose it to count visits",
         modifier = Modifier.gutter(),
     )
 }
@@ -165,6 +187,11 @@ fun FeedbackPage() = Page {
 fun ControlsPage() = Page {
     var q by remember { mutableStateOf("") }
     var adv by remember { mutableStateOf(true) }
+    ChipRow {
+        PickerChip("This month", "Period", {})
+        PickerChip("Aurora Credit x4401", "Card", {}, active = true)
+        PickerChip("All rails", "Paid by", {})
+    }
     SearchField(q, { q = it }, "City, airport or station code", Modifier.gutter())
     SearchField("BLR", {}, "City, airport or station code", Modifier.gutter())
     CardGroup(listOf(0, 1, 2), Modifier.gutter()) { i ->
@@ -190,25 +217,18 @@ fun ControlsPage() = Page {
 }
 
 @Composable
-fun SheetPage() = androidx.compose.foundation.layout.Box(
-    Modifier.fillMaxWidth().height(760.dp).background(MaterialTheme.colorScheme.scrim.copy(alpha = if (CcTheme.colors.isDark) 0.6f else 0.32f)),
-    contentAlignment = androidx.compose.ui.Alignment.BottomCenter,
-) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = Radii.xl, topEnd = Radii.xl)).background(CcTheme.colors.card).padding(top = Spacing.lg),
+fun SheetPage() = SheetPreview(Modifier.height(760.dp)) {
+    SheetContent(
+        title = "Send this scrubbed text?",
+        supporting = "Only the text below leaves the phone. It is used to write a reading template for this message format.",
+        actions = {
+            PrimaryButton("Send", {}, Modifier.fillMaxWidth(), icon = CcIcons.Send)
+            SecondaryButton("Don't send", {}, Modifier.fillMaxWidth())
+        },
     ) {
-        SheetContent(
-            title = "Send this scrubbed text?",
-            supporting = "Only the text below leaves the phone. It is used to write a reading template for this message format.",
-            actions = {
-                PrimaryButton("Send", {}, Modifier.fillMaxWidth(), icon = CcIcons.Send)
-                SecondaryButton("Don't send", {}, Modifier.fillMaxWidth())
-            },
-        ) {
-            ScrubbedText("Txn of INR {AMT} on NWB card XX{CARD4} at {MERCHANT} on {DATE:dd-MMM-yy}. Avl lmt INR {BAL}")
-            Text("5 values replaced. Check that no name or number of yours is left.", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        ScrubbedText("Txn of INR {AMT} on NWB card XX{CARD4} at {MERCHANT} on {DATE:dd-MMM-yy}. Avl lmt INR {BAL}")
+        Text("5 values replaced. Check that no name or number of yours is left.", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

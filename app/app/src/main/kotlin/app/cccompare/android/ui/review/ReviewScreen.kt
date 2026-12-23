@@ -2,13 +2,6 @@ package app.cccompare.android.ui.review
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,6 +57,8 @@ import app.cccompare.android.ui.design.PreviewSurface
 import app.cccompare.android.ui.design.PrimaryButton
 import app.cccompare.android.ui.design.ScreenScaffold
 import app.cccompare.android.ui.design.SecondaryButton
+import app.cccompare.android.ui.design.SheetContent
+import app.cccompare.android.ui.design.SheetPreview
 import app.cccompare.android.ui.design.SkeletonLine
 import app.cccompare.android.ui.design.Tone
 import app.cccompare.android.ui.design.gutter
@@ -305,7 +300,7 @@ private fun MessageText(body: String) {
  */
 @Composable
 internal fun ScrubPreviewSheet(p: ScrubPreview, sending: Boolean, onApprove: () -> Unit, onDecline: () -> Unit) {
-    ReviewSheetLayout(
+    SheetContent(
         title = "Send a scrubbed copy?",
         supporting = "The server uses it to learn this message format. Your details are replaced before anything leaves the phone.",
         actions = {
@@ -333,37 +328,6 @@ internal fun ScrubPreviewSheet(p: ScrubPreview, sending: Boolean, onApprove: () 
         Spacer(Modifier.height(Spacing.xs))
         SheetLabel("Stays on this phone")
         Text(p.original, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/**
- * [SheetContent]'s layout (title, supporting text, scrolling body, sticky actions) plus a hairline above the actions
- * that appears only while body content is scrolled under them, the way [ScreenScaffold] marks its bottom bar. Without
- * it, at large font sizes the last heading looked cut off by the footer for no visible reason.
- */
-@Composable
-private fun ReviewSheetLayout(
-    title: String,
-    supporting: String,
-    actions: @Composable () -> Unit,
-    body: @Composable ColumnScope.() -> Unit,
-) {
-    val scroll = rememberScrollState()
-    Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)) {
-        Column(
-            Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(horizontal = Spacing.xl).padding(top = Spacing.sm, bottom = Spacing.md),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md),
-        ) {
-            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
-            Text(supporting, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(Spacing.xs))
-            body()
-        }
-        // Read in the draw phase only, so scrolling does not recompose the sheet.
-        Hairline(Modifier.graphicsLayer { alpha = if (scroll.canScrollForward) 1f else 0f })
-        Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            actions()
-        }
     }
 }
 
@@ -433,11 +397,13 @@ private fun ReviewDarkPreview() {
     }
 }
 
-@Preview(name = "Scrub sheet", widthDp = 360)
+@Preview(name = "Scrub sheet", widthDp = 360, heightDp = 800)
 @Composable
 private fun ReviewSheetPreview() {
     PreviewSurface(darkTheme = false) {
         val row = ReviewPresenter.build(FakeData.review, FakeData.TODAY).first()
-        ScrubPreviewSheet(ScrubPreview(row.id, row.body, ReviewFakeData.SCRUBBED, 5, unsafe = false), sending = false, onApprove = {}, onDecline = {})
+        SheetPreview {
+            ScrubPreviewSheet(ScrubPreview(row.id, row.body, ReviewFakeData.SCRUBBED, 5, unsafe = false), sending = false, onApprove = {}, onDecline = {})
+        }
     }
 }

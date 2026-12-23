@@ -3,9 +3,9 @@ package app.cccompare.android.ui.benefits
 import androidx.compose.runtime.Immutable
 import app.cccompare.android.ui.carddetail.BenefitRow
 import app.cccompare.android.ui.carddetail.CardDetailPresenter
-import app.cccompare.android.ui.common.GateRow
 import app.cccompare.android.ui.common.Names
 import app.cccompare.android.ui.format.Format
+import app.cccompare.android.ui.home.HomePresenter
 import app.cccompare.core.model.BenefitType
 import app.cccompare.core.model.Entitlement
 import app.cccompare.core.model.EntitlementState
@@ -15,29 +15,25 @@ import app.cccompare.core.model.InstrumentId
 import app.cccompare.core.model.catalog.CatalogSnapshot
 import app.cccompare.core.model.catalog.LoungeKind
 import app.cccompare.core.model.catalog.LoungeZone
-import app.cccompare.core.model.catalog.PeriodType
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
-/** A lounge entitlement on one card, with the one-tap log action when a visit is available. */
+/**
+ * One benefit on one of the user's cards, as the Benefits screen lists it: the shared [BenefitRow] (count, caption,
+ * gate and explanation are the same as on Card detail) plus which card it is on.
+ */
 @Immutable
-data class LoungeEntitlementRow(
+data class CardBenefitRow(
     val instrumentId: InstrumentId,
+    /** Full card name, "Lakeshore Harbor Credit x7720", for TalkBack and the log action's message. */
     val cardName: String,
-    val type: BenefitType,
     val benefit: BenefitRow,
     /** Stable list key. */
     val key: String = benefit.ruleId + "|" + instrumentId.value,
-    /** The big count: visits left now; null when the benefit is locked or needs setup. */
-    val count: Int? = null,
-    /** What the count means: "of 2 left this quarter". */
-    val availableCaption: String? = null,
-    /** "Valid till 31 Dec". */
-    val validity: String? = null,
-    /** Spend still needed to unlock, shown as a progress bar; null once the gate is met (the explanation says how). */
-    val pendingGate: GateRow? = null,
-)
+    /** [cardName] as drawn: a no-break space keeps "x7720" with the word before it when the name wraps. */
+    val cardLabel: String = HomePresenter.keepLast4(cardName),
+) {
+    val type: BenefitType get() = benefit.type
+}
 
 /** How one of the user's cards gets into a lounge, and whether a visit is available on it now. */
 @Immutable
@@ -83,27 +79,16 @@ data class LoungeSummary(
     val available: Boolean,
 )
 
-/** A non-lounge benefit (milestone, fee waiver, cashback) on one card. */
-@Immutable
-data class OtherBenefitRow(
-    val key: String,
-    val instrumentId: InstrumentId,
-    val cardName: String,
-    val benefit: BenefitRow,
-    /** Spend gate, without its window when that is the same as the period shown in the footer. */
-    val gate: GateRow? = benefit.gate?.let { BenefitsPresenter.dedupeWindow(it, benefit.period) },
-    /** Footer caption: usage and period, "1 of 2 used · Period 1 Oct – 31 Dec". */
-    val caption: String? = listOfNotNull(benefit.usage, benefit.period?.let { "Period $it" }).joinToString(" · ").ifEmpty { null },
-)
-
 @Immutable
 data class BenefitsUiState(
     val loading: Boolean = true,
     val query: String = "",
-    val loungeEntitlements: List<LoungeEntitlementRow> = emptyList(),
+    /** Lounge benefits, one per card. */
+    val loungeEntitlements: List<CardBenefitRow> = emptyList(),
     /** Lounges the user's cards admit, filtered by [query], airport first. */
     val lounges: List<LoungeRow> = emptyList(),
-    val otherBenefits: List<OtherBenefitRow> = emptyList(),
+    /** Milestones, fee waivers, cashback and rewards, one per card. */
+    val otherBenefits: List<CardBenefitRow> = emptyList(),
     /** Last log action result, shown as a snackbar. */
     val message: String? = null,
     /** At most two tiles: airport and railway lounge visits available now. */
@@ -135,57 +120,14 @@ object BenefitsPresenter {
         else -> BenefitType.DOMESTIC_AIRPORT_LOUNGE
     }
 
-    private fun thisPeriod(type: PeriodType?): String = when (type) {
-        PeriodType.CALENDAR_MONTH -> "this month"
-        PeriodType.CALENDAR_QUARTER -> "this quarter"
-        PeriodType.CALENDAR_YEAR -> "this year"
-        PeriodType.STATEMENT_CYCLE -> "this cycle"
-        PeriodType.CARD_ANNIVERSARY_YEAR -> "this card year"
-        null -> "now"
-    }
-
-    /** Drops a gate's "Counted …" window when it repeats the benefit period shown elsewhere on the card. */
-    fun dedupeWindow(g: GateRow, period: String?): GateRow = if (g.window == period) g.copy(window = "") else g
-
-    /**
-     * A date range whose ends are never ambiguous: "1 Oct – 31 Dec" inside [today]'s year, "1 Jan – 31 Mar 2027" in
-     * another single year, and both years when the range crosses one ("5 Aug 2026 – 4 Aug 2027").
-     */
-    fun range(start: LocalDate, end: LocalDate, today: LocalDate): String = when {
-        start.year != end.year -> start.format(dayMonthYear) + " – " + end.format(dayMonthYear)
-        end.year == today.year -> start.format(dayMonth) + " – " + end.format(dayMonth)
-        else -> start.format(dayMonth) + " – " + end.format(dayMonthYear)
-    }
-
-    private val dayMonth = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
-    private val dayMonthYear = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
-
-    /** [CardDetailPresenter.benefitRow] with its period and gate window written by [range]. */
-    internal fun benefitRow(e: Entitlement, title: String, today: LocalDate): BenefitRow {
-        val b = CardDetailPresenter.benefitRow(e, title, today)
-        return b.copy(
-            period = e.period?.let { range(it.start, it.end, today) },
-            gate = b.gate?.let { g -> e.gate?.window?.let { w -> g.copy(window = range(w.start, w.end, today)) } ?: g },
-        )
-    }
+    /** [CardDetailPresenter.range]: a date range whose ends are never ambiguous. */
+    fun range(start: LocalDate, end: LocalDate, today: LocalDate): String = CardDetailPresenter.range(start, end, today)
 
     private fun plural(n: Int, one: String, many: String = one + "s") = if (n == 1) "$n $one" else "$n $many"
 
-    internal fun loungeRow(e: Entitlement, cardName: String, title: String, today: LocalDate): LoungeEntitlementRow {
-        val benefit = benefitRow(e, title, today)
-        val showCount = e.quota != null && e.available != null &&
-            (e.status == EntitlementStatus.UNLOCKED || e.status == EntitlementStatus.EXHAUSTED)
-        return LoungeEntitlementRow(
-            instrumentId = e.instrumentId,
-            cardName = cardName,
-            type = e.benefitType,
-            benefit = benefit,
-            count = if (showCount) e.available else null,
-            availableCaption = if (showCount) "of ${e.quota} left ${thisPeriod(e.period?.type)}" else null,
-            validity = e.period?.let { "Valid till " + Format.date(it.end, today) },
-            pendingGate = benefit.gate?.takeIf { !it.met }?.let { dedupeWindow(it, benefit.period) },
-        )
-    }
+    /** One benefit on one card: the shared [CardDetailPresenter.benefitRow] with the card it is on. */
+    internal fun cardBenefitRow(e: Entitlement, cardName: String, title: String, today: LocalDate): CardBenefitRow =
+        CardBenefitRow(e.instrumentId, cardName, CardDetailPresenter.benefitRow(e, title, today))
 
     /** One summary tile over the lounge entitlements of [types]; null when no card has such a benefit. */
     private fun summary(key: String, label: String, ents: List<Entitlement>): LoungeSummary? {
@@ -221,13 +163,10 @@ object BenefitsPresenter {
         val loungeEnts = ents.filter { Format.isLounge(it.benefitType) }
         val loungeRows = loungeEnts
             .sortedWith(compareBy<Entitlement>({ statusOrder.indexOf(it.status) }, { -(it.available ?: 0) }, { names.of(it.instrumentId) }))
-            .map { e -> loungeRow(e, names.of(e.instrumentId), titles[e.ruleId] ?: Format.benefitType(e.benefitType), today) }
+            .map { e -> cardBenefitRow(e, names.of(e.instrumentId), titles[e.ruleId] ?: Format.benefitType(e.benefitType), today) }
         val other = ents.filter { !Format.isLounge(it.benefitType) }
             .sortedWith(compareBy<Entitlement>({ statusOrder.indexOf(it.status) }, { names.of(it.instrumentId) }))
-            .map {
-                OtherBenefitRow("o|" + it.ruleId + "|" + it.instrumentId.value, it.instrumentId, names.of(it.instrumentId),
-                    benefitRow(it, titles[it.ruleId] ?: Format.benefitType(it.benefitType), today))
-            }
+            .map { e -> cardBenefitRow(e, names.of(e.instrumentId), titles[e.ruleId] ?: Format.benefitType(e.benefitType), today) }
         val summary = listOfNotNull(
             summary("airport", "Airport lounges", loungeEnts.filter { it.benefitType != BenefitType.RAILWAY_LOUNGE }),
             summary("railway", "Railway lounges", loungeEnts.filter { it.benefitType == BenefitType.RAILWAY_LOUNGE }),
