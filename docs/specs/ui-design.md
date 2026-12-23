@@ -1,0 +1,239 @@
+# UI design system
+
+Last updated: 2026-12-23. Binding for every screen in `app/` (D58). Code: `app.cccompare.android.theme` (tokens) and
+`app.cccompare.android.ui.design` (components). If a screen needs something this document does not cover, add it to
+the design package first, then use it; do not hand-roll a one-off.
+
+## 1. Principles
+
+1. **Money is the content.** The figure the user came for is the largest thing on the screen, in tabular figures with
+   Indian grouping (`₹1,02,000`). Everything else supports it.
+2. **Calm.** Neutral surfaces, one accent, colour only where it means something. No gradients on surfaces, no shadows,
+   no decorative illustration.
+3. **Honest.** An estimate always looks like an estimate (`≈` plus "Estimated" or "Predicted"). Provenance is always
+   one glance away. Re-anchoring a balance is never shown as an alert (D47). Billing-cycle confidence appears only in
+   advanced settings (D23). Scrubbed text is shown before anything is sent (D42).
+4. **Generous.** 20dp screen gutter, 24dp between sections, 16dp inside cards, rows at least 56dp.
+5. **Accessible by default.** 48dp touch targets, WCAG AA contrast, survives font scale 1.3 at 360dp width, sensible
+   TalkBack order.
+
+## 2. Colour
+
+Fixed palette; dynamic colour is off (`CcCompareTheme(dynamicColor = false)` is the default). Wallpaper colours would
+break the meaning of green and amber, and the fixed palette is tuned for contrast. Light and dark are both designed,
+not derived. Read Material roles from `MaterialTheme.colorScheme` and app roles from `CcTheme.colors`.
+
+### 2.1 Roles
+
+| Role | Light | Dark | Use |
+|---|---|---|---|
+| background / surface | `#F5F6F8` | `#0C0E11` | Screen, top bar, navigation bar |
+| `CcTheme.colors.card` | `#FFFFFF` | `#16191D` | Cards, grouped lists, sheets |
+| surfaceContainer | `#EEF0F3` | `#1D2025` | Inputs, code blocks, neutral chips, icon tiles |
+| surfaceContainerHigh | `#E6E9ED` | `#25292F` | Pressed states, switch track off |
+| `CcTheme.colors.hairline` (outlineVariant) | `#E4E7EB` | `#262A30` | Card borders, row dividers, top-bar divider |
+| outline | `#8A919C` | `#6E7580` | Input and outlined-button borders (3:1) |
+| onSurface (ink) | `#13161B` | `#EDEFF2` | Headlines, amounts, body |
+| onSurfaceVariant (muted) | `#575E69` | `#A4AAB4` | Labels, supporting text |
+| `CcTheme.colors.inkFaint` | `#676E79` | `#858C97` | Captions: provenance, periods, timestamps |
+| primary (accent) | `#2E47C7` | `#AAB8FF` | Interactive text, selected state, progress, "available" |
+| onPrimary | `#FFFFFF` | `#0E1C69` | Text on primary buttons |
+| primaryContainer / on | `#E4E8FC` / `#15246B` | `#243378` / `#DFE4FF` | Selected nav pill, accent chips, placeholders in scrubbed text |
+| `positive` | `#0B7A4F` | `#5CD39C` | Money in (`+₹`), goal met, done |
+| `positiveContainer` / on | `#DDF2E7` / `#053D27` | `#0F3826` / `#C0F1D8` | Positive chips and banners |
+| `warning` | `#8C5600` | `#F2BA5E` | Due within 3 days, needs setup, cap reached |
+| `warningContainer` / on | `#FBEFD7` / `#4A2E00` | `#3B2908` / `#FCE4BA` | Warning chips and banners |
+| error | `#BE3127` | `#FF8E82` | Overdue, failure |
+| errorContainer / on | `#FCE5E2` / `#6B140E` | `#4A1612` / `#FFDAD5` | Error chips and banners |
+| `skeleton` / `skeletonHighlight` | `#E8EBEF` / `#F4F6F8` | `#1F2328` / `#2A2E34` | Loading placeholders |
+| `track` | `#EEF0F3` | `#25292F` | Progress track |
+| `series[0..5]` | `#2E47C7 #0E8A7E #C2620A #8A3FB5 #3C7BD9 #B8336A` | `#AAB8FF #5BCFC2 #F2A65E #D3A0F0 #8DB9F7 #F59AC0` | Breakdown bars, monograms, card glyphs |
+
+All text pairs above measure at least 4.5:1 on their background (checked 2026-12-23); outline is 3:1 for UI borders.
+
+### 2.2 Tone
+
+Components take a `Tone` instead of a colour: `Neutral`, `Accent`, `Positive`, `Warning`, `Negative`. Rules:
+
+- Spending is not an error: spend amounts are ink, never red.
+- Money in is `Positive` with a leading `+`.
+- `Warning` is for "act soon" (due in 0 to 3 days, needs setup, cap reached). `Negative` is for "already wrong"
+  (overdue, failed, missed).
+- Colour is never the only signal: pair it with a word ("Overdue", "Met") or a glyph.
+- Entitlement statuses map through `EntitlementStatus.tone()`; benefit types to glyphs through `BenefitType.icon()`.
+
+## 3. Type
+
+Platform sans (Roboto, or Google Sans Text on Pixel). We do not bundle a face: the system face renders money well,
+costs nothing to load and matches system UI; hierarchy comes from size and weight. Every amount style sets
+`fontFeatureSettings = "tnum, lnum"` so figures are tabular.
+
+| Token | Size / line | Weight | Use |
+|---|---|---|---|
+| `headlineLarge` | 28/34 | SemiBold | Large screen title (`LargeTitle`) |
+| `headlineSmall` | 20/26 | SemiBold | Sheet title, detail-screen name |
+| `titleLarge` | 18/24 | SemiBold | Rare: standalone card headline |
+| `titleMedium` | 16/22 | SemiBold | Section header, card title, collapsed top-bar title, empty-state title |
+| `titleSmall` | 14/20 | SemiBold | Banner title, sub-heading inside a card |
+| `bodyLarge` | 16/24 | Regular | Row headline, primary text |
+| `bodyMedium` | 14/20 | Regular | Supporting text, explanations |
+| `bodySmall` | 12/16 | Regular | Captions (provenance, period, window) |
+| `labelLarge` | 14/20 | Medium | Buttons, chips, stat-tile labels |
+| `labelMedium` | 12/16 | Medium | Status chips, nav labels |
+| `CcTheme.numbers.hero` | 40/46 | SemiBold, tnum | The one hero amount of a screen |
+| `CcTheme.numbers.large` | 24/30 | SemiBold, tnum | Stat tile value, benefit headline count |
+| `CcTheme.numbers.row` | 16/22 | Medium, tnum | Trailing amount in a row |
+| `CcTheme.numbers.small` | 13/18 | Medium, tnum | Amounts in secondary positions |
+
+Amount anatomy (`MoneyText`): the `₹` and the paise are drawn at 85% of the figure (60% at 22sp and up) so the
+whole rupees read first; `≈` is muted; minus is a true minus sign `−`. Amount strings always come from
+`Format.money` (rupee sign, Indian grouping, paise only when non-zero). `Format.moneyCompact` (`₹12.5K`, `₹1.02L`,
+`₹3.4Cr`) is for axis labels and chips only, never for a headline.
+
+## 4. Spacing and size
+
+`Spacing`: `xxs 2`, `xs 4`, `sm 8`, `md 12`, `lg 16`, `gutter 20`, `xl 24`, `xxl 32`, `xxxl 48` (dp).
+
+- Screen gutter: 20dp left and right of every card, header and hero (`Modifier.gutter()`).
+- Inside a card: 16dp padding, 12dp between elements.
+- Between cards in one section: 12dp. Section header: 12dp above its 40dp row (24dp+ visual gap), 8dp below.
+- List rows: 16dp sides, 12dp top and bottom, min height 56dp (one line) or 64dp (two lines).
+- `Sizes`: touch target 48, top bar 56, navigation bar 64 (+ gesture inset), leading tile 40, icon 22, progress 6.
+
+## 5. Shape
+
+`Radii`: `sm 8` (code blocks, tags), `md 12` (tiles, inputs), `lg 20` (cards, grouped lists), `xl 28` (sheet top
+corners). Chips, buttons and progress bars are full pills. Icon tiles use 30% of their size.
+
+## 6. Surfaces, elevation, iconography
+
+- Flat. No shadows and no tonal elevation anywhere. Hierarchy is background (screen) → card (raised by colour and a
+  1dp hairline border) → container (inputs, tiles inside cards).
+- The top bar and navigation bar use the background colour; the top bar shows a hairline only once content has
+  scrolled under it.
+- Sheets use the card colour with a scrim (32% light, 60% dark).
+- Icons: `CcIcons` only, 24dp grid, 1.8dp round strokes, no fills (selected navigation items use the 2.3dp variant).
+  All are vectors built in code. Size 22dp in bars, 20dp in banners, 18dp in buttons, half the tile in icon tiles.
+  Decorative icons have `contentDescription = null`; icon-only buttons always have one (`IconAction`).
+- No logos, photos or illustrations. Merchants and cards are identified by `Monogram` and `CardGlyph`.
+
+## 7. Motion
+
+Tokens in `Motion`: `SHORT 120ms` (press, chip, tint), `MEDIUM 220ms` (content swap, fade, banner), `LONG 320ms`
+(destinations, sheets), `EMPHASIS 500ms` (number roll, progress fill). Curves: `Standard (0.2, 0, 0, 1)` for things
+that stay, `Decelerate (0.05, 0.7, 0.1, 1)` for entering, `Accelerate (0.3, 0, 0.8, 0.15)` for leaving.
+
+| Where | Transition |
+|---|---|
+| Between navigation-bar destinations | Fade-through: out 90ms accelerate; in 210ms decelerate after 90ms, scale 0.97 → 1 |
+| Into a detail screen (card detail, review) and back | Shared X axis: slide 10% of width + fade, 320ms; reversed on back |
+| Predictive back | Navigation Compose drives the pop transition from the gesture; no extra work |
+| Navigation bar on detail screens | Slides down out of view (220ms), back in on return (320ms) |
+| Amount that changes on screen | `AnimatedMoneyText`: digits roll vertically, 500ms |
+| Progress change | `ProgressBar` animates the fill, 500ms standard. First composition draws the final value |
+| List items appearing or moving | `Modifier.animateItem()` on items with stable keys |
+| Loading | Skeleton shimmer, 1.2s linear sweep, low contrast |
+
+No bounce, no parallax, no staggered entrances. `LocalReduceMotion` is true when the system animator scale is 0 (and
+in previews and screenshots): shimmer stops and numbers snap.
+
+## 8. Patterns
+
+Every screen is built from these. Names are the composables in `ui.design`.
+
+**Screen scaffold** (`ScreenScaffold`). Every screen. Edge to edge: the `LazyColumn` scrolls under a pinned top bar
+that covers the status bar. First item is the `LargeTitle` (28sp, optional subtitle). When it scrolls away the title
+fades into the 56dp top bar and the hairline appears. Top-level screens: no back button, up to two `IconAction`s.
+Detail screens: pass `onBack`. Content goes in as list items with stable keys; loading, empty and error states are
+items too. A `bottomBar` slot holds a sticky primary action (onboarding). Pass a `SnackbarHostState` for snackbars;
+they sit above the navigation bar. Never nest a vertically scrolling container inside the list.
+
+**Navigation bar** (shell, `AppNavigationBar`). Home, Benefits, Spend, Cards, Settings. Background colour, top
+hairline, 64dp. Selected: tinted pill behind the bold glyph, ink label. Review and card detail hide the bar.
+
+**Section header** (`SectionTitle`, or `sectionHeader(key, title)` in a list). 16sp semibold ink at the gutter, a
+heading for TalkBack, optional trailing text action ("See all"). Sentence case, no colour, no all-caps.
+
+**Card** (`CcCard`). Card colour, 20dp corners, hairline border, 16dp padding. With `onClick` the whole card is one
+target. One idea per card.
+
+**List row** (`ListRow`, grouped with `CardGroup`). Leading tile (`IconTile`, `Monogram`, `CardGlyph`, `DateBadge`),
+headline (bodyLarge), up to two supporting lines (bodyMedium muted, then bodySmall faint), trailing amount or chip, or
+a chevron when it navigates. 2 to 8 rows go in a `CardGroup` with inset hairlines; longer lists are rows straight in
+the `LazyColumn`. Specialised rows: `TransactionRow`, `BalanceLine`, `DueLine`, `KeyValueRow`, `SwitchRow`,
+`BreakdownRow`, `StepRow`.
+
+**Stat tile** (`StatTile` in a `StatTileRow`, modifier `tile()`). Label, large tabular value, one supporting line.
+Two per row on a phone, never three. Equal heights.
+
+**Amount display.** One `MoneyHeadline` (hero) per screen at most: label, rolling hero figure, caption. Rows use
+`MoneyText` with `CcTheme.numbers.row`, right-aligned. Credits: `AmountTone.Credit` (green, `+`). Estimates:
+`estimated = true` (muted `≈`) plus "Estimated"/"Predicted" in words nearby.
+
+**Balance** (`BalanceLine`, D46/D47). Label, amount, and a provenance caption ("Observed 2 h ago" or "Estimated · last
+observed yesterday, 3 transactions since"). Estimated adds `≈` and an "Estimated" status chip. Never alert colours,
+never a "corrected" or "changed" marker.
+
+**Due** (`DueLine`). Date badge, card name, "Due in 3 days" (amber at 0 to 3 days, red when overdue), amount, "Min
+₹1,210" or "Predicted".
+
+**Progress toward a threshold** (`ThresholdProgress`). "₹42,300 of ₹50,000" on the left, "₹7,700 to go" (accent) or a
+"Met" chip on the right, 6dp pill bar (accent, green when met), "Counted 1 Jan – 31 Mar" caption. Plain `ProgressBar`
+for other fractions (earn caps), with an optional marker tick.
+
+**Breakdown** (`BreakdownRow` in a `CardGroup`). Series dot, label, optional share, amount, 4dp bar in the series
+colour. Same category keeps the same colour across filters.
+
+**Benefit card** (`BenefitCard`). Header: glyph tile, title, card name, status chip (`EntitlementStatus.tone()`).
+Optional headline count ("2" + "of 4 visits left"), the engine's explanation verbatim, optional progress slot, period
+caption, at most one action ("Log a visit", secondary button).
+
+**Chip.** `StatusChip`: 24dp pill tinted by tone, not interactive. `SelectChip`: 36dp pill in a 48dp target, selected
+= solid ink with a check, in a horizontally scrolling `ChipRow` aligned to the gutter. Do not use Material
+`AssistChip` as a status label.
+
+**Banner** (`Banner`). Tinted container, glyph, optional title, body, one text action. For queue counts, new cards,
+sync failures. Not dismissible by swipe; never for balance re-anchoring.
+
+**Bottom sheet** (`CcBottomSheet` + `SheetContent`). Replaces dialogs for choices and confirmations. Title
+(headlineSmall), supporting text, scrolling body, actions stacked full width at the bottom (primary first). The scrub
+preview is a sheet: `ScrubbedText` shows exactly what would be sent, placeholders highlighted, before Send.
+
+**Buttons.** `PrimaryButton` (filled accent pill, one per screen or sheet), `SecondaryButton` (outlined pill),
+`TextAction` (accent text), `IconAction` (48dp icon with description). All 48dp tall.
+
+**Inputs.** `SearchField` (48dp pill on container colour, clear button). Other text fields: Material
+`OutlinedTextField` with `shape = MaterialTheme.shapes.medium`.
+
+**Empty state** (`EmptyState` for a whole screen or section, `InlineEmpty` for one sentence in a section). Glyph tile,
+title, one or two sentences that say what will appear and how, at most one secondary action.
+
+**Error state** (`ErrorState`). Red glyph tile, plain title, what happened and that nothing was lost, "Try again".
+
+**Skeleton** (`ScreenSkeleton`, `SkeletonRow`, `SkeletonLine`, `Modifier.skeleton()`). Every loading state. Shapes
+match the content they replace. No centred spinners; a spinner appears only inside a button that is working or a
+running `StepRow`.
+
+## 9. Accessibility and performance rules
+
+- Touch targets 48dp minimum; rows are one target (`clickable` on the row, `mergeDescendants`).
+- Headings: `LargeTitle`, `SectionTitle` and sheet titles are semantic headings.
+- Amounts read naturally ("about ₹42,300", "plus ₹50"); progress exposes `progressBarRangeInfo`.
+- Check layouts at 360dp width and font scale 1.3 (the screenshot helper renders both). Text may wrap to two lines;
+  amounts never wrap (`softWrap = false`), so give them room.
+- UI state classes are immutable `data class`es of display strings and primitives; formatting happens in presenters,
+  not in composition. Lists are `List` built once per state.
+- Every lazy item has a stable `key` and a `contentType`. Use `derivedStateOf` for scroll-derived flags.
+- Animated values use `animate*AsState` or `Animatable`; read them in `graphicsLayer` or draw lambdas where possible.
+
+## 10. Screenshots
+
+JVM rendering with Roborazzi 1.82 on Robolectric 4.18 native graphics (SDK 37), no device needed.
+
+- Helper: `captureVariants(name, heightDp = 800) { ... }` in `app/src/test/.../ui/design/Screenshots.kt` renders at
+  360x800dp (2x) in light, dark, and light at font scale 1.3.
+- Test classes need `@RunWith(RobolectricTestRunner::class)`, `@GraphicsMode(GraphicsMode.Mode.NATIVE)`,
+  `@Config(qualifiers = PHONE_QUALIFIERS, application = Application::class)`. See `DesignGalleryScreenshotTest`.
+- Render: `cd app && ./gradlew :app:recordRoborazziDebug` (narrow with `--tests '*YourScreenshotTest*'`).
+- PNGs: `app/app/build/outputs/roborazzi/<name>_light.png`, `_dark.png`, `_light_font130.png`.
+- `./gradlew :app:testDebugUnitTest` runs the same tests without writing images.

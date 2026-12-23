@@ -1740,6 +1740,7 @@ Storage conventions: instants as epoch milliseconds, dates as `YYYY-MM-DD` text,
 | `billing_cycle_estimates` | `BillingCycleEstimate` | Cache; recomputable from `events`. |
 | `catalog_snapshots` | Verified snapshot bytes and envelope | The active snapshot and the one before it. |
 | `sync_state` | Template dataset version, catalog version, last sync time | Phone state. |
+| `category_overrides` | The user's spend-category corrections (core-merchant `CategoryOverride`), by merchant key | User data. Never rebuilt. Added in database version 2 (migration 1 to 2 creates the table). |
 
 Entitlement state is not stored: it is cheap to compute and depends on today's date.
 
@@ -1938,7 +1939,22 @@ data class SyncStateEntity(
     @PrimaryKey val key: String,
     val value: String,
 )
+
+/**
+ * USER DATA. A user's spend-category correction for one merchant key (core-merchant CategoryOverride). A null
+ * [category] means the user marked the merchant as uncategorised. Survives a rebuild and catalog updates.
+ */
+@Entity(tableName = "category_overrides")
+data class CategoryOverrideEntity(
+    @PrimaryKey @ColumnInfo(name = "merchant_key") val merchantKey: String,
+    val category: String?,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
 ```
+
+A correction applies to the merchant from then on: the categoriser consults it for every later event, and saving it
+rewrites the `category` of that merchant's stored SMS-derived `Spend` and `Refund` events (their UPI duplicate mark
+kept). Manual entries are not changed.
 
 ## 11. Deviations and open points
 

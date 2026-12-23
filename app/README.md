@@ -28,7 +28,7 @@ cd app
 
 ```sh
 ./gradlew :app:assembleDebug     # debug APK: app/build/outputs/apk/debug/
-./gradlew test                   # every JVM unit test (core modules and app, debug and release variants)
+./gradlew test                   # every JVM unit test (core modules and the app)
 ./gradlew :app:lintDebug         # Android lint, core modules included
 ./gradlew :app:recordRoborazziDebug   # JVM screenshots of the Compose UI (app/build/outputs/roborazzi)
 ./gradlew :app:connectedDebugAndroidTest  # instrumented tests, on a running emulator or device
