@@ -14,6 +14,10 @@ import (
 	"time"
 )
 
+// tokenEpsilon is one billionth of a token: 10 ns of refill at 6 per
+// minute, yet far above float64 rounding error on a bucket of a few tokens.
+const tokenEpsilon = 1e-9
+
 // IdleTTL is how long an untouched bucket is kept before eviction.
 const IdleTTL = 10 * time.Minute
 
@@ -68,8 +72,10 @@ func (l *Limiter) Allow(key string) (ok bool, retryAfter time.Duration) {
 		b.tokens = math.Min(l.burst, b.tokens+elapsed.Seconds()*l.perSecond)
 		b.last = now
 	}
-	if b.tokens >= 1 {
-		b.tokens--
+	// The tolerance absorbs float rounding in the refill, so a client that
+	// waits exactly the retryAfter it was given is admitted.
+	if b.tokens >= 1-tokenEpsilon {
+		b.tokens = math.Max(b.tokens-1, 0)
 		return true, 0
 	}
 	wait := (1 - b.tokens) / l.perSecond

@@ -182,7 +182,9 @@ def render_sms_sql(m: dict[str, Any]) -> str:
     w("-- Loads after the catalog seed (01xx), whose issuers it reuses. Each issuer, sender and\n")
     w("-- template is listed once even where libraries share it. Idempotent: every insert skips\n")
     w("-- rows that already exist, so a second load changes nothing. sms_templates.version is\n")
-    w("-- assigned by the sms_templates_versioning trigger. No personal data.\n\n")
+    w("-- assigned by the sms_templates_versioning trigger; a template that exists is filtered out\n")
+    w("-- before the insert, so a re-run does not fire the trigger or draw a version either.\n")
+    w("-- No personal data.\n\n")
     w("-- Patterns below are standard strings (backslashes literal). On is the server default;\n")
     w("-- set it so the file also holds under a client that changed it.\n")
     w("SET standard_conforming_strings = on;\n\n")
@@ -225,11 +227,13 @@ def render_sms_sql(m: dict[str, Any]) -> str:
         fields = json.dumps(t["fields"], sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         senders = ", ".join(q(s) for s in t["senders"])
         w(f"INSERT INTO sms_templates ({TEMPLATE_COLUMNS})\n")
-        w(f"VALUES ({q(t['id'])}, {int(t['format_version'])}, ARRAY[{senders}]::text[], {q(t['event_type'])}, "
+        w(f"SELECT {q(t['id'])}, {int(t['format_version'])}, ARRAY[{senders}]::text[], {q(t['event_type'])}, "
           f"{q(t.get('rail'))}, {q(t['funding_source'])},\n")
-        w(f"        {q(t['pattern'])},\n")
-        w(f"        {q(fields)}::jsonb, {int(t['priority'])}, {q(t['status'])}, {q(t['origin'])},\n")
-        w(f"        {q(t.get('description'))})\n")
+        w(f"       {q(t['pattern'])},\n")
+        w(f"       {q(fields)}::jsonb, {int(t['priority'])}, {q(t['status'])}, {q(t['origin'])},\n")
+        w(f"       {q(t.get('description'))}\n")
+        w(f" WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = {q(t['id'])}\n")
+        w(f"                   OR (event_type = {q(t['event_type'])} AND md5(pattern) = md5({q(t['pattern'])})))\n")
         w("ON CONFLICT DO NOTHING;\n")
     return "".join(out)
 

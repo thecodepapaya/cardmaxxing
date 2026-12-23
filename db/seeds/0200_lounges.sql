@@ -38,13 +38,17 @@ INSERT INTO lounge_programmes (id, name, operator, website) VALUES
 ON CONFLICT DO NOTHING;
 
 -- Source documents (one row per URL; fetch fills last_* on its first run)
-INSERT INTO sources (url, tier, source_type, format, cadence, programme_id, description) VALUES
+INSERT INTO sources (url, tier, source_type, format, cadence, programme_id, description)
+SELECT v.url, v.tier, v.source_type, v.format, v.cadence, v.programme_id, v.description
+FROM (VALUES
     ('https://www.visa.co.in/content/dam/VCOM/regional/ap/india/global-elements/documents/in-participating-airport-lounges.pdf', 3, 'network_page', 'pdf', 'weekly', 'visa-india-domestic-lounges', 'Visa India: participating airport lounges, Domestic Lounge Programme (main table); Visa India: participating airport lounges, Domestic Lounge Programme, Standard Chartered Bank table. Read 2026-12-23, sha256 681d62462babb7cb3cd58fde0735ae2611600b10b7e06e5e88f90956859f888c, primary. Seeded by db/seeds/lounges.'),
     ('https://www.sbicard.com/sbi-card-en/assets/docs/pdf/lounge-benefits.pdf', 1, 'issuer_document', 'pdf', 'weekly', 'sbi-card-domestic-lounges', 'SBI Card: List of participating Domestic Airport Lounges - w.e.f. 10 Jan''26. Read 2026-12-23, sha256 b5c634aa40a496e654a536eb6356d26240f3cde9681e89e2564031ed0b79c6ae, primary. Seeded by db/seeds/lounges.'),
     ('https://www.sbicard.com/sbi-card-en/assets/docs/pdf/personal/cards/railway-lounge-programme-faq.pdf', 1, 'issuer_document', 'pdf', 'weekly', 'sbi-card-irctc-railway-lounges', 'SBI Card: Railway Lounge Programme FAQ (IRCTC SBI Platinum Card on RuPay). Read 2026-12-23, sha256 4b004b77134ef2326af558c4ee413732d7fc52a246f6da05e2c0446ba039de01, primary. Seeded by db/seeds/lounges.'),
     ('https://webassets.rbl.bank.in/document/credit-cards/irctc-executive-lounge-list.pdf', 1, 'issuer_document', 'pdf', 'weekly', 'rbl-irctc-executive-lounges', 'RBL Bank: IRCTC Executive Lounge list. Read 2026-12-23, sha256 91d7e8bcdfa3c3894b9b5e7ca2e6a9df289d7c69d5208b69221026a6779d5dfd, primary. Seeded by db/seeds/lounges.'),
     ('https://media.bobcard.co.in/media/ur3maxhv/rupay-irctc-bobcard-lounge-program.pdf', 1, 'issuer_document', 'pdf', 'weekly', 'bobcard-irctc-railway-lounges', 'BOBCARD: RuPay IRCTC BOBCARD lounge program. Read 2026-12-23, sha256 8c0e31b47d6b4177625ed502f1a1a875ed0947754581f013cc7379cf8876356a, primary. Seeded by db/seeds/lounges.'),
     ('https://info.dreamfolks.in/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09', 3, 'lounge_programme_page', 'html', 'weekly', 'au-railway', 'DreamFolks partner lounges page linked as ''All cards (Railways)'' from AU Small Finance Bank''s railway lounge programme PDF. Read 2026-12-23, sha256 9b895995a3881371c6e39eed125e2e64117e5e42f4d3c330d80f31941e23287a, primary. Seeded by db/seeds/lounges.')
+) AS v(url, tier, source_type, format, cadence, programme_id, description)
+WHERE NOT EXISTS (SELECT 1 FROM sources s WHERE s.url = v.url)
 ON CONFLICT DO NOTHING;
 
 -- Merged lounges
@@ -519,6 +523,10 @@ FROM (VALUES
     ('vtz-t1-encalm-international', 'visa-india-domestic-lounges', 'https://www.visa.co.in/content/dam/VCOM/regional/ap/india/global-elements/documents/in-participating-airport-lounges.pdf', 'Encalm', 'VTZ', 'T1 | international', 'encalm', 'manual')
 ) AS v(lounge_id, programme_id, url, raw_name, location_code, raw_terminal, normalised_name, match_method)
 JOIN sources s ON s.url = v.url
+WHERE NOT EXISTS (
+    SELECT 1 FROM lounge_aliases a
+    WHERE coalesce(a.programme_id, '') = coalesce(v.programme_id, '') AND a.location_code = v.location_code
+      AND coalesce(a.raw_terminal, '') = coalesce(v.raw_terminal, '') AND a.normalised_name = v.normalised_name)
 ON CONFLICT DO NOTHING;
 
 -- Which programme admits which lounge. NULL effective_from = undated list.

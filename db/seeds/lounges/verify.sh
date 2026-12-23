@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Prove the lounge seed loads: start a throwaway Postgres container on a random
-# local port, apply db/migrations/*.sql, check the seed refuses to load before
-# db/seeds/catalog, apply db/seeds/catalog/*.sql, load the seed twice (it must be
-# idempotent), check row counts and constraints, then remove the container.
+# local port, apply db/migrations/*.sql, check ../0200_lounges.sql refuses to load
+# before the catalog seed, then load every seed twice through db/seeds/load.sh (the
+# catalog seed comes first; it must be idempotent), check row counts and
+# constraints, then remove the container.
 #
 #   ./verify.sh                 uses postgres:18-alpine (deploy's image)
 #   PG_IMAGE=postgres:17-alpine ./verify.sh
@@ -31,7 +32,7 @@ for m in "$repo"/db/migrations/*.sql; do
     "${psql[@]}" --single-transaction -f - < "$m"
 done
 
-if PSQL="${psql[*]}" "$here/load.sh" 2>"$here/.verify-err"; then
+if "${psql[@]}" --single-transaction -f - < "$here/../0200_lounges.sql" 2>"$here/.verify-err"; then
     rm -f "$here/.verify-err"
     echo "verify.sh: FAIL seed loaded without db/seeds/catalog" >&2; exit 1
 fi
@@ -39,11 +40,6 @@ grep -q "apply db/seeds/catalog first" "$here/.verify-err" \
     || { cat "$here/.verify-err" >&2; rm -f "$here/.verify-err"; echo "verify.sh: FAIL wrong error" >&2; exit 1; }
 rm -f "$here/.verify-err"
 echo "verify.sh: refused to load before the catalog seed, as it should"
-
-for s in "$repo"/db/seeds/catalog/*.sql; do
-    echo "verify.sh: applying catalog seed $(basename "$s")"
-    "${psql[@]}" --single-transaction -f - < "$s"
-done
 
 PSQL="${psql[*]}" "$here/load.sh"
 PSQL="${psql[*]}" "$here/load.sh"   # second run must change nothing

@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Prove the whole seed set loads, in order, and is idempotent:
+#   1. the generated seed files are current and the template libraries do not clash
+#      (build.py --check);
+#   2. a throwaway Postgres container on a random local port: db/seeds/load.sh --migrate
+#      on the empty database, then a full dump of every seeded table;
+#   3. load.sh again, a second dump, which must be byte-identical to the first
+#      (same rows, same versions, same created_at/updated_at: nothing changed);
+#   4. row counts match the inputs, every seed file is recorded as seed:<name>, and the
+#      same load through the psql path (PSQL=...) gives the same rows.
+# The container is removed on exit. Needs Docker and uv.
+#
+#   db/seeds/verify.sh                       postgres:18-alpine (deploy's image)
+#   PG_IMAGE=postgres:17-alpine db/seeds/verify.sh
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+image="${PG_IMAGE:-postgres:18-alpine}"
+name="seeds-verify-$$-$RANDOM"
+work="$(mktemp -d)"
+
+cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$work"; }
+trap cleanup EXIT
+
+python3 "$here/build.py" --check
+
+docker run -d --name "$name" -e POSTGRES_PASSWORD=verify-only -p 127.0.0.1::5432 "$image" >/dev/null
+port="$(docker port "$name" 5432/tcp | head -n1 | sed 's/.*://')"
+psql_db() { local db="$1"; shift; docker exec -i "$name" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d "$db" "$@"; }
+for _ in $(seq 1 60); do
+    if docker exec "$name" pg_isready -U postgres -q 2>/dev/null && psql_db postgres -c 'SELECT 1' >/dev/null 2>&1; then
+        break
+    fi
+    sleep 1
+done
+psql_db postgres -c "CREATE DATABASE seeds_url" -c "CREATE DATABASE seeds_psql"
+url="postgres://postgres:verify-only@127.0.0.1:${port}/seeds_url?sslmode=disable"
+
+# Every row of every table a seed writes, every column, in a stable order.
+dump() {
+    psql_db "$1" -At <<'EOF'
+SELECT 'spend_categories', to_jsonb(t) FROM spend_categories t ORDER BY id;
+SELECT 'issuers', to_jsonb(t) FROM issuers t ORDER BY id;
+SELECT 'card_products', to_jsonb(t) FROM card_products t ORDER BY id;
+SELECT 'lounge_programmes', to_jsonb(t) FROM lounge_programmes t ORDER BY id;
+SELECT 'sources', to_jsonb(t) FROM sources t ORDER BY url;
+SELECT 'lounges', to_jsonb(t) FROM lounges t ORDER BY id;
+SELECT 'lounge_aliases', to_jsonb(t) FROM lounge_aliases t ORDER BY id;
+SELECT 'programme_lounges', to_jsonb(t) FROM programme_lounges t ORDER BY id;
+SELECT 'card_programmes', to_jsonb(t) FROM card_programmes t ORDER BY id;
+SELECT 'senders', to_jsonb(t) FROM senders t ORDER BY id;
+SELECT 'sms_templates', to_jsonb(t) FROM sms_templates t ORDER BY id;
+SELECT 'sms_template_version_seq', last_value FROM sms_template_version_seq;
+SELECT 'sequence ' || sequencename, last_value FROM pg_sequences WHERE schemaname = 'public' ORDER BY sequencename;
+SELECT 'schema_migrations', name FROM schema_migrations ORDER BY name;
+EOF
+}
+
+echo "== first load (DATABASE_URL path, with --migrate)"
+SEEDS_SKIP_CHECK=1 DATABASE_URL="$url" "$here/load.sh" --migrate
+dump seeds_url > "$work/first"
+echo "== second load"
+SEEDS_SKIP_CHECK=1 DATABASE_URL="$url" "$here/load.sh" --migrate
+dump seeds_url > "$work/second"
+if ! diff -u "$work/first" "$work/second" > "$work/diff"; then
+    head -40 "$work/diff" >&2
+    echo "verify.sh: FAIL the second load changed the database" >&2
+    exit 1
+fi
+echo "verify.sh: second load changed nothing ($(wc -l < "$work/first" | tr -d ' ') dumped rows identical)"
+
+# Counts against the inputs.
+expected="$(cd "$here" && python3 - <<'EOF'
+import json, sys
+sys.path.insert(0, ".")
+import build
+m = build.merge()
+cat = json.load(open("catalog/catalog_seed.json"))
+print(len(cat["issuers"]) + len(m["issuers"]), len(m["senders"]), len(m["templates"]),
+      len(cat["products"]), len(cat["spend_categories"]))
+EOF
+)"
+actual="$(psql_db seeds_url -At -F ' ' -c "SELECT (SELECT count(*) FROM issuers), (SELECT count(*) FROM senders),
+    (SELECT count(*) FROM sms_templates WHERE origin = 'curated'), (SELECT count(*) FROM card_products),
+    (SELECT count(*) FROM spend_categories)")"
+echo "verify.sh: issuers senders templates products categories expected=$expected actual=$actual"
+[[ "$expected" == "$actual" ]] || { echo "verify.sh: FAIL row counts differ" >&2; exit 1; }
+
+want_records="$(cd "$here" && ls [0-9]*.sql | sed 's/\.sql$//; s/^/seed:/' | sort)"
+got_records="$(psql_db seeds_url -At -c "SELECT name FROM schema_migrations WHERE name LIKE 'seed:%' ORDER BY name")"
+[[ "$want_records" == "$got_records" ]] || { echo "verify.sh: FAIL schema_migrations seed rows: $got_records" >&2; exit 1; }
+
+problems="$(psql_db seeds_url -At <<'EOF'
+SELECT 'duplicate issuer name: ' || lower(name) FROM issuers GROUP BY lower(name) HAVING count(*) > 1
+UNION ALL
+SELECT 'template sender not registered: ' || t.id FROM sms_templates t
+ WHERE EXISTS (SELECT 1 FROM unnest(t.senders) s WHERE s NOT IN (SELECT id FROM senders))
+UNION ALL
+SELECT 'lounge without programme: ' || l.id FROM lounges l
+ WHERE NOT EXISTS (SELECT 1 FROM programme_lounges p WHERE p.lounge_id = l.id)
+UNION ALL
+SELECT 'zone rule broken: ' || id FROM lounges WHERE (kind = 'airport') <> (zone IS NOT NULL);
+EOF
+)"
+[[ -z "$problems" ]] || { echo "verify.sh: FAIL" >&2; echo "$problems" >&2; exit 1; }
+
+echo "== psql path (PSQL=docker exec ... psql), loaded twice"
+PSQL="docker exec -i $name psql -U postgres -d seeds_psql" SEEDS_SKIP_CHECK=1 "$here/load.sh" --migrate >/dev/null
+PSQL="docker exec -i $name psql -U postgres -d seeds_psql" SEEDS_SKIP_CHECK=1 "$here/load.sh" --migrate >/dev/null
+# Timestamps differ between the two databases; compare everything else.
+norm() { python3 -c '
+import json, sys
+for line in sys.stdin:
+    table, _, row = line.rstrip("\n").partition("|")
+    try:
+        v = json.loads(row)
+    except ValueError:
+        print(table, row); continue
+    if isinstance(v, dict):
+        for k in ("created_at", "updated_at", "activated_at"):
+            v.pop(k, None)
+    print(table, json.dumps(v, sort_keys=True))
+'; }
+dump seeds_url | norm > "$work/url"
+dump seeds_psql | norm > "$work/psql"
+if ! diff -u "$work/url" "$work/psql" > "$work/diff2"; then
+    head -40 "$work/diff2" >&2
+    echo "verify.sh: FAIL the psql path loaded different rows" >&2
+    exit 1
+fi
+echo "verify.sh: psql path loads the same rows"
+echo "verify.sh: OK"

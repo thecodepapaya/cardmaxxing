@@ -432,7 +432,7 @@ def verify_citation(quote: str, pages: Mapping[int, str], page: int | None) -> b
 
 Undated facts get `effective_from = NULL` here.
 
-Entity ids for facts: `issuer` → `issuers.id`; `card_product` → `card_products.id`; `lounge_programme` → `lounge_programmes.id`; `lounge_listing` → `<programme_id>:<location_code>:<normalised name>` with value `{name, location_code, terminal, kind, zone, city}`; `card_programme` → `<card_product_id>:<programme_id>` with value `{rule_series}`. `field` is a dotted snake_case path. The complete set for v1 (extract drops any other entity type or field):
+Entity ids for facts: `issuer` → `issuers.id`; `card_product` → `card_products.id`; `lounge_programme` → `lounge_programmes.id`; `lounge_listing` → `<programme_id>:<location_code>:<normalised name>` with value `{name, location_code, terminal, kind, zone, city}`; `card_programme` → `<card_product_id>:<programme_id>` with value the `rule_series` string. `field` is a dotted snake_case path. The complete set for v1 (extract drops any other entity type or field):
 
 | `entity_type` | `entity_id` | `field` | `value` (JSON) | Becomes in the snapshot |
 |---|---|---|---|---|

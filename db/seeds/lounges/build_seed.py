@@ -421,9 +421,15 @@ def render_sql(ds: Dataset) -> str:
         rows.append(
             f"    ({q(url)}, {SOURCE_TYPES[m['source_type']]}, {q(m['source_type'])}, "
             f"{q(m['format'])}, 'weekly', {q(m['programme_id'])}, {q(desc)})")
-    w("INSERT INTO sources (url, tier, source_type, format, cadence, programme_id, description) VALUES\n")
+    # Rows that exist are filtered out before the insert, not left to ON CONFLICT, so a
+    # re-run does not draw identity values (sources.id, lounge_aliases.id) either.
+    w("INSERT INTO sources (url, tier, source_type, format, cadence, programme_id, description)\n")
+    w("SELECT v.url, v.tier, v.source_type, v.format, v.cadence, v.programme_id, v.description\n")
+    w("FROM (VALUES\n")
     w(",\n".join(rows))
-    w("\nON CONFLICT DO NOTHING;\n\n")
+    w("\n) AS v(url, tier, source_type, format, cadence, programme_id, description)\n")
+    w("WHERE NOT EXISTS (SELECT 1 FROM sources s WHERE s.url = v.url)\n")
+    w("ON CONFLICT DO NOTHING;\n\n")
 
     w("-- Merged lounges\n")
     w("INSERT INTO lounges (id, kind, location_code, location_name, city, country, terminal, zone, name, normalised_name) VALUES\n")
@@ -447,6 +453,10 @@ def render_sql(ds: Dataset) -> str:
     w(",\n".join(alias_rows))
     w("\n) AS v(lounge_id, programme_id, url, raw_name, location_code, raw_terminal, normalised_name, match_method)\n")
     w("JOIN sources s ON s.url = v.url\n")
+    w("WHERE NOT EXISTS (\n")
+    w("    SELECT 1 FROM lounge_aliases a\n")
+    w("    WHERE coalesce(a.programme_id, '') = coalesce(v.programme_id, '') AND a.location_code = v.location_code\n")
+    w("      AND coalesce(a.raw_terminal, '') = coalesce(v.raw_terminal, '') AND a.normalised_name = v.normalised_name)\n")
     w("ON CONFLICT DO NOTHING;\n\n")
 
     w("-- Which programme admits which lounge. NULL effective_from = undated list.\n")

@@ -59,8 +59,8 @@ def night_one(world) -> None:
         quote="2 complimentary domestic lounge visits per calendar quarter",
     )  # fmt: skip
     cp_fact = world.fact(
-        run, {"rule_series": SERIES}, entity_type="card_programme",
-        entity_id=f"{world.credit}:{world.programme}", field="link",
+        run, SERIES, entity_type="card_programme",
+        entity_id=f"{world.credit}:{world.programme}", field="rule_series",
         quote="lounge access is through ZZ Lounge Club",
     )  # fmt: skip
     listing = {
@@ -335,6 +335,22 @@ def test_lounge_joining_a_programme_later_is_not_listed_yet(world, signing_key) 
     build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
     _, _, doc = stored(world, 1)
     assert doc["lounges"] == []
+
+
+def test_card_programme_without_its_rule_is_left_out(world, signing_key) -> None:
+    """server-interfaces.md 4.4: a card programme whose series has no rule in the
+    snapshot (the rule awaits review) is left out instead of failing the build."""
+    run = night_one(world)
+    world.conn.execute(
+        "UPDATE card_programmes SET rule_series = %s WHERE card_product_id = %s",
+        (f"{world.credit}.awaiting-review", world.credit),
+    )
+    world.conn.commit()
+    result = build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
+    assert result is not None
+    _, _, doc = stored(world, 1)
+    assert doc["card_programmes"] == []
+    assert [r["series"] for r in doc["benefit_rules"]] == [SERIES]
 
 
 def test_rollback_errors(world, signing_key) -> None:

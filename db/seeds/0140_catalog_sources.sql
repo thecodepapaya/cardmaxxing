@@ -3,8 +3,12 @@
 -- Source registry: issuer pages and PDFs, lounge lists, network and programme pages.
 -- Seeds run once (server-interfaces.md 3.2). ON CONFLICT DO NOTHING keeps a re-run harmless.
 
+-- Existing URLs are filtered out before the insert, so a re-run draws no sources.id values.
 INSERT INTO sources (url, tier, source_type, format, cadence, issuer_id, card_product_id,
-                     programme_id, description) VALUES
+                     programme_id, description)
+SELECT v.url, v.tier, v.source_type, v.format, v.cadence, v.issuer_id, v.card_product_id,
+       v.programme_id, v.description
+  FROM (VALUES
     ('https://www.icici.bank.in/personal-banking/cards/credit-card/amazon-pay-credit-card', 2, 'issuer_page', 'html', 'daily', 'icici', 'icici-amazon-pay-credit', NULL, 'Amazon Pay ICICI Bank Credit Card product page'),
     ('https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/tc-for-amazon-pay-credit-card.pdf', 1, 'issuer_document', 'pdf', 'daily', 'icici', 'icici-amazon-pay-credit', NULL, 'Amazon Pay ICICI Bank Credit Card terms and conditions (reward scheme in section XXIV)'),
     ('https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/mitc-cc-gk-t.pdf', 1, 'issuer_document', 'pdf', 'weekly', 'icici', 'icici-amazon-pay-credit', NULL, 'MITC linked from the Amazon Pay ICICI product page'),
@@ -43,4 +47,6 @@ INSERT INTO sources (url, tier, source_type, format, cadence, issuer_id, card_pr
     ('https://www.rupay.co.in/lounges', 3, 'lounge_programme_page', 'html', 'weekly', NULL, NULL, 'rupay-lounge', '[url blocked on 2026-12-23, unverified] RuPay lounge list (refused automated fetches on 2026-12-23)'),
     ('https://www.rupay.co.in/PDF/rupay/Lounge_tnc.pdf', 3, 'network_page', 'pdf', 'weekly', NULL, NULL, 'rupay-lounge', '[url blocked on 2026-12-23, unverified] RuPay lounge programme terms (refused automated fetches on 2026-12-23)'),
     ('https://www.prioritypass.com/', 3, 'lounge_programme_page', 'html', 'monthly', NULL, NULL, 'priority-pass', 'Priority Pass programme home page')
+  ) AS v(url, tier, source_type, format, cadence, issuer_id, card_product_id, programme_id, description)
+ WHERE NOT EXISTS (SELECT 1 FROM sources s WHERE s.url = v.url)
 ON CONFLICT (url) DO NOTHING;

@@ -228,7 +228,7 @@ All checked by the validator, rule T02 unless stated:
 
 1. Counted quantifiers have `m <= 100` (and `n <= 100`).
 2. Inside a group quantified with `*`, `+`, `{n,}` or `{n,m}` (`m > 1`), there must be no `*`, `+` or `{n,}` quantifier at any depth. This rules out catastrophic backtracking such as `(?:[0-9,]+)+` in the Java engine. `(?:,[0-9]{2,3})*` is allowed. A fixed repeat count `{n}` (and `?`) does not make a group repeated, so `(?:[0-9]+){3}` is allowed, while `(?:[0-9]+){1,3}` and `(?:[0-9]+){3,3}` are not; the bound `n` still counts towards rule 3.
-3. When counted quantifiers nest, the product of their upper bounds must not exceed 1000.
+3. When counted quantifiers nest, the product of their upper bounds must not exceed 1000. An upper bound of 0 (`{0}`, `{0,0}`) counts as 1.
 4. The pattern must not match the empty string (rule T11).
 5. The pattern must compile (rule T03). Each implementation checks with its own engine: the Go validator with `regexp.Compile`, the Kotlin engine with `Pattern.compile`. A grammar-conforming pattern always compiles in both; this rule guards against implementation slips.
 
@@ -328,7 +328,7 @@ A date format is a sequence of tokens and literals. Tokenise left to right, alwa
 | `yyyy` | exactly 4 digits | 4 digits |
 | literal | exactly that character | itself |
 
-`d` and `M` take two digits when two digits follow, otherwise one. Parsing must consume all of `raw`; leftover characters are a failure. The resulting calendar date must exist (no 31 April, 29 February only in leap years).
+`d` and `M` take two digits when two digits follow, otherwise one. Parsing must consume all of `raw`; leftover characters are a failure. The resulting calendar date must exist (no 31 April, 29 February only in leap years) in the proleptic Gregorian calendar of ISO 8601, where `0000` is a valid year.
 
 Format rules (rule T08): exactly one day token, exactly one month token, at most one year token. `d` and `M` must not be followed directly by a numeric token (`d`, `dd`, `M`, `MM`, `yy`, `yyyy`).
 
@@ -432,6 +432,8 @@ A placeholder is `{NAME}` or `{NAME:format}`. Names:
 
 A date or time keeps its shape in the format, so a template can be written for it. The format is not personal data.
 
+Only `DATE` and `TIME` take a format, and they require a valid one (7.2, 7.3). `{DATE}`, `{DATE:}`, a `DATE` or `TIME` format that fails rule T08, and a format on any other name (`{AMT:x}`, `{NUM:}`) are malformed: rehydration (9.3) fails with rule T10. Braces around anything that is not one of the names above (`{FOO}`, `{amt}`) are not a placeholder and are plain text.
+
 After scrubbing, the text must contain no run of 4 or more ASCII digits; the server rejects such text unseen (see [server-interfaces.md](server-interfaces.md)). Any longer digit run the scrubber cannot classify becomes `{NUM}`.
 
 How the scrubber decides between `{AMT}` and `{BAL}`, or recognises names, belongs to the scrubber's own spec; this section fixes only the vocabulary and the meaning. Text that only looks like a placeholder in the original SMS is left alone; it is too rare to handle.
@@ -466,7 +468,13 @@ The server cannot see the original, so before storing or returning a generated t
 | `{EMAIL}` | `user@example.com` | `x.y@example.org` |
 | `{URL}` | `https://example.com/a1` | `https://example.org/b/2` |
 
-Each rehydrated match must also give back the sample values: a field captured where `{AMT}` stood must convert to 123456 (A) and 5000 (B), and so on. A template that copied a sample value as a literal fails one of the two sets.
+Each rehydrated match must also give back the sample values: a field captured where `{AMT}` stood must convert to 123456 (A) and 5000 (B), and so on. A template that copied a sample value as a literal fails one of the two sets. Exactly, for each field present in the match other than types text and currency:
+
+1. its capture must span exactly one placeholder's sample value in the canonical text, no more and no less;
+2. that placeholder must fit the field: `amount` only `{AMT}`; `available_balance`, `available_limit` and `total_outstanding` only `{BAL}`; other amount and integer fields `{AMT}`, `{BAL}` or `{NUM}`; last4 `{CARD4}`; account_suffix `{ACCT}`; ref `{REF}`; vpa `{VPA}`; date `{DATE:…}`; time `{TIME:…}`;
+3. the field's value must equal the conversion (7.1, with the field's format) of that sample value on its own.
+
+Text and currency fields are not checked against placeholders; a text field may capture wording the scrubber left in place.
 
 ## 10. Template lifetime on the phone
 

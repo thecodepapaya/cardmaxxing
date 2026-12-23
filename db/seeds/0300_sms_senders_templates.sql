@@ -7,7 +7,9 @@
 -- Loads after the catalog seed (01xx), whose issuers it reuses. Each issuer, sender and
 -- template is listed once even where libraries share it. Idempotent: every insert skips
 -- rows that already exist, so a second load changes nothing. sms_templates.version is
--- assigned by the sms_templates_versioning trigger. No personal data.
+-- assigned by the sms_templates_versioning trigger; a template that exists is filtered out
+-- before the insert, so a re-run does not fire the trigger or draw a version either.
+-- No personal data.
 
 -- Patterns below are standard strings (backslashes literal). On is the server default;
 -- set it so the file also holds under a client that changed it.
@@ -119,840 +121,1100 @@ ON CONFLICT (id) DO NOTHING;
 
 -- templates/hdfc.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('hdfc-cc-spend-v1', 1, ARRAY['HDFCBK']::text[], 'spend', 'card', 'credit_card',
-        '^Spent Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) On HDFC Bank Card (?<card>[0-9]{4}) At (?<merchant>.+?) On (?<date>[0-9]{4}-[0-9]{2}-[0-9]{2}):(?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"yyyy-MM-dd","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'HDFC Bank credit card swipe or online spend. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'hdfc-cc-spend-v1', 1, ARRAY['HDFCBK']::text[], 'spend', 'card', 'credit_card',
+       '^Spent Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) On HDFC Bank Card (?<card>[0-9]{4}) At (?<merchant>.+?) On (?<date>[0-9]{4}-[0-9]{2}-[0-9]{2}):(?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"yyyy-MM-dd","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'HDFC Bank credit card swipe or online spend. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'hdfc-cc-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Spent Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) On HDFC Bank Card (?<card>[0-9]{4}) At (?<merchant>.+?) On (?<date>[0-9]{4}-[0-9]{2}-[0-9]{2}):(?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('hdfc-upi-debit-v1', 1, ARRAY['HDFCBK']::text[], 'spend', 'upi', 'bank_account',
-        '^Sent Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) From HDFC Bank A/C (?:\*|[Xx]{1,2})(?<acct>[0-9]{3,6}) To (?<merchant>.+?) On (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) Ref (?<ref>[0-9]{6,20})',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd/MM/yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'HDFC Bank UPI payment from a savings or current account. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'hdfc-upi-debit-v1', 1, ARRAY['HDFCBK']::text[], 'spend', 'upi', 'bank_account',
+       '^Sent Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) From HDFC Bank A/C (?:\*|[Xx]{1,2})(?<acct>[0-9]{3,6}) To (?<merchant>.+?) On (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) Ref (?<ref>[0-9]{6,20})',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd/MM/yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'HDFC Bank UPI payment from a savings or current account. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'hdfc-upi-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Sent Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) From HDFC Bank A/C (?:\*|[Xx]{1,2})(?<acct>[0-9]{3,6}) To (?<merchant>.+?) On (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) Ref (?<ref>[0-9]{6,20})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('hdfc-cc-upi-spend-v1', 1, ARRAY['HDFCBK']::text[], 'spend', 'upi', 'credit_card',
-        '^Sent Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) From HDFC Bank Card [Xx]{1,2}(?<card>[0-9]{4}) To (?<merchant>.+?) On (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) Ref (?<ref>[0-9]{6,20})',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd/MM/yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'candidate', 'curated',
-        'HDFC Bank RuPay credit card used on UPI (for example the HDFC Bank UPI Credit Card). Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).')
+SELECT 'hdfc-cc-upi-spend-v1', 1, ARRAY['HDFCBK']::text[], 'spend', 'upi', 'credit_card',
+       '^Sent Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) From HDFC Bank Card [Xx]{1,2}(?<card>[0-9]{4}) To (?<merchant>.+?) On (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) Ref (?<ref>[0-9]{6,20})',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd/MM/yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'candidate', 'curated',
+       'HDFC Bank RuPay credit card used on UPI (for example the HDFC Bank UPI Credit Card). Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'hdfc-cc-upi-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Sent Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) From HDFC Bank Card [Xx]{1,2}(?<card>[0-9]{4}) To (?<merchant>.+?) On (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) Ref (?<ref>[0-9]{6,20})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('hdfc-cc-upi-txn-v1', 1, ARRAY['HDFCBK']::text[], 'spend', 'upi', 'credit_card',
-        '^A transaction of Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) was made using your HDFC Bank (?:[A-Za-z ]{1,40} )?Credit Card at (?<vpa>[A-Za-z0-9][A-Za-z0-9._\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63}) via UPI (?<ref>[0-9]{6,20}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) at (?<time>[0-9]{2}:[0-9]{2})\..*?SMS BLOCK[A-Z]{0,6} (?<card>[0-9]{4}) to ',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"txn_date":{"format":"dd/MM/yy","group":"date"},"txn_time":{"format":"HH:mm","group":"time"},"upi_ref":{"group":"ref"},"vpa":{"group":"vpa"}}'::jsonb, 100, 'active', 'curated',
-        'HDFC Bank co-branded RuPay credit card used on UPI; the card digits appear only in the SMS BLOCK instruction. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'hdfc-cc-upi-txn-v1', 1, ARRAY['HDFCBK']::text[], 'spend', 'upi', 'credit_card',
+       '^A transaction of Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) was made using your HDFC Bank (?:[A-Za-z ]{1,40} )?Credit Card at (?<vpa>[A-Za-z0-9][A-Za-z0-9._\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63}) via UPI (?<ref>[0-9]{6,20}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) at (?<time>[0-9]{2}:[0-9]{2})\..*?SMS BLOCK[A-Z]{0,6} (?<card>[0-9]{4}) to ',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"txn_date":{"format":"dd/MM/yy","group":"date"},"txn_time":{"format":"HH:mm","group":"time"},"upi_ref":{"group":"ref"},"vpa":{"group":"vpa"}}'::jsonb, 100, 'active', 'curated',
+       'HDFC Bank co-branded RuPay credit card used on UPI; the card digits appear only in the SMS BLOCK instruction. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'hdfc-cc-upi-txn-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^A transaction of Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) was made using your HDFC Bank (?:[A-Za-z ]{1,40} )?Credit Card at (?<vpa>[A-Za-z0-9][A-Za-z0-9._\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63}) via UPI (?<ref>[0-9]{6,20}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) at (?<time>[0-9]{2}:[0-9]{2})\..*?SMS BLOCK[A-Z]{0,6} (?<card>[0-9]{4}) to ')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('hdfc-acct-upi-debit-v1', 1, ARRAY['HDFCBK']::text[], 'spend', 'upi', 'bank_account',
-        '^Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) debited from A/c XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) to (?<vpa>[A-Za-z0-9][A-Za-z0-9._\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63}) \(UPI Ref No\.? (?<ref>[0-9]{6,20})\)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"upi_ref":{"group":"ref"},"vpa":{"group":"vpa"}}'::jsonb, 100, 'active', 'curated',
-        'HDFC Bank account debit to a UPI id. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'hdfc-acct-upi-debit-v1', 1, ARRAY['HDFCBK']::text[], 'spend', 'upi', 'bank_account',
+       '^Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) debited from A/c XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) to (?<vpa>[A-Za-z0-9][A-Za-z0-9._\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63}) \(UPI Ref No\.? (?<ref>[0-9]{6,20})\)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"upi_ref":{"group":"ref"},"vpa":{"group":"vpa"}}'::jsonb, 100, 'active', 'curated',
+       'HDFC Bank account debit to a UPI id. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'hdfc-acct-upi-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) debited from A/c XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) to (?<vpa>[A-Za-z0-9][A-Za-z0-9._\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63}) \(UPI Ref No\.? (?<ref>[0-9]{6,20})\)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('hdfc-acct-neft-credit-v1', 1, ARRAY['HDFCBK']::text[], 'payment_received', 'bank_transfer', 'bank_account',
-        '^Update! INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) deposited in HDFC Bank A/c XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) for (?:NEFT|IMPS|RTGS) Cr.+?\.Avl bal INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 110, 'active', 'curated',
-        'HDFC Bank NEFT, IMPS or RTGS credit to an account. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'hdfc-acct-neft-credit-v1', 1, ARRAY['HDFCBK']::text[], 'payment_received', 'bank_transfer', 'bank_account',
+       '^Update! INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) deposited in HDFC Bank A/c XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) for (?:NEFT|IMPS|RTGS) Cr.+?\.Avl bal INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 110, 'active', 'curated',
+       'HDFC Bank NEFT, IMPS or RTGS credit to an account. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'hdfc-acct-neft-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Update! INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) deposited in HDFC Bank A/c XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) for (?:NEFT|IMPS|RTGS) Cr.+?\.Avl bal INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('hdfc-acct-deposit-v1', 1, ARRAY['HDFCBK']::text[], 'payment_received', 'other', 'bank_account',
-        '^Update! INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) deposited in HDFC Bank A/c XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) for .+?\.Avl bal INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'HDFC Bank credit to an account, any channel. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'hdfc-acct-deposit-v1', 1, ARRAY['HDFCBK']::text[], 'payment_received', 'other', 'bank_account',
+       '^Update! INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) deposited in HDFC Bank A/c XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) for .+?\.Avl bal INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'HDFC Bank credit to an account, any channel. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'hdfc-acct-deposit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Update! INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) deposited in HDFC Bank A/c XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) for .+?\.Avl bal INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('hdfc-cc-reversal-v1', 1, ARRAY['HDFCBK']::text[], 'refund', 'card', 'credit_card',
-        '^Transaction Reversed! ?On HDFC Bank CREDIT Card (?:xx|XX)(?<card>[0-9]{4}) Amt: Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) By (?<merchant>.+?) On (?<date>[0-9]{4}-[0-9]{2}-[0-9]{2}):(?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"yyyy-MM-dd","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'HDFC Bank credit card transaction reversed. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'hdfc-cc-reversal-v1', 1, ARRAY['HDFCBK']::text[], 'refund', 'card', 'credit_card',
+       '^Transaction Reversed! ?On HDFC Bank CREDIT Card (?:xx|XX)(?<card>[0-9]{4}) Amt: Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) By (?<merchant>.+?) On (?<date>[0-9]{4}-[0-9]{2}-[0-9]{2}):(?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"yyyy-MM-dd","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'HDFC Bank credit card transaction reversed. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'hdfc-cc-reversal-v1'
+                   OR (event_type = 'refund' AND md5(pattern) = md5('^Transaction Reversed! ?On HDFC Bank CREDIT Card (?:xx|XX)(?<card>[0-9]{4}) Amt: Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) By (?<merchant>.+?) On (?<date>[0-9]{4}-[0-9]{2}-[0-9]{2}):(?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('hdfc-netbanking-payment-v1', 1, ARRAY['HDFCBK']::text[], 'spend', 'other', 'bank_account',
-        '^Payment Successful! Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from A/c \*{2,8}(?<acct>[0-9]{3,6}) to (?<merchant>.+?) via HDFC Bank NetBanking',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"}}'::jsonb, 100, 'active', 'curated',
-        'HDFC Bank NetBanking bill or merchant payment. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'hdfc-netbanking-payment-v1', 1, ARRAY['HDFCBK']::text[], 'spend', 'other', 'bank_account',
+       '^Payment Successful! Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from A/c \*{2,8}(?<acct>[0-9]{3,6}) to (?<merchant>.+?) via HDFC Bank NetBanking',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"}}'::jsonb, 100, 'active', 'curated',
+       'HDFC Bank NetBanking bill or merchant payment. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'hdfc-netbanking-payment-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Payment Successful! Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from A/c \*{2,8}(?<acct>[0-9]{3,6}) to (?<merchant>.+?) via HDFC Bank NetBanking')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('hdfc-cc-payment-received-v1', 1, ARRAY['HDFCBK']::text[], 'payment_received', 'other', 'credit_card',
-        '^DEAR CARDMEMBER, PAYMENT OF Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH (?<card>[0-9]{4}) ON (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"txn_date":{"format":"dd-MM-yyyy","group":"date"}}'::jsonb, 100, 'candidate', 'curated',
-        'HDFC Bank credit card bill payment received. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).')
+SELECT 'hdfc-cc-payment-received-v1', 1, ARRAY['HDFCBK']::text[], 'payment_received', 'other', 'credit_card',
+       '^DEAR CARDMEMBER, PAYMENT OF Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH (?<card>[0-9]{4}) ON (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"txn_date":{"format":"dd-MM-yyyy","group":"date"}}'::jsonb, 100, 'candidate', 'curated',
+       'HDFC Bank credit card bill payment received. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'hdfc-cc-payment-received-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^DEAR CARDMEMBER, PAYMENT OF Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH (?<card>[0-9]{4}) ON (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('hdfc-cc-statement-v1', 1, ARRAY['HDFCBK']::text[], 'statement_generated', NULL, 'credit_card',
-        '^HDFC Bank Credit Card XX(?<card>[0-9]{4}) Statement: Total Amt Due:? Rs\.? ?(?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?),? Min(?:imum)? Amt Due:? Rs\.? ?(?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?),? Payment Due Date:? (?<due>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})',
-        '{"card_last4":{"group":"card"},"due_date":{"format":"dd-MMM-yy","group":"due"},"minimum_due":{"group":"min"},"total_due":{"group":"total"}}'::jsonb, 100, 'candidate', 'curated',
-        'HDFC Bank credit card statement generated. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).')
+SELECT 'hdfc-cc-statement-v1', 1, ARRAY['HDFCBK']::text[], 'statement_generated', NULL, 'credit_card',
+       '^HDFC Bank Credit Card XX(?<card>[0-9]{4}) Statement: Total Amt Due:? Rs\.? ?(?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?),? Min(?:imum)? Amt Due:? Rs\.? ?(?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?),? Payment Due Date:? (?<due>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})',
+       '{"card_last4":{"group":"card"},"due_date":{"format":"dd-MMM-yy","group":"due"},"minimum_due":{"group":"min"},"total_due":{"group":"total"}}'::jsonb, 100, 'candidate', 'curated',
+       'HDFC Bank credit card statement generated. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'hdfc-cc-statement-v1'
+                   OR (event_type = 'statement_generated' AND md5(pattern) = md5('^HDFC Bank Credit Card XX(?<card>[0-9]{4}) Statement: Total Amt Due:? Rs\.? ?(?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?),? Min(?:imum)? Amt Due:? Rs\.? ?(?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?),? Payment Due Date:? (?<due>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('hdfc-cc-due-reminder-v1', 1, ARRAY['HDFCBK']::text[], 'due_reminder', NULL, 'credit_card',
-        '^Payment of Rs\.? ?(?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) for HDFC Bank Credit Card XX(?<card>[0-9]{4}) is due on (?<due>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\.(?: Minimum Amount Due:? Rs\.? ?(?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
-        '{"card_last4":{"group":"card"},"due_date":{"format":"dd-MMM-yy","group":"due"},"minimum_due":{"group":"min"},"total_due":{"group":"total"}}'::jsonb, 100, 'candidate', 'curated',
-        'HDFC Bank credit card payment due reminder. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).')
+SELECT 'hdfc-cc-due-reminder-v1', 1, ARRAY['HDFCBK']::text[], 'due_reminder', NULL, 'credit_card',
+       '^Payment of Rs\.? ?(?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) for HDFC Bank Credit Card XX(?<card>[0-9]{4}) is due on (?<due>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\.(?: Minimum Amount Due:? Rs\.? ?(?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
+       '{"card_last4":{"group":"card"},"due_date":{"format":"dd-MMM-yy","group":"due"},"minimum_due":{"group":"min"},"total_due":{"group":"total"}}'::jsonb, 100, 'candidate', 'curated',
+       'HDFC Bank credit card payment due reminder. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'hdfc-cc-due-reminder-v1'
+                   OR (event_type = 'due_reminder' AND md5(pattern) = md5('^Payment of Rs\.? ?(?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) for HDFC Bank Credit Card XX(?<card>[0-9]{4}) is due on (?<due>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\.(?: Minimum Amount Due:? Rs\.? ?(?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('hdfc-cc-reward-points-v1', 1, ARRAY['HDFCBK']::text[], 'reward_points_credited', NULL, 'credit_card',
-        '^Congratulations! (?<pts>[0-9]+(?:,[0-9]{2,3})*) Reward Points have been credited to your HDFC Bank Credit Card XX(?<card>[0-9]{4})(?: on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}))?\.(?: Total Reward Points:? (?<bal>[0-9]+(?:,[0-9]{2,3})*))?',
-        '{"card_last4":{"group":"card"},"points":{"group":"pts"},"points_balance":{"group":"bal"},"txn_date":{"format":"dd-MM-yyyy","group":"date"}}'::jsonb, 100, 'candidate', 'curated',
-        'HDFC Bank credit card reward points credited. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).')
+SELECT 'hdfc-cc-reward-points-v1', 1, ARRAY['HDFCBK']::text[], 'reward_points_credited', NULL, 'credit_card',
+       '^Congratulations! (?<pts>[0-9]+(?:,[0-9]{2,3})*) Reward Points have been credited to your HDFC Bank Credit Card XX(?<card>[0-9]{4})(?: on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}))?\.(?: Total Reward Points:? (?<bal>[0-9]+(?:,[0-9]{2,3})*))?',
+       '{"card_last4":{"group":"card"},"points":{"group":"pts"},"points_balance":{"group":"bal"},"txn_date":{"format":"dd-MM-yyyy","group":"date"}}'::jsonb, 100, 'candidate', 'curated',
+       'HDFC Bank credit card reward points credited. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'hdfc-cc-reward-points-v1'
+                   OR (event_type = 'reward_points_credited' AND md5(pattern) = md5('^Congratulations! (?<pts>[0-9]+(?:,[0-9]{2,3})*) Reward Points have been credited to your HDFC Bank Credit Card XX(?<card>[0-9]{4})(?: on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}))?\.(?: Total Reward Points:? (?<bal>[0-9]+(?:,[0-9]{2,3})*))?')))
 ON CONFLICT DO NOTHING;
 
 -- templates/icici.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('icici-cc-spend-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'spend', 'card', 'credit_card',
-        '^(?<cur>[A-Z]{3}) (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent using ICICI Bank Card XX(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) on (?<merchant>.+?)\. Avl Limit: INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"},"currency":{"group":"cur"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'ICICI Bank credit card spend in INR or a foreign currency. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'icici-cc-spend-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'spend', 'card', 'credit_card',
+       '^(?<cur>[A-Z]{3}) (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent using ICICI Bank Card XX(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) on (?<merchant>.+?)\. Avl Limit: INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"},"currency":{"group":"cur"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'ICICI Bank credit card spend in INR or a foreign currency. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'icici-cc-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^(?<cur>[A-Z]{3}) (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent using ICICI Bank Card XX(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) on (?<merchant>.+?)\. Avl Limit: INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('icici-acct-upi-debit-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'spend', 'upi', 'bank_account',
-        '^ICICI Bank Acct XX(?<acct>[0-9]{3,6}) debited for Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}); (?<merchant>.+?) credited\. UPI:(?<ref>[0-9]{6,20})\.',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'ICICI Bank account UPI payment. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'icici-acct-upi-debit-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'spend', 'upi', 'bank_account',
+       '^ICICI Bank Acct XX(?<acct>[0-9]{3,6}) debited for Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}); (?<merchant>.+?) credited\. UPI:(?<ref>[0-9]{6,20})\.',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'ICICI Bank account UPI payment. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'icici-acct-upi-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^ICICI Bank Acct XX(?<acct>[0-9]{3,6}) debited for Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}); (?<merchant>.+?) credited\. UPI:(?<ref>[0-9]{6,20})\.')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('icici-acct-credit-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'payment_received', 'other', 'bank_account',
-        '^ICICI Bank Account XX(?<acct>[0-9]{3,6}) credited:Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\. Info .+?\. Available Balance is Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'ICICI Bank account credit (salary, NEFT, ACH). Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'icici-acct-credit-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'payment_received', 'other', 'bank_account',
+       '^ICICI Bank Account XX(?<acct>[0-9]{3,6}) credited:Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\. Info .+?\. Available Balance is Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'ICICI Bank account credit (salary, NEFT, ACH). Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'icici-acct-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^ICICI Bank Account XX(?<acct>[0-9]{3,6}) credited:Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\. Info .+?\. Available Balance is Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('icici-atm-withdrawal-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'spend', 'atm', 'bank_account',
-        '^ICICI Bank Acc(?:ount)? XX(?<acct>[0-9]{3,6}) debited Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) NFS\*?CASH WDL\*?\. ?Av[bl] Bal Rs\. ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 110, 'active', 'curated',
-        'ICICI Bank ATM cash withdrawal. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'icici-atm-withdrawal-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'spend', 'atm', 'bank_account',
+       '^ICICI Bank Acc(?:ount)? XX(?<acct>[0-9]{3,6}) debited Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) NFS\*?CASH WDL\*?\. ?Av[bl] Bal Rs\. ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 110, 'active', 'curated',
+       'ICICI Bank ATM cash withdrawal. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'icici-atm-withdrawal-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^ICICI Bank Acc(?:ount)? XX(?<acct>[0-9]{3,6}) debited Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) NFS\*?CASH WDL\*?\. ?Av[bl] Bal Rs\. ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('icici-acct-debit-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'spend', 'other', 'bank_account',
-        '^ICICI Bank Acc(?:ount)? XX(?<acct>[0-9]{3,6}) debited Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) ?(?<info>.+?)\. ?Av[bl] Bal Rs\. ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"info"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'ICICI Bank account debit (ACH, NACH, bill payments); merchant is the Info text as printed. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'icici-acct-debit-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'spend', 'other', 'bank_account',
+       '^ICICI Bank Acc(?:ount)? XX(?<acct>[0-9]{3,6}) debited Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) ?(?<info>.+?)\. ?Av[bl] Bal Rs\. ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"info"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'ICICI Bank account debit (ACH, NACH, bill payments); merchant is the Info text as printed. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'icici-acct-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^ICICI Bank Acc(?:ount)? XX(?<acct>[0-9]{3,6}) debited Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) ?(?<info>.+?)\. ?Av[bl] Bal Rs\. ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('icici-cc-payment-received-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'payment_received', 'other', 'credit_card',
-        '^Payment of Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) has been received on your ICICI Bank Credit Card XX(?<card>[0-9]{4}) through .+? on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\.',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'ICICI Bank credit card bill payment received. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'icici-cc-payment-received-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'payment_received', 'other', 'credit_card',
+       '^Payment of Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) has been received on your ICICI Bank Credit Card XX(?<card>[0-9]{4}) through .+? on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\.',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'ICICI Bank credit card bill payment received. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'icici-cc-payment-received-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Payment of Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) has been received on your ICICI Bank Credit Card XX(?<card>[0-9]{4}) through .+? on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\.')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('icici-acct-upi-credit-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'payment_received', 'upi', 'bank_account',
-        '^Dear Customer, Acct XX(?<acct>[0-9]{3,6}) is credited with Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) from (?<merchant>.+?)\. UPI:(?<ref>[0-9]{6,20})',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'candidate', 'curated',
-        'ICICI Bank account UPI credit. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).')
+SELECT 'icici-acct-upi-credit-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'payment_received', 'upi', 'bank_account',
+       '^Dear Customer, Acct XX(?<acct>[0-9]{3,6}) is credited with Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) from (?<merchant>.+?)\. UPI:(?<ref>[0-9]{6,20})',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'candidate', 'curated',
+       'ICICI Bank account UPI credit. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'icici-acct-upi-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Dear Customer, Acct XX(?<acct>[0-9]{3,6}) is credited with Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) from (?<merchant>.+?)\. UPI:(?<ref>[0-9]{6,20})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('icici-cc-statement-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'statement_generated', NULL, 'credit_card',
-        '^Statement of ICICI Bank Credit Card XX(?<card>[0-9]{4}) has been generated\. Total Amount Due is INR (?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?), Minimum Amount Due is INR (?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?), Payment Due Date is (?<due>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})',
-        '{"card_last4":{"group":"card"},"due_date":{"format":"dd-MMM-yy","group":"due"},"minimum_due":{"group":"min"},"total_due":{"group":"total"}}'::jsonb, 100, 'candidate', 'curated',
-        'ICICI Bank credit card statement generated. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).')
+SELECT 'icici-cc-statement-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'statement_generated', NULL, 'credit_card',
+       '^Statement of ICICI Bank Credit Card XX(?<card>[0-9]{4}) has been generated\. Total Amount Due is INR (?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?), Minimum Amount Due is INR (?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?), Payment Due Date is (?<due>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})',
+       '{"card_last4":{"group":"card"},"due_date":{"format":"dd-MMM-yy","group":"due"},"minimum_due":{"group":"min"},"total_due":{"group":"total"}}'::jsonb, 100, 'candidate', 'curated',
+       'ICICI Bank credit card statement generated. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'icici-cc-statement-v1'
+                   OR (event_type = 'statement_generated' AND md5(pattern) = md5('^Statement of ICICI Bank Credit Card XX(?<card>[0-9]{4}) has been generated\. Total Amount Due is INR (?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?), Minimum Amount Due is INR (?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?), Payment Due Date is (?<due>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('icici-cc-due-reminder-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'due_reminder', NULL, 'credit_card',
-        '^Your ICICI Bank Credit Card XX(?<card>[0-9]{4}) payment of INR (?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) is due on (?<due>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\.(?: Minimum amount due is INR (?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
-        '{"card_last4":{"group":"card"},"due_date":{"format":"dd-MMM-yy","group":"due"},"minimum_due":{"group":"min"},"total_due":{"group":"total"}}'::jsonb, 100, 'candidate', 'curated',
-        'ICICI Bank credit card payment due reminder. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).')
+SELECT 'icici-cc-due-reminder-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'due_reminder', NULL, 'credit_card',
+       '^Your ICICI Bank Credit Card XX(?<card>[0-9]{4}) payment of INR (?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) is due on (?<due>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\.(?: Minimum amount due is INR (?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
+       '{"card_last4":{"group":"card"},"due_date":{"format":"dd-MMM-yy","group":"due"},"minimum_due":{"group":"min"},"total_due":{"group":"total"}}'::jsonb, 100, 'candidate', 'curated',
+       'ICICI Bank credit card payment due reminder. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'icici-cc-due-reminder-v1'
+                   OR (event_type = 'due_reminder' AND md5(pattern) = md5('^Your ICICI Bank Credit Card XX(?<card>[0-9]{4}) payment of INR (?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) is due on (?<due>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\.(?: Minimum amount due is INR (?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('icici-cc-lounge-voucher-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'lounge_voucher_issued', NULL, 'credit_card',
-        '^Dear Customer, your complimentary airport lounge access voucher (?<code>[A-Za-z0-9]{6,20}) for ICICI Bank Credit Card XX(?<card>[0-9]{4}) is valid till (?<until>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})',
-        '{"card_last4":{"group":"card"},"valid_until":{"format":"dd-MMM-yy","group":"until"},"voucher_code":{"group":"code"}}'::jsonb, 100, 'candidate', 'curated',
-        'ICICI Bank credit card complimentary lounge voucher issued. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).')
+SELECT 'icici-cc-lounge-voucher-v1', 1, ARRAY['ICICIT', 'ICICIB']::text[], 'lounge_voucher_issued', NULL, 'credit_card',
+       '^Dear Customer, your complimentary airport lounge access voucher (?<code>[A-Za-z0-9]{6,20}) for ICICI Bank Credit Card XX(?<card>[0-9]{4}) is valid till (?<until>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})',
+       '{"card_last4":{"group":"card"},"valid_until":{"format":"dd-MMM-yy","group":"until"},"voucher_code":{"group":"code"}}'::jsonb, 100, 'candidate', 'curated',
+       'ICICI Bank credit card complimentary lounge voucher issued. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'icici-cc-lounge-voucher-v1'
+                   OR (event_type = 'lounge_voucher_issued' AND md5(pattern) = md5('^Dear Customer, your complimentary airport lounge access voucher (?<code>[A-Za-z0-9]{6,20}) for ICICI Bank Credit Card XX(?<card>[0-9]{4}) is valid till (?<until>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})')))
 ON CONFLICT DO NOTHING;
 
 -- templates/axis.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('axis-cc-spend-v1', 1, ARRAY['AXISBK']::text[], 'spend', 'card', 'credit_card',
-        '^Spent (?<cur>[A-Z]{3}) (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) using Axis Bank Credit Card no\. XX(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) IST at (?<merchant>.+?)\. Avl limit: INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"},"currency":{"group":"cur"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'Axis Bank credit card spend. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'axis-cc-spend-v1', 1, ARRAY['AXISBK']::text[], 'spend', 'card', 'credit_card',
+       '^Spent (?<cur>[A-Z]{3}) (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) using Axis Bank Credit Card no\. XX(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) IST at (?<merchant>.+?)\. Avl limit: INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"},"currency":{"group":"cur"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'Axis Bank credit card spend. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'axis-cc-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Spent (?<cur>[A-Z]{3}) (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) using Axis Bank Credit Card no\. XX(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) IST at (?<merchant>.+?)\. Avl limit: INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('axis-debit-card-spend-v1', 1, ARRAY['AXISBK']::text[], 'spend', 'card', 'bank_account',
-        '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) debited from A/c no\. XX(?<acct>[0-9]{3,6}) on (?<merchant>.+?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) IST\. Avl bal: INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)\. Not you\? SMS BLOCKCARD XX(?<card>[0-9]{4})',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'Axis Bank debit card purchase; the card digits appear in the SMS BLOCKCARD instruction. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'axis-debit-card-spend-v1', 1, ARRAY['AXISBK']::text[], 'spend', 'card', 'bank_account',
+       '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) debited from A/c no\. XX(?<acct>[0-9]{3,6}) on (?<merchant>.+?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) IST\. Avl bal: INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)\. Not you\? SMS BLOCKCARD XX(?<card>[0-9]{4})',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'Axis Bank debit card purchase; the card digits appear in the SMS BLOCKCARD instruction. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'axis-debit-card-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) debited from A/c no\. XX(?<acct>[0-9]{3,6}) on (?<merchant>.+?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) IST\. Avl bal: INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)\. Not you\? SMS BLOCKCARD XX(?<card>[0-9]{4})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('axis-upi-debit-v1', 1, ARRAY['AXISBK']::text[], 'spend', 'upi', 'bank_account',
-        '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) debited A/c no\. XX(?<acct>[0-9]{3,6}) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}), (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})(?: IST)? UPI/P2[AM]/(?<ref>[0-9]{6,20})/(?<merchant>.+?) Not you\?',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'candidate', 'curated',
-        'Axis Bank account UPI payment, multi-line format. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).')
+SELECT 'axis-upi-debit-v1', 1, ARRAY['AXISBK']::text[], 'spend', 'upi', 'bank_account',
+       '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) debited A/c no\. XX(?<acct>[0-9]{3,6}) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}), (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})(?: IST)? UPI/P2[AM]/(?<ref>[0-9]{6,20})/(?<merchant>.+?) Not you\?',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'candidate', 'curated',
+       'Axis Bank account UPI payment, multi-line format. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'axis-upi-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) debited A/c no\. XX(?<acct>[0-9]{3,6}) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}), (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})(?: IST)? UPI/P2[AM]/(?<ref>[0-9]{6,20})/(?<merchant>.+?) Not you\?')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('axis-upi-credit-v1', 1, ARRAY['AXISBK']::text[], 'payment_received', 'upi', 'bank_account',
-        '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) credited A/c no\. XX(?<acct>[0-9]{3,6}) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}), (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})(?: IST)? UPI/P2[AM]/(?<ref>[0-9]{6,20})/(?<merchant>.+?) Not you\?',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'candidate', 'curated',
-        'Axis Bank account UPI credit, multi-line format. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).')
+SELECT 'axis-upi-credit-v1', 1, ARRAY['AXISBK']::text[], 'payment_received', 'upi', 'bank_account',
+       '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) credited A/c no\. XX(?<acct>[0-9]{3,6}) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}), (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})(?: IST)? UPI/P2[AM]/(?<ref>[0-9]{6,20})/(?<merchant>.+?) Not you\?',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'candidate', 'curated',
+       'Axis Bank account UPI credit, multi-line format. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'axis-upi-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) credited A/c no\. XX(?<acct>[0-9]{3,6}) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}), (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})(?: IST)? UPI/P2[AM]/(?<ref>[0-9]{6,20})/(?<merchant>.+?) Not you\?')))
 ON CONFLICT DO NOTHING;
 
 -- templates/au.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('au-cc-spend-v1', 1, ARRAY['AUBANK']::text[], 'spend', 'card', 'credit_card',
-        '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent at (?<merchant>.+?) on AU Bank Credit Card [Xx]{1,2}(?<card>[0-9]{4}) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2} [AaPp][Mm])',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"hh:mm:ss a","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'AU Small Finance Bank credit card spend (including co-branded cards). Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'au-cc-spend-v1', 1, ARRAY['AUBANK']::text[], 'spend', 'card', 'credit_card',
+       '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent at (?<merchant>.+?) on AU Bank Credit Card [Xx]{1,2}(?<card>[0-9]{4}) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2} [AaPp][Mm])',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"hh:mm:ss a","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'AU Small Finance Bank credit card spend (including co-branded cards). Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'au-cc-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent at (?<merchant>.+?) on AU Bank Credit Card [Xx]{1,2}(?<card>[0-9]{4}) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2} [AaPp][Mm])')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('au-acct-debit-v1', 1, ARRAY['AUBANK']::text[], 'spend', 'other', 'bank_account',
-        '^(?:Debited|Dr) INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) (?:from|- AU) A/c X(?<acct>[0-9]{3,6}) (?:on )?(?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4})(?:\. Bal INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'AU Small Finance Bank account debit, short format. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'au-acct-debit-v1', 1, ARRAY['AUBANK']::text[], 'spend', 'other', 'bank_account',
+       '^(?:Debited|Dr) INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) (?:from|- AU) A/c X(?<acct>[0-9]{3,6}) (?:on )?(?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4})(?:\. Bal INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'AU Small Finance Bank account debit, short format. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'au-acct-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^(?:Debited|Dr) INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) (?:from|- AU) A/c X(?<acct>[0-9]{3,6}) (?:on )?(?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4})(?:\. Bal INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('au-acct-credit-v1', 1, ARRAY['AUBANK']::text[], 'payment_received', 'other', 'bank_account',
-        '^(?:Credited|Cr) INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) (?:to|in) (?:AU )?A/c X(?<acct>[0-9]{3,6}) (?:on )?(?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4})',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'AU Small Finance Bank account credit, short format. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'au-acct-credit-v1', 1, ARRAY['AUBANK']::text[], 'payment_received', 'other', 'bank_account',
+       '^(?:Credited|Cr) INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) (?:to|in) (?:AU )?A/c X(?<acct>[0-9]{3,6}) (?:on )?(?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4})',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'AU Small Finance Bank account credit, short format. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'au-acct-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^(?:Credited|Cr) INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) (?:to|in) (?:AU )?A/c X(?<acct>[0-9]{3,6}) (?:on )?(?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4})')))
 ON CONFLICT DO NOTHING;
 
 -- templates/yes.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('yes-cc-upi-spend-v1', 1, ARRAY['YESBNK']::text[], 'spend', 'upi', 'credit_card',
-        '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on YES BANK Card X(?<card>[0-9]{4}) @UPI_(?<merchant>.+?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2} [AaPp][Mm])\. Avl Lmt INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"hh:mm:ss a","group":"time"}}'::jsonb, 110, 'active', 'curated',
-        'Yes Bank RuPay credit card used on UPI (merchant prefixed @UPI_). Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'yes-cc-upi-spend-v1', 1, ARRAY['YESBNK']::text[], 'spend', 'upi', 'credit_card',
+       '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on YES BANK Card X(?<card>[0-9]{4}) @UPI_(?<merchant>.+?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2} [AaPp][Mm])\. Avl Lmt INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"hh:mm:ss a","group":"time"}}'::jsonb, 110, 'active', 'curated',
+       'Yes Bank RuPay credit card used on UPI (merchant prefixed @UPI_). Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'yes-cc-upi-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on YES BANK Card X(?<card>[0-9]{4}) @UPI_(?<merchant>.+?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2} [AaPp][Mm])\. Avl Lmt INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('yes-cc-spend-v1', 1, ARRAY['YESBNK']::text[], 'spend', 'card', 'credit_card',
-        '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on YES BANK Card X(?<card>[0-9]{4}) @(?<merchant>.+?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2} [AaPp][Mm])\. Avl Lmt INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"hh:mm:ss a","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'Yes Bank credit card card-present or online spend. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'yes-cc-spend-v1', 1, ARRAY['YESBNK']::text[], 'spend', 'card', 'credit_card',
+       '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on YES BANK Card X(?<card>[0-9]{4}) @(?<merchant>.+?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2} [AaPp][Mm])\. Avl Lmt INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"hh:mm:ss a","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'Yes Bank credit card card-present or online spend. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'yes-cc-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on YES BANK Card X(?<card>[0-9]{4}) @(?<merchant>.+?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2} [AaPp][Mm])\. Avl Lmt INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('yes-cc-due-reminder-v1', 1, ARRAY['YESBNK']::text[], 'due_reminder', NULL, 'credit_card',
-        '^Your Yes Bank Credit Card payment of INR (?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) is due by (?<due>[0-9]{2}-[0-9]{2}-[0-9]{4})',
-        '{"due_date":{"format":"dd-MM-yyyy","group":"due"},"total_due":{"group":"total"}}'::jsonb, 100, 'candidate', 'curated',
-        'Yes Bank credit card payment due reminder (no card digits). Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).')
+SELECT 'yes-cc-due-reminder-v1', 1, ARRAY['YESBNK']::text[], 'due_reminder', NULL, 'credit_card',
+       '^Your Yes Bank Credit Card payment of INR (?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) is due by (?<due>[0-9]{2}-[0-9]{2}-[0-9]{4})',
+       '{"due_date":{"format":"dd-MM-yyyy","group":"due"},"total_due":{"group":"total"}}'::jsonb, 100, 'candidate', 'curated',
+       'Yes Bank credit card payment due reminder (no card digits). Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'yes-cc-due-reminder-v1'
+                   OR (event_type = 'due_reminder' AND md5(pattern) = md5('^Your Yes Bank Credit Card payment of INR (?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) is due by (?<due>[0-9]{2}-[0-9]{2}-[0-9]{4})')))
 ON CONFLICT DO NOTHING;
 
 -- templates/hsbc.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('hsbc-acct-transfer-credit-v1', 1, ARRAY['HSBCIN', 'HSBCIM']::text[], 'payment_received', 'bank_transfer', 'bank_account',
-        '^HSBC: A/c [0-9]{3}-[0-9]{3}\*{3}-(?<acct>[0-9]{3,6}) is credited with INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}[A-Z]{3}) at (?<time>[0-9]{2}\.[0-9]{2}\.[0-9]{2}) with UTR (?<ref>[A-Za-z0-9]{4,40}) as (?:NEFT|IMPS|RTGS) from .+?\. Your Avl Bal is INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"ddMMM","group":"date"},"txn_ref":{"group":"ref"},"txn_time":{"format":"HH.mm.ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'HSBC India NEFT, IMPS or RTGS credit to an account (yearless date). Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'hsbc-acct-transfer-credit-v1', 1, ARRAY['HSBCIN', 'HSBCIM']::text[], 'payment_received', 'bank_transfer', 'bank_account',
+       '^HSBC: A/c [0-9]{3}-[0-9]{3}\*{3}-(?<acct>[0-9]{3,6}) is credited with INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}[A-Z]{3}) at (?<time>[0-9]{2}\.[0-9]{2}\.[0-9]{2}) with UTR (?<ref>[A-Za-z0-9]{4,40}) as (?:NEFT|IMPS|RTGS) from .+?\. Your Avl Bal is INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"ddMMM","group":"date"},"txn_ref":{"group":"ref"},"txn_time":{"format":"HH.mm.ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'HSBC India NEFT, IMPS or RTGS credit to an account (yearless date). Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'hsbc-acct-transfer-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^HSBC: A/c [0-9]{3}-[0-9]{3}\*{3}-(?<acct>[0-9]{3,6}) is credited with INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}[A-Z]{3}) at (?<time>[0-9]{2}\.[0-9]{2}\.[0-9]{2}) with UTR (?<ref>[A-Za-z0-9]{4,40}) as (?:NEFT|IMPS|RTGS) from .+?\. Your Avl Bal is INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('hsbc-acct-payment-v1', 1, ARRAY['HSBCIN', 'HSBCIM']::text[], 'spend', 'other', 'bank_account',
-        '^HSBC: INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) is paid from account X{2,12}(?<acct>[0-9]{3,6}) to (?<merchant>.+?) on (?<date>[0-9]{2}[A-Z]{3}) with ref (?<ref>[A-Za-z0-9]{4,40})\. Your available bal is INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"merchant"},"txn_date":{"format":"ddMMM","group":"date"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'HSBC India account payment (bill pay, transfer). Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'hsbc-acct-payment-v1', 1, ARRAY['HSBCIN', 'HSBCIM']::text[], 'spend', 'other', 'bank_account',
+       '^HSBC: INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) is paid from account X{2,12}(?<acct>[0-9]{3,6}) to (?<merchant>.+?) on (?<date>[0-9]{2}[A-Z]{3}) with ref (?<ref>[A-Za-z0-9]{4,40})\. Your available bal is INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"merchant"},"txn_date":{"format":"ddMMM","group":"date"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'HSBC India account payment (bill pay, transfer). Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'hsbc-acct-payment-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^HSBC: INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) is paid from account X{2,12}(?<acct>[0-9]{3,6}) to (?<merchant>.+?) on (?<date>[0-9]{2}[A-Z]{3}) with ref (?<ref>[A-Za-z0-9]{4,40})\. Your available bal is INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('hsbc-cc-spend-v1', 1, ARRAY['HSBCIN', 'HSBCIM']::text[], 'spend', 'card', 'credit_card',
-        '^Your HSBC credit ?card [Xx]{2,12}(?<card>[0-9]{4}) used at (?<merchant>.+?) for INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2})\.',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'HSBC India credit card spend. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'hsbc-cc-spend-v1', 1, ARRAY['HSBCIN', 'HSBCIM']::text[], 'spend', 'card', 'credit_card',
+       '^Your HSBC credit ?card [Xx]{2,12}(?<card>[0-9]{4}) used at (?<merchant>.+?) for INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2})\.',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'HSBC India credit card spend. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'hsbc-cc-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Your HSBC credit ?card [Xx]{2,12}(?<card>[0-9]{4}) used at (?<merchant>.+?) for INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2})\.')))
 ON CONFLICT DO NOTHING;
 
 -- templates/sbi.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('sbi-acct-debit-v1', 1, ARRAY['SBIINB', 'CBSSBI', 'ATMSBI', 'SBIUPI']::text[], 'spend', 'other', 'bank_account',
-        '^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) debited from A/c X(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2})\.(?: Avl Bal Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"ddMMMyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'SBI account debit, short format. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'sbi-acct-debit-v1', 1, ARRAY['SBIINB', 'CBSSBI', 'ATMSBI', 'SBIUPI']::text[], 'spend', 'other', 'bank_account',
+       '^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) debited from A/c X(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2})\.(?: Avl Bal Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"ddMMMyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'SBI account debit, short format. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'sbi-acct-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) debited from A/c X(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2})\.(?: Avl Bal Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('sbi-debit-card-spend-v1', 1, ARRAY['SBIINB', 'CBSSBI', 'ATMSBI', 'SBIUPI']::text[], 'spend', 'card', 'bank_account',
-        '^Dear Customer, transaction number (?<ref>[A-Za-z0-9]{4,40}) for Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) by SBI Debit Card (?<card>[0-9]{4}) done at (?<merchant>.+?) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2}) at (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\.(?: Your updated available balance is Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
-        '{"amount":{"group":"amt"},"available_balance":{"group":"bal"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"ddMMMyy","group":"date"},"txn_ref":{"group":"ref"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'SBI debit card purchase. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'sbi-debit-card-spend-v1', 1, ARRAY['SBIINB', 'CBSSBI', 'ATMSBI', 'SBIUPI']::text[], 'spend', 'card', 'bank_account',
+       '^Dear Customer, transaction number (?<ref>[A-Za-z0-9]{4,40}) for Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) by SBI Debit Card (?<card>[0-9]{4}) done at (?<merchant>.+?) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2}) at (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\.(?: Your updated available balance is Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
+       '{"amount":{"group":"amt"},"available_balance":{"group":"bal"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"ddMMMyy","group":"date"},"txn_ref":{"group":"ref"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'SBI debit card purchase. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'sbi-debit-card-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Dear Customer, transaction number (?<ref>[A-Za-z0-9]{4,40}) for Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) by SBI Debit Card (?<card>[0-9]{4}) done at (?<merchant>.+?) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2}) at (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\.(?: Your updated available balance is Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('sbi-acct-imps-credit-v1', 1, ARRAY['SBIINB', 'CBSSBI', 'ATMSBI', 'SBIUPI']::text[], 'payment_received', 'bank_transfer', 'bank_account',
-        '^Dear Customer, Your a/c no\. X{2,12}(?<acct>[0-9]{3,6}) is credited by Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) by a/c linked to mobile .+? \(IMPS Ref no (?<ref>[0-9]{6,20})\)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MM-yy","group":"date"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'SBI IMPS credit from an account linked to a mobile number. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'sbi-acct-imps-credit-v1', 1, ARRAY['SBIINB', 'CBSSBI', 'ATMSBI', 'SBIUPI']::text[], 'payment_received', 'bank_transfer', 'bank_account',
+       '^Dear Customer, Your a/c no\. X{2,12}(?<acct>[0-9]{3,6}) is credited by Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) by a/c linked to mobile .+? \(IMPS Ref no (?<ref>[0-9]{6,20})\)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MM-yy","group":"date"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'SBI IMPS credit from an account linked to a mobile number. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'sbi-acct-imps-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Dear Customer, Your a/c no\. X{2,12}(?<acct>[0-9]{3,6}) is credited by Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) by a/c linked to mobile .+? \(IMPS Ref no (?<ref>[0-9]{6,20})\)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('sbi-upi-debit-v1', 1, ARRAY['SBIINB', 'CBSSBI', 'ATMSBI', 'SBIUPI']::text[], 'spend', 'upi', 'bank_account',
-        '^Dear UPI user A/C X(?<acct>[0-9]{3,6}) debited by (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on date (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2}) trf to (?<merchant>.+?) Refno (?<ref>[0-9]{6,20})',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"},"txn_date":{"format":"ddMMMyy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'candidate', 'curated',
-        'SBI UPI payment. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).')
+SELECT 'sbi-upi-debit-v1', 1, ARRAY['SBIINB', 'CBSSBI', 'ATMSBI', 'SBIUPI']::text[], 'spend', 'upi', 'bank_account',
+       '^Dear UPI user A/C X(?<acct>[0-9]{3,6}) debited by (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on date (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2}) trf to (?<merchant>.+?) Refno (?<ref>[0-9]{6,20})',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"},"txn_date":{"format":"ddMMMyy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'candidate', 'curated',
+       'SBI UPI payment. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'sbi-upi-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Dear UPI user A/C X(?<acct>[0-9]{3,6}) debited by (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on date (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2}) trf to (?<merchant>.+?) Refno (?<ref>[0-9]{6,20})')))
 ON CONFLICT DO NOTHING;
 
 -- templates/sbicard.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('sbicard-spend-merchant-v1', 1, ARRAY['SBICRD']::text[], 'spend', 'card', 'credit_card',
-        '^Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on your SBI Credit Card ending (?:with )?(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2})\.',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd/MM/yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'SBI Card credit card spend with merchant. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'sbicard-spend-merchant-v1', 1, ARRAY['SBICRD']::text[], 'spend', 'card', 'credit_card',
+       '^Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on your SBI Credit Card ending (?:with )?(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2})\.',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd/MM/yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'SBI Card credit card spend with merchant. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'sbicard-spend-merchant-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on your SBI Credit Card ending (?:with )?(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2})\.')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('sbicard-spend-limit-v1', 1, ARRAY['SBICRD']::text[], 'spend', 'card', 'credit_card',
-        '^Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on your SBI Credit Card ending (?:with )?(?<card>[0-9]{4}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2})\. Your available limit is Rs\.(?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"},"txn_date":{"format":"ddMMMyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'SBI Card credit card spend with available limit, no merchant. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'sbicard-spend-limit-v1', 1, ARRAY['SBICRD']::text[], 'spend', 'card', 'credit_card',
+       '^Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on your SBI Credit Card ending (?:with )?(?<card>[0-9]{4}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2})\. Your available limit is Rs\.(?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"},"txn_date":{"format":"ddMMMyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'SBI Card credit card spend with available limit, no merchant. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'sbicard-spend-limit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on your SBI Credit Card ending (?:with )?(?<card>[0-9]{4}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2})\. Your available limit is Rs\.(?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('sbicard-payment-received-v1', 1, ARRAY['SBICRD']::text[], 'payment_received', 'other', 'credit_card',
-        '^Your payment of Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) has been credited to your SBI Credit Card ending (?:with )?(?<card>[0-9]{4})\. Your available limit is Rs\.(?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"}}'::jsonb, 100, 'active', 'curated',
-        'SBI Card credit card payment received. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'sbicard-payment-received-v1', 1, ARRAY['SBICRD']::text[], 'payment_received', 'other', 'credit_card',
+       '^Your payment of Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) has been credited to your SBI Credit Card ending (?:with )?(?<card>[0-9]{4})\. Your available limit is Rs\.(?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"}}'::jsonb, 100, 'active', 'curated',
+       'SBI Card credit card payment received. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'sbicard-payment-received-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Your payment of Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) has been credited to your SBI Credit Card ending (?:with )?(?<card>[0-9]{4})\. Your available limit is Rs\.(?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('sbicard-statement-v1', 1, ARRAY['SBICRD']::text[], 'statement_generated', NULL, 'credit_card',
-        '^E-statement of SBI Credit Card ending (?:XX)?(?<card>[0-9]{4}) dated (?<stmt>[0-9]{2}/[0-9]{2}/[0-9]{4}) has been mailed\. Total Amt Due Rs\.? ?(?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?); Min Amt Due Rs\.? ?(?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?); Payable by (?<due>[0-9]{2}/[0-9]{2}/[0-9]{4})',
-        '{"card_last4":{"group":"card"},"due_date":{"format":"dd/MM/yyyy","group":"due"},"minimum_due":{"group":"min"},"statement_date":{"format":"dd/MM/yyyy","group":"stmt"},"total_due":{"group":"total"}}'::jsonb, 100, 'candidate', 'curated',
-        'SBI Card statement generated. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).')
+SELECT 'sbicard-statement-v1', 1, ARRAY['SBICRD']::text[], 'statement_generated', NULL, 'credit_card',
+       '^E-statement of SBI Credit Card ending (?:XX)?(?<card>[0-9]{4}) dated (?<stmt>[0-9]{2}/[0-9]{2}/[0-9]{4}) has been mailed\. Total Amt Due Rs\.? ?(?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?); Min Amt Due Rs\.? ?(?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?); Payable by (?<due>[0-9]{2}/[0-9]{2}/[0-9]{4})',
+       '{"card_last4":{"group":"card"},"due_date":{"format":"dd/MM/yyyy","group":"due"},"minimum_due":{"group":"min"},"statement_date":{"format":"dd/MM/yyyy","group":"stmt"},"total_due":{"group":"total"}}'::jsonb, 100, 'candidate', 'curated',
+       'SBI Card statement generated. Reconstructed from memory of the bank''s wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md).'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'sbicard-statement-v1'
+                   OR (event_type = 'statement_generated' AND md5(pattern) = md5('^E-statement of SBI Credit Card ending (?:XX)?(?<card>[0-9]{4}) dated (?<stmt>[0-9]{2}/[0-9]{2}/[0-9]{4}) has been mailed\. Total Amt Due Rs\.? ?(?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?); Min Amt Due Rs\.? ?(?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?); Payable by (?<due>[0-9]{2}/[0-9]{2}/[0-9]{4})')))
 ON CONFLICT DO NOTHING;
 
 -- templates/kotak.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('kotak-upi-debit-v1', 1, ARRAY['KOTAKB', 'KOTAKD']::text[], 'spend', 'upi', 'bank_account',
-        '^Sent Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from Kotak Bank AC X(?<acct>[0-9]{3,6}) to (?<vpa>[A-Za-z0-9][A-Za-z0-9._\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2})\. ?UPI Ref (?<ref>[0-9]{6,20})',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MM-yy","group":"date"},"upi_ref":{"group":"ref"},"vpa":{"group":"vpa"}}'::jsonb, 100, 'active', 'curated',
-        'Kotak Mahindra Bank UPI payment to a UPI id. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'kotak-upi-debit-v1', 1, ARRAY['KOTAKB', 'KOTAKD']::text[], 'spend', 'upi', 'bank_account',
+       '^Sent Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from Kotak Bank AC X(?<acct>[0-9]{3,6}) to (?<vpa>[A-Za-z0-9][A-Za-z0-9._\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2})\. ?UPI Ref (?<ref>[0-9]{6,20})',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MM-yy","group":"date"},"upi_ref":{"group":"ref"},"vpa":{"group":"vpa"}}'::jsonb, 100, 'active', 'curated',
+       'Kotak Mahindra Bank UPI payment to a UPI id. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'kotak-upi-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Sent Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from Kotak Bank AC X(?<acct>[0-9]{3,6}) to (?<vpa>[A-Za-z0-9][A-Za-z0-9._\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2})\. ?UPI Ref (?<ref>[0-9]{6,20})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('kotak-upi-credit-v1', 1, ARRAY['KOTAKB', 'KOTAKD']::text[], 'payment_received', 'upi', 'bank_account',
-        '^Received Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) in your Kotak Bank AC X(?<acct>[0-9]{3,6}) from (?<vpa>[A-Za-z0-9][A-Za-z0-9._\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2})\. ?UPI Ref (?<ref>[0-9]{6,20})',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MM-yy","group":"date"},"upi_ref":{"group":"ref"},"vpa":{"group":"vpa"}}'::jsonb, 100, 'active', 'curated',
-        'Kotak Mahindra Bank UPI credit. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'kotak-upi-credit-v1', 1, ARRAY['KOTAKB', 'KOTAKD']::text[], 'payment_received', 'upi', 'bank_account',
+       '^Received Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) in your Kotak Bank AC X(?<acct>[0-9]{3,6}) from (?<vpa>[A-Za-z0-9][A-Za-z0-9._\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2})\. ?UPI Ref (?<ref>[0-9]{6,20})',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MM-yy","group":"date"},"upi_ref":{"group":"ref"},"vpa":{"group":"vpa"}}'::jsonb, 100, 'active', 'curated',
+       'Kotak Mahindra Bank UPI credit. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'kotak-upi-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Received Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) in your Kotak Bank AC X(?<acct>[0-9]{3,6}) from (?<vpa>[A-Za-z0-9][A-Za-z0-9._\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2})\. ?UPI Ref (?<ref>[0-9]{6,20})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('kotak-upi-debit-v2', 1, ARRAY['KOTAKB', 'KOTAKD']::text[], 'spend', 'upi', 'bank_account',
-        '^Sent Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from X{2,12}(?<acct>[0-9]{3,6}) to (?<merchant>.+?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4})\. UPI ref no\. (?<ref>[0-9]{6,20})',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd/MM/yyyy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'Kotak Mahindra Bank UPI payment, newer format with payee name. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'kotak-upi-debit-v2', 1, ARRAY['KOTAKB', 'KOTAKD']::text[], 'spend', 'upi', 'bank_account',
+       '^Sent Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from X{2,12}(?<acct>[0-9]{3,6}) to (?<merchant>.+?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4})\. UPI ref no\. (?<ref>[0-9]{6,20})',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd/MM/yyyy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'Kotak Mahindra Bank UPI payment, newer format with payee name. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'kotak-upi-debit-v2'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Sent Rs\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from X{2,12}(?<acct>[0-9]{3,6}) to (?<merchant>.+?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4})\. UPI ref no\. (?<ref>[0-9]{6,20})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('kotak-cc-upi-spend-v1', 1, ARRAY['KOTAKB', 'KOTAKD']::text[], 'spend', 'upi', 'credit_card',
-        '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on Kotak Credit Card [Xx](?<card>[0-9]{4}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) at UPI-(?<ref>[0-9]{6,20})-(?<merchant>.+?)\. Avl limit INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 110, 'active', 'curated',
-        'Kotak credit card (RuPay) used on UPI. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'kotak-cc-upi-spend-v1', 1, ARRAY['KOTAKB', 'KOTAKD']::text[], 'spend', 'upi', 'credit_card',
+       '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on Kotak Credit Card [Xx](?<card>[0-9]{4}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) at UPI-(?<ref>[0-9]{6,20})-(?<merchant>.+?)\. Avl limit INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 110, 'active', 'curated',
+       'Kotak credit card (RuPay) used on UPI. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'kotak-cc-upi-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on Kotak Credit Card [Xx](?<card>[0-9]{4}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) at UPI-(?<ref>[0-9]{6,20})-(?<merchant>.+?)\. Avl limit INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('kotak-cc-spend-v1', 1, ARRAY['KOTAKB', 'KOTAKD']::text[], 'spend', 'card', 'credit_card',
-        '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on Kotak Credit Card [Xx](?<card>[0-9]{4}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) at (?<merchant>.+?)\. Avl limit INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'Kotak credit card spend. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'kotak-cc-spend-v1', 1, ARRAY['KOTAKB', 'KOTAKD']::text[], 'spend', 'card', 'credit_card',
+       '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on Kotak Credit Card [Xx](?<card>[0-9]{4}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) at (?<merchant>.+?)\. Avl limit INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'Kotak credit card spend. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'kotak-cc-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on Kotak Credit Card [Xx](?<card>[0-9]{4}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) at (?<merchant>.+?)\. Avl limit INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('kotak-cc-due-reminder-v1', 1, ARRAY['KOTAKB', 'KOTAKD']::text[], 'due_reminder', NULL, 'credit_card',
-        '^Payment of INR (?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on Kotak Credit Card [Xx]{1,2}(?<card>[0-9]{4}) is due on (?<due>[0-9]{2}-[0-9]{2}-[0-9]{2})\. Min due: INR (?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"card_last4":{"group":"card"},"due_date":{"format":"dd-MM-yy","group":"due"},"minimum_due":{"group":"min"},"total_due":{"group":"total"}}'::jsonb, 100, 'active', 'curated',
-        'Kotak credit card payment due reminder. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'kotak-cc-due-reminder-v1', 1, ARRAY['KOTAKB', 'KOTAKD']::text[], 'due_reminder', NULL, 'credit_card',
+       '^Payment of INR (?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on Kotak Credit Card [Xx]{1,2}(?<card>[0-9]{4}) is due on (?<due>[0-9]{2}-[0-9]{2}-[0-9]{2})\. Min due: INR (?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"card_last4":{"group":"card"},"due_date":{"format":"dd-MM-yy","group":"due"},"minimum_due":{"group":"min"},"total_due":{"group":"total"}}'::jsonb, 100, 'active', 'curated',
+       'Kotak credit card payment due reminder. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'kotak-cc-due-reminder-v1'
+                   OR (event_type = 'due_reminder' AND md5(pattern) = md5('^Payment of INR (?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on Kotak Credit Card [Xx]{1,2}(?<card>[0-9]{4}) is due on (?<due>[0-9]{2}-[0-9]{2}-[0-9]{2})\. Min due: INR (?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('kotak-cc-refund-v1', 1, ARRAY['KOTAKB', 'KOTAKD']::text[], 'refund', 'card', 'credit_card',
-        '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from (?<merchant>.+?) refunded to your Kotak Credit Card [Xx](?<card>[0-9]{4}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4})\.',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'Kotak credit card refund. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'kotak-cc-refund-v1', 1, ARRAY['KOTAKB', 'KOTAKD']::text[], 'refund', 'card', 'credit_card',
+       '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from (?<merchant>.+?) refunded to your Kotak Credit Card [Xx](?<card>[0-9]{4}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4})\.',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'Kotak credit card refund. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'kotak-cc-refund-v1'
+                   OR (event_type = 'refund' AND md5(pattern) = md5('^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from (?<merchant>.+?) refunded to your Kotak Credit Card [Xx](?<card>[0-9]{4}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4})\.')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('kotak-acct-imps-credit-v1', 1, ARRAY['KOTAKB', 'KOTAKD']::text[], 'payment_received', 'bank_transfer', 'bank_account',
-        '^Received Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) in your Kotak Bank A/C [Xx](?<acct>[0-9]{3,6}) by an A/C linked to mobile [Xx]{1,10}[0-9]{1,4}\. IMPS Ref no (?<ref>[0-9]{6,20})',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MM-yy","group":"date"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'Kotak Mahindra Bank IMPS credit. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'kotak-acct-imps-credit-v1', 1, ARRAY['KOTAKB', 'KOTAKD']::text[], 'payment_received', 'bank_transfer', 'bank_account',
+       '^Received Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) in your Kotak Bank A/C [Xx](?<acct>[0-9]{3,6}) by an A/C linked to mobile [Xx]{1,10}[0-9]{1,4}\. IMPS Ref no (?<ref>[0-9]{6,20})',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MM-yy","group":"date"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'Kotak Mahindra Bank IMPS credit. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'kotak-acct-imps-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Received Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) in your Kotak Bank A/C [Xx](?<acct>[0-9]{3,6}) by an A/C linked to mobile [Xx]{1,10}[0-9]{1,4}\. IMPS Ref no (?<ref>[0-9]{6,20})')))
 ON CONFLICT DO NOTHING;
 
 -- templates/idfc.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('idfc-cc-spend-v1', 1, ARRAY['IDFCFB', 'IDFCBK']::text[], 'spend', 'card', 'credit_card',
-        '^Transaction Successful! (?<cur>[A-Z]{3}) (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on your IDFC FIRST Bank Credit Card ending XX(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) at (?<time>[0-9]{2}:[0-9]{2} [AaPp][Mm]) Avbl Limit: INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"},"currency":{"group":"cur"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"},"txn_time":{"format":"hh:mm a","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'IDFC FIRST Bank credit card spend, any currency. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'idfc-cc-spend-v1', 1, ARRAY['IDFCFB', 'IDFCBK']::text[], 'spend', 'card', 'credit_card',
+       '^Transaction Successful! (?<cur>[A-Z]{3}) (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on your IDFC FIRST Bank Credit Card ending XX(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) at (?<time>[0-9]{2}:[0-9]{2} [AaPp][Mm]) Avbl Limit: INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"},"currency":{"group":"cur"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"},"txn_time":{"format":"hh:mm a","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'IDFC FIRST Bank credit card spend, any currency. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'idfc-cc-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Transaction Successful! (?<cur>[A-Z]{3}) (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on your IDFC FIRST Bank Credit Card ending XX(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) at (?<time>[0-9]{2}:[0-9]{2} [AaPp][Mm]) Avbl Limit: INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('idfc-acct-upi-debit-v1', 1, ARRAY['IDFCFB', 'IDFCBK']::text[], 'spend', 'upi', 'bank_account',
-        '^Your A/c XX(?<acct>[0-9]{3,6}) debited by Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}); (?<merchant>.+?) credited\. RRN (?<ref>[0-9]{6,20})\. Available balance Rs\. ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd/MM/yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'IDFC FIRST Bank account payment with RRN and payee (UPI). Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'idfc-acct-upi-debit-v1', 1, ARRAY['IDFCFB', 'IDFCBK']::text[], 'spend', 'upi', 'bank_account',
+       '^Your A/c XX(?<acct>[0-9]{3,6}) debited by Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}); (?<merchant>.+?) credited\. RRN (?<ref>[0-9]{6,20})\. Available balance Rs\. ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd/MM/yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'IDFC FIRST Bank account payment with RRN and payee (UPI). Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'idfc-acct-upi-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Your A/c XX(?<acct>[0-9]{3,6}) debited by Rs\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}); (?<merchant>.+?) credited\. RRN (?<ref>[0-9]{6,20})\. Available balance Rs\. ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('idfc-acct-debit-v1', 1, ARRAY['IDFCFB', 'IDFCBK']::text[], 'spend', 'other', 'bank_account',
-        '^Your A/C X{2,12}(?<acct>[0-9]{3,6}) is debited by INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2})(?: (?<time>[0-9]{2}:[0-9]{2}))?(?: for .+?)?\. New Bal ?:INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd/MM/yy","group":"date"},"txn_time":{"format":"HH:mm","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'IDFC FIRST Bank account debit. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'idfc-acct-debit-v1', 1, ARRAY['IDFCFB', 'IDFCBK']::text[], 'spend', 'other', 'bank_account',
+       '^Your A/C X{2,12}(?<acct>[0-9]{3,6}) is debited by INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2})(?: (?<time>[0-9]{2}:[0-9]{2}))?(?: for .+?)?\. New Bal ?:INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd/MM/yy","group":"date"},"txn_time":{"format":"HH:mm","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'IDFC FIRST Bank account debit. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'idfc-acct-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Your A/C X{2,12}(?<acct>[0-9]{3,6}) is debited by INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2})(?: (?<time>[0-9]{2}:[0-9]{2}))?(?: for .+?)?\. New Bal ?:INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('idfc-acct-credit-v1', 1, ARRAY['IDFCFB', 'IDFCBK']::text[], 'payment_received', 'other', 'bank_account',
-        '^Your A/C X{2,12}(?<acct>[0-9]{3,6}) is credited by INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2})(?: (?<time>[0-9]{2}:[0-9]{2}))?(?: for .+?)?\. New Bal ?:INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd/MM/yy","group":"date"},"txn_time":{"format":"HH:mm","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'IDFC FIRST Bank account credit, including interest. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'idfc-acct-credit-v1', 1, ARRAY['IDFCFB', 'IDFCBK']::text[], 'payment_received', 'other', 'bank_account',
+       '^Your A/C X{2,12}(?<acct>[0-9]{3,6}) is credited by INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2})(?: (?<time>[0-9]{2}:[0-9]{2}))?(?: for .+?)?\. New Bal ?:INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd/MM/yy","group":"date"},"txn_time":{"format":"HH:mm","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'IDFC FIRST Bank account credit, including interest. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'idfc-acct-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Your A/C X{2,12}(?<acct>[0-9]{3,6}) is credited by INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2})(?: (?<time>[0-9]{2}:[0-9]{2}))?(?: for .+?)?\. New Bal ?:INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 
 -- templates/indusind.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('indusind-cc-spend-v1', 1, ARRAY['INDUSB']::text[], 'spend', 'card', 'credit_card',
-        '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on IndusInd Card XX(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2} [AaPp][Mm]) at (?<merchant>.+?)\. Avl Lmt: INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"hh:mm:ss a","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'IndusInd Bank credit card spend. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'indusind-cc-spend-v1', 1, ARRAY['INDUSB']::text[], 'spend', 'card', 'credit_card',
+       '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on IndusInd Card XX(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2} [AaPp][Mm]) at (?<merchant>.+?)\. Avl Lmt: INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"amount":{"group":"amt"},"available_limit":{"group":"lim"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"hh:mm:ss a","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'IndusInd Bank credit card spend. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'indusind-cc-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on IndusInd Card XX(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2} [AaPp][Mm]) at (?<merchant>.+?)\. Avl Lmt: INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('indusind-cc-refund-v1', 1, ARRAY['INDUSB']::text[], 'refund', 'card', 'credit_card',
-        '^Dear Customer, refund of INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from (?<merchant>.+?) has been credited to your IndusInd Bank Credit Card X{2,12}(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'IndusInd Bank credit card refund. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'indusind-cc-refund-v1', 1, ARRAY['INDUSB']::text[], 'refund', 'card', 'credit_card',
+       '^Dear Customer, refund of INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from (?<merchant>.+?) has been credited to your IndusInd Bank Credit Card X{2,12}(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'IndusInd Bank credit card refund. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'indusind-cc-refund-v1'
+                   OR (event_type = 'refund' AND md5(pattern) = md5('^Dear Customer, refund of INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from (?<merchant>.+?) has been credited to your IndusInd Bank Credit Card X{2,12}(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('indusind-upi-debit-v1', 1, ARRAY['INDUSB']::text[], 'spend', 'upi', 'bank_account',
-        '^A/[Cc] \*X{2,12}(?<acct>[0-9]{3,6}) debited by Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) towards (?<vpa>[A-Za-z0-9][A-Za-z0-9._\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63})\. RRN: ?(?<ref>[0-9]{6,20})',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"upi_ref":{"group":"ref"},"vpa":{"group":"vpa"}}'::jsonb, 100, 'active', 'curated',
-        'IndusInd Bank account UPI payment. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'indusind-upi-debit-v1', 1, ARRAY['INDUSB']::text[], 'spend', 'upi', 'bank_account',
+       '^A/[Cc] \*X{2,12}(?<acct>[0-9]{3,6}) debited by Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) towards (?<vpa>[A-Za-z0-9][A-Za-z0-9._\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63})\. RRN: ?(?<ref>[0-9]{6,20})',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"upi_ref":{"group":"ref"},"vpa":{"group":"vpa"}}'::jsonb, 100, 'active', 'curated',
+       'IndusInd Bank account UPI payment. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'indusind-upi-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^A/[Cc] \*X{2,12}(?<acct>[0-9]{3,6}) debited by Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) towards (?<vpa>[A-Za-z0-9][A-Za-z0-9._\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63})\. RRN: ?(?<ref>[0-9]{6,20})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('indusind-upi-credit-v1', 1, ARRAY['INDUSB']::text[], 'payment_received', 'upi', 'bank_account',
-        '^A/[Cc] \*X{2,12}(?<acct>[0-9]{3,6}) credited by Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from (?<vpa>[A-Za-z0-9][A-Za-z0-9._\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63})\. RRN: ?(?<ref>[0-9]{6,20})\.(?: Avl Bal: ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"upi_ref":{"group":"ref"},"vpa":{"group":"vpa"}}'::jsonb, 100, 'active', 'curated',
-        'IndusInd Bank account UPI credit. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'indusind-upi-credit-v1', 1, ARRAY['INDUSB']::text[], 'payment_received', 'upi', 'bank_account',
+       '^A/[Cc] \*X{2,12}(?<acct>[0-9]{3,6}) credited by Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from (?<vpa>[A-Za-z0-9][A-Za-z0-9._\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63})\. RRN: ?(?<ref>[0-9]{6,20})\.(?: Avl Bal: ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"upi_ref":{"group":"ref"},"vpa":{"group":"vpa"}}'::jsonb, 100, 'active', 'curated',
+       'IndusInd Bank account UPI credit. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'indusind-upi-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^A/[Cc] \*X{2,12}(?<acct>[0-9]{3,6}) credited by Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from (?<vpa>[A-Za-z0-9][A-Za-z0-9._\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63})\. RRN: ?(?<ref>[0-9]{6,20})\.(?: Avl Bal: ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('indusind-debit-card-purchase-v1', 1, ARRAY['INDUSB']::text[], 'spend', 'card', 'bank_account',
-        '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) debited from your A/C [0-9]{1,6}\*{2,10}(?<acct>[0-9]{3,6}) towards Debit Card Purchase\. Avl BAL INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"}}'::jsonb, 100, 'active', 'curated',
-        'IndusInd Bank debit card purchase (no card digits; account digits are the instrument). Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'indusind-debit-card-purchase-v1', 1, ARRAY['INDUSB']::text[], 'spend', 'card', 'bank_account',
+       '^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) debited from your A/C [0-9]{1,6}\*{2,10}(?<acct>[0-9]{3,6}) towards Debit Card Purchase\. Avl BAL INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"}}'::jsonb, 100, 'active', 'curated',
+       'IndusInd Bank debit card purchase (no card digits; account digits are the instrument). Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'indusind-debit-card-purchase-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) debited from your A/C [0-9]{1,6}\*{2,10}(?<acct>[0-9]{3,6}) towards Debit Card Purchase\. Avl BAL INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('indusind-balance-v1', 1, ARRAY['INDUSB']::text[], 'balance_update', NULL, 'bank_account',
-        '^Your A/C [0-9]{1,6}\*{2,10}(?<acct>[0-9]{3,6}) has Avl BAL of INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) as on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2} [AaPp][Mm])',
-        '{"account_suffix":{"group":"acct"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd/MM/yy","group":"date"},"txn_time":{"format":"hh:mm a","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'IndusInd Bank daily balance message. Format seen in public sample messages (header and wording); sample values here are synthetic.')
+SELECT 'indusind-balance-v1', 1, ARRAY['INDUSB']::text[], 'balance_update', NULL, 'bank_account',
+       '^Your A/C [0-9]{1,6}\*{2,10}(?<acct>[0-9]{3,6}) has Avl BAL of INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) as on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2} [AaPp][Mm])',
+       '{"account_suffix":{"group":"acct"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd/MM/yy","group":"date"},"txn_time":{"format":"hh:mm a","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'IndusInd Bank daily balance message. Format seen in public sample messages (header and wording); sample values here are synthetic.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'indusind-balance-v1'
+                   OR (event_type = 'balance_update' AND md5(pattern) = md5('^Your A/C [0-9]{1,6}\*{2,10}(?<acct>[0-9]{3,6}) has Avl BAL of INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) as on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2} [AaPp][Mm])')))
 ON CONFLICT DO NOTHING;
 
 -- templates-more/banks/bandhan.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('bandhan-acct-upi-debit-v1', 1, ARRAY['BDNSMS']::text[], 'spend', 'upi', 'bank_account',
-        '^INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) debited from A/c X+(?<acct>[0-9]{3,6}) towards UPI/DR/D(?<ref>[0-9]{12})/(?<payee>.+?) Value (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) \. Clear Bal is INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payee"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'Bandhan Bank UPI debit (''INR X debited from A/c ... towards UPI/DR/D<ref>/<payee> Value <date>'').')
+SELECT 'bandhan-acct-upi-debit-v1', 1, ARRAY['BDNSMS']::text[], 'spend', 'upi', 'bank_account',
+       '^INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) debited from A/c X+(?<acct>[0-9]{3,6}) towards UPI/DR/D(?<ref>[0-9]{12})/(?<payee>.+?) Value (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) \. Clear Bal is INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payee"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'Bandhan Bank UPI debit (''INR X debited from A/c ... towards UPI/DR/D<ref>/<payee> Value <date>'').'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'bandhan-acct-upi-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) debited from A/c X+(?<acct>[0-9]{3,6}) towards UPI/DR/D(?<ref>[0-9]{12})/(?<payee>.+?) Value (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) \. Clear Bal is INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('bandhan-acct-upi-credit-v1', 1, ARRAY['BDNSMS']::text[], 'payment_received', 'upi', 'bank_account',
-        '^INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) deposited to A/c X+(?<acct>[0-9]{3,6}) towards UPI/CR/C(?<ref>[0-9]{12})/(?<payer>[^/]+)/[^ ]* on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) \. Clear Bal is INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?) \.',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payer"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'Bandhan Bank UPI credit naming the payer.')
+SELECT 'bandhan-acct-upi-credit-v1', 1, ARRAY['BDNSMS']::text[], 'payment_received', 'upi', 'bank_account',
+       '^INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) deposited to A/c X+(?<acct>[0-9]{3,6}) towards UPI/CR/C(?<ref>[0-9]{12})/(?<payer>[^/]+)/[^ ]* on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) \. Clear Bal is INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?) \.',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payer"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'Bandhan Bank UPI credit naming the payer.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'bandhan-acct-upi-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) deposited to A/c X+(?<acct>[0-9]{3,6}) towards UPI/CR/C(?<ref>[0-9]{12})/(?<payer>[^/]+)/[^ ]* on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) \. Clear Bal is INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?) \.')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('bandhan-acct-interest-credit-v1', 1, ARRAY['BDNSMS']::text[], 'payment_received', 'other', 'bank_account',
-        '^Dear Customer, your account X+(?<acct>[0-9]{3,6}) is credited with INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) towards interest\.',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'Bandhan Bank savings interest credit.')
+SELECT 'bandhan-acct-interest-credit-v1', 1, ARRAY['BDNSMS']::text[], 'payment_received', 'other', 'bank_account',
+       '^Dear Customer, your account X+(?<acct>[0-9]{3,6}) is credited with INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) towards interest\.',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'Bandhan Bank savings interest credit.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'bandhan-acct-interest-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Dear Customer, your account X+(?<acct>[0-9]{3,6}) is credited with INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) towards interest\.')))
 ON CONFLICT DO NOTHING;
 
 -- templates-more/banks/boi.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('boi-acct-upi-debit-v1', 1, ARRAY['BOIIND']::text[], 'spend', 'upi', 'bank_account',
-        '^Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) debited A/cXX(?<acct>[0-9]{3,6}) and credited to (?<payee>.+?) via UPI Ref No (?<ref>[0-9]{12}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2})\.',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"payee"},"txn_date":{"format":"ddMMMyy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'Bank of India UPI debit (''Rs.X debited A/cXX1234 and credited to Y via UPI Ref No ...'').')
+SELECT 'boi-acct-upi-debit-v1', 1, ARRAY['BOIIND']::text[], 'spend', 'upi', 'bank_account',
+       '^Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) debited A/cXX(?<acct>[0-9]{3,6}) and credited to (?<payee>.+?) via UPI Ref No (?<ref>[0-9]{12}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2})\.',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"payee"},"txn_date":{"format":"ddMMMyy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'Bank of India UPI debit (''Rs.X debited A/cXX1234 and credited to Y via UPI Ref No ...'').'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'boi-acct-upi-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) debited A/cXX(?<acct>[0-9]{3,6}) and credited to (?<payee>.+?) via UPI Ref No (?<ref>[0-9]{12}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2})\.')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('boi-acct-neft-credit-v1', 1, ARRAY['BOIIND']::text[], 'payment_received', 'bank_transfer', 'bank_account',
-        '^BOI - Rs (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) Credited in your Ac XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) By NEFTINWARD (?<ref>[A-Za-z0-9]{4,40})/(?<payer>.+?) \.Avl Bal (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payer"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'Bank of India inward NEFT credit with remitter and balance.')
+SELECT 'boi-acct-neft-credit-v1', 1, ARRAY['BOIIND']::text[], 'payment_received', 'bank_transfer', 'bank_account',
+       '^BOI - Rs (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) Credited in your Ac XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) By NEFTINWARD (?<ref>[A-Za-z0-9]{4,40})/(?<payer>.+?) \.Avl Bal (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payer"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'Bank of India inward NEFT credit with remitter and balance.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'boi-acct-neft-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^BOI - Rs (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) Credited in your Ac XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) By NEFTINWARD (?<ref>[A-Za-z0-9]{4,40})/(?<payer>.+?) \.Avl Bal (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('boi-acct-cash-deposit-v1', 1, ARRAY['BOIIND']::text[], 'payment_received', 'other', 'bank_account',
-        '^BOI - Cash Rs\. (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) deposited in your account XX(?<acct>[0-9]{3,6}) from Cash Acceptor Machine [A-Za-z0-9]+ at .+? ON (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\. Available balance Rs\. (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'Bank of India cash deposit at a cash acceptor machine, with balance.')
+SELECT 'boi-acct-cash-deposit-v1', 1, ARRAY['BOIIND']::text[], 'payment_received', 'other', 'bank_account',
+       '^BOI - Cash Rs\. (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) deposited in your account XX(?<acct>[0-9]{3,6}) from Cash Acceptor Machine [A-Za-z0-9]+ at .+? ON (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\. Available balance Rs\. (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'Bank of India cash deposit at a cash acceptor machine, with balance.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'boi-acct-cash-deposit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^BOI - Cash Rs\. (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) deposited in your account XX(?<acct>[0-9]{3,6}) from Cash Acceptor Machine [A-Za-z0-9]+ at .+? ON (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\. Available balance Rs\. (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 
 -- templates-more/banks/canara.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('canara-acct-upi-debit-v1', 1, ARRAY['CANBNK']::text[], 'spend', 'upi', 'bank_account',
-        '^Dear Customer, Acct X+(?<acct>[0-9]{3,6}) Dr\. (?:INR |Rs\. ?|₹)(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) to (?<payee>.+?)[;,] UPI: (?<ref>[0-9]{12}); Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payee"},"txn_date":{"format":"dd/MM/yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'Canara Bank UPI debit (''Acct XXX123 Dr. INR ... to X; UPI: ...''), two-digit year.')
+SELECT 'canara-acct-upi-debit-v1', 1, ARRAY['CANBNK']::text[], 'spend', 'upi', 'bank_account',
+       '^Dear Customer, Acct X+(?<acct>[0-9]{3,6}) Dr\. (?:INR |Rs\. ?|₹)(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) to (?<payee>.+?)[;,] UPI: (?<ref>[0-9]{12}); Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payee"},"txn_date":{"format":"dd/MM/yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'Canara Bank UPI debit (''Acct XXX123 Dr. INR ... to X; UPI: ...''), two-digit year.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'canara-acct-upi-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Dear Customer, Acct X+(?<acct>[0-9]{3,6}) Dr\. (?:INR |Rs\. ?|₹)(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) to (?<payee>.+?)[;,] UPI: (?<ref>[0-9]{12}); Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('canara-acct-upi-debit-yyyy-v1', 1, ARRAY['CANBNK']::text[], 'spend', 'upi', 'bank_account',
-        '^Dear Customer, Acct X+(?<acct>[0-9]{3,6}) Dr\. (?:INR |Rs\. ?|₹)(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}) to (?<payee>.+?)[;,] UPI: (?<ref>[0-9]{12}); Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payee"},"txn_date":{"format":"dd/MM/yyyy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'Canara Bank UPI debit, same wording with a four-digit year.')
+SELECT 'canara-acct-upi-debit-yyyy-v1', 1, ARRAY['CANBNK']::text[], 'spend', 'upi', 'bank_account',
+       '^Dear Customer, Acct X+(?<acct>[0-9]{3,6}) Dr\. (?:INR |Rs\. ?|₹)(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}) to (?<payee>.+?)[;,] UPI: (?<ref>[0-9]{12}); Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payee"},"txn_date":{"format":"dd/MM/yyyy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'Canara Bank UPI debit, same wording with a four-digit year.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'canara-acct-upi-debit-yyyy-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Dear Customer, Acct X+(?<acct>[0-9]{3,6}) Dr\. (?:INR |Rs\. ?|₹)(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}) to (?<payee>.+?)[;,] UPI: (?<ref>[0-9]{12}); Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('canara-acct-upi-credit-v1', 1, ARRAY['CANBNK']::text[], 'payment_received', 'upi', 'bank_account',
-        '^Dear Customer, Acct X+(?<acct>[0-9]{3,6}) credited with INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) from (?<payer>.+?); UPI:(?<ref>[0-9]{12}); Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)-CanaraBank',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payer"},"txn_date":{"format":"dd-MM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'Canara Bank UPI credit naming the payer.')
+SELECT 'canara-acct-upi-credit-v1', 1, ARRAY['CANBNK']::text[], 'payment_received', 'upi', 'bank_account',
+       '^Dear Customer, Acct X+(?<acct>[0-9]{3,6}) credited with INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) from (?<payer>.+?); UPI:(?<ref>[0-9]{12}); Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)-CanaraBank',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payer"},"txn_date":{"format":"dd-MM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'Canara Bank UPI credit naming the payer.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'canara-acct-upi-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Dear Customer, Acct X+(?<acct>[0-9]{3,6}) credited with INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) from (?<payer>.+?); UPI:(?<ref>[0-9]{12}); Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)-CanaraBank')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('canara-acct-transfer-credit-v1', 1, ARRAY['CANBNK']::text[], 'payment_received', 'bank_transfer', 'bank_account',
-        '^A/c X+(?<acct>[0-9]{3,6}) Cr INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) from (?<payer>.+?); (?:IMPS|NEFT|RTGS): (?<ref>[A-Za-z0-9]{4,40}); Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)-CanaraBank',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payer"},"txn_date":{"format":"dd/MM/yy","group":"date"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'Canara Bank compact IMPS, NEFT or RTGS credit (''A/c XX123 Cr INR ... from X; IMPS: ...'').')
+SELECT 'canara-acct-transfer-credit-v1', 1, ARRAY['CANBNK']::text[], 'payment_received', 'bank_transfer', 'bank_account',
+       '^A/c X+(?<acct>[0-9]{3,6}) Cr INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) from (?<payer>.+?); (?:IMPS|NEFT|RTGS): (?<ref>[A-Za-z0-9]{4,40}); Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)-CanaraBank',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payer"},"txn_date":{"format":"dd/MM/yy","group":"date"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'Canara Bank compact IMPS, NEFT or RTGS credit (''A/c XX123 Cr INR ... from X; IMPS: ...'').'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'canara-acct-transfer-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^A/c X+(?<acct>[0-9]{3,6}) Cr INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) from (?<payer>.+?); (?:IMPS|NEFT|RTGS): (?<ref>[A-Za-z0-9]{4,40}); Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)-CanaraBank')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('canara-acct-rtgs-credit-long-v1', 1, ARRAY['CANBNK']::text[], 'payment_received', 'bank_transfer', 'bank_account',
-        '^An amount of INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) has been credited to X+(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}) towards RTGS by Sender (?<payer>.+?), IFSC [A-Z0-9]+, .+?, UTR (?<ref>[A-Za-z0-9]{4,40}), Total Avail\. Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)- Canara Bank',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payer"},"txn_date":{"format":"dd/MM/yyyy","group":"date"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'Canara Bank long-form RTGS credit naming the remitter, UTR and total available balance.')
+SELECT 'canara-acct-rtgs-credit-long-v1', 1, ARRAY['CANBNK']::text[], 'payment_received', 'bank_transfer', 'bank_account',
+       '^An amount of INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) has been credited to X+(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}) towards RTGS by Sender (?<payer>.+?), IFSC [A-Z0-9]+, .+?, UTR (?<ref>[A-Za-z0-9]{4,40}), Total Avail\. Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)- Canara Bank',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payer"},"txn_date":{"format":"dd/MM/yyyy","group":"date"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'Canara Bank long-form RTGS credit naming the remitter, UTR and total available balance.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'canara-acct-rtgs-credit-long-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^An amount of INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) has been credited to X+(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}) towards RTGS by Sender (?<payer>.+?), IFSC [A-Z0-9]+, .+?, UTR (?<ref>[A-Za-z0-9]{4,40}), Total Avail\. Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)- Canara Bank')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('canara-cc-payment-received-v1', 1, ARRAY['CANBNK']::text[], 'payment_received', 'other', 'credit_card',
-        '^Payment of INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) received for CanaraBank CreditCard (?<card>[0-9]{4}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\. Avl limit: INR (?<limit>[0-9,]+(?:\.[0-9]{1,2})?)',
-        '{"amount":{"group":"amt"},"available_limit":{"group":"limit"},"card_last4":{"group":"card"},"txn_date":{"format":"dd-MM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'Canara Bank credit card bill payment received, with available limit.')
+SELECT 'canara-cc-payment-received-v1', 1, ARRAY['CANBNK']::text[], 'payment_received', 'other', 'credit_card',
+       '^Payment of INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) received for CanaraBank CreditCard (?<card>[0-9]{4}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\. Avl limit: INR (?<limit>[0-9,]+(?:\.[0-9]{1,2})?)',
+       '{"amount":{"group":"amt"},"available_limit":{"group":"limit"},"card_last4":{"group":"card"},"txn_date":{"format":"dd-MM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'Canara Bank credit card bill payment received, with available limit.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'canara-cc-payment-received-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Payment of INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) received for CanaraBank CreditCard (?<card>[0-9]{4}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\. Avl limit: INR (?<limit>[0-9,]+(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 
 -- templates-more/banks/centralbank.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('centralbank-acct-neft-credit-v1', 1, ARRAY['CENTBK']::text[], 'payment_received', 'bank_transfer', 'bank_account',
-        '^Rs\. (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) credited to your A/c x+(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}) through NEFT vide Ref No\.[^ ]+ By\.(?<payer>.+?)-CBoI',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"payer"},"txn_date":{"format":"dd/MM/yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'Central Bank of India NEFT credit naming the remitter.')
+SELECT 'centralbank-acct-neft-credit-v1', 1, ARRAY['CENTBK']::text[], 'payment_received', 'bank_transfer', 'bank_account',
+       '^Rs\. (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) credited to your A/c x+(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}) through NEFT vide Ref No\.[^ ]+ By\.(?<payer>.+?)-CBoI',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"payer"},"txn_date":{"format":"dd/MM/yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'Central Bank of India NEFT credit naming the remitter.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'centralbank-acct-neft-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Rs\. (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) credited to your A/c x+(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}) through NEFT vide Ref No\.[^ ]+ By\.(?<payer>.+?)-CBoI')))
 ON CONFLICT DO NOTHING;
 
 -- templates-more/banks/equitas.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('equitas-acct-upi-debit-v1', 1, ARRAY['EQUTAS']::text[], 'spend', 'upi', 'bank_account',
-        '^INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) debited via UPI from Equitas A/c (?<acct>[0-9]{3,6}) -Ref:(?<ref>[0-9]{12}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) to (?<payee>.+?)\. Avl Bal is INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payee"},"txn_date":{"format":"dd-MM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'Equitas Small Finance Bank UPI debit, long form.')
+SELECT 'equitas-acct-upi-debit-v1', 1, ARRAY['EQUTAS']::text[], 'spend', 'upi', 'bank_account',
+       '^INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) debited via UPI from Equitas A/c (?<acct>[0-9]{3,6}) -Ref:(?<ref>[0-9]{12}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) to (?<payee>.+?)\. Avl Bal is INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payee"},"txn_date":{"format":"dd-MM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'Equitas Small Finance Bank UPI debit, long form.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'equitas-acct-upi-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) debited via UPI from Equitas A/c (?<acct>[0-9]{3,6}) -Ref:(?<ref>[0-9]{12}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) to (?<payee>.+?)\. Avl Bal is INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('equitas-acct-upi-credit-v1', 1, ARRAY['EQUTAS']::text[], 'payment_received', 'upi', 'bank_account',
-        '^INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) credited via UPI to Equitas A/c (?<acct>[0-9]{3,6}) -Ref:(?<ref>[0-9]{12}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) from (?<payer>.+?)\. Avl Bal is INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payer"},"txn_date":{"format":"dd-MM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'Equitas Small Finance Bank UPI credit, long form.')
+SELECT 'equitas-acct-upi-credit-v1', 1, ARRAY['EQUTAS']::text[], 'payment_received', 'upi', 'bank_account',
+       '^INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) credited via UPI to Equitas A/c (?<acct>[0-9]{3,6}) -Ref:(?<ref>[0-9]{12}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) from (?<payer>.+?)\. Avl Bal is INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payer"},"txn_date":{"format":"dd-MM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'Equitas Small Finance Bank UPI credit, long form.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'equitas-acct-upi-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) credited via UPI to Equitas A/c (?<acct>[0-9]{3,6}) -Ref:(?<ref>[0-9]{12}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) from (?<payer>.+?)\. Avl Bal is INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('equitas-acct-upi-debit-short-v1', 1, ARRAY['EQUTAS']::text[], 'spend', 'upi', 'bank_account',
-        '^INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) debited from Equitas-(?<acct>[0-9]{3,6}) via UPI -Ref:(?<ref>[0-9]{12})(?: to (?<payee>.+?))? on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2})\.Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payee"},"txn_date":{"format":"dd-MM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'Equitas Small Finance Bank UPI debit, short form; payee optional.')
+SELECT 'equitas-acct-upi-debit-short-v1', 1, ARRAY['EQUTAS']::text[], 'spend', 'upi', 'bank_account',
+       '^INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) debited from Equitas-(?<acct>[0-9]{3,6}) via UPI -Ref:(?<ref>[0-9]{12})(?: to (?<payee>.+?))? on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2})\.Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payee"},"txn_date":{"format":"dd-MM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'Equitas Small Finance Bank UPI debit, short form; payee optional.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'equitas-acct-upi-debit-short-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) debited from Equitas-(?<acct>[0-9]{3,6}) via UPI -Ref:(?<ref>[0-9]{12})(?: to (?<payee>.+?))? on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2})\.Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.')))
 ON CONFLICT DO NOTHING;
 
 -- templates-more/banks/federal.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('federal-acct-upi-debit-v1', 1, ARRAY['FEDBNK']::text[], 'spend', 'upi', 'bank_account',
-        '^Debited Rs (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) from a/c X+(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}) via UPI to (?<payee>.+?)\. Ref (?<ref>[0-9]{12})\.Bal Rs (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payee"},"txn_date":{"format":"ddMMMyy","group":"date"},"txn_time":{"format":"HH:mm","group":"time"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'Federal Bank UPI debit (''Debited Rs X from a/c X1234 on 10Jan26 12:34 via UPI to ...''). Also used by partner fintech accounts held at Federal Bank.')
+SELECT 'federal-acct-upi-debit-v1', 1, ARRAY['FEDBNK']::text[], 'spend', 'upi', 'bank_account',
+       '^Debited Rs (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) from a/c X+(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}) via UPI to (?<payee>.+?)\. Ref (?<ref>[0-9]{12})\.Bal Rs (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payee"},"txn_date":{"format":"ddMMMyy","group":"date"},"txn_time":{"format":"HH:mm","group":"time"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'Federal Bank UPI debit (''Debited Rs X from a/c X1234 on 10Jan26 12:34 via UPI to ...''). Also used by partner fintech accounts held at Federal Bank.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'federal-acct-upi-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Debited Rs (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) from a/c X+(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}) via UPI to (?<payee>.+?)\. Ref (?<ref>[0-9]{12})\.Bal Rs (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)\.')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('federal-acct-imps-credit-v1', 1, ARRAY['FEDBNK']::text[], 'payment_received', 'bank_transfer', 'bank_account',
-        '^Rs (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) credited to your A/c XX(?<acct>[0-9]{3,6}) via IMPS on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) IMPS Ref no (?<ref>[0-9]{12}) Bal:Rs (?<bal>[0-9,]+(?:\.[0-9]{1,2})?) -Federal Bank',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"ddMMMyyyy","group":"date"},"txn_ref":{"group":"ref"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'Federal Bank IMPS credit with balance.')
+SELECT 'federal-acct-imps-credit-v1', 1, ARRAY['FEDBNK']::text[], 'payment_received', 'bank_transfer', 'bank_account',
+       '^Rs (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) credited to your A/c XX(?<acct>[0-9]{3,6}) via IMPS on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) IMPS Ref no (?<ref>[0-9]{12}) Bal:Rs (?<bal>[0-9,]+(?:\.[0-9]{1,2})?) -Federal Bank',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"ddMMMyyyy","group":"date"},"txn_ref":{"group":"ref"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'Federal Bank IMPS credit with balance.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'federal-acct-imps-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Rs (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) credited to your A/c XX(?<acct>[0-9]{3,6}) via IMPS on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) IMPS Ref no (?<ref>[0-9]{12}) Bal:Rs (?<bal>[0-9,]+(?:\.[0-9]{1,2})?) -Federal Bank')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('federal-acct-received-v1', 1, ARRAY['FEDBNK']::text[], 'payment_received', 'other', 'bank_account',
-        '^[^,]+, you''ve received INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) in your Account X+(?<acct>[0-9]{3,6})\. Woohoo! It was sent by (?<payer>.+?) on (?<date>[A-Za-z]+ [0-9]{1,2}, [0-9]{4})\. -Federal Bank',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"payer"},"txn_date":{"format":"MMMM d, yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'Federal Bank friendly-wording credit (''<first name>, you''ve received INR X in your Account ...''). The greeting name is not captured.')
+SELECT 'federal-acct-received-v1', 1, ARRAY['FEDBNK']::text[], 'payment_received', 'other', 'bank_account',
+       '^[^,]+, you''ve received INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) in your Account X+(?<acct>[0-9]{3,6})\. Woohoo! It was sent by (?<payer>.+?) on (?<date>[A-Za-z]+ [0-9]{1,2}, [0-9]{4})\. -Federal Bank',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"payer"},"txn_date":{"format":"MMMM d, yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'Federal Bank friendly-wording credit (''<first name>, you''ve received INR X in your Account ...''). The greeting name is not captured.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'federal-acct-received-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^[^,]+, you''ve received INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) in your Account X+(?<acct>[0-9]{3,6})\. Woohoo! It was sent by (?<payer>.+?) on (?<date>[A-Za-z]+ [0-9]{1,2}, [0-9]{4})\. -Federal Bank')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('federal-acct-neft-out-v1', 1, ARRAY['FEDBNK']::text[], 'spend', 'bank_transfer', 'bank_account',
-        '^(?<payee>.+?) has received Rs (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) from your A/c (?<acct>[0-9]{3,6}) via NEFT on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\. Ref no\. (?<ref>[A-Za-z0-9]{4,40}) - Federal Bank',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"payee"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"},"txn_ref":{"group":"ref"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'Federal Bank outgoing NEFT worded from the payee''s side (''<payee> has received Rs X from your A/c ...'').')
+SELECT 'federal-acct-neft-out-v1', 1, ARRAY['FEDBNK']::text[], 'spend', 'bank_transfer', 'bank_account',
+       '^(?<payee>.+?) has received Rs (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) from your A/c (?<acct>[0-9]{3,6}) via NEFT on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\. Ref no\. (?<ref>[A-Za-z0-9]{4,40}) - Federal Bank',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"payee"},"txn_date":{"format":"dd-MMM-yyyy","group":"date"},"txn_ref":{"group":"ref"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'Federal Bank outgoing NEFT worded from the payee''s side (''<payee> has received Rs X from your A/c ...'').'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'federal-acct-neft-out-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^(?<payee>.+?) has received Rs (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) from your A/c (?<acct>[0-9]{3,6}) via NEFT on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\. Ref no\. (?<ref>[A-Za-z0-9]{4,40}) - Federal Bank')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('federal-debitcard-emandate-v1', 1, ARRAY['FEDBNK']::text[], 'spend', 'card', 'bank_account',
-        '^Hi, payment of INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) for (?<merchant>.+?) via e-mandate ID: (?<ref>[A-Za-z0-9]{4,40}) on Federal Bank Debit Card (?<card>[0-9]{4}) is processed successfully\.',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'Federal Bank debit card recurring e-mandate payment.')
+SELECT 'federal-debitcard-emandate-v1', 1, ARRAY['FEDBNK']::text[], 'spend', 'card', 'bank_account',
+       '^Hi, payment of INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) for (?<merchant>.+?) via e-mandate ID: (?<ref>[A-Za-z0-9]{4,40}) on Federal Bank Debit Card (?<card>[0-9]{4}) is processed successfully\.',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'Federal Bank debit card recurring e-mandate payment.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'federal-debitcard-emandate-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Hi, payment of INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) for (?<merchant>.+?) via e-mandate ID: (?<ref>[A-Za-z0-9]{4,40}) on Federal Bank Debit Card (?<card>[0-9]{4}) is processed successfully\.')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('federal-cc-spend-v1', 1, ARRAY['FEDBNK']::text[], 'spend', 'card', 'credit_card',
-        '^INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) spent on your credit card ending with (?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\. Available limit Rs\.(?<limit>[0-9,]+(?:\.[0-9]{1,2})?)',
-        '{"amount":{"group":"amt"},"available_limit":{"group":"limit"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'Federal Bank credit card spend with available limit.')
+SELECT 'federal-cc-spend-v1', 1, ARRAY['FEDBNK']::text[], 'spend', 'card', 'credit_card',
+       '^INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) spent on your credit card ending with (?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\. Available limit Rs\.(?<limit>[0-9,]+(?:\.[0-9]{1,2})?)',
+       '{"amount":{"group":"amt"},"available_limit":{"group":"limit"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'Federal Bank credit card spend with available limit.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'federal-cc-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^INR (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) spent on your credit card ending with (?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\. Available limit Rs\.(?<limit>[0-9,]+(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 
 -- templates-more/banks/indianbank.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('indianbank-acct-upi-credit-vpa-v1', 1, ARRAY['INDBNK']::text[], 'payment_received', 'upi', 'bank_account',
-        '^Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) credited to a/c \*(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}) by a/c linked to VPA (?<vpa>[A-Za-z0-9._\-]+@[A-Za-z0-9.]+) \(UPI Ref no (?<ref>[0-9]{12})\)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd/MM/yyyy","group":"date"},"upi_ref":{"group":"ref"},"vpa":{"group":"vpa"}}'::jsonb, 100, 'active', 'curated',
-        'Indian Bank UPI credit naming the payer''s VPA.')
+SELECT 'indianbank-acct-upi-credit-vpa-v1', 1, ARRAY['INDBNK']::text[], 'payment_received', 'upi', 'bank_account',
+       '^Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) credited to a/c \*(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}) by a/c linked to VPA (?<vpa>[A-Za-z0-9._\-]+@[A-Za-z0-9.]+) \(UPI Ref no (?<ref>[0-9]{12})\)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd/MM/yyyy","group":"date"},"upi_ref":{"group":"ref"},"vpa":{"group":"vpa"}}'::jsonb, 100, 'active', 'curated',
+       'Indian Bank UPI credit naming the payer''s VPA.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'indianbank-acct-upi-credit-vpa-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) credited to a/c \*(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}) by a/c linked to VPA (?<vpa>[A-Za-z0-9._\-]+@[A-Za-z0-9.]+) \(UPI Ref no (?<ref>[0-9]{12})\)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('indianbank-acct-upi-sent-v1', 1, ARRAY['INDBNK']::text[], 'spend', 'upi', 'bank_account',
-        '^Sent Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) from A/c \*(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) to (?<payee>.+?)\.RRN (?<ref>[0-9]{12})\.Avl Bal Rs\.(?<bal>[0-9,]+(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payee"},"txn_date":{"format":"dd-MM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'Indian Bank UPI payment (''Sent Rs.X from A/c *1234 ... to Y.RRN ...'').')
+SELECT 'indianbank-acct-upi-sent-v1', 1, ARRAY['INDBNK']::text[], 'spend', 'upi', 'bank_account',
+       '^Sent Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) from A/c \*(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) to (?<payee>.+?)\.RRN (?<ref>[0-9]{12})\.Avl Bal Rs\.(?<bal>[0-9,]+(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payee"},"txn_date":{"format":"dd-MM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'Indian Bank UPI payment (''Sent Rs.X from A/c *1234 ... to Y.RRN ...'').'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'indianbank-acct-upi-sent-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Sent Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) from A/c \*(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) to (?<payee>.+?)\.RRN (?<ref>[0-9]{12})\.Avl Bal Rs\.(?<bal>[0-9,]+(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('indianbank-acct-neft-credit-v1', 1, ARRAY['INDBNK']::text[], 'payment_received', 'bank_transfer', 'bank_account',
-        '^Rs\. (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) credited to A/c XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}) at (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) UTR:(?<ref>[A-Za-z0-9]{4,40})/NEFT/(?<payer>.+?) / Avl Bal- Rs\. (?<bal>[0-9,]+(?:\.[0-9]{1,2})?) CR',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payer"},"txn_date":{"format":"dd/MM/yyyy","group":"date"},"txn_ref":{"group":"ref"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'Indian Bank NEFT credit with UTR, remitter and balance.')
+SELECT 'indianbank-acct-neft-credit-v1', 1, ARRAY['INDBNK']::text[], 'payment_received', 'bank_transfer', 'bank_account',
+       '^Rs\. (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) credited to A/c XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}) at (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) UTR:(?<ref>[A-Za-z0-9]{4,40})/NEFT/(?<payer>.+?) / Avl Bal- Rs\. (?<bal>[0-9,]+(?:\.[0-9]{1,2})?) CR',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payer"},"txn_date":{"format":"dd/MM/yyyy","group":"date"},"txn_ref":{"group":"ref"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'Indian Bank NEFT credit with UTR, remitter and balance.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'indianbank-acct-neft-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Rs\. (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) credited to A/c XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}) at (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) UTR:(?<ref>[A-Za-z0-9]{4,40})/NEFT/(?<payer>.+?) / Avl Bal- Rs\. (?<bal>[0-9,]+(?:\.[0-9]{1,2})?) CR')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('indianbank-acct-deposit-v1', 1, ARRAY['INDBNK']::text[], 'payment_received', 'other', 'bank_account',
-        '^Rs\. ?(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) (?:deposited|credited) to a/c \*(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4})\.Indian Bank',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd/MM/yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'Indian Bank plain deposit or credit with no channel named.')
+SELECT 'indianbank-acct-deposit-v1', 1, ARRAY['INDBNK']::text[], 'payment_received', 'other', 'bank_account',
+       '^Rs\. ?(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) (?:deposited|credited) to a/c \*(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4})\.Indian Bank',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd/MM/yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'Indian Bank plain deposit or credit with no channel named.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'indianbank-acct-deposit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Rs\. ?(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) (?:deposited|credited) to a/c \*(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4})\.Indian Bank')))
 ON CONFLICT DO NOTHING;
 
 -- templates-more/banks/jupiter.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('jupiter-edge-cc-upi-spend-v1', 1, ARRAY['JTEDGE']::text[], 'spend', 'upi', 'credit_card',
-        '^Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) debited to your Edge CSB Bank RuPay Credit Card ending (?<card>[0-9]{4}) on (?<date>[0-9]{1,2}/[0-9]{1,2}/[0-9]{2}), (?<time>[0-9]{1,2}:[0-9]{2} [AP]M) - \(UPI Ref no\.(?<ref>[0-9]{12})\)',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"txn_date":{"format":"M/d/yy","group":"date"},"txn_time":{"format":"h:mm a","group":"time"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'Jupiter Edge CSB Bank RuPay credit card used on UPI (US-style month/day date, 12-hour time).')
+SELECT 'jupiter-edge-cc-upi-spend-v1', 1, ARRAY['JTEDGE']::text[], 'spend', 'upi', 'credit_card',
+       '^Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) debited to your Edge CSB Bank RuPay Credit Card ending (?<card>[0-9]{4}) on (?<date>[0-9]{1,2}/[0-9]{1,2}/[0-9]{2}), (?<time>[0-9]{1,2}:[0-9]{2} [AP]M) - \(UPI Ref no\.(?<ref>[0-9]{12})\)',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"txn_date":{"format":"M/d/yy","group":"date"},"txn_time":{"format":"h:mm a","group":"time"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'Jupiter Edge CSB Bank RuPay credit card used on UPI (US-style month/day date, 12-hour time).'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'jupiter-edge-cc-upi-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) debited to your Edge CSB Bank RuPay Credit Card ending (?<card>[0-9]{4}) on (?<date>[0-9]{1,2}/[0-9]{1,2}/[0-9]{2}), (?<time>[0-9]{1,2}:[0-9]{2} [AP]M) - \(UPI Ref no\.(?<ref>[0-9]{12})\)')))
 ON CONFLICT DO NOTHING;
 
 -- templates-more/banks/pnb.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('pnb-acct-debit-bal-v1', 1, ARRAY['PNBSMS']::text[], 'spend', 'other', 'bank_account',
-        '^Ac XX(?<acct>[0-9]{3,6}) Debited with Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?), (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\. Aval Bal Rs\.(?<bal>[0-9,]+(?:\.[0-9]{1,2})?) CR\.',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'PNB savings or current account debit with no channel named, with available balance.')
+SELECT 'pnb-acct-debit-bal-v1', 1, ARRAY['PNBSMS']::text[], 'spend', 'other', 'bank_account',
+       '^Ac XX(?<acct>[0-9]{3,6}) Debited with Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?), (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\. Aval Bal Rs\.(?<bal>[0-9,]+(?:\.[0-9]{1,2})?) CR\.',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'PNB savings or current account debit with no channel named, with available balance.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'pnb-acct-debit-bal-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Ac XX(?<acct>[0-9]{3,6}) Debited with Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?), (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\. Aval Bal Rs\.(?<bal>[0-9,]+(?:\.[0-9]{1,2})?) CR\.')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('pnb-acct-upi-credit-v1', 1, ARRAY['PNBSMS']::text[], 'payment_received', 'upi', 'bank_account',
-        '^Ac XX(?<acct>[0-9]{3,6}) Credited with Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) thru UPI \. Aval Bal Rs\.(?<bal>[0-9,]+(?:\.[0-9]{1,2})?) CR\. \(UPI Ref ID:(?<ref>[0-9]{12})\)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'PNB account credit through UPI, long form with balance and UPI reference.')
+SELECT 'pnb-acct-upi-credit-v1', 1, ARRAY['PNBSMS']::text[], 'payment_received', 'upi', 'bank_account',
+       '^Ac XX(?<acct>[0-9]{3,6}) Credited with Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) thru UPI \. Aval Bal Rs\.(?<bal>[0-9,]+(?:\.[0-9]{1,2})?) CR\. \(UPI Ref ID:(?<ref>[0-9]{12})\)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'PNB account credit through UPI, long form with balance and UPI reference.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'pnb-acct-upi-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Ac XX(?<acct>[0-9]{3,6}) Credited with Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) thru UPI \. Aval Bal Rs\.(?<bal>[0-9,]+(?:\.[0-9]{1,2})?) CR\. \(UPI Ref ID:(?<ref>[0-9]{12})\)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('pnb-acct-upi-debit-inr-v1', 1, ARRAY['PNBSMS']::text[], 'spend', 'upi', 'bank_account',
-        '^A/c X+(?<acct>[0-9]{3,6}) debited (?:INR |₹)(?<amt>[0-9,]+(?:\.[0-9]{1,2})?)(?: Dt (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}))? to (?<payee>.+?) thru UPI:(?<ref>[0-9]{12})\.{1,2} ?Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)-PNB',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payee"},"txn_date":{"format":"dd-MM-yy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'PNB account UPI debit, short form (''debited INR ... to X thru UPI:''), date optional.')
+SELECT 'pnb-acct-upi-debit-inr-v1', 1, ARRAY['PNBSMS']::text[], 'spend', 'upi', 'bank_account',
+       '^A/c X+(?<acct>[0-9]{3,6}) debited (?:INR |₹)(?<amt>[0-9,]+(?:\.[0-9]{1,2})?)(?: Dt (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}))? to (?<payee>.+?) thru UPI:(?<ref>[0-9]{12})\.{1,2} ?Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)-PNB',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payee"},"txn_date":{"format":"dd-MM-yy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'PNB account UPI debit, short form (''debited INR ... to X thru UPI:''), date optional.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'pnb-acct-upi-debit-inr-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^A/c X+(?<acct>[0-9]{3,6}) debited (?:INR |₹)(?<amt>[0-9,]+(?:\.[0-9]{1,2})?)(?: Dt (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}))? to (?<payee>.+?) thru UPI:(?<ref>[0-9]{12})\.{1,2} ?Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)-PNB')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('pnb-acct-upi-credit-inr-v1', 1, ARRAY['PNBSMS']::text[], 'payment_received', 'upi', 'bank_account',
-        '^A/c X+(?<acct>[0-9]{3,6}) credited (?:INR |₹)(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) From (?<payer>.+?)/UPI:(?<ref>[0-9]{12})\. ?Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)-PNB',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payer"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'PNB account UPI credit, short form (''credited INR ... From X/UPI:'').')
+SELECT 'pnb-acct-upi-credit-inr-v1', 1, ARRAY['PNBSMS']::text[], 'payment_received', 'upi', 'bank_account',
+       '^A/c X+(?<acct>[0-9]{3,6}) credited (?:INR |₹)(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) From (?<payer>.+?)/UPI:(?<ref>[0-9]{12})\. ?Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)-PNB',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payer"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'PNB account UPI credit, short form (''credited INR ... From X/UPI:'').'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'pnb-acct-upi-credit-inr-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^A/c X+(?<acct>[0-9]{3,6}) credited (?:INR |₹)(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) From (?<payer>.+?)/UPI:(?<ref>[0-9]{12})\. ?Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)-PNB')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('pnb-acct-imps-debit-v1', 1, ARRAY['PNBSMS']::text[], 'spend', 'bank_transfer', 'bank_account',
-        '^Your a/c no XX(?<acct>[0-9]{3,6}) is debited for Rs (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) and a/c XX[0-9]+ credited \(IMPS Ref no (?<ref>[0-9]{12})\)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MM-yy","group":"date"},"txn_ref":{"group":"ref"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'PNB IMPS transfer out of the account.')
+SELECT 'pnb-acct-imps-debit-v1', 1, ARRAY['PNBSMS']::text[], 'spend', 'bank_transfer', 'bank_account',
+       '^Your a/c no XX(?<acct>[0-9]{3,6}) is debited for Rs (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) and a/c XX[0-9]+ credited \(IMPS Ref no (?<ref>[0-9]{12})\)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MM-yy","group":"date"},"txn_ref":{"group":"ref"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'PNB IMPS transfer out of the account.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'pnb-acct-imps-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Your a/c no XX(?<acct>[0-9]{3,6}) is debited for Rs (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) and a/c XX[0-9]+ credited \(IMPS Ref no (?<ref>[0-9]{12})\)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('pnb-acct-imps-credit-v1', 1, ARRAY['PNBSMS']::text[], 'payment_received', 'bank_transfer', 'bank_account',
-        '^Your a/c no XX(?<acct>[0-9]{3,6}) is credited by Rs (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) \(IMPS Ref no (?<ref>[0-9]{12})\)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'PNB IMPS credit into the account.')
+SELECT 'pnb-acct-imps-credit-v1', 1, ARRAY['PNBSMS']::text[], 'payment_received', 'bank_transfer', 'bank_account',
+       '^Your a/c no XX(?<acct>[0-9]{3,6}) is credited by Rs (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) \(IMPS Ref no (?<ref>[0-9]{12})\)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'PNB IMPS credit into the account.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'pnb-acct-imps-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Your a/c no XX(?<acct>[0-9]{3,6}) is credited by Rs (?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) \(IMPS Ref no (?<ref>[0-9]{12})\)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('pnb-debitcard-merchant-spend-v1', 1, ARRAY['PNBSMS']::text[], 'spend', 'card', 'bank_account',
-        '^Ac XX(?<acct>[0-9]{3,6}) Debited by (?:INR |₹)(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) thru Debitcard X+(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\. Aval Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'PNB debit card purchase naming the merchant.')
+SELECT 'pnb-debitcard-merchant-spend-v1', 1, ARRAY['PNBSMS']::text[], 'spend', 'card', 'bank_account',
+       '^Ac XX(?<acct>[0-9]{3,6}) Debited by (?:INR |₹)(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) thru Debitcard X+(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\. Aval Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'PNB debit card purchase naming the merchant.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'pnb-debitcard-merchant-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Ac XX(?<acct>[0-9]{3,6}) Debited by (?:INR |₹)(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) thru Debitcard X+(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\. Aval Bal INR (?<bal>[0-9,]+(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('pnb-cc-upi-spend-v1', 1, ARRAY['PNBCCD']::text[], 'spend', 'upi', 'credit_card',
-        '^PNB Credit Card (?<card>[0-9]{4}) debited with Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) \[CODE:[A-Za-z0-9]+\] at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}) through UPI: (?<ref>[0-9]{12}) Avl limit Rs\. (?<limit>[0-9,]+(?:\.[0-9]{1,2})?)\.',
-        '{"amount":{"group":"amt"},"available_limit":{"group":"limit"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"HH:mm","group":"time"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'PNB RuPay credit card used on UPI, with available limit.')
+SELECT 'pnb-cc-upi-spend-v1', 1, ARRAY['PNBCCD']::text[], 'spend', 'upi', 'credit_card',
+       '^PNB Credit Card (?<card>[0-9]{4}) debited with Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) \[CODE:[A-Za-z0-9]+\] at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}) through UPI: (?<ref>[0-9]{12}) Avl limit Rs\. (?<limit>[0-9,]+(?:\.[0-9]{1,2})?)\.',
+       '{"amount":{"group":"amt"},"available_limit":{"group":"limit"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"HH:mm","group":"time"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'PNB RuPay credit card used on UPI, with available limit.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'pnb-cc-upi-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^PNB Credit Card (?<card>[0-9]{4}) debited with Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) \[CODE:[A-Za-z0-9]+\] at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}) through UPI: (?<ref>[0-9]{12}) Avl limit Rs\. (?<limit>[0-9,]+(?:\.[0-9]{1,2})?)\.')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('pnb-cc-payment-received-v1', 1, ARRAY['PNBCCD']::text[], 'payment_received', 'other', 'credit_card',
-        '^Thank you Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?)/- has been received as payment towards your PNB credit card XX(?<card>[0-9]{4}) via (?:.+?)\. Your available credit limit is Rs\.(?<limit>[0-9,]+(?:\.[0-9]{1,2})?)\.',
-        '{"amount":{"group":"amt"},"available_limit":{"group":"limit"},"card_last4":{"group":"card"}}'::jsonb, 100, 'active', 'curated',
-        'PNB credit card bill payment received, with available limit.')
+SELECT 'pnb-cc-payment-received-v1', 1, ARRAY['PNBCCD']::text[], 'payment_received', 'other', 'credit_card',
+       '^Thank you Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?)/- has been received as payment towards your PNB credit card XX(?<card>[0-9]{4}) via (?:.+?)\. Your available credit limit is Rs\.(?<limit>[0-9,]+(?:\.[0-9]{1,2})?)\.',
+       '{"amount":{"group":"amt"},"available_limit":{"group":"limit"},"card_last4":{"group":"card"}}'::jsonb, 100, 'active', 'curated',
+       'PNB credit card bill payment received, with available limit.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'pnb-cc-payment-received-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Thank you Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?)/- has been received as payment towards your PNB credit card XX(?<card>[0-9]{4}) via (?:.+?)\. Your available credit limit is Rs\.(?<limit>[0-9,]+(?:\.[0-9]{1,2})?)\.')))
 ON CONFLICT DO NOTHING;
 
 -- templates-more/banks/uco.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('uco-acct-upi-debit-v1', 1, ARRAY['UCOBNK']::text[], 'spend', 'upi', 'bank_account',
-        '^A/c XX(?<acct>[0-9]{3,6}) Debited with Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) by UCO-UPI\.Avl Bal (?:Rs\.(?<bal>[0-9,]+(?:\.[0-9]{1,2})?)|unavailable)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'UCO Bank UPI debit; balance may be printed as ''unavailable''.')
+SELECT 'uco-acct-upi-debit-v1', 1, ARRAY['UCOBNK']::text[], 'spend', 'upi', 'bank_account',
+       '^A/c XX(?<acct>[0-9]{3,6}) Debited with Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) by UCO-UPI\.Avl Bal (?:Rs\.(?<bal>[0-9,]+(?:\.[0-9]{1,2})?)|unavailable)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'UCO Bank UPI debit; balance may be printed as ''unavailable''.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'uco-acct-upi-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^A/c XX(?<acct>[0-9]{3,6}) Debited with Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) by UCO-UPI\.Avl Bal (?:Rs\.(?<bal>[0-9,]+(?:\.[0-9]{1,2})?)|unavailable)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('uco-acct-upi-credit-v1', 1, ARRAY['UCOBNK']::text[], 'payment_received', 'upi', 'bank_account',
-        '^A/c XX(?<acct>[0-9]{3,6}) Credited with Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) by UCO-UPI\.Avl Bal (?:Rs\.(?<bal>[0-9,]+(?:\.[0-9]{1,2})?)|unavailable)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'UCO Bank UPI credit; balance may be printed as ''unavailable''.')
+SELECT 'uco-acct-upi-credit-v1', 1, ARRAY['UCOBNK']::text[], 'payment_received', 'upi', 'bank_account',
+       '^A/c XX(?<acct>[0-9]{3,6}) Credited with Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) by UCO-UPI\.Avl Bal (?:Rs\.(?<bal>[0-9,]+(?:\.[0-9]{1,2})?)|unavailable)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'UCO Bank UPI credit; balance may be printed as ''unavailable''.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'uco-acct-upi-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^A/c XX(?<acct>[0-9]{3,6}) Credited with Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) by UCO-UPI\.Avl Bal (?:Rs\.(?<bal>[0-9,]+(?:\.[0-9]{1,2})?)|unavailable)')))
 ON CONFLICT DO NOTHING;
 
 -- templates-more/banks/union.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('union-acct-debit-ref-v1', 1, ARRAY['UNIONB']::text[], 'spend', 'other', 'bank_account',
-        '^A/c \*(?<acct>[0-9]{3,6}) Debited for Rs:(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) by (?:.+?) ref no (?<ref>[0-9]{6,20}) Avl Bal Rs:(?<bal>[0-9,]+(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_ref":{"group":"ref"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'Union Bank of India account debit with channel, reference and balance (''Debited for Rs:...'').')
+SELECT 'union-acct-debit-ref-v1', 1, ARRAY['UNIONB']::text[], 'spend', 'other', 'bank_account',
+       '^A/c \*(?<acct>[0-9]{3,6}) Debited for Rs:(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) by (?:.+?) ref no (?<ref>[0-9]{6,20}) Avl Bal Rs:(?<bal>[0-9,]+(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_ref":{"group":"ref"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'Union Bank of India account debit with channel, reference and balance (''Debited for Rs:...'').'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'union-acct-debit-ref-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^A/c \*(?<acct>[0-9]{3,6}) Debited for Rs:(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) by (?:.+?) ref no (?<ref>[0-9]{6,20}) Avl Bal Rs:(?<bal>[0-9,]+(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('union-acct-dr-short-v1', 1, ARRAY['UNIONB']::text[], 'spend', 'other', 'bank_account',
-        '^Union Bank of India A/c\*(?<acct>[0-9]{3,6}) Dr Rs(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}) by MB (?<ref>[0-9]{6,20}) (?<payee>.+?), Bal Rs(?<bal>[0-9,]+(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payee"},"txn_date":{"format":"dd-MM-yy","group":"date"},"txn_ref":{"group":"ref"},"txn_time":{"format":"HH:mm","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'Union Bank of India short-form mobile-banking debit (''A/c*1234 Dr Rs... by MB <ref> <payee>, Bal'').')
+SELECT 'union-acct-dr-short-v1', 1, ARRAY['UNIONB']::text[], 'spend', 'other', 'bank_account',
+       '^Union Bank of India A/c\*(?<acct>[0-9]{3,6}) Dr Rs(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}) by MB (?<ref>[0-9]{6,20}) (?<payee>.+?), Bal Rs(?<bal>[0-9,]+(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payee"},"txn_date":{"format":"dd-MM-yy","group":"date"},"txn_ref":{"group":"ref"},"txn_time":{"format":"HH:mm","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'Union Bank of India short-form mobile-banking debit (''A/c*1234 Dr Rs... by MB <ref> <payee>, Bal'').'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'union-acct-dr-short-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Union Bank of India A/c\*(?<acct>[0-9]{3,6}) Dr Rs(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}) by MB (?<ref>[0-9]{6,20}) (?<payee>.+?), Bal Rs(?<bal>[0-9,]+(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('union-acct-cr-short-v1', 1, ARRAY['UNIONB']::text[], 'payment_received', 'other', 'bank_account',
-        '^Union Bank of India A/c\*(?<acct>[0-9]{3,6}) Cr Rs(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}) by MB (?<ref>[0-9]{6,20}) (?<payer>.+?), Bal Rs(?<bal>[0-9,]+(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payer"},"txn_date":{"format":"dd-MM-yy","group":"date"},"txn_ref":{"group":"ref"},"txn_time":{"format":"HH:mm","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'Union Bank of India short-form mobile-banking credit.')
+SELECT 'union-acct-cr-short-v1', 1, ARRAY['UNIONB']::text[], 'payment_received', 'other', 'bank_account',
+       '^Union Bank of India A/c\*(?<acct>[0-9]{3,6}) Cr Rs(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}) by MB (?<ref>[0-9]{6,20}) (?<payer>.+?), Bal Rs(?<bal>[0-9,]+(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"payer"},"txn_date":{"format":"dd-MM-yy","group":"date"},"txn_ref":{"group":"ref"},"txn_time":{"format":"HH:mm","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'Union Bank of India short-form mobile-banking credit.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'union-acct-cr-short-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Union Bank of India A/c\*(?<acct>[0-9]{3,6}) Cr Rs(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}) by MB (?<ref>[0-9]{6,20}) (?<payer>.+?), Bal Rs(?<bal>[0-9,]+(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 
 -- templates-more/cards/bobcard.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('bobcard-cc-spend-v1', 1, ARRAY['BOBCRD']::text[], 'spend', 'card', 'credit_card',
-        '^ALERT: INR ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) (?:is )?spent on your BOBCARD ending (?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})(?: (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}))?\.(?: Available credit limit is Rs\.? ?(?<limit>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)(?:, Current outstanding is Rs\.? ?(?<out>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?)?',
-        '{"amount":{"group":"amt"},"available_limit":{"group":"limit"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"total_outstanding":{"group":"out"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'BOBCARD credit card spend: ''ALERT: INR X [is] spent on your BOBCARD ending NNNN at MERCHANT on dd-mm-yyyy[ HH:mm:ss].'' with optional available limit and current outstanding. UPI spends on a RuPay BOBCARD use the same text, so they are recorded as rail card.')
+SELECT 'bobcard-cc-spend-v1', 1, ARRAY['BOBCRD']::text[], 'spend', 'card', 'credit_card',
+       '^ALERT: INR ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) (?:is )?spent on your BOBCARD ending (?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})(?: (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}))?\.(?: Available credit limit is Rs\.? ?(?<limit>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)(?:, Current outstanding is Rs\.? ?(?<out>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?)?',
+       '{"amount":{"group":"amt"},"available_limit":{"group":"limit"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"total_outstanding":{"group":"out"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'BOBCARD credit card spend: ''ALERT: INR X [is] spent on your BOBCARD ending NNNN at MERCHANT on dd-mm-yyyy[ HH:mm:ss].'' with optional available limit and current outstanding. UPI spends on a RuPay BOBCARD use the same text, so they are recorded as rail card.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'bobcard-cc-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^ALERT: INR ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) (?:is )?spent on your BOBCARD ending (?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})(?: (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}))?\.(?: Available credit limit is Rs\.? ?(?<limit>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)(?:, Current outstanding is Rs\.? ?(?<out>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?)?')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('bobcard-cc-payment-received-v1', 1, ARRAY['BOBCRD']::text[], 'payment_received', 'other', 'credit_card',
-        '^(?:Update: )?Payment of Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) received for your BOBCARD ending (?<card>[0-9]{4}) on (?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"txn_date":{"format":"yyyy-MM-dd","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'BOBCARD bill payment received, with or without the ''Update: '' prefix.')
+SELECT 'bobcard-cc-payment-received-v1', 1, ARRAY['BOBCRD']::text[], 'payment_received', 'other', 'credit_card',
+       '^(?:Update: )?Payment of Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) received for your BOBCARD ending (?<card>[0-9]{4}) on (?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"txn_date":{"format":"yyyy-MM-dd","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'BOBCARD bill payment received, with or without the ''Update: '' prefix.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'bobcard-cc-payment-received-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^(?:Update: )?Payment of Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) received for your BOBCARD ending (?<card>[0-9]{4}) on (?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('bobcard-cc-statement-v1', 1, ARRAY['BOBCRD']::text[], 'statement_generated', NULL, 'credit_card',
-        '^Statement for BOBCARD [Xx*]{2,4}(?<card>[0-9]{4}) for [A-Za-z]{3}[0-9]{2} is generated\. Pay Total: Rs\.? ?(?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) or Min Due: Rs\.? ?(?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) by (?<due>[0-9]{2}-[0-9]{2}-[0-9]{2})\.',
-        '{"card_last4":{"group":"card"},"due_date":{"format":"dd-MM-yy","group":"due"},"minimum_due":{"group":"min"},"total_due":{"group":"total"}}'::jsonb, 100, 'active', 'curated',
-        'BOBCARD statement generated: ''Statement for BOBCARD **NNNN for NOV26 is generated. Pay Total: Rs X or Min Due: Rs Y by dd-mm-yy.''')
+SELECT 'bobcard-cc-statement-v1', 1, ARRAY['BOBCRD']::text[], 'statement_generated', NULL, 'credit_card',
+       '^Statement for BOBCARD [Xx*]{2,4}(?<card>[0-9]{4}) for [A-Za-z]{3}[0-9]{2} is generated\. Pay Total: Rs\.? ?(?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) or Min Due: Rs\.? ?(?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) by (?<due>[0-9]{2}-[0-9]{2}-[0-9]{2})\.',
+       '{"card_last4":{"group":"card"},"due_date":{"format":"dd-MM-yy","group":"due"},"minimum_due":{"group":"min"},"total_due":{"group":"total"}}'::jsonb, 100, 'active', 'curated',
+       'BOBCARD statement generated: ''Statement for BOBCARD **NNNN for NOV26 is generated. Pay Total: Rs X or Min Due: Rs Y by dd-mm-yy.'''
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'bobcard-cc-statement-v1'
+                   OR (event_type = 'statement_generated' AND md5(pattern) = md5('^Statement for BOBCARD [Xx*]{2,4}(?<card>[0-9]{4}) for [A-Za-z]{3}[0-9]{2} is generated\. Pay Total: Rs\.? ?(?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) or Min Due: Rs\.? ?(?<min>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) by (?<due>[0-9]{2}-[0-9]{2}-[0-9]{2})\.')))
 ON CONFLICT DO NOTHING;
 
 -- templates-more/cards/federal.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('federal-debitcard-spend-v1', 1, ARRAY['FEDBNK']::text[], 'spend', 'card', 'bank_account',
-        '^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) debited via card [Xx*]{2,12}(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\.(?: Current Bal: ?Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
-        '{"amount":{"group":"amt"},"available_balance":{"group":"bal"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'Federal Bank debit card purchase: ''Rs X debited via card XX**NNNN at MERCHANT on dd-mm-yyyy HH:mm:ss. Current Bal: Rs.Y -Federal Bank''. Complements db/seeds/templates-more/banks/templates/federal.json, which does not cover this format.')
+SELECT 'federal-debitcard-spend-v1', 1, ARRAY['FEDBNK']::text[], 'spend', 'card', 'bank_account',
+       '^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) debited via card [Xx*]{2,12}(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\.(?: Current Bal: ?Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
+       '{"amount":{"group":"amt"},"available_balance":{"group":"bal"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'Federal Bank debit card purchase: ''Rs X debited via card XX**NNNN at MERCHANT on dd-mm-yyyy HH:mm:ss. Current Bal: Rs.Y -Federal Bank''. Complements db/seeds/templates-more/banks/templates/federal.json, which does not cover this format.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'federal-debitcard-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) debited via card [Xx*]{2,12}(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\.(?: Current Bal: ?Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('federal-acct-cdm-deposit-v1', 1, ARRAY['FEDBNK']::text[], 'payment_received', 'other', 'bank_account',
-        '^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) deposited to your A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) via CDM on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\.(?: Bal:? ?Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"ddMMMyyyy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'Federal Bank cash deposit machine credit: ''Rs X deposited to your A/c XXNNNN via CDM on 19JAN2026 HH:mm:ss. Bal:Rs Y -Federal Bank''.')
+SELECT 'federal-acct-cdm-deposit-v1', 1, ARRAY['FEDBNK']::text[], 'payment_received', 'other', 'bank_account',
+       '^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) deposited to your A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) via CDM on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\.(?: Bal:? ?Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"ddMMMyyyy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'Federal Bank cash deposit machine credit: ''Rs X deposited to your A/c XXNNNN via CDM on 19JAN2026 HH:mm:ss. Bal:Rs Y -Federal Bank''.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'federal-acct-cdm-deposit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) deposited to your A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) via CDM on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\.(?: Bal:? ?Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('federal-acct-cdm-credit-compact-v1', 1, ARRAY['FEDBNK']::text[], 'payment_received', 'other', 'bank_account',
-        '^Hi, ?Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) ?credited in your A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) using cash deposit machine(?: at [^.]{1,60})?\.(?: Current Bal: ?Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"ddMMMyyyy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'Federal Bank cash deposit machine credit, compact wording: ''Hi,Rs.Xcredited in your A/c XXNNNN on 15JAN2026 HH:mm:ss using cash deposit machine at LOCATION. Current Bal: Rs.Y - Federal Bank''.')
+SELECT 'federal-acct-cdm-credit-compact-v1', 1, ARRAY['FEDBNK']::text[], 'payment_received', 'other', 'bank_account',
+       '^Hi, ?Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) ?credited in your A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) using cash deposit machine(?: at [^.]{1,60})?\.(?: Current Bal: ?Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"ddMMMyyyy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'Federal Bank cash deposit machine credit, compact wording: ''Hi,Rs.Xcredited in your A/c XXNNNN on 15JAN2026 HH:mm:ss using cash deposit machine at LOCATION. Current Bal: Rs.Y - Federal Bank''.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'federal-acct-cdm-credit-compact-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Hi, ?Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) ?credited in your A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) using cash deposit machine(?: at [^.]{1,60})?\.(?: Current Bal: ?Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('federal-acct-credit-fedsms-v1', 1, ARRAY['FEDSMS']::text[], 'payment_received', 'other', 'bank_account',
-        '^Dear Customer, Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) credited to your A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\. ?BAL-? ?Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"ddMMMyyyy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
-        'Federal Bank account credit from the FEDSMS header: ''Dear Customer, Rs.X credited to your A/c XXNNNN on 01JAN2026 HH:mm:ss. BAL-Rs.Y-Federal Bank''. The SMS names no channel.')
+SELECT 'federal-acct-credit-fedsms-v1', 1, ARRAY['FEDSMS']::text[], 'payment_received', 'other', 'bank_account',
+       '^Dear Customer, Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) credited to your A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\. ?BAL-? ?Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"ddMMMyyyy","group":"date"},"txn_time":{"format":"HH:mm:ss","group":"time"}}'::jsonb, 100, 'active', 'curated',
+       'Federal Bank account credit from the FEDSMS header: ''Dear Customer, Rs.X credited to your A/c XXNNNN on 01JAN2026 HH:mm:ss. BAL-Rs.Y-Federal Bank''. The SMS names no channel.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'federal-acct-credit-fedsms-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Dear Customer, Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) credited to your A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\. ?BAL-? ?Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 
 -- templates-more/cards/idbi.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('idbi-acct-upi-debit-v1', 1, ARRAY['IDBIBK']::text[], 'spend', 'upi', 'bank_account',
-        '^IDBI Bank Acct [Xx*]{1,12}(?<acct>[0-9]{3,6}) debited for Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}); (?:Bal Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) )?(?<merchant>.+?) credited\. UPI:? ?(?<ref>[0-9]{12})',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'IDBI Bank UPI debit: ''IDBI Bank Acct XXNNNN debited for Rs X on dd-Mon-yy; [Bal Rs Y ]PAYEE credited. UPI:N.'' In the other ordering the balance comes after the UPI reference and is not captured.')
+SELECT 'idbi-acct-upi-debit-v1', 1, ARRAY['IDBIBK']::text[], 'spend', 'upi', 'bank_account',
+       '^IDBI Bank Acct [Xx*]{1,12}(?<acct>[0-9]{3,6}) debited for Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}); (?:Bal Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) )?(?<merchant>.+?) credited\. UPI:? ?(?<ref>[0-9]{12})',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'IDBI Bank UPI debit: ''IDBI Bank Acct XXNNNN debited for Rs X on dd-Mon-yy; [Bal Rs Y ]PAYEE credited. UPI:N.'' In the other ordering the balance comes after the UPI reference and is not captured.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'idbi-acct-upi-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^IDBI Bank Acct [Xx*]{1,12}(?<acct>[0-9]{3,6}) debited for Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}); (?:Bal Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) )?(?<merchant>.+?) credited\. UPI:? ?(?<ref>[0-9]{12})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('idbi-acct-upi-credit-v1', 1, ARRAY['IDBIBK']::text[], 'payment_received', 'upi', 'bank_account',
-        '^Dear Customer, Acct [Xx*]{1,12}(?<acct>[0-9]{3,6}) is credited with Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) from (?<merchant>.+?)\. UPI:? ?(?<ref>[0-9]{12})(?: Avl Bal Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'IDBI Bank UPI credit: ''Dear Customer, Acct XXNNNN is credited with Rs X on dd-Mon-yy from PAYER. UPI:N Avl Bal Rs Y-IDBI Bank''.')
+SELECT 'idbi-acct-upi-credit-v1', 1, ARRAY['IDBIBK']::text[], 'payment_received', 'upi', 'bank_account',
+       '^Dear Customer, Acct [Xx*]{1,12}(?<acct>[0-9]{3,6}) is credited with Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) from (?<merchant>.+?)\. UPI:? ?(?<ref>[0-9]{12})(?: Avl Bal Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'IDBI Bank UPI credit: ''Dear Customer, Acct XXNNNN is credited with Rs X on dd-Mon-yy from PAYER. UPI:N Avl Bal Rs Y-IDBI Bank''.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'idbi-acct-upi-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Dear Customer, Acct [Xx*]{1,12}(?<acct>[0-9]{3,6}) is credited with Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) from (?<merchant>.+?)\. UPI:? ?(?<ref>[0-9]{12})(?: Avl Bal Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('idbi-acct-credit-v1', 1, ARRAY['IDBIBK']::text[], 'payment_received', 'other', 'bank_account',
-        '^IDBI Bank Acct [Xx*]{1,12}(?<acct>[0-9]{3,6}) credited with Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\. ?Bal Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'IDBI Bank account credit with balance and no channel named: ''IDBI Bank Acct XXNNNN credited with Rs X on dd-Mon-yy. Bal Rs Y -IDBI Bank''.')
+SELECT 'idbi-acct-credit-v1', 1, ARRAY['IDBIBK']::text[], 'payment_received', 'other', 'bank_account',
+       '^IDBI Bank Acct [Xx*]{1,12}(?<acct>[0-9]{3,6}) credited with Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\. ?Bal Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'IDBI Bank account credit with balance and no channel named: ''IDBI Bank Acct XXNNNN credited with Rs X on dd-Mon-yy. Bal Rs Y -IDBI Bank''.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'idbi-acct-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^IDBI Bank Acct [Xx*]{1,12}(?<acct>[0-9]{3,6}) credited with Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\. ?Bal Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 
 -- templates-more/cards/onecard.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('onecard-cc-spent-at-v1', 1, ARRAY['ONECRD']::text[], 'spend', 'card', 'credit_card',
-        '^(?:[^!]{1,40}! )?Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent at (?<merchant>.+?) on your [A-Za-z][A-Za-z ]{0,40}? One Credit Card (?:ending in )?[Xx]{2,4}(?<card>[0-9]{4})',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"}}'::jsonb, 100, 'active', 'curated',
-        'OneCard spend: ''[Catchphrase! ]Rs. X spent at MERCHANT on your <partner bank> One Credit Card xxXXNNNN.'' The partner bank name (BOBCARD, Federal Bank, ...) varies.')
+SELECT 'onecard-cc-spent-at-v1', 1, ARRAY['ONECRD']::text[], 'spend', 'card', 'credit_card',
+       '^(?:[^!]{1,40}! )?Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent at (?<merchant>.+?) on your [A-Za-z][A-Za-z ]{0,40}? One Credit Card (?:ending in )?[Xx]{2,4}(?<card>[0-9]{4})',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"}}'::jsonb, 100, 'active', 'curated',
+       'OneCard spend: ''[Catchphrase! ]Rs. X spent at MERCHANT on your <partner bank> One Credit Card xxXXNNNN.'' The partner bank name (BOBCARD, Federal Bank, ...) varies.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'onecard-cc-spent-at-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^(?:[^!]{1,40}! )?Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent at (?<merchant>.+?) on your [A-Za-z][A-Za-z ]{0,40}? One Credit Card (?:ending in )?[Xx]{2,4}(?<card>[0-9]{4})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('onecard-cc-youve-spent-v1', 1, ARRAY['ONECRD']::text[], 'spend', 'card', 'credit_card',
-        '^(?:[^!]{1,40}! )?You[’'']ve (?:spent|paid) (?<cur>Rs\.?|INR|[A-Z]{3}) ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) at (?<merchant>.+?) with your [A-Za-z][A-Za-z ]{0,40}? One Credit Card (?:ending in )?[Xx]{2,4}(?<card>[0-9]{4})',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"currency":{"group":"cur"},"merchant":{"group":"merchant"}}'::jsonb, 100, 'active', 'curated',
-        'OneCard spend: ''[Catchphrase! ]You''ve spent Rs. X at MERCHANT with your <partner bank> One Credit Card ending in XXNNNN'', and the foreign-currency form ''You''ve paid USD X at ...''.')
+SELECT 'onecard-cc-youve-spent-v1', 1, ARRAY['ONECRD']::text[], 'spend', 'card', 'credit_card',
+       '^(?:[^!]{1,40}! )?You[’'']ve (?:spent|paid) (?<cur>Rs\.?|INR|[A-Z]{3}) ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) at (?<merchant>.+?) with your [A-Za-z][A-Za-z ]{0,40}? One Credit Card (?:ending in )?[Xx]{2,4}(?<card>[0-9]{4})',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"currency":{"group":"cur"},"merchant":{"group":"merchant"}}'::jsonb, 100, 'active', 'curated',
+       'OneCard spend: ''[Catchphrase! ]You''ve spent Rs. X at MERCHANT with your <partner bank> One Credit Card ending in XXNNNN'', and the foreign-currency form ''You''ve paid USD X at ...''.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'onecard-cc-youve-spent-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^(?:[^!]{1,40}! )?You[’'']ve (?:spent|paid) (?<cur>Rs\.?|INR|[A-Z]{3}) ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) at (?<merchant>.+?) with your [A-Za-z][A-Za-z ]{0,40}? One Credit Card (?:ending in )?[Xx]{2,4}(?<card>[0-9]{4})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('onecard-cc-bill-cleared-v1', 1, ARRAY['ONECRD']::text[], 'spend', 'card', 'credit_card',
-        '^Your bill of Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) at (?<merchant>.+?) has been cleared with your [A-Za-z][A-Za-z ]{0,40}? One Credit Card (?:ending in )?[Xx]{2,4}(?<card>[0-9]{4})',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"}}'::jsonb, 100, 'active', 'curated',
-        'OneCard recurring or biller charge: ''Your bill of Rs. X at MERCHANT has been cleared with your <partner bank> One Credit Card ending in XXNNNN.''')
+SELECT 'onecard-cc-bill-cleared-v1', 1, ARRAY['ONECRD']::text[], 'spend', 'card', 'credit_card',
+       '^Your bill of Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) at (?<merchant>.+?) has been cleared with your [A-Za-z][A-Za-z ]{0,40}? One Credit Card (?:ending in )?[Xx]{2,4}(?<card>[0-9]{4})',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"}}'::jsonb, 100, 'active', 'curated',
+       'OneCard recurring or biller charge: ''Your bill of Rs. X at MERCHANT has been cleared with your <partner bank> One Credit Card ending in XXNNNN.'''
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'onecard-cc-bill-cleared-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Your bill of Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) at (?<merchant>.+?) has been cleared with your [A-Za-z][A-Za-z ]{0,40}? One Credit Card (?:ending in )?[Xx]{2,4}(?<card>[0-9]{4})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('onecard-cc-transfer-v1', 1, ARRAY['ONECRD']::text[], 'spend', 'card', 'credit_card',
-        '^Transfer of Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<merchant>.+?) completed via your [A-Za-z][A-Za-z ]{0,40}? One Credit Card (?:ending in )?[Xx]{2,4}(?<card>[0-9]{4})',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"}}'::jsonb, 100, 'active', 'curated',
-        'OneCard wallet or payment-gateway charge: ''Transfer of Rs. X on MERCHANT completed via your <partner bank> One Credit Card xxXXNNNN.''')
+SELECT 'onecard-cc-transfer-v1', 1, ARRAY['ONECRD']::text[], 'spend', 'card', 'credit_card',
+       '^Transfer of Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<merchant>.+?) completed via your [A-Za-z][A-Za-z ]{0,40}? One Credit Card (?:ending in )?[Xx]{2,4}(?<card>[0-9]{4})',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"}}'::jsonb, 100, 'active', 'curated',
+       'OneCard wallet or payment-gateway charge: ''Transfer of Rs. X on MERCHANT completed via your <partner bank> One Credit Card xxXXNNNN.'''
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'onecard-cc-transfer-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Transfer of Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<merchant>.+?) completed via your [A-Za-z][A-Za-z ]{0,40}? One Credit Card (?:ending in )?[Xx]{2,4}(?<card>[0-9]{4})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('onecard-cc-card-ending-v1', 1, ARRAY['ONECRD']::text[], 'spend', 'card', 'credit_card',
-        '^You[’'']ve (?:made a [a-z]{3,20} of|[a-z][a-z \-]{1,30}? for) Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) (?:on|at) (?<merchant>.+?) on card ending [Xx]{0,4}(?<card>[0-9]{4})',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"}}'::jsonb, 90, 'candidate', 'curated',
-        'Older OneCard spend wording: ''You''ve made a booking of Rs. X on MERCHANT on card ending XXNNNN'', ''You''ve fueled up for Rs. X at MERCHANT on card ending XXNNNN''. Known only from an open-source parser''s documentation, so seeded as candidate (not in the shared feed) until a captured message confirms it; see GAPS.md.')
+SELECT 'onecard-cc-card-ending-v1', 1, ARRAY['ONECRD']::text[], 'spend', 'card', 'credit_card',
+       '^You[’'']ve (?:made a [a-z]{3,20} of|[a-z][a-z \-]{1,30}? for) Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) (?:on|at) (?<merchant>.+?) on card ending [Xx]{0,4}(?<card>[0-9]{4})',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"}}'::jsonb, 90, 'candidate', 'curated',
+       'Older OneCard spend wording: ''You''ve made a booking of Rs. X on MERCHANT on card ending XXNNNN'', ''You''ve fueled up for Rs. X at MERCHANT on card ending XXNNNN''. Known only from an open-source parser''s documentation, so seeded as candidate (not in the shared feed) until a captured message confirms it; see GAPS.md.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'onecard-cc-card-ending-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^You[’'']ve (?:made a [a-z]{3,20} of|[a-z][a-z \-]{1,30}? for) Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) (?:on|at) (?<merchant>.+?) on card ending [Xx]{0,4}(?<card>[0-9]{4})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('onecard-cc-statement-v1', 1, ARRAY['ONECRD']::text[], 'statement_generated', NULL, 'credit_card',
-        'Your [A-Za-z]{3,9}-[0-9]{4} bill of Rs\.? ?(?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) is ready\. Please pay by (?<due>[0-9]{1,2} [A-Za-z]{3}, [0-9]{4})',
-        '{"due_date":{"format":"d MMM, yyyy","group":"due"},"total_due":{"group":"total"}}'::jsonb, 100, 'active', 'curated',
-        'OneCard monthly bill: ''... Your April-2026 bill of Rs.X is ready. Please pay by 05 May, 2026 through the OneCard app.'' Not anchored at the start because the greeting before it varies; no card digits are printed.')
+SELECT 'onecard-cc-statement-v1', 1, ARRAY['ONECRD']::text[], 'statement_generated', NULL, 'credit_card',
+       'Your [A-Za-z]{3,9}-[0-9]{4} bill of Rs\.? ?(?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) is ready\. Please pay by (?<due>[0-9]{1,2} [A-Za-z]{3}, [0-9]{4})',
+       '{"due_date":{"format":"d MMM, yyyy","group":"due"},"total_due":{"group":"total"}}'::jsonb, 100, 'active', 'curated',
+       'OneCard monthly bill: ''... Your April-2026 bill of Rs.X is ready. Please pay by 05 May, 2026 through the OneCard app.'' Not anchored at the start because the greeting before it varies; no card digits are printed.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'onecard-cc-statement-v1'
+                   OR (event_type = 'statement_generated' AND md5(pattern) = md5('Your [A-Za-z]{3,9}-[0-9]{4} bill of Rs\.? ?(?<total>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) is ready\. Please pay by (?<due>[0-9]{1,2} [A-Za-z]{3}, [0-9]{4})')))
 ON CONFLICT DO NOTHING;
 
 -- templates-more/cards/rbl.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('rbl-cc-spend-v1', 1, ARRAY['RBLCRD', 'RBLBNK']::text[], 'spend', 'card', 'credit_card',
-        '^INR ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent at (?<merchant>.+?) on RBL Bank credit card \((?<card>[0-9]{4})\) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\.(?: ?AVL limit- ?INR ?(?<limit>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
-        '{"amount":{"group":"amt"},"available_limit":{"group":"limit"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'RBL Bank credit card spend: ''INRX spent at MERCHANT on RBL Bank credit card (NNNN) on dd-mm-yyyy.AVL limit- INRY.'' Also covers RBL co-brand cards that use the same RBL text.')
+SELECT 'rbl-cc-spend-v1', 1, ARRAY['RBLCRD', 'RBLBNK']::text[], 'spend', 'card', 'credit_card',
+       '^INR ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent at (?<merchant>.+?) on RBL Bank credit card \((?<card>[0-9]{4})\) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\.(?: ?AVL limit- ?INR ?(?<limit>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
+       '{"amount":{"group":"amt"},"available_limit":{"group":"limit"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MM-yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'RBL Bank credit card spend: ''INRX spent at MERCHANT on RBL Bank credit card (NNNN) on dd-mm-yyyy.AVL limit- INRY.'' Also covers RBL co-brand cards that use the same RBL text.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'rbl-cc-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^INR ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent at (?<merchant>.+?) on RBL Bank credit card \((?<card>[0-9]{4})\) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\.(?: ?AVL limit- ?INR ?(?<limit>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?')))
 ON CONFLICT DO NOTHING;
 
 -- templates-more/cards/sbicard.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('sbicard-cc-reversal-v1', 1, ARRAY['SBICRD']::text[], 'refund', 'card', 'credit_card',
-        '^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) has been credited to your SBI Credit Card [Xx*]{2,12}(?<card>[0-9]{4}), towards reversal/cashback from (?<merchant>.+?) for trxn\. dated [0-9]{2}/[0-9]{2}/[0-9]{4}',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"}}'::jsonb, 100, 'active', 'curated',
-        'SBI Card reversal or merchant cashback credited to the card. The date in the SMS is the original transaction''s date, so it is not mapped to txn_date. The SBI Card spend, payment and statement templates live in db/seeds/templates/library/sbicard.json.')
+SELECT 'sbicard-cc-reversal-v1', 1, ARRAY['SBICRD']::text[], 'refund', 'card', 'credit_card',
+       '^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) has been credited to your SBI Credit Card [Xx*]{2,12}(?<card>[0-9]{4}), towards reversal/cashback from (?<merchant>.+?) for trxn\. dated [0-9]{2}/[0-9]{2}/[0-9]{4}',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"}}'::jsonb, 100, 'active', 'curated',
+       'SBI Card reversal or merchant cashback credited to the card. The date in the SMS is the original transaction''s date, so it is not mapped to txn_date. The SBI Card spend, payment and statement templates live in db/seeds/templates/library/sbicard.json.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'sbicard-cc-reversal-v1'
+                   OR (event_type = 'refund' AND md5(pattern) = md5('^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) has been credited to your SBI Credit Card [Xx*]{2,12}(?<card>[0-9]{4}), towards reversal/cashback from (?<merchant>.+?) for trxn\. dated [0-9]{2}/[0-9]{2}/[0-9]{4}')))
 ON CONFLICT DO NOTHING;
 
 -- templates-more/cards/scb.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('scb-acct-upi-debit-v1', 1, ARRAY['SCBANK']::text[], 'spend', 'upi', 'bank_account',
-        '^Your a/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) is debited for Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}) and credited to .{1,60}? \(UPI Ref no (?<ref>[0-9]{12})\)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"HH:mm","group":"time"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'Standard Chartered India account UPI debit: ''Your a/c XXNNNN is debited for Rs. X on dd-mm-yyyy HH:mm and credited to a/c XXNNNN (UPI Ref no N).'' The payee is shown only as a masked account, so no merchant is captured.')
+SELECT 'scb-acct-upi-debit-v1', 1, ARRAY['SCBANK']::text[], 'spend', 'upi', 'bank_account',
+       '^Your a/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) is debited for Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}) and credited to .{1,60}? \(UPI Ref no (?<ref>[0-9]{12})\)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"txn_date":{"format":"dd-MM-yyyy","group":"date"},"txn_time":{"format":"HH:mm","group":"time"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'Standard Chartered India account UPI debit: ''Your a/c XXNNNN is debited for Rs. X on dd-mm-yyyy HH:mm and credited to a/c XXNNNN (UPI Ref no N).'' The payee is shown only as a masked account, so no merchant is captured.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'scb-acct-upi-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Your a/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) is debited for Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}) and credited to .{1,60}? \(UPI Ref no (?<ref>[0-9]{12})\)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('scb-acct-transfer-credit-v1', 1, ARRAY['SCBANK']::text[], 'payment_received', 'bank_transfer', 'bank_account',
-        '^Dear Customer, there is an (?:NEFT|RTGS|IMPS) credit of INR ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) in your account [0-9]{0,6}[Xx*]{2,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{1,2}/[0-9]{1,2}/[0-9]{4})\. ?Available Balance: ?INR ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"d/M/yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'Standard Chartered India NEFT, RTGS or IMPS credit with available balance: ''Dear Customer, there is an NEFT credit of INR X in your account 123xxxxNNNN on d/m/yyyy.Available Balance:INR Y -StanChart''.')
+SELECT 'scb-acct-transfer-credit-v1', 1, ARRAY['SCBANK']::text[], 'payment_received', 'bank_transfer', 'bank_account',
+       '^Dear Customer, there is an (?:NEFT|RTGS|IMPS) credit of INR ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) in your account [0-9]{0,6}[Xx*]{2,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{1,2}/[0-9]{1,2}/[0-9]{4})\. ?Available Balance: ?INR ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"txn_date":{"format":"d/M/yyyy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'Standard Chartered India NEFT, RTGS or IMPS credit with available balance: ''Dear Customer, there is an NEFT credit of INR X in your account 123xxxxNNNN on d/m/yyyy.Available Balance:INR Y -StanChart''.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'scb-acct-transfer-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Dear Customer, there is an (?:NEFT|RTGS|IMPS) credit of INR ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) in your account [0-9]{0,6}[Xx*]{2,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{1,2}/[0-9]{1,2}/[0-9]{4})\. ?Available Balance: ?INR ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?)')))
 ON CONFLICT DO NOTHING;
 
 -- templates-more/cards/slice.json
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('slice-cc-upi-spend-v1', 1, ARRAY['SLCEIT', 'SLICEIT', 'SLCBNK']::text[], 'spend', 'upi', 'credit_card',
-        '^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on your credit card [Xx*]{2,12}(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) \(UPI Ref: ?(?<ref>[0-9]{12})\)',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'slice credit card UPI spend: ''Rs. X spent on your credit card xxNNNN at MERCHANT on dd-Mon-yy (UPI Ref: N). Not you? ... - slice''.')
+SELECT 'slice-cc-upi-spend-v1', 1, ARRAY['SLCEIT', 'SLICEIT', 'SLCBNK']::text[], 'spend', 'upi', 'credit_card',
+       '^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on your credit card [Xx*]{2,12}(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) \(UPI Ref: ?(?<ref>[0-9]{12})\)',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'slice credit card UPI spend: ''Rs. X spent on your credit card xxNNNN at MERCHANT on dd-Mon-yy (UPI Ref: N). Not you? ... - slice''.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'slice-cc-upi-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on your credit card [Xx*]{2,12}(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) \(UPI Ref: ?(?<ref>[0-9]{12})\)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('slice-cc-card-spend-v1', 1, ARRAY['SLCEIT', 'SLICEIT', 'SLCBNK']::text[], 'spend', 'card', 'credit_card',
-        '^(?:[A-Z]{3} [0-9][0-9,.]{0,19} \| )?Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on your credit card [Xx*]{2,12}(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\.',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
-        'slice credit card spend without a UPI reference, including the foreign-currency form ''USD X | Rs. Y spent on your credit card xxNNNN at MERCHANT on dd-Mon-yy.'' The amount is the rupee figure.')
+SELECT 'slice-cc-card-spend-v1', 1, ARRAY['SLCEIT', 'SLICEIT', 'SLCBNK']::text[], 'spend', 'card', 'credit_card',
+       '^(?:[A-Z]{3} [0-9][0-9,.]{0,19} \| )?Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on your credit card [Xx*]{2,12}(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\.',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"}}'::jsonb, 100, 'active', 'curated',
+       'slice credit card spend without a UPI reference, including the foreign-currency form ''USD X | Rs. Y spent on your credit card xxNNNN at MERCHANT on dd-Mon-yy.'' The amount is the rupee figure.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'slice-cc-card-spend-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^(?:[A-Z]{3} [0-9][0-9,.]{0,19} \| )?Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) spent on your credit card [Xx*]{2,12}(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\.')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('slice-cc-refund-v1', 1, ARRAY['SLCEIT', 'SLICEIT', 'SLCBNK']::text[], 'refund', 'card', 'credit_card',
-        '^Refund of Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from (?<merchant>.+?) has been successfully processed to your credit card [Xx*]{2,12}(?<card>[0-9]{4})',
-        '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"}}'::jsonb, 100, 'active', 'curated',
-        'slice credit card refund: ''Refund of Rs. X from MERCHANT has been successfully processed to your credit card xxxxNNNN - slice''.')
+SELECT 'slice-cc-refund-v1', 1, ARRAY['SLCEIT', 'SLICEIT', 'SLCBNK']::text[], 'refund', 'card', 'credit_card',
+       '^Refund of Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from (?<merchant>.+?) has been successfully processed to your credit card [Xx*]{2,12}(?<card>[0-9]{4})',
+       '{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"merchant"}}'::jsonb, 100, 'active', 'curated',
+       'slice credit card refund: ''Refund of Rs. X from MERCHANT has been successfully processed to your credit card xxxxNNNN - slice''.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'slice-cc-refund-v1'
+                   OR (event_type = 'refund' AND md5(pattern) = md5('^Refund of Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from (?<merchant>.+?) has been successfully processed to your credit card [Xx*]{2,12}(?<card>[0-9]{4})')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('slice-acct-upi-credit-v1', 1, ARRAY['SLCEIT', 'SLICEIT', 'SLCBNK']::text[], 'payment_received', 'upi', 'bank_account',
-        '^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) received in (?:slice )?A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) from (?<merchant>.+?) via UPI \(Ref ID: ?(?<ref>[0-9]{12})\)\.(?: Avl\. Bal[.:]? Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'slice savings account UPI credit: ''Rs. X received in slice A/c xxNNNN on dd-Mon-yy from PAYER via UPI (Ref ID: N). Avl. Bal. Rs. Y - slice''.')
+SELECT 'slice-acct-upi-credit-v1', 1, ARRAY['SLCEIT', 'SLICEIT', 'SLCBNK']::text[], 'payment_received', 'upi', 'bank_account',
+       '^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) received in (?:slice )?A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) from (?<merchant>.+?) via UPI \(Ref ID: ?(?<ref>[0-9]{12})\)\.(?: Avl\. Bal[.:]? Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'slice savings account UPI credit: ''Rs. X received in slice A/c xxNNNN on dd-Mon-yy from PAYER via UPI (Ref ID: N). Avl. Bal. Rs. Y - slice''.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'slice-acct-upi-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) received in (?:slice )?A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) from (?<merchant>.+?) via UPI \(Ref ID: ?(?<ref>[0-9]{12})\)\.(?: Avl\. Bal[.:]? Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('slice-acct-transfer-credit-v1', 1, ARRAY['SLCEIT', 'SLICEIT', 'SLCBNK']::text[], 'payment_received', 'bank_transfer', 'bank_account',
-        '^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) received in (?:slice )?A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) from (?<merchant>.+?) via (?:IMPS|NEFT|RTGS) \(Ref ID: ?(?<ref>[A-Za-z0-9]{4,40})\)\.(?: Avl\. Bal[.:]? Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'slice savings account IMPS/NEFT/RTGS credit: ''Rs. X received in A/c xxNNNN on dd-Mon-yy from PAYER via IMPS (Ref ID: N). Avl. Bal. Rs. Y - slice''.')
+SELECT 'slice-acct-transfer-credit-v1', 1, ARRAY['SLCEIT', 'SLICEIT', 'SLCBNK']::text[], 'payment_received', 'bank_transfer', 'bank_account',
+       '^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) received in (?:slice )?A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) from (?<merchant>.+?) via (?:IMPS|NEFT|RTGS) \(Ref ID: ?(?<ref>[A-Za-z0-9]{4,40})\)\.(?: Avl\. Bal[.:]? Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"available_balance":{"group":"bal"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'slice savings account IMPS/NEFT/RTGS credit: ''Rs. X received in A/c xxNNNN on dd-Mon-yy from PAYER via IMPS (Ref ID: N). Avl. Bal. Rs. Y - slice''.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'slice-acct-transfer-credit-v1'
+                   OR (event_type = 'payment_received' AND md5(pattern) = md5('^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) received in (?:slice )?A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) from (?<merchant>.+?) via (?:IMPS|NEFT|RTGS) \(Ref ID: ?(?<ref>[A-Za-z0-9]{4,40})\)\.(?: Avl\. Bal[.:]? Rs\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?))?')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('slice-acct-upi-debit-v1', 1, ARRAY['SLCEIT', 'SLICEIT', 'SLCBNK']::text[], 'spend', 'upi', 'bank_account',
-        '^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) sent from a/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) to (?<merchant>.+?) \(UPI Ref: ?(?<ref>[0-9]{12})\)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'slice savings account UPI debit: ''Rs. X sent from a/c xxNNNN on dd-Mon-yy to PAYEE (UPI Ref: N). Not you? ... - slice''.')
+SELECT 'slice-acct-upi-debit-v1', 1, ARRAY['SLCEIT', 'SLICEIT', 'SLCBNK']::text[], 'spend', 'upi', 'bank_account',
+       '^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) sent from a/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) to (?<merchant>.+?) \(UPI Ref: ?(?<ref>[0-9]{12})\)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"upi_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'slice savings account UPI debit: ''Rs. X sent from a/c xxNNNN on dd-Mon-yy to PAYEE (UPI Ref: N). Not you? ... - slice''.'
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'slice-acct-upi-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) sent from a/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) to (?<merchant>.+?) \(UPI Ref: ?(?<ref>[0-9]{12})\)')))
 ON CONFLICT DO NOTHING;
 INSERT INTO sms_templates (id, format_version, senders, event_type, rail, funding_source, pattern, fields, priority, status, origin, description)
-VALUES ('slice-acct-imps-debit-v1', 1, ARRAY['SLCEIT', 'SLICEIT', 'SLCBNK']::text[], 'spend', 'bank_transfer', 'bank_account',
-        '^IMPS payment of Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) done on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) to (?<merchant>.+?) is successful \(Ref ID: ?(?<ref>[A-Za-z0-9]{4,40})\)',
-        '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
-        'slice savings account IMPS debit: ''IMPS payment of Rs. X from A/c xxNNNN done on dd-Mon-yy to PAYEE is successful (Ref ID: N).''')
+SELECT 'slice-acct-imps-debit-v1', 1, ARRAY['SLCEIT', 'SLICEIT', 'SLCBNK']::text[], 'spend', 'bank_transfer', 'bank_account',
+       '^IMPS payment of Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) done on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) to (?<merchant>.+?) is successful \(Ref ID: ?(?<ref>[A-Za-z0-9]{4,40})\)',
+       '{"account_suffix":{"group":"acct"},"amount":{"group":"amt"},"merchant":{"group":"merchant"},"txn_date":{"format":"dd-MMM-yy","group":"date"},"txn_ref":{"group":"ref"}}'::jsonb, 100, 'active', 'curated',
+       'slice savings account IMPS debit: ''IMPS payment of Rs. X from A/c xxNNNN done on dd-Mon-yy to PAYEE is successful (Ref ID: N).'''
+ WHERE NOT EXISTS (SELECT 1 FROM sms_templates WHERE id = 'slice-acct-imps-debit-v1'
+                   OR (event_type = 'spend' AND md5(pattern) = md5('^IMPS payment of Rs\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?) from A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) done on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) to (?<merchant>.+?) is successful \(Ref ID: ?(?<ref>[A-Za-z0-9]{4,40})\)')))
 ON CONFLICT DO NOTHING;

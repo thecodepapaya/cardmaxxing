@@ -500,9 +500,16 @@ def generate_sql(seed: dict[str, Any]) -> dict[str, str]:
             f"{q(desc)})")
     files["0140_catalog_sources.sql"] = (
         HEADER.format(what="Source registry: issuer pages and PDFs, lounge lists, network and programme pages.")
-        + "\nINSERT INTO sources (url, tier, source_type, format, cadence, issuer_id, card_product_id,\n"
-        + "                     programme_id, description) VALUES\n"
-        + _values_block(rows) + "\nON CONFLICT (url) DO NOTHING;\n")
+        + "\n-- Existing URLs are filtered out before the insert, so a re-run draws no sources.id values.\n"
+        + "INSERT INTO sources (url, tier, source_type, format, cadence, issuer_id, card_product_id,\n"
+        + "                     programme_id, description)\n"
+        + "SELECT v.url, v.tier, v.source_type, v.format, v.cadence, v.issuer_id, v.card_product_id,\n"
+        + "       v.programme_id, v.description\n"
+        + "  FROM (VALUES\n"
+        + _values_block(rows)
+        + "\n  ) AS v(url, tier, source_type, format, cadence, issuer_id, card_product_id, programme_id, description)\n"
+        + " WHERE NOT EXISTS (SELECT 1 FROM sources s WHERE s.url = v.url)\n"
+        + "ON CONFLICT (url) DO NOTHING;\n")
     return files
 
 
