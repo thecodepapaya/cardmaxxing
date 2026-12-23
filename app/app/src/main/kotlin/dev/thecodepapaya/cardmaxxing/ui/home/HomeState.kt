@@ -225,11 +225,15 @@ object HomePresenter {
                 byCard = withCaptions,
                 unit = noWidow(noun(t.benefitType, t.available)),
                 label = if (Format.isLounge(t.benefitType)) noWidow(noun(t.benefitType, t.available)).replaceFirstChar { it.uppercase() } else Format.benefitType(t.benefitType),
-                summary = when {
-                    t.available <= 0 -> "None available right now"
-                    cards.size == 1 -> "On 1 card"
-                    else -> "Across ${cards.size} cards"
-                } + (sharedUntil?.let { " · $it" } ?: ""),
+                // Each part keeps its words together, so large text wraps only between parts.
+                summary = listOfNotNull(
+                    when {
+                        t.available <= 0 -> "None available right now"
+                        cards.size == 1 -> "On 1 card"
+                        else -> "Across ${cards.size} cards"
+                    },
+                    sharedUntil,
+                ).joinToString(" · ") { it.replace(' ', NBSP) },
                 sharedUntil = sharedUntil,
             )
         }

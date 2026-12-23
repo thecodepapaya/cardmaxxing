@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -274,18 +275,42 @@ internal fun ReviewCard(
     }
 }
 
-/** "Dismiss" pulled into the card padding so its label lines up with the text above; the send button at the end. */
+/**
+ * "Dismiss" pulled into the card padding so its label lines up with the text above, the send button at the end. When
+ * both cannot share a line (font scale 1.3 with the scrub spinner showing) the button takes its own full-width line
+ * and "Dismiss" sits under it, so no label is ever cut.
+ */
 @Composable
 private fun CardActions(row: ReviewRow, preparing: Boolean, onPreview: () -> Unit, onDismiss: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = Spacing.xxs),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TextAction("Dismiss", onDismiss, Modifier.pullStart(Spacing.md), enabled = !preparing, tone = Tone.Neutral)
-        if (row.canSend) {
-            // No icon: the label must fit beside "Dismiss" at font scale 1.3; the spinner still shows while scrubbing.
-            SecondaryButton(row.sendLabel, onPreview, Modifier.weight(1f, fill = false), loading = preparing)
+    val dismiss = @Composable { TextAction("Dismiss", onDismiss, Modifier.pullStart(Spacing.md), enabled = !preparing, tone = Tone.Neutral) }
+    if (!row.canSend) {
+        Box(Modifier.fillMaxWidth().padding(top = Spacing.xxs)) { dismiss() }
+        return
+    }
+    val send = @Composable { SecondaryButton(row.sendLabel, onPreview, loading = preparing) }
+    Layout(contents = listOf(dismiss, send), modifier = Modifier.fillMaxWidth().padding(top = Spacing.xxs)) { (d, b), c ->
+        val dm = d.first()
+        val bm = b.first()
+        val gap = Spacing.sm.roundToPx()
+        val dWidth = dm.maxIntrinsicWidth(c.maxHeight)
+        val bWidth = bm.maxIntrinsicWidth(c.maxHeight)
+        val loose = c.copy(minWidth = 0, minHeight = 0)
+        if (dWidth + gap + bWidth <= c.maxWidth) {
+            val dp = dm.measure(loose)
+            val bp = bm.measure(loose)
+            val h = maxOf(dp.height, bp.height)
+            layout(c.maxWidth, h) {
+                dp.placeRelative(0, (h - dp.height) / 2)
+                bp.placeRelative(c.maxWidth - bp.width, (h - bp.height) / 2)
+            }
+        } else {
+            val bp = bm.measure(loose.copy(minWidth = c.maxWidth))
+            val dp = dm.measure(loose)
+            val top = Spacing.xs.roundToPx()
+            layout(c.maxWidth, bp.height + top + dp.height) {
+                bp.placeRelative(0, 0)
+                dp.placeRelative(0, bp.height + top)
+            }
         }
     }
 }

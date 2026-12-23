@@ -24,7 +24,7 @@ class HomePresenterTest {
         assertEquals(4, h.available)
         assertEquals("domestic airport lounge${nbsp}visits", h.unit)
         assertEquals("until 31 Dec", h.sharedUntil)
-        assertEquals("Across 3 cards · until 31 Dec", h.summary)
+        assertEquals("Across${nbsp}3${nbsp}cards · until${nbsp}31${nbsp}Dec", h.summary)
         // Railway lounge has nothing available, so it is not listed under the headline.
         assertTrue(s.moreAvailable.isEmpty())
     }

@@ -289,11 +289,21 @@ caption. Rows use
 `MoneyText` with `CcTheme.numbers.row`, right-aligned. Credits: `AmountTone.Credit` (green, `+`). Estimates:
 `estimated = true` (muted `≈`) plus "Estimated"/"Predicted" in words nearby.
 
-**Balance** (`BalanceLine`, D46/D47), the one balance row on Home, Cards and Card detail. Label, amount, and a
+**Balance** (`BalanceLine`, D46/D47), the balance row on Home and Card detail (Cards uses its object form, `CardBalanceRow`, below). Label, amount, and a
 provenance caption ("Observed 2 h ago" or "Last observed yesterday, 3 transactions since"). Estimated adds `≈` and an
 "Estimated" status chip under the amount; the caption does not repeat the word. In lists, pass `name` and `leading`
 (`CardGlyph` or bank tile): the name spans the full width above the label and amount, and the glyph top-aligns with
 it. Never alert colours, never a "corrected" or "changed" marker.
+
+**Card face and card balance row** (`ui.design/CardFaces.kt`). `CardFace(last4, id, width)` is `CardGlyph` at any
+size: same seed, jewel gradient and edge catch, ID-1 proportions, a faint contact-chip mark from 56dp, `••••` before the
+digits from 88dp; `sheen = true` sweeps one band of light across it once as it appears during an entrance burst (new
+cards only). `CardBalanceRow` is the Cards list row that makes a card read as an object: a 56dp face (`CardFaceRow`;
+divider inset `CardFaceRowInset`) or bank tile, the name as the headline (titleMedium), then the balance as secondary
+lines: kind left, amount right (`AnimatedMoneyText`, counts on change; drops under the kind when both do not fit), the
+provenance across the full width with the "Estimated" chip at its end (or under it when they do not fit). Same honesty
+rules as `BalanceLine`. Without a balance the second line is issuer and network; an optional trailing slot holds
+"Restore" for hidden cards.
 
 **Card names** (`Names` in `ui.common`, one rule for every screen). Full name: nickname, else the catalog product
 name ("Northwind Aurora Credit"), else issuer and kind ("Northwind credit card"); used on Card detail, Cards, sheets,
@@ -334,6 +344,22 @@ action no longer applies. Tapping the card opens the details through `AnimatedRe
 caption, and the engine's explanation shortened by the presenter where the card already names the card
 (`BenefitsPresenter.reason`; the engine and `BenefitRow.explanation` are unchanged). TalkBack: "Show details" / "Hide
 details" plus the expanded state. Home and Card detail keep `BenefitCard`.
+
+**Card glyph row** (`CardGlyphRow`, `ui/design/GlyphRow.kt`). A compact "these cards" summary: up to three
+`CardGlyph`s (`GlyphFace(last4, id)`) 4dp apart, never overlapping (so every card's digits stay readable), then a faint
+`+2` for the rest. One TalkBack stop ("3 cards"); the rows it summarises carry the detail. Used by Home's benefit
+headline on its folded "By card" row.
+
+**Home layout** (`ui/home/HomeScreen.kt`). The first screenful is the hero, the bills and the benefit headline. The
+hero is the dues `MoneyHeadline` straight on the canvas (no card); with no bills the same spot says "Nothing due" in
+`headlineSmall`. Bills follow as `groupedItems` (each bill its own item, so add and remove animate). "Available now"
+(section header with "See all" to Benefits) holds one headline card: benefit tile, label (`titleMedium`), summary, the
+count on the right in `numbers.large`; with more than one contributing card the per-card rows (glyph, name, reason,
+count over its unit) fold under a "By card" row with a `CardGlyphRow`, opening through `AnimatedReveal`, the chevron
+turning on `gentle` and the faces fading (draw phase), with a toggle haptic. While it folds, the items below follow its
+height directly (placement spring off for about 900ms) so they never slide over it. Then "Needs your attention",
+"Spend to unlock" (`BenefitCard`s) and balances. Filmstrips: `motion_home_breakdown_expand`,
+`motion_home_loading_to_content`.
 
 **Disclosure** (`DisclosureRow`). Detail that most visits do not need (a bill's statement total, minimum and payments)
 waits behind a 48dp row inside its card: muted `labelLarge` label, faint chevron, a hairline above it; the detail
@@ -383,10 +409,16 @@ of two layouts, both with a semantic-heading title (headlineSmall) and optional 
 - `SheetContent`: scrolling body, actions stacked full width at the bottom (primary first). A hairline marks the
   actions only while body content is scrolled under them. Used for confirmations and forms (scrub preview, statement
   day). The scrub preview shows `ScrubbedText` exactly as it would be sent, placeholders highlighted, before Send.
+  Review's scrub sheet adds an explicit consent switch that starts off on every opening (Send is disabled until it
+  is on); a copy the scrub check refuses shows why and offers only "Keep in review". While sending, the consent row
+  swaps (`ContentSwap`) to a progress row and the primary button shows its spinner; the result (sent, still unread,
+  unreachable, failed) then swaps in for the whole sheet with a popping glyph and `confirm()` or `reject()`.
 - `PickerSheetContent`: pick one from a list that may be long. A fixed `header` (a `SearchField`), a lazy list of
   `ChoiceRow`s (radio mark, tinted when selected) under optional `pickerGroupLabel`s, optional actions under a
   hairline. `holdHeight` keeps the sheet at full height while a search is active. Used by every picker (Spend period,
   card, rail and category; the Cards mapping sheet).
+
+Content that finishes on its own (a success view's "Done", an auto-close) closes the sheet through `LocalSheetClose`, so it slides down before its `onDismiss` runs; removing a sheet from composition makes it vanish in one frame. It is null in `SheetPreview`; fall back to the caller's dismiss.
 
 Previews, screenshots and the gallery draw an open sheet in place with `SheetPreview(behind = { screen }) { ... }`,
 which uses the same `SheetSurface` and scrim; never hand-draw a sheet frame.
