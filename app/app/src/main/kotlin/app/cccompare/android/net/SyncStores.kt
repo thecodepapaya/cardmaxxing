@@ -17,6 +17,8 @@ interface CatalogStore {
     /**
      * catalog-schema.md section 6 step 8: in one transaction store the verified bytes and envelope, make them the
      * active snapshot, keep the previously active one as the fallback, and drop anything older.
+     * Must be a no-op when [snapshot]'s version is not above the active one (a repeated install must not
+     * replace the fallback with the same version).
      */
     suspend fun install(bytes: ByteArray, envelope: SignatureEnvelope, snapshot: CatalogSnapshot, installedAt: Instant)
 }

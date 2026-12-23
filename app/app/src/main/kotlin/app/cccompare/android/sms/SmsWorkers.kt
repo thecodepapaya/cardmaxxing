@@ -30,7 +30,8 @@ class InboxBackfillWorker(context: Context, params: WorkerParameters) : Coroutin
     override suspend fun doWork(): Result {
         if (!SmsPermissions.canReadInbox(applicationContext)) return Result.failure()
         return try {
-            val run = applicationContext.appContainer.sms.runBackfill(shouldStop = { isStopped }) { total ->
+            val module = applicationContext.appContainer.sms ?: return Result.retry()
+            val run = module.runBackfill(shouldStop = { isStopped }) { total ->
                 setProgress(total.toData())
             }
             SmsWork.enqueueBatch(applicationContext)
@@ -57,7 +58,8 @@ class InboxBackfillWorker(context: Context, params: WorkerParameters) : Coroutin
 class SmsBatchWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = try {
-        val report = applicationContext.appContainer.sms.runBacklog(
+        val module = applicationContext.appContainer.sms ?: throw IllegalStateException("sms module not wired")
+        val report = module.runBacklog(
             reparse = inputData.getBoolean(KEY_REPARSE, false),
             canReadInbox = SmsPermissions.canReadInbox(applicationContext),
             shouldStop = { isStopped },
@@ -162,7 +164,6 @@ internal fun BackfillStats.toData(): Data = workDataOf(
     "read" to read,
     "accepted" to accepted,
     "parsed" to parsed,
-    "deferred" to deferred,
     "queued" to queued,
     "finished" to finished,
 )
@@ -175,7 +176,6 @@ internal fun Data.toStatsOr(fallback: BackfillStats): BackfillStats =
             read = getInt("read", 0),
             accepted = getInt("accepted", 0),
             parsed = getInt("parsed", 0),
-            deferred = getInt("deferred", 0),
             queued = getInt("queued", 0),
             finished = getBoolean("finished", false),
         )

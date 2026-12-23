@@ -20,7 +20,7 @@ import org.junit.jupiter.api.TestFactory
 
 /**
  * Conformance with template-format.md section 13: every fixture in docs/specs/fixtures/templates, every invalid
- * fixture, and every seed template under db/seeds/templates when that directory exists.
+ * fixture, and every seed template and sample under db/seeds/templates and db/seeds/templates-more.
  */
 class TemplateConformanceTest {
 
@@ -128,40 +128,80 @@ class TemplateConformanceTest {
     // ------------------------------------------------------------------------------------------------ seeds
 
     /**
-     * Seed templates, when db/seeds/templates exists. Each JSON file holds a template, an array of templates, or
-     * {"templates": [...], "samples": [...]}. Every template must validate; every sample
-     * ({"sender", "received_at", "sms", and optionally "template_id", "fields", "match"}) must give that outcome.
+     * Curated seed templates under db/seeds/templates and db/seeds/templates-more (whichever exist). Every JSON file
+     * is scanned; each element (a top-level object, an array item, or an item of {"templates": [...]} /
+     * {"samples": [...]}) is classified by shape: an object with "pattern" is a template, one with "sms" is a sample,
+     * anything else (sender registries) is skipped. Seed templates may omit "version", which the server assigns
+     * on load; the test gives them version 1. Every template must validate and load; every sample
+     * ({"sender", "received_at", "sms", and optionally "template_id", "expected_fields" or "fields", "match"}) must
+     * give that outcome against all seed templates together, in mode new.
      */
     @TestFactory
     fun `every seed template and sample`(): List<DynamicTest> {
-        val dir = File(TemplateFixtures.repoRoot, "db/seeds/templates")
-        assumeTrue(dir.isDirectory, "db/seeds/templates does not exist yet")
-        val files = dir.walkTopDown().filter { it.isFile && it.name.endsWith(".json") }.sortedBy { it.path }.toList()
-        assumeTrue(files.isNotEmpty(), "no JSON seed files in db/seeds/templates")
-        return files.map { file -> DynamicTest.dynamicTest(file.relativeTo(dir).path) { runSeed(file) } }
-    }
-
-    private fun runSeed(file: File) {
-        val root = app.cccompare.core.model.serialization.CoreJson.parseToJsonElement(file.readText())
-        val now = Instant.parse("2026-12-23T00:00:00Z")
-        val store = TemplateStore(validator)
-        val applied = store.loadJson(root, now)
-        assertTrue(applied.rejected.isEmpty(), "${file.name}: ${applied.rejected}")
-        val samples = (root as? JsonObject)?.get("samples") as? JsonArray ?: return
-        for (s in samples) {
-            val o = s.jsonObject
-            val receivedAt = TemplateFixtures.instant(o["received_at"]!!.jsonPrimitive.content)
-            val report = engine.evaluate(o["sender"]!!.jsonPrimitive.content, o["sms"]!!.jsonPrimitive.content, receivedAt, TemplateMode.NEW, store.all)
-            val shouldMatch = o["match"]?.jsonPrimitive?.boolean ?: true
-            if (!shouldMatch) {
-                assertNull(report.match, "${file.name}: unexpected match ${report.attempts}")
-                continue
-            }
-            val m = checkNotNull(report.match) { "${file.name}: no match ${report.attempts}" }
-            o["template_id"]?.let { assertEquals(it.jsonPrimitive.content, m.template.id) }
-            (o["fields"] as? JsonObject)?.let {
-                assertEquals(TemplateFixtures.normalise(it), TemplateFixtures.normalise(TemplateFixtures.toJson(m.values)))
+        val roots = SEED_ROOTS.map { File(TemplateFixtures.repoRoot, it) }.filter { it.isDirectory }
+        assumeTrue(roots.isNotEmpty(), "no seed template directory yet")
+        val files = roots.flatMap { root ->
+            root.walkTopDown().filter { it.isFile && it.name.endsWith(".json") }.map { root to it }.toList()
+        }.sortedBy { it.second.path }
+        assumeTrue(files.isNotEmpty(), "no JSON seed files under $SEED_ROOTS")
+        val parsed = files.map { (root, f) -> Triple(root, f, seedItems(f)) }
+        val templateItems = parsed.flatMap { (_, _, items) -> items.filter { "pattern" in it } }
+        val store by lazy { seedStore(templateItems) }
+        return parsed.mapNotNull { (root, file, items) ->
+            val templates = items.filter { "pattern" in it }
+            val samples = items.filter { "sms" in it }
+            if (templates.isEmpty() && samples.isEmpty()) return@mapNotNull null
+            val name = "${root.name}/${file.relativeTo(root).path}"
+            DynamicTest.dynamicTest(name) {
+                if (templates.isNotEmpty()) {
+                    val r = TemplateStore(validator).loadJson(JsonArray(templates.map(::withSeedVersion)), SEED_NOW)
+                    assertTrue(r.rejected.isEmpty(), "$name: ${r.rejected}")
+                }
+                for (s in samples) runSeedSample(name, s, store)
             }
         }
+    }
+
+    private fun seedItems(file: File): List<JsonObject> {
+        val root = app.cccompare.core.model.serialization.CoreJson.parseToJsonElement(file.readText())
+        return when (root) {
+            is JsonArray -> root.mapNotNull { it as? JsonObject }
+            is JsonObject -> {
+                val nested = listOf("templates", "samples").flatMap { k -> (root[k] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty() }
+                if ("pattern" in root || "sms" in root) listOf(root) + nested else nested
+            }
+            else -> emptyList()
+        }
+    }
+
+    private fun withSeedVersion(t: JsonObject): JsonObject =
+        if ("version" in t) t else JsonObject(t + ("version" to kotlinx.serialization.json.JsonPrimitive(1)))
+
+    private fun seedStore(templates: List<JsonObject>): TemplateStore {
+        // Invalid templates are reported by their own file's test; samples run against the valid rest.
+        val store = TemplateStore(validator)
+        store.loadJson(JsonArray(templates.map(::withSeedVersion)), SEED_NOW)
+        return store
+    }
+
+    private fun runSeedSample(name: String, o: JsonObject, store: TemplateStore) {
+        val receivedAt = TemplateFixtures.instant(o["received_at"]!!.jsonPrimitive.content)
+        val sms = o["sms"]!!.jsonPrimitive.content
+        val report = engine.evaluate(o["sender"]!!.jsonPrimitive.content, sms, receivedAt, TemplateMode.NEW, store.all)
+        val shouldMatch = o["match"]?.jsonPrimitive?.boolean ?: true
+        if (!shouldMatch) {
+            assertNull(report.match, "$name: unexpected match for '$sms': ${report.attempts}")
+            return
+        }
+        val m = checkNotNull(report.match) { "$name: no match for '$sms': ${report.attempts}" }
+        o["template_id"]?.let { assertEquals(it.jsonPrimitive.content, m.template.id, "$name: '$sms'") }
+        ((o["expected_fields"] ?: o["fields"]) as? JsonObject)?.let {
+            assertEquals(TemplateFixtures.normalise(it), TemplateFixtures.normalise(TemplateFixtures.toJson(m.values)), "$name: '$sms'")
+        }
+    }
+
+    private companion object {
+        val SEED_ROOTS = listOf("db/seeds/templates", "db/seeds/templates-more")
+        val SEED_NOW: Instant = Instant.parse("2026-12-23T00:00:00Z")
     }
 }

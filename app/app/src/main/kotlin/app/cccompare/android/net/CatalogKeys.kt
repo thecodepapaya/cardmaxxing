@@ -19,6 +19,8 @@ class CatalogKeys private constructor(private val keys: Map<String, ByteArray>) 
         /** Raw public key of [TEST_KEY_ID] (docs/specs/fixtures/catalog/test-signing-key.json). */
         const val TEST_PUBLIC_KEY_BASE64 = "rfL/sxersEFvXr6Kdoo4YglODHBHcsRXqV9ZWrHLEbE="
 
+        private val TEST_PUBLIC_KEY: ByteArray = Base64.getDecoder().decode(TEST_PUBLIC_KEY_BASE64)
+
         private val KEY_ID = Regex("^[A-Za-z0-9._-]{1,64}$")
 
         /**
@@ -32,6 +34,9 @@ class CatalogKeys private constructor(private val keys: Map<String, ByteArray>) 
                 require(allowTestKey || id != TEST_KEY_ID) { "the test catalog key is not allowed in this build" }
                 val raw = Base64.getDecoder().decode(b64.trim())
                 require(raw.size == Ed25519.PUBLIC_KEY_BYTES) { "catalog public key for $id is not 32 bytes" }
+                require(allowTestKey || !raw.contentEquals(TEST_PUBLIC_KEY)) {
+                    "the test catalog key is not allowed in this build, under any key id"
+                }
                 decoded[id] = raw
             }
             return CatalogKeys(decoded)
@@ -42,6 +47,10 @@ class CatalogKeys private constructor(private val keys: Map<String, ByteArray>) 
          * [allowTestKey], the published test key.
          */
         fun forBuild(productionKeyId: String, productionKeyBase64: String, allowTestKey: Boolean): CatalogKeys {
+            require(allowTestKey || (productionKeyId.isNotBlank() && productionKeyBase64.isNotBlank())) {
+                "release build has no catalog public key configured (CATALOG_KEY_ID / CATALOG_PUBLIC_KEY); " +
+                    "it would reject every snapshot"
+            }
             val map = LinkedHashMap<String, String>()
             if (productionKeyId.isNotBlank() && productionKeyBase64.isNotBlank()) map[productionKeyId] = productionKeyBase64
             if (allowTestKey) map[TEST_KEY_ID] = TEST_PUBLIC_KEY_BASE64

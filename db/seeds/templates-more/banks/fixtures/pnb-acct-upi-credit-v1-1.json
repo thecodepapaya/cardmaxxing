@@ -1,0 +1,75 @@
+{
+  "fixture_format": 1,
+  "name": "pnb-acct-upi-credit-v1-1",
+  "description": "UPI credit, long form. Synthetic sample; all digits, names and merchants are invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "pnb-acct-upi-credit-v1",
+      "version": 1,
+      "senders": [
+        "PNBSMS"
+      ],
+      "event_type": "payment_received",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^Ac XX(?<acct>[0-9]{3,6}) Credited with Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) thru UPI \\. Aval Bal Rs\\.(?<bal>[0-9,]+(?:\\.[0-9]{1,2})?) CR\\. \\(UPI Ref ID:(?<ref>[0-9]{12})\\)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm:ss"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "PNB account credit through UPI, long form with balance and UPI reference."
+    }
+  ],
+  "mode": "new",
+  "sender": "VK-PNBSMS-S",
+  "received_at": "2026-12-11T08:53:40+05:30",
+  "sms": "Ac XX2096 Credited with Rs.3600.00 11-12-2026 08:53:21 thru UPI . Aval Bal Rs.41210.30 CR. (UPI Ref ID:600112340001) Helpline 1800000000/1800000001-PNB",
+  "expected": {
+    "canonical_text": "Ac XX2096 Credited with Rs.3600.00 11-12-2026 08:53:21 thru UPI . Aval Bal Rs.41210.30 CR. (UPI Ref ID:600112340001) Helpline 1800000000/1800000001-PNB",
+    "normalized_sender": "PNBSMS",
+    "attempts": [
+      {
+        "template_id": "pnb-acct-upi-credit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "pnb-acct-upi-credit-v1",
+      "template_version": 1,
+      "event_type": "payment_received",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "2096",
+        "amount": 360000,
+        "available_balance": 4121030,
+        "txn_date": "2026-12-11",
+        "txn_time": "08:53:21",
+        "upi_ref": "600112340001"
+      }
+    }
+  }
+}

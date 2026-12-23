@@ -1,6 +1,9 @@
 package app.cccompare.android.net
 
 import app.cccompare.core.ports.SnapshotVerification
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
+import java.security.Signature
 import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -79,9 +82,58 @@ class SignedSnapshotVerifierTest {
 
     @Test
     fun productionKeyFromBuildConfigIsUsed() {
-        // The same public key configured under a production label verifies a snapshot whose envelope names it.
-        val keys = CatalogKeys.forBuild("prod-2027-01", CatalogKeys.TEST_PUBLIC_KEY_BASE64, allowTestKey = false)
-        val v = SignedSnapshotVerifier(keys).verify(Fixtures.snapshotBytes, Fixtures.envelope.copy(keyId = "prod-2027-01"), null)
-        assertTrue(v is SnapshotVerification.Valid)
+        // A throwaway key pair made here stands in for the production key; the snapshot is re-signed with it.
+        val pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        val rawPublic = pair.public.encoded.takeLast(32).toByteArray()
+        val digest = MessageDigest.getInstance("SHA-256").digest(Fixtures.snapshotBytes)
+        val sig = Signature.getInstance("Ed25519").run { initSign(pair.private); update(digest); sign() }
+        val keys = CatalogKeys.forBuild("prod-2027-01", Base64.getEncoder().encodeToString(rawPublic), allowTestKey = false)
+        val env = Fixtures.envelope.copy(keyId = "prod-2027-01", signature = Base64.getEncoder().encodeToString(sig))
+        assertTrue(SignedSnapshotVerifier(keys).verify(Fixtures.snapshotBytes, env, null) is SnapshotVerification.Valid)
+        // The published test signature does not verify under the production key.
+        assertEquals("bad signature", reason(SignedSnapshotVerifier(keys).verify(Fixtures.snapshotBytes, Fixtures.envelope.copy(keyId = "prod-2027-01"), null)))
+    }
+
+    @Test
+    fun releaseRefusesTheTestKeyUnderAnyId() {
+        try {
+            CatalogKeys.forBuild("prod-2027-01", CatalogKeys.TEST_PUBLIC_KEY_BASE64, allowTestKey = false)
+            fail("test public key accepted under a production id")
+        } catch (expected: IllegalArgumentException) {
+        }
+        // Debug builds may configure it under any label.
+        CatalogKeys.forBuild("prod-2027-01", CatalogKeys.TEST_PUBLIC_KEY_BASE64, allowTestKey = true)
+    }
+
+    @Test
+    fun releaseWithoutProductionKeyFailsFast() {
+        try {
+            CatalogKeys.forBuild("", "", allowTestKey = false)
+            fail("release key set without a key")
+        } catch (expected: IllegalArgumentException) {
+        }
+    }
+
+    private fun content(text: String) =
+        verifier.checkContent(text.toByteArray(), Fixtures.envelope, installedVersion = null)
+
+    @Test
+    fun malformedDateIsInvalidNotThrown() {
+        val text = Fixtures.snapshotBytes.toString(Charsets.UTF_8)
+        val bad = text.replaceFirst("\"effective_from\": \"2025-04-01\"", "\"effective_from\": \"2025-13-45\"")
+        assertTrue(bad != text)
+        assertTrue(reason(content(bad)).contains("malformed date"))
+        val badInstant = text.replaceFirst("\"generated_at\": \"2026-12-22T21:30:00Z\"", "\"generated_at\": \"yesterday\"")
+        assertTrue(reason(content(badInstant)).contains("malformed date"))
+    }
+
+    @Test
+    fun schemaRulesRunAfterTheDecode() {
+        val text = Fixtures.snapshotBytes.toString(Charsets.UTF_8)
+        assertTrue(content(text) is SnapshotVerification.Valid)
+        // The first rule is a lounge rule with "quota": 2; a null quota decodes fine but breaks the schema's if/then.
+        val noQuota = text.replaceFirst("\"quota\": 2,", "\"quota\": null,")
+        assertTrue(noQuota != text)
+        assertTrue(reason(content(noQuota)).contains("without a quota"))
     }
 }

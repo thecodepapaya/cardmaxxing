@@ -1,0 +1,66 @@
+{
+  "fixture_format": 1,
+  "name": "boi-acct-cash-deposit-v1-1",
+  "description": "Cash deposit; double spaces collapse. Synthetic sample; all digits, names and merchants are invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "boi-acct-cash-deposit-v1",
+      "version": 1,
+      "senders": [
+        "BOIIND"
+      ],
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^BOI - Cash Rs\\. (?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) deposited in your account XX(?<acct>[0-9]{3,6}) from Cash Acceptor Machine [A-Za-z0-9]+ at .+? ON (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\\. Available balance Rs\\. (?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Bank of India cash deposit at a cash acceptor machine, with balance."
+    }
+  ],
+  "mode": "new",
+  "sender": "JM-BOIIND-S",
+  "received_at": "2026-12-14T12:00:00+05:30",
+  "sms": "BOI -  Cash Rs. 500 deposited in your account XX5468 from Cash Acceptor Machine T0000001 at  SAMPLE MAIN ROAD ON 14-12-2026. Available balance Rs. 20100.81",
+  "expected": {
+    "canonical_text": "BOI - Cash Rs. 500 deposited in your account XX5468 from Cash Acceptor Machine T0000001 at SAMPLE MAIN ROAD ON 14-12-2026. Available balance Rs. 20100.81",
+    "normalized_sender": "BOIIND",
+    "attempts": [
+      {
+        "template_id": "boi-acct-cash-deposit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "boi-acct-cash-deposit-v1",
+      "template_version": 1,
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "5468",
+        "amount": 50000,
+        "available_balance": 2010081,
+        "txn_date": "2026-12-14"
+      }
+    }
+  }
+}

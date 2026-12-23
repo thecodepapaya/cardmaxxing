@@ -1,0 +1,74 @@
+{
+  "fixture_format": 1,
+  "name": "canara-acct-transfer-credit-v1-1",
+  "description": "Compact IMPS credit with Indian grouping. Synthetic sample; all digits, names and merchants are invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "canara-acct-transfer-credit-v1",
+      "version": 1,
+      "senders": [
+        "CANBNK"
+      ],
+      "event_type": "payment_received",
+      "rail": "bank_transfer",
+      "funding_source": "bank_account",
+      "pattern": "^A/c X+(?<acct>[0-9]{3,6}) Cr INR (?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) from (?<payer>.+?); (?:IMPS|NEFT|RTGS): (?<ref>[A-Za-z0-9]{4,40}); Bal INR (?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)-CanaraBank",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "merchant": {
+          "group": "payer"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd/MM/yy"
+        },
+        "txn_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Canara Bank compact IMPS, NEFT or RTGS credit ('A/c XX123 Cr INR ... from X; IMPS: ...')."
+    }
+  ],
+  "mode": "new",
+  "sender": "JD-CANBNK-S",
+  "received_at": "2026-11-30T15:00:00+05:30",
+  "sms": "A/c XX123 Cr INR 1,00,000.00 on 30/11/26 from TEST PAYER; IMPS: 600112341005; Bal INR 1,05,000.00-CanaraBank",
+  "expected": {
+    "canonical_text": "A/c XX123 Cr INR 1,00,000.00 on 30/11/26 from TEST PAYER; IMPS: 600112341005; Bal INR 1,05,000.00-CanaraBank",
+    "normalized_sender": "CANBNK",
+    "attempts": [
+      {
+        "template_id": "canara-acct-transfer-credit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "canara-acct-transfer-credit-v1",
+      "template_version": 1,
+      "event_type": "payment_received",
+      "rail": "bank_transfer",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "123",
+        "amount": 10000000,
+        "available_balance": 10500000,
+        "merchant": "TEST PAYER",
+        "txn_date": "2026-11-30",
+        "txn_ref": "600112341005"
+      }
+    }
+  }
+}

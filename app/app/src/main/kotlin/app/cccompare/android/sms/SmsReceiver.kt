@@ -34,10 +34,15 @@ class SmsReceiver : BroadcastReceiver() {
         if (messages.isEmpty()) return
 
         val container = context.appContainer
+        val module = container.sms ?: run {
+            // Not wired yet (very early start): the inbox catch-up of the next batch run imports these messages.
+            SmsWork.enqueueBatch(context.applicationContext)
+            return
+        }
         val pending = goAsync()
         container.appScope.launch(Dispatchers.IO) {
             try {
-                val done = withTimeoutOrNull(ARRIVAL_BUDGET_MS) { container.sms.onArrival(messages) }
+                val done = withTimeoutOrNull(ARRIVAL_BUDGET_MS) { module.onArrival(messages) }
                 if (done == null) SmsWork.enqueueBatch(context.applicationContext)
             } catch (e: Exception) {
                 Log.w(TAG, "SMS ingestion failed: ${e.javaClass.simpleName}")

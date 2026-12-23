@@ -1,0 +1,74 @@
+{
+  "fixture_format": 1,
+  "name": "canara-acct-rtgs-credit-long-v1-1",
+  "description": "Long-form RTGS credit. Synthetic sample; all digits, names and merchants are invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "canara-acct-rtgs-credit-long-v1",
+      "version": 1,
+      "senders": [
+        "CANBNK"
+      ],
+      "event_type": "payment_received",
+      "rail": "bank_transfer",
+      "funding_source": "bank_account",
+      "pattern": "^An amount of INR (?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) has been credited to X+(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}) towards RTGS by Sender (?<payer>.+?), IFSC [A-Z0-9]+, .+?, UTR (?<ref>[A-Za-z0-9]{4,40}), Total Avail\\. Bal INR (?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)- Canara Bank",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "merchant": {
+          "group": "payer"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd/MM/yyyy"
+        },
+        "txn_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Canara Bank long-form RTGS credit naming the remitter, UTR and total available balance."
+    }
+  ],
+  "mode": "new",
+  "sender": "VA-CANBNK-S",
+  "received_at": "2026-12-02T11:00:00+05:30",
+  "sms": "An amount of INR 3,30,614.75 has been credited to XXXX6785 on 02/12/2026 towards RTGS by Sender ACME MUTUAL FUND REDEMPTION, IFSC TEST0000001, Sender A/c XXXX0001, TEST BANK, SAMPLE BRANCH, UTR TESTR72026120200000001, Total Avail. Bal INR 679815.88- Canara Bank",
+  "expected": {
+    "canonical_text": "An amount of INR 3,30,614.75 has been credited to XXXX6785 on 02/12/2026 towards RTGS by Sender ACME MUTUAL FUND REDEMPTION, IFSC TEST0000001, Sender A/c XXXX0001, TEST BANK, SAMPLE BRANCH, UTR TESTR72026120200000001, Total Avail. Bal INR 679815.88- Canara Bank",
+    "normalized_sender": "CANBNK",
+    "attempts": [
+      {
+        "template_id": "canara-acct-rtgs-credit-long-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "canara-acct-rtgs-credit-long-v1",
+      "template_version": 1,
+      "event_type": "payment_received",
+      "rail": "bank_transfer",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "6785",
+        "amount": 33061475,
+        "available_balance": 67981588,
+        "merchant": "ACME MUTUAL FUND REDEMPTION",
+        "txn_date": "2026-12-02",
+        "txn_ref": "TESTR72026120200000001"
+      }
+    }
+  }
+}

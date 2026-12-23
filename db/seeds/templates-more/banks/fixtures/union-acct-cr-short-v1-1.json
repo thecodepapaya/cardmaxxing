@@ -1,0 +1,79 @@
+{
+  "fixture_format": 1,
+  "name": "union-acct-cr-short-v1-1",
+  "description": "Short-form credit. Synthetic sample; all digits, names and merchants are invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "union-acct-cr-short-v1",
+      "version": 1,
+      "senders": [
+        "UNIONB"
+      ],
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^Union Bank of India A/c\\*(?<acct>[0-9]{3,6}) Cr Rs(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}) by MB (?<ref>[0-9]{6,20}) (?<payer>.+?), Bal Rs(?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "merchant": {
+          "group": "payer"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yy"
+        },
+        "txn_ref": {
+          "group": "ref"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Union Bank of India short-form mobile-banking credit."
+    }
+  ],
+  "mode": "new",
+  "sender": "JX-UNIONB-S",
+  "received_at": "2026-12-15T10:05:30+05:30",
+  "sms": "Union Bank of India A/c*5810 Cr Rs500.00 on 15-12-26 10:05 by MB 6600000001 SAMPLE SENDER, Bal Rs637.57 Not U?Call 1800000000",
+  "expected": {
+    "canonical_text": "Union Bank of India A/c*5810 Cr Rs500.00 on 15-12-26 10:05 by MB 6600000001 SAMPLE SENDER, Bal Rs637.57 Not U?Call 1800000000",
+    "normalized_sender": "UNIONB",
+    "attempts": [
+      {
+        "template_id": "union-acct-cr-short-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "union-acct-cr-short-v1",
+      "template_version": 1,
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "5810",
+        "amount": 50000,
+        "available_balance": 63757,
+        "merchant": "SAMPLE SENDER",
+        "txn_date": "2026-12-15",
+        "txn_ref": "6600000001",
+        "txn_time": "10:05:00"
+      }
+    }
+  }
+}

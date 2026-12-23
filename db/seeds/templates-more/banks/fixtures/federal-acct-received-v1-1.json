@@ -1,0 +1,66 @@
+{
+  "fixture_format": 1,
+  "name": "federal-acct-received-v1-1",
+  "description": "Friendly-wording credit. Synthetic sample; all digits, names and merchants are invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "federal-acct-received-v1",
+      "version": 1,
+      "senders": [
+        "FEDBNK"
+      ],
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^[^,]+, you've received INR (?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) in your Account X+(?<acct>[0-9]{3,6})\\. Woohoo! It was sent by (?<payer>.+?) on (?<date>[A-Za-z]+ [0-9]{1,2}, [0-9]{4})\\. -Federal Bank",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "merchant": {
+          "group": "payer"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "MMMM d, yyyy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Federal Bank friendly-wording credit ('<first name>, you've received INR X in your Account ...'). The greeting name is not captured."
+    }
+  ],
+  "mode": "new",
+  "sender": "AD-FEDBNK",
+  "received_at": "2026-12-19T12:00:00+05:30",
+  "sms": "Test, you've received INR 10,509.09 in your Account XXXXXXXX1896. Woohoo! It was sent by SAMPLE PERSON on December 19, 2026. -Federal Bank",
+  "expected": {
+    "canonical_text": "Test, you've received INR 10,509.09 in your Account XXXXXXXX1896. Woohoo! It was sent by SAMPLE PERSON on December 19, 2026. -Federal Bank",
+    "normalized_sender": "FEDBNK",
+    "attempts": [
+      {
+        "template_id": "federal-acct-received-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "federal-acct-received-v1",
+      "template_version": 1,
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "1896",
+        "amount": 1050909,
+        "merchant": "SAMPLE PERSON",
+        "txn_date": "2026-12-19"
+      }
+    }
+  }
+}

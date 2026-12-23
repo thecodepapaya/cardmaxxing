@@ -1,0 +1,74 @@
+{
+  "fixture_format": 1,
+  "name": "equitas-acct-upi-credit-v1-1",
+  "description": "UPI credit, long form. Synthetic sample; all digits, names and merchants are invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "equitas-acct-upi-credit-v1",
+      "version": 1,
+      "senders": [
+        "EQUTAS"
+      ],
+      "event_type": "payment_received",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^INR (?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) credited via UPI to Equitas A/c (?<acct>[0-9]{3,6}) -Ref:(?<ref>[0-9]{12}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) from (?<payer>.+?)\\. Avl Bal is INR (?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)\\.",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "merchant": {
+          "group": "payer"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yy"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Equitas Small Finance Bank UPI credit, long form."
+    }
+  ],
+  "mode": "new",
+  "sender": "CP-EQUTAS-S",
+  "received_at": "2026-12-18T12:00:00+05:30",
+  "sms": "INR 2,000.00 credited via UPI to Equitas A/c 9012 -Ref:600112346002 on 18-12-26 from ACME PAYROLL. Avl Bal is INR 25,000.00.Not U?Call 1800000000.",
+  "expected": {
+    "canonical_text": "INR 2,000.00 credited via UPI to Equitas A/c 9012 -Ref:600112346002 on 18-12-26 from ACME PAYROLL. Avl Bal is INR 25,000.00.Not U?Call 1800000000.",
+    "normalized_sender": "EQUTAS",
+    "attempts": [
+      {
+        "template_id": "equitas-acct-upi-credit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "equitas-acct-upi-credit-v1",
+      "template_version": 1,
+      "event_type": "payment_received",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "9012",
+        "amount": 200000,
+        "available_balance": 2500000,
+        "merchant": "ACME PAYROLL",
+        "txn_date": "2026-12-18",
+        "upi_ref": "600112346002"
+      }
+    }
+  }
+}

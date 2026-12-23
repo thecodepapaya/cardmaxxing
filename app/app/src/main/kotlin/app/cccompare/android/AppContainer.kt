@@ -25,4 +25,8 @@ class AppContainer(context: Context) {
     val database: AppDatabase by lazy { DatabaseFactory.open(appContext) }
 
     val data: DataModule by lazy { DataModule(database) }
+
+    /** SMS ingestion graph (sms package). Assigned by the app wiring once its parsing ports exist; see SmsModule. */
+    @Volatile
+    var sms: app.cccompare.android.sms.SmsModule? = null
 }

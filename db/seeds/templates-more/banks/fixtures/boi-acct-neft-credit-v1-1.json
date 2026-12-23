@@ -1,0 +1,74 @@
+{
+  "fixture_format": 1,
+  "name": "boi-acct-neft-credit-v1-1",
+  "description": "Inward NEFT credit. Synthetic sample; all digits, names and merchants are invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "boi-acct-neft-credit-v1",
+      "version": 1,
+      "senders": [
+        "BOIIND"
+      ],
+      "event_type": "payment_received",
+      "rail": "bank_transfer",
+      "funding_source": "bank_account",
+      "pattern": "^BOI - Rs (?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) Credited in your Ac XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) By NEFTINWARD (?<ref>[A-Za-z0-9]{4,40})/(?<payer>.+?) \\.Avl Bal (?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "merchant": {
+          "group": "payer"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        },
+        "txn_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Bank of India inward NEFT credit with remitter and balance."
+    }
+  ],
+  "mode": "new",
+  "sender": "JX-BOIIND-S",
+  "received_at": "2026-12-04T12:00:00+05:30",
+  "sms": "BOI - Rs 15,000.00 Credited in your Ac XX5468 on 04-12-2026 By NEFTINWARD TEST00000000001/ACME MUTUAL F .Avl Bal 18679.91",
+  "expected": {
+    "canonical_text": "BOI - Rs 15,000.00 Credited in your Ac XX5468 on 04-12-2026 By NEFTINWARD TEST00000000001/ACME MUTUAL F .Avl Bal 18679.91",
+    "normalized_sender": "BOIIND",
+    "attempts": [
+      {
+        "template_id": "boi-acct-neft-credit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "boi-acct-neft-credit-v1",
+      "template_version": 1,
+      "event_type": "payment_received",
+      "rail": "bank_transfer",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "5468",
+        "amount": 1500000,
+        "available_balance": 1867991,
+        "merchant": "ACME MUTUAL F",
+        "txn_date": "2026-12-04",
+        "txn_ref": "TEST00000000001"
+      }
+    }
+  }
+}

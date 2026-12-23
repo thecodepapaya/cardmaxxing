@@ -1,0 +1,70 @@
+{
+  "fixture_format": 1,
+  "name": "boi-acct-upi-debit-v1-1",
+  "description": "UPI debit with compact date. Synthetic sample; all digits, names and merchants are invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "boi-acct-upi-debit-v1",
+      "version": 1,
+      "senders": [
+        "BOIIND"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) debited A/cXX(?<acct>[0-9]{3,6}) and credited to (?<payee>.+?) via UPI Ref No (?<ref>[0-9]{12}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2})\\.",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "merchant": {
+          "group": "payee"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "ddMMMyy"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Bank of India UPI debit ('Rs.X debited A/cXX1234 and credited to Y via UPI Ref No ...')."
+    }
+  ],
+  "mode": "new",
+  "sender": "JM-BOIIND-S",
+  "received_at": "2026-12-23T09:00:00+05:30",
+  "sms": "Rs.200.00 debited A/cXX5468 and credited to TEST USER via UPI Ref No 600112343001 on 23Dec26. Call 1800000000, if not done by you. -BOI",
+  "expected": {
+    "canonical_text": "Rs.200.00 debited A/cXX5468 and credited to TEST USER via UPI Ref No 600112343001 on 23Dec26. Call 1800000000, if not done by you. -BOI",
+    "normalized_sender": "BOIIND",
+    "attempts": [
+      {
+        "template_id": "boi-acct-upi-debit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "boi-acct-upi-debit-v1",
+      "template_version": 1,
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "5468",
+        "amount": 20000,
+        "merchant": "TEST USER",
+        "txn_date": "2026-12-23",
+        "upi_ref": "600112343001"
+      }
+    }
+  }
+}

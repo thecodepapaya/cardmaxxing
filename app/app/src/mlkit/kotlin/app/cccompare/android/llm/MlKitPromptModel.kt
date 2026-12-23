@@ -44,9 +44,10 @@ class MlKitPromptModel(private val model: GenerativeModel = Generation.getClient
         this.maxOutputTokens = maxOutputTokens
     }
 
-    /** Starts the model download where the phone supports it but has not fetched it yet. Never uploads anything. */
-    suspend fun downloadIfNeeded() {
+    /** Downloads the model where the phone supports it but has not fetched it yet. Never uploads anything. */
+    override suspend fun downloadIfNeeded(): ModelStatus {
         if (model.checkStatus() == FeatureStatus.DOWNLOADABLE) model.download().collect { }
+        return status()
     }
 
     fun close() = model.close()

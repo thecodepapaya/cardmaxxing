@@ -18,11 +18,7 @@ import kotlin.coroutines.cancellation.CancellationException
 class GeminiNanoLlm(private val model: PromptModel) : OnDeviceLlm {
 
     override suspend fun availability(): LlmAvailability = try {
-        when (model.status()) {
-            ModelStatus.AVAILABLE -> LlmAvailability.AVAILABLE
-            ModelStatus.DOWNLOADABLE, ModelStatus.DOWNLOADING -> LlmAvailability.DOWNLOADABLE
-            ModelStatus.UNAVAILABLE -> LlmAvailability.UNAVAILABLE
-        }
+        map(model.status())
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -30,6 +26,30 @@ class GeminiNanoLlm(private val model: PromptModel) : OnDeviceLlm {
     } catch (e: LinkageError) {
         // The ML Kit classes or the AICore service are missing on this phone.
         LlmAvailability.UNAVAILABLE
+    }
+
+    /**
+     * Triggers the one-time Gemini Nano download on phones that report DOWNLOADABLE (otherwise the on-device path
+     * would never become available). Called from [ModelDownloadWorker] under an unmetered-network constraint.
+     * Downloads model weights only; no SMS data is involved. Never throws except for cancellation.
+     */
+    suspend fun downloadModelIfNeeded(): LlmAvailability = try {
+        when (model.status()) {
+            ModelStatus.DOWNLOADABLE -> map(model.downloadIfNeeded())
+            else -> availability()
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        LlmAvailability.UNAVAILABLE
+    } catch (e: LinkageError) {
+        LlmAvailability.UNAVAILABLE
+    }
+
+    private fun map(status: ModelStatus): LlmAvailability = when (status) {
+        ModelStatus.AVAILABLE -> LlmAvailability.AVAILABLE
+        ModelStatus.DOWNLOADABLE, ModelStatus.DOWNLOADING -> LlmAvailability.DOWNLOADABLE
+        ModelStatus.UNAVAILABLE -> LlmAvailability.UNAVAILABLE
     }
 
     /** Null when the model is not available, fails, or says the text is not an event of the known types. */

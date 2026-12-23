@@ -1,0 +1,74 @@
+{
+  "fixture_format": 1,
+  "name": "pnb-debitcard-merchant-spend-v1-1",
+  "description": "Debit card purchase naming the merchant. Synthetic sample; all digits, names and merchants are invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "pnb-debitcard-merchant-spend-v1",
+      "version": 1,
+      "senders": [
+        "PNBSMS"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "bank_account",
+      "pattern": "^Ac XX(?<acct>[0-9]{3,6}) Debited by (?:INR |₹)(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) thru Debitcard X+(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\\. Aval Bal INR (?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "PNB debit card purchase naming the merchant."
+    }
+  ],
+  "mode": "new",
+  "sender": "VM-PNBSMS-S",
+  "received_at": "2026-12-07T17:30:00+05:30",
+  "sms": "Ac XX4417 Debited by INR 640.00 thru Debitcard XXXX8812 at ACME STORE on 07-12-2026. Aval Bal INR 17700.55-PNB",
+  "expected": {
+    "canonical_text": "Ac XX4417 Debited by INR 640.00 thru Debitcard XXXX8812 at ACME STORE on 07-12-2026. Aval Bal INR 17700.55-PNB",
+    "normalized_sender": "PNBSMS",
+    "attempts": [
+      {
+        "template_id": "pnb-debitcard-merchant-spend-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "pnb-debitcard-merchant-spend-v1",
+      "template_version": 1,
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "4417",
+        "amount": 64000,
+        "available_balance": 1770055,
+        "card_last4": "8812",
+        "merchant": "ACME STORE",
+        "txn_date": "2026-12-07"
+      }
+    }
+  }
+}

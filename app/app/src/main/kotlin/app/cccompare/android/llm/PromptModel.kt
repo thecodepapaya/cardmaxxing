@@ -14,6 +14,13 @@ interface PromptModel {
 
     /** One deterministic generation. Returns the first candidate's text, or null when the model gave none. */
     suspend fun generate(systemInstruction: String, prompt: String, maxOutputTokens: Int): String?
+
+    /**
+     * Fetches the model weights when the phone supports the model but has not downloaded it yet (status
+     * DOWNLOADABLE), suspending until the download finishes. Only model weights come down; nothing is uploaded.
+     * Returns the status afterwards. Models that cannot be downloaded keep this default.
+     */
+    suspend fun downloadIfNeeded(): ModelStatus = status()
 }
 
 /** For phones (or builds) with no on-device model. */

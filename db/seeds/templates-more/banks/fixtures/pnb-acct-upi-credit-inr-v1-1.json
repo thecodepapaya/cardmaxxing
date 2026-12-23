@@ -1,0 +1,69 @@
+{
+  "fixture_format": 1,
+  "name": "pnb-acct-upi-credit-inr-v1-1",
+  "description": "UPI credit, short form. Synthetic sample; all digits, names and merchants are invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "pnb-acct-upi-credit-inr-v1",
+      "version": 1,
+      "senders": [
+        "PNBSMS"
+      ],
+      "event_type": "payment_received",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^A/c X+(?<acct>[0-9]{3,6}) credited (?:INR |₹)(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) From (?<payer>.+?)/UPI:(?<ref>[0-9]{12})\\. ?Bal INR (?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)-PNB",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "merchant": {
+          "group": "payer"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "PNB account UPI credit, short form ('credited INR ... From X/UPI:')."
+    }
+  ],
+  "mode": "new",
+  "sender": "VM-PNBSMS-S",
+  "received_at": "2026-12-04T19:45:00+05:30",
+  "sms": "A/c X3310 credited INR 1,200.00 From Sample Person/UPI:600112340004. Bal INR 8855.50-PNB",
+  "expected": {
+    "canonical_text": "A/c X3310 credited INR 1,200.00 From Sample Person/UPI:600112340004. Bal INR 8855.50-PNB",
+    "normalized_sender": "PNBSMS",
+    "attempts": [
+      {
+        "template_id": "pnb-acct-upi-credit-inr-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "pnb-acct-upi-credit-inr-v1",
+      "template_version": 1,
+      "event_type": "payment_received",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "3310",
+        "amount": 120000,
+        "available_balance": 885550,
+        "merchant": "Sample Person",
+        "upi_ref": "600112340004"
+      }
+    }
+  }
+}

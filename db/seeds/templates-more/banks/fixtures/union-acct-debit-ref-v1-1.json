@@ -1,0 +1,75 @@
+{
+  "fixture_format": 1,
+  "name": "union-acct-debit-ref-v1-1",
+  "description": "Mobile banking debit. Synthetic sample; all digits, names and merchants are invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "union-acct-debit-ref-v1",
+      "version": 1,
+      "senders": [
+        "UNIONB"
+      ],
+      "event_type": "spend",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^A/c \\*(?<acct>[0-9]{3,6}) Debited for Rs:(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) by (?:.+?) ref no (?<ref>[0-9]{6,20}) Avl Bal Rs:(?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        },
+        "txn_ref": {
+          "group": "ref"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm:ss"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Union Bank of India account debit with channel, reference and balance ('Debited for Rs:...')."
+    }
+  ],
+  "mode": "new",
+  "sender": "VM-UNIONB-S",
+  "received_at": "2026-12-11T18:28:30+05:30",
+  "sms": "A/c *5810 Debited for Rs:100.00 on 11-12-2026 18:28:02 by Mob Bk ref no 600112342001 Avl Bal Rs:12345.67",
+  "expected": {
+    "canonical_text": "A/c *5810 Debited for Rs:100.00 on 11-12-2026 18:28:02 by Mob Bk ref no 600112342001 Avl Bal Rs:12345.67",
+    "normalized_sender": "UNIONB",
+    "attempts": [
+      {
+        "template_id": "union-acct-debit-ref-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "union-acct-debit-ref-v1",
+      "template_version": 1,
+      "event_type": "spend",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "5810",
+        "amount": 10000,
+        "available_balance": 1234567,
+        "txn_date": "2026-12-11",
+        "txn_ref": "600112342001",
+        "txn_time": "18:28:02"
+      }
+    }
+  }
+}

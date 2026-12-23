@@ -23,13 +23,6 @@
       "note": "No current Mastercard-published India list was found; no lounges seeded. See GAPS.md."
     },
     {
-      "id": "rupay-lounges",
-      "name": "RuPay lounge programme",
-      "operator": "rupay",
-      "website": "https://www.rupay.co.in/lounges",
-      "note": "rupay.co.in returned HTTP 403 to every request on 2026-12-23; no lounges seeded. See GAPS.md."
-    },
-    {
       "id": "sbi-card-domestic-lounges",
       "name": "SBI Card domestic airport lounge programme",
       "operator": "issuer",
@@ -56,20 +49,6 @@
       "operator": "issuer",
       "website": "https://www.bobcard.co.in/",
       "note": "Railway lounges for the RuPay IRCTC BOBCARD."
-    },
-    {
-      "id": "priority-pass",
-      "name": "Priority Pass",
-      "operator": "aggregator",
-      "website": "https://www.prioritypass.com/",
-      "note": "International programme used by many Indian premium cards. Its lounge finder is a script-driven site with no published list; no lounges seeded. See GAPS.md."
-    },
-    {
-      "id": "dreamfolks",
-      "name": "DreamFolks",
-      "operator": "aggregator",
-      "website": null,
-      "note": "Stopped serving domestic airport lounges in September 2025 (company disclosure, reported in the press). Still named in 2026 issuer terms for railway lounges. No lounges seeded."
     }
   ],
   "lists": [

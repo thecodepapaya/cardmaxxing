@@ -1,0 +1,75 @@
+{
+  "fixture_format": 1,
+  "name": "federal-acct-imps-credit-v1-1",
+  "description": "IMPS credit. Synthetic sample; all digits, names and merchants are invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "federal-acct-imps-credit-v1",
+      "version": 1,
+      "senders": [
+        "FEDBNK"
+      ],
+      "event_type": "payment_received",
+      "rail": "bank_transfer",
+      "funding_source": "bank_account",
+      "pattern": "^Rs (?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) credited to your A/c XX(?<acct>[0-9]{3,6}) via IMPS on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) IMPS Ref no (?<ref>[0-9]{12}) Bal:Rs (?<bal>[0-9,]+(?:\\.[0-9]{1,2})?) -Federal Bank",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "ddMMMyyyy"
+        },
+        "txn_ref": {
+          "group": "ref"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm:ss"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Federal Bank IMPS credit with balance."
+    }
+  ],
+  "mode": "new",
+  "sender": "AD-FEDBNK",
+  "received_at": "2026-12-18T11:45:40+05:30",
+  "sms": "Rs 3500.50 credited to your A/c XX4567 via IMPS on 18DEC2026 11:45:30 IMPS Ref no 600112347002 Bal:Rs 25000.75 -Federal Bank",
+  "expected": {
+    "canonical_text": "Rs 3500.50 credited to your A/c XX4567 via IMPS on 18DEC2026 11:45:30 IMPS Ref no 600112347002 Bal:Rs 25000.75 -Federal Bank",
+    "normalized_sender": "FEDBNK",
+    "attempts": [
+      {
+        "template_id": "federal-acct-imps-credit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "federal-acct-imps-credit-v1",
+      "template_version": 1,
+      "event_type": "payment_received",
+      "rail": "bank_transfer",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "4567",
+        "amount": 350050,
+        "available_balance": 2500075,
+        "txn_date": "2026-12-18",
+        "txn_ref": "600112347002",
+        "txn_time": "11:45:30"
+      }
+    }
+  }
+}

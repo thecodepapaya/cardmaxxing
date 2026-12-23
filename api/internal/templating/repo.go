@@ -65,16 +65,43 @@ func (r *PGRepo) InsertCacheHit(ctx context.Context, rec RequestRecord, template
 	return err
 }
 
-// InsertPending implements Repo.
-func (r *PGRepo) InsertPending(ctx context.Context, rec RequestRecord) (int64, error) {
-	var id int64
-	err := r.db.QueryRow(ctx,
+// dailyCapLockKey names the advisory lock that serialises the daily cap
+// check with the insert of a pending row.
+const dailyCapLockKey = "template_daily_cap"
+
+// InsertPending implements Repo. The count and the insert run in one
+// transaction under a transaction-scoped advisory lock, so concurrent
+// requests cannot together pass the cap.
+func (r *PGRepo) InsertPending(ctx context.Context, rec RequestRecord, since time.Time, limit int) (id int64, ok bool, err error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return 0, false, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after Commit
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, dailyCapLockKey); err != nil {
+		return 0, false, err
+	}
+	var n int
+	if err := tx.QueryRow(ctx,
+		`SELECT count(*) FROM template_generation_requests
+		  WHERE served_from_cache = false AND created_at >= $1`, since).Scan(&n); err != nil {
+		return 0, false, err
+	}
+	if n >= limit {
+		return 0, false, nil
+	}
+	if err := tx.QueryRow(ctx,
 		`INSERT INTO template_generation_requests
 		   (sender_id, scrubbed_text, scrubbed_sha256, event_type_hint, status, served_from_cache, created_at)
 		 VALUES ($1, $2, $3, $4, 'pending', false, $5)
 		 RETURNING id`,
-		rec.SenderID, rec.ScrubbedText, rec.SHA256, rec.EventTypeHint, rec.CreatedAt).Scan(&id)
-	return id, err
+		rec.SenderID, rec.ScrubbedText, rec.SHA256, rec.EventTypeHint, rec.CreatedAt).Scan(&id); err != nil {
+		return 0, false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, false, err
+	}
+	return id, true, nil
 }
 
 // Complete implements Repo.

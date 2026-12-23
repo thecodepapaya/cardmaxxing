@@ -1,0 +1,66 @@
+{
+  "fixture_format": 1,
+  "name": "uco-acct-upi-credit-v1-1",
+  "description": "UPI credit. Synthetic sample; all digits, names and merchants are invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "uco-acct-upi-credit-v1",
+      "version": 1,
+      "senders": [
+        "UCOBNK"
+      ],
+      "event_type": "payment_received",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^A/c XX(?<acct>[0-9]{3,6}) Credited with Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) by UCO-UPI\\.Avl Bal (?:Rs\\.(?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)|unavailable)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "UCO Bank UPI credit; balance may be printed as 'unavailable'."
+    }
+  ],
+  "mode": "new",
+  "sender": "VM-UCOBNK-S",
+  "received_at": "2026-12-21T12:00:00+05:30",
+  "sms": "A/c XX1234 Credited with Rs.2,000.00 on 21-12-2026 by UCO-UPI.Avl Bal Rs.13,111.11. Report Dispute https://example.com/a1 -UCO Bank",
+  "expected": {
+    "canonical_text": "A/c XX1234 Credited with Rs.2,000.00 on 21-12-2026 by UCO-UPI.Avl Bal Rs.13,111.11. Report Dispute https://example.com/a1 -UCO Bank",
+    "normalized_sender": "UCOBNK",
+    "attempts": [
+      {
+        "template_id": "uco-acct-upi-credit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "uco-acct-upi-credit-v1",
+      "template_version": 1,
+      "event_type": "payment_received",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "1234",
+        "amount": 200000,
+        "available_balance": 1311111,
+        "txn_date": "2026-12-21"
+      }
+    }
+  }
+}

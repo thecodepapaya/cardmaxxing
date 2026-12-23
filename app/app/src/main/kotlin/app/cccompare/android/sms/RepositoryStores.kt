@@ -16,7 +16,7 @@ import app.cccompare.core.model.TemplateLocalState
 import app.cccompare.core.model.template.SmsTemplate
 import app.cccompare.core.model.template.TemplateStatus
 import app.cccompare.core.parsing.pipeline.RawSmsStore
-import app.cccompare.core.parsing.pipeline.TemplateStore
+import app.cccompare.core.parsing.pipeline.TemplateRepository
 import app.cccompare.core.ports.StoredTemplate
 
 /*
@@ -54,7 +54,7 @@ class RepositoryRawSmsStore(private val data: DataModule) : RawSmsStore {
 }
 
 /** Template set and local state for the pipeline. */
-class RepositoryPipelineTemplateStore(private val data: DataModule) : TemplateStore {
+class RepositoryPipelineTemplateStore(private val data: DataModule) : TemplateRepository {
     override suspend fun templates(): List<StoredTemplate> = data.templates.all()
 
     override suspend fun templateSetVersion(): Long = data.syncState.templateSetVersion()

@@ -19,7 +19,7 @@ import (
 	"unicode/utf8"
 
 	"cccompare.app/api/internal/platform"
-	"cccompare.app/api/internal/templating/engine"
+	"cccompare.app/api/internal/templates"
 )
 
 // Route is the one route this package registers.
@@ -49,8 +49,8 @@ func TemplateID(eventType, pattern string) string {
 
 // TemplateStore is the part of templates.Store this package uses.
 type TemplateStore interface {
-	InsertCandidate(ctx context.Context, t engine.Template) (tpl engine.Template, existed bool, err error)
-	Get(ctx context.Context, id string) (engine.Template, error)
+	InsertCandidate(ctx context.Context, t templates.Template) (tpl templates.Template, existed bool, err error)
+	Get(ctx context.Context, id string) (templates.Template, error)
 }
 
 // RequestRecord is a template_generation_requests row as inserted.
@@ -84,7 +84,10 @@ type Repo interface {
 	// at or after since.
 	CountModelRequestsSince(ctx context.Context, since time.Time) (int, error)
 	InsertCacheHit(ctx context.Context, r RequestRecord, templateID string) error
-	InsertPending(ctx context.Context, r RequestRecord) (int64, error)
+	// InsertPending atomically counts model requests created at or after
+	// since and, only when fewer than limit, inserts a pending row. ok is
+	// false when the cap is reached.
+	InsertPending(ctx context.Context, r RequestRecord, since time.Time, limit int) (id int64, ok bool, err error)
 	Complete(ctx context.Context, id int64, c Completion) error
 }
 
@@ -94,7 +97,7 @@ type Service struct {
 	Repo     Repo
 	Store    TemplateStore
 	LLM      platform.LLM // nil disables generation (503)
-	Validate func(engine.Template) error
+	Validate func(templates.Template) error
 	Now      func() time.Time
 	DailyCap int
 	Logger   *slog.Logger
@@ -107,7 +110,7 @@ type generateRequest struct {
 }
 
 type generateResponse struct {
-	Template engine.Template `json:"template"`
+	Template templates.Template `json:"template"`
 	Cached   bool            `json:"cached"`
 }
 
@@ -191,18 +194,23 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Step 4: global daily cap on model calls, per India-time day.
+	// Step 4: global daily cap on model calls, per India-time day. This
+	// first count keeps the spec's order (429 before 503); InsertPending
+	// repeats it atomically with the insert.
 	now := rec.CreatedAt.In(ist)
 	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, ist)
+	capReached := func() {
+		retry := int(dayStart.Add(24*time.Hour).Sub(now).Seconds()) + 1
+		w.Header().Set("Retry-After", fmt.Sprint(max(retry, 1)))
+		platform.WriteError(w, http.StatusTooManyRequests, platform.CodeDailyCapReached, "daily generation limit reached; retry tomorrow")
+	}
 	n, err := s.Repo.CountModelRequestsSince(ctx, dayStart)
 	if err != nil {
 		s.internal(w, "daily cap lookup failed", err)
 		return
 	}
 	if n >= s.DailyCap {
-		retry := int(dayStart.Add(24*time.Hour).Sub(now).Seconds()) + 1
-		w.Header().Set("Retry-After", fmt.Sprint(max(retry, 1)))
-		platform.WriteError(w, http.StatusTooManyRequests, platform.CodeDailyCapReached, "daily generation limit reached; retry tomorrow")
+		capReached()
 		return
 	}
 
@@ -213,9 +221,13 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Step 6.
-	reqID, err := s.Repo.InsertPending(ctx, rec)
+	reqID, ok, err := s.Repo.InsertPending(ctx, rec, dayStart, s.DailyCap)
 	if err != nil {
 		s.internal(w, "recording request failed", err)
+		return
+	}
+	if !ok {
+		capReached()
 		return
 	}
 	// Finish the bookkeeping even if the client goes away.
@@ -267,44 +279,67 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	done.Succeeded = true
 	done.TemplateID = stored.ID
-	if err := s.Repo.Complete(bg, reqID, done); err != nil {
-		s.internal(w, "recording request failed", err)
-		return
-	}
+	// The template is stored, so the caller gets it even if the bookkeeping
+	// fails; a 500 here would only make the phone retry and spend another
+	// model call. The failure is logged with the request id for cleanup.
+	s.complete(bg, reqID, done)
 	platform.WriteJSON(w, http.StatusOK, generateResponse{Template: stored, Cached: false})
 }
 
 // templateFrom turns model output into a validated template, or returns the
 // rule code ("T01".."T11") and a detail for the failure.
-func (s *Service) templateFrom(content, senderID, text string) (engine.Template, string, string) {
+func (s *Service) templateFrom(content, senderID, text string) (templates.Template, string, string) {
 	out, err := decodeOutput(content)
 	if err != nil {
-		return engine.Template{}, "T01", err.Error()
+		return templates.Template{}, "T01", err.Error()
 	}
 	tpl, err := buildTemplate(out, senderID, text)
 	if err != nil {
-		return engine.Template{}, "T01", err.Error()
+		return templates.Template{}, "T01", err.Error()
 	}
 	if err := s.Validate(tpl); err != nil {
 		code, detail := ruleCode(err)
-		return engine.Template{}, code, detail
+		return templates.Template{}, code, detail
 	}
 	return tpl, "", ""
 }
 
 // ruleCode extracts the rule code from a validator error. Validate
-// functions report *engine.RuleError (Register adapts templates.RuleError).
+// functions report *templates.RuleError (Register adapts templates.RuleError).
 func ruleCode(err error) (string, string) {
-	var re *engine.RuleError
+	var re *templates.RuleError
 	if errors.As(err, &re) {
 		return re.Code, re.Detail
 	}
 	return "T01", err.Error()
 }
 
+// completeRetryDelay is the pause before the one retry of Repo.Complete.
+var completeRetryDelay = 200 * time.Millisecond
+
+// completeWithRetry calls Repo.Complete and, if that fails, once more after
+// a short pause, so a transient database error does not leave the row
+// pending (pending rows count toward the daily cap and are never a cache
+// source).
+func (s *Service) completeWithRetry(ctx context.Context, id int64, c Completion) error {
+	err := s.Repo.Complete(ctx, id, c)
+	if err == nil {
+		return nil
+	}
+	s.log().Warn("templating: recording request outcome failed; retrying", "request_id", id, "error", err)
+	t := time.NewTimer(completeRetryDelay)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return errors.Join(err, ctx.Err())
+	case <-t.C:
+	}
+	return s.Repo.Complete(ctx, id, c)
+}
+
 func (s *Service) complete(ctx context.Context, id int64, c Completion) {
-	if err := s.Repo.Complete(ctx, id, c); err != nil {
-		s.log().Error("templating: recording request outcome failed", "error", err)
+	if err := s.completeWithRetry(ctx, id, c); err != nil {
+		s.log().Error("templating: recording request outcome failed; the row stays pending", "request_id", id, "error", err)
 	}
 }
 
@@ -336,7 +371,7 @@ func decodeRequest(body []byte) (generateRequest, string) {
 	}
 	if req.EventTypeHint != nil {
 		ok := false
-		for _, e := range engine.EventTypes {
+		for _, e := range EventTypes {
 			if e == *req.EventTypeHint {
 				ok = true
 			}

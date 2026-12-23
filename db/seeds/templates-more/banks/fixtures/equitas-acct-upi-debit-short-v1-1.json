@@ -1,0 +1,74 @@
+{
+  "fixture_format": 1,
+  "name": "equitas-acct-upi-debit-short-v1-1",
+  "description": "UPI debit, short form with payee. Synthetic sample; all digits, names and merchants are invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "equitas-acct-upi-debit-short-v1",
+      "version": 1,
+      "senders": [
+        "EQUTAS"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^INR (?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) debited from Equitas-(?<acct>[0-9]{3,6}) via UPI -Ref:(?<ref>[0-9]{12})(?: to (?<payee>.+?))? on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2})\\.Bal INR (?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)\\.",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "merchant": {
+          "group": "payee"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yy"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Equitas Small Finance Bank UPI debit, short form; payee optional."
+    }
+  ],
+  "mode": "new",
+  "sender": "CP-EQUTAS-S",
+  "received_at": "2026-12-20T12:00:00+05:30",
+  "sms": "INR 978.00 debited from Equitas-1234 via UPI -Ref:600112346003 to Blue Kettle Cafe Pvt on 20-12-26.Bal INR 25,000.00.Not U?SMS BLOCK UPI to 9000000000",
+  "expected": {
+    "canonical_text": "INR 978.00 debited from Equitas-1234 via UPI -Ref:600112346003 to Blue Kettle Cafe Pvt on 20-12-26.Bal INR 25,000.00.Not U?SMS BLOCK UPI to 9000000000",
+    "normalized_sender": "EQUTAS",
+    "attempts": [
+      {
+        "template_id": "equitas-acct-upi-debit-short-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "equitas-acct-upi-debit-short-v1",
+      "template_version": 1,
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "1234",
+        "amount": 97800,
+        "available_balance": 2500000,
+        "merchant": "Blue Kettle Cafe Pvt",
+        "txn_date": "2026-12-20",
+        "upi_ref": "600112346003"
+      }
+    }
+  }
+}

@@ -1,7 +1,6 @@
 package templating
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -9,7 +8,6 @@ import (
 	"cccompare.app/api/internal/platform"
 	"cccompare.app/api/internal/ratelimit"
 	"cccompare.app/api/internal/templates"
-	"cccompare.app/api/internal/templating/engine"
 )
 
 // Register mounts POST /v1/templates/generate on the public mux, wrapped in
@@ -34,9 +32,9 @@ func Register(m platform.Muxes, d platform.Deps) error {
 	}
 	svc := &Service{
 		Repo:     NewPGRepo(d.DB),
-		Store:    StoreAdapter{S: templates.NewStore(d.DB)},
+		Store:    templates.NewStore(d.DB),
 		LLM:      d.LLM,
-		Validate: ValidateBoth,
+		Validate: templates.Validate,
 		Now:      now,
 		DailyCap: d.Config.TemplateDailyCap,
 		Logger:   d.Logger,
@@ -51,36 +49,4 @@ func Handler(appToken string, limiter *ratelimit.Limiter, svc *Service) http.Han
 	return platform.RequireAppToken(appToken,
 		limiter.Middleware(ratelimit.ClientKey,
 			platform.LimitBody(MaxBodyBytes, svc)))
-}
-
-// ValidateBoth runs this package's validator and templates.Validate, the
-// validator the spec names, and reports the first failure as an
-// *engine.RuleError.
-func ValidateBoth(t engine.Template) error {
-	if err := engine.Validate(t); err != nil {
-		return err
-	}
-	if err := templates.Validate(templates.Template(t)); err != nil {
-		var re *templates.RuleError
-		if errors.As(err, &re) {
-			return &engine.RuleError{Code: re.Code, Detail: re.Detail}
-		}
-		return &engine.RuleError{Code: "T01", Detail: err.Error()}
-	}
-	return nil
-}
-
-// StoreAdapter adapts *templates.Store to TemplateStore.
-type StoreAdapter struct{ S *templates.Store }
-
-// InsertCandidate implements TemplateStore.
-func (a StoreAdapter) InsertCandidate(ctx context.Context, t engine.Template) (engine.Template, bool, error) {
-	got, existed, err := a.S.InsertCandidate(ctx, templates.Template(t))
-	return engine.Template(got), existed, err
-}
-
-// Get implements TemplateStore.
-func (a StoreAdapter) Get(ctx context.Context, id string) (engine.Template, error) {
-	got, err := a.S.Get(ctx, id)
-	return engine.Template(got), err
 }

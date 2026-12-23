@@ -6,8 +6,8 @@ server-interfaces.md 4.4 (snapshot: how database rows become snapshot fields).
 A build happens when no snapshot exists yet, when change-ledger rows are not
 yet in a snapshot, or when a seed-owned entity table changed after the latest
 snapshot. Even then a new version is written only when the content differs
-from the latest snapshot; otherwise nothing is stored and the ledger rows stay
-unstamped until a snapshot really changes.
+from the latest snapshot; otherwise nothing is stored and the pending ledger
+rows are stamped with the latest version, whose content already reflects them.
 """
 
 from __future__ import annotations
@@ -226,28 +226,26 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
     )
     category_rows = _rows(conn, "SELECT id, name FROM spend_categories ORDER BY id")
     fact_by_id = {f.id: f for f in facts}
-    product_ids = [p["id"] for p in product_rows]
+    product_ids = {p["id"] for p in product_rows}
 
-    # --- benefit rules (versions of a series numbered by start date)
+    # --- benefit rules: one per published fact, id `<series>.v<fact id>` (stable forever)
     rules_by_product: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    rule_facts = sorted(
-        (f for f in by_type["benefit_rule"] if f.field == "rule"),
-        key=lambda f: (f.entity_id, f.effective_from or NO_KNOWN_START, f.id),
-    )
-    version_no: dict[str, int] = defaultdict(int)
-    for f in rule_facts:
-        version_no[f.entity_id] += 1
-        rule_id = f"{f.entity_id}.v{version_no[f.entity_id]}"
+    for f in by_type["benefit_rule"]:
+        if f.field != "rule":
+            continue
+        rule_id = f"{f.entity_id}.v{f.id}"
         fact_entities[f.id] = ("benefit_rule", rule_id)
         if range_empty(f.effective_from, f.effective_to):
             continue
-        product_id = _product_of_series(f.entity_id, product_ids)
+        product_id = f.value.get("product_id") if isinstance(f.value, dict) else None
+        if not isinstance(product_id, str) or product_id not in product_ids:
+            continue  # refers to no known product: left out like any dangling reference
         rule = {"id": rule_id, "series": f.entity_id, "product_id": product_id}
         rule.update({k: f.value.get(k) for k in RULE_BODY_KEYS})
         rule["effective_from"] = render_from(f.effective_from)
         rule["effective_to"] = render_to(f.effective_to)
         rule["citations"] = [f.citation]
-        rules_by_product[product_id or ""].append(rule)
+        rules_by_product[product_id].append(rule)
 
     # --- card programmes (rows from the lounges stage, cited by their fact)
     card_programmes: list[dict[str, Any]] = []
@@ -340,12 +338,8 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
     kept_products = {p["id"] for p in products}
 
     # --- lounge programmes and lounges
-    current_pl = [
-        r
-        for r in pl_rows
-        if (r["effective_to"] is None or r["effective_to"] > night)
-        and not range_empty(r["effective_from"], r["effective_to"])
-    ]
+    # Snapshot lounges carry no dates: only memberships in force tonight count.
+    current_pl = [r for r in pl_rows if contains(r["effective_from"], r["effective_to"], night)]
     listing_facts = [f for f in by_type["lounge_listing"] if f.field == "listing"]
     for r in pl_rows:
         if r["fact_id"] is not None:
@@ -406,8 +400,8 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
         if cp["product_id"] in kept_products and cp["programme_id"] in kept_programmes
     ]
     rules = [r for pid in sorted(rules_by_product) for r in rules_by_product[pid]]
-    rules = [r for r in rules if r["product_id"] in kept_products or r["product_id"] is None]
-    rules.sort(key=lambda r: (r["series"], r["effective_from"]))
+    rules = [r for r in rules if r["product_id"] in kept_products]
+    rules.sort(key=lambda r: (r["series"], r["effective_from"], r["id"]))
 
     senders = [
         {"key": r["id"], "issuer_id": r["issuer_id"], "kind": r["kind"]}
@@ -427,12 +421,6 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
         "senders": senders,
     }
     return Built(body=body, fact_entities=fact_entities)
-
-
-def _product_of_series(series: str, product_ids: list[str]) -> str | None:
-    """A series is '<product_id>.<slug>'; product ids may contain dots, so take the longest match."""
-    matches = [p for p in product_ids if series.startswith(p + ".")]
-    return max(matches, key=len) if matches else None
 
 
 # ---------------------------------------------------------------------------
@@ -650,6 +638,14 @@ def build_snapshot(
         built = build_document(conn, run.run_date)
         previous = json.loads(bytes(latest["content"])) if latest is not None else None
         if previous is not None and not dataset_changed(previous, built.body, COLLECTIONS):
+            # Nothing visible changed: the pending rows are covered by the latest
+            # snapshot. Stamping them stops them forcing a rebuild later, which
+            # would silently undo a manual rollback with no new facts.
+            if ledger:
+                conn.execute(
+                    "UPDATE change_ledger SET snapshot_version = %s WHERE id = ANY(%s)",
+                    (latest["version"], [r["id"] for r in ledger]),
+                )
             return None
 
         entries = diff_entries(previous, built.body)

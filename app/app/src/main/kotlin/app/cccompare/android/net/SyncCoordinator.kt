@@ -1,6 +1,8 @@
 package app.cccompare.android.net
 
 import java.time.Clock
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 data class DailySyncOutcome(
     val templates: TemplateSyncResult,
@@ -23,12 +25,23 @@ class SyncCoordinator(
     private val onTemplatesChanged: suspend (TemplateSyncResult.Applied) -> Unit,
     private val clock: Clock = Clock.systemUTC(),
 ) {
-    suspend fun runOnce(): DailySyncOutcome {
+    /**
+     * Serialised process-wide: the first-launch request and the periodic request may both start at once, and two
+     * concurrent runs would both see the same installed versions, download twice and install the same snapshot
+     * twice (overwriting the step-8 fallback). The run that waits finds everything up to date.
+     */
+    suspend fun runOnce(): DailySyncOutcome = RUN_LOCK.withLock { runLocked() }
+
+    private suspend fun runLocked(): DailySyncOutcome {
         val t = templates.sync()
         if (t is TemplateSyncResult.Applied && t.changed.isNotEmpty()) onTemplatesChanged(t)
         val c = catalog.sync()
         val outcome = DailySyncOutcome(t, c)
         if (!outcome.shouldRetry) state.setLastDailySyncAt(clock.instant())
         return outcome
+    }
+
+    private companion object {
+        val RUN_LOCK = Mutex()
     }
 }

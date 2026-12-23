@@ -11,13 +11,10 @@ INSERT INTO lounge_programmes (id, name, operator, website) VALUES
     ('visa-india-domestic-lounges', 'Visa India domestic lounge programme', 'visa', 'https://www.visa.co.in/'),
     ('visa-india-domestic-lounges-scb', 'Visa India domestic lounge programme (Standard Chartered list)', 'visa', 'https://www.visa.co.in/'),
     ('mastercard-india-lounges', 'Mastercard India lounge programme', 'mastercard', 'https://www.mastercard.co.in/'),
-    ('rupay-lounges', 'RuPay lounge programme', 'rupay', 'https://www.rupay.co.in/lounges'),
     ('sbi-card-domestic-lounges', 'SBI Card domestic airport lounge programme', 'issuer', 'https://www.sbicard.com/en/personal/benefits/airport-lounge-access.page'),
     ('sbi-card-irctc-railway-lounges', 'SBI Card IRCTC railway lounge programme', 'issuer', 'https://www.sbicard.com/'),
     ('rbl-irctc-executive-lounges', 'RBL Bank IRCTC Executive Lounge programme', 'issuer', 'https://www.rbl.bank.in/'),
-    ('bobcard-irctc-railway-lounges', 'BOBCARD RuPay IRCTC railway lounge programme', 'issuer', 'https://www.bobcard.co.in/'),
-    ('priority-pass', 'Priority Pass', 'aggregator', 'https://www.prioritypass.com/'),
-    ('dreamfolks', 'DreamFolks', 'aggregator', NULL)
+    ('bobcard-irctc-railway-lounges', 'BOBCARD RuPay IRCTC railway lounge programme', 'issuer', 'https://www.bobcard.co.in/')
 ON CONFLICT DO NOTHING;
 
 -- Source documents (one row per URL; fetch fills last_* on its first run)

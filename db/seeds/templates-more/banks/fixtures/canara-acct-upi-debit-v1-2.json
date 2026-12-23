@@ -1,0 +1,74 @@
+{
+  "fixture_format": 1,
+  "name": "canara-acct-upi-debit-v1-2",
+  "description": "UPI debit, Rs. amount, comma after payee. Synthetic sample; all digits, names and merchants are invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "canara-acct-upi-debit-v1",
+      "version": 1,
+      "senders": [
+        "CANBNK"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^Dear Customer, Acct X+(?<acct>[0-9]{3,6}) Dr\\. (?:INR |Rs\\. ?|₹)(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) to (?<payee>.+?)[;,] UPI: (?<ref>[0-9]{12}); Bal INR (?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)\\.",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "merchant": {
+          "group": "payee"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd/MM/yy"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Canara Bank UPI debit ('Acct XXX123 Dr. INR ... to X; UPI: ...'), two-digit year."
+    }
+  ],
+  "mode": "new",
+  "sender": "JK-CANBNK-S",
+  "received_at": "2026-12-07T09:00:00+05:30",
+  "sms": "Dear Customer, Acct XXX456 Dr. Rs. 75.50 on 07/12/26 to CITY CAFE, UPI: 600112341002; Bal INR 9,876.54.Not you? SMS BLOCKUPI to 9000000000-CanaraBank",
+  "expected": {
+    "canonical_text": "Dear Customer, Acct XXX456 Dr. Rs. 75.50 on 07/12/26 to CITY CAFE, UPI: 600112341002; Bal INR 9,876.54.Not you? SMS BLOCKUPI to 9000000000-CanaraBank",
+    "normalized_sender": "CANBNK",
+    "attempts": [
+      {
+        "template_id": "canara-acct-upi-debit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "canara-acct-upi-debit-v1",
+      "template_version": 1,
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "456",
+        "amount": 7550,
+        "available_balance": 987654,
+        "merchant": "CITY CAFE",
+        "txn_date": "2026-12-07",
+        "upi_ref": "600112341002"
+      }
+    }
+  }
+}

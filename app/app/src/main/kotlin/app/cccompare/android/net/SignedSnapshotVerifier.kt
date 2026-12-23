@@ -36,11 +36,15 @@ class SignedSnapshotVerifier(private val keys: CatalogKeys) : SnapshotVerifier {
             return invalid("signature is not base64")
         }
         if (!Ed25519.verify(publicKey, digest, signature)) return invalid("bad signature")
+        return checkContent(bytes, envelope, installedVersion)
+    }
+
+    /** Steps 6 and 7. Only ever called on bytes whose signature has verified; internal for tests. */
+    internal fun checkContent(bytes: ByteArray, envelope: SignatureEnvelope, installedVersion: Long?): SnapshotVerification {
         // 6. Only now parse; version must match the envelope and move forward.
-        val tree: JsonElement
-        val snapshot = try {
-            tree = CoreJson.parseToJsonElement(bytes.toString(Charsets.UTF_8))
-            CoreJson.decodeFromJsonElement(CatalogSnapshot.serializer(), tree)
+        val (tree, snapshot) = try {
+            val element: JsonElement = CoreJson.parseToJsonElement(bytes.toString(Charsets.UTF_8))
+            element to CoreJson.decodeFromJsonElement(CatalogSnapshot.serializer(), element)
         } catch (e: SerializationException) {
             return invalid("snapshot does not match the schema: ${e.message?.take(200)}")
         } catch (e: IllegalArgumentException) {

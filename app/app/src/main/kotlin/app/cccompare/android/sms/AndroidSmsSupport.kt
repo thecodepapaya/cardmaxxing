@@ -30,7 +30,6 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
         read = prefs.getInt(K_READ, 0),
         accepted = prefs.getInt(K_ACCEPTED, 0),
         parsed = prefs.getInt(K_PARSED, 0),
-        deferred = prefs.getInt(K_DEFERRED, 0),
         queued = prefs.getInt(K_QUEUED, 0),
         finished = prefs.getBoolean(K_FINISHED, false),
     )
@@ -40,7 +39,6 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
             .putInt(K_READ, stats.read)
             .putInt(K_ACCEPTED, stats.accepted)
             .putInt(K_PARSED, stats.parsed)
-            .putInt(K_DEFERRED, stats.deferred)
             .putInt(K_QUEUED, stats.queued)
             .putBoolean(K_FINISHED, stats.finished)
             .apply()
@@ -55,7 +53,6 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
         const val K_READ = "read"
         const val K_ACCEPTED = "accepted"
         const val K_PARSED = "parsed"
-        const val K_DEFERRED = "deferred"
         const val K_QUEUED = "queued"
         const val K_FINISHED = "finished"
     }

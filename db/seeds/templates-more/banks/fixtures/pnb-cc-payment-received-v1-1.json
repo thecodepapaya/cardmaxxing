@@ -1,0 +1,61 @@
+{
+  "fixture_format": 1,
+  "name": "pnb-cc-payment-received-v1-1",
+  "description": "Credit card bill payment received; double space collapses. Synthetic sample; all digits, names and merchants are invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "pnb-cc-payment-received-v1",
+      "version": 1,
+      "senders": [
+        "PNBCCD"
+      ],
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "credit_card",
+      "pattern": "^Thank you Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?)/- has been received as payment towards your PNB credit card XX(?<card>[0-9]{4}) via (?:.+?)\\. Your available credit limit is Rs\\.(?<limit>[0-9,]+(?:\\.[0-9]{1,2})?)\\.",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "limit"
+        },
+        "card_last4": {
+          "group": "card"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "PNB credit card bill payment received, with available limit."
+    }
+  ],
+  "mode": "new",
+  "sender": "VA-PNBCCD-S",
+  "received_at": "2026-12-09T13:00:00+05:30",
+  "sms": "Thank you Rs.2,668.79/- has been received as payment towards your PNB credit card  XX5521 via Online Payment. Your available credit limit is Rs.50000. - PNB",
+  "expected": {
+    "canonical_text": "Thank you Rs.2,668.79/- has been received as payment towards your PNB credit card XX5521 via Online Payment. Your available credit limit is Rs.50000. - PNB",
+    "normalized_sender": "PNBCCD",
+    "attempts": [
+      {
+        "template_id": "pnb-cc-payment-received-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "pnb-cc-payment-received-v1",
+      "template_version": 1,
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 266879,
+        "available_limit": 5000000,
+        "card_last4": "5521"
+      }
+    }
+  }
+}

@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 
 	"cccompare.app/api/internal/platform"
-	"cccompare.app/api/internal/templating/engine"
+	"cccompare.app/api/internal/templates"
 )
 
 // The model is asked only for the parts of a template it can know; the
@@ -45,9 +45,9 @@ var outputSchema = mustJSON(map[string]any{
 	"additionalProperties": false,
 	"required":             []string{"event_type", "rail", "funding_source", "pattern", "fields", "description"},
 	"properties": map[string]any{
-		"event_type":     map[string]any{"type": "string", "enum": engine.EventTypes},
-		"rail":           map[string]any{"type": []string{"string", "null"}, "enum": append(anySlice(engine.Rails), nil)},
-		"funding_source": map[string]any{"type": "string", "enum": engine.FundingSources},
+		"event_type":     map[string]any{"type": "string", "enum": EventTypes},
+		"rail":           map[string]any{"type": []string{"string", "null"}, "enum": append(anySlice(Rails), nil)},
+		"funding_source": map[string]any{"type": "string", "enum": FundingSources},
 		"pattern":        map[string]any{"type": "string"},
 		"fields": map[string]any{
 			"type": "array",
@@ -166,13 +166,13 @@ func decodeOutput(content string) (modelOutput, error) {
 }
 
 // buildTemplate fills in the server-owned properties (step 7).
-func buildTemplate(out modelOutput, senderID, scrubbed string) (engine.Template, error) {
-	fields := map[string]engine.FieldSpec{}
+func buildTemplate(out modelOutput, senderID, scrubbed string) (templates.Template, error) {
+	fields := map[string]templates.FieldSpec{}
 	for _, f := range out.Fields {
 		if _, dup := fields[f.Field]; dup {
-			return engine.Template{}, fmt.Errorf("field %s appears twice", f.Field)
+			return templates.Template{}, fmt.Errorf("field %s appears twice", f.Field)
 		}
-		spec := engine.FieldSpec{Group: f.Group}
+		spec := templates.FieldSpec{Group: f.Group}
 		if f.Format != nil {
 			spec.Format = *f.Format
 		}
@@ -180,9 +180,9 @@ func buildTemplate(out modelOutput, senderID, scrubbed string) (engine.Template,
 	}
 	raw, err := json.Marshal(fields)
 	if err != nil {
-		return engine.Template{}, err
+		return templates.Template{}, err
 	}
-	return engine.Template{
+	return templates.Template{
 		FormatVersion:  1,
 		ID:             TemplateID(out.EventType, out.Pattern),
 		Version:        1, // assigned by the database on insert; 1 satisfies the schema check

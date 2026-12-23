@@ -12,6 +12,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import app.cccompare.android.llm.ModelDownloadWorker
 import java.util.concurrent.TimeUnit
 
 /**
@@ -61,10 +62,13 @@ class DailySyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
 
         /**
          * First launch: a full download now (templates from version 0, the latest snapshot) instead of waiting for
-         * the daily slot. Runs only while no daily sync has ever completed.
+         * the daily slot. Runs only while no daily sync has ever completed. It may overlap the periodic request's
+         * first run; [SyncCoordinator.runOnce] serialises them and the second finds everything up to date.
          */
         suspend fun onAppStart(context: Context, state: SyncStateStore) {
             scheduleDaily(context)
+            // Gemini Nano weights, unmetered network only; a no-op where the model is present or unsupported.
+            ModelDownloadWorker.schedule(context)
             if (state.lastDailySyncAt() == null) {
                 val request = OneTimeWorkRequestBuilder<DailySyncWorker>()
                     .setConstraints(networkConstraint)

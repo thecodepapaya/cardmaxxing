@@ -1,0 +1,79 @@
+{
+  "fixture_format": 1,
+  "name": "pnb-cc-upi-spend-v1-1",
+  "description": "RuPay credit card on UPI. Synthetic sample; all digits, names and merchants are invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "pnb-cc-upi-spend-v1",
+      "version": 1,
+      "senders": [
+        "PNBCCD"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "pattern": "^PNB Credit Card (?<card>[0-9]{4}) debited with Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) \\[CODE:[A-Za-z0-9]+\\] at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}) through UPI: (?<ref>[0-9]{12}) Avl limit Rs\\. (?<limit>[0-9,]+(?:\\.[0-9]{1,2})?)\\.",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "limit"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "PNB RuPay credit card used on UPI, with available limit."
+    }
+  ],
+  "mode": "new",
+  "sender": "VA-PNBCCD-S",
+  "received_at": "2026-12-08T20:44:30+05:30",
+  "sms": "PNB Credit Card 5521 debited with Rs.1,499 [CODE:TS0001] at merchant01@ybl on 08-12-2026 20:44 through UPI: 600112340007 Avl limit Rs. 48501.5. -PNB",
+  "expected": {
+    "canonical_text": "PNB Credit Card 5521 debited with Rs.1,499 [CODE:TS0001] at merchant01@ybl on 08-12-2026 20:44 through UPI: 600112340007 Avl limit Rs. 48501.5. -PNB",
+    "normalized_sender": "PNBCCD",
+    "attempts": [
+      {
+        "template_id": "pnb-cc-upi-spend-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "pnb-cc-upi-spend-v1",
+      "template_version": 1,
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 149900,
+        "available_limit": 4850150,
+        "card_last4": "5521",
+        "merchant": "merchant01@ybl",
+        "txn_date": "2026-12-08",
+        "txn_time": "20:44:00",
+        "upi_ref": "600112340007"
+      }
+    }
+  }
+}

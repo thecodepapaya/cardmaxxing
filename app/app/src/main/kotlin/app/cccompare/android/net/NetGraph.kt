@@ -18,7 +18,18 @@ data class NetBuildConfig(
     val catalogPublicKeyBase64: String,
     /** Debug builds may use plain http to a local server and accept the published test key; release builds never. */
     val debug: Boolean,
-)
+) {
+    init {
+        // Fail fast on a misconfigured build instead of crashing later or silently rejecting every snapshot.
+        require(apiBaseUrl.isNotBlank()) { "BuildConfig.API_BASE_URL is blank" }
+        if (!debug) {
+            require(appToken.isNotBlank()) { "BuildConfig.APP_TOKEN is blank in a release build" }
+            require(catalogKeyId.isNotBlank() && catalogPublicKeyBase64.isNotBlank()) {
+                "BuildConfig.CATALOG_KEY_ID / CATALOG_PUBLIC_KEY are blank in a release build"
+            }
+        }
+    }
+}
 
 /** Wires the net package. Stores come from the data package. */
 class NetGraph(

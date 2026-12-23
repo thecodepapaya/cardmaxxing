@@ -14,7 +14,7 @@ import (
 	"cccompare.app/api/internal/openrouter"
 	"cccompare.app/api/internal/platform"
 	"cccompare.app/api/internal/ratelimit"
-	"cccompare.app/api/internal/templating/engine"
+	"cccompare.app/api/internal/templates"
 )
 
 const testToken = "test-app-token-0123456789abcdefghijklmnop"
@@ -142,13 +142,13 @@ func (r *fakeRepo) last() fakeRow {
 // fakeStore is an in-memory TemplateStore.
 type fakeStore struct {
 	mu   sync.Mutex
-	byID map[string]engine.Template
+	byID map[string]templates.Template
 	next int64
 }
 
-func newFakeStore() *fakeStore { return &fakeStore{byID: map[string]engine.Template{}, next: 7000} }
+func newFakeStore() *fakeStore { return &fakeStore{byID: map[string]templates.Template{}, next: 7000} }
 
-func (s *fakeStore) InsertCandidate(_ context.Context, t engine.Template) (engine.Template, bool, error) {
+func (s *fakeStore) InsertCandidate(_ context.Context, t templates.Template) (templates.Template, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, e := range s.byID {
@@ -173,12 +173,12 @@ func (s *fakeStore) InsertCandidate(_ context.Context, t engine.Template) (engin
 	return t, false, nil
 }
 
-func (s *fakeStore) Get(_ context.Context, id string) (engine.Template, error) {
+func (s *fakeStore) Get(_ context.Context, id string) (templates.Template, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.byID[id]
 	if !ok {
-		return engine.Template{}, errors.New("not found")
+		return templates.Template{}, errors.New("not found")
 	}
 	return t, nil
 }
@@ -196,7 +196,7 @@ func newEnv(t *testing.T, burst int) *env {
 	t.Helper()
 	e := &env{repo: newFakeRepo(), store: newFakeStore(), llm: &openrouter.Fake{},
 		now: time.Date(2026, 12, 23, 15, 0, 0, 0, ist)}
-	e.svc = &Service{Repo: e.repo, Store: e.store, LLM: e.llm, Validate: engine.Validate,
+	e.svc = &Service{Repo: e.repo, Store: e.store, LLM: e.llm, Validate: templates.Validate,
 		Now: func() time.Time { return e.now }, DailyCap: 5}
 	e.h = Handler(testToken, ratelimit.New(60, burst, func() time.Time { return e.now }), e.svc)
 	return e
@@ -503,7 +503,7 @@ func TestDecodeOutputAndBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := engine.Validate(tpl); err != nil {
+	if err := templates.Validate(tpl); err != nil {
 		t.Fatalf("built template invalid: %v", err)
 	}
 	var fields map[string]map[string]string
