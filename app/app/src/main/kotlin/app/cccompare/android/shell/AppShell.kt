@@ -40,6 +40,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -188,7 +189,9 @@ fun AppShell(screens: ScreenProvider = DefaultScreens) {
             back = { navController.popBackStack() },
         )
     }
-    val showBar = current == null || current.isBarDestination()
+    // NavDestination is not stable; the bar only needs the selected tab, worked out once per destination change.
+    val showBar = remember(current) { current == null || current.isBarDestination() }
+    val selectedTab = remember(current) { current?.let { c -> barDestinations.firstOrNull { d -> c.hierarchy.any { it.hasRoute(d.route::class) } } } }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -198,7 +201,7 @@ fun AppShell(screens: ScreenProvider = DefaultScreens) {
                 enter = slideInVertically(Motion.enter(Motion.LONG)) { it } + fadeIn(Motion.enter()),
                 exit = slideOutVertically(Motion.exit(Motion.MEDIUM)) { it } + fadeOut(Motion.exit()),
             ) {
-                AppNavigationBar(current, onSelect = navController::openTab)
+                AppNavigationBar(selectedTab, onSelect = navController::openTab)
             }
         },
     ) { padding ->
@@ -235,7 +238,7 @@ private fun Screen(content: @Composable () -> Unit) {
  * gesture inset. The selected item gets a tinted pill behind a heavier glyph and an ink label; the others are muted.
  */
 @Composable
-fun AppNavigationBar(current: NavDestination?, onSelect: (TopLevelDestination) -> Unit, modifier: Modifier = Modifier) {
+fun AppNavigationBar(selected: TopLevelDestination?, onSelect: (TopLevelDestination) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
         Hairline()
         Row(
@@ -244,8 +247,7 @@ fun AppNavigationBar(current: NavDestination?, onSelect: (TopLevelDestination) -
             verticalAlignment = Alignment.CenterVertically,
         ) {
             barDestinations.forEach { dest ->
-                val selected = current?.hierarchy?.any { it.hasRoute(dest.route::class) } == true
-                NavItem(dest, selected, onClick = { onSelect(dest) }, modifier = Modifier.weight(1f))
+                key(dest) { NavItem(dest, dest == selected, onClick = { onSelect(dest) }, modifier = Modifier.weight(1f)) }
             }
         }
     }

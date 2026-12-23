@@ -103,6 +103,9 @@ fun SheetContent(
     }
 }
 
+/** A placeholder in scrubbed text, such as `{AMT}` or `{AMT:2}`. Compiled once. */
+private val ScrubPlaceholder = Regex("""\{[A-Z0-9_]+(?::[^}]*)?\}""")
+
 /**
  * Text exactly as it would leave the phone (ui-design.md "Scrubbed text", D42): monospace on a container,
  * placeholders such as `{AMT}` highlighted so the user sees what was replaced. Selectable.
@@ -114,7 +117,7 @@ fun ScrubbedText(text: String, modifier: Modifier = Modifier) {
     val annotated = remember(text, accentBg, accentFg) {
         buildAnnotatedString {
             var i = 0
-            Regex("""\{[A-Z0-9_]+(?::[^}]*)?\}""").findAll(text).forEach { m ->
+            ScrubPlaceholder.findAll(text).forEach { m ->
                 append(text.substring(i, m.range.first))
                 withStyle(SpanStyle(background = accentBg, color = accentFg, fontWeight = FontWeight.Medium)) { append(m.value) }
                 i = m.range.last + 1

@@ -200,7 +200,7 @@ fun SpendScreen(
         SpendSheet.Card -> CcBottomSheet(close) { CardSheet(state) { onInstrument(it); close() } }
         SpendSheet.Rail -> CcBottomSheet(close) { RailSheet(state) { onRail(it); close() } }
         SpendSheet.Category -> {
-            val txn = state.transactions.firstOrNull { it.id == categoryTxnId }
+            val txn = remember(state.transactions, categoryTxnId) { state.transactions.firstOrNull { it.id == categoryTxnId } }
             if (txn == null) close() else CcBottomSheet(close) {
                 CategorySheet(txn, state.categoryChoices) { onSetCategory(txn, it); close() }
             }
@@ -266,8 +266,9 @@ private fun LazyListScope.populated(
         sectionHeader("rail", "How you paid")
         item(key = "rail", contentType = "split") {
             CcCard(Modifier.animateItem().gutter(), contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.sm, top = Spacing.lg, bottom = Spacing.sm), spacing = Spacing.sm) {
+                val segments = remember(state.byRail) { state.byRail.map { SplitSegment(it.key, it.label, it.shareOfTotal, it.seriesIndex) } }
                 SplitBar(
-                    state.byRail.map { SplitSegment(it.key, it.label, it.shareOfTotal, it.seriesIndex) },
+                    segments,
                     Modifier.padding(end = Spacing.sm, bottom = Spacing.xs),
                 )
                 state.byRail.forEach { r ->

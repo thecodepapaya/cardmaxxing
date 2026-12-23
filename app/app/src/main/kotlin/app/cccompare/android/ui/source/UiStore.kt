@@ -14,6 +14,8 @@ import app.cccompare.core.model.ReviewReason
 import app.cccompare.core.model.ReviewResolution
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 
 /**
  * The storage [RepositoryUiSource] reads and writes, kept narrow so the source's own logic (review join,
@@ -48,23 +50,33 @@ interface UiStore {
     suspend fun catalogVersion(): Long?
 }
 
-/** [UiStore] over the data package's repositories. */
-class RepositoryUiStore(private val data: DataModule) : UiStore {
-    override fun observeInstruments(): Flow<List<Instrument>> = data.instruments.observeAll()
-    override suspend fun instrument(id: InstrumentId): Instrument? = data.instruments.get(id)
-    override suspend fun saveInstrument(instrument: Instrument) = data.instruments.save(instrument)
-    override suspend fun setProduct(id: InstrumentId, productId: String?) { data.instruments.setProduct(id, productId) }
-    override suspend fun setArchived(id: InstrumentId, archived: Boolean) { data.instruments.setArchived(id, archived) }
+/**
+ * [UiStore] over the data package's repositories. The [DataModule] comes from [data], a suspending provider, so the
+ * screens can be built on the main thread while the encrypted database is opened (SQLCipher load, Keystore unwrap)
+ * on a background thread: nothing here touches the database until a flow is collected or a function is called.
+ */
+class RepositoryUiStore(private val data: suspend () -> DataModule) : UiStore {
+    /** Over an already opened [DataModule]. */
+    constructor(data: DataModule) : this({ data })
 
-    override fun observeEvents(): Flow<List<Event>> = data.events.observeAll()
-    override suspend fun saveManual(entry: ManualEntry) = data.events.saveManual(entry)
+    private fun <T> observe(query: (DataModule) -> Flow<T>): Flow<T> = flow { emitAll(query(data())) }
 
-    override fun observeOpenReview(): Flow<List<ReviewItem>> = data.reviewQueue.observeOpen()
-    override suspend fun reviewItem(id: RawSmsId): ReviewItem? = data.reviewQueue.get(id)
-    override suspend fun rawSms(id: RawSmsId): RawSms? = data.rawSms.get(id)
-    override suspend fun rawSms(ids: List<RawSmsId>): List<RawSms> = data.rawSms.getMany(ids)
+    override fun observeInstruments(): Flow<List<Instrument>> = observe { it.instruments.observeAll() }
+    override suspend fun instrument(id: InstrumentId): Instrument? = data().instruments.get(id)
+    override suspend fun saveInstrument(instrument: Instrument) = data().instruments.save(instrument)
+    override suspend fun setProduct(id: InstrumentId, productId: String?) { data().instruments.setProduct(id, productId) }
+    override suspend fun setArchived(id: InstrumentId, archived: Boolean) { data().instruments.setArchived(id, archived) }
+
+    override fun observeEvents(): Flow<List<Event>> = observe { it.events.observeAll() }
+    override suspend fun saveManual(entry: ManualEntry) = data().events.saveManual(entry)
+
+    override fun observeOpenReview(): Flow<List<ReviewItem>> = observe { it.reviewQueue.observeOpen() }
+    override suspend fun reviewItem(id: RawSmsId): ReviewItem? = data().reviewQueue.get(id)
+    override suspend fun rawSms(id: RawSmsId): RawSms? = data().rawSms.get(id)
+    override suspend fun rawSms(ids: List<RawSmsId>): List<RawSms> = data().rawSms.getMany(ids)
 
     override suspend fun setReviewReason(id: RawSmsId, reason: ReviewReason) {
+        val data = data()
         data.database.withWriteTransaction<Unit> {
             val item = data.reviewQueue.get(id)
             if (item != null && item.resolvedAt == null && item.reason != reason) {
@@ -77,14 +89,15 @@ class RepositoryUiStore(private val data: DataModule) : UiStore {
     }
 
     override suspend fun dismiss(id: RawSmsId, at: Instant) {
+        val data = data()
         data.database.withWriteTransaction<Unit> {
             data.reviewQueue.resolve(id, ReviewResolution.DISMISSED, at)
             data.rawSms.get(id)?.let { data.rawSms.update(it.copy(status = ParseStatus.DISMISSED)) }
         }
     }
 
-    override fun observeLastDailySyncAt(): Flow<Instant?> = data.syncState.observeLastDailySyncAt()
-    override suspend fun templateSetVersion(): Long = data.syncState.templateSetVersion()
-    override suspend fun templateCount(): Int = data.templates.all().size
-    override suspend fun catalogVersion(): Long? = data.syncState.catalogVersion()
+    override fun observeLastDailySyncAt(): Flow<Instant?> = observe { it.syncState.observeLastDailySyncAt() }
+    override suspend fun templateSetVersion(): Long = data().syncState.templateSetVersion()
+    override suspend fun templateCount(): Int = data().templates.all().size
+    override suspend fun catalogVersion(): Long? = data().syncState.catalogVersion()
 }

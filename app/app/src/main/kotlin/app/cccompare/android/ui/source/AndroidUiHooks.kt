@@ -31,15 +31,22 @@ import app.cccompare.core.ports.ParseOutcome
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * [UiHooks] over the Android side of the app: the installed catalog from the data package, WorkManager for the
@@ -48,42 +55,46 @@ import kotlinx.coroutines.launch
  */
 class AndroidUiHooks(
     context: Context,
-    private val data: DataModule,
-    /** The sms graph; null until the app wiring has built it. */
-    private val sms: () -> SmsModule?,
+    /** The opened data package. Suspends while the encrypted database opens; never called on the main thread's behalf. */
+    private val data: suspend () -> DataModule,
+    /** The sms graph; null when it could not be built. */
+    private val sms: suspend () -> SmsModule?,
     private val scope: CoroutineScope,
 ) : UiHooks {
     private val appContext = context.applicationContext
     private val work: WorkManager get() = WorkManager.getInstance(appContext)
-    private val prefs: SharedPreferences = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    // Read lazily, and only from the IO dispatcher (see onboardingDone): loading the file is disk work.
+    private val prefs: SharedPreferences by lazy { appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
 
     /** Bumped when something here may have changed the installed catalog or templates. */
     private val storeTouched = MutableStateFlow(0)
 
     private val syncStore = object : SyncStateStore {
-        override suspend fun lastDailySyncAt(): Instant? = data.syncState.lastDailySyncAt()
-        override suspend fun setLastDailySyncAt(at: Instant) = data.syncState.setLastDailySyncAt(at)
+        override suspend fun lastDailySyncAt(): Instant? = data().syncState.lastDailySyncAt()
+        override suspend fun setLastDailySyncAt(at: Instant) = data().syncState.setLastDailySyncAt(at)
     }
 
     /**
      * The active snapshot, re-read after every completed sync. Snapshots are verified (signature, schema, cross
      * references) by the net package before they are installed, so the stored bytes are decoded as they are.
      */
+    private val lastDailySyncAt: Flow<Instant?> = flow { emitAll(data().syncState.observeLastDailySyncAt()) }
+
     override val catalog: Flow<CatalogSnapshot?> =
-        combine(data.syncState.observeLastDailySyncAt(), storeTouched) { _, _ -> loadCatalog() }
+        combine(lastDailySyncAt, storeTouched) { _, _ -> loadCatalog() }
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
 
     private suspend fun loadCatalog(): CatalogSnapshot? {
-        val stored = data.catalog.active() ?: return null
+        val stored = data().catalog.active() ?: return null
         return runCatching { CoreJson.decodeFromString(CatalogSnapshot.serializer(), stored.bytes.toString(Charsets.UTF_8)) }.getOrNull()
     }
 
     override val setupProgress: Flow<SetupProgress> = combine(
-        data.syncState.observeLastDailySyncAt(), storeTouched, SmsWork.observeBackfill(appContext),
+        lastDailySyncAt, storeTouched, SmsWork.observeBackfill(appContext),
     ) { _, _, backfill ->
         SetupProgress(
-            catalogInstalled = data.syncState.catalogVersion() != null,
-            templatesInstalled = data.syncState.templateSetVersion() > 0,
+            catalogInstalled = data().syncState.catalogVersion() != null,
+            templatesInstalled = data().syncState.templateSetVersion() > 0,
             backfill = backfill.toProgress(),
         )
     }
@@ -95,7 +106,7 @@ class AndroidUiHooks(
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
+    }.flowOn(Dispatchers.IO)
 
     private val syncWork: Flow<List<WorkInfo>> = combine(
         work.getWorkInfosForUniqueWorkFlow(DailySyncWorker.FIRST_LAUNCH_WORK),
@@ -131,7 +142,7 @@ class AndroidUiHooks(
     }
 
     override suspend fun completeOnboarding() {
-        prefs.edit().putBoolean(KEY_ONBOARDED, true).apply()
+        withContext(Dispatchers.IO) { prefs.edit().putBoolean(KEY_ONBOARDED, true).apply() }
     }
 
     override suspend fun retryWithConsent(id: RawSmsId): ParseOutcome? {
@@ -161,17 +172,30 @@ private object NoOnDeviceLlm : OnDeviceLlm {
 
 private val uiEnvs = java.util.WeakHashMap<AppContainer, UiEnv>()
 
-/** The process's [UiEnv], built on first use, so an activity re-created on rotation reuses the same source. */
-fun AppContainer.uiEnv(): UiEnv = synchronized(uiEnvs) { uiEnvs.getOrPut(this) { buildUiEnv(this, geminiNano) } }
+/**
+ * The process's [UiEnv], built on first use, so an activity re-created on rotation reuses the same source. Cheap and
+ * main-thread safe: the encrypted database, the merchant categoriser and the on-device model are only reached from
+ * the IO dispatcher, when a screen first collects or acts (see [buildUiEnv]).
+ */
+fun AppContainer.uiEnv(): UiEnv = synchronized(uiEnvs) {
+    uiEnvs.getOrPut(this) { buildUiEnv(this, DeferredOnDeviceLlm { geminiNano }) }
+}
 
 /**
  * Builds the screens' [UiEnv] from the app container. MainActivity uses [uiEnv]; call this directly only to pass the
  * same [OnDeviceLlm] the sms package was given (otherwise settings report the on-device model as unavailable).
+ *
+ * Nothing here opens the database: MainActivity calls this in onCreate, on the main thread, and opening it loads
+ * SQLCipher and unwraps the key through the Android Keystore. The data package is resolved once, on the IO
+ * dispatcher, the first time a flow is collected or a write is made; until then the screens show their skeletons.
  */
 fun buildUiEnv(container: AppContainer, onDeviceLlm: OnDeviceLlm? = null): UiEnv {
-    val hooks = AndroidUiHooks(container.appContext, container.data, { container.sms }, container.appScope)
+    val opened = container.appScope.async(Dispatchers.IO, start = CoroutineStart.LAZY) { container.data }
+    val data: suspend () -> DataModule = { opened.await() }
+    val sms: suspend () -> SmsModule? = { withContext(Dispatchers.IO) { container.sms } }
+    val hooks = AndroidUiHooks(container.appContext, data, sms, container.appScope)
     val source = RepositoryUiSource(
-        store = RepositoryUiStore(container.data),
+        store = RepositoryUiStore(data),
         hooks = hooks,
         deduplicator = DefaultUpiDeduplicator(),
         balanceTracker = DefaultBalanceTracker(),
@@ -181,7 +205,24 @@ fun buildUiEnv(container: AppContainer, onDeviceLlm: OnDeviceLlm? = null): UiEnv
         scrubber = container.scrubber,
         onDeviceLlm = onDeviceLlm ?: NoOnDeviceLlm,
         scope = container.appScope,
-        merchantCategories = CatalogMerchantCategories(container.merchants, container.categoryOverrides, container::activeCatalog),
+        merchantCategories = DeferredMerchantCategories {
+            CatalogMerchantCategories(container.merchants, container.categoryOverrides, container::activeCatalog)
+        },
     )
     return UiEnv(source)
+}
+
+/** [MerchantCategories] built on first use, on the IO dispatcher (the categoriser reads the encrypted database). */
+private class DeferredMerchantCategories(create: () -> MerchantCategories) : MerchantCategories {
+    private val delegate by lazy(create)
+    override suspend fun setCategory(merchantKey: String, category: String?): Int =
+        withContext(Dispatchers.IO) { delegate }.setCategory(merchantKey, category)
+}
+
+/** An [OnDeviceLlm] whose client (ML Kit) is created on first use, on the IO dispatcher, not at activity start. */
+private class DeferredOnDeviceLlm(create: () -> OnDeviceLlm) : OnDeviceLlm {
+    private val delegate by lazy(create)
+    private suspend fun llm(): OnDeviceLlm = withContext(Dispatchers.IO) { delegate }
+    override suspend fun availability(): LlmAvailability = llm().availability()
+    override suspend fun extract(canonicalText: String, hint: EventType?): LlmExtraction? = llm().extract(canonicalText, hint)
 }

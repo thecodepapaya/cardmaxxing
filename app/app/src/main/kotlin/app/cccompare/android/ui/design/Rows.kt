@@ -17,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -238,8 +239,11 @@ fun DateBadge(day: String, month: String, tone: Tone = Tone.Neutral, modifier: M
 fun Monogram(name: String, modifier: Modifier = Modifier) {
     val series = CcTheme.colors.series
     val color = series[Math.floorMod(name.hashCode(), series.size)]
-    val initials = name.split(' ', '-', '.').filter { it.isNotBlank() && it.first().isLetterOrDigit() }.take(2)
-        .joinToString("") { it.first().uppercase() }.ifEmpty { "•" }
+    // Monograms lead every transaction row; split and join once per name, not on every recomposition.
+    val initials = remember(name) {
+        name.split(' ', '-', '.').filter { it.isNotBlank() && it.first().isLetterOrDigit() }.take(2)
+            .joinToString("") { it.first().uppercase() }.ifEmpty { "•" }
+    }
     Box(
         modifier.size(Sizes.leading).clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = if (CcTheme.colors.isDark) 0.22f else 0.12f)),
         contentAlignment = Alignment.Center,
