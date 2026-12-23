@@ -108,7 +108,7 @@ class T7BackendTemplatingTest {
 
         // 3. The returned template parsed the original message on the phone, was stored, and produced the event.
         assertTrue("expected Parsed, got $outcome", outcome is ParseOutcome.Parsed)
-        assertEquals(ParsedBy.BACKEND_TEMPLATE, (outcome as ParseOutcome.Parsed).parsedBy)
+        assertEquals(ParsedBy.BACKEND_TEMPLATE, (outcome as ParseOutcome.Parsed).by)
         val raw = c.data.rawSms.get(queued.rawSmsId)!!
         assertEquals(ParseStatus.PARSED, raw.status)
         assertEquals(template.id, raw.templateId)

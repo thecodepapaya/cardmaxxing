@@ -59,7 +59,7 @@ data class InstrumentRow(
     val last4: String = "",
     /** Issuer short name, when the catalog knows it. */
     val issuer: String? = null,
-    /** Second line when there is no balance: issuer and network (`Lakeshore · Mastercard`), or the kind. */
+    /** Second line when there is no balance: issuer and network (`Lakeshore · Mastercard`); empty when unknown. */
     val detail: String = subtitle,
     val balance: BalanceUi? = null,
     /** Newly detected cards: when it was first seen (`21 Dec`). */
@@ -81,7 +81,7 @@ data class CardsUiState(
     val catalogReady: Boolean = true,
     /** Loading the data failed; the screen offers a retry. Nothing on the phone is lost. */
     val error: Boolean = false,
-    /** Under the title: "2 credit cards · 1 debit card · 1 account". Null when there is nothing. */
+    /** Under the title: "4 cards · 1 account". Null when there is nothing. */
     val summary: String? = null,
 ) {
     /** No instruments at all, hidden ones included. */
@@ -133,15 +133,10 @@ object CardsPresenter {
         estimated = b.basis == BalanceBasis.ESTIMATED,
     )
 
-    /** "2 credit cards · 1 debit card · 1 account"; null when there is nothing to count. */
-    fun summary(credit: Int, debit: Int, accounts: Int, toSetUp: Int): String? {
+    /** "4 cards · 1 account" (new cards count as cards); null when there is nothing to count. */
+    fun summary(cards: Int, accounts: Int): String? {
         fun n(count: Int, one: String, many: String) = if (count == 0) null else "$count ${if (count == 1) one else many}"
-        val parts = listOfNotNull(
-            n(credit, "credit card", "credit cards"),
-            n(debit, "debit card", "debit cards"),
-            n(accounts, "account", "accounts"),
-            n(toSetUp, "to set up", "to set up"),
-        )
+        val parts = listOfNotNull(n(cards, "card", "cards"), n(accounts, "account", "accounts"))
         return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
 
@@ -165,10 +160,11 @@ object CardsPresenter {
                 if (needs) add("detected $foundOn")
             }.joinToString(" · ")
             val product = names.product(i.productId)
+            // Without a catalog the name already says only the kind; repeating it would read "Credit card / Credit card".
             val detail = when {
                 product != null -> listOfNotNull(issuer, networkName(product.network)).joinToString(" · ")
-                issuer != null -> "$issuer · ${Format.instrumentKind(i.kind).lowercase()}"
-                else -> Format.instrumentKind(i.kind)
+                issuer != null && i.kind != InstrumentKind.BANK_ACCOUNT -> issuer
+                else -> ""
             }
             val name = names.of(i)
             return InstrumentRow(
@@ -202,7 +198,7 @@ object CardsPresenter {
             bankAccounts = accounts,
             archived = sorted.filter { it.archived }.map(::row),
             catalogReady = catalog != null,
-            summary = summary(credit.size, debit.size, accounts.size, newly.size),
+            summary = summary(credit.size + debit.size + newly.size, accounts.size),
         )
     }
 }

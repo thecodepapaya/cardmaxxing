@@ -22,6 +22,9 @@ object SettingsPreviewStates {
         f.TODAY,
     )
 
+    /** Every card estimated: shows the low-confidence look. */
+    private val estimatedCycles = SettingsPresenter.cycleRows(f.catalog, f.instruments, f.cycles, f.TODAY)
+
     val loading = SettingsUiState()
 
     val basic = SettingsUiState(
@@ -51,6 +54,7 @@ object SettingsPreviewStates {
     val checking = basic.copy(
         sync = sync(synced.copy(running = true)),
         showAdvanced = true,
+        cycles = estimatedCycles,
         llmAvailability = null,
         llmRow = SettingsPresenter.llmRow(null),
     )

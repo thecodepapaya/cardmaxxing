@@ -111,8 +111,7 @@ fun SplitLegendRow(
             .clip(RoundedCornerShape(10.dp))
             .rowClick(onClick, onClickLabel)
             .semantics(mergeDescendants = true) {}
-            .heightIn(min = Sizes.touch)
-            .padding(vertical = Spacing.xs),
+            .heightIn(min = Sizes.touch),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Canvas(Modifier.size(10.dp)) { drawRoundRect(color, cornerRadius = CornerRadius(3.dp.toPx())) }

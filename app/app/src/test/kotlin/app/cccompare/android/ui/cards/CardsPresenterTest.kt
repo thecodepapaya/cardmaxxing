@@ -58,7 +58,7 @@ class CardsPresenterTest {
     }
 
     @Test fun summaryCountsEachKind() {
-        assertEquals("2 credit cards · 1 debit card · 1 account · 1 to set up", CardsPreviewStates.populated.summary)
+        assertEquals("4 cards · 1 account", CardsPreviewStates.populated.summary)
         assertNull(CardsPreviewStates.empty.summary)
         assertTrue(CardsPreviewStates.empty.isEmpty)
         assertFalse(CardsPreviewStates.populated.isEmpty)
@@ -69,6 +69,8 @@ class CardsPresenterTest {
         assertFalse(s.catalogReady)
         assertTrue(s.newlyDetected.single().mappingOptions.isEmpty())
         assertTrue(CardsPreviewStates.populated.catalogReady)
+        // No "Credit card / Credit card": without a catalog there is no second line to repeat the kind.
+        assertEquals("", s.creditCards.first().detail)
     }
 
     @Test fun findLooksAcrossSections() {

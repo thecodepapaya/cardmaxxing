@@ -140,6 +140,12 @@ data class SpendUiState(
 }
 
 object SpendPresenter {
+    /**
+     * Card and category bars share the accent colour: their labels and lengths carry the meaning, and a rainbow of
+     * series colours would clash with the rail split above them (where colour does mean "card" or "UPI").
+     */
+    const val CALM_SERIES = 0
+
     /** How many transactions the list shows; the rest are counted in [SpendUiState.hiddenCount]. */
     const val MAX_TRANSACTIONS = 100
 
@@ -198,9 +204,7 @@ object SpendPresenter {
         val w = filters.period.window(today)
         val catalogCategories = catalog?.spendCategories.orEmpty()
         val categories = catalogCategories.associate { it.id to it.name }
-        val categoryOrder = catalogCategories.withIndex().associate { it.value.id to it.index }
         val active = instruments.filterNot { it.archived }
-        val instrumentOrder = active.sortedBy { names.of(it) }.withIndex().associate { it.value.id.value to it.index }
 
         val spendLike = events.filter { it is Spend || it is Refund }
         val selected = spendLike.filter { e ->
@@ -268,9 +272,9 @@ object SpendPresenter {
             instrumentChoices = active.map { it.id to names.of(it) }.sortedBy { it.second },
             total = Format.money(Paise(net)),
             count = spends,
-            byCard = rows(byCard, { instrumentOrder[it] ?: 0 }) { names.of(InstrumentId(it)) },
+            byCard = rows(byCard, { CALM_SERIES }) { names.of(InstrumentId(it)) },
             byRail = rows(byRail, { Rail.valueOf(it).ordinal }) { Format.rail(Rail.valueOf(it)) },
-            byCategory = rows(byCat, { if (it.isEmpty()) 5 else categoryOrder[it] ?: 0 }) { categoryLabel(it) },
+            byCategory = rows(byCat, { CALM_SERIES }) { categoryLabel(it) },
             transactions = txns,
             heroLabel = filters.period.heroLabel,
             heroCaption = buildString {

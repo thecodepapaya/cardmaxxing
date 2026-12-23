@@ -62,6 +62,7 @@ class OnboardingPresenterTest {
     @Test fun progressNotKnownYetIsLoading() {
         val s = OnboardingPresenter.build(PermissionStatus.GRANTED, null, null)
         assertEquals(InboxKind.Loading, s.inbox.kind)
+        assertTrue(s.setupRows.isEmpty())
         assertNull(s.llmRow)
     }
 
@@ -90,6 +91,7 @@ class OnboardingPresenterTest {
         assertEquals(OnboardingAction.Retry, s.inbox.action?.action)
         assertEquals(Tone.Negative, s.inbox.statusTone)
         assertTrue(s.canFinish)
+        assertEquals("Almost set", s.title)
     }
 
     @Test fun syncErrorFailsOnlyMissingDownloadsAndShowsRetryBanner() {

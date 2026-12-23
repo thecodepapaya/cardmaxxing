@@ -1,6 +1,9 @@
 package app.cccompare.android.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -53,7 +56,8 @@ import app.cccompare.android.ui.design.ScreenScaffold
 import app.cccompare.android.ui.design.SecondaryButton
 import app.cccompare.android.ui.design.SheetContent
 import app.cccompare.android.ui.design.SkeletonLine
-import app.cccompare.android.ui.design.SkeletonRow
+import app.cccompare.android.ui.design.RowPadding
+import app.cccompare.android.ui.design.skeleton
 import app.cccompare.android.ui.design.StackedValue
 import app.cccompare.android.ui.design.StatusChip
 import app.cccompare.android.ui.design.SwitchRow
@@ -202,9 +206,9 @@ private fun DataCard(reviewCount: Int, onOpenReview: () -> Unit, modifier: Modif
     CcCard(modifier, contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
         ListRow(
             headline = "Messages to review",
-            supporting = if (reviewCount > 0) "SMS the app couldn't read on its own" else "Nothing waiting",
+            supporting = if (reviewCount > 0) "You decide what gets sent" else "Nothing waiting",
             leading = { IconTile(CcIcons.Review, tone = if (reviewCount > 0) Tone.Accent else Tone.Neutral) },
-            trailing = if (reviewCount > 0) ({ StatusChip("$reviewCount waiting", tone = Tone.Accent) }) else null,
+            trailing = if (reviewCount > 0) ({ StatusChip("$reviewCount", tone = Tone.Accent) }) else null,
             showChevron = true,
             onClick = onOpenReview,
             onClickLabel = "Open review",
@@ -212,7 +216,7 @@ private fun DataCard(reviewCount: Int, onOpenReview: () -> Unit, modifier: Modif
         Hairline(Modifier.padding(start = TileInset, end = Spacing.lg))
         NoteRow(
             title = "Stored only on this phone",
-            body = "Your SMS are kept here, encrypted. Only the scrubbed text of a message the app can't read is ever sent, and only after you see it.",
+            body = "Kept here, encrypted. Only the scrubbed text of a message the app can't read is ever sent, and only after you see it.",
             leading = { IconTile(CcIcons.Lock, tone = Tone.Positive) },
         )
     }
@@ -248,17 +252,14 @@ private fun UpdatesCard(sync: SyncRow, onSyncNow: () -> Unit, modifier: Modifier
 @Composable
 private fun CycleCard(c: CycleRow, onEdit: () -> Unit, onUseEstimate: () -> Unit, modifier: Modifier = Modifier) {
     val userSet = c.confidenceLevel == ConfidenceLevel.UserSet
-    val chipTone = when (c.confidenceLevel) {
-        ConfidenceLevel.UserSet -> Tone.Accent
-        ConfidenceLevel.Low, ConfidenceLevel.NoData -> Tone.Warning
-        else -> null
-    }
+    val noData = c.confidenceLevel == ConfidenceLevel.NoData
     val barTone = when (c.confidenceLevel) {
         ConfidenceLevel.High -> Tone.Positive
         ConfidenceLevel.Medium -> Tone.Accent
         else -> Tone.Warning
     }
-    CcCard(modifier, spacing = Spacing.md) {
+    // The text actions at the bottom bring their own 48dp touch height, so the card's bottom padding is trimmed to match the top.
+    CcCard(modifier, contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg, bottom = Spacing.xs), spacing = Spacing.md) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CardGlyph(c.last4, seed = c.instrumentId.value)
             Spacer(Modifier.width(Spacing.md))
@@ -270,22 +271,24 @@ private fun CycleCard(c: CycleRow, onEdit: () -> Unit, onUseEstimate: () -> Unit
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (chipTone != null) {
-                Spacer(Modifier.width(Spacing.sm))
-                StatusChip(c.confidenceLabel, tone = chipTone)
-            }
         }
 
         Row(Modifier.padding(top = Spacing.xs), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
             StackedValue("Statement day", c.statementDayShort, Modifier.weight(1f))
-            if (userSet) StackedValue("Source", "Set by you", Modifier.weight(1f))
-            else StackedValue("Confidence", c.confidence, Modifier.weight(1f))
+            when {
+                userSet -> StackedValue("Source", "Set by you", Modifier.weight(1f), valueColor = MaterialTheme.colorScheme.primary)
+                noData -> StackedValue("Confidence", "None yet", Modifier.weight(1f), valueColor = CcTheme.colors.warning)
+                c.confidenceLevel == ConfidenceLevel.Low -> StackedValue("Confidence", "${c.confidence} · Low", Modifier.weight(1f), valueColor = CcTheme.colors.warning)
+                else -> StackedValue("Confidence", c.confidence, Modifier.weight(1f))
+            }
         }
-        if (!userSet) {
+        if (noData) {
+            Text(c.evidence, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+        } else if (!userSet) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 ProgressBar(c.confidenceFraction, tone = barTone)
                 Text(
-                    if (c.confidenceLevel == ConfidenceLevel.NoData) c.evidence else "${c.evidence} · ${c.method}",
+                    "${c.evidence} · ${c.method}",
                     style = MaterialTheme.typography.bodySmall,
                     color = CcTheme.colors.inkFaint,
                 )
@@ -344,6 +347,9 @@ internal fun StatementDaySheet(row: CycleRow, onSave: (Int?) -> Unit, onUseEstim
             if (row.overrideDay != null) SecondaryButton("Use the estimate instead", onUseEstimate, Modifier.fillMaxWidth())
         },
     ) {
+        if (row.confidenceLevel != ConfidenceLevel.NoData && row.overrideDay == null) {
+            KeyValueRow("Current estimate", "${row.statementDayShort} · ${row.confidence} sure")
+        }
         OutlinedTextField(
             value = text,
             onValueChange = { text = it.filter(Char::isDigit).take(2) },
@@ -360,9 +366,6 @@ internal fun StatementDaySheet(row: CycleRow, onSave: (Int?) -> Unit, onUseEstim
             textStyle = CcTheme.numbers.row,
             modifier = Modifier.fillMaxWidth(),
         )
-        if (!row.statementDayShort.equals("Unknown", ignoreCase = true) && row.overrideDay == null) {
-            KeyValueRow("Current estimate", "${row.statementDayShort} · ${row.confidence}")
-        }
     }
 }
 
@@ -375,15 +378,29 @@ private fun SettingsSkeleton() {
     ) {
         SkeletonLine(0.3f, Modifier.gutter().padding(top = Spacing.lg), height = 16.dp)
         CcCard(Modifier.gutter(), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
-            SkeletonRow(seed = 0)
-            SkeletonRow(seed = 2)
+            SkeletonSettingRow(0.5f, 0.7f)
+            SkeletonSettingRow(0.62f, 0.85f)
         }
         SkeletonLine(0.24f, Modifier.gutter().padding(top = Spacing.lg), height = 16.dp)
         CcCard(Modifier.gutter(), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
-            SkeletonRow(seed = 1)
+            SkeletonSettingRow(0.4f, 0.3f)
+            SkeletonSettingRow(0.45f, null)
         }
         CcCard(Modifier.gutter().padding(top = Spacing.lg), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
-            SkeletonRow(seed = 3)
+            SkeletonSettingRow(0.5f, 0.75f)
+        }
+    }
+}
+
+/** Placeholder for a settings row: tile, title line, optional supporting line. No trailing amount, unlike [SkeletonRow]. */
+@Composable
+private fun SkeletonSettingRow(title: Float, supporting: Float?) {
+    Row(Modifier.fillMaxWidth().padding(RowPadding), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).skeleton(RoundedCornerShape(12.dp)))
+        Spacer(Modifier.width(Spacing.md))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            SkeletonLine(title, height = 14.dp)
+            supporting?.let { SkeletonLine(it, height = 10.dp) }
         }
     }
 }

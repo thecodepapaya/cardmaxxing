@@ -37,8 +37,10 @@ data class BenefitTotalRow(
     val byCard: List<ContributionRow>,
     /** What [available] counts, agreeing with it in number: `domestic airport lounge visits`, `use`. */
     val unit: String = "",
-    /** One line under the headline count: `Across 3 cards`, `None available right now`. */
+    /** One line under the headline count: `Across 3 cards · until 31 Dec`, `None available right now`. */
     val summary: String = "",
+    /** Set when every contributing card lapses on the same day (then [summary] says it once, not every row). */
+    val sharedUntil: String? = null,
 )
 
 @Immutable
@@ -104,6 +106,9 @@ data class HomeUiState(
 object HomePresenter {
     private val dateLine: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)
 
+    /** `Wednesday, 23 December`. Also used for the loading state, so the title block never shifts. */
+    fun dateLine(today: LocalDate): String = today.format(dateLine)
+
     fun build(
         catalog: CatalogSnapshot?,
         instruments: List<Instrument>,
@@ -135,6 +140,7 @@ object HomePresenter {
                     reason = reasonOf(why),
                 )
             }
+            val sharedUntil = cards.map { it.until }.distinct().singleOrNull()
             BenefitTotalRow(
                 type = t.benefitType,
                 title = Format.benefitType(t.benefitType),
@@ -146,7 +152,8 @@ object HomePresenter {
                     t.available <= 0 -> "None available right now"
                     cards.size == 1 -> "On 1 card"
                     else -> "Across ${cards.size} cards"
-                },
+                } + (sharedUntil?.let { " · $it" } ?: ""),
+                sharedUntil = sharedUntil,
             )
         }
 
@@ -223,7 +230,10 @@ object HomePresenter {
     /** The reason part of an entitlement explanation (`… on {card}: {reason}`), capitalised; the whole text otherwise. */
     internal fun reasonOf(explanation: String): String {
         val i = explanation.indexOf(": ")
-        val reason = if (i < 0) explanation else explanation.substring(i + 2)
+        var reason = if (i < 0) explanation else explanation.substring(i + 2)
+        // "included with the card (1 of 2 used)" reads better in a row as "… · 1 of 2 used".
+        val open = reason.lastIndexOf(" (")
+        if (open > 0 && reason.endsWith(")")) reason = reason.substring(0, open) + " · " + reason.substring(open + 2, reason.length - 1)
         return reason.replaceFirstChar { it.uppercase() }
     }
 

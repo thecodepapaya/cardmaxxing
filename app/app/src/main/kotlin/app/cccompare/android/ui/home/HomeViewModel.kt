@@ -39,12 +39,12 @@ class HomeViewModel(private val env: UiEnv) : ViewModel() {
             )
         }
             // A retry shows the skeleton again rather than leaving the error on screen.
-            .onStart { if (n > 0) emit(HomeUiState()) }
+            .onStart { if (n > 0) emit(HomeUiState(dateLine = HomePresenter.dateLine(env.today()))) }
             .catch { e ->
                 if (e is CancellationException) throw e
                 emit(HomeUiState(loading = false, error = LOAD_ERROR))
             }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState(dateLine = HomePresenter.dateLine(env.today())))
 
     /** Reloads after an error. */
     fun retry() {

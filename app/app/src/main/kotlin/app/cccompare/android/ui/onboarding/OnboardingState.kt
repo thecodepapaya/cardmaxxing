@@ -143,7 +143,7 @@ object OnboardingPresenter {
         "Next, Android asks to let the app read and receive SMS: reading imports past bank messages, receiving tracks new ones."
 
     const val FOOTER =
-        "Your messages stay on this phone. Anything sent to learn a new format is scrubbed and shown to you first."
+        "Messages stay on this phone. Anything sent to learn a new format is scrubbed and shown to you first."
 
     /**
      * @param llm on-device LLM availability, or null while it is being checked.
@@ -256,16 +256,16 @@ object OnboardingPresenter {
         }
         val rows = listOf(
             SetupRowUi("catalog", PointIcon.Catalog, "Card catalog", downloadBody(catalog.state, "Cards, benefits and their rules"), catalog.state),
-            SetupRowUi("formats", PointIcon.Formats, "SMS formats", downloadBody(templates.state, "How each bank words its messages"), templates.state),
+            SetupRowUi("formats", PointIcon.Formats, "SMS formats", downloadBody(templates.state, "How each bank writes its SMS"), templates.state),
         )
         val llmRow = llm?.let {
             when (it) {
                 LlmAvailability.AVAILABLE ->
-                    SetupRowUi("llm", PointIcon.Llm, "On-device AI", "Ready. Reads unfamiliar bank messages without them leaving the phone.", StepState.DONE)
+                    SetupRowUi("llm", PointIcon.Llm, "On-device AI", "Ready. Reads unfamiliar messages without them leaving the phone.", StepState.DONE)
                 LlmAvailability.DOWNLOADABLE ->
-                    SetupRowUi("llm", PointIcon.Llm, "On-device AI", "Supported on this phone. The model downloads in the background.", StepState.RUNNING)
+                    SetupRowUi("llm", PointIcon.Llm, "On-device AI", "Supported. The model downloads in the background.", StepState.RUNNING)
                 LlmAvailability.UNAVAILABLE ->
-                    SetupRowUi("llm", PointIcon.Llm, "On-device AI", "Not on this phone. Unfamiliar messages wait in Review for you.", StepState.SKIPPED)
+                    SetupRowUi("llm", PointIcon.Llm, "On-device AI", "Not on this phone. Unfamiliar messages wait in Review.", StepState.SKIPPED)
             }
         }
         return OnboardingUiState(

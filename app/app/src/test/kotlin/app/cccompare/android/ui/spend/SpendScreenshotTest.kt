@@ -28,10 +28,13 @@ class SpendScreenshotTest {
     private fun build(filters: SpendFilters = SpendFilters(), catalog: Boolean = true, events: List<app.cccompare.core.model.Event> = SpendFakeData.events) =
         SpendPresenter.build(if (catalog) SpendFakeData.catalog else null, FakeData.instruments, events, filters, FakeData.TODAY)
 
-    @Test fun populated() = captureVariants("spend_populated", heightDp = 2200) { SpendScreen(build()) }
+    /** The whole list on one tall phone, so every section can be checked at once. */
+    @Config(qualifiers = "w360dp-h2400dp-xhdpi")
+    @Test fun populated() = captureVariants("spend_populated", heightDp = 2400) { SpendScreen(build()) }
 
     @Test fun firstScreen() = captureVariants("spend_fold") { SpendScreen(build()) }
 
+    @Config(qualifiers = "w360dp-h1000dp-xhdpi")
     @Test fun oneCardOnUpi() = captureVariants("spend_filtered", heightDp = 1000) {
         SpendScreen(build(SpendFilters(instrumentId = FakeData.HARBOR, rail = Rail.UPI)))
     }
@@ -48,6 +51,7 @@ class SpendScreenshotTest {
         SpendScreen(build(SpendFilters(instrumentId = FakeData.COMPASS, rail = Rail.UPI)))
     }
 
+    @Config(qualifiers = "w360dp-h1400dp-xhdpi")
     @Test fun catalogMissing() = captureVariants("spend_no_catalog", heightDp = 1400) {
         SpendScreen(build(catalog = false, events = FakeData.events))
     }

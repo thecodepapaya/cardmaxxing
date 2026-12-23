@@ -194,12 +194,12 @@ private fun LazyListScope.content(state: CardDetailUiState, onLogUse: (BenefitTy
         item(key = "tiles", contentType = "tiles") {
             Column(Modifier.animateItem()) {
                 StatTileRow {
-                    StatTile("Unbilled", cycle.unbilled, tile(), supporting = "Net of refunds, not yet on a statement")
+                    StatTile("Unbilled", cycle.unbilled, tile(), supporting = "Not on a statement yet")
                     StatTile(
                         "Next statement",
                         cycle.predictedStatement,
                         tile(),
-                        supporting = "Predicted for ${cycle.predictedStatementDate}",
+                        supporting = "Predicted · ${cycle.predictedStatementShort}",
                         estimated = true,
                     )
                 }
@@ -329,9 +329,9 @@ private fun PaymentCard(cycle: CycleSection, modifier: Modifier = Modifier) {
     val headline = (cycle.dueWhen ?: "").replaceFirstChar { it.uppercase() }
     val headlineColor = if (urgencyTone == Tone.Neutral) MaterialTheme.colorScheme.onSurface else urgencyTone.colors().content
     val support = when {
-        predicted -> "After the ${cycle.predictedStatementDate} statement"
-        cycle.statementTotal != null -> "Statement total ${cycle.statementTotal}"
-        else -> "Due ${cycle.dueDate}"
+        predicted -> "After the ${cycle.predictedStatementShort} statement"
+        cycle.statementDate != null -> "Statement of ${cycle.statementDate}"
+        else -> "From a payment reminder"
     }
     CcCard(modifier, spacing = Spacing.md) {
         Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
@@ -345,12 +345,14 @@ private fun PaymentCard(cycle: CycleSection, modifier: Modifier = Modifier) {
             }
             StatusChip(chip, tone = chipTone, icon = if (cycle.standing == PaymentStanding.OVERDUE) CcIcons.Alert else null)
         }
-        if (!predicted && (cycle.dueAmount != null || cycle.minimumDue != null || cycle.paidSoFar != null)) {
+        if (!predicted && (cycle.statementTotal != null || cycle.dueAmount != null)) {
             Hairline()
+            // Reads as a small sum: total, what was paid, what is left.
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                cycle.dueAmount?.let { KeyValueRow("Left to pay", it, emphasise = true) }
+                cycle.statementTotal?.let { KeyValueRow("Statement total", it) }
                 cycle.minimumDue?.let { KeyValueRow("Minimum due", it) }
                 cycle.paidSoFar?.let { KeyValueRow("Paid so far", it) }
+                cycle.dueAmount?.let { KeyValueRow("Left to pay", it, emphasise = true) }
             }
         }
     }

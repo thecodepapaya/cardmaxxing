@@ -80,6 +80,10 @@ data class CycleSection(
     val paidSoFar: String? = null,
     /** The stated statement total, "₹18,450". */
     val statementTotal: String? = null,
+    /** Date of the statement behind the stated bill, "5 Dec". */
+    val statementDate: String? = null,
+    /** [predictedStatementDate] without a year ("5 Jan"), for tight spaces. */
+    val predictedStatementShort: String = predictedStatementDate,
 )
 
 @Immutable
@@ -143,6 +147,7 @@ data class CardDetailUiState(
 object CardDetailPresenter {
 
     private val shortMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
+    private val dayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 
     fun benefitRow(e: Entitlement, title: String, today: LocalDate): BenefitRow {
         val earnText = e.earn?.let { p ->
@@ -262,6 +267,8 @@ object CardDetailPresenter {
                     },
                     paidSoFar = stated?.paid?.takeIf { it.value > 0 }?.let(Format::money),
                     statementTotal = stated?.totalDue?.let(Format::money),
+                    statementDate = stated?.statementDate?.let { Format.date(it, today) },
+                    predictedStatementShort = f.statementDate.format(dayMonth),
                 )
             } else {
                 hint = "Statement day not known yet. It is estimated from statement SMS, or you can set it in Settings › Advanced."
