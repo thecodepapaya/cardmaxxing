@@ -376,7 +376,7 @@ object CardDetailPresenter {
             cycle = cycle,
             cycleMissingHint = hint,
             monthSpend = monthSpend,
-            monthWindow = if (cycle == null) Format.date(month.start, today).substringBefore(' ') + " – " + Format.date(today, today) else null,
+            monthWindow = if (cycle == null) Format.date(month.start, today).substringBefore('\u00A0') + " – " + Format.date(today, today) else null,
             benefits = entitlements?.entitlements.orEmpty().filter { it.instrumentId == id }
                 .map { benefitRow(it, titles[it.ruleId] ?: Format.benefitType(it.benefitType), today) }
                 .map { it.copy(explanation = cardScopedExplanation(it.explanation, i.last4, it.count != null)) }
