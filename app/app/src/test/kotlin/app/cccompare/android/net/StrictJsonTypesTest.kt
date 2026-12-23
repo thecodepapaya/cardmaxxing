@@ -108,7 +108,7 @@ class StrictJsonTypesTest {
         assertNull(JsonTypeCheck.firstProblem(CatalogSnapshot.serializer().descriptor, CoreJson.parseToJsonElement(Fixtures.tamperedBytes.toString(Charsets.UTF_8))))
         assertNull(JsonTypeCheck.firstProblem(SignatureEnvelope.serializer().descriptor, CoreJson.parseToJsonElement(Fixtures.envelopeJson)))
 
-        val root = File(Fixtures.bytesPathRoot())
+        val root = Fixtures.dir
         val templates = File(root, "templates").listFiles { f -> f.name.endsWith(".json") }!!.sorted()
         assertTrue(templates.size > 30)
         for (f in templates) {
@@ -141,19 +141,19 @@ class StrictJsonTypesTest {
     fun templatesFromTheApiWithQuotedNumbersAreRefused() {
         val quoted = Templates.json("tst-generated-1", 77, status = "candidate").replace("\"version\":77", "\"version\":\"77\"")
         assertTrue(quoted.contains("\"version\":\"77\""))
-        server.enqueue(MockApiServer.Reply.json(200, """{"template":$quoted,"cached":false}"""))
-        val backend = HttpTemplateBackend(server.client("tok"))
-        val result = runBlocking { backend.requestTemplate(TemplateRequest("TSTBNK", "Paid Rs.{AMT} card {CARD4}", null)) }
+        server.on("POST", "/v1/templates/generate") { MockApiServer.Reply.json(200, """{"template":$quoted,"cached":false}""") }
+        val backend = HttpTemplateBackend(server.client())
+        val result = runBlocking { backend.requestTemplate(TemplateRequest("TSTBNK", "Paid Rs.{AMT} on card XX{CARD4} at {MERCHANT}", null)) }
         assertEquals(TemplateBackendResult.Refused("malformed_response"), result)
 
-        server.enqueue(MockApiServer.Reply.json(200, Templates.page(5, 5, false, quoted)))
+        server.on("GET", "/v1/templates") { MockApiServer.Reply.json(200, Templates.page(5, 5, false, quoted)) }
         try {
             runBlocking { backend.fetchTemplates(0) }
             fail("a quoted template version was accepted")
         } catch (expected: ApiProtocolException) {
         }
 
-        server.enqueue(MockApiServer.Reply.json(200, """{"max_version":"5","next_since_version":5,"has_more":false,"templates":[]}"""))
+        server.on("GET", "/v1/templates") { MockApiServer.Reply.json(200, """{"max_version":"5","next_since_version":5,"has_more":false,"templates":[]}""") }
         try {
             runBlocking { backend.fetchTemplates(0) }
             fail("a quoted page version was accepted")

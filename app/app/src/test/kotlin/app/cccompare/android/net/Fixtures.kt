@@ -6,7 +6,7 @@ import java.io.File
 
 /** Shared contract fixtures in docs/specs/fixtures (synthetic data only). */
 object Fixtures {
-    private val dir: File by lazy {
+    val dir: File by lazy {
         System.getProperty("fixtures.dir")?.let(::File)?.takeIf { it.isDirectory }
             ?: generateSequence(File("").absoluteFile) { it.parentFile }
                 .map { File(it, "docs/specs/fixtures") }
