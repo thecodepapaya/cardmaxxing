@@ -10,7 +10,7 @@
 #                                     api and wait until it is healthy. Destroys current data.
 #
 # The dump is streamed into the db container over stdin; nothing else is needed on the host.
-# A DUMP downloaded from Object Storage works the same way (oci os object get ... --file f.dump).
+# A DUMP copied in from elsewhere works the same way.
 set -euo pipefail
 export LOG_TAG=restore
 . "$(dirname "$0")/lib.sh"

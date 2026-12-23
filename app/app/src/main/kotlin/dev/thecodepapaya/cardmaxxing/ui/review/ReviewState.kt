@@ -142,22 +142,22 @@ object ReviewPresenter {
     fun outcome(result: UploadResult): SendOutcome = when (result) {
         UploadResult.PARSED -> SendOutcome(
             "Sent. Message read",
-            "The app learned this format from the scrubbed copy, so messages like it are now read on your phone.",
+            "Messages like it are now read on your phone.",
             Tone.Positive, sent = true,
         )
         UploadResult.STILL_QUEUED -> SendOutcome(
             "Sent, but still unread",
-            "The server's answer did not fit this message, so it stays in review. Nothing else was sent.",
+            "The answer didn't fit. It stays in review.",
             Tone.Neutral, sent = true,
         )
         UploadResult.BACKEND_UNAVAILABLE -> SendOutcome(
             "Couldn't reach the server",
-            "Nothing was sent. The message stays in review and the app tries again later.",
+            "Nothing was sent. Retrying later.",
             Tone.Negative, sent = false,
         )
         UploadResult.NOT_PROCESSED -> SendOutcome(
             "Nothing was sent",
-            "This message is no longer processed, so there was nothing to send.",
+            "Nothing to send.",
             Tone.Neutral, sent = false,
         )
     }
@@ -165,7 +165,7 @@ object ReviewPresenter {
     /** The sheet's result when sending failed with an error. */
     val sendFailed = SendOutcome(
         "Couldn't send",
-        "Something went wrong on the way. The message stays in review; try again later.",
+        "It stays in review. Try again later.",
         Tone.Negative, sent = false,
     )
 

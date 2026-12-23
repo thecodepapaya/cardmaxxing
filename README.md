@@ -72,7 +72,7 @@ Contract and end-to-end checks (CI runs these too): `cd tools/spec-check && go r
 What it sets up:
 
 - both images, built here;
-- throwaway secret files, as in production;
+- throwaway secret files written by `init-secrets.sh`, as in production (the committed default review password, plus checks that `REVIEW_PASSWORD` overrides it);
 - a stand-in for Nginx Proxy Manager's Docker network;
 - `db` and `api` from `deploy/docker-compose.yml`, under the project `cardmaxxing-smoke`;
 - from `deploy/compose.smoke.yml`, three test-only services:
@@ -106,4 +106,4 @@ No real model or issuer site is contacted.
 - **Daily use:** `make up`, `make status`, `make logs`, `make backup`, `make restore-verify`, `make rollback`.
 - **Nightly:** a systemd timer runs `deploy/scripts/nightly.sh` (the scraper, then a backup).
 - **CD:** on push to `main`, `.github/workflows/cd.yml` builds arm64/amd64 images, syncs the Compose files to the VM, switches images and rolls back automatically if the api is not healthy.
-- **Review page:** served by NPM on its own hostname behind HTTP Basic auth (owner decision, 2026-12-23).
+- **Review page:** served by NPM on its own hostname behind HTTP Basic auth (owner decision, 2026-12-23). The committed default login is `owner` / `cardmaxxing-review-default`; change it before the repo is public (deploy/README.md).

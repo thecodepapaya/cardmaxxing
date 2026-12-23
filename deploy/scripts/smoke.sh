@@ -64,37 +64,52 @@ docker build -q -f deploy/scraper.Dockerfile -t cardmaxxing-scraper:latest . >/d
 docker build -q -f deploy/api.Dockerfile --target seeds-export --output "type=local,dest=$WORK/seeds" . >/dev/null
 pass "cardmaxxing-api:latest and cardmaxxing-scraper:latest built"
 
-step "throwaway secrets and settings"
-KEY_JSON="$(docker run --rm cardmaxxing-scraper:latest keygen --key-id smoke-local)"
-key_field() { printf '%s' "$KEY_JSON" | python3 -c "import json,sys;print(json.load(sys.stdin)['$1'])"; }
+step "throwaway settings, secrets through init-secrets.sh"
 NPM_PORT="$(free_port)"
-APP_TOKEN="$(openssl rand -hex 24)"
-REVIEW_PW="$(openssl rand -hex 16)"
-PG_PW="$(openssl rand -hex 24)"
-umask 027
-mkdir -p "$SECRETS_DIR" && chmod 700 "$SECRETS_DIR"
-printf '%s\n' "$PG_PW" >"$SECRETS_DIR/postgres_password"
-printf '%s\n' "$APP_TOKEN" >"$SECRETS_DIR/app_token"
-printf '%s\n' "$REVIEW_PW" >"$SECRETS_DIR/review_password"
-printf '%s\n' "fake-key-for-smoke-only" >"$SECRETS_DIR/openrouter_api_key"
-key_field private_seed_base64 >"$SECRETS_DIR/snapshot_signing_key"
-chmod 640 "$SECRETS_DIR"/*
-PUBKEY="$(key_field public_key_base64)"
-unset KEY_JSON
 cat >"$ENV_FILE" <<EOF
 REVIEW_HOST=review.localhost
 NPM_NETWORK=$NPM_NET
 NPM_STANDIN_PORT=$NPM_PORT
 SECRETS_DIR=$SECRETS_DIR
-SECRETS_GID=$(id -g)
 POSTGRES_USER=app
 POSTGRES_DB=catalog
 SNAPSHOT_KEY_ID=smoke-local
-SNAPSHOT_PUBLIC_KEY=$PUBKEY
 CLIENT_IP_HEADER=CF-Connecting-IP
 TEMPLATE_RATE_BURST=3
 LOG_LEVEL=info
 EOF
+# As on the VM: init-secrets.sh writes every secret file, the committed default
+# review password (no REVIEW_PASSWORD given), the key pair and SECRETS_GID.
+if OPENROUTER_API_KEY=fake-key-for-smoke-only REVIEW_PASSWORD='' deploy/scripts/init-secrets.sh >"$WORK/init-secrets.log" 2>&1 </dev/null; then
+  pass "init-secrets.sh created the secret files"
+else
+  fail "init-secrets.sh failed:"; cat "$WORK/init-secrets.log"; exit 1
+fi
+APP_TOKEN="$(cat "$SECRETS_DIR/app_token")"
+REVIEW_PW="$(cat "$SECRETS_DIR/review_password")"
+PG_PW="$(cat "$SECRETS_DIR/postgres_password")"
+PUBKEY="$(sed -n 's/^SNAPSHOT_PUBLIC_KEY=//p' "$ENV_FILE")"
+DEFAULT_REVIEW_PW="$(sed -n 's/^DEFAULT_REVIEW_PASSWORD=//p' deploy/scripts/lib.sh)"
+[ -n "$DEFAULT_REVIEW_PW" ] && [ "$REVIEW_PW" = "$DEFAULT_REVIEW_PW" ] && pass "review_password is the committed default" || fail "review_password is not the committed default"
+grep -q 'committed default' "$WORK/init-secrets.log" && pass "init-secrets.sh warned about the default password" || fail "no default-password warning"
+[ -n "$PUBKEY" ] && grep -q "^SECRETS_GID=$(id -g)$" "$ENV_FILE" && pass "SNAPSHOT_PUBLIC_KEY and SECRETS_GID written to the env file" || fail "env file not filled in"
+# Override: REVIEW_PASSWORD wins over the default (only review_password is missing here).
+mkdir -p "$WORK/secrets-override" && chmod 700 "$WORK/secrets-override"
+for n in postgres_password app_token openrouter_api_key snapshot_signing_key; do cp "$SECRETS_DIR/$n" "$WORK/secrets-override/"; done
+cp "$ENV_FILE" "$WORK/override.env"
+if SECRETS_DIR="$WORK/secrets-override" ENV_FILE="$WORK/override.env" REVIEW_PASSWORD=override-password-0123456789 \
+  deploy/scripts/init-secrets.sh >"$WORK/init-override.log" 2>&1 </dev/null &&
+  [ "$(cat "$WORK/secrets-override/review_password")" = override-password-0123456789 ]; then
+  pass "REVIEW_PASSWORD given to init-secrets.sh overrides the default"
+else
+  fail "REVIEW_PASSWORD override:"; cat "$WORK/init-override.log"
+fi
+set +e
+SECRETS_DIR="$WORK/secrets-short" ENV_FILE="$WORK/override.env" REVIEW_PASSWORD=short OPENROUTER_API_KEY=x \
+  deploy/scripts/init-secrets.sh >/dev/null 2>&1 </dev/null
+rc=$?
+set -e
+[ "$rc" != 0 ] && pass "init-secrets.sh refuses a REVIEW_PASSWORD under 16 characters" || fail "short REVIEW_PASSWORD accepted"
 docker network create "$NPM_NET" >/dev/null
 pass "secrets in $SECRETS_DIR, proxy stand-in on 127.0.0.1:$NPM_PORT, network $NPM_NET"
 "${DC[@]}" --profile jobs config -q && pass "compose config valid"

@@ -145,7 +145,7 @@ fun HomeScreen(
             !state.hasInstruments -> item(key = "empty", contentType = "empty") {
                 EmptyState(
                     title = "Your dashboard fills in from bank SMS",
-                    body = "Cards and accounts appear as their messages arrive. Pick the cards you hold to see lounge visits and other benefits\u00A0here.",
+                    body = "Cards appear as their SMS arrive. Pick yours to see\u00A0benefits.",
                     icon = CcIcons.Cards,
                     actionLabel = "Add your cards",
                     onAction = onOpenCards,
@@ -181,7 +181,7 @@ private fun LazyListScope.populated(
         item(key = "catalog-pending", contentType = "note") {
             Banner(
                 title = "Benefits arrive with the card catalog",
-                body = "It downloads on its own. Dues and balances already work from your\u00A0SMS.",
+                body = "It downloads on its own. Dues already\u00A0work.",
                 tone = Tone.Neutral,
                 icon = CcIcons.Sparkle,
                 modifier = Modifier.animateItem().gutter(),
@@ -270,7 +270,7 @@ private fun DuesHero(total: DuesTotal?, modifier: Modifier = Modifier) {
                 )
                 Spacer(Modifier.height(Spacing.xs))
                 Text(
-                    total?.caption ?: "No card bill in the next 45 days. Bills appear here once a statement SMS\u00A0arrives.",
+                    total?.caption ?: "No bill in the next 45\u00A0days.",
                     style = MaterialTheme.typography.bodySmall,
                     color = CcTheme.colors.inkFaint,
                 )
@@ -435,9 +435,9 @@ private fun BenefitsEmptyCard(unmappedCards: Int, onOpenCards: () -> Unit, modif
         }
         Text(
             when {
-                unmappedCards == 1 -> "Match the card found in your SMS to its product, and lounge visits and other quotas appear\u00A0here."
+                unmappedCards == 1 -> "Match your new card to see its\u00A0benefits."
                 unmappedCards > 1 -> "Match the $unmappedCards cards found in your SMS to their products, and lounge visits and other quotas appear\u00A0here."
-                else -> "Lounge visits and other quotas appear here for cards matched to a\u00A0product."
+                else -> "Benefits show for matched\u00A0cards."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

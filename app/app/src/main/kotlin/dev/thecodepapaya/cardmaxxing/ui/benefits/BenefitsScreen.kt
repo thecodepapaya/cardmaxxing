@@ -100,7 +100,7 @@ fun BenefitsScreen(
             state.error -> item(key = "error", contentType = "state") {
                 ErrorState(
                     "Couldn't load your benefits",
-                    "Something went wrong reading the data on this phone. Nothing was lost.",
+                    "Nothing was lost.",
                     Modifier.animateItem().padding(top = Spacing.xxl),
                     onRetry = onRetry,
                 )
@@ -108,7 +108,7 @@ fun BenefitsScreen(
             !state.catalogReady -> item(key = "no-catalog", contentType = "state") {
                 EmptyState(
                     "Card catalog on its way",
-                    "Lounge visits, milestones and fee waivers appear once the card catalog downloads. It downloads in the background on the next sync.",
+                    "Benefits appear once the card catalog downloads.",
                     Modifier.animateItem().padding(top = Spacing.xxl),
                     icon = CcIcons.Refresh,
                 )
@@ -117,8 +117,8 @@ fun BenefitsScreen(
                 val unmatched = state.unmappedCards > 0
                 EmptyState(
                     if (unmatched) "Match your cards to see benefits" else "No benefits yet",
-                    if (unmatched) "Choose which card each of yours is. Its lounge visits, milestones and fee waivers then show up here."
-                    else "Cards appear once a bank SMS mentions them. Their lounge visits, milestones and fee waivers then show up here.",
+                    if (unmatched) "Pick which card each one is."
+                    else "Cards appear once a bank SMS mentions them.",
                     Modifier.animateItem().padding(top = Spacing.xxl),
                     icon = CcIcons.Benefits,
                     actionLabel = if (unmatched) "Open Cards" else null,

@@ -114,6 +114,9 @@ services:
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-openai/gpt-6-luna}
       SNAPSHOT_KEY_ID: ${SNAPSHOT_KEY_ID:?set SNAPSHOT_KEY_ID in deploy/.env}
       SNAPSHOT_PUBLIC_KEY: ${SNAPSHOT_PUBLIC_KEY:?set SNAPSHOT_PUBLIC_KEY in deploy/.env (public half from make keygen)}
+      # HTTP Basic credentials. Default user "owner"; the password file holds the
+      # committed default (deploy/scripts/lib.sh) unless init-secrets.sh was given
+      # REVIEW_PASSWORD or the file was replaced. Public once the repo is: change it.
       REVIEW_USER: ${REVIEW_USER:-owner}
       REVIEW_PASSWORD_FILE: /run/secrets/review_password
       REVIEW_ALLOWED_HOSTS: ${REVIEW_HOST:?set REVIEW_HOST in deploy/.env (hostname NPM serves the review page on)}

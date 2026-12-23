@@ -163,7 +163,7 @@ private fun MappingPicker(
 
     PickerSheetContent(
         title = "Which card is this?",
-        supporting = "Its product decides which benefits and lounge visits are counted.",
+        supporting = "Its product decides its benefits.",
         holdHeight = searchable && (searchFocused || query.isNotEmpty()),
         header = {
             Spacer(Modifier.height(Spacing.xs))
@@ -193,7 +193,7 @@ private fun MappingPicker(
         when {
             !catalogReady -> item(key = "no-catalog", contentType = "notice") {
                 Notice(
-                    "The card catalog hasn't downloaded yet. It arrives with the next sync, usually within a day; this card will wait here until then.",
+                    "The card catalog arrives with the next sync. This card waits here.",
                     reflowItem(),
                 )
             }

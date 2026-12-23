@@ -15,7 +15,7 @@ phone ──https──> Cloudflare ──https──> Nginx Proxy Manager (alre
 - **This stack:** Postgres, the Go API, and the scraper (Compose profile `jobs`, run only by the nightly timer).
 - **Not in this stack:** TLS, certificates, ports 80/443, HSTS, security headers and compression. They belong to the existing Nginx Proxy Manager (NPM) and Cloudflare.
 
-Contents: [Files](#files) · [Commands](#commands) · [First deploy](#first-deploy) · [Nginx Proxy Manager](#nginx-proxy-manager) · [Cloudflare](#cloudflare) · [Origin lock-down](#origin-lock-down) · [Operations](#operations) · [Secret rotation](#secret-rotation) · [Production checklist](#production-checklist)
+Contents: [Files](#files) · [Commands](#commands) · [First deploy](#first-deploy) · [Review page login](#review-page-login) · [Nginx Proxy Manager](#nginx-proxy-manager) · [Cloudflare](#cloudflare) · [Origin lock-down](#origin-lock-down) · [Operations](#operations) · [Secret rotation](#secret-rotation) · [Production checklist](#production-checklist)
 
 ## Files
 
@@ -24,7 +24,7 @@ Contents: [Files](#files) · [Commands](#commands) · [First deploy](#first-depl
 | `compose.yaml` (repo root) | Entry point; includes `deploy/docker-compose.yml` with `deploy/.env` |
 | `deploy/docker-compose.yml` | The production stack |
 | `deploy/.env.example` → `deploy/.env` | Non-secret settings: hostnames, NPM network, key id, limits. It holds no secrets. |
-| `deploy/secrets/` | One file per secret: `postgres_password`, `app_token`, `openrouter_api_key`, `review_password`, `snapshot_signing_key`. Created by `init-secrets.sh`. Gitignored. |
+| `deploy/secrets/` | One file per secret: `postgres_password`, `app_token`, `openrouter_api_key`, `review_password`, `snapshot_signing_key`. Created by `init-secrets.sh` (`review_password` gets the committed default, see [Review page login](#review-page-login)). Gitignored. |
 | `deploy/api.Dockerfile`, `deploy/scraper.Dockerfile` | Images. The build context is the repo root, filtered by the root `.dockerignore` allowlist. |
 | `deploy/scripts/` | `bootstrap-vm.sh`, `init-secrets.sh`, `deploy.sh` (switch images, roll back on failure), `nightly.sh`, `backup.sh`, `restore.sh`, `status.sh`, `gen-signing-key.sh`, `smoke.sh` (local only) |
 | `deploy/systemd/` | `cardmaxxing-nightly.service` and `.timer` |
@@ -54,7 +54,7 @@ Run from the repo root (on the VM, from `DEPLOY_PATH`).
 
 The VM already runs Docker and NPM. Shape assumption: Ampere A1, 1 OCPU, 6 GB RAM. The stack is limited to about 1.3 GB (db 768 MB, api 256 MB, scraper 1 GB while it runs).
 
-1. **Get the files onto the VM.** Clone the repo into a directory, for example `/opt/cardmaxxing`, as a normal user in the `docker` group (`sudo usermod -aG docker $USER`, then log in again). CD later keeps `compose.yaml` and `deploy/` there in sync.
+1. **Get the files onto the VM.** Clone the repo into a directory, for example `/opt/cardmaxxing` (the default `DEPLOY_PATH` of CD), as a normal user in the `docker` group (`sudo usermod -aG docker $USER`, then log in again). CD later keeps `compose.yaml` and `deploy/` there in sync.
 2. **Find NPM's network:** `docker network ls`. A stock NPM Compose project uses `<project>_default`, for example `npm_default`.
 3. **Settings:** `cp deploy/.env.example deploy/.env && chmod 600 deploy/.env`, then set:
    - `NPM_NETWORK`
@@ -65,13 +65,23 @@ The VM already runs Docker and NPM. Shape assumption: Ampere A1, 1 OCPU, 6 GB RA
    - turns on unattended security updates (apt `unattended-upgrades` or `dnf-automatic`);
    - checks that `NPM_NETWORK` exists, and creates `deploy/{secrets,backups,state}` with mode 0700;
    - installs and enables the nightly systemd timer.
-5. **Secrets:** `OPENROUTER_API_KEY=... deploy/scripts/init-secrets.sh` (or run it with no variable and type the key when asked).
-   - It creates the five secret files: directory mode 0700, files 0640, group = your primary group.
+5. **Secrets:** `OPENROUTER_API_KEY=... deploy/scripts/init-secrets.sh` (or run it with no variable and type the key when asked). Add `REVIEW_PASSWORD=...` (16 characters or more) to choose the review password now instead of the default.
+   - It creates the five secret files: directory mode 0700, files 0640, group = your primary group. `review_password` gets the committed default unless `REVIEW_PASSWORD` is set ([Review page login](#review-page-login)).
    - It writes that group id to `deploy/.env` as `SECRETS_GID`. The containers get it as a supplementary group, so their non-root users can read the files.
    - It prints the snapshot **public** key. Build the app with `-PccCatalogKeys='<key id>=<public key>'` and `-PccAppToken="$(cat deploy/secrets/app_token)"`.
 6. **Start:** `make up`. On first start the API applies migrations and the seeds baked into its image. Check with `make status`. It shows `catalog: empty` and `no nightly run` until the first nightly run, which is expected.
 7. **Proxy:** set up the two NPM proxy hosts ([below](#nginx-proxy-manager)). Then do [Cloudflare](#cloudflare) and [Origin lock-down](#origin-lock-down).
-8. **First catalog:** `make nightly`, or wait for 03:00 IST. Then `make status` should say OK. Open `https://$REVIEW_HOST` (user `owner`, password in `deploy/secrets/review_password`) and confirm the seeded lounges on **Seeded**.
+8. **First catalog:** `make nightly`, or wait for 03:00 IST. Then `make status` should say OK. Open `https://$REVIEW_HOST` (user `owner`, password in `deploy/secrets/review_password`, by default `cardmaxxing-review-default`) and confirm the seeded lounges on **Seeded**.
+
+## Review page login
+
+The review page uses HTTP Basic auth with a committed default (owner decision, 2026-12-23, D82), so the stack starts without you choosing a password:
+
+- **Default:** user `owner`, password `cardmaxxing-review-default`. The values live in `deploy/scripts/lib.sh` (`DEFAULT_REVIEW_USER`, `DEFAULT_REVIEW_PASSWORD`); `init-secrets.sh` writes the password to `deploy/secrets/review_password`.
+- **This default is public as soon as the repo is. Change it before the repo is opened.**
+- **Change the password:** `umask 027; printf '%s\n' '<new password, 16+ characters>' > deploy/secrets/review_password; chgrp $SECRETS_GID deploy/secrets/review_password`, then `docker compose up -d --force-recreate api`. On a fresh VM, `REVIEW_PASSWORD=... deploy/scripts/init-secrets.sh` writes your value instead of the default.
+- **Change the user:** set `REVIEW_USER` in `deploy/.env`, then recreate `api`.
+- The API keeps its own guard: with no password it refuses to start on a non-loopback review listener, and it rejects passwords under 16 characters.
 
 ## Nginx Proxy Manager
 
@@ -119,9 +129,9 @@ NPM forwards to the api over the shared Docker network. The api publishes no hos
   ```
 
 - What the API does on this listener:
-  - Every page needs **HTTP Basic auth** (`REVIEW_USER`, default `owner`, and `deploy/secrets/review_password`). Wrong passwords are rate limited per client (10, then about one try every 90 s).
+  - Every page needs **HTTP Basic auth** (`REVIEW_USER`, default `owner`, and `deploy/secrets/review_password`, default `cardmaxxing-review-default`; see [Review page login](#review-page-login)). Wrong passwords are rate limited per client (10, then about one try every 90 s).
   - It answers only to `REVIEW_HOST`. Cross-origin form POSTs get 403.
-  - The API refuses to start without a review password, because the listener is not loopback-only in Docker.
+  - The API refuses to start without a review password, because the listener is not loopback-only in Docker. `init-secrets.sh` always writes one (the default unless you supplied one).
 - Optional, stronger:
   - An NPM **Access List** (allow only your IPs, or add a second password).
   - **Cloudflare Access** (Zero Trust, free for a few users) in front of `REVIEW_HOST`, which adds SSO or email OTP before the request reaches the VM.
@@ -193,9 +203,9 @@ Also possible:
 - **Backups:** `backup.sh` (inside nightly, or `make backup`):
   - `pg_dump -Fc` to `deploy/backups/catalog-<UTC>.dump` plus `.sha256`, checked with `pg_restore --list`;
   - keeps the newest `BACKUP_KEEP_DAILY` (14);
-  - with `OCI_BUCKET` set, also uploads to Oracle Object Storage, with the same retention there.
+  - keeps them on the VM only. An off-VM copy is not set up: the owner skipped it on 2026-12-23 (D83). `scp` a dump off the VM by hand if you want one elsewhere.
 - **Restore test:** `make restore-verify`. Run it after changes and now and then.
-- **Restore for real:** `deploy/scripts/restore.sh replace deploy/backups/<file>.dump --yes`. It stops the api, recreates the database, runs `pg_restore`, then starts the api and waits until it is healthy. A dump from Object Storage: `oci os object get -ns <ns> -bn <bucket> --name pgdump/<file> --file x.dump`, then restore `x.dump`.
+- **Restore for real:** `deploy/scripts/restore.sh replace deploy/backups/<file>.dump --yes`. It stops the api, recreates the database, runs `pg_restore`, then starts the api and waits until it is healthy. A dump copied in from elsewhere restores the same way.
 - **Update:**
   - CD does it on every push to `main` (`.github/workflows/cd.yml`):
     1. syncs `compose.yaml` and `deploy/` (never `.env`, secrets, backups or state) into `DEPLOY_PATH`;
@@ -213,7 +223,7 @@ Each secret is a file in `deploy/secrets/`. Services read their secrets at start
 
 | Secret | Procedure |
 |---|---|
-| `review_password` | Replace the file, recreate `api`. |
+| `review_password` | Replace the file, recreate `api` ([Review page login](#review-page-login)). Replace the committed default before the repo is public. |
 | `openrouter_api_key` | Create the new key at OpenRouter, replace the file, recreate `api`, then revoke the old key. |
 | `app_token` | Built into the app (`ccAppToken`), and the API accepts one token. Build and install the app with the new token, then replace the file and recreate `api`. In between, only template generation from an old app fails (401); catalog and template sync need no token. |
 | `postgres_password` | 1. `docker compose exec db psql -U app -d postgres -c '\password app'` (asks for the new password twice; it stays out of shell history). 2. Write the same value to the file. 3. Recreate `api`. `POSTGRES_PASSWORD_FILE` only matters on the first initialisation. |
@@ -250,7 +260,7 @@ Each secret is a file in `deploy/secrets/`. Services read their secrets at start
 - [x] Backups:
   - checked dumps with rotation;
   - restore tested (`restore.sh verify` compares row counts);
-  - optional off-VM copy.
+  - off-VM copy: not set up, owner skipped on 2026-12-23 (D83).
 - [x] Nightly job: systemd timer (`Persistent=true`), lock, timeout, journald, status file, `make status`.
 - [x] CD:
   - syncs the Compose files;
@@ -264,6 +274,7 @@ Each secret is a file in `deploy/secrets/`. Services read their secrets at start
 - [ ] Origin lock-down: Oracle security list limiting 80/443 to Cloudflare's ranges (or Authenticated Origin Pulls / Tunnel).
 - [ ] NPM: two proxy hosts with the settings above, and an origin certificate.
 - [ ] VM: `bootstrap-vm.sh`, `deploy/.env`, `init-secrets.sh` (OpenRouter key), `make up`.
+- [ ] Review page: replace the committed default password before the repo is public ([Review page login](#review-page-login)).
 - [ ] App build: `ccApiBaseUrl=https://$API_HOST`, `ccAppToken`, `ccCatalogKeys` with the printed public key.
 - [ ] GitHub, for CD:
   - secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, optionally `DEPLOY_PORT`;
@@ -271,14 +282,13 @@ Each secret is a file in `deploy/secrets/`. Services read their secrets at start
   - an optional `production` environment with reviewers.
 
   See [.github/README.md](../.github/README.md).
-- [ ] Off-VM backups: set `OCI_BUCKET`/`OCI_NAMESPACE` and configure the OCI CLI, or copy `deploy/backups/` elsewhere regularly.
 
 **Known limits:**
 
 - One VM, no high availability. A reboot or a reclaimed free-tier VM means downtime. The app keeps working offline from its last catalog.
-- Backups sit on the same disk unless the Object Storage copy is set up or they are copied off.
+- Backups sit on the same disk as the database. An off-VM copy is not set up (owner skipped on 2026-12-23), so a lost or reclaimed VM loses them too.
 - `CF-Connecting-IP` is only as trustworthy as the origin lock-down.
-- The review page is reachable from the internet behind a password (owner decision, 2026-12-23). Add an Access List or Cloudflare Access for more.
+- The review page is reachable from the internet behind a password (owner decision, 2026-12-23), and that password is the committed default until you change it. Add an Access List or Cloudflare Access for more.
 - Not verified locally:
   - the arm64 runtime on the real VM (images build for arm64, and the local test host is arm64 Docker Desktop);
   - real Cloudflare and NPM behaviour (stood in by an nginx in the smoke test);

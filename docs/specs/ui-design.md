@@ -1,6 +1,6 @@
 # UI design system
 
-Last updated: 2026-12-23 (dark-first redesign). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
+Last updated: 2026-12-23 (dark-first redesign, sharpened to match the Slant Meter icon, D80). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
 `dev.thecodepapaya.cardmaxxing.ui.design` (components). If a screen needs something this document does not cover, add it to
 the design package first, then use it; do not hand-roll a one-off.
 
@@ -9,7 +9,9 @@ The `Cc` prefix on design-system names (`CcCard`, `CcTheme`, `CcIcons`, ...) is 
 ## 1. Principles
 
 Dark-first, premium and calm (user decision of 2026-12-23: dark by default, a slick and smooth UI with CRED as the
-quality reference, not copied; no CRED name, artwork, palette or NeoPOP buttons).
+quality reference, not copied; no CRED name, artwork, palette or NeoPOP buttons). Sharp and precise rather than
+bubbly (D80): tight corners, no pills, heavy display type, and one motif borrowed from the app's mark, the slanted
+level-meter bar, used with restraint.
 
 1. **Money is the content.** The figure the user came for is the largest thing on the screen: display type, tight
    tracking, tabular figures, Indian grouping (`₹1,02,000`). Everything else supports it.
@@ -114,14 +116,14 @@ while counting.
 
 | Token | Face | Size / line | Weight | Tracking | Use |
 |---|---|---|---|---|---|
-| `CcTheme.numbers.hero` | Manrope | 44/50 | ExtraBold | −0.04em | The one hero amount of a screen |
-| `CcTheme.numbers.large` | Manrope | 28/34 | Bold | −0.03em | Stat tile value, benefit counts |
-| `CcTheme.numbers.row` | Manrope | 16/22 | Bold | −0.01em | Trailing amount in a row, date badge day |
+| `CcTheme.numbers.hero` | Manrope | 44/48 | ExtraBold | −0.05em | The one hero amount of a screen |
+| `CcTheme.numbers.large` | Manrope | 28/32 | ExtraBold | −0.04em | Stat tile value, benefit counts |
+| `CcTheme.numbers.row` | Manrope | 16/22 | Bold | −0.02em | Trailing amount in a row, date badge day |
 | `CcTheme.numbers.small` | Manrope | 13/18 | SemiBold | 0 | Amounts in secondary positions |
-| `headlineLarge` | Manrope | 32/38 | Bold | −0.03em | Large screen title (`LargeTitle`) |
-| `headlineSmall` | Manrope | 22/28 | Bold | −0.02em | Sheet title, detail-screen name |
-| `titleLarge` | Manrope | 18/24 | Bold | −0.015em | Empty/error state title, standalone card headline |
-| `titleMedium` | Manrope | 16/22 | Bold | −0.01em | Card title, collapsed top-bar title |
+| `headlineLarge` | Manrope | 32/36 | ExtraBold | −0.04em | Large screen title (`LargeTitle`) |
+| `headlineSmall` | Manrope | 22/26 | ExtraBold | −0.03em | Sheet title, detail-screen name |
+| `titleLarge` | Manrope | 18/24 | ExtraBold | −0.02em | Empty/error state title, standalone card headline |
+| `titleMedium` | Manrope | 16/22 | Bold | −0.015em | Card title, collapsed top-bar title |
 | `titleSmall` | Inter | 14/20 | SemiBold | −0.006em | Banner title, sub-heading inside a card |
 | `bodyLarge` | Inter | 16/24 | Regular | −0.011em | Row headline, primary text |
 | `bodyMedium` | Inter | 14/20 | Regular | −0.006em | Supporting text, explanations |
@@ -129,7 +131,7 @@ while counting.
 | `labelLarge` | Inter | 14/20 | Medium (buttons, chips: SemiBold) | −0.006em | Buttons, chips, stat-tile labels |
 | `labelMedium` | Inter | 12/16 | Medium | 0 | Status chips, nav labels |
 | `labelSmall` | Inter | 11/14 | SemiBold | 0.06em | Tiny labels (date-badge month) |
-| `Overline` (theme-internal) | Inter | 12/16 | SemiBold | 0.1em, capitals | Section headers only |
+| `Overline` (theme-internal) | Inter | 11/14 | SemiBold | 0.14em, capitals | Section headers only |
 
 Amount anatomy (`MoneyText`): the `₹` and the paise are drawn at 85% of the figure (60% at 22sp and up) so the
 whole rupees read first; `≈` is muted; minus is a true minus sign `−`. Amount strings always come from
@@ -152,9 +154,19 @@ themes (section 10).
 
 ## 5. Shape
 
-`Radii`: `sm 8` (code blocks, tags), `md 14` (tiles, inputs, banners, choice rows), `lg 24` (cards, grouped lists),
-`xl 32` (sheet top corners, hero surfaces). Chips, buttons, segmented controls and progress bars are full pills. Icon
-tiles use 32% of their size; card glyphs 7dp.
+Tight and precise (D80). `Radii` (`theme/Tokens.kt`):
+
+| Token | Value | Use |
+|---|---|---|
+| `xs` | 2dp | Hairline marks: a message bubble's tail corner, the sheet handle, the segmented pill inside its track |
+| `sm` | 4dp | Controls (`ControlShape`): buttons, chips, segmented control, search field, status chips, icon-action press area is `md`; card glyph faces, skeleton lines |
+| `md` | 8dp | Tiles (`TileShape`): icon tiles, monograms, date badges, icon actions; inputs, banners, choice rows, card plates, message bubbles, snackbar |
+| `lg` | 12dp | Cards and grouped lists (`CardShape`) |
+| `xl` | 16dp | Bottom sheet top corners |
+
+Nothing is a pill or a circle, except the radio mark of a `ChoiceRow` (a convention people read). Card faces round
+their corners at 6% of their width (ID-1 cards are nearly square-cornered). Never hard-code a shape in a screen: use
+`ControlShape`, `TileShape`, `CardShape` or a `Radii` token.
 
 ## 6. Surfaces, depth, iconography
 
@@ -180,6 +192,15 @@ tiles use 32% of their size; card glyphs 7dp.
   identity, the same face and edge catch as `CardGlyph` (gradient rule 2), a quiet contact pad top-left (or `icon`,
   the bank glyph for an account) and the digits bottom-right. Fixed size at any font scale; TalkBack "ending 4 4 0 1".
   Enters with `Modifier.dealIn()`.
+- **Slant** (`ui/design/Slant.kt`, D80). The app's mark is four italic bars stepping up like a level meter at max, the
+  last one lit in iris. Its lean (13°, `SLANT`) is the one decorative motif, used with restraint and always the same
+  way: the `LevelMeter`; progress and split bars as parallelograms with slanted ends (`FLAT_SLANT`, steeper so it
+  reads on a 6dp bar) and 3dp gaps (`BAR_GAP`) between fill and track or between segments, never round caps; the
+  navigation bar's selection indicator as a slanted block. Drawn with `drawSlantBar` in the draw phase.
+- **Brand mark** (`BrandMark`, `res/drawable/ic_brand_mark.xml`, D79): the Slant Meter bars, four slanted bars stepping
+  up, the last one lit in iris. The launcher icon is the same mark on the dark gradient tile. In the app it appears
+  twice: above the title of the first onboarding page (with the name CardMaxxing, through `ScreenScaffold`'s
+  `eyebrow`) and as the leading mark of Settings → About. Decorative (`contentDescription = null`).
 - `CardGlyph(last4, instrumentId)`: a 44x30dp card face (`cardFace(id)`) with the last four digits in white. The colour
   comes from the instrument id only (seed `Format.cardSeries`); the same index colours that card's Spend breakdown bar
   and Benefits swatch (`cardColor(id)`), so a card has one hue everywhere. `blank = true` (uncoloured outline) is only
@@ -201,19 +222,20 @@ screenshots): it snaps to the end state; Compose also scales its own animations 
 | `SHORT` | 150ms | Colour and tint changes |
 | `MEDIUM` | 250ms | Content swaps, fades, banners |
 | `LONG` | 400ms | Destination transitions |
-| `EMPHASIS` | 700ms | Counts and progress fills |
-| `ENTER` / `STAGGER` / `STAGGER_MAX` / `ENTER_RISE_DP` | 420ms / 45ms / 8 / 18dp | Staggered entrance |
+| `EMPHASIS` | 600ms | Counts and progress fills |
+| `ENTER` / `STAGGER` / `STAGGER_MAX` / `ENTER_RISE_DP` | 360ms / 35ms / 8 / 14dp | Staggered entrance |
 | `Standard` | cubic (0.2, 0, 0, 1) | Things that move and stay |
 | `EmphasizedDecelerate` | cubic (0.05, 0.7, 0.1, 1) | Entering |
 | `EmphasizedAccelerate` | cubic (0.3, 0, 0.8, 0.15) | Leaving (always faster than entering) |
 | `pressIn()` | spring damping 1.0, stiffness 2400 | Press down |
-| `pressOut()` | spring damping 0.5, stiffness 900 | Release (small overshoot) |
-| `snappy()` | spring damping 0.78, stiffness 700 | Indicators, chips, segmented control |
-| `gentle()` | spring damping 0.92, stiffness 320 | Sheets, bars, expanding sections |
-| `bouncy()` | spring damping 0.55, stiffness 500 | Pop-ins (empty-state glyph, success) |
+| `pressOut()` | spring damping 0.62, stiffness 1100 | Release (slight overshoot) |
+| `snappy()` | spring damping 0.86, stiffness 900 | Indicators, chips, segmented control |
+| `gentle()` | spring damping 0.96, stiffness 420 | Sheets, bars, expanding sections |
+| `bouncy()` | spring damping 0.7, stiffness 650 | Pop-ins (empty-state glyph, success) |
 
-Choreography: what matters most moves first. A screen's title enters first, then each list item 45ms after the one
-above (attach order, capped at 8), each rising 18dp and fading in over 420ms; counts start ~90ms after their card and
+Motion is quick and crisp (D80): little bounce, short settle. Choreography: what matters most moves first. A screen's
+title enters first, then each list item 35ms after the one above (attach order, capped at 8), each rising 14dp and
+fading in over 360ms; counts start ~90ms after their card and
 progress fills ~135ms after, so the eye lands on the figure as it settles. Leaving content fades in ~100ms.
 
 ### 7.2 Primitives and where they live
@@ -228,11 +250,15 @@ progress fills ~135ms after, so the eye lands on the figure as it settles. Leavi
 | Rolling count | `RollingCount(text)` (`ui/design/RollingCount.kt`) | For small quotas that change one step at a time (visits left), where counting 2 → 1 would just switch: the old figure slides out and fades, the new one drops in from above going down (rises from below going up) on `snappy`, clipped to its line like an odometer. One text node, both figures drawn from cached layouts in the draw phase. Counts up on entrance exactly like `AnimatedCount`. Used by the Benefits hero and `BenefitItem` |
 | Progress | `ProgressBar` (and `ThresholdProgress`, `EarnCapProgress`) | Fills from empty during an entrance burst, then animates changes over `EMPHASIS` |
 | Shimmer | `Modifier.skeleton()` | One soft band sweeps the whole screen every 1.6s (position-aware), static when reduced |
-| Expand / collapse | `AnimatedReveal(visible)` | Height springs open (`gentle`), content fades in after; collapse fades first |
-| In-place swap | `ContentSwap(targetState)` | Old fades out in 90ms, new fades in with a 2% scale-up |
-| List reflow | `reflowItem()` (`ui/design/ListMotion.kt`) | Instead of a bare `animateItem()` on items a filter or switch rearranges in place (Spend): leavers fade out in 90ms so nothing overlaps, survivors slide on the `gentle` spring, arrivals fade in after 70ms. Keeps the staggered entrance. Keep the `"loading"` item on plain `animateItem()` (its slower fade is the cross-fade) |
+| Expand / collapse | `AnimatedReveal(visible, joinEntrance = false)` | Height springs open (`gentle`), content fades in after; collapse fades first. Holds the list's `ListFold` (below). Content inside does not join the entrance burst (counts do not count up from zero when opened early) unless `joinEntrance` (Settings → Advanced reopens the burst on purpose) |
+| In-place swap | `ContentSwap(targetState)` | Strictly in turn, never overlapping: the old fades out (90ms), the box then changes size (150ms standard curve, from 60ms), and the new fades in with a 2% scale-up from 170ms. Holds the list's `ListFold`. Filmstrip `content_swap` |
+| Height change inside a list | `ListFold`, `LocalListFold`, `FollowHeight(key)` | `ScreenScaffold` owns a `ListFold`. While it is held, every scaffold item's `animateItem()` drops its placement spring, so the items below an item that grows or shrinks follow its edge exactly instead of sliding over it; it ends 900ms (`FOLD_SETTLE_MS`) after the last change. `AnimatedReveal`, `ContentSwap` and Cards' form swap hold it themselves; `FollowHeight(key)` holds it for any other height change. Filmstrip `reveal_in_list` |
+| Fresh moment | `rememberReopenedEntrance(key)` | Reopens the entrance burst once per key while composing, so content that replaces other content (an emptied queue, a sheet's result) rises and pops in |
+| List reflow | `reflowItem()` (`ui/design/ListMotion.kt`) | Instead of a bare `animateItem()` on items a filter, a search or a switch rearranges in place (Spend, every picker sheet, the Cards mapping search): strictly in turn, leavers fade out in 90ms, then survivors slide (320ms standard curve, from 90ms) through empty space, then arrivals fade in from 160ms. Keeps the staggered entrance. Keep the `"loading"` item on plain `animateItem()` (its slower fade is the cross-fade) |
+| Grouped rows | `groupedItems`, `GroupSlice`, `Modifier.groupSlice` | A slice's corners round or square off over `MEDIUM` when its place in the group changes (a row above or below arrived or left), and its divider fades; a row clicked through the design system's row click (`LocalSlicePress`) sinks the slice's fill with it, on the press springs. Filmstrip `press_grouped_row` |
+| Level meter | `LevelMeter(level, of)` | The lit edge travels bar by bar (60ms a bar, linear); counts up from empty during an entrance burst |
 | Deal-in | `Modifier.dealIn()` (`CardPlate.kt`) | Once on attach during a burst: a card plate rises from 28dp below and 16dp left, turned −7° at 90% scale, and settles flat on `gentle` after 60ms. Against the shell's slide from the right it reads as the card being placed, and never crosses the text beside it. Card detail's header |
-| Disclosure | `DisclosureRow` (`Disclosure.kt`) + `AnimatedReveal` | Chevron turns over on `snappy`, toggle haptic; detail springs open below. An expanding item inside a `ScreenScaffold` list takes `Modifier.zIndex(1f)` so the items below, which follow on their placement spring, pass under it |
+| Disclosure | `DisclosureRow` (`Disclosure.kt`) + `AnimatedReveal` | Chevron turns over on `snappy`, toggle haptic; detail springs open below while the items below follow through the `ListFold` |
 | Pop-in | `Modifier.popIn()` | Once on attach during a burst: scale 0.6 → 1 on `bouncy`. Used by empty and error state glyphs |
 | Chip selection | `SelectChip`, `PickerChip` | Colours cross-fade in the draw phase; the pill sinks; tick haptic |
 | Segmented control | `SegmentedControl` | Raised pill slides to the choice on `snappy` |
@@ -248,7 +274,7 @@ progress fills ~135ms after, so the eye lands on the figure as it settles. Leavi
 | Into a detail screen (card detail, review) | Shared X axis: slide 1/8 width + fade in (400ms emphasized); the old screen slides the other way and fades in 120ms |
 | Back from a detail screen, and predictive back | The detail recedes to 94% scale, slides right and fades (250ms); Navigation Compose drives it from the back gesture, so it follows the finger |
 | Navigation bar on detail screens | Slides down out of view (250ms), back in on a `gentle` spring |
-| Navigation bar selection | A surface-3 pill slides to the selected tab on `snappy` and stretches with its speed (draw phase); icon and label tint cross-fade; tick haptic |
+| Navigation bar selection | A slanted surface-3 block (the brand lean) slides to the selected tab on `snappy` and stretches with its speed (draw phase); icon and label tint cross-fade; tick haptic |
 | Top bar | The collapsed title rises and fades in when the large title scrolls away; the scroll fade appears once content is under it |
 
 ## 8. Patterns

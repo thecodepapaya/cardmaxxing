@@ -24,12 +24,10 @@ flowchart LR
         API["Go API"]
         NPM["Nginx Proxy Manager<br/>(existing, not part of this repo)<br/>TLS"]
         REV["Internal review page<br/>own hostname, Basic auth"]
-        BAK[("Local dumps<br/>deploy/backups")]
+        BAK[("Local dumps<br/>deploy/backups, on the VM only")]
     end
 
     CF["Cloudflare<br/>proxy, Full strict TLS"]
-
-    OBJ[("Oracle object storage<br/>optional off-VM copy")]
 
     subgraph PHONE["Android app, Kotlin and Jetpack Compose"]
         CAT["Catalog store<br/>rules, lounges, senders, templates"]
@@ -53,7 +51,6 @@ flowchart LR
     NPM --- REV
     NPM --- CF
     PG -. "nightly dump" .-> BAK
-    BAK -. "optional copy" .-> OBJ
 
     CF -- "signed catalog snapshot, SMS templates<br/>first launch, then daily check" --> CAT
     ING -- "scrubbed unmatched SMS,<br/>after user consent" --> CF

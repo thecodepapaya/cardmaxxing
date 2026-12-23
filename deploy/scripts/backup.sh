@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Database backup: pg_dump (custom format) from the running db container into
-# BACKUP_DIR (default deploy/backups), checked and rotated; optionally copied to
-# Oracle Object Storage. Called by nightly.sh; also `make backup`.
+# BACKUP_DIR (default deploy/backups), checked and rotated. Called by nightly.sh;
+# also `make backup`. The dumps stay on the VM: an off-VM copy is not set up
+# (owner skipped it on 2026-12-23, D83).
 #
 #   catalog-<UTC stamp>.dump      the dump (pg_restore format)
 #   catalog-<UTC stamp>.dump.sha256
@@ -9,11 +10,9 @@
 # Steps: dump to a .partial file -> refuse an empty file -> `pg_restore --list`
 # must parse the archive's table of contents and find table data (a quick check;
 # `restore.sh verify` is the full restore test) -> sha256 -> rename into place ->
-# delete all but the newest BACKUP_KEEP_DAILY (default 14) -> optional upload
-# when OCI_BUCKET is set (same retention by name date there).
+# delete all but the newest BACKUP_KEEP_DAILY (default 14).
 # Restore or test a restore: deploy/scripts/restore.sh.
-# Env (deploy/.env): BACKUP_DIR, BACKUP_KEEP_DAILY, OCI_BUCKET, OCI_NAMESPACE,
-# OCI_BACKUP_PREFIX, OCI_CLI_PROFILE, OCI_BIN, POSTGRES_USER, POSTGRES_DB.
+# Env (deploy/.env): BACKUP_DIR, BACKUP_KEEP_DAILY, POSTGRES_USER, POSTGRES_DB.
 set -euo pipefail
 export LOG_TAG=backup
 . "$(dirname "$0")/lib.sh"
@@ -61,24 +60,3 @@ list_dumps "$DIR" | sort -r | tail -n +"$((KEEP + 1))" | while read -r old; do
   log "rotated out $old"
 done
 
-# Optional off-VM copy (Oracle Object Storage, OCI CLI configured on the host).
-if [ -n "${OCI_BUCKET:-}" ]; then
-  : "${OCI_NAMESPACE:?OCI_NAMESPACE is required when OCI_BUCKET is set}"
-  PREFIX="${OCI_BACKUP_PREFIX:-pgdump/}"
-  PROFILE="${OCI_CLI_PROFILE:-DEFAULT}"
-  export PATH="$HOME/bin:/usr/local/bin:$PATH"
-  OCI="${OCI_BIN:-oci}"
-  command -v "$OCI" >/dev/null || { err "oci CLI not found (set OCI_BIN in deploy/.env)"; exit 1; }
-  "$OCI" --profile "$PROFILE" os object put -ns "$OCI_NAMESPACE" -bn "$OCI_BUCKET" \
-    --name "$PREFIX$NAME" --file "$DIR/$NAME" --force >/dev/null
-  log "uploaded $PREFIX$NAME to bucket $OCI_BUCKET"
-  CUTOFF="$(date -u -d "-${KEEP} days" +%Y%m%d 2>/dev/null || date -u -v-"${KEEP}"d +%Y%m%d)"
-  "$OCI" --profile "$PROFILE" os object list -ns "$OCI_NAMESPACE" -bn "$OCI_BUCKET" --prefix "$PREFIX" --all \
-    --query 'data[].name' --raw-output | tr -d '[]," ' | grep -E '\.dump$' | while read -r obj; do
-    d="$(printf '%s' "$obj" | sed -n 's/.*catalog-\([0-9]\{8\}\)T.*/\1/p')"
-    if [ -n "$d" ] && [ "$d" -lt "$CUTOFF" ]; then
-      "$OCI" --profile "$PROFILE" os object delete -ns "$OCI_NAMESPACE" -bn "$OCI_BUCKET" --object-name "$obj" --force
-      log "deleted remote $obj"
-    fi
-  done
-fi

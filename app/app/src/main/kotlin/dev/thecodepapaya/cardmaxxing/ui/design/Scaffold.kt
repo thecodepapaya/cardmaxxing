@@ -77,6 +77,7 @@ fun ScreenScaffold(
     listState: LazyListState = rememberLazyListState(),
     snackbarHostState: SnackbarHostState? = null,
     bottomBar: (@Composable () -> Unit)? = null,
+    eyebrow: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -102,7 +103,13 @@ fun ScreenScaffold(
                     modifier = Modifier.weight(1f).fillMaxWidth().semantics { traversalIndex = 1f },
                     contentPadding = PaddingValues(top = statusTop + if (root) RootTitleTop else Sizes.topBar, bottom = (if (bottomBar == null) navBottom else 0.dp) + Spacing.xxxl),
                 ) {
-                    item(key = "screen-title", contentType = "screen-title") { LargeTitle(title, subtitle, Modifier.entrance(entrance)) }
+                    item(key = "screen-title", contentType = "screen-title") {
+                        Column(Modifier.entrance(entrance)) {
+                            // An optional line above the title: the brand mark on the first onboarding page.
+                            eyebrow?.let { Box(Modifier.padding(start = Spacing.gutter, end = Spacing.gutter, top = Spacing.sm)) { it() } }
+                            LargeTitle(title, subtitle)
+                        }
+                    }
                     val scope = EntranceListScope(this, entrance, fold)
                     scope.content()
                     if (entrance.hadLoading && !scope.sawLoading) entrance.reopen()

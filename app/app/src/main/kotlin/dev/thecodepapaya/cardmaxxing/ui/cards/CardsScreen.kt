@@ -153,7 +153,7 @@ fun CardsScreen(
             state.error -> item(key = "error", contentType = "state") {
                 ErrorState(
                     title = "Couldn't load your cards",
-                    body = "Everything is still saved on this phone. Try again in a moment.",
+                    body = "Nothing was lost.",
                     modifier = Modifier.animateItem().padding(top = Spacing.xxl),
                     onRetry = onRetry,
                 )
@@ -161,7 +161,7 @@ fun CardsScreen(
             state.isEmpty -> item(key = "empty", contentType = "state") {
                 EmptyState(
                     title = "No cards yet",
-                    body = "Cards and accounts appear here on their own as bank SMS arrive. There is nothing to add by hand.",
+                    body = "They appear on their own as bank SMS arrive.",
                     modifier = Modifier.animateItem().padding(top = Spacing.xxl),
                     icon = CcIcons.Cards,
                 )
@@ -206,8 +206,8 @@ private fun LazyListScope.newCardsSection(state: CardsUiState, actions: RowActio
     rows.forEach { row -> instrumentItem(row, Slot(Form.New, GroupPosition.Only), state.catalogReady, actions) }
     item(key = "new-note", contentType = "note") {
         Text(
-            if (state.catalogReady) "Pick each card's product so its benefits and lounge visits are counted."
-            else "The card catalog hasn't downloaded yet. You can pick each card's product once it arrives.",
+            if (state.catalogReady) "Pick its product to count its benefits."
+            else "Pick its product once the catalog arrives.",
             Modifier.animateItem().gutter(),
             style = MaterialTheme.typography.bodySmall,
             color = CcTheme.colors.inkFaint,
@@ -229,8 +229,8 @@ private fun LazyListScope.hiddenSection(rows: List<InstrumentRow>, expanded: Boo
     } else {
         item(key = "hidden-note", contentType = "note") {
             Text(
-                if (rows.size == 1) "Hidden cards stay out of totals and benefits until you restore them."
-                else "Hidden cards and accounts stay out of totals and benefits until you restore them.",
+                if (rows.size == 1) "Left out of totals and benefits."
+                else "Left out of totals and benefits.",
                 Modifier.animateItem().gutter(),
                 style = MaterialTheme.typography.bodySmall,
                 color = CcTheme.colors.inkFaint,

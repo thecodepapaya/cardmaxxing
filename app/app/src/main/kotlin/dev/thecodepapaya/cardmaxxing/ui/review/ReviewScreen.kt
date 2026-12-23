@@ -59,6 +59,7 @@ import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
 import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedCount
 import dev.thecodepapaya.cardmaxxing.ui.design.Banner
+import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedReveal
 import dev.thecodepapaya.cardmaxxing.ui.design.CcBottomSheet
 import dev.thecodepapaya.cardmaxxing.ui.design.CcCard
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
@@ -117,8 +118,8 @@ private const val SUBTITLE = "Bank messages the app couldn't read on its own"
 /**
  * The review queue (ui-design.md, D42): bank messages the app could not read on its own. A hero says how many wait
  * for the user's OK and that messages stay on the phone; each card shows the message, why it is here and its actions.
- * Sending is a two-step consent: "Check and send" scrubs on the phone and opens a sheet with exactly the text that
- * would leave it, placeholders marked, and an explicit consent switch that starts off.
+ * "Check and send" scrubs on the phone and opens a sheet with exactly the text that would leave it, placeholders
+ * marked; tapping Send there is the consent (D80: one action, no extra confirmation).
  */
 @Composable
 fun ReviewScreen(
@@ -157,7 +158,7 @@ fun ReviewScreen(
             state.loadFailed -> item(key = "error", contentType = "error") {
                 ErrorState(
                     title = "Couldn't open the review queue",
-                    body = "Your messages are safe on this phone. Nothing was sent or lost.",
+                    body = "Nothing was sent or lost.",
                     onRetry = onRetry,
                     modifier = Modifier.animateItem().padding(top = Spacing.xxl),
                 )
@@ -167,7 +168,7 @@ fun ReviewScreen(
                 rememberReopenedEntrance(Unit)
                 EmptyState(
                     title = "All caught up",
-                    body = "Every bank message was read on this phone. If one can't be, it waits here, and nothing is sent without your OK.",
+                    body = "Every bank message was read on this phone.",
                     icon = CcIcons.CheckCircle,
                     modifier = Modifier.animateItem(fadeInSpec = Motion.enter(Motion.LONG, delay = 180)).padding(top = Spacing.xxl),
                 )
@@ -240,7 +241,7 @@ internal fun QueueHero(count: String, label: String, modifier: Modifier = Modifi
             Icon(CcIcons.Lock, contentDescription = null, Modifier.padding(top = Spacing.xxs).size(Sizes.iconSmall), tint = CcTheme.colors.inkFaint)
             Spacer(Modifier.width(Spacing.sm))
             Text(
-                "Messages stay on this phone. Only a scrubbed copy leaves, and only after you check it.",
+                "Messages stay here. Only a scrubbed copy you send leaves.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -352,15 +353,15 @@ private fun MessageText(body: String, modifier: Modifier = Modifier) {
     )
 }
 
-// ----- The consent sheet ------------------------------------------------------------------------------------------
+// ----- The send sheet ---------------------------------------------------------------------------------------------
 
 private enum class SheetPhase { Preview, Result }
 
 /**
- * The consent sheet (D42). Preview: exactly the scrubbed text that would leave the phone, placeholders highlighted,
- * the original for comparison, and a consent switch that starts off; Send works only once it is on. A copy the
- * shared scrub check refuses ([ScrubPreview.unsafe]) cannot be sent at all and says why. Sending keeps the preview in
- * place with the consent row turned into progress; the result then swaps in with a confirm or reject haptic.
+ * The send sheet (D42, D80). Preview: exactly the scrubbed text that would leave the phone, placeholders highlighted,
+ * and the original for comparison; tapping Send is the consent, one tap, no switch. A copy the shared scrub check
+ * refuses ([ScrubPreview.unsafe]) cannot be sent at all and says why. While sending, a progress row opens under the
+ * preview; the result then swaps in with a confirm or reject haptic.
  */
 @Composable
 internal fun ScrubPreviewSheet(
@@ -370,12 +371,11 @@ internal fun ScrubPreviewSheet(
     onDecline: () -> Unit,
     outcome: SendOutcome? = null,
     onClose: () -> Unit = {},
-    initiallyConsented: Boolean = false,
 ) {
     val phase = if (outcome != null) SheetPhase.Result else SheetPhase.Preview
     ContentSwap(phase, label = "scrubSheet") { ph ->
         when (ph) {
-            SheetPhase.Preview -> PreviewContent(p, sending, onApprove, onDecline, onClose, initiallyConsented)
+            SheetPhase.Preview -> PreviewContent(p, sending, onApprove, onDecline, onClose)
             SheetPhase.Result -> outcome?.let { ResultContent(it, onClose) }
         }
     }
@@ -388,15 +388,13 @@ private fun PreviewContent(
     onApprove: () -> Unit,
     onDecline: () -> Unit,
     onClose: () -> Unit,
-    initiallyConsented: Boolean,
 ) {
-    var consent by rememberSaveable(p.id.value) { mutableStateOf(initiallyConsented) }
     SheetContent(
         title = if (p.unsafe) "This copy can't be sent" else "Send a scrubbed copy?",
         supporting = if (p.unsafe) {
-            "The scrub check found something that could still identify you."
+            "Something in it could still identify you."
         } else {
-            "It teaches the app to read messages like this one. Your details were replaced on the phone."
+            "Teaches the app to read messages like this. Your details are already replaced."
         },
         actions = {
             if (p.unsafe) {
@@ -406,7 +404,6 @@ private fun PreviewContent(
                     if (sending) "Sending…" else "Send scrubbed copy",
                     onApprove,
                     Modifier.fillMaxWidth(),
-                    enabled = consent,
                     loading = sending,
                     icon = CcIcons.Send,
                 )
@@ -417,7 +414,7 @@ private fun PreviewContent(
         if (p.unsafe) {
             Banner(
                 title = "A long number is still visible",
-                body = "Runs of four or more digits, marked in red, could identify you, so nothing is sent. The message stays in review.",
+                body = "Runs of four or more digits, marked in red. Nothing is sent.",
                 tone = Tone.Negative,
             )
         }
@@ -436,27 +433,12 @@ private fun PreviewContent(
         )
         if (!p.unsafe) {
             Spacer(Modifier.height(Spacing.xs))
-            ContentSwap(sending, Modifier.fillMaxWidth(), label = "consent") { busy ->
-                if (busy) SendingRow() else ConsentRow(consent) { consent = it }
-            }
+            AnimatedReveal(sending) { SendingRow() }
         }
     }
 }
 
-/** The explicit consent: off every time the sheet opens, on a container so it reads as a decision, not a setting. */
-@Composable
-private fun ConsentRow(checked: Boolean, onChange: (Boolean) -> Unit) {
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.md)).background(MaterialTheme.colorScheme.surfaceContainer)) {
-        SwitchRow(
-            title = "I checked this copy",
-            supporting = "Nothing of mine is left",
-            checked = checked,
-            onCheckedChange = onChange,
-        )
-    }
-}
-
-/** What the consent row turns into while the copy is on its way. */
+/** The row that opens under the preview while the copy is on its way. */
 @Composable
 private fun SendingRow() {
     Row(
@@ -470,7 +452,7 @@ private fun SendingRow() {
         Spacer(Modifier.width(Spacing.md))
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             Text("Sending the scrubbed copy", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            Text("Only the text above leaves the phone", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Only the text above leaves", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

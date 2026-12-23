@@ -81,6 +81,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.PointRow
 import dev.thecodepapaya.cardmaxxing.ui.design.PreviewSurface
 import dev.thecodepapaya.cardmaxxing.ui.design.PrimaryButton
 import dev.thecodepapaya.cardmaxxing.ui.design.ProgressBar
+import dev.thecodepapaya.cardmaxxing.ui.design.BrandMark
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenScaffold
 import dev.thecodepapaya.cardmaxxing.ui.design.SecondaryButton
 import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonLine
@@ -269,6 +270,13 @@ private fun ExamplePage(state: OnboardingUiState, dispatch: (OnboardingAction) -
         title = state.title,
         subtitle = state.subtitle,
         bottomBar = { BottomActions(OnboardingPresenter.next, true, null, dispatch) },
+        eyebrow = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BrandMark(height = 20.dp)
+                Spacer(Modifier.width(Spacing.sm))
+                Text("CardMaxxing", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            }
+        },
     ) {
         item(key = "example", contentType = "example") {
             // The one idea of the page sits in the middle of the space between the title and the button, not

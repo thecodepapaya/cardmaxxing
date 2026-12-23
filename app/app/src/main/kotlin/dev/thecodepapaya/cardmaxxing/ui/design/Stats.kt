@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
 import dev.thecodepapaya.cardmaxxing.theme.Motion
+import dev.thecodepapaya.cardmaxxing.theme.Radii
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
 
@@ -218,7 +219,7 @@ fun BreakdownRow(
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Canvas(Modifier.size(8.dp)) { drawCircle(color) }
+            Canvas(Modifier.size(8.dp)) { drawRoundRect(color, cornerRadius = CornerRadius(Radii.xs.toPx())) }
             Spacer(Modifier.width(Spacing.sm + 2.dp))
             // A card's name ellipsizes before its last four ([digits]) ever do.
             NameWithDigits(label, digits, Modifier.weight(1f).padding(end = Spacing.md), style = MaterialTheme.typography.bodyMedium,

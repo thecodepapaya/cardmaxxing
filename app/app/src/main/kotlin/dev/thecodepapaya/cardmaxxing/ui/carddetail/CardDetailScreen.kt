@@ -141,7 +141,7 @@ fun CardDetailScreen(
             state.error -> item(key = "error", contentType = "state") {
                 ErrorState(
                     title = "Could not open this card",
-                    body = "Something went wrong reading it from this phone. Your messages and history are safe.",
+                    body = "Nothing was lost.",
                     modifier = Modifier.intoTitleSlot().padding(top = Spacing.xxl),
                     onRetry = onRetry,
                 )
@@ -149,7 +149,7 @@ fun CardDetailScreen(
             state.notFound -> item(key = "not-found", contentType = "state") {
                 EmptyState(
                     title = "This card is no longer here",
-                    body = "It may have been removed or merged with another card. Nothing else has changed.",
+                    body = "It may have been removed or merged.",
                     modifier = Modifier.intoTitleSlot().padding(top = Spacing.xxl),
                     icon = CcIcons.Cards,
                     actionLabel = if (onBack != null) "Go back" else null,
@@ -240,7 +240,7 @@ private fun LazyListScope.content(state: CardDetailUiState, onLogUse: (BenefitTy
                 InlineEmpty(
                     when {
                         state.catalogMissing -> "Benefits appear here once the card catalog has downloaded."
-                        state.needsMapping -> "Choose which card this is to see its lounge visits, milestones and fee waiver."
+                        state.needsMapping -> "Pick which card this is to see its benefits."
                         else -> "The catalog lists no tracked benefits for this card."
                     },
                     Modifier.animateItem().gutter(),
@@ -263,7 +263,7 @@ private fun LazyListScope.content(state: CardDetailUiState, onLogUse: (BenefitTy
     sectionHeader("recent", "Recent activity")
     if (state.recent.isEmpty()) {
         item(key = "recent-empty", contentType = "inline-empty") {
-            InlineEmpty("Spends, refunds and payments on this card appear here as their SMS arrive.", Modifier.animateItem().gutter())
+            InlineEmpty("They appear as their SMS arrive.", Modifier.animateItem().gutter())
         }
     } else {
         groupedItems(state.recent, key = { "txn-" + it.key }, contentType = "txn") { t ->
@@ -278,7 +278,7 @@ private fun LazyListScope.notices(state: CardDetailUiState, onMapCard: () -> Uni
         item(key = "notice-catalog", contentType = "banner") {
             Banner(
                 title = "Card catalog not downloaded yet",
-                body = "Card names and benefits fill in once it arrives. Spend and dues are already tracked.",
+                body = "Names and benefits arrive with it.",
                 tone = Tone.Neutral,
                 icon = CcIcons.Info,
                 modifier = Modifier.animateItem().gutter().padding(bottom = Spacing.xl),

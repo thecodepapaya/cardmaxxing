@@ -52,10 +52,7 @@ class ReviewScreenScreenshotTest : ScreenshotTest() {
     @Test fun sheet() = captureVariants("review_sheet", heightDp = 1000) { SheetOver(safe) }
 
     @Config(qualifiers = "w360dp-h1000dp-xhdpi")
-    @Test fun sheetConsented() = captureVariants("review_sheet_consented", heightDp = 1000) { SheetOver(safe, consented = true) }
-
-    @Config(qualifiers = "w360dp-h1000dp-xhdpi")
-    @Test fun sheetSending() = captureVariants("review_sheet_sending", heightDp = 1000) { SheetOver(safe, sending = true, consented = true) }
+    @Test fun sheetSending() = captureVariants("review_sheet_sending", heightDp = 1000) { SheetOver(safe, sending = true) }
 
     @Test fun sheetSent() = captureVariants("review_sheet_sent") { SheetOver(safe, outcome = ReviewPresenter.outcome(UploadResult.PARSED)) }
 
@@ -95,7 +92,7 @@ class ReviewScreenScreenshotTest : ScreenshotTest() {
         }
     }
 
-    /** Send: the consent row turns into progress, then the result swaps in and its glyph pops. */
+    /** Send: a progress row opens under the preview, then the result swaps in and its glyph pops. */
     @Config(qualifiers = "w360dp-h1000dp-xhdpi")
     @Test fun sendFilmstrip() {
         var sending by mutableStateOf(false)
@@ -107,15 +104,15 @@ class ReviewScreenScreenshotTest : ScreenshotTest() {
             action = { sending = true },
             events = mapOf(700L to { sending = false; outcome = ReviewPresenter.outcome(UploadResult.PARSED) }),
         ) {
-            SheetOver(safe, sending = sending, outcome = outcome, consented = true)
+            SheetOver(safe, sending = sending, outcome = outcome)
         }
     }
 
     /** The scrub sheet open over the queue, drawn in place (a modal sheet's own window is not captured). */
     @Composable
-    private fun SheetOver(p: ScrubPreview, sending: Boolean = false, outcome: SendOutcome? = null, consented: Boolean = false) {
+    private fun SheetOver(p: ScrubPreview, sending: Boolean = false, outcome: SendOutcome? = null) {
         SheetPreview(behind = { ReviewScreen(ReviewUiState(loading = false, items = short), onBack = {}) }) {
-            ScrubPreviewSheet(p, sending, onApprove = {}, onDecline = {}, outcome = outcome, initiallyConsented = consented)
+            ScrubPreviewSheet(p, sending, onApprove = {}, onDecline = {}, outcome = outcome)
         }
     }
 }

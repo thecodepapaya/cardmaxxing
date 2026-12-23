@@ -245,7 +245,7 @@ object OnboardingPresenter {
             // Android won't show its dialog again: the primary button opens settings, so the banner needs no action.
             PermissionStatus.PERMANENTLY_DENIED -> NoticeUi(
                 "SMS access is turned off",
-                "Android won't ask again. Turn on SMS in this app's permissions to start tracking.",
+                "Turn on SMS in this app's permissions.",
                 Tone.Warning, null,
             )
             else -> null
@@ -282,7 +282,7 @@ object OnboardingPresenter {
         val notice = if (downloadsFailed) {
             NoticeUi(
                 "Couldn't download card data",
-                "Check your connection. Setup carries on by itself once you're back online.",
+                "Setup resumes once you're online.",
                 Tone.Negative,
                 ActionUi("Try again", OnboardingAction.Retry),
             )
@@ -318,8 +318,8 @@ object OnboardingPresenter {
                 else -> "You're all set"
             },
             subtitle = when {
-                !canFinish -> "This runs in the background, so you can carry on whenever you like."
-                backfill.state == StepState.FAILED -> "Past messages couldn't be read, but new bank SMS will still be tracked as they arrive."
+                !canFinish -> "Runs in the background."
+                backfill.state == StepState.FAILED -> "Past messages couldn't be read. New ones are still tracked."
                 else -> "From here on, new bank SMS are tracked as they arrive."
             },
             notice = notice,
@@ -341,7 +341,7 @@ object OnboardingPresenter {
             return InboxUi(
                 InboxKind.Skipped, "Not imported", Tone.Neutral,
                 title = "Only new messages for now",
-                body = "Allow inbox access to import the bank SMS already on this phone, so your history is counted too.",
+                body = "Allow inbox access to import past bank SMS.",
                 action = ActionUi("Allow inbox access", OnboardingAction.RequestPermission),
             )
         }

@@ -75,7 +75,7 @@ Design and reasons are in [docs/notes/architecture.md](docs/notes/architecture.m
 
 **Components.**
 
-- `api/`: one Go module. `cmd/server` wires feature packages in `internal/` (`catalog`, `templates`, `templating`, `review`, `ratelimit`, `openrouter`), each with a `Register` function; `internal/platform` holds config, the database pool, the migrations runner and HTTP helpers. Public API on `:8080`; the review page on its own listener (`127.0.0.1:8081` by default; in Compose `:8081`, served by Nginx Proxy Manager on its own hostname and then HTTP Basic auth is mandatory). `cmd/server` also has `healthcheck` and `status` subcommands for the distroless image.
+- `api/`: one Go module. `cmd/server` wires feature packages in `internal/` (`catalog`, `templates`, `templating`, `review`, `ratelimit`, `openrouter`), each with a `Register` function; `internal/platform` holds config, the database pool, the migrations runner and HTTP helpers. Public API on `:8080`; the review page on its own listener (`127.0.0.1:8081` by default; in Compose `:8081`, served by Nginx Proxy Manager on its own hostname and then HTTP Basic auth is mandatory; the deploy ships a committed default password, see deploy/README.md). `cmd/server` also has `healthcheck` and `status` subcommands for the distroless image.
 - `scraper/`: one uv project. `scraper run` runs the stages in order: `fetch`, `extract`, `reconcile`, `publish`, `lounges`, `snapshot` (the last is in `scraper/publish`). `scraper/core` holds config, db, the OpenRouter client, keys and the CLI.
 - `app/`: one Gradle build. Plain JVM modules `core-model` (types, ports, JSON), `core-parsing`, `core-domain` (balances, billing cycles, UPI dedup, spend), `core-benefits`, `core-merchant`; the Android module `app` has packages `data`, `sms`, `llm`, `net`, `ui`.
 - `deploy/`: Compose (db on an internal network, api on NPM's network, scraper under profile `jobs`), secrets as files, hardened containers, Dockerfiles, scripts (init-secrets, deploy with rollback, nightly with lock, backup, restore, status, smoke, keygen), systemd timer. `.github/` builds images to GHCR and deploys over SSH.
@@ -102,7 +102,7 @@ The JDK, Gradle cache and Android SDK (no emulator) were reinstalled in `.tools/
 
 ## What this is
 
-The Android app is called CardMaxxing (package `dev.thecodepapaya.cardmaxxing`); the repo folder and server-side names keep the old working names. A personal spend and card-benefits tracker for India, Android only. It may be open-sourced later. It covers credit cards, debit cards and UPI, and it:
+The Android app is called CardMaxxing (package `dev.thecodepapaya.cardmaxxing`), and the server side uses the same name (Go module `thecodepapaya.dev/cardmaxxing/api`, images `cardmaxxing-api`/`cardmaxxing-scraper`, Compose project `cardmaxxing`, D81). Only the repo folder keeps its old working name, `cc_compare`. A personal spend and card-benefits tracker for India, Android only. It may be open-sourced later. It covers credit cards, debit cards and UPI, and it:
 
 - tracks which card products the user holds (picked manually from a catalog)
 - detects cards and transactions from bank SMS

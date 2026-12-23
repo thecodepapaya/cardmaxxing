@@ -5,7 +5,9 @@
 #
 #   postgres_password      random, 48 hex chars
 #   app_token              random, 48 hex chars (also built into the app: ccAppToken)
-#   review_password        random, 32 hex chars (HTTP Basic, user REVIEW_USER)
+#   review_password        $REVIEW_PASSWORD if set, else the committed default
+#                          DEFAULT_REVIEW_PASSWORD from lib.sh (HTTP Basic, user REVIEW_USER).
+#                          The default is public once the repo is: change it (deploy/README.md).
 #   openrouter_api_key     from $OPENROUTER_API_KEY, or typed in (not echoed)
 #   snapshot_signing_key   Ed25519 seed from gen-signing-key.sh; its public half and
 #                          key id go into deploy/.env (SNAPSHOT_PUBLIC_KEY, SNAPSHOT_KEY_ID)
@@ -46,7 +48,15 @@ have() { [ -s "$DIR/$1" ]; }
 
 have postgres_password || put postgres_password "$(openssl rand -hex 24)"
 have app_token || put app_token "$(openssl rand -hex 24)"
-have review_password || put review_password "$(openssl rand -hex 16)"
+if ! have review_password; then
+  if [ -n "${REVIEW_PASSWORD:-}" ]; then
+    [ "${#REVIEW_PASSWORD}" -ge 16 ] || { err "REVIEW_PASSWORD must be at least 16 characters"; exit 1; }
+    put review_password "$REVIEW_PASSWORD"
+  else
+    put review_password "$DEFAULT_REVIEW_PASSWORD"
+    log "review_password is the committed default (user ${REVIEW_USER:-$DEFAULT_REVIEW_USER}); change it before the repo is public (deploy/README.md)"
+  fi
+fi
 
 if ! have openrouter_api_key; then
   key="${OPENROUTER_API_KEY:-}"

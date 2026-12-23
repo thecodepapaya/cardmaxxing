@@ -359,7 +359,7 @@ object CardDetailPresenter {
                     cycleEndShort = f.cycle.end.format(dayMonth),
                 )
             } else {
-                hint = "Statement day not known yet. It is estimated from statement SMS, or you can set it in Settings › Advanced."
+                hint = "Statement day not known yet. Set it in Settings."
             }
         }
         val month = Ledger.month(today)

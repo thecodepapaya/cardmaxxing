@@ -81,6 +81,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.RowPadding
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenScaffold
 import dev.thecodepapaya.cardmaxxing.ui.design.SecondaryButton
 import dev.thecodepapaya.cardmaxxing.ui.design.SectionTitle
+import dev.thecodepapaya.cardmaxxing.ui.design.BrandMark
 import dev.thecodepapaya.cardmaxxing.ui.design.SegmentedControl
 import dev.thecodepapaya.cardmaxxing.ui.design.SheetContent
 import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonLine
@@ -114,7 +115,7 @@ fun parseOverride(text: String): Result<Int?> {
 
 /**
  * Settings (ui-design.md "Settings"). Quiet, grouped and fast: Appearance, SMS and privacy, Data and sync, Cards,
- * Advanced, About, each one card of consistent rows. Billing-cycle confidence, sync versions and the on-device model
+ * Advanced, About, each one card of consistent rows. Cycle confidence, versions, on-device model
  * stay behind the Advanced disclosure (D23: confidence appears nowhere else). Opening it springs the section open and
  * reruns the entrance burst for what it reveals, so the confidence bars fill in.
  */
@@ -222,7 +223,7 @@ private fun PrivacyCard(reviewCount: Int, onOpenReview: () -> Unit, modifier: Mo
         Hairline(Modifier.padding(start = TileRowInset, end = Spacing.lg))
         NoteRow(
             title = "Stays on this phone",
-            body = "Messages are kept encrypted here. Only the scrubbed text of a message the app can't read is ever sent, and only after you see it.",
+            body = "Messages stay encrypted here. Only a scrubbed copy you have seen is ever sent.",
             leading = { IconTile(CcIcons.Lock) },
         )
     }
@@ -278,7 +279,7 @@ private fun SyncCard(sync: SyncRow, onSyncNow: () -> Unit, modifier: Modifier = 
 private fun CardsCard(cycles: List<CycleRow>, onEdit: (CycleRow) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier) {
         if (cycles.isEmpty()) {
-            InlineEmpty("Each credit card the app finds in your SMS shows its statement day here.")
+            InlineEmpty("Credit cards found in your SMS show here.")
             return@Column
         }
         CardGroup(cycles, dividerInset = GlyphRowInset) { c ->
@@ -293,7 +294,7 @@ private fun CardsCard(cycles: List<CycleRow>, onEdit: (CycleRow) -> Unit, modifi
             )
         }
         Text(
-            "Worked out from your bank SMS. Tap a card to set its statement day yourself.",
+            "From your bank SMS. Tap a card to set it.",
             Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.sm),
             style = MaterialTheme.typography.bodySmall,
             color = CcTheme.colors.inkFaint,
@@ -312,7 +313,7 @@ private fun AdvancedSection(state: SettingsUiState, onAdvanced: (Boolean) -> Uni
         CcCard(Modifier.gutter(), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
             DisclosureRow(
                 title = "Diagnostics",
-                supporting = "Billing-cycle confidence, sync versions and the on-device model",
+                supporting = "Cycle confidence, versions, on-device model",
                 expanded = state.showAdvanced,
                 onToggle = {
                     if (!state.showAdvanced) entrance?.reopen()
@@ -355,7 +356,7 @@ private fun ConfidenceSection(cycles: List<CycleRow>, modifier: Modifier = Modif
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (cycles.isEmpty()) {
-            InlineEmpty("Appears once the app has seen a credit card's statement or due-date SMS.", Modifier.gutter())
+            InlineEmpty("Appears after a statement SMS.", Modifier.gutter())
         } else {
             CardGroup(cycles, Modifier.gutter(), dividerInset = GlyphRowInset) { ConfidenceRow(it) }
         }
@@ -416,7 +417,8 @@ private fun AboutCard(about: AboutRow, onLicences: () -> Unit, modifier: Modifie
         ListRow(
             headline = about.appName,
             supporting = about.version,
-            leading = { IconTile(CcIcons.Cards, tone = Tone.Accent) },
+            // The brand mark (D79) in the leading tile's place, the same width so the text lines up.
+            leading = { Box(Modifier.size(Sizes.leading), contentAlignment = Alignment.Center) { BrandMark(height = 22.dp) } },
         )
         Hairline(Modifier.padding(start = TileRowInset, end = Spacing.lg))
         ListRow(

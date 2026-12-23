@@ -170,7 +170,7 @@ fun SpendScreen(
             state.error -> item(key = "error", contentType = "state") {
                 ErrorState(
                     title = "Spend didn't load",
-                    body = "Something went wrong reading your transactions. Nothing was lost; they're still on this phone.",
+                    body = "Nothing was lost.",
                     onRetry = onRetry,
                     modifier = reflowItem(),
                 )
@@ -178,7 +178,7 @@ fun SpendScreen(
             !state.hasAnyActivity -> item(key = "first-run", contentType = "state") {
                 EmptyState(
                     title = "Your spending shows up here",
-                    body = "Card and UPI spends from your bank SMS appear here, split by card, payment rail and category.",
+                    body = "Card and UPI spends from your bank SMS show here.",
                     icon = CcIcons.Spend,
                     modifier = reflowItem().padding(top = Spacing.xxl),
                 )
@@ -238,7 +238,7 @@ private fun LazyListScope.populated(
         item(key = "catalog-missing", contentType = "banner") {
             Banner(
                 title = "Card details are on their way",
-                body = "Card names fill in once the card catalog downloads, and then you can correct categories. Your totals are already right.",
+                body = "Card names arrive with the catalog. Totals are already right.",
                 tone = Tone.Neutral,
                 icon = CcIcons.Info,
                 modifier = reflowItem().gutter().padding(top = Spacing.sm),
@@ -345,7 +345,7 @@ private fun LazyListScope.populated(
 private fun LazyListScope.footnote() {
     item(key = "footnote", contentType = "note") {
         Text(
-            "Totals are spends minus refunds. Bill payments, fees and transfers to yourself are not counted as spend.",
+            "Spends minus refunds. Bill payments, fees and self-transfers don't count.",
             reflowItem().fillMaxWidth().padding(horizontal = Spacing.xxl).padding(top = Spacing.xl),
             style = MaterialTheme.typography.bodySmall,
             color = CcTheme.colors.inkFaint,

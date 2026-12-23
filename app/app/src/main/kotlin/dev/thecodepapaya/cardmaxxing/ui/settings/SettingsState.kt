@@ -204,7 +204,7 @@ object SettingsPresenter {
             },
             detail = when (health) {
                 SyncHealth.Failed -> "${s.lastError?.trimEnd('.')}. Nothing on this phone was lost."
-                SyncHealth.NoCatalog -> "Card names and benefits appear once it downloads. Needs an internet connection."
+                SyncHealth.NoCatalog -> "Card names and benefits arrive with it."
                 SyncHealth.Checking -> null
                 SyncHealth.NeverChecked -> "Card catalog and SMS formats are checked once a day."
                 SyncHealth.UpToDate -> null
@@ -216,17 +216,17 @@ object SettingsPresenter {
     fun llmRow(a: LlmAvailability?): LlmRow = when (a) {
         LlmAvailability.AVAILABLE -> LlmRow(
             "Ready on this phone",
-            "Messages no format matches are read here first, without leaving the phone.",
+            "Reads unknown formats on the phone.",
             "Ready", a,
         )
         LlmAvailability.DOWNLOADABLE -> LlmRow(
             "Supported, not downloaded",
-            "This phone supports it, but the model isn't on it yet. Until it is, unmatched messages go to review.",
+            "Not downloaded yet. Until then, unknown formats go to review.",
             "Not downloaded", a,
         )
         LlmAvailability.UNAVAILABLE -> LlmRow(
             "Not available on this phone",
-            "Messages no format matches go to review, where you see the scrubbed text before anything is sent.",
+            "Unknown formats go to review.",
             "Unavailable", a,
         )
         null -> LlmRow("Checking this phone", "Looking for an on-device model.", "Checking", null)

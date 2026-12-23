@@ -4,7 +4,7 @@ Last updated: 2026-12-23
 
 This is decided unless marked "(proposed)". See [decisions.md](decisions.md) for status.
 
-The Android app is CardMaxxing (`dev.thecodepapaya.cardmaxxing`, D73); the repo folder, Go module and server-side names keep the old working names.
+The Android app is CardMaxxing (`dev.thecodepapaya.cardmaxxing`, D73); the server side follows (Go module `thecodepapaya.dev/cardmaxxing/api`, images `cardmaxxing-api` and `cardmaxxing-scraper`, Compose project `cardmaxxing`, VM path `/opt/cardmaxxing`, D81). Only the repo folder keeps its old working name, `cc_compare`.
 
 ## Constraints
 
@@ -31,7 +31,7 @@ See [system-design.md](system-design.md) for the diagrams.
 - Serves the catalog snapshot and changelog to the phone. It checks each snapshot's signature with the public key, then serves the stored bytes unchanged; it never signs.
 - Serves SMS templates to the phone, as a delta by version.
 - Generates an SMS template from a scrubbed message, through OpenRouter. The endpoint needs the app token and is rate limited per client plus a daily cap on model calls.
-- Backs the internal review page and the change ledger. The page has its own listener. In production Nginx Proxy Manager serves it on its own hostname, and the API then requires HTTP Basic auth (it refuses to start without a password off loopback). Owner decision, 2026-12-23 (D74).
+- Backs the internal review page and the change ledger. The page has its own listener. In production Nginx Proxy Manager serves it on its own hostname, and the API then requires HTTP Basic auth (it refuses to start without a password off loopback). Owner decision, 2026-12-23 (D74). The deploy ships a committed default password (user `owner`), which the owner should change before the repo is public (D82).
 - Owns and applies database migrations and then the seed files at start-up, since two services share one database.
 - Sits behind the VM's existing Nginx Proxy Manager, which sits behind Cloudflare. TLS ends at Cloudflare and again at NPM (D74).
 
@@ -185,7 +185,7 @@ Full runbook and checklist: [deploy/README.md](../../deploy/README.md).
 - **Containers:** non-root, read-only root filesystems, all capabilities dropped, `no-new-privileges`. CPU and memory limits are sized for the smallest Ampere shape, and logs rotate.
 - **Secrets** are files read through `<NAME>_FILE` (Compose secrets); the signing key is mounted only into the scraper (D75).
 - **Nightly:** a systemd timer (`Persistent=true`) runs `deploy/scripts/nightly.sh`: a locked scraper run with a timeout, then the backup, which runs even if the scraper failed (D76).
-- **Backups:** dumps go to `deploy/backups` with rotation and a tested restore (`restore.sh verify`), plus an optional copy to Oracle Object Storage (D77, reverses D26). Free-tier VMs can be reclaimed, so copy them off the VM.
+- **Backups:** dumps go to `deploy/backups` with rotation and a tested restore (`restore.sh verify`), (D77, reverses D26). They stay on the VM: an off-VM copy is not set up, the owner skipped it on 2026-12-23 (D83). A reclaimed free-tier VM loses them.
 - **Watching it:** `make status` and the API's `/status` show catalog freshness, the last nightly run and backup age, with no external service.
 - **Images** are built for both arm64 and amd64. CD pushes them to GHCR, syncs the Compose files to the VM, and switches with `deploy/scripts/deploy.sh`, which waits for health and rolls back to the previous images on failure. The nightly scraper runs the pulled image without rebuilding.
 
