@@ -1,37 +1,83 @@
 #!/usr/bin/env bash
-# Nightly pg_dump of the catalog database, uploaded to Oracle Cloud object storage, with retention.
-# Needs on the host: docker compose, and the OCI CLI (`oci`) configured (~/.oci/config).
-# Env (from deploy/.env): OCI_BUCKET, OCI_NAMESPACE, OCI_BACKUP_PREFIX, BACKUP_RETENTION_DAYS, OCI_CLI_PROFILE.
+# Database backup: pg_dump (custom format) from the running db container into
+# BACKUP_DIR (default deploy/backups), checked and rotated; optionally copied to
+# Oracle Object Storage. Called by nightly.sh; also `make backup`.
+#
+#   catalog-<UTC stamp>.dump      the dump (pg_restore format)
+#   catalog-<UTC stamp>.dump.sha256
+#
+# Steps: dump to a .partial file -> refuse an empty file -> `pg_restore --list`
+# must read the whole archive (integrity) -> sha256 -> rename into place ->
+# delete all but the newest BACKUP_KEEP_DAILY (default 14) -> optional upload
+# when OCI_BUCKET is set (same retention by name date there).
+# Restore or test a restore: deploy/scripts/restore.sh.
+# Env (deploy/.env): BACKUP_DIR, BACKUP_KEEP_DAILY, OCI_BUCKET, OCI_NAMESPACE,
+# OCI_BACKUP_PREFIX, OCI_CLI_PROFILE, OCI_BIN, POSTGRES_USER, POSTGRES_DB.
 set -euo pipefail
-cd "$(dirname "$0")/../.."
-ENV_FILE="${ENV_FILE:-deploy/.env}"
-set -a; . "$ENV_FILE"; set +a
-: "${OCI_BUCKET:?}" "${OCI_NAMESPACE:?}"
-PREFIX="${OCI_BACKUP_PREFIX:-pgdump/}"
-KEEP_DAYS="${BACKUP_RETENTION_DAYS:-14}"
-PROFILE="${OCI_CLI_PROFILE:-DEFAULT}"
-# cron's PATH is minimal; the OCI installer puts the binary in ~/bin.
-export PATH="$HOME/bin:/usr/local/bin:$PATH"
-OCI="${OCI_BIN:-oci}"
-command -v "$OCI" >/dev/null || { echo "oci CLI not found (set OCI_BIN in deploy/.env to its absolute path)" >&2; exit 1; }
-DC=(docker compose -f deploy/docker-compose.yml --env-file "$ENV_FILE")
+LOG_TAG=backup
+. "$(dirname "$0")/lib.sh"
+load_env
+
+if ! acquire_lock backup; then
+  err "another backup is running; not starting a second one"
+  exit 75
+fi
+trap release_lock EXIT
+
+DIR="$(deploy_path "${BACKUP_DIR:-./backups}")"
+KEEP="${BACKUP_KEEP_DAILY:-14}"
+PGUSER_="${POSTGRES_USER:-app}"
+PGDB_="${POSTGRES_DB:-catalog}"
+mkdir -p "$DIR"
+chmod 700 "$DIR"
+umask 077
+
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-NAME="${PREFIX}catalog-${STAMP}.dump"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+NAME="catalog-$STAMP.dump"
+PART="$DIR/$NAME.partial"
+trap 'rm -f "$PART"; release_lock' EXIT
 
-"${DC[@]}" exec -T db pg_dump -U "${POSTGRES_USER:-app}" -d "${POSTGRES_DB:-catalog}" -Fc --no-owner > "$TMP/dump"
-[ -s "$TMP/dump" ] || { echo "empty dump" >&2; exit 1; }
+log "dumping $PGDB_ to $DIR/$NAME"
+compose exec -T db pg_dump -U "$PGUSER_" -d "$PGDB_" -Fc -Z 6 --no-owner --no-privileges >"$PART"
+[ -s "$PART" ] || { err "pg_dump produced an empty file"; exit 1; }
 
-"$OCI" --profile "$PROFILE" os object put -ns "$OCI_NAMESPACE" -bn "$OCI_BUCKET" --name "$NAME" --file "$TMP/dump" --force >/dev/null
-echo "uploaded $NAME"
+# Integrity: the whole archive must parse and list its table data entries.
+entries="$(compose exec -T db pg_restore --list <"$PART" | grep -c ' TABLE DATA ' || true)"
+[ "${entries:-0}" -gt 0 ] || { err "pg_restore --list found no table data in the dump"; exit 1; }
 
-# Retention: delete dumps older than KEEP_DAYS (names embed the UTC date).
-CUTOFF="$(date -u -d "-${KEEP_DAYS} days" +%Y%m%d 2>/dev/null || date -u -v-"${KEEP_DAYS}"d +%Y%m%d)"
-"$OCI" --profile "$PROFILE" os object list -ns "$OCI_NAMESPACE" -bn "$OCI_BUCKET" --prefix "$PREFIX" --all \
-  --query 'data[].name' --raw-output | tr -d '[]," ' | grep -E '\.dump$' | while read -r obj; do
-  d="$(printf '%s' "$obj" | sed -n 's/.*catalog-\([0-9]\{8\}\)T.*/\1/p')"
-  if [ -n "$d" ] && [ "$d" -lt "$CUTOFF" ]; then
-    "$OCI" --profile "$PROFILE" os object delete -ns "$OCI_NAMESPACE" -bn "$OCI_BUCKET" --object-name "$obj" --force
-    echo "deleted $obj"
-  fi
+mv "$PART" "$DIR/$NAME"
+if command -v sha256sum >/dev/null 2>&1; then
+  (cd "$DIR" && sha256sum "$NAME" >"$NAME.sha256")
+else
+  (cd "$DIR" && shasum -a 256 "$NAME" >"$NAME.sha256")
+fi
+size="$(wc -c <"$DIR/$NAME" | tr -d ' ')"
+log "backup OK: $NAME ($size bytes, $entries tables with data)"
+
+# Rotation: keep the newest $KEEP dumps (names sort by time).
+ls -1 "$DIR" | grep -E '^catalog-[0-9]{8}T[0-9]{6}Z\.dump$' | sort -r | tail -n +"$((KEEP + 1))" | while read -r old; do
+  rm -f "$DIR/$old" "$DIR/$old.sha256"
+  log "rotated out $old"
 done
+
+# Optional off-VM copy (Oracle Object Storage, OCI CLI configured on the host).
+if [ -n "${OCI_BUCKET:-}" ]; then
+  : "${OCI_NAMESPACE:?OCI_NAMESPACE is required when OCI_BUCKET is set}"
+  PREFIX="${OCI_BACKUP_PREFIX:-pgdump/}"
+  PROFILE="${OCI_CLI_PROFILE:-DEFAULT}"
+  export PATH="$HOME/bin:/usr/local/bin:$PATH"
+  OCI="${OCI_BIN:-oci}"
+  command -v "$OCI" >/dev/null || { err "oci CLI not found (set OCI_BIN in deploy/.env)"; exit 1; }
+  "$OCI" --profile "$PROFILE" os object put -ns "$OCI_NAMESPACE" -bn "$OCI_BUCKET" \
+    --name "$PREFIX$NAME" --file "$DIR/$NAME" --force >/dev/null
+  log "uploaded $PREFIX$NAME to bucket $OCI_BUCKET"
+  CUTOFF="$(date -u -d "-${KEEP} days" +%Y%m%d 2>/dev/null || date -u -v-"${KEEP}"d +%Y%m%d)"
+  "$OCI" --profile "$PROFILE" os object list -ns "$OCI_NAMESPACE" -bn "$OCI_BUCKET" --prefix "$PREFIX" --all \
+    --query 'data[].name' --raw-output | tr -d '[]," ' | grep -E '\.dump$' | while read -r obj; do
+    d="$(printf '%s' "$obj" | sed -n 's/.*catalog-\([0-9]\{8\}\)T.*/\1/p')"
+    if [ -n "$d" ] && [ "$d" -lt "$CUTOFF" ]; then
+      "$OCI" --profile "$PROFILE" os object delete -ns "$OCI_NAMESPACE" -bn "$OCI_BUCKET" --object-name "$obj" --force
+      log "deleted remote $obj"
+    fi
+  done
+fi

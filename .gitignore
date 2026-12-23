@@ -33,3 +33,8 @@ __pycache__/
 /tools/spec-check/spec-check
 /tools/fake-openrouter/fake-openrouter
 /api/server
+
+# Deploy runtime files on the VM (never commit)
+/deploy/secrets/
+/deploy/backups/
+/deploy/state/

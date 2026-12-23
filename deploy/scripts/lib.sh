@@ -1,0 +1,94 @@
+# Shared helpers for the host scripts in deploy/scripts. Source it; do not run it.
+# Works with bash 3.2 (macOS) and later.
+
+# Repo root (holds compose.yaml) and deploy dir.
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+DEPLOY="$ROOT/deploy"
+ENV_FILE="${ENV_FILE:-$DEPLOY/.env}"
+
+# Load deploy/.env for the scripts' own settings (BACKUP_DIR, OCI_*, ...).
+# Compose reads it itself through compose.yaml.
+load_env() {
+  if [ -f "$ENV_FILE" ]; then
+    set -a
+    # shellcheck disable=SC1090
+    . "$ENV_FILE"
+    set +a
+  fi
+}
+
+# The compose command. Tests (smoke.sh) override it with their own project/files:
+#   COMPOSE_CMD="docker compose -p x -f a.yml -f b.yml --env-file e" deploy/scripts/backup.sh
+compose() {
+  if [ -n "${COMPOSE_CMD:-}" ]; then
+    # shellcheck disable=SC2086
+    $COMPOSE_CMD "$@"
+  else
+    (cd "$ROOT" && docker compose "$@")
+  fi
+}
+
+# Resolve a path from deploy/.env relative to deploy/ (as Compose does).
+deploy_path() {
+  case "$1" in
+    /*) printf '%s\n' "$1" ;;
+    *) printf '%s\n' "$DEPLOY/${1#./}" ;;
+  esac
+}
+
+ts() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+log() { printf '%s %s %s\n' "$(ts)" "${LOG_TAG:-cardcatalog}" "$*"; }
+err() { printf '%s %s ERROR %s\n' "$(ts)" "${LOG_TAG:-cardcatalog}" "$*" >&2; }
+
+# acquire_lock NAME: take an exclusive, non-blocking lock for the rest of this
+# process, or return 1 if another process holds it. Uses flock(1) when present
+# (Linux; released by the kernel even if the script is killed), else an atomic
+# mkdir with a PID file and stale-lock recovery (macOS).
+acquire_lock() {
+  local dir="${STATE_DIR:-$DEPLOY/state}"
+  mkdir -p "$dir"
+  local f="$dir/$1.lock"
+  if command -v flock >/dev/null 2>&1 && [ -z "${FORCE_MKDIR_LOCK:-}" ]; then
+    exec 9>"$f"
+    flock -n 9 || return 1
+    return 0
+  fi
+  if ! mkdir "$f.d" 2>/dev/null; then
+    local pid
+    pid="$(cat "$f.d/pid" 2>/dev/null || true)"
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      return 1
+    fi
+    rm -rf "$f.d"
+    mkdir "$f.d" 2>/dev/null || return 1
+  fi
+  echo $$ >"$f.d/pid"
+  LOCK_DIR_TO_REMOVE="$f.d"
+  return 0
+}
+
+release_lock() {
+  if [ -n "${LOCK_DIR_TO_REMOVE:-}" ]; then rm -rf "$LOCK_DIR_TO_REMOVE"; fi
+}
+
+# Duration like 90m, 3h, 45s, or plain seconds -> seconds.
+to_seconds() {
+  case "$1" in
+    *h) echo $(( ${1%h} * 3600 )) ;;
+    *m) echo $(( ${1%m} * 60 )) ;;
+    *s) echo "${1%s}" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# write_status FILE key=value...: replace FILE atomically with the given lines.
+write_status() {
+  local f="$1"; shift
+  local tmp="$f.tmp.$$"
+  printf '%s\n' "$@" >"$tmp" && mv -f "$tmp" "$f"
+}
+
+# status_get FILE KEY: print KEY's value from a key=value file.
+status_get() {
+  [ -f "$1" ] && sed -n "s/^$2=//p" "$1" | tail -n 1
+}

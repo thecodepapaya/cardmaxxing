@@ -1,0 +1,14 @@
+# Production Docker Compose entry point. The stack itself is defined in
+# deploy/docker-compose.yml (Postgres, the Go API, the nightly scraper) and
+# configured by deploy/.env plus the secret files in deploy/secrets/.
+# Start here: deploy/README.md (runbook and production checklist).
+#
+#   docker compose up -d --wait            # db + api
+#   docker compose --profile jobs run --rm scraper run
+#   docker compose ps / logs -f api / down
+#
+# `make up`, `make status`, `make backup` etc. wrap the same commands.
+name: cardcatalog
+include:
+  - path: deploy/docker-compose.yml
+    env_file: deploy/.env

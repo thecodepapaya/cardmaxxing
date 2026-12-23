@@ -76,6 +76,7 @@ D38 to D40 were accepted on trust ("haven't checked but assuming correct"), so t
 | D26 | No backups for now. |
 | D68 | The phone's last check before upload and the server's check of scrubbed text share one rule definition, so they cannot drift: one data file (`docs/specs/scrub-check/scrub-check.json`) that both load, with shared conformance fixtures. Asked for on 2026-12-23 after the phone's hand-written copy was found to be weaker than the server's. See `docs/specs/scrub-check.md`. |
 | D58 | The whole UI must be very highly polished, performant, slick and clean. Design language and component rules live in `docs/specs/ui-design.md`. |
+| D72 | Refines D58 (user, 2026-12-23). Dark theme by default, with a Dark / Light / Follow system choice in Settings (stored on the phone, applied before the first frame). The UI is slick, clean and smooth, with CRED as the reference for quality and feel only (nothing copied: no name, artwork, palette or NeoPOP buttons): near-black canvas with tonal surfaces, bundled Manrope and Inter (SIL OFL) with tabular figures, one accent, and spring-based motion with haptics as a first-class part of the design system, checked through screenshot filmstrips. Card glyphs become jewel-tone faces lit from the top-left (refines D71's flat colour; still seeded by the instrument id). | `docs/specs/ui-design.md` sections 1 to 7 and 10, `theme/`, `ui/design/MotionPrimitives.kt`, `shell/AppShell.kt` |
 
 ### How we work
 

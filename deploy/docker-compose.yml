@@ -1,96 +1,218 @@
-# Run from the repo root:  docker compose -f deploy/docker-compose.yml --env-file deploy/.env ...
+# Production stack: Postgres + Go API (+ the nightly scraper, profile "jobs").
+# Entry point: the repo-root compose.yaml includes this file with deploy/.env,
+# so from the repo root (or the VM's deploy directory) plain `docker compose ...`
+# works. Operator guide and production checklist: deploy/README.md.
+#
+# TLS, certificates and ports 80/443 belong to the existing Nginx Proxy Manager
+# (NPM) on the VM, which runs in Docker. The api joins NPM's Docker network
+# (${NPM_NETWORK}) and publishes no host port; NPM forwards
+#   https://${API_HOST}    -> http://cardcatalog-api:8080  (public API)
+#   https://${REVIEW_HOST} -> http://cardcatalog-api:8081  (review page, HTTP Basic auth)
+# Cloudflare sits in front of NPM (client -> Cloudflare -> NPM -> api).
+#
+# Secrets are files in ${SECRETS_DIR} (default deploy/secrets, directory 0700,
+# files 0640, group ${SECRETS_GID}); deploy/scripts/init-secrets.sh creates them.
+# They are mounted at /run/secrets/<name> and read through *_FILE variables, so
+# no secret is in an image, a build arg, the environment or `docker inspect`.
 name: cardcatalog
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
 
 services:
   db:
-    image: postgres:18-alpine
+    image: postgres:18.7-alpine3.25@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    <<: *hardening
+    # The image's postgres user (uid 70). The entrypoint then skips its chown and
+    # gosu steps, so the container needs no capabilities at all.
+    user: "70:70"
+    group_add: ["${SECRETS_GID:?set SECRETS_GID in deploy/.env (id -g of the owner of deploy/secrets)}"]
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-app}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       POSTGRES_DB: ${POSTGRES_DB:-catalog}
+      POSTGRES_INITDB_ARGS: "--data-checksums"
       TZ: UTC
+    # Sized for the smallest Ampere A1 shape (1 OCPU, 6 GB, shared with NPM).
+    # max_connections covers the API pool (pool_max_conns=10), the scraper,
+    # backups and psql, plus superuser_reserved_connections (3).
+    command:
+      - postgres
+      - -c
+      - max_connections=30
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - effective_cache_size=384MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - wal_compression=on
+      - -c
+      - checkpoint_timeout=15min
+      - -c
+      - idle_in_transaction_session_timeout=10min
+      - -c
+      - log_min_duration_statement=2000
+    secrets: [postgres_password]
     volumes:
       - pgdata:/var/lib/postgresql   # postgres 18 images keep PGDATA in a versioned subdirectory of this path
+    tmpfs:
+      - /var/run/postgresql:uid=70,gid=70,mode=0775
+      - /tmp:uid=70,gid=70,mode=1777
+    shm_size: 128m
+    # Postgres needs time for a clean shutdown checkpoint (SIGTERM = smart shutdown,
+    # the image sets STOPSIGNAL SIGINT = fast shutdown).
+    stop_grace_period: 60s
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 3s
       retries: 20
-    # No published port: only the api and scraper containers reach it.
+      start_period: 30s
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 768m }
+        reservations: { memory: 256m }
+    networks: [db]
+    logging: *logging
+    # No published port and only on the internal "db" network: only the api,
+    # the scraper and `docker compose exec` reach it.
 
   api:
     build:
       context: ..
       dockerfile: deploy/api.Dockerfile
     image: cardcatalog-api:latest
+    <<: *hardening
     restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
+    group_add: ["${SECRETS_GID}"]
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-catalog}?sslmode=disable
+      DATABASE_URL: postgres://${POSTGRES_USER:-app}@db:5432/${POSTGRES_DB:-catalog}?sslmode=disable&pool_max_conns=10
+      DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
       PUBLIC_ADDR: ":8080"
-      # Inside a container, loopback is the container's own, so bind all
-      # interfaces here and restrict exposure through the port mapping below.
+      # A container's loopback is not the VM's: bind all interfaces. Not loopback,
+      # so the API refuses to start without REVIEW_PASSWORD(_FILE).
       INTERNAL_ADDR: ":8081"
-      APP_TOKEN: ${APP_TOKEN:?set APP_TOKEN (32+ chars)}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      APP_TOKEN_FILE: /run/secrets/app_token
+      OPENROUTER_API_KEY_FILE: /run/secrets/openrouter_api_key
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-openai/gpt-6-luna}
-      SNAPSHOT_KEY_ID: ${SNAPSHOT_KEY_ID:?set SNAPSHOT_KEY_ID}
-      SNAPSHOT_PUBLIC_KEY: ${SNAPSHOT_PUBLIC_KEY:?set SNAPSHOT_PUBLIC_KEY}
+      SNAPSHOT_KEY_ID: ${SNAPSHOT_KEY_ID:?set SNAPSHOT_KEY_ID in deploy/.env}
+      SNAPSHOT_PUBLIC_KEY: ${SNAPSHOT_PUBLIC_KEY:?set SNAPSHOT_PUBLIC_KEY in deploy/.env (public half from make keygen)}
+      REVIEW_USER: ${REVIEW_USER:-owner}
+      REVIEW_PASSWORD_FILE: /run/secrets/review_password
+      REVIEW_ALLOWED_HOSTS: ${REVIEW_HOST:?set REVIEW_HOST in deploy/.env (hostname NPM serves the review page on)}
+      # Cloudflare -> NPM -> api: Cloudflare's CF-Connecting-IP is the client.
+      # Trusted only from a private peer (NPM); see deploy/README.md "Origin lock-down".
+      CLIENT_IP_HEADER: ${CLIENT_IP_HEADER-CF-Connecting-IP}
       MIGRATIONS_DIR: /app/db/migrations
       SEEDS_DIR: /app/db/seeds
       TEMPLATE_RATE_PER_MINUTE: ${TEMPLATE_RATE_PER_MINUTE:-6}
       TEMPLATE_RATE_BURST: ${TEMPLATE_RATE_BURST:-3}
       TEMPLATE_DAILY_CAP: ${TEMPLATE_DAILY_CAP:-200}
+      STATUS_MAX_SNAPSHOT_AGE: ${STATUS_MAX_SNAPSHOT_AGE:-36h}
+      SHUTDOWN_TIMEOUT: 10s
       LOG_LEVEL: ${LOG_LEVEL:-info}
-    ports:
-      - "127.0.0.1:${PUBLIC_PORT:-8080}:8080"  # plain HTTP, VM loopback only (health checks); the world reaches it through caddy over TLS
-      - "127.0.0.1:${REVIEW_PORT:-8081}:8081"  # review page: VM loopback only (reach via SSH tunnel)
+    secrets: [postgres_password, app_token, openrouter_api_key, review_password]
+    tmpfs:
+      - /tmp:mode=1777,size=16m
+    # SHUTDOWN_TIMEOUT (10s) drains in-flight requests; leave headroom before SIGKILL.
+    stop_grace_period: 20s
+    healthcheck:
+      test: ["CMD", "/app/server", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 90s   # first start applies migrations and seeds
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 256m }
+        reservations: { memory: 64m }
+    networks:
+      db: {}
+      egress: {}          # OpenRouter
+      proxy:
+        aliases: [cardcatalog-api]
+    logging: *logging
+    # No published host port: NPM reaches it on the shared ${NPM_NETWORK}.
 
-  # TLS terminating reverse proxy (automatic Let's Encrypt certificate for $DOMAIN).
-  caddy:
-    image: caddy:2-alpine
-    restart: unless-stopped
-    depends_on:
-      - api
-    environment:
-      DOMAIN: ${DOMAIN:?set DOMAIN (public host name pointing at this VM) in deploy/.env}
-    ports:
-      - "${HTTP_PORT:-80}:80"
-      - "${HTTPS_PORT:-443}:443"
-      - "${HTTPS_PORT:-443}:443/udp"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-
-  # Nightly job. Not started by `up`; host cron runs it (see deploy/README section in the top-level README):
-  #   docker compose -f deploy/docker-compose.yml --env-file deploy/.env --profile jobs run --rm scraper
+  # Nightly job. Not started by `up`; the systemd timer runs deploy/scripts/nightly.sh,
+  # which runs:  docker compose --profile jobs run --rm scraper run
   scraper:
     profiles: ["jobs"]
     build:
       context: ..
       dockerfile: deploy/scraper.Dockerfile
     image: cardcatalog-scraper:latest
+    <<: *hardening
+    init: true            # Python as PID 1 would ignore SIGTERM
     depends_on:
       db:
         condition: service_healthy
+    group_add: ["${SECRETS_GID}"]
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-catalog}?sslmode=disable
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      DATABASE_URL: postgres://${POSTGRES_USER:-app}@db:5432/${POSTGRES_DB:-catalog}?sslmode=disable
+      DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
+      OPENROUTER_API_KEY_FILE: /run/secrets/openrouter_api_key
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-openai/gpt-6-luna}
-      SNAPSHOT_SIGNING_KEY: ${SNAPSHOT_SIGNING_KEY:-}   # presence is checked by nightly.sh before the run
-      SNAPSHOT_KEY_ID: ${SNAPSHOT_KEY_ID:?set SNAPSHOT_KEY_ID}
+      SNAPSHOT_SIGNING_KEY_FILE: /run/secrets/snapshot_signing_key
+      SNAPSHOT_KEY_ID: ${SNAPSHOT_KEY_ID}
       SCRAPER_USER_AGENT: ${SCRAPER_USER_AGENT:-cardcatalog-scraper/1.0}
       SCRAPER_ENABLE_PLAYWRIGHT: ${SCRAPER_ENABLE_PLAYWRIGHT:-}   # no effect unless playwright is added to the image
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      HOME: /tmp
+    # The signing private key is mounted here and nowhere else.
+    secrets: [postgres_password, openrouter_api_key, snapshot_signing_key]
+    tmpfs:
+      - /tmp:mode=1777,size=256m
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1g }
+        reservations: { memory: 128m }
+    networks: [db, egress]
+    logging: *logging
     command: ["run"]
+
+secrets:
+  postgres_password:
+    file: ${SECRETS_DIR:-./secrets}/postgres_password
+  app_token:
+    file: ${SECRETS_DIR:-./secrets}/app_token
+  openrouter_api_key:
+    file: ${SECRETS_DIR:-./secrets}/openrouter_api_key
+  review_password:
+    file: ${SECRETS_DIR:-./secrets}/review_password
+  snapshot_signing_key:
+    file: ${SECRETS_DIR:-./secrets}/snapshot_signing_key
+
+networks:
+  # Postgres lives here only. internal: no route out, nothing published.
+  db:
+    internal: true
+  # Outbound internet for the api (OpenRouter) and the scraper (issuer sites, OpenRouter).
+  egress: {}
+  # Nginx Proxy Manager's existing Docker network (docker network ls; often
+  # "<npm project>_default"). Created by NPM, not by this stack.
+  proxy:
+    external: true
+    name: ${NPM_NETWORK:?set NPM_NETWORK in deploy/.env (the Docker network Nginx Proxy Manager is on)}
 
 volumes:
   pgdata:
-  caddy_data:
-  caddy_config:

@@ -28,7 +28,7 @@ import kotlin.math.min
  * release springs back with a small overshoot. A tap shorter than a frame still shows a visible dip (the release
  * waits until the press reached half depth). Everything happens in the draw phase: no layout, no recomposition.
  *
- * Put `clip(shape)` before `clickable` and the surface's `background` after it, so the background scales with the
+ * Put `clip(shape)` before `clickable` and the surface's `background(color, shape)` after it, so the background scales with the
  * content and the overlay stays inside the shape.
  */
 object CcPressIndication : IndicationNodeFactory {

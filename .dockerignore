@@ -1,11 +1,25 @@
-.git
-.tools
-app
-docs
-tests
+# Build context for deploy/api.Dockerfile and deploy/scraper.Dockerfile is the
+# repository root. Allowlist: send only what the two images COPY, so secrets
+# (deploy/.env, deploy/secrets), .git, .tools, app/ build output, backups and
+# caches can never reach the build or an image layer.
+*
+!api/
+!db/migrations/
+!db/seeds/*.sql
+!scraper/pyproject.toml
+!scraper/uv.lock
+!scraper/README.md
+!scraper/scraper/
+
+# Re-exclude junk inside the allowed directories.
 **/__pycache__
+**/*.pyc
 **/.venv
 **/.pytest_cache
 **/.ruff_cache
-.env
-deploy/*.env
+**/*.test
+**/*.out
+api/bin/
+api/server
+**/.env
+**/.env.*

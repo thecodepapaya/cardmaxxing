@@ -1,19 +1,35 @@
 # syntax=docker/dockerfile:1
 # Build context: repository root.  Multi-arch: docker buildx build --platform linux/arm64,linux/amd64
-FROM python:3.12-slim-bookworm
-COPY --from=ghcr.io/astral-sh/uv:0.9.18 /uv /usr/local/bin/uv
-ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never \
-    PYTHONUNBUFFERED=1
+# Base images are pinned by version and multi-arch index digest; Dependabot (docker) bumps both.
+FROM ghcr.io/astral-sh/uv:0.9.18@sha256:5713fa8217f92b80223bc83aac7db36ec80a84437dbc0d04bbc659cae030d8c9 AS uv
+
+# Build stage: resolve and install the locked runtime dependencies into a venv.
+FROM python:3.12.16-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS build
+COPY --from=uv /uv /usr/local/bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app/scraper
 COPY scraper/pyproject.toml scraper/uv.lock scraper/README.md ./
-RUN uv sync --frozen --no-dev --no-install-project
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project
 COPY scraper/scraper ./scraper
-RUN uv sync --frozen --no-dev
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-editable
 # extract and publish import jsonschema at runtime: fail the build if a runtime
 # dependency is missing from the --no-dev environment.
 RUN /app/scraper/.venv/bin/python -c "import jsonschema, scraper.extract.facts, scraper.publish.validate"
-RUN useradd --system --uid 10001 scraper
-USER scraper
-ENV PATH="/app/scraper/.venv/bin:$PATH"
+
+# Runtime: the same Python base without uv or build caches, non-root, read-only friendly.
+FROM python:3.12.16-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
+ARG VCS_REF=unknown
+ARG SOURCE_URL=
+LABEL org.opencontainers.image.title="cardcatalog-scraper" \
+      org.opencontainers.image.description="Nightly pipeline: fetch, extract, reconcile, publish, lounges, snapshot" \
+      org.opencontainers.image.source="${SOURCE_URL}" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.licenses="NOASSERTION"
+RUN useradd --system --uid 10001 --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin scraper
+WORKDIR /app/scraper
+COPY --from=build /app/scraper /app/scraper
+ENV PATH="/app/scraper/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+USER 10001:10001
 ENTRYPOINT ["scraper"]
 CMD ["run"]

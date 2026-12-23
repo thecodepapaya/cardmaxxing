@@ -70,7 +70,7 @@ fun TokensPage() = Page {
     }
     SectionTitle("Ink and tones")
     Row(Modifier.gutter(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        listOf("Ink" to s.onSurface, "Muted" to s.onSurfaceVariant, "Faint" to c.inkFaint, "Accent" to s.primary, "Up" to c.positive, "Soon" to c.warning, "Wrong" to s.error)
+        listOf("Ink" to s.onSurface, "Muted" to s.onSurfaceVariant, "Faint" to c.inkFaint, "Iris" to s.primary, "Up" to c.positive, "Soon" to c.warning, "Wrong" to s.error)
             .forEach { (n, col) -> Swatch(n, col, Modifier.weight(1f), small = true) }
     }
     SectionTitle("Series and card faces")

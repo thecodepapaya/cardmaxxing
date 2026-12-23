@@ -1957,6 +1957,16 @@ A correction applies to the merchant from then on: the categoriser consults it f
 rewrites the `category` of that merchant's stored SMS-derived `Spend` and `Refund` events (their UPI duplicate mark
 kept). Manual entries are not changed.
 
+## 10a. Preferences (outside the database)
+
+UI preferences live in the app-private SharedPreferences file `ui`, not in the encrypted database: they hold no
+personal data and are not rebuilt from raw SMS. Not backed up (D33 turns backup off).
+
+| Key | Type | Values | Written by |
+|---|---|---|---|
+| `onboarding_done` | boolean | `true` once onboarding is completed | `AndroidUiHooks.completeOnboarding` |
+| `theme_mode` | string | `Dark` (default when missing or unknown), `Light`, `System` (a `ThemeMode` name) | `ThemePreference.set`, from Settings → Appearance; read by `MainActivity` before the first frame (ui-design.md 2.1) |
+
 ## 11. Deviations and open points
 
 - **Template types not redefined.** `SmsTemplate` mirrors template.schema.json; `ParsedFields` uses the field names and conversions of template-format.md section 7; `TemplateLocalState` uses its section 10 (183-day retirement, `first_seen_at`). If template-format.md changes, these follow.

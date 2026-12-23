@@ -36,13 +36,13 @@ internal object Palette {
     val DAccentContainer = Color(0xFF1F1D4D)
     val DOnAccentContainer = Color(0xFFE1DEFF)
     val DPositive = Color(0xFF4ADE9B)
-    val DPositiveContainer = Color(0xFF0F2A1F)
+    val DPositiveContainer = Color(0xFF0C2119)
     val DOnPositiveContainer = Color(0xFFBDF5D9)
     val DWarning = Color(0xFFFFB84D)
-    val DWarningContainer = Color(0xFF2E2210)
+    val DWarningContainer = Color(0xFF221A0E)
     val DOnWarningContainer = Color(0xFFFFE2B3)
     val DError = Color(0xFFFF7A70)
-    val DErrorContainer = Color(0xFF33161A)
+    val DErrorContainer = Color(0xFF281316)
     val DOnErrorContainer = Color(0xFFFFD3CE)
 
     // ----- Light (derived from the same roles) -----

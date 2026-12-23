@@ -1,16 +1,71 @@
 #!/usr/bin/env bash
-# Host-cron entrypoint: scraper run, then database backup.
+# Nightly job: scraper run, then database backup. Run by the systemd timer
+# deploy/systemd/cardcatalog-nightly.timer (or by hand / `make nightly`).
+#
+# - One run at a time: a lock (deploy/state/nightly.lock) makes a second
+#   concurrent start exit 75 immediately with a clear log line.
+# - The scraper run is killed after NIGHTLY_TIMEOUT (default 3h).
+# - The backup runs even if the scraper failed.
+# - Exit 0 only if both succeeded. Every line goes to stdout/stderr with a UTC
+#   timestamp; under systemd that is the journal (journalctl -u cardcatalog-nightly).
+# - deploy/state/nightly.status records the last start/end/result and the last
+#   success; `make status` reads it.
+#
+# Uses the cardcatalog-scraper:latest image already on the host (no --build):
+# CD pulls and retags it; before the first deploy Compose builds it if missing.
 set -uo pipefail
-cd "$(dirname "$0")/../.."
-ENV_FILE="${ENV_FILE:-deploy/.env}"
-set -a; . "$ENV_FILE"; set +a
-if [ -z "${SNAPSHOT_SIGNING_KEY:-}" ]; then
-  echo "SNAPSHOT_SIGNING_KEY is empty in $ENV_FILE; refusing to run the scraper (backup only)" >&2
-  deploy/scripts/backup.sh; exit 1
+LOG_TAG=nightly
+. "$(dirname "$0")/lib.sh"
+load_env
+
+STATE_DIR="${STATE_DIR:-$DEPLOY/state}"
+STATUS="$STATE_DIR/nightly.status"
+mkdir -p "$STATE_DIR"
+
+if ! acquire_lock nightly; then
+  err "another nightly run holds $STATE_DIR/nightly.lock; not starting a second one"
+  exit 75
 fi
-# No --build: run the cardcatalog-scraper:latest image the CD deploy pulled and retagged, not a rebuild of this checkout
-# (compose builds only if that image is missing, i.e. before the first deploy).
-docker compose -f deploy/docker-compose.yml --env-file "$ENV_FILE" --profile jobs run --rm scraper run
-rc=$?
-deploy/scripts/backup.sh || rc=1
-exit $rc
+trap release_lock EXIT
+
+started="$(ts)"
+last_success="$(status_get "$STATUS" last_success || true)"
+write_status "$STATUS" "last_start=$started" "last_end=" "last_result=running" "last_success=${last_success:-}"
+
+secrets_dir="$(deploy_path "${SECRETS_DIR:-./secrets}")"
+scraper_rc=0
+if [ ! -s "$secrets_dir/snapshot_signing_key" ]; then
+  err "$secrets_dir/snapshot_signing_key is missing or empty; refusing to run the scraper (backup only)"
+  scraper_rc=2
+else
+  limit="$(to_seconds "${NIGHTLY_TIMEOUT:-3h}")"
+  name="cardcatalog-nightly-$(date -u +%Y%m%dT%H%M%S)"
+  log "scraper run starting (container $name, timeout ${limit}s)"
+  compose --profile jobs run --rm --name "$name" scraper run 9>&- &
+  pid=$!
+  ( sleep "$limit"; if kill -0 "$pid" 2>/dev/null; then
+      err "scraper run exceeded ${limit}s; stopping container $name"
+      docker stop -t 30 "$name" >/dev/null 2>&1
+      kill "$pid" 2>/dev/null
+    fi ) 9>&- &
+  watchdog=$!
+  wait "$pid"; scraper_rc=$?
+  pkill -P "$watchdog" 2>/dev/null; kill "$watchdog" 2>/dev/null; wait "$watchdog" 2>/dev/null
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  if [ "$scraper_rc" -eq 0 ]; then log "scraper run succeeded"; else err "scraper run FAILED (exit $scraper_rc)"; fi
+fi
+
+backup_rc=0
+"$DEPLOY/scripts/backup.sh" || backup_rc=$?
+if [ "$backup_rc" -ne 0 ]; then err "backup FAILED (exit $backup_rc)"; fi
+
+ended="$(ts)"
+if [ "$scraper_rc" -eq 0 ] && [ "$backup_rc" -eq 0 ]; then
+  write_status "$STATUS" "last_start=$started" "last_end=$ended" "last_result=ok" "last_success=$ended"
+  log "nightly OK"
+  exit 0
+fi
+write_status "$STATUS" "last_start=$started" "last_end=$ended" \
+  "last_result=failed scraper=$scraper_rc backup=$backup_rc" "last_success=${last_success:-}"
+err "nightly FAILED (scraper exit $scraper_rc, backup exit $backup_rc)"
+exit 1
