@@ -10,7 +10,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 
 DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_OPENROUTER_MODEL = "openai/gpt-6-luna"
-DEFAULT_USER_AGENT = "cardcatalog-scraper/1.0"
+DEFAULT_USER_AGENT = "cardmaxxing-scraper/1.0"
 LOG_LEVELS = ("debug", "info", "warn", "error")
 KEY_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 # Variables that may instead be read from a file named by NAME_FILE (Docker

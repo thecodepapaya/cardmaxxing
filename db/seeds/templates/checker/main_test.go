@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"cccompare.app/db/seeds/templates/checker/tpl"
+	"thecodepapaya.dev/cardmaxxing/db/seeds/templates/checker/tpl"
 )
 
 const (

@@ -61,17 +61,28 @@ object Sizes {
     val hairline: Dp = 1.dp
 }
 
-/** Corner radii (ui-design.md section 5). Bigger surfaces get bigger corners. */
+/**
+ * Corner radii (ui-design.md section 5). Tight and precise (D80, sharpened to match the Slant Meter icon): bigger
+ * surfaces get slightly bigger corners, nothing is a pill.
+ */
 object Radii {
-    /** Code blocks, small tags, card-glyph faces. */
-    val sm: Dp = 8.dp
-    /** Leading icon tiles, inputs, banners, choice rows. */
-    val md: Dp = 14.dp
+    /** Hairline marks: the bubble's tail corner, the sheet handle, meter bars. */
+    val xs: Dp = 2.dp
+    /** Controls: buttons, chips, segmented control, search field, status chips, card-glyph faces, skeleton lines. */
+    val sm: Dp = 4.dp
+    /** Tiles (icon tiles, monograms, date badges), inputs, banners, choice rows, card plates, message bubbles. */
+    val md: Dp = 8.dp
     /** Cards and grouped lists. */
-    val lg: Dp = 24.dp
-    /** Bottom sheet top corners, hero surfaces. */
-    val xl: Dp = 32.dp
+    val lg: Dp = 12.dp
+    /** Bottom sheet top corners. */
+    val xl: Dp = 16.dp
 }
+
+/** Shape of every control (buttons, chips, segmented control and its pill, search field, status chip). */
+val ControlShape = RoundedCornerShape(Radii.sm)
+
+/** Shape of every small tile (icon tile, monogram, date badge, skeleton tile). */
+val TileShape = RoundedCornerShape(Radii.md)
 
 internal val CcShapes = Shapes(
     extraSmall = RoundedCornerShape(Radii.sm),
@@ -102,15 +113,15 @@ object Motion {
     /** Destination transitions. */
     const val LONG = 400
     /** Number counts and progress fills. */
-    const val EMPHASIS = 700
+    const val EMPHASIS = 600
     /** One item's entrance. */
-    const val ENTER = 420
+    const val ENTER = 360
     /** Delay between consecutive items of a staggered entrance. */
-    const val STAGGER = 45
+    const val STAGGER = 35
     /** Items after this index enter together with it. */
     const val STAGGER_MAX = 8
     /** How far an entering item rises, in dp. */
-    const val ENTER_RISE_DP = 18
+    const val ENTER_RISE_DP = 14
 
     /** Default curve for anything that moves and stays on screen. */
     val Standard: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
@@ -130,13 +141,13 @@ object Motion {
     /** Press down: quick and firm, no overshoot. */
     fun <T> pressIn(): SpringSpec<T> = spring(dampingRatio = 1f, stiffness = 2400f)
     /** Press release: springs back with a small, physical overshoot. */
-    fun <T> pressOut(): SpringSpec<T> = spring(dampingRatio = 0.5f, stiffness = 900f)
+    fun <T> pressOut(): SpringSpec<T> = spring(dampingRatio = 0.62f, stiffness = 1100f)
     /** Indicators, chips, toggles, segmented controls: snappy with a hint of give. */
-    fun <T> snappy(): SpringSpec<T> = spring(dampingRatio = 0.78f, stiffness = 700f)
+    fun <T> snappy(): SpringSpec<T> = spring(dampingRatio = 0.86f, stiffness = 900f)
     /** Larger surfaces (sheets, expanding sections): smooth, settles without bounce. */
-    fun <T> gentle(): SpringSpec<T> = spring(dampingRatio = 0.92f, stiffness = 320f)
+    fun <T> gentle(): SpringSpec<T> = spring(dampingRatio = 0.96f, stiffness = 420f)
     /** Confirmations and pop-ins (a check appearing, an empty-state glyph): visible bounce. */
-    fun <T> bouncy(): SpringSpec<T> = spring(dampingRatio = 0.55f, stiffness = 500f)
+    fun <T> bouncy(): SpringSpec<T> = spring(dampingRatio = 0.7f, stiffness = 650f)
 }
 
 /**

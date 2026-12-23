@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.design
 
+import dev.thecodepapaya.cardmaxxing.theme.Radii
+import dev.thecodepapaya.cardmaxxing.theme.TileShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.geometry.Offset
@@ -310,7 +312,7 @@ fun DateBadge(day: String, month: String, tone: Tone = Tone.Neutral, modifier: M
     val c = tone.colors()
     val fg = if (tone == Tone.Neutral) MaterialTheme.colorScheme.onSurface else c.onContainer
     Column(
-        modifier.size(Sizes.leading + 4.dp).clip(RoundedCornerShape(14.dp)).background(c.container),
+        modifier.size(Sizes.leading + 4.dp).clip(TileShape).background(c.container),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -334,7 +336,7 @@ fun Monogram(name: String, modifier: Modifier = Modifier) {
             .joinToString("") { it.first().uppercase() }.ifEmpty { "•" }
     }
     Box(
-        modifier.size(Sizes.leading).clip(RoundedCornerShape(13.dp)).background(color.copy(alpha = if (CcTheme.colors.isDark) 0.16f else 0.12f)),
+        modifier.size(Sizes.leading).clip(TileShape).background(color.copy(alpha = if (CcTheme.colors.isDark) 0.16f else 0.12f)),
         contentAlignment = Alignment.Center,
     ) {
         Text(initials, style = MaterialTheme.typography.titleSmall.copy(fontFamily = dev.thecodepapaya.cardmaxxing.theme.DisplayFace, fontWeight = FontWeight.Bold), color = if (CcTheme.colors.isDark) color else color.darken())
@@ -381,7 +383,7 @@ fun cardFace(id: InstrumentId): CardFace = CcTheme.colors.cardFaces[Math.floorMo
  */
 @Composable
 fun CardGlyph(last4: String, id: InstrumentId, modifier: Modifier = Modifier, blank: Boolean = false) {
-    val shape = RoundedCornerShape(7.dp)
+    val shape = RoundedCornerShape(Radii.sm)
     val digits = last4.ifEmpty { "••••" }
     val face = cardFace(id)
     val brush = remember(face) { Brush.linearGradient(listOf(face.light, face.deep), start = Offset.Zero, end = Offset.Infinite) }

@@ -1,5 +1,8 @@
 package dev.thecodepapaya.cardmaxxing.ui.design
 
+import dev.thecodepapaya.cardmaxxing.theme.TileShape
+import dev.thecodepapaya.cardmaxxing.theme.Radii
+import dev.thecodepapaya.cardmaxxing.theme.ControlShape
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
@@ -81,7 +84,7 @@ import dev.thecodepapaya.cardmaxxing.theme.Motion
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
 
-private val PillShape = RoundedCornerShape(percent = 50)
+private val PillShape = ControlShape
 private val ButtonPadding = PaddingValues(horizontal = 24.dp)
 
 /**
@@ -184,13 +187,13 @@ private fun RowScope.ButtonContent(text: String, icon: ImageVector?, loading: Bo
     Text(text, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
-/** Icon-only action (top bar, row trailing). Always 48dp with a content description; a circle sinks when pressed. */
+/** Icon-only action (top bar, row trailing). Always 48dp with a content description; a small square sinks when pressed. */
 @Composable
 fun IconAction(icon: ImageVector, contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     Box(
         modifier
             .size(Sizes.touch)
-            .clip(CircleShape)
+            .clip(TileShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
@@ -348,10 +351,10 @@ fun SegmentedControl(
             .clip(PillShape)
             .background(s.surfaceContainer)
             .drawBehind {
-                val inset = 4.dp.toPx()
+                val inset = 3.dp.toPx()
                 val w = (size.width - inset * 2) / options.size
                 val x = inset + w * position.value
-                val r = CornerRadius((size.height - inset * 2) / 2)
+                val r = CornerRadius(Radii.xs.toPx())
                 drawRoundRect(pill, topLeft = Offset(x, inset), size = Size(w, size.height - inset * 2), cornerRadius = r)
                 drawRoundRect(edgeTop, topLeft = Offset(x, inset), size = Size(w, size.height - inset * 2), cornerRadius = r, style = Stroke(Sizes.hairline.toPx()))
             }
@@ -503,7 +506,7 @@ fun SwitchRow(
 fun IconTile(icon: ImageVector, modifier: Modifier = Modifier, tone: Tone = Tone.Neutral, size: androidx.compose.ui.unit.Dp = Sizes.leading) {
     val c = tone.colors()
     Box(
-        modifier.size(size).clip(RoundedCornerShape(size * 0.32f)).background(c.container),
+        modifier.size(size).clip(TileShape).background(c.container),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, Modifier.size(size * 0.5f), tint = if (tone == Tone.Neutral) MaterialTheme.colorScheme.onSurface else c.content)

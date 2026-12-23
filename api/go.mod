@@ -1,4 +1,4 @@
-module cccompare.app/api
+module thecodepapaya.dev/cardmaxxing/api
 
 go 1.27
 

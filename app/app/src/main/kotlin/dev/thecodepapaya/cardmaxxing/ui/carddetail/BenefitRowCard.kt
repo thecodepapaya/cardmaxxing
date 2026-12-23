@@ -40,6 +40,7 @@ fun BenefitRowCard(
         supporting = cardLabel,
         count = row.count,
         countCaption = row.countCaption,
+        countTotal = row.countTotal,
         caption = row.caption,
         progress = when {
             gate != null -> {

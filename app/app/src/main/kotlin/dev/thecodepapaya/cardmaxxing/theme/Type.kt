@@ -56,11 +56,11 @@ internal val CcTypography = Typography(
     displayLarge = style(DisplayFace, 52, 56, FontWeight.ExtraBold, -0.04, NUM),
     displayMedium = style(DisplayFace, 44, 48, FontWeight.Bold, -0.035, NUM),
     displaySmall = style(DisplayFace, 36, 40, FontWeight.Bold, -0.03, NUM),
-    headlineLarge = style(DisplayFace, 32, 38, FontWeight.Bold, -0.03),
-    headlineMedium = style(DisplayFace, 26, 32, FontWeight.Bold, -0.025),
-    headlineSmall = style(DisplayFace, 22, 28, FontWeight.Bold, -0.02),
-    titleLarge = style(DisplayFace, 18, 24, FontWeight.Bold, -0.015),
-    titleMedium = style(DisplayFace, 16, 22, FontWeight.Bold, -0.01),
+    headlineLarge = style(DisplayFace, 32, 36, FontWeight.ExtraBold, -0.04),
+    headlineMedium = style(DisplayFace, 26, 30, FontWeight.ExtraBold, -0.035),
+    headlineSmall = style(DisplayFace, 22, 26, FontWeight.ExtraBold, -0.03),
+    titleLarge = style(DisplayFace, 18, 24, FontWeight.ExtraBold, -0.02),
+    titleMedium = style(DisplayFace, 16, 22, FontWeight.Bold, -0.015),
     titleSmall = style(TextFace, 14, 20, FontWeight.SemiBold, -0.006),
     bodyLarge = style(TextFace, 16, 24, FontWeight.Normal, -0.011),
     bodyMedium = style(TextFace, 14, 20, FontWeight.Normal, -0.006),
@@ -84,9 +84,9 @@ data class CcNumberStyles(
 )
 
 internal val CcNumbers = CcNumberStyles(
-    hero = style(DisplayFace, 44, 50, FontWeight.ExtraBold, -0.04, NUM),
-    large = style(DisplayFace, 28, 34, FontWeight.Bold, -0.03, NUM),
-    row = style(DisplayFace, 16, 22, FontWeight.Bold, -0.01, NUM),
+    hero = style(DisplayFace, 44, 48, FontWeight.ExtraBold, -0.05, NUM),
+    large = style(DisplayFace, 28, 32, FontWeight.ExtraBold, -0.04, NUM),
+    row = style(DisplayFace, 16, 22, FontWeight.Bold, -0.02, NUM),
     small = style(DisplayFace, 13, 18, FontWeight.SemiBold, 0.0, NUM),
 )
 
@@ -94,6 +94,6 @@ internal val CcNumbers = CcNumberStyles(
  * The section overline (ui-design.md "Section header"): small, tracked-out capitals in the muted ink. Uppercasing is
  * done when drawing; the semantics keep the sentence-case text for TalkBack and tests.
  */
-internal val Overline = style(TextFace, 12, 16, FontWeight.SemiBold, 0.1)
+internal val Overline = style(TextFace, 11, 14, FontWeight.SemiBold, 0.14)
 
 val LocalCcNumbers = staticCompositionLocalOf { CcNumbers }

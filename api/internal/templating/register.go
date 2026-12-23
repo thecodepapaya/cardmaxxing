@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"net/http"
 
-	"cccompare.app/api/internal/platform"
-	"cccompare.app/api/internal/ratelimit"
-	"cccompare.app/api/internal/templates"
+	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
+	"thecodepapaya.dev/cardmaxxing/api/internal/ratelimit"
+	"thecodepapaya.dev/cardmaxxing/api/internal/templates"
 )
 
 // Register mounts POST /v1/templates/generate on the public mux, wrapped in

@@ -37,7 +37,7 @@ if [ -z "$(swapon --show 2>/dev/null)" ]; then
   $SUDO mkswap /swapfile >/dev/null
   $SUDO swapon /swapfile
   grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' | $SUDO tee -a /etc/fstab >/dev/null
-  echo 'vm.swappiness=10' | $SUDO tee /etc/sysctl.d/99-cardcatalog-swap.conf >/dev/null
+  echo 'vm.swappiness=10' | $SUDO tee /etc/sysctl.d/99-cardmaxxing-swap.conf >/dev/null
   $SUDO sysctl -q --system
 else
   log "swap present"
@@ -71,10 +71,10 @@ done
 log "directories ready (0700)"
 
 # 6. systemd timer
-for u in cardcatalog-nightly.service cardcatalog-nightly.timer; do
+for u in cardmaxxing-nightly.service cardmaxxing-nightly.timer; do
   sed -e "s#@DEPLOY_USER@#$(id -un)#g" -e "s#@DEPLOY_ROOT@#$ROOT#g" "$DEPLOY/systemd/$u" | $SUDO tee "/etc/systemd/system/$u" >/dev/null
 done
 $SUDO systemctl daemon-reload
-$SUDO systemctl enable --now cardcatalog-nightly.timer >/dev/null
-log "timer installed: $(systemctl list-timers cardcatalog-nightly.timer --no-legend 2>/dev/null | head -n1)"
+$SUDO systemctl enable --now cardmaxxing-nightly.timer >/dev/null
+log "timer installed: $(systemctl list-timers cardmaxxing-nightly.timer --no-legend 2>/dev/null | head -n1)"
 log "next: deploy/scripts/init-secrets.sh, then make up (deploy/README.md)"

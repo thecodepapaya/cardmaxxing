@@ -74,7 +74,7 @@ What it sets up:
 - both images, built here;
 - throwaway secret files, as in production;
 - a stand-in for Nginx Proxy Manager's Docker network;
-- `db` and `api` from `deploy/docker-compose.yml`, under the project `cardcatalog-smoke`;
+- `db` and `api` from `deploy/docker-compose.yml`, under the project `cardmaxxing-smoke`;
 - from `deploy/compose.smoke.yml`, three test-only services:
   - an nginx (`deploy/smoke/npm-standin.conf`) that forwards like NPM behind Cloudflare: `X-Forwarded-For` and `CF-Connecting-IP`;
   - `tools/fake-openrouter` with the canned replies;

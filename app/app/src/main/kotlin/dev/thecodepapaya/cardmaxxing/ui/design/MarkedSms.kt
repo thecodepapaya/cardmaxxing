@@ -30,7 +30,7 @@ import dev.thecodepapaya.cardmaxxing.theme.Radii
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
 
 /** Same received-message shape as [SmsBubble]. */
-private val MarkedBubbleShape = RoundedCornerShape(topStart = 4.dp, topEnd = Radii.lg, bottomEnd = Radii.lg, bottomStart = Radii.lg)
+private val MarkedBubbleShape = RoundedCornerShape(topStart = Radii.xs, topEnd = Radii.lg, bottomEnd = Radii.lg, bottomStart = Radii.lg)
 
 /** How far into one mark's sweep the next one starts (fraction of a sweep). */
 private const val MARK_STAGGER = 0.45f

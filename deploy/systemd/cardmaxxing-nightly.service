@@ -1,8 +1,8 @@
 # Nightly scraper run + backup. Installed by deploy/scripts/bootstrap-vm.sh, which
 # replaces @DEPLOY_USER@ and @DEPLOY_ROOT@ (the directory holding compose.yaml).
-# Logs: journalctl -u cardcatalog-nightly   Last result: make status
+# Logs: journalctl -u cardmaxxing-nightly   Last result: make status
 [Unit]
-Description=cardcatalog nightly scraper run and database backup
+Description=CardMaxxing nightly scraper run and database backup
 Wants=network-online.target docker.service
 After=network-online.target docker.service
 

@@ -20,7 +20,7 @@ RUN /app/scraper/.venv/bin/python -c "import jsonschema, scraper.extract.facts, 
 FROM python:3.12.16-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
 ARG VCS_REF=unknown
 ARG SOURCE_URL=
-LABEL org.opencontainers.image.title="cardcatalog-scraper" \
+LABEL org.opencontainers.image.title="cardmaxxing-scraper" \
       org.opencontainers.image.description="Nightly pipeline: fetch, extract, reconcile, publish, lounges, snapshot" \
       org.opencontainers.image.source="${SOURCE_URL}" \
       org.opencontainers.image.revision="${VCS_REF}" \

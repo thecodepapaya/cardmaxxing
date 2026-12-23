@@ -18,8 +18,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"cccompare.app/api/internal/platform"
-	"cccompare.app/api/internal/templates"
+	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
+	"thecodepapaya.dev/cardmaxxing/api/internal/templates"
 )
 
 // Route is the one route this package registers.

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"cccompare.app/api/internal/platform"
+	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
 )
 
 func noSleep(c *Client) *Client {

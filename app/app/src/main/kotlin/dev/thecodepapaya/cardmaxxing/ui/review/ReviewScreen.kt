@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.review
 
+import dev.thecodepapaya.cardmaxxing.theme.TileShape
+import dev.thecodepapaya.cardmaxxing.theme.ControlShape
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -65,7 +67,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.ContentSwap
 import dev.thecodepapaya.cardmaxxing.ui.design.EmptyState
 import dev.thecodepapaya.cardmaxxing.ui.design.ErrorState
 import dev.thecodepapaya.cardmaxxing.ui.design.IconTile
-import dev.thecodepapaya.cardmaxxing.ui.design.LocalEntrance
+import dev.thecodepapaya.cardmaxxing.ui.design.rememberReopenedEntrance
 import dev.thecodepapaya.cardmaxxing.ui.design.Monogram
 import dev.thecodepapaya.cardmaxxing.ui.design.PreviewSurface
 import dev.thecodepapaya.cardmaxxing.ui.design.PrimaryButton
@@ -162,8 +164,7 @@ fun ReviewScreen(
             }
             state.items.isEmpty() -> item(key = "empty", contentType = "empty") {
                 // A queue emptied by the user's last action is a fresh moment: reopen the burst so the glyph pops in.
-                val entrance = LocalEntrance.current
-                remember { entrance?.reopen() }
+                rememberReopenedEntrance(Unit)
                 EmptyState(
                     title = "All caught up",
                     body = "Every bank message was read on this phone. If one can't be, it waits here, and nothing is sent without your OK.",
@@ -495,8 +496,7 @@ private fun ResultContent(outcome: SendOutcome, onClose: () -> Unit) {
     val haptics = rememberHaptics()
     LaunchedEffect(outcome) { if (outcome.sent) haptics.confirm() else haptics.reject() }
     // The result is a new moment in the open sheet: reopen its burst so the glyph pops and the text rises in.
-    val entrance = LocalEntrance.current
-    remember(outcome) { entrance?.reopen() }
+    rememberReopenedEntrance(outcome)
     val icon = when (outcome.tone) {
         Tone.Positive -> CcIcons.CheckCircle
         Tone.Negative, Tone.Warning -> CcIcons.Alert
@@ -541,19 +541,19 @@ internal fun ReviewSkeleton(modifier: Modifier = Modifier) {
         repeat(2) { i ->
             CcCard(Modifier.gutter()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(Sizes.leading).skeleton(RoundedCornerShape(Radii.md)))
+                    Box(Modifier.size(Sizes.leading).skeleton(TileShape))
                     Spacer(Modifier.width(Spacing.md))
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                         SkeletonLine(if (i == 0) 0.3f else 0.42f, height = 16.dp)
                         SkeletonLine(0.5f, height = 10.dp)
                     }
                 }
-                Box(Modifier.fillMaxWidth().height(72.dp).skeleton(RoundedCornerShape(Radii.md)))
+                Box(Modifier.fillMaxWidth().height(72.dp).skeleton(TileShape))
                 SkeletonLine(0.7f, height = 10.dp)
                 Row(Modifier.fillMaxWidth().height(Sizes.touch), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(width = 56.dp, height = 14.dp).skeleton())
                     Spacer(Modifier.weight(1f))
-                    Box(Modifier.size(width = 140.dp, height = Sizes.touch).skeleton(RoundedCornerShape(percent = 50)))
+                    Box(Modifier.size(width = 140.dp, height = Sizes.touch).skeleton(ControlShape))
                 }
             }
         }

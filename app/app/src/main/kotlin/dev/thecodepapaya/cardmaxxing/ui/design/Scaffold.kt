@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.design
 
+import dev.thecodepapaya.cardmaxxing.theme.Radii
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -151,7 +152,7 @@ fun CcSnackbar(data: SnackbarData, modifier: Modifier = Modifier) {
     )
 }
 
-private val SnackbarShape = RoundedCornerShape(16.dp)
+private val SnackbarShape = RoundedCornerShape(Radii.md)
 
 /**
  * The pinned bar: status-bar inset, back button, collapsed title, actions. Content scrolls under it: the bar is the

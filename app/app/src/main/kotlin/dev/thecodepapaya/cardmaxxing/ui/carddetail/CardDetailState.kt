@@ -119,6 +119,8 @@ data class BenefitRow(
     /** Big count for quota benefits that can be used now (1), with its words ("of 2 visits left this quarter"). */
     val count: Int? = null,
     val countCaption: String? = null,
+    /** The quota [count] is out of ("of 4"): drawn as a level meter beside the count. */
+    val countTotal: Int? = null,
     /** [earn] split for drawing: the figure ("₹120") and the rest ("of ₹500 cap", "earned"). */
     val earnValue: String? = null,
     val earnRest: String? = null,
@@ -227,6 +229,7 @@ object CardDetailPresenter {
             period = period,
             canLogUse = Format.isLounge(e.benefitType) && e.status == EntitlementStatus.UNLOCKED,
             count = if (usable) e.available else null,
+            countTotal = if (usable) e.quota else null,
             countCaption = if (usable) {
                 listOfNotNull("of ${e.quota} ${unit}${if (e.quota == 1) "" else "s"} left", thisPeriod(e.period?.type)).joinToString(" ")
             } else null,

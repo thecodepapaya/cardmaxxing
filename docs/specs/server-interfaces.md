@@ -46,7 +46,7 @@ Where this file and one of those specs disagree about a shape they own, that spe
 | `STATUS_MAX_SNAPSHOT_AGE` | api | no | `36h` | Go duration; `GET /status` reports `stale` when the catalog was last proven current longer ago |
 | `SHUTDOWN_TIMEOUT` | api | no | `10s` | Go duration; how long SIGTERM/SIGINT waits for in-flight requests |
 | `<NAME>_FILE` | api, scraper | no | | API: `APP_TOKEN`, `OPENROUTER_API_KEY`, `DATABASE_URL`, `DATABASE_PASSWORD`, `REVIEW_PASSWORD`. Scraper: `DATABASE_URL`, `DATABASE_PASSWORD`, `OPENROUTER_API_KEY`, `SNAPSHOT_SIGNING_KEY`. Each one is read from this file (e.g. a Compose secret under `/run/secrets/`), trailing whitespace and newlines trimmed. Setting both `NAME` and `NAME_FILE`, an unreadable file or an empty file is a startup error naming the variable (and the path), never the value |
-| `SCRAPER_USER_AGENT` | scraper | no | `cardcatalog-scraper/1.0` | Generic; never contains personal contact details |
+| `SCRAPER_USER_AGENT` | scraper | no | `cardmaxxing-scraper/1.0` | Generic; never contains personal contact details |
 | `SCRAPER_ENABLE_PLAYWRIGHT` | scraper | no | empty (off) | `1`, `true` or `yes` lets fetch render HTML through Playwright when that optional package is installed (it is not a declared dependency); otherwise fetch uses plain HTTP |
 
 Signing follows catalog-schema.md section 6: algorithm `ed25519-sha256`, i.e. Ed25519 (RFC 8032, pure) over the 32-byte SHA-256 digest of the exact snapshot bytes, signature encoded base64 standard padded (88 chars). `scraper keygen --key-id LABEL` prints a fresh pair in these formats. The test key in `fixtures/catalog/test-signing-key.json` is for tests only.
@@ -57,7 +57,7 @@ Signing follows catalog-schema.md section 6: algorithm `ed25519-sha256`, i.e. Ed
 
 ### 3.1 Module and layout
 
-- Module path `cccompare.app/api`, `go 1.27`, in `api/go.mod`.
+- Module path `thecodepapaya.dev/cardmaxxing/api`, `go 1.27`, in `api/go.mod`.
 - Dependencies: standard library (`net/http` with method-and-wildcard `ServeMux` patterns, `log/slog`, `crypto/ed25519`), `github.com/jackc/pgx/v5` (`pgxpool`). No router or ORM.
 
 ```
@@ -391,7 +391,7 @@ class Settings:
     openrouter_model: str = "openai/gpt-6-luna"
     snapshot_signing_key: str | None = None  # base64 32-byte seed
     snapshot_key_id: str | None = None       # SNAPSHOT_KEY_ID
-    user_agent: str = "cardcatalog-scraper/1.0"
+    user_agent: str = "cardmaxxing-scraper/1.0"
     log_level: str = "info"
 
 def load_settings(env: Mapping[str, str] = os.environ) -> Settings: ...

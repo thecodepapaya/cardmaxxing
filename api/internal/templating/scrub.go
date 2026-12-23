@@ -1,6 +1,6 @@
 package templating
 
-import "cccompare.app/api/internal/scrubcheck"
+import "thecodepapaya.dev/cardmaxxing/api/internal/scrubcheck"
 
 // MaxTextCodePoints is the longest scrubbed text accepted (openapi
 // GenerateTemplateRequest.scrubbed_text, rule too_long of

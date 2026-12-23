@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://cc-compare.invalid/specs/template.schema.json",
+  "$id": "https://thecodepapaya.dev/cardmaxxing/specs/template.schema.json",
   "title": "SMS parsing template, format version 1",
   "description": "Structural rules only (validator rule T01). Dialect, field-to-event, rail, format and placeholder rules are in template-format.md, rules T02 to T11.",
   "type": "object",

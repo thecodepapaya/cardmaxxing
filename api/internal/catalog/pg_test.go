@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"cccompare.app/api/internal/platform"
+	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
 )
 
 // Database tests run against TEST_DATABASE_URL when it is set (CI provides a

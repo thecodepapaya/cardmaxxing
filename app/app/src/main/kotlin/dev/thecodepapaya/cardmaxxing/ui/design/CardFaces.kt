@@ -82,7 +82,7 @@ fun CardFace(
     sheen: Boolean = false,
 ) {
     val height = width / CARD_RATIO
-    val shape = RoundedCornerShape(width * 0.12f)
+    val shape = RoundedCornerShape(width * 0.06f)
     val face = cardFace(id)
     val brush = remember(face) { Brush.linearGradient(listOf(face.light, face.deep), start = Offset.Zero, end = Offset.Infinite) }
     val surface = if (blank) {

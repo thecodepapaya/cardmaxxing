@@ -18,7 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"cccompare.app/api/internal/platform"
+	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
 )
 
 const keyID = "test-key-1"

@@ -44,8 +44,8 @@ deploy_path() {
 }
 
 ts() { date -u +%Y-%m-%dT%H:%M:%SZ; }
-log() { printf '%s %s %s\n' "$(ts)" "${LOG_TAG:-cardcatalog}" "$*"; }
-err() { printf '%s %s ERROR %s\n' "$(ts)" "${LOG_TAG:-cardcatalog}" "$*" >&2; }
+log() { printf '%s %s %s\n' "$(ts)" "${LOG_TAG:-cardmaxxing}" "$*"; }
+err() { printf '%s %s ERROR %s\n' "$(ts)" "${LOG_TAG:-cardmaxxing}" "$*" >&2; }
 
 # acquire_lock NAME: take an exclusive, non-blocking lock for the rest of this
 # process, or return 1 if another process holds it. Uses flock(1) when present

@@ -16,7 +16,7 @@ def test_sends_headers_and_user_agent(site, client):
     resp = f.get(site.url("/p"))
     assert resp.status == 200 and resp.body == b"<p>hi</p>"
     headers = site.requests[0][1]
-    assert headers["user-agent"] == "cardcatalog-scraper/test"
+    assert headers["user-agent"] == "cardmaxxing-scraper/test"
     assert "text/html" in headers["accept"] and headers["accept-language"].startswith("en")
 
 

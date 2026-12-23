@@ -27,7 +27,7 @@ COPY --from=seeds / /
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 ARG VCS_REF=unknown
 ARG SOURCE_URL=
-LABEL org.opencontainers.image.title="cardcatalog-api" \
+LABEL org.opencontainers.image.title="cardmaxxing-api" \
       org.opencontainers.image.description="Go API: signed catalog snapshots, SMS templates, review page" \
       org.opencontainers.image.source="${SOURCE_URL}" \
       org.opencontainers.image.revision="${VCS_REF}" \

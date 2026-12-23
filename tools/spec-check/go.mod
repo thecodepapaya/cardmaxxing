@@ -1,4 +1,4 @@
-module cc_compare/tools/spec-check
+module thecodepapaya.dev/cardmaxxing/tools/spec-check
 
 go 1.27
 

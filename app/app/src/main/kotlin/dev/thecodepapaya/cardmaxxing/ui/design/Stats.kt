@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
@@ -94,7 +95,7 @@ fun StatTileRow(modifier: Modifier = Modifier, content: @Composable androidx.com
 fun androidx.compose.foundation.layout.RowScope.tile(): Modifier = Modifier.weight(1f).fillMaxHeight()
 
 /**
- * Rounded progress bar (ui-design.md "Progress"). Fills from empty when it first appears during the screen's
+ * Slanted progress bar (ui-design.md "Progress"): a parallelogram fill, a 3dp gap, the rest of the track. Fills from empty when it first appears during the screen's
  * entrance, then animates every change, over [Motion.EMPHASIS] on the emphasized-decelerate curve. Drawn in the draw
  * phase (the animated fraction is read only inside the Canvas). Optional [marker] fraction draws a thin tick (a cap).
  */
@@ -118,23 +119,29 @@ fun ProgressBar(
     val fill = if (color != Color.Unspecified) color else tone.colors().content
     val track = CcTheme.colors.track
     val tick = MaterialTheme.colorScheme.onSurfaceVariant
+    val path = remember { Path() }
     Canvas(
-        modifier.fillMaxWidth().height(height).clip(CircleShape)
+        modifier.fillMaxWidth().height(height)
             .semantics { progressBarRangeInfo = ProgressBarRangeInfo(target, 0f..1f) },
     ) {
-        val r = CornerRadius(size.height / 2, size.height / 2)
-        drawRoundRect(track, cornerRadius = r)
+        // Slanted ends, no round caps (D80): the fill is a parallelogram, then a gap, then the rest of the track.
+        val lean = size.height * FLAT_SLANT
+        val span = size.width - lean
+        val gap = BAR_GAP.toPx()
         val v = animated.value
-        if (v > 0f) {
-            val w = (size.width * v).coerceAtLeast(size.height)
-            drawRoundRect(fill, size = Size(w, size.height), cornerRadius = r)
+        val end = span * v
+        if (v <= 0f) {
+            drawSlantBar(path, track, 0f, span, 0f, size.height, lean)
+        } else {
+            drawSlantBar(path, fill, 0f, end.coerceAtLeast(lean), 0f, size.height, lean)
+            if (end + gap < span) drawSlantBar(path, track, end + gap, span, 0f, size.height, lean)
         }
-        marker?.let { m ->
-            val x = size.width * m.coerceIn(0f, 1f)
-            drawLine(tick, Offset(x, 0f), Offset(x, size.height), strokeWidth = 2.dp.toPx())
-        }
+        marker?.let { m -> drawSlantTick(tick, lean / 2 + span * m.coerceIn(0f, 1f), 2.dp.toPx()) }
     }
 }
+
+/** Gap between a slanted bar's fill and the rest of its track, and between split segments. */
+internal val BAR_GAP = 3.dp
 
 /**
  * The app's one progress toward a spend threshold (ui-design.md "Progress toward a threshold"): "₹42,300 of ₹50,000"

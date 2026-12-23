@@ -55,7 +55,7 @@ import dev.thecodepapaya.cardmaxxing.theme.Spacing
 import kotlinx.coroutines.launch
 
 private val SheetShape = RoundedCornerShape(topStart = Radii.xl, topEnd = Radii.xl)
-private val HandleShape = RoundedCornerShape(percent = 50)
+private val HandleShape = RoundedCornerShape(Radii.xs)
 private val HandleWidth = 40.dp
 private val HandleHeight = 4.dp
 
@@ -239,7 +239,7 @@ fun StepRow(label: String, status: StepStatus, modifier: Modifier = Modifier, de
                 StepStatus.Failed -> Icon(CcIcons.Alert, "Failed", Modifier.size(Sizes.icon), tint = MaterialTheme.colorScheme.error)
                 StepStatus.Running -> Spinner(Modifier.size(18.dp), color = MaterialTheme.colorScheme.primary)
                 StepStatus.Todo, StepStatus.Skipped -> Box(
-                    Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                    Modifier.size(10.dp).clip(RoundedCornerShape(Radii.xs)).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
                 )
             }
         }

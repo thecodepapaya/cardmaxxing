@@ -166,6 +166,18 @@ fun FollowHeight(key: Any?) {
     }
 }
 
+/**
+ * Reopens the enclosing entrance burst once per [key], during composition, so the content composed right after it
+ * (an empty state replacing a queue, a result replacing a form) rises and pops in as a fresh moment. It has to happen
+ * while composing, before the new items attach and claim their slots, which is why this is a `remember` and not an
+ * effect. Returns the burst (null outside one).
+ */
+@Composable
+fun rememberReopenedEntrance(key: Any?): EntranceState? {
+    val entrance = LocalEntrance.current
+    return remember(key, entrance) { entrance?.also { it.reopen() } }
+}
+
 /** The entrance burst of the enclosing screen or sheet; null outside one (nothing animates). */
 val LocalEntrance = staticCompositionLocalOf<EntranceState?> { null }
 

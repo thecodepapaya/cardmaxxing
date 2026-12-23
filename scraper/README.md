@@ -1,6 +1,6 @@
 # scraper
 
-The nightly card-catalog pipeline. It fetches issuer and network documents, extracts cited facts through OpenRouter, reconciles them by source tier, publishes them, merges lounge lists, and builds a signed catalog snapshot. The contract is [docs/specs/server-interfaces.md](../docs/specs/server-interfaces.md) section 4.
+The nightly CardMaxxing catalog pipeline. It fetches issuer and network documents, extracts cited facts through OpenRouter, reconciles them by source tier, publishes them, merges lounge lists, and builds a signed catalog snapshot. The contract is [docs/specs/server-interfaces.md](../docs/specs/server-interfaces.md) section 4.
 
 Python 3.12, managed with [uv](https://docs.astral.sh/uv/). The Go API owns database migrations; the scraper refuses to run until `0002_sources_text_hash` (and so `0001_init`) is recorded in `schema_migrations`.
 
@@ -44,7 +44,7 @@ uv run python -m scraper --help   # same CLI
 | `OPENROUTER_MODEL` | | `openai/gpt-6-luna` |
 | `SNAPSHOT_SIGNING_KEY` | `run`, `snapshot`, `rollback` | base64 of the 32-byte Ed25519 seed |
 | `SNAPSHOT_KEY_ID` | `run`, `snapshot`, `rollback` | |
-| `SCRAPER_USER_AGENT` | | `cardcatalog-scraper/1.0` |
+| `SCRAPER_USER_AGENT` | | `cardmaxxing-scraper/1.0` |
 | `SCRAPER_ENABLE_PLAYWRIGHT` | `1` renders HTML through Playwright, if installed | off |
 | `LOG_LEVEL` | | `info` |
 

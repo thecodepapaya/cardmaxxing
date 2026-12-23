@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.design
 
+import dev.thecodepapaya.cardmaxxing.theme.Radii
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
@@ -32,6 +33,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
@@ -45,8 +47,8 @@ import dev.thecodepapaya.cardmaxxing.theme.Spacing
 data class SplitSegment(val key: String, val label: String, val fraction: Float, val seriesIndex: Int)
 
 /**
- * A whole split into parts (ui-design.md "Breakdown", split variant): one pill bar, each part in its series colour,
- * separated by 2dp gaps. Use it where the parts add up to a total ("card vs UPI"), above [SplitLegendRow]s that carry
+ * A whole split into parts (ui-design.md "Breakdown", split variant): one slanted bar, each part a parallelogram in its
+ * series colour, separated by 3dp gaps. Use it where the parts add up to a total ("card vs UPI"), above [SplitLegendRow]s that carry
  * the figures. Widths animate over [Motion.EMPHASIS] when the split changes; the first composition draws the final
  * state. TalkBack reads the shares once.
  */
@@ -65,26 +67,25 @@ fun SplitBar(segments: List<SplitSegment>, modifier: Modifier = Modifier, height
         }
     }
     val spoken = remember(segments) { segments.joinToString(", ") { "${it.label} ${(it.fraction * 100).toInt()}%" } }
+    val path = remember { Path() }
     Canvas(
-        modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(percent = 50)).clearAndSetSemantics { contentDescription = spoken },
+        modifier.fillMaxWidth().height(height).clearAndSetSemantics { contentDescription = spoken },
     ) {
-        val gap = 2.dp.toPx()
+        // Slanted segments with gaps between them, like the brand bars laid flat (D80).
+        val gap = BAR_GAP.toPx()
+        val lean = size.height * FLAT_SLANT
+        val span = size.width - lean
         val total = animated.sumOf { it.second.value.toDouble() }.toFloat().coerceAtLeast(0.0001f)
         val visible = animated.filter { it.second.value > 0f }
         if (visible.isEmpty()) {
-            drawRoundRect(track, cornerRadius = CornerRadius(size.height / 2))
+            drawSlantBar(path, track, 0f, span, 0f, size.height, lean)
             return@Canvas
         }
-        val usable = size.width - gap * (visible.size - 1)
+        val usable = span - gap * (visible.size - 1)
         var x = 0f
         visible.forEachIndexed { i, (seg, f) ->
-            val w = if (i == visible.lastIndex) size.width - x else (usable * f.value / total).coerceAtLeast(size.height * 0.5f)
-            drawRoundRect(
-                series[Math.floorMod(seg.seriesIndex, series.size)],
-                topLeft = Offset(x, 0f),
-                size = Size(w, size.height),
-                cornerRadius = CornerRadius(2.dp.toPx()),
-            )
+            val w = if (i == visible.lastIndex) span - x else (usable * f.value / total).coerceAtLeast(lean)
+            drawSlantBar(path, series[Math.floorMod(seg.seriesIndex, series.size)], x, x + w, 0f, size.height, lean)
             x += w + gap
         }
     }
@@ -109,7 +110,7 @@ fun SplitLegendRow(
     Row(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(Radii.md))
             .rowClick(onClick, onClickLabel)
             .semantics(mergeDescendants = true) {}
             .heightIn(min = Sizes.touch),

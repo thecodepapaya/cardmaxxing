@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.settings
 
+import dev.thecodepapaya.cardmaxxing.theme.TileShape
+import dev.thecodepapaya.cardmaxxing.theme.ControlShape
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
@@ -574,7 +576,7 @@ private fun SettingsSkeleton(modifier: Modifier = Modifier) {
         SkeletonLine(0.3f, Modifier.gutter().padding(top = Spacing.xl), height = 12.dp)
         CcCard(Modifier.gutter()) {
             SkeletonLine(0.25f, height = 14.dp)
-            Box(Modifier.fillMaxWidth().heightIn(min = Sizes.touch).skeleton(RoundedCornerShape(50)))
+            Box(Modifier.fillMaxWidth().heightIn(min = Sizes.touch).skeleton(ControlShape))
         }
         SkeletonLine(0.36f, Modifier.gutter().padding(top = Spacing.xl), height = 12.dp)
         CcCard(Modifier.gutter(), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
@@ -593,7 +595,7 @@ private fun SettingsSkeleton(modifier: Modifier = Modifier) {
 @Composable
 private fun SkeletonSettingRow(title: Float, supporting: Float?) {
     Row(Modifier.fillMaxWidth().heightIn(min = Sizes.rowTwoLine).padding(RowPadding), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(Sizes.leading).skeleton(RoundedCornerShape(Sizes.leading * 0.32f)))
+        Box(Modifier.size(Sizes.leading).skeleton(TileShape))
         Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             SkeletonLine(title, height = 14.dp)

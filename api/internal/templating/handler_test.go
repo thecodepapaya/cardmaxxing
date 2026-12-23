@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"cccompare.app/api/internal/openrouter"
-	"cccompare.app/api/internal/platform"
-	"cccompare.app/api/internal/ratelimit"
-	"cccompare.app/api/internal/templates"
+	"thecodepapaya.dev/cardmaxxing/api/internal/openrouter"
+	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
+	"thecodepapaya.dev/cardmaxxing/api/internal/ratelimit"
+	"thecodepapaya.dev/cardmaxxing/api/internal/templates"
 )
 
 const testToken = "test-app-token-0123456789abcdefghijklmnop"

@@ -1,6 +1,6 @@
 # Local smoke-test overlay. Never use on the VM.
 # Used by deploy/scripts/smoke.sh together with docker-compose.yml:
-#   docker compose -p cardcatalog-smoke -f deploy/docker-compose.yml -f deploy/compose.smoke.yml --env-file <tmp env> ...
+#   docker compose -p cardmaxxing-smoke -f deploy/docker-compose.yml -f deploy/compose.smoke.yml --env-file <tmp env> ...
 # Adds:
 #   npm-standin      nginx on the "proxy" network acting as Nginx Proxy Manager behind
 #                    Cloudflare (deploy/smoke/npm-standin.conf); the only published port,

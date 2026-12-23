@@ -18,7 +18,7 @@ import dev.thecodepapaya.cardmaxxing.theme.Radii
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
 
 /** Received-message shape: rounded, with a tight corner where the tail would be. */
-private val BubbleShape = RoundedCornerShape(topStart = 4.dp, topEnd = Radii.lg, bottomEnd = Radii.lg, bottomStart = Radii.lg)
+private val BubbleShape = RoundedCornerShape(topStart = Radii.xs, topEnd = Radii.lg, bottomEnd = Radii.lg, bottomStart = Radii.lg)
 
 /**
  * A bank SMS drawn as a received message (ui-design.md "SMS bubble"): sender caption over the text on the container

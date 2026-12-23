@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.benefits
 
+import dev.thecodepapaya.cardmaxxing.theme.TileShape
+import dev.thecodepapaya.cardmaxxing.theme.ControlShape
 import androidx.compose.foundation.background
 import dev.thecodepapaya.cardmaxxing.ui.design.TileRowInset
 import androidx.compose.foundation.border
@@ -60,7 +62,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeKind
 
 /** Fully rounded ends for the lounge list's card chips. */
-private val PillShape = RoundedCornerShape(percent = 50)
+private val PillShape = ControlShape
 
 /** Lounge rows: divider starts under the text, past the 40dp tile and its 12dp gap. */
 internal val LOUNGE_DIVIDER_INSET = TileRowInset
@@ -96,6 +98,7 @@ internal fun CardBenefitItem(
         supporting = row.kindLabel,
         count = b.count,
         countCaption = b.countCaption,
+        countTotal = b.countTotal,
         caption = b.caption,
         progress = when {
             gate != null -> {
@@ -164,7 +167,7 @@ internal fun UnmatchedNotice(count: Int, onOpenCards: () -> Unit, modifier: Modi
     Row(
         modifier
             .fillMaxWidth()
-            .raisedSurface(RoundedCornerShape(Radii.md + Spacing.xs), onClick = onOpenCards, onClickLabel = "Match cards", role = Role.Button)
+            .raisedSurface(RoundedCornerShape(Radii.md), onClick = onOpenCards, onClickLabel = "Match cards", role = Role.Button)
             .heightIn(min = Sizes.rowTwoLine)
             .padding(start = Spacing.lg, end = Spacing.md, top = Spacing.md, bottom = Spacing.md)
             .semantics(mergeDescendants = true) {},
@@ -302,7 +305,7 @@ internal fun PendingBenefits(modifier: Modifier = Modifier) {
 private fun BenefitItemSkeleton(seed: Int) {
     CcCard(Modifier.gutter(), spacing = Spacing.md) {
         Row(verticalAlignment = Alignment.Top) {
-            Box(Modifier.size(Sizes.leading).skeleton(RoundedCornerShape(12.dp)))
+            Box(Modifier.size(Sizes.leading).skeleton(TileShape))
             Spacer(Modifier.width(Spacing.md))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 SkeletonLine(if (seed == 0) 0.72f else 0.6f, height = 14.dp)
@@ -314,6 +317,6 @@ private fun BenefitItemSkeleton(seed: Int) {
             Spacer(Modifier.width(Spacing.sm))
             SkeletonLine(0.5f, height = 12.dp)
         }
-        Box(Modifier.width(132.dp).height(Sizes.touch).skeleton(CircleShape))
+        Box(Modifier.width(132.dp).height(Sizes.touch).skeleton(ControlShape))
     }
 }

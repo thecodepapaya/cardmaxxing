@@ -1,5 +1,8 @@
 package dev.thecodepapaya.cardmaxxing.shell
 
+import dev.thecodepapaya.cardmaxxing.ui.design.SLANT
+import dev.thecodepapaya.cardmaxxing.ui.design.drawSlantBar
+
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -271,6 +274,7 @@ fun AppNavigationBar(selected: TopLevelDestination?, onSelect: (TopLevelDestinat
     val haptics = rememberHaptics()
     val index = barDestinations.indexOf(selected)
     val position = remember { Animatable(index.coerceAtLeast(0).toFloat()) }
+    val indicatorPath = remember { androidx.compose.ui.graphics.Path() }
     LaunchedEffect(index, reduce) {
         if (index < 0) return@LaunchedEffect
         if (reduce) position.snapTo(index.toFloat()) else position.animateTo(index.toFloat(), Motion.snappy())
@@ -292,7 +296,9 @@ fun AppNavigationBar(selected: TopLevelDestination?, onSelect: (TopLevelDestinat
                     val h = IndicatorHeight.toPx()
                     val cx = itemW * (position.value + 0.5f)
                     val top = IndicatorTop.toPx()
-                    drawRoundRect(pill, topLeft = Offset(cx - w / 2, top), size = Size(w, h), cornerRadius = CornerRadius(h / 2))
+                    // The indicator leans like the brand bars (D80): a slanted block, not a pill.
+                    val lean = h * SLANT
+                    drawSlantBar(indicatorPath, pill, cx - w / 2 - lean / 2, cx + w / 2 - lean / 2, top, top + h, lean)
                 }
                 .selectableGroup(),
             verticalAlignment = Alignment.Top,

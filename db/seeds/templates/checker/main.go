@@ -26,7 +26,7 @@ import (
 	"sort"
 	"strings"
 
-	"cccompare.app/db/seeds/templates/checker/tpl"
+	"thecodepapaya.dev/cardmaxxing/db/seeds/templates/checker/tpl"
 )
 
 func main() {

@@ -10,7 +10,7 @@ All workflows default to `contents: read`; jobs raise it only where needed (`pac
 
 golangci-lint runs in the `lint` job (`golangci/golangci-lint-action`, tool pinned to `v2.16.0`, default linters, no config file) and is clean on all three Go modules. To bump it, change `version:` in `ci.yml` and run the same version locally first.
 
-The VM's nightly scraper (`deploy/scripts/nightly.sh`, started by a systemd timer) runs `compose run` without `--build`, so it uses the `cardcatalog-scraper:latest` image that the deploy retagged from the pushed `sha-<7>` image, not a rebuild of the VM checkout. Compose builds it only if the image is missing (before the first deploy).
+The VM's nightly scraper (`deploy/scripts/nightly.sh`, started by a systemd timer) runs `compose run` without `--build`, so it uses the `cardmaxxing-scraper:latest` image that the deploy retagged from the pushed `sha-<7>` image, not a rebuild of the VM checkout. Compose builds it only if the image is missing (before the first deploy).
 
 ## Secrets and variables
 
@@ -25,14 +25,14 @@ Deploy (repository or `production` environment secrets; create the `production` 
 | `DEPLOY_SSH_KEY` | secret | yes | Private key (PEM/OpenSSH) for that user |
 | `DEPLOY_PORT` | secret | no | SSH port, default 22 |
 | `DEPLOY_KNOWN_HOSTS` | secret | yes | `known_hosts` line(s) for the VM (`ssh-keyscan -p PORT HOST`, verified out of band); there is no scan fallback |
-| `DEPLOY_PATH` | variable | no | Directory on the VM holding `compose.yaml`, `deploy/` and `deploy/.env` + `deploy/secrets/`, default `/opt/cc-compare` |
+| `DEPLOY_PATH` | variable | no | Directory on the VM holding `compose.yaml`, `deploy/` and `deploy/.env` + `deploy/secrets/`, default `/opt/cardmaxxing` |
 
 The VM runs the repo's own `compose.yaml` (which includes `deploy/docker-compose.yml`) at `DEPLOY_PATH`. App settings are in `deploy/.env` there and app secrets are files in `deploy/secrets/` (`postgres_password`, `app_token`, `openrouter_api_key`, `review_password`, `snapshot_signing_key`; created on the VM by `deploy/scripts/init-secrets.sh`). They never go through GitHub. The deploy job has `packages: read` and logs in to GHCR with the run's `GITHUB_TOKEN` (sent over SSH stdin, never on a command line) so that `docker pull` works, because new GHCR packages are private. The token expires after the run; make the packages public or use a long-lived pull credential on the VM if something later needs to pull on its own.
 
 Deploy steps:
 
 1. **Sync:** `compose.yaml` and `deploy/` are copied to `DEPLOY_PATH` with `tar` over SSH, excluding `deploy/.env`, `deploy/secrets`, `deploy/backups`, `deploy/state` and `deploy/build`. The VM therefore runs the Compose file and scripts of the same commit as the images. If `DEPLOY_PATH` is a git checkout, `git status` there shows those files as changed until the next `git pull`.
-2. **Switch:** `deploy/scripts/deploy.sh pull <owner/repo lower-cased> sha-<7 chars>` pulls `ghcr.io/<repo>/{api,scraper}:sha-<7>`, tags the running images `cardcatalog-{api,scraper}:previous`, retags the new ones `cardcatalog-{api,scraper}:latest` (the names the Compose file uses) and runs `docker compose up -d --no-build --remove-orphans --wait --wait-timeout 180 db api`.
+2. **Switch:** `deploy/scripts/deploy.sh pull <owner/repo lower-cased> sha-<7 chars>` pulls `ghcr.io/<repo>/{api,scraper}:sha-<7>`, tags the running images `cardmaxxing-{api,scraper}:previous`, retags the new ones `cardmaxxing-{api,scraper}:latest` (the names the Compose file uses) and runs `docker compose up -d --no-build --remove-orphans --wait --wait-timeout 180 db api`.
 3. **Roll back:** if the api is not healthy in time, the script retags `:previous` as `:latest`, starts the stack again and exits 1, which fails the job. `make rollback` on the VM does the same by hand.
 
 Images are pushed with tags `latest` (default branch), `sha-<7>`, and `<version>` and `<major>.<minor>` for `v*.*.*` tags. Deploys use the `deploy-production` concurrency group and run only after the `ci` job (the reusable `ci.yml`) passes.

@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.home
 
+import dev.thecodepapaya.cardmaxxing.theme.TileShape
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
@@ -521,7 +522,7 @@ internal fun HomeSkeleton(modifier: Modifier = Modifier) {
         SkeletonLine(0.3f, Modifier.gutter().padding(top = Spacing.xxl, bottom = Spacing.md), height = 12.dp)
         Column(Modifier.gutter().raisedSurface().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(Sizes.leading).skeleton(RoundedCornerShape(Sizes.leading * 0.32f)))
+                Box(Modifier.size(Sizes.leading).skeleton(TileShape))
                 Spacer(Modifier.width(Spacing.md))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     SkeletonLine(0.8f, height = 20.dp)

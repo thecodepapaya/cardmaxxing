@@ -3,10 +3,10 @@
 # Run on the VM from the deploy directory (CD calls it over SSH; also usable by hand).
 #
 #   deploy.sh pull IMAGE_REPO TAG   pull ghcr.io/IMAGE_REPO/{api,scraper}:TAG, retag them as
-#                                   cardcatalog-{api,scraper}:latest, then `up --wait`
-#   deploy.sh local                 use the cardcatalog-*:latest images already built here
+#                                   cardmaxxing-{api,scraper}:latest, then `up --wait`
+#   deploy.sh local                 use the cardmaxxing-*:latest images already built here
 #                                   (after `make images`), then `up --wait`
-#   deploy.sh rollback              go back to cardcatalog-*:previous
+#   deploy.sh rollback              go back to cardmaxxing-*:previous
 #
 # Before switching, the current :latest images are tagged :previous. If the api does not
 # become healthy within DEPLOY_WAIT (default 180 s), the :previous images are put back,
@@ -23,17 +23,17 @@ up() { compose up -d --no-build --remove-orphans --wait --wait-timeout "$WAIT" d
 
 retag() { # retag FROM_SUFFIX TO_SUFFIX
   for c in $COMPONENTS; do
-    if docker image inspect "cardcatalog-$c:$1" >/dev/null 2>&1; then
-      docker tag "cardcatalog-$c:$1" "cardcatalog-$c:$2"
+    if docker image inspect "cardmaxxing-$c:$1" >/dev/null 2>&1; then
+      docker tag "cardmaxxing-$c:$1" "cardmaxxing-$c:$2"
     fi
   done
 }
 
 save_previous() {
   for c in $COMPONENTS; do
-    if docker image inspect "cardcatalog-$c:latest" >/dev/null 2>&1; then
-      docker tag "cardcatalog-$c:latest" "cardcatalog-$c:previous"
-      log "saved cardcatalog-$c:previous ($(docker image inspect -f '{{.Id}}' "cardcatalog-$c:latest" | cut -c8-19))"
+    if docker image inspect "cardmaxxing-$c:latest" >/dev/null 2>&1; then
+      docker tag "cardmaxxing-$c:latest" "cardmaxxing-$c:previous"
+      log "saved cardmaxxing-$c:previous ($(docker image inspect -f '{{.Id}}' "cardmaxxing-$c:latest" | cut -c8-19))"
     fi
   done
 }
@@ -56,7 +56,7 @@ case "${1:-}" in
     repo="${2:?image repo, e.g. owner/repo}"; tag="${3:?tag, e.g. sha-abc1234}"
     for c in $COMPONENTS; do docker pull -q "ghcr.io/$repo/$c:$tag" >/dev/null; done
     save_previous
-    for c in $COMPONENTS; do docker tag "ghcr.io/$repo/$c:$tag" "cardcatalog-$c:latest"; done
+    for c in $COMPONENTS; do docker tag "ghcr.io/$repo/$c:$tag" "cardmaxxing-$c:latest"; done
     log "switching to ghcr.io/$repo/*:$tag"
     switch_and_wait
     ;;
@@ -69,7 +69,7 @@ case "${1:-}" in
     save_previous
     ;;
   rollback)
-    for c in $COMPONENTS; do docker image inspect "cardcatalog-$c:previous" >/dev/null 2>&1 || { err "no cardcatalog-$c:previous image"; exit 1; }; done
+    for c in $COMPONENTS; do docker image inspect "cardmaxxing-$c:previous" >/dev/null 2>&1 || { err "no cardmaxxing-$c:previous image"; exit 1; }; done
     retag previous latest
     log "rolled images back to :previous"
     up && log "rollback OK" && compose ps

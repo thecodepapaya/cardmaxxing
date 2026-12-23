@@ -44,9 +44,9 @@ app-test:
 
 # ---- Local database for development ----
 db-up:                                    ## throwaway Postgres on localhost:5432 (user app, password dev, db catalog)
-	docker run -d --name cardcatalog-dev-db -p 127.0.0.1:5432:5432 -e POSTGRES_USER=app -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=catalog postgres:18-alpine
+	docker run -d --name cardmaxxing-dev-db -p 127.0.0.1:5432:5432 -e POSTGRES_USER=app -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=catalog postgres:18-alpine
 db-down:
-	-docker rm -f cardcatalog-dev-db
+	-docker rm -f cardmaxxing-dev-db
 
 # The API applies SEEDS_DIR/*.sql only (no subdirectories). The seed SQL is generated
 # at the top level of db/seeds (db/seeds/README.md); this exports exactly the files the
@@ -61,11 +61,11 @@ seeds:                                    ## export the seed files the API image
 compose-config:                           ## validate the production Compose config (needs deploy/.env and deploy/secrets)
 	$(COMPOSE) --profile jobs config -q
 images:                                   ## build both images for this machine's architecture
-	docker build -f deploy/api.Dockerfile $(IMAGE_LABEL_ARGS) -t cardcatalog-api:latest .
-	docker build -f deploy/scraper.Dockerfile $(IMAGE_LABEL_ARGS) -t cardcatalog-scraper:latest .
+	docker build -f deploy/api.Dockerfile $(IMAGE_LABEL_ARGS) -t cardmaxxing-api:latest .
+	docker build -f deploy/scraper.Dockerfile $(IMAGE_LABEL_ARGS) -t cardmaxxing-scraper:latest .
 images-multiarch:                         ## build both for arm64+amd64 (needs a buildx builder with multi-platform support)
-	docker buildx build --platform $(PLATFORMS) -f deploy/api.Dockerfile $(IMAGE_LABEL_ARGS) -t cardcatalog-api:latest .
-	docker buildx build --platform $(PLATFORMS) -f deploy/scraper.Dockerfile $(IMAGE_LABEL_ARGS) -t cardcatalog-scraper:latest .
+	docker buildx build --platform $(PLATFORMS) -f deploy/api.Dockerfile $(IMAGE_LABEL_ARGS) -t cardmaxxing-api:latest .
+	docker buildx build --platform $(PLATFORMS) -f deploy/scraper.Dockerfile $(IMAGE_LABEL_ARGS) -t cardmaxxing-scraper:latest .
 secrets:                                  ## create deploy/secrets/* and fill SNAPSHOT_* / SECRETS_GID in deploy/.env (idempotent)
 	deploy/scripts/init-secrets.sh $(KEY_ID)
 up:                                       ## build images here, start db + api, roll back if the api never gets healthy

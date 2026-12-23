@@ -120,7 +120,7 @@ class OpenRouterClient:
             "Authorization": f"Bearer {self._settings.openrouter_api_key}",
             "Content-Type": "application/json",
             "User-Agent": self._settings.user_agent,
-            "X-Title": "cardcatalog-scraper",
+            "X-Title": "cardmaxxing-scraper",
         }
         last_error: LLMError | None = None
         for attempt in range(1, self._max_attempts + 1):

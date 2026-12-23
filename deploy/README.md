@@ -5,8 +5,8 @@ The server side runs on one Oracle Cloud free-tier ARM VM with Docker Compose:
 ```
 phone ──https──> Cloudflare ──https──> Nginx Proxy Manager (already on the VM, Docker)
                                              │  Docker network ${NPM_NETWORK}
-                                             ├─> cardcatalog-api:8080   public API
-                                             └─> cardcatalog-api:8081   review page (Basic auth)
+                                             ├─> cardmaxxing-api:8080   public API
+                                             └─> cardmaxxing-api:8081   review page (Basic auth)
                                    api ──(internal network "db")──> Postgres
            systemd timer (03:00 IST) ──> deploy/scripts/nightly.sh ──> scraper run + backup
 ```
@@ -27,7 +27,7 @@ Contents: [Files](#files) · [Commands](#commands) · [First deploy](#first-depl
 | `deploy/secrets/` | One file per secret: `postgres_password`, `app_token`, `openrouter_api_key`, `review_password`, `snapshot_signing_key`. Created by `init-secrets.sh`. Gitignored. |
 | `deploy/api.Dockerfile`, `deploy/scraper.Dockerfile` | Images. The build context is the repo root, filtered by the root `.dockerignore` allowlist. |
 | `deploy/scripts/` | `bootstrap-vm.sh`, `init-secrets.sh`, `deploy.sh` (switch images, roll back on failure), `nightly.sh`, `backup.sh`, `restore.sh`, `status.sh`, `gen-signing-key.sh`, `smoke.sh` (local only) |
-| `deploy/systemd/` | `cardcatalog-nightly.service` and `.timer` |
+| `deploy/systemd/` | `cardmaxxing-nightly.service` and `.timer` |
 | `deploy/compose.smoke.yml`, `deploy/smoke/` | Local smoke test only: an nginx stand-in for NPM behind Cloudflare, a fake OpenRouter and a docs server |
 | `deploy/backups/`, `deploy/state/` | Dumps, plus the nightly status file and locks, on the VM. Gitignored. |
 
@@ -54,7 +54,7 @@ Run from the repo root (on the VM, from `DEPLOY_PATH`).
 
 The VM already runs Docker and NPM. Shape assumption: Ampere A1, 1 OCPU, 6 GB RAM. The stack is limited to about 1.3 GB (db 768 MB, api 256 MB, scraper 1 GB while it runs).
 
-1. **Get the files onto the VM.** Clone the repo into a directory, for example `/opt/cc-compare`, as a normal user in the `docker` group (`sudo usermod -aG docker $USER`, then log in again). CD later keeps `compose.yaml` and `deploy/` there in sync.
+1. **Get the files onto the VM.** Clone the repo into a directory, for example `/opt/cardmaxxing`, as a normal user in the `docker` group (`sudo usermod -aG docker $USER`, then log in again). CD later keeps `compose.yaml` and `deploy/` there in sync.
 2. **Find NPM's network:** `docker network ls`. A stock NPM Compose project uses `<project>_default`, for example `npm_default`.
 3. **Settings:** `cp deploy/.env.example deploy/.env && chmod 600 deploy/.env`, then set:
    - `NPM_NETWORK`
@@ -81,7 +81,7 @@ NPM forwards to the api over the shared Docker network. The api publishes no hos
 
 - Details:
   - Scheme `http`
-  - Forward hostname `cardcatalog-api`, port `8080`
+  - Forward hostname `cardmaxxing-api`, port `8080`
   - **Block Common Exploits** on
   - Websockets off
   - Cache Assets **off**
@@ -108,7 +108,7 @@ NPM forwards to the api over the shared Docker network. The api publishes no hos
 
 **Proxy host 2: the review page** (`REVIEW_HOST`)
 
-- Forward to `cardcatalog-api`, port `8081`, scheme `http`, with the same SSL settings.
+- Forward to `cardmaxxing-api`, port `8081`, scheme `http`, with the same SSL settings.
 - Advanced:
 
   ```nginx
@@ -174,15 +174,15 @@ Also possible:
   - Add `ssl_client_certificate /data/custom_ssl/cloudflare-origin-pull-ca.pem; ssl_verify_client on;` to the proxy hosts' Advanced config.
   - Turn on "Authenticated Origin Pulls" in Cloudflare SSL/TLS → Origin Server.
   - This protects per hostname without touching the firewall.
-- **Cloudflare Tunnel (`cloudflared`):** strongest. It needs no inbound ports at all. Run `cloudflared` as a container on `NPM_NETWORK` (or point it straight at `cardcatalog-api`) and close 80/443 completely. This is a bigger change to the existing NPM set-up, so it is not the default.
+- **Cloudflare Tunnel (`cloudflared`):** strongest. It needs no inbound ports at all. Run `cloudflared` as a container on `NPM_NETWORK` (or point it straight at `cardmaxxing-api`) and close 80/443 completely. This is a bigger change to the existing NPM set-up, so it is not the default.
 
 ## Operations
 
-- **Nightly:** `cardcatalog-nightly.timer` runs `nightly.sh` at 21:30 UTC (03:00 IST). `Persistent=true` runs a missed night after a reboot.
+- **Nightly:** `cardmaxxing-nightly.timer` runs `nightly.sh` at 21:30 UTC (03:00 IST). `Persistent=true` runs a missed night after a reboot.
   - Lock: `deploy/state/nightly.lock` uses `flock` on Linux. A second start exits 75 with a clear log line.
   - The scraper is stopped after `NIGHTLY_TIMEOUT` (default 3h). The backup runs even if the scraper failed.
-  - Logs: `journalctl -u cardcatalog-nightly`. The last result is in `deploy/state/nightly.status`.
-  - Run it now: `sudo systemctl start cardcatalog-nightly`. Timer state: `systemctl list-timers cardcatalog-nightly.timer`.
+  - Logs: `journalctl -u cardmaxxing-nightly`. The last result is in `deploy/state/nightly.status`.
+  - Run it now: `sudo systemctl start cardmaxxing-nightly`. Timer state: `systemctl list-timers cardmaxxing-nightly.timer`.
 - **Noticing failure (no external services):** `make status` exits 1 and says why. It checks:
   - db and api health;
   - the API's `/status`, which is `stale` when the catalog has not been proven current within `STATUS_MAX_SNAPSHOT_AGE` (default 36h) and `failed` when the last run failed;
@@ -199,7 +199,7 @@ Also possible:
 - **Update:**
   - CD does it on every push to `main` (`.github/workflows/cd.yml`):
     1. syncs `compose.yaml` and `deploy/` (never `.env`, secrets, backups or state) into `DEPLOY_PATH`;
-    2. runs `deploy/scripts/deploy.sh pull <repo> sha-<7>`, which keeps the running images as `:previous`, pulls and retags the new ones as `cardcatalog-{api,scraper}:latest`, and runs `up --no-build --wait`;
+    2. runs `deploy/scripts/deploy.sh pull <repo> sha-<7>`, which keeps the running images as `:previous`, pulls and retags the new ones as `cardmaxxing-{api,scraper}:latest`, and runs `up --no-build --wait`;
     3. rolls back automatically, failing the job, if the api is not healthy within 180 s.
   - By hand: `git pull && make up`.
 - **Roll back by hand:** `make rollback` (`:previous`), or `deploy/scripts/deploy.sh pull <owner>/<repo> sha-<older>` for any older pushed image.

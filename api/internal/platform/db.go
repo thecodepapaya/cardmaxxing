@@ -20,7 +20,7 @@ func OpenPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	}
 	cfg.MaxConnIdleTime = 5 * time.Minute
 	cfg.HealthCheckPeriod = 30 * time.Second
-	cfg.ConnConfig.RuntimeParams["application_name"] = "cccompare-api"
+	cfg.ConnConfig.RuntimeParams["application_name"] = "cardmaxxing-api"
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

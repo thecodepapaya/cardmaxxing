@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"cccompare.app/api/internal/platform"
-	"cccompare.app/api/internal/ratelimit"
+	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
+	"thecodepapaya.dev/cardmaxxing/api/internal/ratelimit"
 )
 
 // Failed review logins allowed per client before 429: a bucket of

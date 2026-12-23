@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.spend
 
+import dev.thecodepapaya.cardmaxxing.theme.TileShape
+import dev.thecodepapaya.cardmaxxing.theme.ControlShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -395,7 +397,7 @@ private fun FilterRow(state: SpendUiState, openSheet: (SpendSheet) -> Unit, onCl
 }
 
 /**
- * One tap back to every card and rail: a surface-2 circle as tall as a chip, in a 48dp round target that sinks when
+ * One tap back to every card and rail: a surface-2 square as tall as a chip, in a 48dp round target that sinks when
  * pressed. It lays out as wide as the circle, so the circle sits on the gutter and the next chip is the usual 8dp away.
  */
 @Composable
@@ -409,12 +411,12 @@ private fun ClearFiltersButton(onClick: () -> Unit) {
                 layout(visual, p.height) { p.place(-(p.width - visual) / 2, 0) }
             }
             .size(Sizes.touch)
-            .clip(CircleShape)
+            .clip(ControlShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "Clear filters, show all cards and rails" },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(Sizes.chip).clip(CircleShape).background(s.surfaceContainer), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(Sizes.chip).clip(ControlShape).background(s.surfaceContainer), contentAlignment = Alignment.Center) {
             Icon(CcIcons.Close, contentDescription = null, Modifier.size(Sizes.iconSmall), tint = s.onSurface)
         }
     }
@@ -602,7 +604,7 @@ private fun CategorySheetHeader(txn: SpendTxn) {
 /** Skeleton shaped like the populated screen: filter pills, hero, the split under it, the breakdown switch, then rows. */
 @Composable
 private fun SpendSkeleton(modifier: Modifier = Modifier) {
-    val pill = RoundedCornerShape(percent = 50)
+    val pill = ControlShape
     Column(
         modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading spend" },
         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
@@ -619,7 +621,7 @@ private fun SpendSkeleton(modifier: Modifier = Modifier) {
             Box(Modifier.fillMaxWidth().height(8.dp).skeleton(pill))
             repeat(2) { i ->
                 Row(Modifier.height(Spacing.xl), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).skeleton(RoundedCornerShape(3.dp)))
+                    Box(Modifier.size(10.dp).skeleton(RoundedCornerShape(Radii.xs)))
                     Spacer(Modifier.width(Spacing.md))
                     SkeletonLine(if (i == 0) 0.3f else 0.2f, Modifier.weight(1f), height = 14.dp)
                     Box(Modifier.width(72.dp).height(14.dp).skeleton())
@@ -630,7 +632,7 @@ private fun SpendSkeleton(modifier: Modifier = Modifier) {
         Box(Modifier.gutter().fillMaxWidth().height(Sizes.touch).skeleton(pill))
         repeat(3) { i ->
             Row(Modifier.gutter().padding(vertical = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(Sizes.leading).skeleton(RoundedCornerShape(13.dp)))
+                Box(Modifier.size(Sizes.leading).skeleton(TileShape))
                 Spacer(Modifier.width(Spacing.md))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     SkeletonLine(listOf(0.55f, 0.4f, 0.48f)[i], height = 14.dp)

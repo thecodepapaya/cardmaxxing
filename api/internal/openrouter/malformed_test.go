@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"cccompare.app/api/internal/platform"
+	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
 )
 
 // TestMalformedProviderResponses: a 200 that is not a usable completion is

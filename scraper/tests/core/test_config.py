@@ -10,7 +10,7 @@ def test_defaults():
     assert s == Settings(database_url=BASE["DATABASE_URL"], openrouter_api_key="sk-test")
     assert s.openrouter_model == "openai/gpt-6-luna"
     assert s.openrouter_base_url == "https://openrouter.ai/api/v1"
-    assert s.user_agent == "cardcatalog-scraper/1.0"
+    assert s.user_agent == "cardmaxxing-scraper/1.0"
     assert s.log_level == "info"
     assert s.snapshot_signing_key is None and s.snapshot_key_id is None
 

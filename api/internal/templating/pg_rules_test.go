@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"cccompare.app/api/internal/openrouter"
-	"cccompare.app/api/internal/platform"
+	"thecodepapaya.dev/cardmaxxing/api/internal/openrouter"
+	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
 )
 
 // TestPGRepoDatabaseRefusesUnscrubbedText: the database repeats the

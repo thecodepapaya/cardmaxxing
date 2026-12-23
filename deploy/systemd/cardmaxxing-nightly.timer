@@ -1,6 +1,6 @@
 # 21:30 UTC = 03:00 IST. Persistent=true runs a missed night after a reboot.
 [Unit]
-Description=cardcatalog nightly run (03:00 IST)
+Description=CardMaxxing nightly run (03:00 IST)
 
 [Timer]
 OnCalendar=*-*-* 21:30:00 UTC

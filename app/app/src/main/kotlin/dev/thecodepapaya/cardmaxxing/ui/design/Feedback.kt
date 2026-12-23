@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.design
 
+import dev.thecodepapaya.cardmaxxing.theme.TileShape
+import dev.thecodepapaya.cardmaxxing.theme.ControlShape
 import android.annotation.SuppressLint
 
 import androidx.compose.runtime.getValue
@@ -94,7 +96,7 @@ fun Banner(
     Box(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Radii.md + 2.dp))
+            .clip(RoundedCornerShape(Radii.md))
             .background(c.container)
             .rowClick(onClick, null)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
@@ -190,7 +192,7 @@ fun ErrorState(
  * sits on screen). 1.6s per sweep, eased, low contrast on dark. Draw-phase only; static when motion is reduced.
  * Apply to placeholder boxes shaped like the content they stand for.
  */
-fun Modifier.skeleton(shape: Shape = RoundedCornerShape(8.dp)): Modifier = clip(shape) then SkeletonElement
+fun Modifier.skeleton(shape: Shape = ControlShape): Modifier = clip(shape) then SkeletonElement
 
 private object SkeletonElement : ModifierNodeElement<SkeletonNode>() {
     override fun create() = SkeletonNode()
@@ -252,7 +254,7 @@ fun SkeletonLine(widthFraction: Float, modifier: Modifier = Modifier, height: Dp
 fun SkeletonRow(modifier: Modifier = Modifier, seed: Int = 0) {
     val widths = floatArrayOf(0.62f, 0.48f, 0.7f, 0.55f)
     Row(modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(40.dp).skeleton(RoundedCornerShape(13.dp)))
+        Box(Modifier.size(40.dp).skeleton(TileShape))
         Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             SkeletonLine(widths[seed % widths.size], height = 14.dp)

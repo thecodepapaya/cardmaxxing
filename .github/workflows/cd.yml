@@ -147,7 +147,7 @@ jobs:
       DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
       DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
       DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/cc-compare' }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/cardmaxxing' }}
       GHCR_USER: ${{ github.actor }}
       GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -183,7 +183,7 @@ jobs:
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
           cd "$DEPLOY_PATH"
           # Pulls ghcr.io/<repo>/{api,scraper}:<tag>, keeps the running images as :previous,
-          # retags the new ones as cardcatalog-{api,scraper}:latest (the names compose.yaml uses),
+          # retags the new ones as cardmaxxing-{api,scraper}:latest (the names compose.yaml uses),
           # runs `docker compose up -d --no-build --wait` and rolls back to :previous (exit 1)
           # if the api is not healthy within DEPLOY_WAIT seconds. See deploy/README.md.
           rc=0

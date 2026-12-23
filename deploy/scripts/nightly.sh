@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Nightly job: scraper run, then database backup. Run by the systemd timer
-# deploy/systemd/cardcatalog-nightly.timer (or by hand / `make nightly`).
+# deploy/systemd/cardmaxxing-nightly.timer (or by hand / `make nightly`).
 #
 # - One run at a time: a lock (deploy/state/nightly.lock) makes a second
 #   concurrent start exit 75 immediately with a clear log line.
 # - The scraper run is killed after NIGHTLY_TIMEOUT (default 3h).
 # - The backup runs even if the scraper failed.
 # - Exit 0 only if both succeeded. Every line goes to stdout/stderr with a UTC
-#   timestamp; under systemd that is the journal (journalctl -u cardcatalog-nightly).
+#   timestamp; under systemd that is the journal (journalctl -u cardmaxxing-nightly).
 # - deploy/state/nightly.status records the last start/end/result and the last
 #   success; `make status` reads it.
 #
-# Uses the cardcatalog-scraper:latest image already on the host (no --build):
+# Uses the cardmaxxing-scraper:latest image already on the host (no --build):
 # CD pulls and retags it; before the first deploy Compose builds it if missing.
 set -uo pipefail
 export LOG_TAG=nightly
@@ -39,7 +39,7 @@ if [ ! -s "$secrets_dir/snapshot_signing_key" ]; then
   scraper_rc=2
 else
   limit="$(to_seconds "${NIGHTLY_TIMEOUT:-3h}")"
-  name="cardcatalog-nightly-$(date -u +%Y%m%dT%H%M%S)"
+  name="cardmaxxing-nightly-$(date -u +%Y%m%dT%H%M%S)"
   log "scraper run starting (container $name, timeout ${limit}s)"
   compose --profile jobs run --rm --name "$name" scraper run 9>&- &
   pid=$!

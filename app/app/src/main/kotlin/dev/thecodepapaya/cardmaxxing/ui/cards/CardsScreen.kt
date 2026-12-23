@@ -382,7 +382,7 @@ private fun CardsSkeleton(modifier: Modifier = Modifier) {
         SkeletonLine(0.32f, Modifier.gutter().padding(top = Spacing.xl, bottom = Spacing.md), height = 14.dp)
         CcCard(Modifier.gutter(), contentPadding = PaddingValues(Spacing.lg), spacing = Spacing.lg) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(width = HeroFace, height = HeroFace / 1.586f).skeleton(RoundedCornerShape(HeroFace * 0.12f)))
+                Box(Modifier.size(width = HeroFace, height = HeroFace / 1.586f).skeleton(RoundedCornerShape(HeroFace * 0.06f)))
                 Spacer(Modifier.width(Spacing.lg))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     SkeletonLine(0.8f, height = 14.dp)
@@ -405,7 +405,7 @@ private fun SkeletonCardRow(seed: Int) {
         Modifier.fillMaxWidth().height(88.dp).padding(horizontal = Spacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(width = CardFaceRow, height = CardFaceRow / 1.586f).skeleton(RoundedCornerShape(CardFaceRow * 0.12f)))
+        Box(Modifier.size(width = CardFaceRow, height = CardFaceRow / 1.586f).skeleton(RoundedCornerShape(CardFaceRow * 0.06f)))
         Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             SkeletonLine(widths[seed % widths.size], height = 14.dp)

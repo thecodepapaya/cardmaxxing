@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"cccompare.app/api/internal/platform"
+	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
 )
 
 const testReviewPassword = "correct-horse-battery-staple"

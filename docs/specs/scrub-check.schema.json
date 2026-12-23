@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://cc-compare.invalid/specs/scrub-check.schema.json",
+  "$id": "https://thecodepapaya.dev/cardmaxxing/specs/scrub-check.schema.json",
   "title": "Scrubbed-text check rules, format version 1",
   "description": "Structure of docs/specs/scrub-check/scrub-check.json (the root) and of the conformance fixtures in docs/specs/fixtures/scrub/ ($defs/fixture_file). Semantics: scrub-check.md.",
   "type": "object",

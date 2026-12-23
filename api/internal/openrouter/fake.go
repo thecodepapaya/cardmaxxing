@@ -5,7 +5,7 @@ import (
 	"errors"
 	"sync"
 
-	"cccompare.app/api/internal/platform"
+	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
 )
 
 // Fake is an in-memory platform.LLM for tests. It never touches the network.

@@ -8,7 +8,7 @@
 #   docker compose ps / logs -f api / down
 #
 # `make up`, `make status`, `make backup` etc. wrap the same commands.
-name: cardcatalog
+name: cardmaxxing
 include:
   - path: deploy/docker-compose.yml
     env_file: deploy/.env

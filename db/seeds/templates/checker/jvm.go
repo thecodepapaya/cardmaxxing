@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"cccompare.app/db/seeds/templates/checker/tpl"
+	"thecodepapaya.dev/cardmaxxing/db/seeds/templates/checker/tpl"
 )
 
 // runJVMCases prints one line per (sample, template tried): the pattern, the

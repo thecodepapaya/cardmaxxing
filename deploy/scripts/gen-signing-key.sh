@@ -15,8 +15,8 @@ if command -v openssl >/dev/null && PEM="$(openssl genpkey -algorithm ED25519 2>
 else
   # openssl without Ed25519 (e.g. macOS LibreSSL): use the scraper's own keygen via Docker.
   cd "$(dirname "$0")/../.."
-  docker build -q -f deploy/scraper.Dockerfile -t cardcatalog-scraper:latest . >/dev/null
-  JSON="$(docker run --rm cardcatalog-scraper:latest keygen --key-id "$KEY_ID")"
+  docker build -q -f deploy/scraper.Dockerfile -t cardmaxxing-scraper:latest . >/dev/null
+  JSON="$(docker run --rm cardmaxxing-scraper:latest keygen --key-id "$KEY_ID")"
   SEED_B64="$(printf '%s' "$JSON" | python3 -c 'import json,sys;print(json.load(sys.stdin)["private_seed_base64"])')"
   PUB_B64="$(printf '%s' "$JSON" | python3 -c 'import json,sys;print(json.load(sys.stdin)["public_key_base64"])')"
 fi

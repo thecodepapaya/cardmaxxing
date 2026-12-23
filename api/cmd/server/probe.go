@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"cccompare.app/api/internal/platform"
+	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
 )
 
 // Probe timeouts: healthcheck runs as the container HEALTHCHECK (distroless

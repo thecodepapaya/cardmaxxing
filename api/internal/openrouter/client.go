@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"cccompare.app/api/internal/platform"
+	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
 )
 
 // DefaultTimeout is the per-request timeout of the client New builds when hc

@@ -1,3 +1,3 @@
-module cccompare.app/tools/fake-openrouter
+module thecodepapaya.dev/cardmaxxing/tools/fake-openrouter
 
 go 1.27

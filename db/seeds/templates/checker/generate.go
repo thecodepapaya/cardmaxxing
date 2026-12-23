@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"cccompare.app/db/seeds/templates/checker/tpl"
+	"thecodepapaya.dev/cardmaxxing/db/seeds/templates/checker/tpl"
 )
 
 // SampleRun is the outcome of running one sample against the whole library.

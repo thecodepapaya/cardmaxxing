@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://cccompare.app/specs/catalog.schema.json",
+  "$id": "https://thecodepapaya.dev/cardmaxxing/specs/catalog.schema.json",
   "title": "Catalog snapshot",
   "description": "The signed catalog snapshot the phone downloads. Binding contract: see docs/specs/catalog-schema.md for semantics and the cross-reference rules this schema cannot express.",
   "type": "object",

@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"cccompare.app/api/internal/templates"
+	"thecodepapaya.dev/cardmaxxing/api/internal/templates"
 )
 
 type tplRow struct {

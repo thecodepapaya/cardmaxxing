@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"cccompare.app/api/internal/platform"
+	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
 )
 
 const (

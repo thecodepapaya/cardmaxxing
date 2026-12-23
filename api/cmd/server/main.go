@@ -18,12 +18,12 @@ import (
 	"syscall"
 	"time"
 
-	"cccompare.app/api/internal/catalog"
-	"cccompare.app/api/internal/openrouter"
-	"cccompare.app/api/internal/platform"
-	"cccompare.app/api/internal/review"
-	"cccompare.app/api/internal/templates"
-	"cccompare.app/api/internal/templating"
+	"thecodepapaya.dev/cardmaxxing/api/internal/catalog"
+	"thecodepapaya.dev/cardmaxxing/api/internal/openrouter"
+	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
+	"thecodepapaya.dev/cardmaxxing/api/internal/review"
+	"thecodepapaya.dev/cardmaxxing/api/internal/templates"
+	"thecodepapaya.dev/cardmaxxing/api/internal/templating"
 )
 
 func main() {

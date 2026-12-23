@@ -138,7 +138,7 @@ def fetch_sources(
     """
     if renderer is None:
         renderer = default_renderer(
-            user_agent=http.headers.get("User-Agent", "cardcatalog-scraper/1.0")
+            user_agent=http.headers.get("User-Agent", "cardmaxxing-scraper/1.0")
         )
     fetcher = PoliteFetcher(http, delay=delay, sleep=sleep)
 

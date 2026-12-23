@@ -63,6 +63,7 @@ fun BenefitCard(
     supporting: String? = null,
     count: Int? = null,
     countCaption: String? = null,
+    countTotal: Int? = null,
     caption: String? = null,
     progress: (@Composable () -> Unit)? = null,
     actionLabel: String? = null,
@@ -74,7 +75,7 @@ fun BenefitCard(
     val hasAction = actionLabel != null && onAction != null
     CcCard(modifier, onClick = onClick, onClickLabel = onClickLabel, spacing = Spacing.md) {
         BenefitHeader(icon, statusTone, headline, supporting, chevronTurn = null)
-        BenefitFigure(status, statusTone, count, countCaption, progress)
+        BenefitFigure(status, statusTone, count, countCaption, countTotal, progress)
         BenefitDetails(status, statusTone, explanation, caption.takeIf { !hasAction }, showChip = count != null || progress != null)
         if (hasAction) BenefitAction(actionLabel!!, onAction!!, actionDescription, caption, enabled = true)
     }
@@ -101,6 +102,7 @@ fun BenefitItem(
     supporting: String? = null,
     count: Int? = null,
     countCaption: String? = null,
+    countTotal: Int? = null,
     caption: String? = null,
     progress: (@Composable () -> Unit)? = null,
     actionLabel: String? = null,
@@ -117,7 +119,7 @@ fun BenefitItem(
         spacing = Spacing.md,
     ) {
         BenefitHeader(icon, statusTone, headline, supporting, chevronTurn = { turn })
-        BenefitFigure(status, statusTone, count, countCaption, progress)
+        BenefitFigure(status, statusTone, count, countCaption, countTotal, progress)
         AnimatedReveal(expanded) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                 BenefitDetails(status, statusTone, explanation, caption.takeIf { !hasAction }, showChip = count != null || progress != null)
@@ -157,11 +159,12 @@ private fun BenefitHeader(icon: ImageVector, tone: Tone, headline: String, suppo
 }
 
 /**
- * The one figure: a rolling count with its caption (a used-up 0 drawn muted, so "nothing left" does not shout),
+ * The one figure: a rolling count with its caption (a used-up 0 drawn muted, so "nothing left" does not shout) and,
+ * when the quota is known, a [LevelMeter] of it at the end of the line,
  * else the progress slot, else the status chip. TalkBack reads count and caption as one sentence.
  */
 @Composable
-private fun BenefitFigure(status: String, tone: Tone, count: Int?, countCaption: String?, progress: (@Composable () -> Unit)?) {
+private fun BenefitFigure(status: String, tone: Tone, count: Int?, countCaption: String?, countTotal: Int?, progress: (@Composable () -> Unit)?) {
     when {
         count != null -> Row(Modifier.clearAndSetSemantics { contentDescription = "$count ${countCaption.orEmpty()}".trim() }) {
             RollingCount(
@@ -173,6 +176,11 @@ private fun BenefitFigure(status: String, tone: Tone, count: Int?, countCaption:
             countCaption?.let {
                 Spacer(Modifier.width(Spacing.sm))
                 Text(it, Modifier.alignByBaseline().weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // The quota as a level meter: one slanted bar per visit, lit for those left (the brand motif).
+            if (countTotal != null && countTotal in 1..MAX_BARS) {
+                Spacer(Modifier.width(Spacing.md))
+                LevelMeter(count, countTotal, Modifier.align(Alignment.CenterVertically))
             }
         }
         progress != null -> progress()

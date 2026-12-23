@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.onboarding
 
+import dev.thecodepapaya.cardmaxxing.theme.TileShape
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -438,7 +439,7 @@ private fun SetupSkeleton(modifier: Modifier = Modifier) {
 @Composable
 private fun SkeletonPointRow() {
     Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md), verticalAlignment = Alignment.Top) {
-        Box(Modifier.size(Sizes.leading).skeleton(RoundedCornerShape(12.dp)))
+        Box(Modifier.size(Sizes.leading).skeleton(TileShape))
         Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f).padding(top = 3.dp), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             SkeletonLine(0.4f, height = 14.dp)

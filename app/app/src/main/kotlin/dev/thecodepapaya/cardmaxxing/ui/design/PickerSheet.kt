@@ -130,7 +130,7 @@ fun ChoiceRow(
 ) {
     val s = MaterialTheme.colorScheme
     val haptics = rememberHaptics()
-    val shape = RoundedCornerShape(Radii.md + 2.dp)
+    val shape = RoundedCornerShape(Radii.md)
     val bg by animateColorAsState(if (selected) s.primaryContainer.copy(alpha = if (CcTheme.colors.isDark) 0.55f else 0.7f) else Color.Transparent, Motion.standard(Motion.SHORT), label = "choiceBg")
     val border by animateColorAsState(if (selected) s.primary.copy(alpha = 0.55f) else Color.Transparent, Motion.standard(Motion.SHORT), label = "choiceBorder")
     Row(

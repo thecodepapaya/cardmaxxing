@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"cccompare.app/api/internal/platform"
+	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
 )
 
 // Status is the body of GET /status on the internal listener: a

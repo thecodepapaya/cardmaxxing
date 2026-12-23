@@ -5,7 +5,7 @@
 # env, creates a stand-in for Nginx Proxy Manager's Docker network, and brings up
 # db + api from deploy/docker-compose.yml plus, from deploy/compose.smoke.yml, an
 # nginx acting as NPM behind Cloudflare, a fake OpenRouter and a static server for
-# synthetic issuer documents, under the Compose project cardcatalog-smoke. Then:
+# synthetic issuer documents, under the Compose project cardmaxxing-smoke. Then:
 #   - migrations, seeds, restart idempotence
 #   - public API through the proxy, cache headers
 #   - review page through the proxy: Basic auth, CSRF, allowed host
@@ -26,7 +26,7 @@ cd "$(dirname "$0")/../.."
 
 KEEP=0
 [ "${1:-}" = "--keep" ] && KEEP=1
-PROJECT="${SMOKE_PROJECT:-cardcatalog-smoke}"
+PROJECT="${SMOKE_PROJECT:-cardmaxxing-smoke}"
 WORK="$(mktemp -d)"
 ENV_FILE="$WORK/smoke.env"
 NPM_NET="${PROJECT}-npm"
@@ -59,13 +59,13 @@ cleanup() {
 trap cleanup EXIT
 
 step "build images"
-docker build -q -f deploy/api.Dockerfile -t cardcatalog-api:latest . >/dev/null
-docker build -q -f deploy/scraper.Dockerfile -t cardcatalog-scraper:latest . >/dev/null
+docker build -q -f deploy/api.Dockerfile -t cardmaxxing-api:latest . >/dev/null
+docker build -q -f deploy/scraper.Dockerfile -t cardmaxxing-scraper:latest . >/dev/null
 docker build -q -f deploy/api.Dockerfile --target seeds-export --output "type=local,dest=$WORK/seeds" . >/dev/null
-pass "cardcatalog-api:latest and cardcatalog-scraper:latest built"
+pass "cardmaxxing-api:latest and cardmaxxing-scraper:latest built"
 
 step "throwaway secrets and settings"
-KEY_JSON="$(docker run --rm cardcatalog-scraper:latest keygen --key-id smoke-local)"
+KEY_JSON="$(docker run --rm cardmaxxing-scraper:latest keygen --key-id smoke-local)"
 key_field() { printf '%s' "$KEY_JSON" | python3 -c "import json,sys;print(json.load(sys.stdin)['$1'])"; }
 NPM_PORT="$(free_port)"
 APP_TOKEN="$(openssl rand -hex 24)"
@@ -195,7 +195,7 @@ case "$m" in *snapshot_signing_key*) fail "signing key mounted into the api ($m)
 envs="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$("${DC[@]}" ps -q api)" "$("${DC[@]}" ps -q db)")"
 leak=0; for v in "$APP_TOKEN" "$REVIEW_PW" "$PG_PW"; do printf '%s' "$envs" | grep -qF "$v" && leak=1; done
 [ "$leak" = 0 ] && pass "no secret value in the containers' environment (docker inspect)" || fail "secret visible in docker inspect env"
-for img in cardcatalog-api:latest cardcatalog-scraper:latest; do
+for img in cardmaxxing-api:latest cardmaxxing-scraper:latest; do
   hist="$(docker history --no-trunc "$img" 2>/dev/null)"
   leak=0; for v in "$APP_TOKEN" "$REVIEW_PW" "$PG_PW" fake-key-for-smoke-only; do printf '%s' "$hist" | grep -qF "$v" && leak=1; done
   [ "$leak" = 0 ] && pass "no secret in $img layers/history" || fail "secret in $img history"

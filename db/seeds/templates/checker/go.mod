@@ -1,4 +1,4 @@
-module cccompare.app/db/seeds/templates/checker
+module thecodepapaya.dev/cardmaxxing/db/seeds/templates/checker
 
 go 1.27
 

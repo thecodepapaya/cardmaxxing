@@ -92,7 +92,7 @@ def site() -> Iterator[LocalSite]:
 
 @pytest.fixture
 def client() -> Iterator[httpx.Client]:
-    with httpx.Client(headers={"User-Agent": "cardcatalog-scraper/test"}) as c:
+    with httpx.Client(headers={"User-Agent": "cardmaxxing-scraper/test"}) as c:
         yield c
 
 

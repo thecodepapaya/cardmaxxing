@@ -63,7 +63,7 @@ def test_request_shape_and_parse():
     req = seen[0]
     assert str(req.url) == "http://openrouter.test/api/v1/chat/completions"
     assert req.headers["authorization"] == "Bearer sk-fake"
-    assert req.headers["user-agent"] == "cardcatalog-scraper/1.0"
+    assert req.headers["user-agent"] == "cardmaxxing-scraper/1.0"
     body = json.loads(req.content)
     assert body["model"] == "openai/gpt-6-luna"
     assert body["messages"] == [

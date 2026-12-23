@@ -177,7 +177,7 @@ def run_stages(
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="scraper", description="Nightly card-catalog pipeline.")
+    parser = argparse.ArgumentParser(prog="scraper", description="Nightly CardMaxxing catalog pipeline.")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("run", aliases=["nightly"], help="run every stage in order for tonight")
     for name in PIPELINE:

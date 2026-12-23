@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"cccompare.app/db/seeds/templates/checker/tpl"
+	"thecodepapaya.dev/cardmaxxing/db/seeds/templates/checker/tpl"
 )
 
 // Registry is senders.json.
