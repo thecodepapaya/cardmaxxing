@@ -59,6 +59,18 @@ object Sizes {
     /** Progress bar thickness. */
     val progress: Dp = 6.dp
     val hairline: Dp = 1.dp
+
+    // The slant motif (ui-design.md section 6, "Slant").
+    /** Height of the slanted tick that leads a section header or hero label. */
+    val tick: Dp = 12.dp
+    /** Height of a level meter beside a count in a card (benefit cards, Home's headline). */
+    val meter: Dp = 28.dp
+    /** Height of a level meter beside a hero count (Benefits). */
+    val meterHero: Dp = 44.dp
+    /** Height of the meter that stands for an empty, error or done state. */
+    val meterGlyph: Dp = 56.dp
+    /** Height of a segmented track (spend to unlock, earn caps, the billing cycle). */
+    val segmentTrack: Dp = 12.dp
 }
 
 /**

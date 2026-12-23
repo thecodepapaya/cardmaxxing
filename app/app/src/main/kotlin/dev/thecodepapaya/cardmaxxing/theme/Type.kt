@@ -84,7 +84,7 @@ data class CcNumberStyles(
 )
 
 internal val CcNumbers = CcNumberStyles(
-    hero = style(DisplayFace, 44, 48, FontWeight.ExtraBold, -0.05, NUM),
+    hero = style(DisplayFace, 52, 56, FontWeight.ExtraBold, -0.055, NUM),
     large = style(DisplayFace, 28, 32, FontWeight.ExtraBold, -0.04, NUM),
     row = style(DisplayFace, 16, 22, FontWeight.Bold, -0.02, NUM),
     small = style(DisplayFace, 13, 18, FontWeight.SemiBold, 0.0, NUM),
