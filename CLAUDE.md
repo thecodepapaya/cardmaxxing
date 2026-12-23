@@ -8,7 +8,7 @@ Every component is built and tested: the Go API, the Python scraper, Postgres mi
 
 - The UI follows the design system in [docs/specs/ui-design.md](docs/specs/ui-design.md); change the spec first.
 - Last full check, 2026-12-23: Go, scraper, Kotlin unit tests, lint, contract checker, end-to-end, Compose smoke and 12 emulator tests all passed. Nothing has run on a physical phone, and CI/CD has never run on GitHub (no remote yet).
-- Deployment to the Oracle VM is scripted but waits on the user's infrastructure and secrets (D13, `.github/README.md`).
+- Deployment to the Oracle VM is production-ready in the repo (runbook and checklist: [deploy/README.md](deploy/README.md)) but waits on the user's infrastructure: Cloudflare, Nginx Proxy Manager proxy hosts, VM secrets, GitHub deploy secrets.
 - Open questions and unconfirmed proposals are in [docs/notes/decisions.md](docs/notes/decisions.md).
 
 ## Commands
@@ -17,7 +17,7 @@ Every component is built and tested: the Go API, the Python scraper, Postgres mi
 
 ### Go API (`api/`)
 
-- Build: `make api-build` (writes `api/bin/server`). Run: `make api-run` (needs the env in `deploy/.env.example`).
+- Build: `make api-build` (writes `api/bin/server`). Run: `make api-run` (needs the env in docs/specs/server-interfaces.md section 2; secrets may come from `<NAME>_FILE`).
 - Lint: `cd api && go vet ./...` and `golangci-lint run` (v2; CI runs it on `api/` and both `tools/` modules).
 - Test: `make api-test`, or `cd api && go test ./...`. One test: `cd api && go test ./internal/ratelimit -run TestBurstThenRefill`.
 - The scrubbed-text rules are embedded from a copy: after editing `docs/specs/scrub-check/scrub-check.json`, run `cd api && go generate ./internal/scrubcheck` (a test and spec-check fail while the copy differs). The app's generated fixture is refreshed with `UPDATE_SCRUB_FIXTURES=1 ./gradlew --no-daemon :app:testDebugUnitTest --tests '*ScrubbedPayloadGuardRulesTest*'` (see docs/specs/scrub-check.md).
@@ -57,7 +57,14 @@ export JAVA_HOME=<jdk 21 home> ANDROID_HOME=<android sdk> GRADLE_USER_HOME=<grad
 - Contract checker: `cd tools/spec-check && go run .`. With `SPEC_CHECK_DATABASE_URL` (or `-db URL`) it also applies migrations and seeds to a scratch schema.
 - Tool tests: `go test ./...` in `tools/spec-check` and `tools/fake-openrouter`.
 - End-to-end (scraper → Postgres → API, fake model, synthetic documents): `tests/e2e/run.sh` (needs Docker, Go, uv; `--keep` leaves it running).
-- Compose smoke test of the deployed stack, removed afterwards: `make smoke`. `make compose-config` validates the Compose file.
+- Compose smoke test of the production stack (NPM stand-in, test secrets, hardening, nightly lock, backup and restore), removed afterwards: `make smoke`.
+- Workflows: `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest`; deploy scripts: the same image with `--entrypoint shellcheck ... -x -S warning deploy/scripts/*.sh`.
+
+### Production deploy (`compose.yaml`, `deploy/`)
+
+- Entry point: `compose.yaml` at the root includes `deploy/docker-compose.yml` with `deploy/.env`; plain `docker compose ...` from the root acts on production. Runbook, NPM/Cloudflare settings and checklist: [deploy/README.md](deploy/README.md).
+- `make secrets` (files in `deploy/secrets/`), `make up` (build, start, roll back if unhealthy), `make status`, `make logs`, `make backup`, `make restore-verify`, `make rollback`, `make down`. `make compose-config` validates (needs `deploy/.env` and the secret files).
+- No Caddy: TLS and ports 80/443 belong to the VM's existing Nginx Proxy Manager behind Cloudflare; the api joins NPM's Docker network (`NPM_NETWORK`) and publishes no host port.
 
 ## Architecture in the code
 
@@ -67,10 +74,10 @@ Design and reasons are in [docs/notes/architecture.md](docs/notes/architecture.m
 
 **Components.**
 
-- `api/`: one Go module. `cmd/server` wires feature packages in `internal/` (`catalog`, `templates`, `templating`, `review`, `ratelimit`, `openrouter`), each with a `Register` function; `internal/platform` holds config, the database pool, the migrations runner and HTTP helpers. Public API on `:8080`; the review page on `127.0.0.1:8081` only.
+- `api/`: one Go module. `cmd/server` wires feature packages in `internal/` (`catalog`, `templates`, `templating`, `review`, `ratelimit`, `openrouter`), each with a `Register` function; `internal/platform` holds config, the database pool, the migrations runner and HTTP helpers. Public API on `:8080`; the review page on its own listener (`127.0.0.1:8081` by default; in Compose `:8081`, served by Nginx Proxy Manager on its own hostname and then HTTP Basic auth is mandatory). `cmd/server` also has `healthcheck` and `status` subcommands for the distroless image.
 - `scraper/`: one uv project. `scraper run` runs the stages in order: `fetch`, `extract`, `reconcile`, `publish`, `lounges`, `snapshot` (the last is in `scraper/publish`). `scraper/core` holds config, db, the OpenRouter client, keys and the CLI.
 - `app/`: one Gradle build. Plain JVM modules `core-model` (types, ports, JSON), `core-parsing`, `core-domain` (balances, billing cycles, UPI dedup, spend), `core-benefits`, `core-merchant`; the Android module `app` has packages `data`, `sms`, `llm`, `net`, `ui`.
-- `deploy/`: Compose (db, api, Caddy for TLS, scraper under profile `jobs`), Dockerfiles, nightly/backup/smoke/keygen scripts. `.github/` builds images to GHCR and deploys over SSH.
+- `deploy/`: Compose (db on an internal network, api on NPM's network, scraper under profile `jobs`), secrets as files, hardened containers, Dockerfiles, scripts (init-secrets, deploy with rollback, nightly with lock, backup, restore, status, smoke, keygen), systemd timer. `.github/` builds images to GHCR and deploys over SSH.
 
 **Catalog snapshot flow.** The scraper turns cited facts into a snapshot, signs it with Ed25519 (`SNAPSHOT_SIGNING_KEY`, scraper only) and stores bytes plus signature envelope in `catalog_snapshots`. The API checks the signature against `SNAPSHOT_PUBLIC_KEY` and serves the bytes unchanged (`GET /v1/catalog/*`). The app's daily `DailySyncWorker` downloads it, `SignedSnapshotVerifier` checks key id, size, SHA-256 and signature against the keys built in through `ccCatalogKeys`, then the schema and cross-reference rules, and only then installs it.
 
@@ -94,7 +101,7 @@ The JDK, Gradle cache and Android SDK (no emulator) were reinstalled in `.tools/
 
 ## What this is
 
-A personal spend and card-benefits tracker for India, Android only. It may be open-sourced later. It covers credit cards, debit cards and UPI, and it:
+The Android app is called CardMaxxing (package `dev.thecodepapaya.cardmaxxing`); the repo folder and server-side names keep the old working names. A personal spend and card-benefits tracker for India, Android only. It may be open-sourced later. It covers credit cards, debit cards and UPI, and it:
 
 - tracks which card products the user holds (picked manually from a catalog)
 - detects cards and transactions from bank SMS

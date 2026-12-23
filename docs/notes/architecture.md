@@ -31,9 +31,9 @@ See [system-design.md](system-design.md) for the diagrams.
 - Serves the catalog snapshot and changelog to the phone. It checks each snapshot's signature with the public key, then serves the stored bytes unchanged; it never signs.
 - Serves SMS templates to the phone, as a delta by version.
 - Generates an SMS template from a scrubbed message, through OpenRouter. The endpoint needs the app token and is rate limited per client plus a daily cap on model calls.
-- Backs the internal review page and the change ledger. The page listens on the VM's loopback only.
+- Backs the internal review page and the change ledger. The page has its own listener. In production Nginx Proxy Manager serves it on its own hostname, and the API then requires HTTP Basic auth (it refuses to start without a password off loopback). Owner decision, 2026-12-23 (D74).
 - Owns and applies database migrations and then the seed files at start-up, since two services share one database.
-- Sits behind Caddy, which terminates TLS.
+- Sits behind the VM's existing Nginx Proxy Manager, which sits behind Cloudflare. TLS ends at Cloudflare and again at NPM (D74).
 
 ## Catalog pipeline
 
@@ -130,7 +130,7 @@ Scrubbing accuracy: pattern rules catch numbers and dates reliably but can miss 
 
 Room for a model later: scrubbing and likely-event detection each sit behind an interface, so a small on-device model (TensorFlow Lite, now LiteRT, or similar) can replace or assist the rules without changing the rest of the pipeline.
 
-The endpoint spends the owner's OpenRouter key, so it requires the app token and is rate limited: a per-client token bucket plus a daily cap on model calls. Behind Caddy the client is the last `X-Forwarded-For` entry; otherwise the connection address.
+The endpoint spends the owner's OpenRouter key, so it requires the app token and is rate limited: a per-client token bucket plus a daily cap on model calls. Behind Cloudflare and NPM the client is `CF-Connecting-IP` (`CLIENT_IP_HEADER`), trusted only from a private peer. Without that setting it is the last `X-Forwarded-For` entry from a private peer, otherwise the connection address. The header is only trustworthy if the origin accepts traffic from Cloudflare alone (D63, deploy/README.md "Origin lock-down").
 
 ### Encryption
 
@@ -173,16 +173,21 @@ Spend, refund or reversal, payment received, statement generated, due reminder, 
 - Evaluates rules as of a date, using their effective dates.
 - Usage comes from voucher SMS or a manual log.
 
-### Not in scope for now
-
-- Backups.
-
 ## Hosting notes
 
-- Compose runs Postgres, the API, Caddy (TLS in front of the API) and the scraper (profile `jobs`, never started by `up`).
-- Free-tier VMs can be reclaimed, so Postgres is dumped nightly to Oracle object storage. Host cron runs `deploy/scripts/nightly.sh`: the scraper, then the backup, which runs even if the scraper failed.
-- Images are built for both arm64 and amd64. CD pushes them to GHCR and deploys over SSH; the VM retags the pulled images, and the nightly scraper runs that image without rebuilding.
-- The internal review page is not exposed outside the VM yet (published on loopback, reached by SSH tunnel). The user will set up infrastructure and access later.
+Full runbook and checklist: [deploy/README.md](../../deploy/README.md).
+
+- **Request chain:** client → Cloudflare (Full strict TLS) → Nginx Proxy Manager (already on the VM, in Docker) → api. There is no Caddy (D74).
+- **Compose:** `compose.yaml` at the repo root includes `deploy/docker-compose.yml`. It runs:
+  - Postgres, on an internal network with no route out and no published port;
+  - the API, which joins NPM's Docker network (`NPM_NETWORK`) and publishes no host port;
+  - the scraper (profile `jobs`, never started by `up`).
+- **Containers:** non-root, read-only root filesystems, all capabilities dropped, `no-new-privileges`. CPU and memory limits are sized for the smallest Ampere shape, and logs rotate.
+- **Secrets** are files read through `<NAME>_FILE` (Compose secrets); the signing key is mounted only into the scraper (D75).
+- **Nightly:** a systemd timer (`Persistent=true`) runs `deploy/scripts/nightly.sh`: a locked scraper run with a timeout, then the backup, which runs even if the scraper failed (D76).
+- **Backups:** dumps go to `deploy/backups` with rotation and a tested restore (`restore.sh verify`), plus an optional copy to Oracle Object Storage (D77, reverses D26). Free-tier VMs can be reclaimed, so copy them off the VM.
+- **Watching it:** `make status` and the API's `/status` show catalog freshness, the last nightly run and backup age, with no external service.
+- **Images** are built for both arm64 and amd64. CD pushes them to GHCR, syncs the Compose files to the VM, and switches with `deploy/scripts/deploy.sh`, which waits for health and rolls back to the previous images on failure. The nightly scraper runs the pulled image without rebuilding.
 
 ## Open-sourcing later
 
