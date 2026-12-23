@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func repoRoot(t *testing.T) string {
@@ -128,7 +129,7 @@ func TestConversions(t *testing.T) {
 				end = len(raw[0])
 			}
 		}
-		got, _, err := Convert(c.field, TemplateField{Group: "g", Format: c.format}, c.text, start, end)
+		got, _, err := Convert(c.field, TemplateField{Group: "g", Format: c.format}, c.text, start, end, time.Date(2026, 12, 21, 10, 0, 0, 0, ist))
 		if c.fail {
 			if err == nil {
 				t.Errorf("%v: expected failure, got %v", c, got)

@@ -29,7 +29,7 @@ import app.cccompare.android.ui.format.Format
 import app.cccompare.android.ui.preview.FakeData
 import app.cccompare.android.ui.source.LocalUiEnv
 import app.cccompare.android.ui.source.envFactory
-import app.cccompare.android.ui.theme.CcTheme
+import app.cccompare.android.theme.CcCompareTheme
 import app.cccompare.core.model.InstrumentId
 import app.cccompare.core.model.Rail
 
@@ -110,7 +110,7 @@ fun SpendScreen(
 @Preview(showBackground = true, heightDp = 1200)
 @Composable
 private fun SpendPreview() {
-    CcTheme(dynamic = false) {
+    CcCompareTheme(dynamicColor = false) {
         SpendScreen(SpendPresenter.build(FakeData.catalog, FakeData.instruments, FakeData.events, SpendFilters(), FakeData.TODAY))
     }
 }
@@ -118,7 +118,7 @@ private fun SpendPreview() {
 @Preview(showBackground = true)
 @Composable
 private fun SpendUpiPreview() {
-    CcTheme(dynamic = false) {
+    CcCompareTheme(dynamicColor = false) {
         SpendScreen(SpendPresenter.build(FakeData.catalog, FakeData.instruments, FakeData.events, SpendFilters(rail = Rail.UPI), FakeData.TODAY))
     }
 }

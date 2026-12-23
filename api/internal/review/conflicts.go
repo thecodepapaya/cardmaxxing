@@ -124,15 +124,39 @@ FROM conflicts c WHERE c.status = 'open' ORDER BY c.created_at DESC, c.id DESC L
 	if err := rows.Err(); err != nil {
 		return "", nil, err
 	}
+	ids := make([]int64, 0, 2*len(heads))
+	for _, h := range heads {
+		ids = append(ids, h.factID)
+		if h.eid != nil {
+			ids = append(ids, *h.eid)
+		}
+	}
+	facts := map[int64]*fact{}
+	frows, err := s.db.Query(r.Context(), factSelect+` WHERE f.id = ANY($1)`, ids)
+	if err != nil {
+		return "", nil, err
+	}
+	for frows.Next() {
+		f, err := scanFact(frows)
+		if err != nil {
+			frows.Close()
+			return "", nil, err
+		}
+		facts[f.ID] = f
+	}
+	frows.Close()
+	if err := frows.Err(); err != nil {
+		return "", nil, err
+	}
 	out := make([]conflictRow, 0, len(heads))
 	for _, h := range heads {
 		row := h.row
-		if row.Fact, err = scanFact(s.db.QueryRow(r.Context(), factSelect+` WHERE f.id = $1`, h.factID)); err != nil {
-			return "", nil, err
+		if row.Fact = facts[h.factID]; row.Fact == nil {
+			return "", nil, pgx.ErrNoRows
 		}
 		if h.eid != nil {
-			if row.Existing, err = scanFact(s.db.QueryRow(r.Context(), factSelect+` WHERE f.id = $1`, *h.eid)); err != nil {
-				return "", nil, err
+			if row.Existing = facts[*h.eid]; row.Existing == nil {
+				return "", nil, pgx.ErrNoRows
 			}
 		}
 		out = append(out, row)
@@ -282,11 +306,11 @@ func (s *server) mapLounge(r *http.Request) (string, error) {
 		return "", badRequest("only lounge_match_ambiguous conflicts can be mapped to a lounge")
 	}
 	var exists bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM lounges WHERE id = $1)`, loungeID).Scan(&exists); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM lounges WHERE id = $1 AND status = 'active')`, loungeID).Scan(&exists); err != nil {
 		return "", err
 	}
 	if !exists {
-		return "", badRequest("unknown lounge")
+		return "", badRequest("unknown or inactive lounge")
 	}
 	// lounge_listing entity id: <programme_id>:<location_code>:<normalised name>;
 	// value: {name, location_code, terminal, ...}.

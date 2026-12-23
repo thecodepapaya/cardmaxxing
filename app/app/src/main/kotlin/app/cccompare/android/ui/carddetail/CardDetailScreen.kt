@@ -31,7 +31,7 @@ import app.cccompare.android.ui.common.SectionHeader
 import app.cccompare.android.ui.preview.FakeData
 import app.cccompare.android.ui.source.LocalUiEnv
 import app.cccompare.android.ui.source.envFactory
-import app.cccompare.android.ui.theme.CcTheme
+import app.cccompare.android.theme.CcCompareTheme
 import app.cccompare.core.model.BenefitType
 import app.cccompare.core.model.InstrumentId
 
@@ -123,7 +123,7 @@ fun CardDetailScreen(state: CardDetailUiState, onLogUse: (BenefitType) -> Unit =
 @Preview(showBackground = true, heightDp = 1400)
 @Composable
 private fun CardDetailPreview() {
-    CcTheme(dynamic = false) {
+    CcCompareTheme(dynamicColor = false) {
         CardDetailScreen(
             CardDetailPresenter.build(FakeData.AURORA, FakeData.catalog, FakeData.instruments, FakeData.events, FakeData.balances,
                 FakeData.cycles, FakeData.entitlements, FakeData.NOW, FakeData.TODAY),
@@ -134,7 +134,7 @@ private fun CardDetailPreview() {
 @Preview(showBackground = true, heightDp = 900)
 @Composable
 private fun CardDetailGatePreview() {
-    CcTheme(dynamic = false) {
+    CcCompareTheme(dynamicColor = false) {
         CardDetailScreen(
             CardDetailPresenter.build(FakeData.HARBOR, FakeData.catalog, FakeData.instruments, FakeData.events, FakeData.balances,
                 FakeData.cycles, FakeData.entitlements, FakeData.NOW, FakeData.TODAY),

@@ -294,7 +294,7 @@ sealed interface ParseOutcome {
  * 4. Store RawSms (status PENDING).
  * 5. OnDeviceLlm when AVAILABLE, then ExtractionGuard -> Parsed(ON_DEVICE_LLM).
  * 6. Not in REPARSE mode: Scrubber, UploadConsent, TemplateBackend.requestTemplate, then TemplateEngine.test on the
- *    original -> Parsed(BACKEND_TEMPLATE), and the template is stored with status candidate (D55).
+ *    original -> Parsed(BACKEND_TEMPLATE), and the template is stored as returned, normally status candidate (D55).
  *    A failed test -> Queued(TEMPLATE_TEST_FAILED).
  * 7. Otherwise Queued with the matching ReviewReason.
  * Then InstrumentResolver and EventFactory. Every Parsed outcome stores ParserVersion on the RawSms and, for template

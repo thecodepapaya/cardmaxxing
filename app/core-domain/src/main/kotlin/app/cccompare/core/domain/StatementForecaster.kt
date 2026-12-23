@@ -62,7 +62,7 @@ object StatementForecaster {
         // an older one means statements were missed, and the activity in between is carried over.
         val previousEnd = cycle.start.minusDays(1)
         val closesPrevious = last != null && !last.statementDate.isBefore(previousEnd.minusDays(TOLERANCE))
-        val unbilledStart = if (closesPrevious) last!!.statementDate.plusDays(1) else cycle.start
+        val unbilledStart = if (closesPrevious) last.statementDate.plusDays(1) else cycle.start
         val unbilledWindow = if (unbilledStart.isAfter(today)) null else DateWindow(unbilledStart, today)
         val unbilled = unbilledWindow?.let { CardActivity.of(id, upToToday, it) } ?: CardActivity.NONE
 

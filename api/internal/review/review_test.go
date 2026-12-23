@@ -146,6 +146,7 @@ func (e *env) do(method, path string, form url.Values, hdr map[string]string) re
 		body = strings.NewReader(form.Encode())
 	}
 	req := httptest.NewRequest(method, path, body)
+	req.Host = "localhost:8081"
 	if form != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
@@ -229,8 +230,8 @@ func TestRegisterOnlyTouchesInternalMux(t *testing.T) {
 func TestIndexCounts(t *testing.T) {
 	e := newEnv(t)
 	e.seedBase()
-	newF := e.addFact(2, "card_product", "example-gold", "annual_fee", `{"amount": 999}`, "conflict", "Annual fee is 999")
-	old := e.addFact(1, "card_product", "example-gold", "annual_fee", `{"amount": 500}`, "published", "Annual fee is 500")
+	newF := e.addFact(2, "card_product", "example-gold", "fees", `{"joining_paise":0,"annual_paise":99900}`, "conflict", "Annual fee is 999")
+	old := e.addFact(1, "card_product", "example-gold", "fees", `{"joining_paise":0,"annual_paise":50000}`, "published", "Annual fee is 500")
 	e.addConflict(newF, &old, "lower_tier_disagrees")
 	r := e.get("/")
 	if r.Code != 200 {
@@ -242,12 +243,12 @@ func TestIndexCounts(t *testing.T) {
 func TestConflictQueueAndDetail(t *testing.T) {
 	e := newEnv(t)
 	e.seedBase()
-	newF := e.addFact(2, "card_product", "example-gold", "annual_fee", `{"amount": 999}`, "conflict", "Annual fee <b>999</b> rupees")
-	old := e.addFact(1, "card_product", "example-gold", "annual_fee", `{"amount": 500}`, "published", "Annual fee is 500")
+	newF := e.addFact(2, "card_product", "example-gold", "fees", `{"joining_paise":0,"annual_paise":99900}`, "conflict", "Annual fee <b>999</b> rupees")
+	old := e.addFact(1, "card_product", "example-gold", "fees", `{"joining_paise":0,"annual_paise":50000}`, "published", "Annual fee is 500")
 	id := e.addConflict(newF, &old, "lower_tier_disagrees")
 
 	list := e.get("/conflicts")
-	contains(t, list, "lower_tier_disagrees", `{&#34;amount&#34;:999}`, `{&#34;amount&#34;:500}`,
+	contains(t, list, "lower_tier_disagrees", `{&#34;joining_paise&#34;:0,&#34;annual_paise&#34;:99900}`, `{&#34;joining_paise&#34;:0,&#34;annual_paise&#34;:50000}`,
 		"tier 2", "tier 1", "https://example.test/product", "https://example.test/terms.pdf", "Annual fee is 500")
 	if strings.Contains(list.Body, "<b>999</b>") {
 		t.Error("quote was not HTML-escaped")
@@ -268,8 +269,8 @@ func TestConflictQueueAndDetail(t *testing.T) {
 func TestResolveAcceptAndReject(t *testing.T) {
 	e := newEnv(t)
 	e.seedBase()
-	f1 := e.addFact(2, "card_product", "example-gold", "annual_fee", `{"amount": 999}`, "conflict", "Annual fee is 999")
-	old := e.addFact(1, "card_product", "example-gold", "annual_fee", `{"amount": 500}`, "published", "Annual fee is 500")
+	f1 := e.addFact(2, "card_product", "example-gold", "fees", `{"joining_paise":0,"annual_paise":99900}`, "conflict", "Annual fee is 999")
+	old := e.addFact(1, "card_product", "example-gold", "fees", `{"joining_paise":0,"annual_paise":50000}`, "published", "Annual fee is 500")
 	c1 := e.addConflict(f1, &old, "lower_tier_disagrees")
 	f2 := e.addFact(2, "card_product", "example-gold", "joining_fee", `{"amount": 100}`, "conflict", "Joining fee is 100")
 	c2 := e.addConflict(f2, nil, "needs_review")
@@ -332,7 +333,7 @@ func TestResolveAcceptAndReject(t *testing.T) {
 func TestResolveRejectsBadResolution(t *testing.T) {
 	e := newEnv(t)
 	e.seedBase()
-	f := e.addFact(2, "card_product", "example-gold", "annual_fee", `{"amount": 1}`, "conflict", "Annual fee")
+	f := e.addFact(2, "card_product", "example-gold", "fees", `{"joining_paise":0,"annual_paise":100}`, "conflict", "Annual fee")
 	c := e.addConflict(f, nil, "needs_review")
 	if r := e.post(fmt.Sprintf("/conflicts/%d/resolve", c), url.Values{"resolution": {"bogus"}}); r.Code != 400 {
 		t.Errorf("got %d", r.Code)
@@ -347,7 +348,7 @@ func TestResolveRejectsBadResolution(t *testing.T) {
 func TestCSRFChecks(t *testing.T) {
 	e := newEnv(t)
 	e.seedBase()
-	f := e.addFact(2, "card_product", "example-gold", "annual_fee", `{"amount": 1}`, "conflict", "Annual fee")
+	f := e.addFact(2, "card_product", "example-gold", "fees", `{"joining_paise":0,"annual_paise":100}`, "conflict", "Annual fee")
 	c := e.addConflict(f, nil, "needs_review")
 	path := fmt.Sprintf("/conflicts/%d/resolve", c)
 	form := url.Values{"resolution": {"accept_new"}}
@@ -365,8 +366,8 @@ func TestCSRFChecks(t *testing.T) {
 	if s != "open" {
 		t.Fatalf("rejected request changed state: %s", s)
 	}
-	// Same-origin Origin header (httptest host is example.com) is accepted.
-	if r := e.do("POST", path, form, map[string]string{"Origin": "http://example.com"}); r.Code != 303 {
+	// Same-origin Origin header (test host is localhost:8081) is accepted.
+	if r := e.do("POST", path, form, map[string]string{"Origin": "http://localhost:8081"}); r.Code != 303 {
 		t.Errorf("same origin: %d %s", r.Code, r.Body)
 	}
 }
@@ -521,13 +522,13 @@ func TestEditSenders(t *testing.T) {
 func TestLedgerByNight(t *testing.T) {
 	e := newEnv(t)
 	e.seedBase()
-	f1 := e.addFact(1, "card_product", "example-gold", "annual_fee", `{"amount": 500}`, "published", "Annual fee is 500")
-	f2 := e.addFact(1, "card_product", "example-gold", "annual_fee", `{"amount": 750}`, "staging", "Annual fee is 750 <i>only</i>")
+	f1 := e.addFact(1, "card_product", "example-gold", "fees", `{"joining_paise":0,"annual_paise":50000}`, "published", "Annual fee is 500")
+	f2 := e.addFact(1, "card_product", "example-gold", "fees", `{"joining_paise":0,"annual_paise":75000}`, "staging", "Annual fee is 750 <i>only</i>")
 	e.exec(`UPDATE extracted_facts SET status='superseded', superseded_by=$2 WHERE id=$1`, f1, f2)
 	e.exec(`UPDATE extracted_facts SET status='published', published_at=now() WHERE id=$1`, f2)
 	e.exec(`INSERT INTO change_ledger (night, change_kind, reason, entity_type, entity_id, field, old_value, new_value,
 	  fact_id, previous_fact_id, source_id, tier, citation_document_sha256, citation_page, citation_quote, note)
-	  SELECT '2027-01-09', 'changed', 'auto_publish_tier1', 'card_product', 'example-gold', 'annual_fee',
+	  SELECT '2027-01-09', 'changed', 'auto_publish_tier1', 'card_product', 'example-gold', 'fees',
 	  '{"amount": 500}', '{"amount": 750}', $2, $1, s.id, 1, encode(sha256('doc one'::bytea), 'hex'), 2,
 	  'Annual fee is 750 <i>only</i>', 'fee revised' FROM sources s WHERE s.tier = 1`, f1, f2)
 	e.exec(`INSERT INTO change_ledger (night, change_kind, reason, entity_type, entity_id, field, new_value,
@@ -536,8 +537,8 @@ func TestLedgerByNight(t *testing.T) {
 	  '{"amount": 100}', $1, s.id, 1, encode(sha256('doc one'::bytea), 'hex'), 'Joining fee 100' FROM sources s WHERE s.tier = 1`, f2)
 
 	latest := e.get("/ledger")
-	contains(t, latest, "<h2>2027-01-09</h2>", "auto_publish_tier1", "tier 1", `{&#34;amount&#34;:500}`, `{&#34;amount&#34;:750}`,
-		"https://example.test/terms.pdf", "fee revised", "page 2", "annual_fee", "2027-01-08")
+	contains(t, latest, "<h2>2027-01-09</h2>", "auto_publish_tier1", "tier 1", `{&#34;joining_paise&#34;:0,&#34;annual_paise&#34;:50000}`, `{&#34;amount&#34;:750}`,
+		"https://example.test/terms.pdf", "fee revised", "page 2", "fees", "2027-01-08")
 	if strings.Contains(latest.Body, "<i>only</i>") {
 		t.Error("ledger quote not escaped")
 	}
@@ -587,6 +588,7 @@ func TestRunsSignalsSnapshots(t *testing.T) {
 func TestSecurityHeaders(t *testing.T) {
 	e := newEnv(t)
 	req := httptest.NewRequest("GET", "/", nil)
+	req.Host = "localhost:8081"
 	rec := httptest.NewRecorder()
 	e.mux.m.Internal.ServeHTTP(rec, req)
 	if rec.Header().Get("Content-Security-Policy") == "" || rec.Header().Get("Cache-Control") != "no-store" {

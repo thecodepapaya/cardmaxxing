@@ -5,7 +5,6 @@ package main
 
 import (
 	"flag"
-	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -52,5 +51,4 @@ func main() {
 	if len(rep.Fails) > 0 {
 		os.Exit(1)
 	}
-	fmt.Print()
 }

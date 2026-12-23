@@ -149,6 +149,8 @@ def test_tier4_is_a_signal_only(conn, site, client):
     run = new_run(conn)
     r = go(conn, run, client)
     assert (r.signals, r.changed) == (1, [])
+    stored = bytes(conn.execute("SELECT content FROM raw_documents").fetchone()["content"]).decode()
+    assert "Lounge access" not in stored and site.url("/forum") in stored
     assert fetches(conn, run)[sid]["outcome"] == "new"
     assert source(conn, sid)["last_changed_at"] == NOW
     # same content again: no signal
@@ -172,8 +174,8 @@ def test_cadence_and_inactive(conn, site, client):
     assert f[d]["outcome"] == "new"  # a few minutes inside the grace window still counts as due
     assert f[w]["outcome"] == "skipped" and f[recent_d]["outcome"] == "skipped"
     assert f[m]["outcome"] == "new" and f[never]["outcome"] == "new"
-    assert off not in f
-    assert (r.skipped, len(r.changed)) == (2, 3)
+    assert f[off]["outcome"] == "skipped"
+    assert (r.skipped, len(r.changed)) == (3, 3)
     # skipped sources are not requested at all
     assert [p for p, _ in site.requests if p == "/w"] == []
 
@@ -225,17 +227,26 @@ def test_js_shell_falls_back_to_renderer(conn, site, client):
     assert b"Lounge access" in bytes(conn.execute("SELECT content FROM raw_documents").fetchone()["content"])
 
 
-def test_renderer_not_used_for_rich_pages_and_failure_is_recorded(conn, site, client):
+def test_renderer_not_used_for_rich_pages_and_failure_keeps_http_text(conn, site, client):
     site.serve("/rich", BODY)
-    site.serve("/spa", SHELL)
+    site.serve("/spa", "<html><body><p>Offer closed for now.</p></body></html>")
     add_source(conn, site.url("/rich"))
     spa = add_source(conn, site.url("/spa"))
     rend = FakeRenderer(error="browser crashed")
     run = new_run(conn)
     r = go(conn, run, client, renderer=rend)
     assert rend.calls == [site.url("/spa")]
-    assert (len(r.changed), r.errors) == (1, 1)
-    assert "browser crashed" in fetches(conn, run)[spa]["error"]
+    # thin plain-HTTP text is kept when the browser fails
+    assert (len(r.changed), r.errors) == (2, 0)
+    assert fetches(conn, run)[spa]["outcome"] == "new"
+
+
+def test_render_failure_with_no_text_is_an_error(conn, site, client):
+    site.serve("/spa", "<html><body><script>x()</script></body></html>")
+    sid = add_source(conn, site.url("/spa"))
+    run = new_run(conn)
+    r = go(conn, run, client, renderer=FakeRenderer(error="browser crashed"))
+    assert r.errors == 1 and "browser crashed" in fetches(conn, run)[sid]["error"]
 
 
 def test_empty_js_page_without_renderer_is_an_error(conn, site, client, monkeypatch):

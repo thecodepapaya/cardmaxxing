@@ -4,7 +4,7 @@
 <h1>Overview</h1>
 <table>
 <tr><th>Open conflicts</th><td><a href="/conflicts">{{.D.OpenConflicts}}</a></td></tr>
-<tr><th>Staging facts awaiting review</th><td>{{.D.AwaitingReview}}</td></tr>
+<tr><th>Facts awaiting review (no decision yet)</th><td>{{.D.AwaitingReview}}</td></tr>
 <tr><th>Candidate templates</th><td><a href="/templates">{{.D.Candidates}}</a></td></tr>
 <tr><th>Latest snapshot</th><td>{{with .D.SnapshotVersion}}<a href="/snapshots">v{{.}}</a> {{tsp $.D.SnapshotAt}}{{else}}none yet{{end}}</td></tr>
 <tr><th>Last pipeline run</th><td>{{with .D.RunStatus}}<a href="/runs">{{date $.D.RunDate}}: {{.}}</a>, started {{tsp $.D.RunStarted}}{{else}}none yet{{end}}</td></tr>
@@ -120,8 +120,8 @@
 <h1>Community signals</h1>
 <p class="muted">Tier 4 sources whose content changed in the last 14 days. A signal means "look again", never data.</p>
 {{if not .Rows}}<p>No recent changes.</p>{{else}}
-<table><tr><th>Source</th><th>Changed</th><th>Last fetched</th></tr>
-{{range .Rows}}<tr><td><code>{{.URL}}</code>{{with .Description}}<br>{{.}}{{end}}</td><td>{{tsp .ChangedAt}}</td><td>{{tsp .FetchedAt}}</td></tr>{{end}}</table>{{end}}
+<table><tr><th>Source</th><th>Changed</th><th>Detected in run</th><th>Last fetched</th><th>Latest fetch</th></tr>
+{{range .Rows}}<tr><td><code>{{.URL}}</code>{{with .Description}}<br>{{.}}{{end}}</td><td>{{tsp .ChangedAt}}</td><td>{{with .RunID}}run {{.}}{{else}}-{{end}}</td><td>{{tsp .FetchedAt}}</td><td>{{with .LastOutcome}}{{.}}{{end}}{{with .LastError}}: {{.}}{{end}}</td></tr>{{end}}</table>{{end}}
 {{template "foot"}}{{end}}
 
 {{define "snapshots"}}{{template "head" .}}

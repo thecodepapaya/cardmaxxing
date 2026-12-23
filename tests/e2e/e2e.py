@@ -1,0 +1,1131 @@
+# /// script
+# requires-python = ">=3.12,<3.13"
+# dependencies = [
+#     "httpx>=0.28",
+#     "cryptography>=44",
+#     "psycopg[binary]>=3.2",
+#     "jsonschema>=4.23",
+#     "referencing>=0.35",
+#     "pyyaml>=6",
+# ]
+# ///
+"""Cross-component end-to-end test: scraper -> Postgres -> Go API.
+
+Starts everything it needs and removes it again:
+
+  1. a throwaway Postgres container (docker, random loopback port);
+  2. a local HTTP server serving three synthetic issuer documents
+     (tests/e2e/fixtures/docs: two PDFs, one HTML page);
+  3. two fake OpenRouter servers (tools/fake-openrouter), one for the scraper
+     and one for the API, with canned replies from tests/e2e/fixtures/model;
+  4. the Go API (api/cmd/server), which applies db/migrations and db/seeds;
+
+then loads synthetic entities and sources (fixtures/e2e_seed.sql), runs the
+scraper's nightly command twice, and checks the catalog, ledger, template and
+review behaviour end to end. Nothing here calls a real model or a real issuer.
+
+Usage:  tests/e2e/run.sh [--keep] [--allow-incomplete] [--pg-image IMAGE]
+
+Exit codes: 0 every check passed; 1 a check failed; 3 nothing failed but some
+checks could not run (a component is missing); 2 the harness itself broke.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import contextlib
+import hashlib
+import http.server
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import traceback
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import httpx
+import psycopg
+import yaml
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from jsonschema import Draft202012Validator
+from psycopg.rows import dict_row
+from referencing import Registry
+from referencing.jsonschema import DRAFT202012
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent
+FIXTURES = HERE / "fixtures"
+DOCS_DIR = FIXTURES / "docs"
+API_DIR = REPO / "api"
+SCRAPER_DIR = REPO / "scraper"
+FAKE_DIR = REPO / "tools" / "fake-openrouter"
+MIGRATIONS_DIR = REPO / "db" / "migrations"
+SEEDS_DIR = REPO / "db" / "seeds"
+SPECS = REPO / "docs" / "specs"
+OPENAPI = API_DIR / "openapi.yaml"
+TEST_KEY = SPECS / "fixtures" / "catalog" / "test-signing-key.json"
+
+sys.path.insert(0, str(FIXTURES))
+import make_docs  # noqa: E402  (fixture module next to this script)
+
+IST = ZoneInfo("Asia/Kolkata")
+ISSUER_ID = "e2e-test-bank"
+PRODUCT_ID = "e2e-test-bank-orbit-credit"
+SENDER_ID = "E2EBNK"
+FABRICATED_QUOTE = "This sentence was invented by the fake model and appears in no document."
+SCRUBBED_SPEND = (
+    "E2E Bank: Rs.{AMT} spent on Orbit Card XX{CARD4} at {MERCHANT} on {DATE:dd-MM-yyyy}. "
+    "Avl Lmt Rs.{BAL}"
+)
+# The same message before scrubbing: synthetic values, but card digits present.
+UNSCRUBBED_SPEND = (
+    "E2E Bank: Rs.1,234.56 spent on Orbit Card XX4321 at ACME STORE on 05-11-2026. "
+    "Avl Lmt Rs.98,765.43"
+)
+SCRUBBED_INVALID = (
+    "E2E Bank: Rs.{AMT} debited from Orbit Card XX{CARD4}. FAKE-OPENROUTER-MODE:invalid-template"
+)
+SCRUBBED_UNAVAILABLE = (
+    "E2E Bank: Rs.{AMT} refunded to Orbit Card XX{CARD4}. FAKE-OPENROUTER-MODE:unavailable"
+)
+REVIEW_PATHS = ["/", "/conflicts", "/ledger", "/runs", "/signals", "/snapshots",
+                "/templates?status=candidate"]
+
+
+# ---------------------------------------------------------------------------
+# Reporting
+# ---------------------------------------------------------------------------
+
+PASS, FAIL, SKIP = "PASS", "FAIL", "SKIP"
+
+
+class Report:
+    def __init__(self) -> None:
+        self.results: list[tuple[str, str, str, str]] = []  # id, title, status, detail
+        self._status: dict[str, str] = {}
+
+    def ok(self, cid: str) -> bool:
+        return self._status.get(cid) == PASS
+
+    def run(self, cid: str, title: str, fn: Callable[[], Any], needs: Iterable[str] = ()) -> Any:
+        missing = [n for n in needs if not self.ok(n)]
+        if missing:
+            self._record(cid, title, SKIP, "needs " + ", ".join(missing))
+            return None
+        try:
+            value = fn()
+        except Skip as exc:
+            self._record(cid, title, SKIP, str(exc))
+            return None
+        except AssertionError as exc:
+            self._record(cid, title, FAIL, str(exc) or "assertion failed")
+            return None
+        except Exception as exc:  # a broken component, not a harness bug
+            self._record(cid, title, FAIL, f"{type(exc).__name__}: {exc}")
+            if os.environ.get("E2E_TRACEBACK"):
+                traceback.print_exc()
+            return None
+        self._record(cid, title, PASS, "")
+        return value
+
+    def _record(self, cid: str, title: str, status: str, detail: str) -> None:
+        self._status[cid] = status
+        self.results.append((cid, title, status, detail))
+        line = f"[{status}] {cid} {title}"
+        if detail:
+            line += f"\n         {detail}"
+        print(line, flush=True)
+
+    def summary(self) -> tuple[int, int, int]:
+        counts = {PASS: 0, FAIL: 0, SKIP: 0}
+        for _, _, status, _ in self.results:
+            counts[status] += 1
+        return counts[PASS], counts[FAIL], counts[SKIP]
+
+
+class Skip(Exception):
+    """A check that cannot run in this environment (not a failure)."""
+
+
+def check(cond: bool, msg: str) -> None:
+    if not cond:
+        raise AssertionError(msg)
+
+
+# ---------------------------------------------------------------------------
+# Processes and resources
+# ---------------------------------------------------------------------------
+
+
+def free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def clean_env(**extra: str) -> dict[str, str]:
+    """os.environ without anything that could point a component at real services."""
+    drop = ("OPENROUTER_", "SNAPSHOT_", "DATABASE_URL", "APP_TOKEN", "PUBLIC_ADDR",
+            "INTERNAL_ADDR", "MIGRATIONS_DIR", "SEEDS_DIR", "TEMPLATE_", "PG")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(drop)}
+    env.update(extra)
+    return env
+
+
+@dataclass
+class Proc:
+    name: str
+    popen: subprocess.Popen
+    log_path: Path
+
+    def alive(self) -> bool:
+        return self.popen.poll() is None
+
+    def log_tail(self, n: int = 40) -> str:
+        try:
+            lines = self.log_path.read_text(errors="replace").splitlines()
+        except OSError:
+            return ""
+        return "\n".join(lines[-n:])
+
+
+@dataclass
+class Stack:
+    tmp: Path
+    keep: bool = False
+    procs: list[Proc] = field(default_factory=list)
+    containers: list[str] = field(default_factory=list)
+    servers: list[http.server.HTTPServer] = field(default_factory=list)
+
+    def start(self, name: str, argv: list[str], *, env: dict[str, str], cwd: Path) -> Proc:
+        log_path = self.tmp / f"{name}.log"
+        fh = open(log_path, "wb")  # noqa: SIM115  (closed with the process)
+        p = subprocess.Popen(argv, cwd=cwd, env=env, stdout=fh, stderr=subprocess.STDOUT,
+                             stdin=subprocess.DEVNULL, start_new_session=True)
+        proc = Proc(name, p, log_path)
+        self.procs.append(proc)
+        return proc
+
+    def stop(self, proc: Proc, timeout: float = 10.0) -> None:
+        if proc.alive():
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.popen.pid, signal.SIGTERM)
+            try:
+                proc.popen.wait(timeout)
+            except subprocess.TimeoutExpired:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(proc.popen.pid, signal.SIGKILL)
+                proc.popen.wait(5)
+
+    def close(self) -> None:
+        for proc in reversed(self.procs):
+            try:
+                self.stop(proc)
+            except Exception as exc:
+                print(f"cleanup: could not stop {proc.name}: {exc}", file=sys.stderr)
+        for srv in self.servers:
+            with contextlib.suppress(Exception):
+                srv.shutdown()
+                srv.server_close()
+        for name in self.containers:
+            subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True, check=False)
+        if self.keep:
+            print(f"kept logs and binaries in {self.tmp}")
+        else:
+            shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+def wait_for(what: str, fn: Callable[[], bool], timeout: float, proc: Proc | None = None) -> None:
+    deadline = time.monotonic() + timeout
+    last: Exception | None = None
+    while time.monotonic() < deadline:
+        if proc is not None and not proc.alive():
+            raise AssertionError(f"{what}: process exited with {proc.popen.returncode}\n"
+                                 f"{proc.log_tail()}")
+        try:
+            if fn():
+                return
+        except Exception as exc:
+            last = exc
+        time.sleep(0.25)
+    tail = f"\n{proc.log_tail()}" if proc else ""
+    raise AssertionError(f"{what}: not ready after {timeout:.0f}s ({last}){tail}")
+
+
+# ---------------------------------------------------------------------------
+# Components
+# ---------------------------------------------------------------------------
+
+
+def start_postgres(stack: Stack, image: str) -> str:
+    if shutil.which("docker") is None:
+        raise Skip("docker is not on PATH")
+    name = f"cc-e2e-pg-{secrets.token_hex(4)}"
+    password = secrets.token_hex(12)
+    run = subprocess.run(
+        ["docker", "run", "-d", "--rm", "--name", name,
+         "-e", "POSTGRES_USER=e2e", "-e", f"POSTGRES_PASSWORD={password}",
+         "-e", "POSTGRES_DB=catalog", "-p", "127.0.0.1::5432", image],
+        capture_output=True, text=True, check=False)
+    if run.returncode != 0:
+        raise AssertionError(f"docker run failed: {run.stderr.strip()}")
+    stack.containers.append(name)
+    port_out = subprocess.run(["docker", "port", name, "5432/tcp"], capture_output=True,
+                              text=True, check=True).stdout.strip().splitlines()[0]
+    port = int(port_out.rsplit(":", 1)[1])
+    dsn = f"postgres://e2e:{password}@127.0.0.1:{port}/catalog?sslmode=disable"
+
+    def ready() -> bool:
+        with psycopg.connect(dsn, connect_timeout=2) as c:
+            c.execute("SELECT 1")
+        return True
+
+    wait_for("postgres", ready, 90)
+    # The image's init restarts the server once; make sure we see the final one.
+    time.sleep(1.0)
+    wait_for("postgres (after init)", ready, 30)
+    return dsn
+
+
+class _DocsHandler(http.server.SimpleHTTPRequestHandler):
+    extensions_map = {".pdf": "application/pdf", ".html": "text/html; charset=utf-8", "": "application/octet-stream"}
+    hits: list[str] = []
+
+    def __init__(self, *a: Any, **kw: Any) -> None:
+        super().__init__(*a, directory=str(DOCS_DIR), **kw)
+
+    def do_GET(self) -> None:
+        type(self).hits.append(self.path)
+        super().do_GET()
+
+    def log_message(self, *args: Any) -> None:  # quiet
+        pass
+
+
+def start_docs_server(stack: Stack) -> str:
+    current = make_docs.build_all()
+    for name, data in current.items():
+        on_disk = (DOCS_DIR / name).read_bytes()
+        check(on_disk == data, f"{name} is stale; run python3 tests/e2e/fixtures/make_docs.py")
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _DocsHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    stack.servers.append(srv)
+    return f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+def go_build(stack: Stack, src: Path, pkg: str, out_name: str) -> Path:
+    if shutil.which("go") is None:
+        raise Skip("go is not on PATH")
+    out = stack.tmp / out_name
+    run = subprocess.run(["go", "build", "-o", str(out), pkg], cwd=src, capture_output=True,
+                         text=True, check=False, env=clean_env())
+    if run.returncode != 0:
+        raise AssertionError(f"go build {pkg} in {src.relative_to(REPO)} failed:\n"
+                             + "\n".join(run.stderr.strip().splitlines()[:25]))
+    return out
+
+
+def start_fake(stack: Stack, binary: Path, name: str, responses: Path) -> str:
+    addr_file = stack.tmp / f"{name}.addr"
+    proc = stack.start(name, [str(binary), "-addr", "127.0.0.1:0", "-addr-file", str(addr_file),
+                              "-responses", str(responses)], env=clean_env(), cwd=stack.tmp)
+    wait_for(name, addr_file.exists, 15, proc)
+    base = addr_file.read_text().strip()
+    wait_for(name, lambda: httpx.get(base + "/healthz", trust_env=False).status_code == 200, 15, proc)
+    return base
+
+
+def fake_requests(base: str) -> list[dict]:
+    r = httpx.get(base + "/_admin/requests", trust_env=False, timeout=10)
+    r.raise_for_status()
+    return r.json()["requests"]
+
+
+# ---------------------------------------------------------------------------
+# Schema validation against api/openapi.yaml and the specs
+# ---------------------------------------------------------------------------
+
+
+class Schemas:
+    def __init__(self) -> None:
+        self.openapi = yaml.safe_load(OPENAPI.read_text())
+        catalog = json.loads((SPECS / "catalog.schema.json").read_text())
+        template = json.loads((SPECS / "template.schema.json").read_text())
+        resources = [(OPENAPI.as_uri(), DRAFT202012.create_resource(self.openapi))]
+        for path, doc in ((SPECS / "catalog.schema.json", catalog),
+                          (SPECS / "template.schema.json", template)):
+            res = DRAFT202012.create_resource(doc)
+            resources.append((path.as_uri(), res))
+            if "$id" in doc:
+                resources.append((doc["$id"], res))
+        self.registry = Registry().with_resources(resources)
+        self.catalog_uri = (SPECS / "catalog.schema.json").as_uri()
+
+    def _validate(self, ref: str, instance: Any, what: str) -> None:
+        v = Draft202012Validator({"$ref": ref}, registry=self.registry)
+        errors = sorted(v.iter_errors(instance), key=lambda e: list(e.absolute_path))
+        if errors:
+            e = errors[0]
+            path = "/".join(str(p) for p in e.absolute_path) or "(root)"
+            raise AssertionError(f"{what} does not match {ref.rsplit('/', 1)[-1]} at {path}: "
+                                 f"{e.message[:300]} ({len(errors)} error(s))")
+
+    def component(self, name: str, instance: Any) -> None:
+        self._validate(f"{OPENAPI.as_uri()}#/components/schemas/{name}", instance, name)
+
+    def catalog(self, instance: Any) -> None:
+        self._validate(self.catalog_uri, instance, "snapshot body")
+
+    def error(self, resp: httpx.Response, status: int, code: str) -> None:
+        check(resp.status_code == status,
+              f"{resp.request.method} {resp.request.url.path}: want {status}, got "
+              f"{resp.status_code} {resp.text[:200]}")
+        check(resp.headers.get("content-type", "").startswith("application/json"),
+              f"error content-type {resp.headers.get('content-type')}")
+        body = resp.json()
+        self.component("Error", body)
+        check(body["error"]["code"] == code, f"want error code {code}, got {body['error']['code']}")
+
+
+# ---------------------------------------------------------------------------
+# Database helpers
+# ---------------------------------------------------------------------------
+
+
+def db(dsn: str) -> psycopg.Connection:
+    return psycopg.connect(dsn, autocommit=True, row_factory=dict_row)
+
+
+def q(dsn: str, sql: str, params: tuple = ()) -> list[dict]:
+    with db(dsn) as c:
+        return c.execute(sql, params).fetchall()
+
+
+def q1(dsn: str, sql: str, params: tuple = ()) -> dict | None:
+    rows = q(dsn, sql, params)
+    return rows[0] if rows else None
+
+
+def apply_migrations_like_api(dsn: str) -> None:
+    """Fallback used only when the API cannot run: applies db/migrations and
+    db/seeds exactly as server-interfaces.md 3.2 describes the API's runner, so
+    the scraper half of the test can still run."""
+    with psycopg.connect(dsn, autocommit=True) as c:
+        c.execute("SELECT pg_advisory_lock(hashtext('schema_migrations'))")
+        c.execute("CREATE TABLE IF NOT EXISTS schema_migrations "
+                  "(name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())")
+        done = {r[0] for r in c.execute("SELECT name FROM schema_migrations")}
+        batches = [(p, p.stem) for p in sorted(MIGRATIONS_DIR.glob("*.sql"))]
+        if SEEDS_DIR.is_dir():
+            batches += [(p, f"seed:{p.stem}") for p in sorted(SEEDS_DIR.glob("*.sql"))]
+        for path, name in batches:
+            if name in done:
+                continue
+            with c.transaction():
+                c.execute(path.read_text())
+                c.execute("INSERT INTO schema_migrations (name) VALUES (%s)", (name,))
+
+
+def table_counts(dsn: str) -> dict[str, int]:
+    tables = ["catalog_snapshots", "change_ledger", "extracted_facts", "conflicts",
+              "raw_documents", "raw_document_pages", "lounges", "card_programmes",
+              "programme_lounges"]
+    with db(dsn) as c:
+        return {t: c.execute(f"SELECT count(*) AS n FROM {t}").fetchone()["n"] for t in tables}
+
+
+# ---------------------------------------------------------------------------
+# The test
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Ctx:
+    stack: Stack
+    pg_image: str
+    report: Report = field(default_factory=Report)
+    schemas: Schemas | None = None
+    dsn: str = ""
+    docs_base: str = ""
+    fake_bin: Path | None = None
+    api_bin: Path | None = None
+    fake_scraper: str = ""
+    fake_api: str = ""
+    api: Proc | None = None
+    public: str = ""
+    internal: str = ""
+    app_token: str = ""
+    key: dict = field(default_factory=dict)
+    night: Any = None
+    sources: dict[str, dict] = field(default_factory=dict)  # file name -> sources row
+    doc_sha: dict[str, str] = field(default_factory=dict)
+    run1: dict = field(default_factory=dict)
+    counts_after_run1: dict = field(default_factory=dict)
+    latest_version: int = 0
+    generated: dict = field(default_factory=dict)
+
+
+def http_client() -> httpx.Client:
+    return httpx.Client(timeout=30, trust_env=False, follow_redirects=False)
+
+
+def run_scraper(ctx: Ctx, label: str) -> dict:
+    uv = shutil.which("uv")
+    if uv is None:
+        raise Skip("uv is not on PATH")
+    env = clean_env(
+        DATABASE_URL=ctx.dsn,
+        OPENROUTER_API_KEY="fake-key-for-e2e-only",
+        OPENROUTER_BASE_URL=ctx.fake_scraper,
+        SNAPSHOT_SIGNING_KEY=ctx.key["private_seed_base64"],
+        SNAPSHOT_KEY_ID=ctx.key["key_id"],
+        LOG_LEVEL="debug",
+    )
+    log_path = ctx.stack.tmp / f"scraper-{label}.log"
+    with open(log_path, "wb") as fh:
+        p = subprocess.run([uv, "run", "--project", str(SCRAPER_DIR), "--python", "3.12",
+                            "scraper", "run"], cwd=SCRAPER_DIR, env=env, stdout=fh,
+                           stderr=subprocess.STDOUT, timeout=900, check=False)
+    tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-30:])
+    check(p.returncode == 0, f"scraper run exited {p.returncode}:\n{tail}")
+    return {"returncode": p.returncode, "log": log_path}
+
+
+def phase_infrastructure(ctx: Ctx) -> None:
+    r = ctx.report
+    ctx.key = json.loads(TEST_KEY.read_text())
+    ctx.app_token = secrets.token_urlsafe(36)
+
+    def schemas() -> None:
+        ctx.schemas = Schemas()
+    r.run("I0", "openapi.yaml and spec schemas load", schemas)
+
+    def pg() -> None:
+        ctx.dsn = start_postgres(ctx.stack, ctx.pg_image)
+    r.run("I1", f"throwaway Postgres ({ctx.pg_image}) starts", pg)
+
+    def docs() -> None:
+        ctx.docs_base = start_docs_server(ctx.stack)
+        for name in make_docs.build_all():
+            ctx.doc_sha[name] = hashlib.sha256((DOCS_DIR / name).read_bytes()).hexdigest()
+    r.run("I2", "local issuer-document server serves 2 PDFs and 1 HTML page", docs)
+
+    def fake() -> None:
+        ctx.fake_bin = go_build(ctx.stack, FAKE_DIR, ".", "fake-openrouter")
+        ctx.fake_scraper = start_fake(ctx.stack, ctx.fake_bin, "fake-openrouter-scraper",
+                                      FIXTURES / "model" / "scraper")
+        ctx.fake_api = start_fake(ctx.stack, ctx.fake_bin, "fake-openrouter-api",
+                                  FIXTURES / "model" / "api")
+    r.run("I3", "fake OpenRouter builds and starts (two instances)", fake)
+
+    def build_api() -> None:
+        ctx.api_bin = go_build(ctx.stack, API_DIR, "./cmd/server", "api-server")
+    r.run("I4", "Go API builds (api/cmd/server)", build_api)
+
+    def start_api() -> None:
+        pub, internal = free_port(), free_port()
+        env = clean_env(
+            DATABASE_URL=ctx.dsn,
+            PUBLIC_ADDR=f"127.0.0.1:{pub}",
+            INTERNAL_ADDR=f"127.0.0.1:{internal}",
+            APP_TOKEN=ctx.app_token,
+            OPENROUTER_API_KEY="fake-key-for-e2e-only",
+            OPENROUTER_BASE_URL=ctx.fake_api,
+            SNAPSHOT_PUBLIC_KEY=ctx.key["public_key_base64"],
+            SNAPSHOT_KEY_ID=ctx.key["key_id"],
+            MIGRATIONS_DIR=str(MIGRATIONS_DIR),
+            SEEDS_DIR=str(SEEDS_DIR),
+            TEMPLATE_RATE_PER_MINUTE="600",
+            TEMPLATE_RATE_BURST="100",
+            TEMPLATE_DAILY_CAP="50",
+            LOG_LEVEL="debug",
+        )
+        ctx.api = ctx.stack.start("api", [str(ctx.api_bin)], env=env, cwd=REPO)
+        ctx.public = f"http://127.0.0.1:{pub}"
+        ctx.internal = f"http://127.0.0.1:{internal}"
+        wait_for("api public /healthz",
+                 lambda: httpx.get(ctx.public + "/healthz", trust_env=False).status_code == 200,
+                 60, ctx.api)
+    r.run("I5", "Go API starts, applies migrations and seeds, /healthz answers", start_api,
+          needs=["I1", "I3", "I4"])
+
+    def migrations() -> None:
+        if not r.ok("I5"):
+            apply_migrations_like_api(ctx.dsn)
+            print("         (API not running: applied db/migrations and db/seeds with the "
+                  "harness's copy of the runner)")
+        names = {row["name"] for row in q(ctx.dsn, "SELECT name FROM schema_migrations")}
+        want = {p.stem for p in MIGRATIONS_DIR.glob("*.sql")}
+        if SEEDS_DIR.is_dir():
+            want |= {f"seed:{p.stem}" for p in SEEDS_DIR.glob("*.sql")}
+        check(want <= names, f"schema_migrations lacks {sorted(want - names)}")
+    r.run("I6", "db/migrations and db/seeds are recorded in schema_migrations", migrations,
+          needs=["I1"])
+
+    def seed() -> None:
+        sql = (FIXTURES / "e2e_seed.sql").read_text().replace("{{DOCS_BASE_URL}}", ctx.docs_base)
+        with db(ctx.dsn) as c:
+            c.execute(sql)
+        for row in q(ctx.dsn, "SELECT * FROM sources WHERE url LIKE %s", (ctx.docs_base + "/%",)):
+            ctx.sources[row["url"].rsplit("/", 1)[1]] = row
+        check(len(ctx.sources) == 3, f"want 3 e2e sources, got {len(ctx.sources)}")
+        active = q(ctx.dsn, "SELECT url FROM sources WHERE active")
+        check(all(a["url"].startswith(ctx.docs_base) for a in active),
+              "a non-test source is still active")
+    r.run("I7", "synthetic issuer, product, sender and local sources loaded", seed,
+          needs=["I2", "I6"])
+
+
+def phase_nightly(ctx: Ctx) -> None:
+    r = ctx.report
+    terms, fees, product = "orbit-terms.pdf", "orbit-fees.pdf", "orbit-product.html"
+
+    def run1() -> None:
+        ctx.night = datetime.now(IST).date()
+        ctx.run1 = run_scraper(ctx, "run1")
+    r.run("N1", "scraper nightly run #1 succeeds against the fake model", run1, needs=["I3", "I7"])
+    if not r.ok("N1"):
+        # Still look at what the stages that did run left behind.
+        pass
+
+    def fetched() -> None:
+        run = q1(ctx.dsn, "SELECT * FROM pipeline_runs WHERE run_date = %s", (ctx.night,))
+        check(run is not None, f"no pipeline_runs row for {ctx.night}")
+        ctx.run1["run"] = run
+        for name, src in ctx.sources.items():
+            f = q1(ctx.dsn, "SELECT * FROM source_fetches WHERE run_id = %s AND source_id = %s",
+                   (run["id"], src["id"]))
+            check(f is not None, f"no source_fetches row for {name}")
+            check(f["outcome"] == "new", f"{name}: outcome {f['outcome']} {f.get('error')}")
+            check(f["document_sha256"] == ctx.doc_sha[name],
+                  f"{name}: stored sha256 {f['document_sha256']} != served {ctx.doc_sha[name]}")
+            raw = q1(ctx.dsn, "SELECT content FROM raw_documents WHERE sha256 = %s",
+                     (ctx.doc_sha[name],))
+            check(raw is not None and bytes(raw["content"]) == (DOCS_DIR / name).read_bytes(),
+                  f"{name}: raw_documents bytes differ from the served file")
+    r.run("N2", "fetch stored each document by content hash (outcome new)", fetched, needs=["N1"])
+
+    def facts_for(name: str) -> list[dict]:
+        return q(ctx.dsn, "SELECT * FROM extracted_facts WHERE source_id = %s ORDER BY id",
+                 (ctx.sources[name]["id"],))
+
+    def published() -> None:
+        facts = facts_for(terms)
+        by_field = {(f["entity_type"], f["field"]): f for f in facts}
+        want = {("issuer", "typical_grace_days"): 20, ("card_product", "kind"): "credit",
+                ("card_product", "network"): "rupay"}
+        for key, value in want.items():
+            f = by_field.get(key)
+            check(f is not None, f"no fact {key} from {terms}; facts: "
+                  f"{[(x['entity_type'], x['field'], x['status']) for x in facts]}")
+            check(f["value"] == value, f"{key}: value {f['value']!r} != {value!r}")
+            check(f["citation_verified"], f"{key}: citation not verified")
+            check(f["tier"] == 1, f"{key}: tier {f['tier']}")
+            check(f["status"] == "published",
+                  f"{key}: status {f['status']} ({f['status_reason']}), want published")
+            check(f["published_at"] is not None, f"{key}: published_at not set")
+        grace = by_field[("issuer", "typical_grace_days")]
+        check(grace["entity_id"] == ISSUER_ID and grace["citation_page"] == 2,
+              f"grace fact entity/page {grace['entity_id']}/{grace['citation_page']}")
+        ctx.run1["published"] = [by_field[k] for k in want]
+    r.run("N3", "tier-1 facts with literal citations are auto-published", published, needs=["N2"])
+
+    def ledger() -> None:
+        latest = q1(ctx.dsn, "SELECT max(version) AS v FROM catalog_snapshots")["v"]
+        for f in ctx.run1["published"]:
+            rows = q(ctx.dsn, "SELECT * FROM change_ledger WHERE fact_id = %s", (f["id"],))
+            check(len(rows) == 1, f"fact {f['id']} ({f['field']}): {len(rows)} ledger rows")
+            row = rows[0]
+            check(row["night"] == ctx.night, f"ledger night {row['night']} != {ctx.night}")
+            check(row["run_id"] == ctx.run1["run"]["id"], "ledger run_id is not run #1")
+            check(row["change_kind"] == "added", f"change_kind {row['change_kind']}")
+            check(row["reason"] == "auto_publish_tier1", f"reason {row['reason']}")
+            check((row["entity_type"], row["entity_id"], row["field"]) ==
+                  (f["entity_type"], f["entity_id"], f["field"]), "ledger names the wrong field")
+            check(row["old_value"] is None and row["new_value"] == f["value"],
+                  f"old/new value {row['old_value']!r}/{row['new_value']!r}")
+            check(row["source_id"] == ctx.sources[terms]["id"] and row["tier"] == 1,
+                  "ledger source/tier wrong")
+            check(row["citation_document_sha256"] == ctx.doc_sha[terms],
+                  "ledger citation document is not the terms PDF")
+            page = q1(ctx.dsn, "SELECT text FROM raw_document_pages WHERE document_sha256 = %s "
+                      "AND page_no = %s", (ctx.doc_sha[terms], row["citation_page"]))
+            check(page is not None, "cited page text not stored")
+            norm = lambda s: " ".join(s.split())  # noqa: E731
+            check(norm(row["citation_quote"]) in norm(page["text"]),
+                  "ledger quote is not literally on the cited page")
+            check(row["snapshot_version"] == latest,
+                  f"ledger snapshot_version {row['snapshot_version']} != latest {latest}")
+    r.run("N4", "change ledger records what changed, which night and why (source, tier, "
+          "citation), stamped with the snapshot", ledger, needs=["N3"])
+
+    def fabricated() -> None:
+        facts = facts_for(fees)
+        check(len(facts) == 1, f"want 1 fact from {fees}, got {len(facts)}")
+        f = facts[0]
+        check(f["citation_quote"] == FABRICATED_QUOTE,
+              f"quote {f['citation_quote']!r} is not the fake's fabricated one")
+        check(not f["citation_verified"], "fabricated citation was marked verified")
+        check(f["status"] == "conflict", f"status {f['status']}, want conflict")
+        conf = q(ctx.dsn, "SELECT * FROM conflicts WHERE fact_id = %s", (f["id"],))
+        check(len(conf) == 1 and conf[0]["kind"] == "citation_not_found" and
+              conf[0]["status"] == "open", f"conflicts {[(c['kind'], c['status']) for c in conf]}")
+        check(not q(ctx.dsn, "SELECT id FROM change_ledger WHERE fact_id = %s", (f["id"],)),
+              "fabricated fact reached the ledger")
+        reqs = [x for x in fake_requests(ctx.fake_scraper) if x["canned"] == "orbit-fees"]
+        check(reqs and all(x["mode"] == "fabricated-citation" for x in reqs),
+              "fake did not answer the fees document in fabricated-citation mode")
+    r.run("N5", "a fabricated citation is rejected (citation_not_found conflict, never "
+          "published)", fabricated, needs=["N2"])
+
+    def tier2() -> None:
+        facts = facts_for(product)
+        check(len(facts) == 1, f"want 1 fact from {product}, got {len(facts)}")
+        f = facts[0]
+        check(f["tier"] == 2 and f["citation_verified"], "tier/citation of product-page fact")
+        check(f["status"] == "conflict", f"tier-2 fact status {f['status']}, want conflict")
+        conf = q(ctx.dsn, "SELECT kind FROM conflicts WHERE fact_id = %s AND status = 'open'",
+                 (f["id"],))
+        check(len(conf) == 1 and conf[0]["kind"] == "needs_review", f"conflicts {conf}")
+        check(not q(ctx.dsn, "SELECT id FROM change_ledger WHERE fact_id = %s", (f["id"],)),
+              "tier-2 fact reached the ledger without review")
+    r.run("N6", "a tier-2 fact waits for review (needs_review) instead of publishing", tier2,
+          needs=["N2"])
+
+    def snapshot_row() -> None:
+        rows = q(ctx.dsn, "SELECT * FROM catalog_snapshots ORDER BY version")
+        check(len(rows) >= 1, "no catalog snapshot was published")
+        s = rows[-1]
+        ctx.latest_version = s["version"]
+        content = bytes(s["content"])
+        check(s["run_id"] == ctx.run1["run"]["id"], "latest snapshot is not from run #1")
+        check(s["key_id"] == ctx.key["key_id"] and s["algorithm"] == "ed25519-sha256",
+              f"key_id/algorithm {s['key_id']}/{s['algorithm']}")
+        digest = hashlib.sha256(content).digest()
+        check(s["sha256"] == digest.hex() and s["size_bytes"] == len(content), "sha256/size")
+        pk = Ed25519PublicKey.from_public_bytes(base64.b64decode(ctx.key["public_key_base64"]))
+        pk.verify(base64.b64decode(s["signature"]), digest)
+        body = json.loads(content)
+        check(body["snapshot_version"] == s["version"], "body snapshot_version != row version")
+    r.run("N7", "a signed snapshot row exists; ed25519 over sha256 verifies with the test key",
+          snapshot_row, needs=["N1"])
+
+    def model_calls() -> None:
+        reqs = fake_requests(ctx.fake_scraper)
+        check(reqs, "the scraper made no model calls")
+        for x in reqs:
+            check(x["auth_header"], "a model call had no bearer token")
+            check(x["kind"] == "extraction" and x["schema_name"], f"unexpected call {x['kind']}")
+        names = {x["canned"] for x in reqs}
+        check({"orbit-terms", "orbit-fees", "orbit-product"} <= names,
+              f"documents sent to the model: {sorted(names)}")
+        ctx.run1["model_calls"] = len(reqs)
+    r.run("N8", "each changed document went to the (fake) model with a bearer token",
+          model_calls, needs=["N1"])
+
+    def run2() -> None:
+        ctx.counts_after_run1 = table_counts(ctx.dsn)
+        hits_before = len(_DocsHandler.hits)
+        run_scraper(ctx, "run2")
+        after = table_counts(ctx.dsn)
+        diff = {k: (ctx.counts_after_run1[k], after[k]) for k in after
+                if after[k] != ctx.counts_after_run1[k]}
+        check(not diff, f"second run changed row counts: {diff}")
+        check(len(fake_requests(ctx.fake_scraper)) == ctx.run1["model_calls"],
+              "second run called the model again")
+        unstamped = q1(ctx.dsn, "SELECT count(*) AS n FROM change_ledger "
+                       "WHERE snapshot_version IS NULL")["n"]
+        check(unstamped == 0, f"{unstamped} ledger rows without a snapshot version")
+        print(f"         (document server requests during run #2: "
+              f"{len(_DocsHandler.hits) - hits_before})")
+    r.run("N9", "a second nightly run changes nothing (no new snapshot, ledger rows, facts "
+          "or model calls)", run2, needs=["N1", "N7"])
+
+
+def phase_api(ctx: Ctx) -> None:
+    r = ctx.report
+    s = ctx.schemas
+    api_needs = ["I0", "I5"]
+
+    def health() -> None:
+        with http_client() as c:
+            for base in (ctx.public, ctx.internal):
+                resp = c.get(base + "/healthz")
+                check(resp.status_code == 200, f"{base}/healthz -> {resp.status_code}")
+                s.component("Health", resp.json())
+                check(resp.json() == {"status": "ok", "database": "ok"}, resp.text)
+    r.run("A1", "/healthz on both listeners matches Health", health, needs=api_needs)
+
+    def latest() -> dict:
+        with http_client() as c:
+            resp = c.get(ctx.public + "/v1/catalog/latest")
+        check(resp.status_code == 200, f"latest -> {resp.status_code} {resp.text[:200]}")
+        meta = resp.json()
+        s.component("CatalogMeta", meta)
+        row = q1(ctx.dsn, "SELECT version, sha256, signature, size_bytes, key_id, schema_version, "
+                 "rollback_of FROM catalog_snapshots ORDER BY version DESC LIMIT 1")
+        check(meta["snapshot_version"] == row["version"], "latest is not the highest version")
+        check((meta["sha256"], meta["signature"], meta["size_bytes"], meta["key_id"]) ==
+              (row["sha256"], row["signature"], row["size_bytes"], row["key_id"]),
+              "envelope differs from the stored row")
+        check(meta["url"] == f"/v1/catalog/{row['version']}", f"url {meta['url']}")
+        check(meta["format"] == 1 and meta["algorithm"] == "ed25519-sha256", "format/algorithm")
+        ctx.run1["meta"] = meta
+        return meta
+    r.run("A2", "GET /v1/catalog/latest matches CatalogMeta and the stored row", latest,
+          needs=[*api_needs, "N7"])
+
+    def snapshot_body() -> None:
+        meta = ctx.run1["meta"]
+        with http_client() as c:
+            resp = c.get(ctx.public + meta["url"])
+            check(resp.status_code == 200, f"{meta['url']} -> {resp.status_code}")
+            body = resp.content
+            check(resp.headers.get("content-type", "").startswith("application/json"),
+                  f"content-type {resp.headers.get('content-type')}")
+            # Phone verification order, catalog-schema.md section 6.
+            check(len(body) == meta["size_bytes"], "byte count != size_bytes")
+            digest = hashlib.sha256(body).digest()
+            check(digest.hex() == meta["sha256"], "sha256 of served bytes != envelope")
+            pk = Ed25519PublicKey.from_public_bytes(base64.b64decode(ctx.key["public_key_base64"]))
+            pk.verify(base64.b64decode(meta["signature"]), digest)
+            tampered = bytearray(body)
+            tampered[len(tampered) // 2] ^= 0x01
+            try:
+                pk.verify(base64.b64decode(meta["signature"]), hashlib.sha256(tampered).digest())
+                raise AssertionError("signature also verified over tampered bytes")
+            except InvalidSignature:
+                pass
+            h = resp.headers
+            check(h.get("x-catalog-version") == str(meta["snapshot_version"]), "X-Catalog-Version")
+            check(h.get("x-catalog-sha256") == meta["sha256"], "X-Catalog-Sha256")
+            check(h.get("x-catalog-signature") == meta["signature"], "X-Catalog-Signature")
+            check(h.get("x-catalog-key-id") == meta["key_id"], "X-Catalog-Key-Id")
+            check(h.get("x-catalog-algorithm") == "ed25519-sha256", "X-Catalog-Algorithm")
+            check(h.get("etag") == f'"{meta["sha256"]}"', f"ETag {h.get('etag')}")
+            again = c.get(ctx.public + meta["url"], headers={"If-None-Match": h["etag"]})
+            check(again.status_code == 304, f"If-None-Match -> {again.status_code}")
+        doc = json.loads(body)
+        check(doc["snapshot_version"] == meta["snapshot_version"], "body version != envelope")
+        s.catalog(doc)
+        ctx.run1["snapshot"] = doc
+    r.run("A3", "snapshot bytes verify (size, sha256, ed25519), headers, ETag/304, and the body "
+          "matches catalog.schema.json", snapshot_body, needs=["A2"])
+
+    def snapshot_content() -> None:
+        doc = ctx.run1.get("snapshot")
+        if doc is None:
+            resp = httpx.get(ctx.public + ctx.run1["meta"]["url"], trust_env=False)
+            doc = json.loads(resp.content)
+        raw = json.dumps(doc)
+        issuer = next((i for i in doc.get("issuers", []) if i["id"] == ISSUER_ID), None)
+        check(issuer is not None, f"issuer {ISSUER_ID} missing from the snapshot")
+        check(issuer["typical_grace_days"] == 20, f"typical_grace_days {issuer['typical_grace_days']}")
+        cites = [c for c in issuer["citations"] if c["quote"] == make_docs.TERMS_GRACE_QUOTE]
+        check(cites, f"grace-days citation missing: {issuer['citations']}")
+        c0 = cites[0]
+        check(c0["document_sha256"] == ctx.doc_sha["orbit-terms.pdf"] and c0["tier"] == 1 and
+              c0.get("page") == 2 and c0["url"].endswith("/orbit-terms.pdf"),
+              f"citation {c0}")
+        check(FABRICATED_QUOTE not in raw, "the fabricated quote reached the snapshot")
+        product = next((p for p in doc.get("products", []) if p["id"] == PRODUCT_ID), None)
+        check(product is not None, f"product {PRODUCT_ID} missing")
+        check(product["digital_only"] is not True, "unreviewed tier-2 value reached the snapshot")
+        check(product.get("fees", {}).get("annual_paise") != 49900,
+              "fee with a fabricated citation reached the snapshot")
+        entries = [e for e in doc.get("changelog", []) if e["id"] == ISSUER_ID]
+        check(entries and entries[0]["reason"] in ("new_source", "source_changed"),
+              f"snapshot changelog for {ISSUER_ID}: {entries}")
+    r.run("A4", "snapshot content: published facts with citations in, fabricated and "
+          "unreviewed facts out, changelog explains why", snapshot_content, needs=["A2", "N3"])
+
+    def signature() -> None:
+        meta = ctx.run1["meta"]
+        with http_client() as c:
+            resp = c.get(ctx.public + meta["url"] + "/signature")
+        check(resp.status_code == 200, f"signature -> {resp.status_code}")
+        env = resp.json()
+        s.component("SignatureEnvelope", env)
+        for k in env:
+            check(env[k] == meta[k], f"envelope {k} differs from /latest")
+    r.run("A5", "GET /v1/catalog/{version}/signature matches SignatureEnvelope and /latest",
+          signature, needs=["A2"])
+
+    def changelog() -> None:
+        v = ctx.run1["meta"]["snapshot_version"]
+        with http_client() as c:
+            resp = c.get(ctx.public + "/v1/catalog/changelog", params={"since": 0})
+            check(resp.status_code == 200, f"changelog -> {resp.status_code}")
+            cl = resp.json()
+            s.component("CatalogChangelog", cl)
+            check(cl["since"] == 0 and cl["latest_version"] == v, f"since/latest {cl}")
+            versions = [e["version"] for e in cl["entries"]]
+            check(versions == sorted(versions) and v in versions, f"versions {versions}")
+            stored = q1(ctx.dsn, "SELECT changelog FROM catalog_snapshots WHERE version = %s", (v,))
+            entry = next(e for e in cl["entries"] if e["version"] == v)
+            check(entry["changes"] == stored["changelog"], "changes differ from the stored array")
+            empty = c.get(ctx.public + "/v1/catalog/changelog", params={"since": v}).json()
+            check(empty["entries"] == [] and not empty["has_more"], f"since=latest: {empty}")
+            s.error(c.get(ctx.public + "/v1/catalog/changelog", params={"since": "-1"}), 400,
+                    "bad_request")
+            s.error(c.get(ctx.public + "/v1/catalog/changelog", params={"limit": "0"}), 400,
+                    "bad_request")
+    r.run("A6", "GET /v1/catalog/changelog matches CatalogChangelog and the stored changelog",
+          changelog, needs=["A2"])
+
+    def catalog_errors() -> None:
+        with http_client() as c:
+            s.error(c.get(ctx.public + "/v1/catalog/999999"), 404, "not_found")
+            s.error(c.get(ctx.public + "/v1/catalog/999999/signature"), 404, "not_found")
+            s.error(c.get(ctx.public + "/v1/catalog/abc"), 400, "bad_request")
+            s.error(c.get(ctx.public + "/v1/templates", params={"since_version": "x"}), 400,
+                    "bad_request")
+    r.run("A7", "catalog and template endpoints answer 404/400 with the Error schema",
+          catalog_errors, needs=api_needs)
+
+    def template_feed() -> None:
+        with http_client() as c:
+            resp = c.get(ctx.public + "/v1/templates", params={"since_version": 0})
+        check(resp.status_code == 200, f"/v1/templates -> {resp.status_code}")
+        page = resp.json()
+        s.component("TemplateSync", page)
+        check(all(t["status"] in ("active", "withdrawn") for t in page["templates"]),
+              "candidate in the shared feed")
+        versions = [t["version"] for t in page["templates"]]
+        check(versions == sorted(versions), "feed not ascending by version")
+        if not page["has_more"]:
+            check(page["next_since_version"] == page["max_version"], "next_since != max")
+        ctx.generated["feed_max"] = page["max_version"]
+    r.run("A8", "GET /v1/templates matches TemplateSync (no candidates, ascending)",
+          template_feed, needs=api_needs)
+
+    gen_url = ctx.public + "/v1/templates/generate"
+
+    def gen(c: httpx.Client, text: str, *, token: str | None = None, sender: str = SENDER_ID,
+            extra: dict | None = None, raw: bytes | None = None) -> httpx.Response:
+        headers = {"Content-Type": "application/json"}
+        if token is not None:
+            headers["X-App-Token"] = token
+        body = raw if raw is not None else json.dumps(
+            {"sender_id": sender, "scrubbed_text": text, "event_type_hint": "spend", **(extra or {})}
+        ).encode()
+        return c.post(gen_url, content=body, headers=headers)
+
+    def gen_auth() -> None:
+        before = len(fake_requests(ctx.fake_api))
+        with http_client() as c:
+            s.error(gen(c, SCRUBBED_SPEND), 401, "unauthorized")
+            s.error(gen(c, SCRUBBED_SPEND, token="x" * 40), 401, "unauthorized")
+        check(len(fake_requests(ctx.fake_api)) == before, "the model was called without a token")
+    r.run("A9", "generate rejects a missing or wrong app token (401) without calling the model",
+          gen_auth, needs=api_needs)
+
+    def gen_unscrubbed() -> None:
+        before = len(fake_requests(ctx.fake_api))
+        n_rows = q1(ctx.dsn, "SELECT count(*) AS n FROM template_generation_requests")["n"]
+        with http_client() as c:
+            s.error(gen(c, UNSCRUBBED_SPEND, token=ctx.app_token), 422, "unscrubbed_text")
+            s.error(gen(c, "Card XX{CARD4} ref 12345", token=ctx.app_token), 422,
+                    "unscrubbed_text")
+        reqs = fake_requests(ctx.fake_api)
+        check(len(reqs) == before, "unscrubbed text produced a model call")
+        check(all("4321" not in x["body"] for x in reqs), "unscrubbed digits reached the model")
+        n_after = q1(ctx.dsn, "SELECT count(*) AS n FROM template_generation_requests")["n"]
+        check(n_after == n_rows, "unscrubbed request was stored")
+    r.run("A10", "generate rejects unscrubbed text (422) and never forwards or stores it",
+          gen_unscrubbed, needs=api_needs)
+
+    def gen_validation() -> None:
+        with http_client() as c:
+            s.error(gen(c, SCRUBBED_SPEND, token=ctx.app_token, sender="NOSUCHBANK"), 422,
+                    "unknown_sender")
+            s.error(gen(c, "a" * 2001, token=ctx.app_token), 422, "text_too_long")
+            s.error(gen(c, SCRUBBED_SPEND, token=ctx.app_token, extra={"device_id": "x"}), 400,
+                    "bad_request")
+            s.error(gen(c, "", token=ctx.app_token, raw=b"{not json"), 400, "bad_request")
+            s.error(gen(c, "a" * 9000, token=ctx.app_token), 413, "body_too_large")
+    r.run("A11", "generate validates sender, length, unknown fields, JSON and body size",
+          gen_validation, needs=api_needs)
+
+    def gen_ok() -> None:
+        before = len(fake_requests(ctx.fake_api))
+        with http_client() as c:
+            resp = gen(c, SCRUBBED_SPEND, token=ctx.app_token)
+        check(resp.status_code == 200, f"generate -> {resp.status_code} {resp.text[:300]}")
+        out = resp.json()
+        s.component("GenerateTemplateResponse", out)
+        t = out["template"]
+        check(out["cached"] is False, "first request answered from cache")
+        check(t["status"] == "candidate" and t["origin"] == "generated", f"{t['status']}/{t['origin']}")
+        want_id = "gen-" + hashlib.sha256(f"{t['event_type']}\n{t['pattern']}".encode()).hexdigest()[:16]
+        check(t["id"] == want_id, f"id {t['id']} != {want_id}")
+        check(t["senders"] == [SENDER_ID] and t["priority"] == 90 and t["format_version"] == 1,
+              f"senders/priority {t['senders']}/{t['priority']}")
+        check(t["scrubbed_sample"] == SCRUBBED_SPEND, "scrubbed_sample is not the request text")
+        # The template must parse the original (unscrubbed) message, as the phone will test it.
+        m = re.search(t["pattern"].replace("(?<", "(?P<"), UNSCRUBBED_SPEND)
+        check(m is not None and m.group(t["fields"]["card_last4"]["group"]) == "4321",
+              "returned template does not match the original message")
+        row = q1(ctx.dsn, "SELECT * FROM sms_templates WHERE id = %s", (t["id"],))
+        check(row is not None and row["status"] == "candidate" and row["origin"] == "generated",
+              f"stored row {row and (row['status'], row['origin'])}")
+        check(row["version"] == t["version"] and row["pattern"] == t["pattern"], "row != response")
+        req = q(ctx.dsn, "SELECT * FROM template_generation_requests WHERE template_id = %s",
+                (t["id"],))
+        check(len(req) == 1 and req[0]["status"] == "succeeded" and not req[0]["served_from_cache"],
+              f"request rows {[(x['status'], x['served_from_cache']) for x in req]}")
+        calls = fake_requests(ctx.fake_api)[before:]
+        check(len(calls) == 1 and calls[0]["auth_header"] and calls[0]["canned"] == "orbit-spend",
+              f"model calls {[(x['canned'], x['status']) for x in calls]}")
+        check(calls[0]["kind"] == "template", f"model call kind {calls[0]['kind']}")
+        ctx.generated["template"] = t
+    r.run("A12", "generate with scrubbed text returns a valid template, stored as a candidate",
+          gen_ok, needs=api_needs)
+
+    def gen_cached() -> None:
+        t = ctx.generated["template"]
+        before = len(fake_requests(ctx.fake_api))
+        with http_client() as c:
+            resp = gen(c, SCRUBBED_SPEND, token=ctx.app_token)
+            check(resp.status_code == 200, f"generate -> {resp.status_code}")
+            out = resp.json()
+            s.component("GenerateTemplateResponse", out)
+            check(out["cached"] is True and out["template"]["id"] == t["id"], f"cached {out['cached']}")
+            feed = c.get(ctx.public + "/v1/templates", params={"since_version": 0}).json()
+        check(len(fake_requests(ctx.fake_api)) == before, "cached answer called the model")
+        check(all(x["id"] != t["id"] for x in feed["templates"]), "candidate is in the shared feed")
+        rows = q(ctx.dsn, "SELECT served_from_cache FROM template_generation_requests "
+                 "WHERE template_id = %s ORDER BY id", (t["id"],))
+        check([r_["served_from_cache"] for r_ in rows] == [False, True], f"rows {rows}")
+    r.run("A13", "an identical request is answered from the database (cached) and the "
+          "candidate stays out of the feed", gen_cached, needs=["A12"])
+
+    def gen_invalid() -> None:
+        with http_client() as c:
+            s.error(gen(c, SCRUBBED_INVALID, token=ctx.app_token), 502, "invalid_model_output")
+        row = q1(ctx.dsn, "SELECT status, error, template_id FROM template_generation_requests "
+                 "WHERE scrubbed_text = %s ORDER BY id DESC LIMIT 1", (SCRUBBED_INVALID,))
+        check(row is not None and row["status"] == "failed" and row["template_id"] is None,
+              f"request row {row}")
+        check(row["error"] and re.search(r"T\d\d", row["error"]), f"error {row['error']!r} names no rule")
+        bad = q(ctx.dsn, "SELECT id FROM sms_templates WHERE pattern LIKE %s", ("%(?=%",))
+        check(not bad, "invalid template was stored")
+    r.run("A14", "an invalid model template is rejected (502 invalid_model_output) and not stored",
+          gen_invalid, needs=api_needs)
+
+    def gen_unavailable() -> None:
+        with http_client() as c:
+            s.error(gen(c, SCRUBBED_UNAVAILABLE, token=ctx.app_token), 503, "llm_unavailable")
+    r.run("A15", "a provider outage maps to 503 llm_unavailable", gen_unavailable, needs=api_needs)
+
+    def internal_only() -> None:
+        with http_client() as c:
+            for path in REVIEW_PATHS:
+                resp = c.get(ctx.public + path)
+                check(resp.status_code == 404, f"public {path} -> {resp.status_code}")
+                check("text/html" not in resp.headers.get("content-type", ""),
+                      f"public {path} served HTML")
+            t = ctx.generated.get("template")
+            if t:
+                resp = c.post(ctx.public + f"/templates/{t['id']}/activate", data={"note": "x"})
+                check(resp.status_code in (404, 405), f"public activate -> {resp.status_code}")
+            home = c.get(ctx.internal + "/")
+            check(home.status_code == 200 and "text/html" in home.headers.get("content-type", ""),
+                  f"internal / -> {home.status_code}")
+            for path in REVIEW_PATHS[1:]:
+                resp = c.get(ctx.internal + path)
+                check(resp.status_code == 200, f"internal {path} -> {resp.status_code}")
+            for path in ("/v1/catalog/latest", "/v1/templates"):
+                resp = c.get(ctx.internal + path)
+                check(resp.status_code == 404, f"internal listener serves public {path}")
+    r.run("A16", "the review page is served only on the internal listener", internal_only,
+          needs=api_needs)
+
+    def review_flow() -> None:
+        t = ctx.generated["template"]
+        with http_client() as c:
+            page = c.get(ctx.internal + "/templates", params={"status": "candidate"})
+            check(t["id"] in page.text, "candidate not listed on the review page")
+            resp = c.post(ctx.internal + f"/templates/{t['id']}/activate",
+                          data={"note": "e2e review"})
+            check(resp.status_code < 400, f"activate -> {resp.status_code} {resp.text[:200]}")
+            forged = c.post(ctx.internal + f"/templates/{t['id']}/withdraw", data={"note": "x"},
+                            headers={"Origin": "http://evil.example"})
+            check(forged.status_code == 403, f"cross-origin POST -> {forged.status_code}")
+            feed = c.get(ctx.public + "/v1/templates",
+                         params={"since_version": ctx.generated.get("feed_max", 0)}).json()
+        s.component("TemplateSync", feed)
+        got = [x for x in feed["templates"] if x["id"] == t["id"]]
+        check(len(got) == 1 and got[0]["status"] == "active" and got[0]["version"] > t["version"],
+              f"activated template in feed: {got}")
+    r.run("A17", "review activation puts the candidate in the shared feed with a new version; "
+          "cross-origin POST refused", review_flow, needs=["A12", "A16"])
+
+    def privacy() -> None:
+        assert ctx.api is not None
+        log = ctx.api.log_path.read_text(errors="replace")
+        check(ctx.app_token not in log, "the app token appears in the API log")
+        check(SCRUBBED_SPEND not in log and "Orbit Card XX" not in log,
+              "scrubbed text appears in the API log")
+        check(UNSCRUBBED_SPEND not in log, "request body appears in the API log")
+    r.run("A18", "the API log holds no app token, scrubbed text or request body", privacy,
+          needs=["I5"])
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--keep", action="store_true", help="keep logs and binaries (not containers)")
+    ap.add_argument("--allow-incomplete", action="store_true",
+                    help="exit 0 when nothing failed even if some checks could not run")
+    ap.add_argument("--pg-image", default=os.environ.get("E2E_PG_IMAGE", "postgres:18"))
+    args = ap.parse_args(argv)
+
+    def on_signal(signum: int, _frame: Any) -> None:
+        raise KeyboardInterrupt(f"signal {signum}")
+    signal.signal(signal.SIGTERM, on_signal)
+
+    stack = Stack(tmp=Path(tempfile.mkdtemp(prefix="cc-e2e-")), keep=args.keep)
+    ctx = Ctx(stack=stack, pg_image=args.pg_image)
+    try:
+        phase_infrastructure(ctx)
+        phase_nightly(ctx)
+        phase_api(ctx)
+    except KeyboardInterrupt:
+        print("interrupted; cleaning up", file=sys.stderr)
+        stack.close()
+        return 2
+    except Exception:
+        traceback.print_exc()
+        stack.close()
+        return 2
+    if ctx.api is not None and ctx.report.summary()[1]:
+        print("---- API log tail ----")
+        print(ctx.api.log_tail(30))
+    stack.close()
+
+    passed, failed, skipped = ctx.report.summary()
+    print(f"\n{passed} passed, {failed} failed, {skipped} could not run")
+    if failed:
+        return 1
+    if skipped and not args.allow_incomplete:
+        return 3
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

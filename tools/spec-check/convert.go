@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Canonical text and sender normalisation (template-format.md section 5).
@@ -82,9 +83,13 @@ func digitIsolated(text string, start, end int) bool {
 	return true
 }
 
-// Convert converts a captured span. skip is true when the value cannot be
-// computed from the SMS alone (a date without a year).
-func Convert(field string, f TemplateField, text string, start, end int) (val any, skip bool, err error) {
+// ist is India Standard Time (UTC+05:30, no daylight saving), used for year inference.
+var ist = time.FixedZone("IST", 5*3600+30*60)
+
+// Convert converts a captured span. skip is true when the field is absent (an
+// all-blank text capture). recv is the message's received_at, used to infer a
+// missing year (section 7.2).
+func Convert(field string, f TemplateField, text string, start, end int, recv time.Time) (val any, skip bool, err error) {
 	raw := text[start:end]
 	typ := fieldType(field)
 	switch typ {
@@ -161,7 +166,7 @@ func Convert(field string, f TemplateField, text string, start, end int) (val an
 		}
 		return strings.ToUpper(raw), false, nil
 	case "date":
-		return convertDate(raw, f.Format)
+		return convertDate(raw, f.Format, recv)
 	case "time":
 		return convertTime(raw, f.Format)
 	}
@@ -217,10 +222,23 @@ func dateComponent(tok string) string {
 	return ""
 }
 
+func isNumericDateTok(t string) bool {
+	switch t {
+	case "d", "dd", "M", "MM", "yy", "yyyy":
+		return true
+	}
+	return false
+}
+
 func checkDateFormat(format string) error {
 	toks, err := tokenize(format, dateTokens, dateLiterals)
 	if err != nil {
 		return err
+	}
+	for i := 0; i+1 < len(toks); i++ {
+		if (toks[i].tok == "d" || toks[i].tok == "M") && isNumericDateTok(toks[i+1].tok) {
+			return fmt.Errorf("format %q: %s must not be followed directly by %s", format, toks[i].tok, toks[i+1].tok)
+		}
 	}
 	seen := map[string]bool{}
 	for _, t := range toks {
@@ -241,10 +259,23 @@ func checkDateFormat(format string) error {
 
 var timeTokens = []string{"HH", "hh", "mm", "ss", "H", "h", "a"}
 
+func isNumericTimeTok(t string) bool {
+	switch t {
+	case "HH", "hh", "H", "h", "mm", "ss":
+		return true
+	}
+	return false
+}
+
 func checkTimeFormat(format string) error {
 	toks, err := tokenize(format, timeTokens, ": .")
 	if err != nil {
 		return err
+	}
+	for i := 0; i+1 < len(toks); i++ {
+		if (toks[i].tok == "H" || toks[i].tok == "h") && isNumericTimeTok(toks[i+1].tok) {
+			return fmt.Errorf("format %q: %s must not be followed directly by %s", format, toks[i].tok, toks[i+1].tok)
+		}
 	}
 	seen := map[string]bool{}
 	for _, t := range toks {
@@ -274,6 +305,9 @@ func checkTimeFormat(format string) error {
 	}
 	if !seen["H12"] && !seen["H24"] {
 		return fmt.Errorf("format %q has no hour token", format)
+	}
+	if !seen["mm"] {
+		return fmt.Errorf("format %q needs a mm token", format)
 	}
 	return nil
 }
@@ -310,17 +344,21 @@ func (sc *scanner) word(n int) (string, bool) {
 	return strings.ToLower(w), true
 }
 
-func convertDate(raw, format string) (any, bool, error) {
+func convertDate(raw, format string, recv time.Time) (any, bool, error) {
 	toks, err := tokenize(format, dateTokens, dateLiterals)
 	if err != nil {
 		return nil, false, err
 	}
 	sc := &scanner{s: raw}
 	day, month, year := 0, 0, 0
+	hasYear := false
 	ok := true
 	for _, t := range toks {
 		if !ok {
 			break
+		}
+		if t.tok == "yy" || t.tok == "yyyy" {
+			hasYear = true
 		}
 		switch t.tok {
 		case "":
@@ -365,13 +403,42 @@ func convertDate(raw, format string) (any, bool, error) {
 	if day < 1 || day > 31 || month < 1 || month > 12 {
 		return nil, false, fmt.Errorf("date %q out of range", raw)
 	}
-	if year == 0 {
-		return nil, true, nil // year inferred from received_at; not compared here
+	if !hasYear {
+		y, ok := inferYear(day, month, recv)
+		if !ok {
+			return nil, false, fmt.Errorf("date %q does not exist in any candidate year", raw)
+		}
+		year = y
 	}
 	if day > daysIn(year, month) {
 		return nil, false, fmt.Errorf("date %q does not exist", raw)
 	}
 	return fmt.Sprintf("%04d-%02d-%02d", year, month, day), false, nil
+}
+
+// inferYear implements the year inference of section 7.2: try R.year-1, R.year and
+// R.year+1 (R is received_at's calendar date in IST), drop non-existent dates, take
+// the nearest to R, the earlier on a tie.
+func inferYear(day, month int, recv time.Time) (int, bool) {
+	r := recv.In(ist)
+	rd := time.Date(r.Year(), r.Month(), r.Day(), 0, 0, 0, 0, time.UTC)
+	best, found := 0, false
+	var bestDist time.Duration
+	for y := r.Year() - 1; y <= r.Year()+1; y++ {
+		if day > daysIn(y, month) {
+			continue
+		}
+		d := time.Date(y, time.Month(month), day, 0, 0, 0, 0, time.UTC)
+		dist := d.Sub(rd)
+		if dist < 0 {
+			dist = -dist
+		}
+		if !found || dist < bestDist {
+			best, bestDist, found = y, dist, true
+		}
+		// equal distance: y ascending, so the earlier date is kept
+	}
+	return best, found
 }
 
 func daysIn(y, m int) int {

@@ -11,7 +11,7 @@ import app.cccompare.core.model.Rail
 import app.cccompare.core.model.Refund
 import app.cccompare.core.model.Spend
 import app.cccompare.core.model.StatementGenerated
-import app.cccompare.core.model.indiaDate
+import app.cccompare.core.model.serialization.indiaDate
 import java.time.LocalDate
 import java.time.YearMonth
 

@@ -36,7 +36,7 @@ import app.cccompare.android.ui.common.SectionCard
 import app.cccompare.android.ui.preview.FakeData
 import app.cccompare.android.ui.source.LocalUiEnv
 import app.cccompare.android.ui.source.envFactory
-import app.cccompare.android.ui.theme.CcTheme
+import app.cccompare.android.theme.CcCompareTheme
 import app.cccompare.core.model.RawSmsId
 
 @Composable
@@ -118,7 +118,7 @@ fun ReviewScreen(
 @Preview(showBackground = true, heightDp = 900)
 @Composable
 private fun ReviewPreview() {
-    CcTheme(dynamic = false) {
+    CcCompareTheme(dynamicColor = false) {
         ReviewScreen(ReviewUiState(loading = false, items = ReviewPresenter.build(FakeData.review, FakeData.TODAY)))
     }
 }
@@ -126,7 +126,7 @@ private fun ReviewPreview() {
 @Preview(showBackground = true, heightDp = 900)
 @Composable
 private fun ReviewScrubPreview() {
-    CcTheme(dynamic = false) {
+    CcCompareTheme(dynamicColor = false) {
         val items = ReviewPresenter.build(FakeData.review, FakeData.TODAY)
         ReviewScreen(
             ReviewUiState(

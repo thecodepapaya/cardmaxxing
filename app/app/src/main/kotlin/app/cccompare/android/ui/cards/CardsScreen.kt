@@ -33,7 +33,7 @@ import app.cccompare.android.ui.common.SectionHeader
 import app.cccompare.android.ui.preview.FakeData
 import app.cccompare.android.ui.source.LocalUiEnv
 import app.cccompare.android.ui.source.envFactory
-import app.cccompare.android.ui.theme.CcTheme
+import app.cccompare.android.theme.CcCompareTheme
 import app.cccompare.core.model.InstrumentId
 
 @Composable
@@ -129,7 +129,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.section(title: String
 @Preview(showBackground = true, heightDp = 900)
 @Composable
 private fun CardsPreview() {
-    CcTheme(dynamic = false) {
+    CcCompareTheme(dynamicColor = false) {
         CardsScreen(CardsPresenter.build(FakeData.catalog, FakeData.instruments, FakeData.balances, FakeData.NOW, FakeData.TODAY))
     }
 }

@@ -10,7 +10,7 @@ android {
     namespace = "app.cccompare.android"
     compileSdk {
         version = release(libs.versions.compile.sdk.get().toInt()) {
-            minorApiLevel = libs.versions.compile.sdk.minor.get().toInt()
+            minorApiLevel = libs.versions.compile.api.minor.get().toInt()
         }
     }
     buildToolsVersion = libs.versions.build.tools.get()

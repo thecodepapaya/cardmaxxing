@@ -2,10 +2,8 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -107,157 +105,6 @@ func CheckTemplates(rep *Report, root string, ts *Schema) {
 	}
 }
 
-type fixtureAttempt struct {
-	TemplateID string `json:"template_id"`
-	Outcome    string `json:"outcome"`
-}
-
-type templateFixture struct {
-	Name      string            `json:"name"`
-	Templates []json.RawMessage `json:"templates"`
-	Sender    string            `json:"sender"`
-	SMS       string            `json:"sms"`
-	Expected  struct {
-		CanonicalText    string           `json:"canonical_text"`
-		NormalizedSender *string          `json:"normalized_sender"`
-		Attempts         []fixtureAttempt `json:"attempts"`
-		Match            bool             `json:"match"`
-		Result           *struct {
-			TemplateID string         `json:"template_id"`
-			Fields     map[string]any `json:"fields"`
-		} `json:"result"`
-	} `json:"expected"`
-}
-
-func checkTemplateFixture(rep *Report, root string, ts *Schema, path string) {
-	name := rel(root, path)
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		rep.Fail("template-fixture", name, "%v", err)
-		return
-	}
-	var fx templateFixture
-	if err := json.Unmarshal(raw, &fx); err != nil {
-		rep.Fail("template-fixture", name, "invalid JSON: %v", err)
-		return
-	}
-	tpls := map[string]Template{}
-	valid := true
-	for i, rt := range fx.Templates {
-		if vs := ValidateTemplate(ts, rt); len(vs) > 0 {
-			valid = false
-			for _, v := range vs {
-				rep.Fail("template-valid", name, "templates[%d]: %s", i, v)
-			}
-			continue
-		}
-		var t Template
-		json.Unmarshal(rt, &t)
-		tpls[t.ID] = t
-	}
-	if valid {
-		rep.Pass()
-	}
-	if fx.SMS == "" {
-		return
-	}
-	canon := CanonicalText(fx.SMS)
-	if canon != fx.Expected.CanonicalText {
-		rep.Fail("template-match", name, "canonical text is %q, fixture says %q", canon, fx.Expected.CanonicalText)
-	}
-	sender := NormalizeSender(fx.Sender)
-	var wantSender string
-	if fx.Expected.NormalizedSender != nil {
-		wantSender = *fx.Expected.NormalizedSender
-	}
-	if sender != wantSender {
-		rep.Fail("template-match", name, "normalised sender is %q, fixture says %q", sender, wantSender)
-	}
-	ok := true
-	fail := func(f string, a ...any) { ok = false; rep.Fail("template-match", name, f, a...) }
-	var matchedID string
-	for _, at := range fx.Expected.Attempts {
-		t, found := tpls[at.TemplateID]
-		if !found {
-			fail("attempt names unknown template %q", at.TemplateID)
-			continue
-		}
-		if !containsStr(t.Senders, sender) {
-			fail("attempt %s: sender %q is not in the template's senders", t.ID, sender)
-		}
-		re, err := regexpCompile(t.Pattern)
-		if err != nil {
-			fail("attempt %s: %v", t.ID, err)
-			continue
-		}
-		loc := re.FindStringSubmatchIndex(canon)
-		switch at.Outcome {
-		case "no_pattern_match":
-			if loc != nil {
-				fail("template %s should not match the sample but does", t.ID)
-			}
-		case "conversion_failed", "matched":
-			if loc == nil {
-				fail("template %s should match the sample (%s) but does not", t.ID, at.Outcome)
-				continue
-			}
-			fields, cerr := extract(t, re, loc, canon)
-			if at.Outcome == "conversion_failed" {
-				if cerr == nil {
-					fail("template %s: conversion should fail but succeeded", t.ID)
-				}
-				continue
-			}
-			if cerr != nil {
-				fail("template %s: conversion failed: %v", t.ID, cerr)
-				continue
-			}
-			matchedID = t.ID
-			if fx.Expected.Result != nil {
-				for k, want := range fx.Expected.Result.Fields {
-					got, present := fields[k]
-					if !present {
-						if _, skipped := skippedField(t, k); skipped {
-							continue
-						}
-						fail("template %s: expected field %s missing from extraction", t.ID, k)
-						continue
-					}
-					if !reflect.DeepEqual(got, want) {
-						fail("template %s: field %s extracted as %v, fixture says %v", t.ID, k, got, want)
-					}
-				}
-				for k := range fields {
-					if _, present := fx.Expected.Result.Fields[k]; !present {
-						fail("template %s: extracted unexpected field %s", t.ID, k)
-					}
-				}
-			}
-		}
-	}
-	if fx.Expected.Match && matchedID == "" {
-		fail("fixture expects a match but no attempt has outcome matched")
-	}
-	if !fx.Expected.Match && matchedID != "" {
-		fail("fixture expects no match but template %s matched", matchedID)
-	}
-	if fx.Expected.Match && fx.Expected.Result != nil && matchedID != "" && fx.Expected.Result.TemplateID != matchedID {
-		fail("result template is %s, matched template is %s", fx.Expected.Result.TemplateID, matchedID)
-	}
-	if ok {
-		rep.Pass()
-	}
-}
-
-// skippedField reports a field (year-less date) that is present in the match but not computable.
-func skippedField(t Template, k string) (struct{}, bool) {
-	f, ok := t.Fields[k]
-	if ok && fieldType(k) == "date" && !strings.Contains(f.Format, "y") {
-		return struct{}{}, true
-	}
-	return struct{}{}, false
-}
-
 var regexpCache = map[string]*regexpEntry{}
 
 type regexpEntry struct {
@@ -272,26 +119,6 @@ func regexpCompile(p string) (*regexp.Regexp, error) {
 	re, err := regexp.Compile(p)
 	regexpCache[p] = &regexpEntry{re, err}
 	return re, err
-}
-
-// extract converts every mapped group that took part in the match.
-func extract(t Template, re *regexp.Regexp, loc []int, text string) (map[string]any, error) {
-	out := map[string]any{}
-	for name, f := range t.Fields {
-		idx := re.SubexpIndex(f.Group)
-		if idx < 0 || loc[2*idx] < 0 || loc[2*idx] == loc[2*idx+1] {
-			continue
-		}
-		v, skip, err := Convert(name, f, text, loc[2*idx], loc[2*idx+1])
-		if err != nil {
-			return nil, fmt.Errorf("%s: %v", name, err)
-		}
-		if skip {
-			continue
-		}
-		out[name] = v
-	}
-	return out, nil
 }
 
 func containsStr(xs []string, s string) bool {
@@ -321,8 +148,8 @@ func checkInvalidFixture(rep *Report, root string, ts *Schema, path string) {
 		rep.Fail("template-invalid", name, "invalid JSON: %v", err)
 		return
 	}
-	if fx.Expected.Rule == "T10" {
-		rep.Note("%s: rule T10 (rehydration) is not checked by spec-check", name)
+	if fx.Expected.Valid {
+		rep.Fail("template-invalid", name, "invalid-template fixture must have expected.valid = false")
 		return
 	}
 	vs := ValidateTemplate(ts, fx.Template)
@@ -410,11 +237,15 @@ func CheckCatalog(rep *Report, root string, cs *Schema) {
 				rep.Fail("catalog", rel(root, f), "not a JSON object")
 				continue
 			}
-			if _, ok := probe["snapshot_version"]; !ok {
-				continue // key file or other non-snapshot
+			if _, ok := probe["public_key_base64"]; ok {
+				rep.Note("%s: signing key file, not a snapshot, skipped", rel(root, f))
+				continue
 			}
-			if _, ok := probe["signature"]; ok {
-				continue // detached signature envelope
+			if _, hasSig := probe["signature"]; hasSig {
+				if _, hasSum := probe["sha256"]; hasSum {
+					rep.Note("%s: signature envelope, not a snapshot, skipped", rel(root, f))
+					continue
+				}
 			}
 			if cs == nil {
 				continue

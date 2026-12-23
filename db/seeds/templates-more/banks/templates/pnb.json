@@ -1,0 +1,194 @@
+[
+  {
+    "format_version": 1,
+    "id": "pnb-acct-debit-bal-v1",
+    "version": 1,
+    "senders": ["PNBSMS"],
+    "event_type": "spend",
+    "rail": "other",
+    "funding_source": "bank_account",
+    "pattern": "^Ac XX(?<acct>[0-9]{3,6}) Debited with Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?), (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\\. Aval Bal Rs\\.(?<bal>[0-9,]+(?:\\.[0-9]{1,2})?) CR\\.",
+    "fields": {
+      "account_suffix": { "group": "acct" },
+      "amount": { "group": "amt" },
+      "txn_date": { "group": "date", "format": "dd-MM-yyyy" },
+      "txn_time": { "group": "time", "format": "HH:mm:ss" },
+      "available_balance": { "group": "bal" }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "PNB savings or current account debit with no channel named, with available balance."
+  },
+  {
+    "format_version": 1,
+    "id": "pnb-acct-upi-credit-v1",
+    "version": 1,
+    "senders": ["PNBSMS"],
+    "event_type": "payment_received",
+    "rail": "upi",
+    "funding_source": "bank_account",
+    "pattern": "^Ac XX(?<acct>[0-9]{3,6}) Credited with Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) thru UPI \\. Aval Bal Rs\\.(?<bal>[0-9,]+(?:\\.[0-9]{1,2})?) CR\\. \\(UPI Ref ID:(?<ref>[0-9]{12})\\)",
+    "fields": {
+      "account_suffix": { "group": "acct" },
+      "amount": { "group": "amt" },
+      "txn_date": { "group": "date", "format": "dd-MM-yyyy" },
+      "txn_time": { "group": "time", "format": "HH:mm:ss" },
+      "available_balance": { "group": "bal" },
+      "upi_ref": { "group": "ref" }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "PNB account credit through UPI, long form with balance and UPI reference."
+  },
+  {
+    "format_version": 1,
+    "id": "pnb-acct-upi-debit-inr-v1",
+    "version": 1,
+    "senders": ["PNBSMS"],
+    "event_type": "spend",
+    "rail": "upi",
+    "funding_source": "bank_account",
+    "pattern": "^A/c X+(?<acct>[0-9]{3,6}) debited (?:INR |₹)(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?)(?: Dt (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}))? to (?<payee>.+?) thru UPI:(?<ref>[0-9]{12})\\.{1,2} ?Bal INR (?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)-PNB",
+    "fields": {
+      "account_suffix": { "group": "acct" },
+      "amount": { "group": "amt" },
+      "txn_date": { "group": "date", "format": "dd-MM-yy" },
+      "txn_time": { "group": "time", "format": "HH:mm:ss" },
+      "merchant": { "group": "payee" },
+      "upi_ref": { "group": "ref" },
+      "available_balance": { "group": "bal" }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "PNB account UPI debit, short form ('debited INR ... to X thru UPI:'), date optional."
+  },
+  {
+    "format_version": 1,
+    "id": "pnb-acct-upi-credit-inr-v1",
+    "version": 1,
+    "senders": ["PNBSMS"],
+    "event_type": "payment_received",
+    "rail": "upi",
+    "funding_source": "bank_account",
+    "pattern": "^A/c X+(?<acct>[0-9]{3,6}) credited (?:INR |₹)(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) From (?<payer>.+?)/UPI:(?<ref>[0-9]{12})\\. ?Bal INR (?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)-PNB",
+    "fields": {
+      "account_suffix": { "group": "acct" },
+      "amount": { "group": "amt" },
+      "merchant": { "group": "payer" },
+      "upi_ref": { "group": "ref" },
+      "available_balance": { "group": "bal" }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "PNB account UPI credit, short form ('credited INR ... From X/UPI:')."
+  },
+  {
+    "format_version": 1,
+    "id": "pnb-acct-imps-debit-v1",
+    "version": 1,
+    "senders": ["PNBSMS"],
+    "event_type": "spend",
+    "rail": "bank_transfer",
+    "funding_source": "bank_account",
+    "pattern": "^Your a/c no XX(?<acct>[0-9]{3,6}) is debited for Rs (?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) and a/c XX[0-9]+ credited \\(IMPS Ref no (?<ref>[0-9]{12})\\)",
+    "fields": {
+      "account_suffix": { "group": "acct" },
+      "amount": { "group": "amt" },
+      "txn_date": { "group": "date", "format": "dd-MM-yy" },
+      "txn_time": { "group": "time", "format": "HH:mm:ss" },
+      "txn_ref": { "group": "ref" }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "PNB IMPS transfer out of the account."
+  },
+  {
+    "format_version": 1,
+    "id": "pnb-acct-imps-credit-v1",
+    "version": 1,
+    "senders": ["PNBSMS"],
+    "event_type": "payment_received",
+    "rail": "bank_transfer",
+    "funding_source": "bank_account",
+    "pattern": "^Your a/c no XX(?<acct>[0-9]{3,6}) is credited by Rs (?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) \\(IMPS Ref no (?<ref>[0-9]{12})\\)",
+    "fields": {
+      "account_suffix": { "group": "acct" },
+      "amount": { "group": "amt" },
+      "txn_date": { "group": "date", "format": "dd-MM-yyyy" },
+      "txn_ref": { "group": "ref" }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "PNB IMPS credit into the account."
+  },
+  {
+    "format_version": 1,
+    "id": "pnb-debitcard-merchant-spend-v1",
+    "version": 1,
+    "senders": ["PNBSMS"],
+    "event_type": "spend",
+    "rail": "card",
+    "funding_source": "bank_account",
+    "pattern": "^Ac XX(?<acct>[0-9]{3,6}) Debited by (?:INR |₹)(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) thru Debitcard X+(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\\. Aval Bal INR (?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)",
+    "fields": {
+      "account_suffix": { "group": "acct" },
+      "amount": { "group": "amt" },
+      "card_last4": { "group": "card" },
+      "merchant": { "group": "merchant" },
+      "txn_date": { "group": "date", "format": "dd-MM-yyyy" },
+      "available_balance": { "group": "bal" }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "PNB debit card purchase naming the merchant."
+  },
+  {
+    "format_version": 1,
+    "id": "pnb-cc-upi-spend-v1",
+    "version": 1,
+    "senders": ["PNBCCD"],
+    "event_type": "spend",
+    "rail": "upi",
+    "funding_source": "credit_card",
+    "pattern": "^PNB Credit Card (?<card>[0-9]{4}) debited with Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) \\[CODE:[A-Za-z0-9]+\\] at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}) through UPI: (?<ref>[0-9]{12}) Avl limit Rs\\. (?<limit>[0-9,]+(?:\\.[0-9]{1,2})?)\\.",
+    "fields": {
+      "card_last4": { "group": "card" },
+      "amount": { "group": "amt" },
+      "merchant": { "group": "merchant" },
+      "txn_date": { "group": "date", "format": "dd-MM-yyyy" },
+      "txn_time": { "group": "time", "format": "HH:mm" },
+      "upi_ref": { "group": "ref" },
+      "available_limit": { "group": "limit" }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "PNB RuPay credit card used on UPI, with available limit."
+  },
+  {
+    "format_version": 1,
+    "id": "pnb-cc-payment-received-v1",
+    "version": 1,
+    "senders": ["PNBCCD"],
+    "event_type": "payment_received",
+    "rail": "other",
+    "funding_source": "credit_card",
+    "pattern": "^Thank you Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?)/- has been received as payment towards your PNB credit card XX(?<card>[0-9]{4}) via (?:.+?)\\. Your available credit limit is Rs\\.(?<limit>[0-9,]+(?:\\.[0-9]{1,2})?)\\.",
+    "fields": {
+      "amount": { "group": "amt" },
+      "card_last4": { "group": "card" },
+      "available_limit": { "group": "limit" }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "PNB credit card bill payment received, with available limit."
+  }
+]

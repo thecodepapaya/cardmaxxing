@@ -1,7 +1,6 @@
 package app.cccompare.android.data.security
 
 import java.io.File
-import java.io.IOException
 import java.nio.file.Files
 import java.security.SecureRandom
 import org.junit.After
@@ -71,7 +70,7 @@ class DatabasePassphraseProviderTest {
             DatabasePassphraseProvider(file, FakeWrapper()).getOrCreate()
             fail("expected PassphraseUnavailableException")
         } catch (e: PassphraseUnavailableException) {
-            assertTrue(e is IOException)
+            assertTrue(e.message.orEmpty().contains("unwrapped"))
         }
     }
 

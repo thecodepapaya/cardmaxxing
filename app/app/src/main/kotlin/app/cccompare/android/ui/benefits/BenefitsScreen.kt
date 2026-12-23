@@ -33,7 +33,7 @@ import app.cccompare.android.ui.common.SectionHeader
 import app.cccompare.android.ui.preview.FakeData
 import app.cccompare.android.ui.source.LocalUiEnv
 import app.cccompare.android.ui.source.envFactory
-import app.cccompare.android.ui.theme.CcTheme
+import app.cccompare.android.theme.CcCompareTheme
 import app.cccompare.core.model.BenefitType
 import app.cccompare.core.model.InstrumentId
 
@@ -106,7 +106,7 @@ fun BenefitsScreen(
 @Preview(showBackground = true, heightDp = 1400)
 @Composable
 private fun BenefitsPreview() {
-    CcTheme(dynamic = false) {
+    CcCompareTheme(dynamicColor = false) {
         BenefitsScreen(BenefitsPresenter.build(FakeData.catalog, FakeData.instruments, FakeData.entitlements, "", FakeData.TODAY))
     }
 }

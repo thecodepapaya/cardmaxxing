@@ -12,12 +12,16 @@ import re
 import unicodedata
 from html.parser import HTMLParser
 
-# Elements whose whole subtree is dropped.
+# Elements whose whole subtree is dropped. Deliberately conservative: header, footer,
+# aside, form and button can carry real fee and benefit text, so they are not here.
 _SKIP = {
     "script", "style", "noscript", "template", "svg", "canvas", "iframe",
-    "nav", "header", "footer", "aside", "form", "button", "select", "dialog",
-    "head", "title", "meta", "link",
+    "nav", "select", "head", "title", "meta", "link",
 }
+# header/footer are page chrome only as direct children of body (or the document root).
+_PAGE_LEVEL_CHROME = {"header", "footer"}
+_ROOTS = {"body", "html"}
+_CHROME_ROLES = {"navigation", "banner", "contentinfo"}
 _VOID = {"br", "hr", "img", "input", "meta", "link", "area", "base", "col", "embed",
          "source", "track", "wbr", "param"}
 # Elements that start and end a line of text.
@@ -27,20 +31,28 @@ _BLOCK = {
     "figure", "figcaption", "caption", "thead", "tbody", "tfoot", "br", "hr", "details", "summary",
 }
 _CELL = {"td", "th"}
-# Attribute fragments that mark page chrome rather than content.
-_CHROME = re.compile(
-    r"(^|[\s_-])(nav|navbar|menu|breadcrumb|breadcrumbs|footer|header|cookie|cookies|"
-    r"consent|banner|sidebar|social|share|popup|modal|newsletter|skip-link)($|[\s_-])",
+# Whole class/id tokens that mark page chrome. Compound names such as card-header or
+# table-header are content and must not match, so tokens are compared exactly.
+_CHROME_TOKENS = frozenset({
+    "nav", "navbar", "navigation", "main-nav", "global-nav", "site-nav", "breadcrumb",
+    "breadcrumbs", "cookie", "cookies", "cookie-banner", "cookie-consent", "cookie-notice",
+    "consent", "popup", "modal", "newsletter", "skip-link", "site-header", "site-footer",
+})
+# Short lines that are only a "last updated"-style stamp. The remainder must be a bare
+# date or time (checked in _is_volatile), so real sentences that begin the same way stay.
+_STAMP_PREFIX = re.compile(
+    r"^(last\s+(updated|modified|reviewed)|page\s+(generated|last\s+updated)|updated(\s+on)?|"
+    r"generated\s+(on|at)|current\s+(date|time))\b[\s:.\-]*(?P<rest>.*)$",
     re.I,
 )
-# Lines that change on every request without the content changing.
-_VOLATILE = re.compile(
-    r"^\s*(last\s+(updated|modified|reviewed)|page\s+(generated|last\s+updated)|"
-    r"updated\s+on|current\s+(date|time)|generated\s+(on|at)|"
-    r"(copyright|©)\s*(\(c\)\s*)?\d{4}|all rights reserved|"
-    r"you are visiting|visitor\s+(count|number)s?|cache\s+(key|id))\b.*$",
+_COPYRIGHT_ONLY = re.compile(r"^(copyright|\u00a9)\s*(\(c\)\s*)?\d{4}\.?$", re.I)
+_DATE_WORDS = re.compile(
+    r"\b(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|jun(e)?|jul(y)?|aug(ust)?|sep(t(ember)?)?|"
+    r"oct(ober)?|nov(ember)?|dec(ember)?|mon(day)?|tue(s(day)?)?|wed(nesday)?|thu(r(s(day)?)?)?|"
+    r"fri(day)?|sat(urday)?|sun(day)?|at|on|of|utc|gmt|ist|am|pm|\d{1,2}(st|nd|rd|th))\b",
     re.I,
 )
+_VOLATILE_MAX = 80
 _WS = re.compile(r"[^\S\n]+")
 
 
@@ -54,6 +66,7 @@ class _Extractor(HTMLParser):
         self._main_parts: list[str] = []
         self._main_stack: list[str] = []
         self.has_main = False
+        self._open: list[str] = []  # open non-void elements outside skipped subtrees
 
     # -- helpers -----------------------------------------------------------
     def _emit(self, text: str) -> None:
@@ -67,10 +80,12 @@ class _Extractor(HTMLParser):
         d = dict(attrs)
         if d.get("hidden") is not None or d.get("aria-hidden") == "true":
             return True
-        if (d.get("role") or "") in {"navigation", "banner", "contentinfo", "complementary", "dialog"}:
+        if (d.get("role") or "") in _CHROME_ROLES:
             return True
-        ident = f"{d.get('class') or ''} {d.get('id') or ''}"
-        return bool(ident.strip() and _CHROME.search(ident))
+        if tag in _PAGE_LEVEL_CHROME and (not self._open or self._open[-1] in _ROOTS):
+            return True
+        tokens = f"{d.get('class') or ''} {d.get('id') or ''}".lower().split()
+        return any(t in _CHROME_TOKENS for t in tokens)
 
     # -- parser hooks ------------------------------------------------------
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -88,6 +103,7 @@ class _Extractor(HTMLParser):
                 self._skip_depth = 1
                 self._skip_stack = [tag]
             return
+        self._open.append(tag)
         if tag == "main" or dict(attrs).get("role") == "main":
             self.has_main = True
             if not self._main_depth:
@@ -119,6 +135,9 @@ class _Extractor(HTMLParser):
                     if top == tag:
                         break
             return
+        if tag in self._open:
+            while self._open and self._open.pop() != tag:
+                pass
         if self._main_depth and tag in self._main_stack:
             while self._main_stack:
                 top = self._main_stack.pop()
@@ -141,6 +160,19 @@ class _Extractor(HTMLParser):
         return "".join(self._main_parts if use_main else self.parts)
 
 
+def _is_volatile(line: str) -> bool:
+    if len(line) > _VOLATILE_MAX:
+        return False
+    if _COPYRIGHT_ONLY.match(line):
+        return True
+    m = _STAMP_PREFIX.match(line)
+    if not m:
+        return False
+    rest = _DATE_WORDS.sub(" ", m.group("rest"))
+    rest = re.sub(r"[\d\s:.,/\-+()]", "", rest)
+    return not rest and any(ch.isdigit() for ch in m.group("rest"))
+
+
 def normalise_text(text: str) -> str:
     """Canonical text: NFC, one space per whitespace run, no blank lines, no volatile lines."""
     text = unicodedata.normalize("NFC", text).replace("\r\n", "\n").replace("\r", "\n")
@@ -150,7 +182,7 @@ def normalise_text(text: str) -> str:
         line = _WS.sub(" ", raw).strip()
         line = re.sub(r"^(\| )+|( \|)+$", "", line).strip()
         line = re.sub(r"( \| ){2,}", " | ", line)
-        if not line or _VOLATILE.match(line):
+        if not line or _is_volatile(line):
             continue
         lines.append(line)
     return "\n".join(lines)

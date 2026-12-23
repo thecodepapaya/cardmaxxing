@@ -10,17 +10,19 @@ import (
 
 // Template mirrors template.schema.json closely enough for the semantic rules.
 type Template struct {
-	ID            string                     `json:"id"`
-	Version       int                        `json:"version"`
-	Senders       []string                   `json:"senders"`
-	EventType     string                     `json:"event_type"`
-	Rail          *string                    `json:"rail"`
-	FundingSource string                     `json:"funding_source"`
-	Pattern       string                     `json:"pattern"`
-	Fields        map[string]TemplateField   `json:"fields"`
-	Priority      int                        `json:"priority"`
-	Status        string                     `json:"status"`
-	Raw           map[string]json.RawMessage `json:"-"`
+	ID             string                     `json:"id"`
+	Version        int                        `json:"version"`
+	Senders        []string                   `json:"senders"`
+	EventType      string                     `json:"event_type"`
+	Rail           *string                    `json:"rail"`
+	FundingSource  string                     `json:"funding_source"`
+	Pattern        string                     `json:"pattern"`
+	Fields         map[string]TemplateField   `json:"fields"`
+	Priority       int                        `json:"priority"`
+	Status         string                     `json:"status"`
+	Origin         string                     `json:"origin"`
+	ScrubbedSample string                     `json:"scrubbed_sample"`
+	Raw            map[string]json.RawMessage `json:"-"`
 }
 
 type TemplateField struct {
@@ -57,12 +59,10 @@ var eventSpecs = map[string]eventSpec{
 	"terms_change":           {nil, nil, []string{"card_last4", "account_suffix", "effective_date", "product_name"}},
 }
 
-var namedGroupRe = regexp.MustCompile(`\(\?<([a-z][A-Za-z0-9]*)>`)
-
 var placeholderNames = []string{"AMT", "BAL", "CARD4", "ACCT", "REF", "DATE", "TIME", "NAME", "VPA", "MERCHANT", "NUM", "PHONE", "EMAIL", "URL"}
 
 // ValidateTemplate applies rules T01..T09 and T11 to one template object.
-// T10 (rehydration) needs the full engine and is not checked here.
+// T10 runs the rehydration check of engine.go.
 func ValidateTemplate(schema *Schema, raw []byte) []Violation {
 	if err := schema.Validate(raw); err != nil {
 		return []Violation{{"T01", err.Error()}}
@@ -82,8 +82,12 @@ func ValidateTemplate(schema *Schema, raw []byte) []Violation {
 		add("T03", "does not compile in Go: %v", cerr)
 	}
 	names := map[string]bool{}
-	for _, m := range namedGroupRe.FindAllStringSubmatch(t.Pattern, -1) {
-		names[m[1]] = true
+	if re != nil {
+		for _, n := range re.SubexpNames() {
+			if n != "" {
+				names[n] = true
+			}
+		}
 	}
 	used := map[string]int{}
 	for f, fld := range t.Fields {
@@ -193,6 +197,12 @@ func ValidateTemplate(schema *Schema, raw []byte) []Violation {
 	// T11
 	if re != nil && re.MatchString("") {
 		add("T11", "pattern matches the empty string")
+	}
+	// T10: a generated template must rehydrate from its scrubbed sample (9.3).
+	if len(vs) == 0 && re != nil && t.ScrubbedSample != "" {
+		if err := checkRehydration(t, re); err != nil {
+			add("T10", "%v", err)
+		}
 	}
 	sort.SliceStable(vs, func(i, j int) bool { return vs[i].Rule < vs[j].Rule })
 	return vs

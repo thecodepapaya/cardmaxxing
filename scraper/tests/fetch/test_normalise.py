@@ -54,3 +54,31 @@ def test_unclosed_and_nested_skipped_elements():
 
 def test_normalise_text_nfc_and_blank_lines():
     assert normalise_text("cafe\u0301\r\n\r\n  a \u00a0 b  \n") == "caf\u00e9\na b"
+
+
+CONTENT_PAGE = """<body><nav>Site menu</nav><header><a>Brand</a></header><main>
+<div class="card-header">Joining fee Rs 999 plus taxes for the primary card.</div>
+<table><thead class="table-header"><tr><th>Benefit</th><th>Limit</th></tr></thead>
+<tbody><tr><td>Lounge</td><td>4</td></tr></tbody></table>
+<aside>Lounge access limited to 2 visits per quarter.</aside>
+<form><label>Annual fee waiver on spends above Rs 3,00,000</label><button>Apply</button></form>
+<p>Updated on 1 Jan 2027 the reward rate rises to 2 percent for all cardholders.</p>
+<p>Last updated benefits apply to all cardholders from 1 Jan 2027.</p>
+<p>Last updated: 23 Dec 2026, 10:15 IST</p>
+</main><footer>Footer links</footer></body>"""
+
+
+def test_compound_chrome_names_and_nested_elements_survive():
+    text = html_main_text(CONTENT_PAGE)
+    assert "Joining fee Rs 999 plus taxes" in text
+    assert "Benefit | Limit" in text
+    assert "Lounge access limited to 2 visits per quarter." in text
+    assert "Annual fee waiver on spends above Rs 3,00,000" in text
+    assert "Updated on 1 Jan 2027 the reward rate rises to 2 percent" in text
+    assert "Last updated benefits apply to all cardholders from 1 Jan 2027." in text
+
+
+def test_real_chrome_and_pure_stamps_still_dropped():
+    text = html_main_text(CONTENT_PAGE)
+    assert "Site menu" not in text and "Brand" not in text and "Footer links" not in text
+    assert "23 Dec 2026" not in text

@@ -33,7 +33,7 @@ import app.cccompare.android.ui.common.SectionHeader
 import app.cccompare.android.ui.preview.FakeData
 import app.cccompare.android.ui.source.LocalUiEnv
 import app.cccompare.android.ui.source.envFactory
-import app.cccompare.android.ui.theme.CcTheme
+import app.cccompare.android.theme.CcCompareTheme
 import app.cccompare.core.model.InstrumentId
 
 @Composable
@@ -130,7 +130,7 @@ fun HomeScreen(
 @Preview(showBackground = true, heightDp = 1200)
 @Composable
 private fun HomePreview() {
-    CcTheme(dynamic = false) {
+    CcCompareTheme(dynamicColor = false) {
         HomeScreen(
             HomePresenter.build(FakeData.catalog, FakeData.instruments, FakeData.events, FakeData.balances, FakeData.cycles,
                 FakeData.entitlements, FakeData.review.size, FakeData.NOW, FakeData.TODAY),
@@ -141,7 +141,7 @@ private fun HomePreview() {
 @Preview(showBackground = true)
 @Composable
 private fun HomeEmptyPreview() {
-    CcTheme(dynamic = false) {
+    CcCompareTheme(dynamicColor = false) {
         HomeScreen(HomePresenter.build(null, emptyList(), emptyList(), emptyList(), emptyList(), null, 0, FakeData.NOW, FakeData.TODAY))
     }
 }

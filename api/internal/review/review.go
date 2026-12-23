@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"html/template"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -125,6 +126,10 @@ type pageFunc func(r *http.Request) (name string, data any, err error)
 // page renders a GET page.
 func (s *server) page(f pageFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !localHost(r) {
+			s.fail(w, r, &httpError{http.StatusForbidden, "unexpected host name"})
+			return
+		}
 		name, data, err := f(r)
 		if err != nil {
 			s.fail(w, r, err)
@@ -139,7 +144,7 @@ type postFunc func(r *http.Request) (redirect string, err error)
 // post runs a form action behind the CSRF check, then redirects (303).
 func (s *server) post(f postFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !sameOrigin(r) {
+		if !localHost(r) || !sameOrigin(r) {
 			s.fail(w, r, &httpError{http.StatusForbidden, "cross-site request rejected"})
 			return
 		}
@@ -155,6 +160,22 @@ func (s *server) post(f postFunc) http.Handler {
 		}
 		http.Redirect(w, r, to, http.StatusSeeOther)
 	})
+}
+
+// localHost rejects requests whose Host is not a loopback name or address, so a
+// DNS-rebinding page (attacker name resolving to 127.0.0.1) cannot reach the
+// unauthenticated listener even though its Origin and Host match.
+func localHost(r *http.Request) bool {
+	h := r.Host
+	if hh, _, err := net.SplitHostPort(h); err == nil {
+		h = hh
+	}
+	h = strings.Trim(strings.ToLower(h), "[]")
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }
 
 // sameOrigin is the CSRF check for a page with no login: Origin, when present,

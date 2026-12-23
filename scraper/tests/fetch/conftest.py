@@ -103,7 +103,7 @@ def fetch_pg_url() -> Iterator[str]:
     name = f"fetchtest-{uuid.uuid4().hex[:8]}"
     run = subprocess.run(
         ["docker", "run", "-d", "--rm", "--name", name, "-e", "POSTGRES_PASSWORD=pw",
-         "-e", "POSTGRES_DB=t", "-p", "127.0.0.1::5432", "postgres:17-alpine"],
+         "-e", "POSTGRES_DB=t", "-p", "127.0.0.1::5432", "postgres:18-alpine"],
         capture_output=True, text=True,
     )
     if run.returncode != 0:

@@ -283,16 +283,12 @@ func (s *Service) templateFrom(content, senderID, text string) (engine.Template,
 	return tpl, "", ""
 }
 
-// ruleCode extracts the rule code from a validator error of either
-// implementation (engine.RuleError or templates.RuleError).
+// ruleCode extracts the rule code from a validator error. Validate
+// functions report *engine.RuleError (Register adapts templates.RuleError).
 func ruleCode(err error) (string, string) {
 	var re *engine.RuleError
 	if errors.As(err, &re) {
 		return re.Code, re.Detail
-	}
-	var coded interface{ RuleCode() (string, string) }
-	if errors.As(err, &coded) {
-		return coded.RuleCode()
 	}
 	return "T01", err.Error()
 }

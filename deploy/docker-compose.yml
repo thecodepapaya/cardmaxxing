@@ -63,10 +63,10 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-catalog}?sslmode=disable
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?set OPENROUTER_API_KEY for the scraper}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-openai/gpt-6-luna}
-      SNAPSHOT_SIGNING_KEY: ${SNAPSHOT_SIGNING_KEY:?set SNAPSHOT_SIGNING_KEY}
+      SNAPSHOT_SIGNING_KEY: ${SNAPSHOT_SIGNING_KEY:-}
       SNAPSHOT_KEY_ID: ${SNAPSHOT_KEY_ID:?set SNAPSHOT_KEY_ID}
       SCRAPER_USER_AGENT: ${SCRAPER_USER_AGENT:-cardcatalog-scraper/1.0}
       LOG_LEVEL: ${LOG_LEVEL:-info}

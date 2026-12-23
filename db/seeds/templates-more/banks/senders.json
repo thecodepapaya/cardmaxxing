@@ -1,0 +1,38 @@
+{
+  "registry_format": 1,
+  "description": "Sender registry for the additional bank-account, UPI and partner-bank senders covered by db/seeds/templates-more/banks. Keys are normalised sender ids (template-format.md 5.1). Evidence names where the header was seen; senders whose header could not be confirmed are listed in GAPS.md, not here.",
+  "issuers": [
+    { "id": "pnb", "name": "Punjab National Bank", "short_name": "PNB" },
+    { "id": "canara", "name": "Canara Bank", "short_name": "Canara" },
+    { "id": "unionbank", "name": "Union Bank of India", "short_name": "Union Bank" },
+    { "id": "boi", "name": "Bank of India", "short_name": "BOI" },
+    { "id": "indianbank", "name": "Indian Bank", "short_name": "Indian Bank" },
+    { "id": "centralbank", "name": "Central Bank of India", "short_name": "Central Bank" },
+    { "id": "uco", "name": "UCO Bank", "short_name": "UCO" },
+    { "id": "iob", "name": "Indian Overseas Bank", "short_name": "IOB" },
+    { "id": "bandhan", "name": "Bandhan Bank", "short_name": "Bandhan" },
+    { "id": "equitas", "name": "Equitas Small Finance Bank", "short_name": "Equitas" },
+    { "id": "federal", "name": "The Federal Bank", "short_name": "Federal Bank" },
+    { "id": "csb", "name": "CSB Bank", "short_name": "CSB" },
+    { "id": "airtel-payments-bank", "name": "Airtel Payments Bank", "short_name": "Airtel PB" },
+    { "id": "ippb", "name": "India Post Payments Bank", "short_name": "IPPB" }
+  ],
+  "senders": [
+    { "key": "PNBSMS", "issuer_id": "pnb", "display_name": "Punjab National Bank", "kind": "transactional", "evidence": "account debit, credit, UPI and IMPS alerts seen as VM-PNBSMS-S, VA-PNBSMS-S, VK-PNBSMS-S" },
+    { "key": "PNBCCD", "issuer_id": "pnb", "display_name": "PNB Credit Card", "kind": "transactional", "evidence": "credit card UPI spend and payment-received alerts seen as VA-PNBCCD-S" },
+    { "key": "CANBNK", "issuer_id": "canara", "display_name": "Canara Bank", "kind": "transactional", "evidence": "UPI, IMPS, NEFT, RTGS and credit card payment alerts seen as VA-, VK-, JK-, JM-, JD-, AX-CANBNK-S" },
+    { "key": "UNIONB", "issuer_id": "unionbank", "display_name": "Union Bank of India", "kind": "transactional", "evidence": "account debit and credit alerts seen as VM-UNIONB-S, JX-UNIONB-S" },
+    { "key": "BOIIND", "issuer_id": "boi", "display_name": "Bank of India", "kind": "transactional", "evidence": "UPI debit, NEFT credit and cash deposit alerts seen as JM-BOIIND-S, JX-BOIIND-S" },
+    { "key": "INDBNK", "issuer_id": "indianbank", "display_name": "Indian Bank", "kind": "transactional", "evidence": "UPI, NEFT and deposit alerts seen as BV-INDBNK-S, AD-INDBNK-S" },
+    { "key": "CENTBK", "issuer_id": "centralbank", "display_name": "Central Bank of India", "kind": "transactional", "evidence": "NEFT credit alert seen as JD-CENTBK-S" },
+    { "key": "UCOBNK", "issuer_id": "uco", "display_name": "UCO Bank", "kind": "transactional", "evidence": "UPI debit and credit alerts seen as VM-UCOBNK-S" },
+    { "key": "IOBCHN", "issuer_id": "iob", "display_name": "Indian Overseas Bank", "kind": "transactional", "evidence": "named in an open-source parser's sender list; no template, see GAPS.md" },
+    { "key": "BDNSMS", "issuer_id": "bandhan", "display_name": "Bandhan Bank", "kind": "transactional", "evidence": "UPI debit, UPI credit and interest alerts seen as XY-BDNSMS-S, AD-BDNSMS-S" },
+    { "key": "EQUTAS", "issuer_id": "equitas", "display_name": "Equitas Small Finance Bank", "kind": "transactional", "evidence": "UPI debit and credit alerts seen as CP-EQUTAS-S" },
+    { "key": "FEDBNK", "issuer_id": "federal", "display_name": "Federal Bank", "kind": "transactional", "evidence": "UPI, IMPS, NEFT, e-mandate and credit card alerts seen as JK-FEDBNK-T, AD-FEDBNK, AD-FEDBNK-S, VM-FEDBNK-S" },
+    { "key": "FEDSCP", "issuer_id": "federal", "display_name": "Scapia Federal Credit Card", "kind": "transactional", "evidence": "credit card payment-received alert seen as CP-FEDSCP-S; no template, see GAPS.md" },
+    { "key": "JTEDGE", "issuer_id": "csb", "display_name": "Jupiter Edge CSB Bank RuPay Credit Card", "kind": "transactional", "evidence": "RuPay credit card UPI spend alert seen as VK-JTEDGE-S" },
+    { "key": "AIRBNK", "issuer_id": "airtel-payments-bank", "display_name": "Airtel Payments Bank", "kind": "transactional", "evidence": "named in an open-source parser's sender list with sample formats; no template, see GAPS.md" },
+    { "key": "IPBMSG", "issuer_id": "ippb", "display_name": "India Post Payments Bank", "kind": "transactional", "evidence": "named in an open-source parser's sender pattern XX-IPBMSG-S/T; no template, see GAPS.md" }
+  ]
+}

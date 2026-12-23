@@ -3,11 +3,14 @@ package review
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"cccompare.app/api/internal/templates"
 )
 
 type tplRow struct {
@@ -86,22 +89,29 @@ func (s *server) setTemplateStatus(target string) postFunc {
 	return func(r *http.Request) (string, error) {
 		id := r.PathValue("id")
 		note := trimNote(r.PostFormValue("note"))
-		tag, err := s.db.Exec(r.Context(), `
-UPDATE sms_templates SET status = $2, review_note = coalesce($3, review_note)
-WHERE id = $1 AND status = ANY($4)`, id, target, note, allowedFrom)
+		var cur string
+		var oldNote *string
+		err := s.db.QueryRow(r.Context(), `SELECT status, review_note FROM sms_templates WHERE id = $1`, id).Scan(&cur, &oldNote)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", notFound("template")
+		}
 		if err != nil {
 			return "", err
 		}
-		if tag.RowsAffected() == 0 {
-			var cur string
-			err := s.db.QueryRow(r.Context(), `SELECT status FROM sms_templates WHERE id = $1`, id).Scan(&cur)
-			if errors.Is(err, pgx.ErrNoRows) {
+		if !slices.Contains(allowedFrom, cur) {
+			return "", conflictErr("template %s is %s and cannot become %s", id, cur, target)
+		}
+		text := ""
+		if note != nil {
+			text = *note
+		} else if oldNote != nil {
+			text = *oldNote // an empty note keeps the earlier one
+		}
+		if _, err := templates.NewStore(s.db).SetStatus(r.Context(), id, target, text); err != nil {
+			if errors.Is(err, templates.ErrNotFound) {
 				return "", notFound("template")
 			}
-			if err != nil {
-				return "", err
-			}
-			return "", conflictErr("template %s is %s and cannot become %s", id, cur, target)
+			return "", err
 		}
 		return "/templates?status=candidate&msg=" + msg, nil
 	}
@@ -123,18 +133,22 @@ func (s *server) setSenders(r *http.Request) (string, error) {
 	}
 	sort.Strings(senders)
 	ctx := r.Context()
-	rows, err := s.db.Query(ctx, `SELECT id FROM senders WHERE id = ANY($1)`, senders)
+	rows, err := s.db.Query(ctx, `SELECT id, status FROM senders WHERE id = ANY($1)`, senders)
 	if err != nil {
 		return "", err
 	}
 	known := map[string]bool{}
+	var retired []string
 	for rows.Next() {
-		var sid string
-		if err := rows.Scan(&sid); err != nil {
+		var sid, sstatus string
+		if err := rows.Scan(&sid, &sstatus); err != nil {
 			rows.Close()
 			return "", err
 		}
 		known[sid] = true
+		if sstatus != "active" {
+			retired = append(retired, sid)
+		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -145,12 +159,29 @@ func (s *server) setSenders(r *http.Request) (string, error) {
 			return "", badRequest("sender %q is not in the sender registry", sid)
 		}
 	}
+	if len(retired) > 0 {
+		return "", badRequest("sender(s) %s are retired", strings.Join(retired, ", "))
+	}
 	var status string
-	err = s.db.QueryRow(ctx, `UPDATE sms_templates SET senders = $2 WHERE id = $1 RETURNING status`, id, senders).Scan(&status)
+	var current []string
+	err = s.db.QueryRow(ctx, `SELECT status, senders FROM sms_templates WHERE id = $1`, id).Scan(&status, &current)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", notFound("template")
 	}
 	if err != nil {
+		return "", err
+	}
+	// Same set in any order: nothing to change, so no version bump for phones.
+	if len(current) == len(senders) {
+		same := true
+		for _, c := range current {
+			same = same && seen[c]
+		}
+		if same {
+			return "/templates?status=" + status + "&msg=senders", nil
+		}
+	}
+	if _, err := s.db.Exec(ctx, `UPDATE sms_templates SET senders = $2 WHERE id = $1`, id, senders); err != nil {
 		return "", err
 	}
 	return "/templates?status=" + status + "&msg=senders", nil

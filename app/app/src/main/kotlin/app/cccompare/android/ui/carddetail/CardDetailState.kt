@@ -24,7 +24,7 @@ import app.cccompare.core.model.Refund
 import app.cccompare.core.model.Spend
 import app.cccompare.core.model.catalog.CatalogSnapshot
 import app.cccompare.core.model.catalog.EarnUnit
-import app.cccompare.core.model.indiaDate
+import app.cccompare.core.model.serialization.indiaDate
 import java.time.Instant
 import java.time.LocalDate
 

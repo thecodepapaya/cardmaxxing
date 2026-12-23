@@ -203,13 +203,21 @@ type signalRow struct {
 	Description *string
 	ChangedAt   *time.Time
 	FetchedAt   *time.Time
+	RunID       *int64
+	LastOutcome *string
+	LastError   *string
 }
 
 func (s *server) signals(r *http.Request) (string, any, error) {
 	since := s.now().AddDate(0, 0, -14)
 	rows, err := s.db.Query(r.Context(), `
-SELECT url, description, last_changed_at, last_fetched_at FROM sources
-WHERE tier = 4 AND last_changed_at >= $1 ORDER BY last_changed_at DESC LIMIT 200`, since)
+SELECT s.url, s.description, s.last_changed_at, s.last_fetched_at, ch.run_id, lf.outcome, lf.error
+FROM sources s
+LEFT JOIN LATERAL (SELECT run_id FROM source_fetches WHERE source_id = s.id AND outcome = 'new'
+                   ORDER BY fetched_at DESC, id DESC LIMIT 1) ch ON true
+LEFT JOIN LATERAL (SELECT outcome, error FROM source_fetches WHERE source_id = s.id
+                   ORDER BY fetched_at DESC, id DESC LIMIT 1) lf ON true
+WHERE s.tier = 4 AND s.last_changed_at >= $1 ORDER BY s.last_changed_at DESC LIMIT 200`, since)
 	if err != nil {
 		return "", nil, err
 	}
@@ -217,7 +225,7 @@ WHERE tier = 4 AND last_changed_at >= $1 ORDER BY last_changed_at DESC LIMIT 200
 	var out []signalRow
 	for rows.Next() {
 		var x signalRow
-		if err := rows.Scan(&x.URL, &x.Description, &x.ChangedAt, &x.FetchedAt); err != nil {
+		if err := rows.Scan(&x.URL, &x.Description, &x.ChangedAt, &x.FetchedAt, &x.RunID, &x.LastOutcome, &x.LastError); err != nil {
 			return "", nil, err
 		}
 		out = append(out, x)
