@@ -146,7 +146,6 @@ object SpendPresenter {
     private val INDIA: ZoneId = ZoneId.of("Asia/Kolkata")
     private val dayLabel: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH)
     private val dayLabelYear: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)
-    private val time: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
     private val dayOnly: DateTimeFormatter = DateTimeFormatter.ofPattern("d", Locale.ENGLISH)
     private val dayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
     private val dayMonthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
@@ -245,9 +244,9 @@ object SpendPresenter {
             val category = categoryOf(e)
             val cat = categoryLabel(category)
             val rail = Format.rail(railOf(e))
-            val at = e.occurredAt.atZone(INDIA).format(time)
+            val at = Format.time(e.occurredAt)
             SpendTxn(
-                title = merchant?.let(::displayMerchant) ?: if (e is Refund) "Refund" else "Spend",
+                title = merchant?.let(Format::merchant) ?: if (e is Refund) "Refund" else "Spend",
                 subtitle = cat,
                 amount = (if (e is Refund) "+" else "") + Format.money(Paise(abs(signed(e)))),
                 refund = e is Refund,
@@ -334,19 +333,6 @@ object SpendPresenter {
         for (suffix in listOf(" Credit", " Debit", " Card")) core = core.removeSuffix(suffix)
         if (core.isBlank()) core = product
         return (if (medium && issuer != null && core != product) "$issuer $core" else core) + tail
-    }
-
-    /**
-     * Bank SMS give merchants in capitals ("BLUE KETTLE CAFE"); shown as "Blue Kettle Cafe". Mixed-case names are kept,
-     * and so are short or vowel-less words that read as acronyms ("SBI", "KFC").
-     */
-    fun displayMerchant(raw: String): String {
-        if (raw.any { it.isLowerCase() }) return raw
-        return raw.split(' ').joinToString(" ") { w ->
-            val letters = w.filter { it.isLetter() }
-            val acronym = letters.isEmpty() || letters.none { it in "AEIOU" } || w.any { it.isDigit() }
-            if (acronym) w else w.lowercase().replaceFirstChar { it.titlecase(Locale.ENGLISH) }
-        }
     }
 
     private fun railOf(e: Event): Rail? = when (e) { is Spend -> e.rail; is Refund -> e.rail; else -> null }

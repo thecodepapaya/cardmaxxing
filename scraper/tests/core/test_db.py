@@ -33,7 +33,7 @@ def test_require_schema(pg_conn):
 
 SEEDED_TABLES = (
     "spend_categories", "issuers", "card_products", "lounge_programmes", "sources",
-    "lounges", "lounge_aliases", "senders", "sms_templates",
+    "lounges", "lounge_aliases", "senders", "sms_templates", "seed_documents",
 )  # fmt: skip
 
 

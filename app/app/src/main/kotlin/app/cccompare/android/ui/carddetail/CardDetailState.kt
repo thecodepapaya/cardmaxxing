@@ -214,8 +214,8 @@ object CardDetailPresenter {
         val whenText = Format.dateTime(e.occurredAt, today).replace(' ', '\u00A0').replace(",\u00A0", ", ")
         val key = e.id.value
         return when (e) {
-            is Spend -> TxnRow(e.merchantRaw?.let(SpendPresenter::displayMerchant) ?: "Spend", "${Format.rail(e.rail)} · $whenText", Format.money(e.amount), false, key)
-            is Refund -> TxnRow(e.merchantRaw?.let(SpendPresenter::displayMerchant) ?: if (e.isReversal) "Reversal" else "Refund", "${Format.rail(e.rail)} · $whenText", Format.money(e.amount), true, key)
+            is Spend -> TxnRow(e.merchantRaw?.let(Format::merchant) ?: "Spend", "${Format.rail(e.rail)} · $whenText", Format.money(e.amount), false, key)
+            is Refund -> TxnRow(e.merchantRaw?.let(Format::merchant) ?: if (e.isReversal) "Reversal" else "Refund", "${Format.rail(e.rail)} · $whenText", Format.money(e.amount), true, key)
             is PaymentReceived -> TxnRow("Payment received", "${Format.rail(e.rail)} · $whenText", Format.money(e.amount), true, key)
             is FeeCharged -> TxnRow("Fee: " + e.feeKind.name.lowercase().replace('_', ' '), whenText, Format.money(e.amount), false, key)
             is EmiConversion -> TxnRow("Converted to EMI" + (e.tenureMonths?.let { " ($it months)" } ?: ""), whenText, Format.money(e.amount), false, key)

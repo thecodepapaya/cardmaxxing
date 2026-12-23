@@ -411,6 +411,16 @@ class SenderRow:
     updated_at: datetime
 
 
+@dataclass(frozen=True)
+class SeedDocumentRow:
+    """The document a seed lounge list was transcribed from (0003; written by seeds only)."""
+
+    source_id: int
+    document_sha256: str
+    retrieved_at: datetime
+    created_at: datetime
+
+
 # Table name -> row model. Used by db.select_rows and by the schema test.
 ROW_MODELS: dict[str, type] = {
     "issuers": IssuerRow,
@@ -430,4 +440,5 @@ ROW_MODELS: dict[str, type] = {
     "catalog_snapshots": CatalogSnapshotRow,
     "change_ledger": ChangeLedgerRow,
     "senders": SenderRow,
+    "seed_documents": SeedDocumentRow,
 }

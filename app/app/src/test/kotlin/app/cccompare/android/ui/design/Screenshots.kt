@@ -23,7 +23,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.cccompare.android.theme.CcCompareTheme
@@ -50,9 +49,10 @@ import javax.imageio.ImageIO
  *
  * Why a compose test rule: rendering through Roborazzi's composable overload (a fresh activity per capture, with no
  * Compose idling) came out fully transparent for about a sixth of the images whenever several tests ran in one JVM.
- * The rule drives Compose's frame clock itself and waits for idle before every capture, which made it deterministic.
- * Every capture is then checked: a blank (fully transparent or single-colour) image fails the test, so a broken
- * render can never be reviewed by mistake.
+ * The rule drives Compose's frame clock itself and waits for idle before every capture, and each variant gets a fresh
+ * composition. Every image is then checked (the written PNG when recording, an in-memory capture otherwise): a blank
+ * one (fully transparent, or one colour) is rendered again from scratch, up to [MAX_ATTEMPTS] times, and then fails
+ * the test, so a broken render can never be reviewed by mistake.
  *
  * Usage: extend this class, call [captureVariants] once or more per test. The Robolectric window is
  * [PHONE_QUALIFIERS] (360x800dp); a taller capture needs a taller window, set on the test method with
@@ -93,37 +93,46 @@ abstract class ScreenshotTest {
             }
         }
         variants.forEach { v ->
-            scene = Scene(serial++, name, heightDp, v, content)
-            composeRule.waitForIdle()
-            // Let any enter animation (animateContentSize, fades) finish even if nothing else asks for a frame.
-            composeRule.mainClock.advanceTimeBy(SETTLE_MS)
-            composeRule.waitForIdle()
-            val node = composeRule.onNodeWithTag(ROOT_TAG)
-            val file = File("$OUTPUT_DIR/${name}_${v.suffix}.png")
-            val before = if (file.exists()) file.lastModified() else -1L
-            node.captureRoboImage(file.path)
-            if (System.getenv("SHOT_DEBUG") != null) println("TREE ${name}_${v.suffix}: " + composeRule.onRoot(useUnmergedTree = true).fetchSemanticsNode().let { dump(it, "") })
-            if (file.exists() && file.lastModified() != before) {
-                assertNotBlank("${file.name} (recorded)", ImageIO.read(file).let { img -> IntArray(img.width * img.height).also { img.getRGB(0, 0, img.width, img.height, it, 0, img.width) } })
-            } else {
-                assertNotBlank("${name}_${v.suffix}", node.captureToImage().argb())
+            val label = "${name}_${v.suffix}"
+            val file = File("$OUTPUT_DIR/$label.png")
+            var attempt = 0
+            while (true) {
+                attempt++
+                render(Scene(serial++, name, heightDp, v, content))
+                val before = if (file.exists()) file.lastModified() else -1L
+                composeRule.onNodeWithTag(ROOT_TAG).captureRoboImage(file.path)
+                val recorded = file.exists() && file.lastModified() != before
+                val pixels = if (recorded) file.argb() else composeRule.onNodeWithTag(ROOT_TAG).captureToImage().argb()
+                val problem = blankProblem(pixels) ?: break
+                // Robolectric's native renderer sometimes returns an empty frame for a fully laid-out composition
+                // (seen only when many tests share a JVM). Recompose from scratch and capture again; give up loudly.
+                check(attempt < MAX_ATTEMPTS) { "$label: $problem after $attempt attempts" }
+                println("ScreenshotTest: $label came out blank ($problem); rendering again")
             }
         }
+    }
+
+    /** Shows [s] in a fresh composition and waits until Compose is idle and enter animations have finished. */
+    private fun render(s: Scene) {
+        scene = s
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(SETTLE_MS)
+        composeRule.waitForIdle()
     }
 
     private class Scene(val serial: Int, val name: String, val heightDp: Int?, val variant: Variant, val content: @Composable () -> Unit)
 }
 
-/**
- * Fails when an image has no visible content: every pixel fully transparent, or every pixel the same colour (only the
- * background drew). Public so the gallery test can check images it writes itself.
- */
-fun assertNotBlank(label: String, argb: IntArray) {
-    check(argb.isNotEmpty()) { "$label: empty image" }
+/** Why an image counts as blank (every pixel fully transparent, or one colour: only the background drew), or null. */
+fun blankProblem(argb: IntArray): String? {
+    if (argb.isEmpty()) return "empty image"
+    if (argb.none { (it ushr 24) != 0 }) return "blank screenshot (fully transparent)"
     val first = argb[0]
-    check(argb.any { (it ushr 24) != 0 }) { "$label: blank screenshot (fully transparent)" }
-    check(argb.any { it != first }) { "$label: blank screenshot (a single colour, nothing drew)" }
+    if (argb.all { it == first }) return "blank screenshot (a single colour, nothing drew)"
+    return null
 }
+
+private fun File.argb(): IntArray = ImageIO.read(this).let { img -> IntArray(img.width * img.height).also { img.getRGB(0, 0, img.width, img.height, it, 0, img.width) } }
 
 private fun ImageBitmap.argb(): IntArray {
     val map = toPixelMap()
@@ -136,6 +145,8 @@ private const val ROOT_TAG = "screenshot-root"
 
 private const val SETTLE_MS = 2_000L
 
+private const val MAX_ATTEMPTS = 3
+
 /** Robolectric device for [ScreenshotTest]: a 360x800dp phone at xhdpi (2x). */
 const val PHONE_QUALIFIERS = "w360dp-h800dp-xhdpi"
 
@@ -147,5 +158,3 @@ private val variants = listOf(
     Variant("light_font130", dark = false, fontScale = 1.3f),
 )
 
-private fun dump(n: androidx.compose.ui.semantics.SemanticsNode, indent: String): String =
-    "\n$indent${n.boundsInRoot} ${n.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.Text) { null }}" + n.children.joinToString("") { dump(it, "$indent ") }

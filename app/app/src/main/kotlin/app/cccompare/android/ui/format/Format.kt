@@ -57,7 +57,10 @@ object Format {
 
     private val dayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
     private val dayMonthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
-    private val time: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
+    /** `3:10 PM` with a non-breaking space, so a wrapped line never splits the time from its AM/PM. */
+    private val time: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm'\u00A0'a", Locale.ENGLISH)
+
+    fun time(i: Instant): String = i.atZone(INDIA).format(time)
 
     /** `5 Jan` in the same year as [today], else `5 Jan 2027`. */
     fun date(d: LocalDate, today: LocalDate): String =
@@ -137,7 +140,23 @@ object Format {
             ?: productShortName
             ?: listOfNotNull(issuerShortName, instrumentKind(i.kind).lowercase().takeIf { issuerShortName != null })
                 .joinToString(" ").ifBlank { instrumentKind(i.kind) }
-        return "$base x${i.last4}"
+        return "$base ${last4(i.last4)}"
+    }
+
+    /** The one way the app writes masked digits in text: `x7720`. A `CardGlyph` shows the bare digits instead. */
+    fun last4(digits: String): String = "x$digits"
+
+    /**
+     * Bank SMS give merchants in capitals ("BLUE KETTLE CAFE"); shown as "Blue Kettle Cafe". Mixed-case names are kept,
+     * and so are short or vowel-less words that read as acronyms ("SBI", "KFC").
+     */
+    fun merchant(raw: String): String {
+        if (raw.any { it.isLowerCase() }) return raw
+        return raw.split(' ').joinToString(" ") { w ->
+            val letters = w.filter { it.isLetter() }
+            val acronym = letters.isEmpty() || letters.none { it in "AEIOU" } || w.any { it.isDigit() }
+            if (acronym) w else w.lowercase().replaceFirstChar { it.titlecase(Locale.ENGLISH) }
+        }
     }
 
     fun benefitType(t: BenefitType): String = when (t) {
