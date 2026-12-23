@@ -4,6 +4,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -127,9 +129,12 @@ fun ProgressBar(
 }
 
 /**
- * Progress toward a spend threshold (ui-design.md "Threshold progress"): "₹42,300 of ₹50,000" over the bar,
- * what is left (or "Met") on the right, and the counting window below. Met turns the bar green.
+ * The app's one progress toward a spend threshold (ui-design.md "Progress toward a threshold"): "₹42,300 of ₹50,000"
+ * on the left, "₹7,700 to go" (accent) or a "Met" chip on the right, the bar, and "Counted 1 Jan – 31 Mar" below.
+ * Met turns the bar green. When both parts of the top line do not fit (360dp at font scale 1.3 with lakh amounts)
+ * the right-hand part drops to its own line instead of overlapping. One TalkBack stop that reads the whole sentence.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ThresholdProgress(
     spent: String,
@@ -151,8 +156,13 @@ fun ThresholdProgress(
         },
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f)) {
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(Modifier.padding(end = Spacing.md)) {
                 MoneyText(spent, Modifier.alignByBaseline(), style = CcTheme.numbers.row)
                 Text(" of ", Modifier.alignByBaseline(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 MoneyText(threshold, Modifier.alignByBaseline(), style = CcTheme.numbers.small.copy(fontSize = MaterialTheme.typography.bodyMedium.fontSize), tone = AmountTone.Muted)

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -24,13 +25,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -40,40 +48,96 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.cccompare.android.theme.CcTheme
 import app.cccompare.android.theme.Radii
+import app.cccompare.android.theme.Sizes
 import app.cccompare.android.theme.Spacing
+import kotlinx.coroutines.launch
 
 private val SheetShape = RoundedCornerShape(topStart = Radii.xl, topEnd = Radii.xl)
+private val HandleShape = RoundedCornerShape(percent = 50)
+private val HandleWidth = 36.dp
+private val HandleHeight = 4.dp
+
+/** Space a sheet drawn in place ([SheetPreview]) leaves above it, as a modal sheet stops below the status bar. */
+private val InPlaceTopGap = Spacing.xxxl
+
+/** The scrim behind every sheet (ui-design.md "Surfaces"): 32% in light, 60% in dark. */
+@Composable
+private fun sheetScrim() = MaterialTheme.colorScheme.scrim.copy(alpha = if (CcTheme.colors.isDark) 0.6f else 0.32f)
 
 /**
- * Modal bottom sheet (ui-design.md "Bottom sheet"): card colour, 28dp top corners, slim handle, skip the half-expanded
- * state. Use instead of dialogs for choices and confirmations. Content goes through [SheetContent].
+ * Modal bottom sheet (ui-design.md "Bottom sheet"): skips the half-expanded state; replaces dialogs for choices and
+ * confirmations. The whole look (card colour, 28dp top corners, drag handle) comes from [SheetSurface], so a sheet on
+ * a phone and one drawn in place by [SheetPreview] are identical. Put [SheetContent] or [PickerSheetContent] inside.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CcBottomSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = state,
         shape = SheetShape,
-        containerColor = CcTheme.colors.card,
+        // The Material container stays invisible: SheetSurface draws the colour, corners and handle.
+        containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp,
-        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = if (CcTheme.colors.isDark) 0.6f else 0.32f),
-        dragHandle = { SheetHandle() },
-        content = content,
-    )
+        scrimColor = sheetScrim(),
+        dragHandle = null,
+    ) {
+        SheetSurface(onClose = { scope.launch { state.hide() }.invokeOnCompletion { if (!state.isVisible) onDismiss() } }, content = content)
+    }
 }
 
+/**
+ * The chrome every bottom sheet shares: a card-coloured panel with 28dp top corners and the one drag handle, centred
+ * above [content]. [CcBottomSheet] draws its sheets with it; previews and screenshots use it through [SheetPreview],
+ * because a modal sheet's own window cannot be captured. [onClose] makes the handle a TalkBack "close" action.
+ */
 @Composable
-private fun SheetHandle() {
-    Box(Modifier.padding(top = Spacing.md, bottom = Spacing.xs).size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp))
-        .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)))
+fun SheetSurface(modifier: Modifier = Modifier, onClose: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+        Column(modifier.fillMaxWidth().clip(SheetShape).background(CcTheme.colors.card)) {
+            SheetHandle(onClose, Modifier.align(Alignment.CenterHorizontally))
+            content()
+        }
+    }
+}
+
+/** The drag handle: a 36x4dp pill centred on a full-width strip, which is what TalkBack focuses. */
+@Composable
+private fun SheetHandle(onClose: (() -> Unit)?, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .padding(top = Spacing.md, bottom = Spacing.sm)
+            .semantics {
+                contentDescription = "Drag handle"
+                if (onClose != null) onClick(label = "Close sheet") { onClose(); true }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(width = HandleWidth, height = HandleHeight).clip(HandleShape).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)))
+    }
+}
+
+/**
+ * A sheet drawn in place, for previews, screenshots and the gallery: [behind] (a screen, or nothing), the sheet scrim
+ * over it, and [SheetSurface] at the bottom with [content]. Looks exactly like [CcBottomSheet] fully open.
+ */
+@Composable
+fun SheetPreview(modifier: Modifier = Modifier, behind: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    Box(modifier.fillMaxSize()) {
+        behind?.invoke()
+        Box(Modifier.matchParentSize().background(sheetScrim()))
+        SheetSurface(Modifier.align(Alignment.BottomCenter).padding(top = InPlaceTopGap), content = content)
+    }
 }
 
 /**
  * The inside of a sheet: title, optional supporting text, scrolling body, and a bottom action area that stays put
- * above the navigation bar. Also renders on its own (screenshots, previews) inside a card-coloured box.
+ * above the navigation bar. A hairline marks the top of the actions only while body content is scrolled under them
+ * (as [ScreenScaffold] marks its bottom bar), so at large font sizes the last line does not look cut off for no reason.
  */
 @Composable
 fun SheetContent(
@@ -83,24 +147,33 @@ fun SheetContent(
     actions: (@Composable () -> Unit)? = null,
     body: @Composable ColumnScope.() -> Unit,
 ) {
+    val scroll = rememberScrollState()
     Column(modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)) {
         Column(
-            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = Spacing.xl).padding(top = Spacing.sm),
+            Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(horizontal = Spacing.xl).padding(top = Spacing.xs, bottom = Spacing.md),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
-            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
-            supporting?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            SheetTitle(title, supporting)
             Spacer(Modifier.height(Spacing.xs))
             body()
         }
         if (actions != null) {
+            // Read in the draw phase only, so scrolling does not recompose the sheet.
+            Hairline(Modifier.graphicsLayer { alpha = if (scroll.canScrollForward) 1f else 0f })
             Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 actions()
             }
         } else {
-            Spacer(Modifier.height(Spacing.xl))
+            Spacer(Modifier.height(Spacing.md)) // with the body's bottom padding, 24dp above the navigation bar
         }
     }
+}
+
+/** A sheet's title (a heading for TalkBack) and its optional supporting line; shared by every sheet layout. */
+@Composable
+internal fun SheetTitle(title: String, supporting: String?) {
+    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+    supporting?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 /** A placeholder in scrubbed text, such as `{AMT}` or `{AMT:2}`. Compiled once. */
@@ -147,8 +220,8 @@ fun StepRow(label: String, status: StepStatus, modifier: Modifier = Modifier, de
     Row(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(vertical = Spacing.sm), verticalAlignment = Alignment.Top) {
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
             when (status) {
-                StepStatus.Done -> Icon(CcIcons.CheckCircle, "Done", Modifier.size(22.dp), tint = CcTheme.colors.positive)
-                StepStatus.Failed -> Icon(CcIcons.Alert, "Failed", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.error)
+                StepStatus.Done -> Icon(CcIcons.CheckCircle, "Done", Modifier.size(Sizes.icon), tint = CcTheme.colors.positive)
+                StepStatus.Failed -> Icon(CcIcons.Alert, "Failed", Modifier.size(Sizes.icon), tint = MaterialTheme.colorScheme.error)
                 StepStatus.Running -> Spinner(Modifier.size(18.dp), color = MaterialTheme.colorScheme.primary)
                 StepStatus.Todo, StepStatus.Skipped -> Box(
                     Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),

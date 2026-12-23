@@ -1,6 +1,7 @@
 package app.cccompare.android.ui.design
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
@@ -50,30 +52,39 @@ import app.cccompare.android.theme.Spacing
  * title, supporting text, actions pinned at the bottom — but the body is a lazy list, so it never composes rows that
  * are off screen and never nests a scrolling container in a scrolling one. [header] sits above the list and does not
  * scroll (a [SearchField], a notice). Put [ChoiceRow]s and [pickerGroupLabel]s in [content] with stable keys.
+ *
+ * [holdHeight] keeps the sheet at its full height, the list taking the space left: set it while a search is active
+ * so the sheet does not shrink and grow under the user's fingers as results narrow.
  */
 @Composable
 fun PickerSheetContent(
     title: String,
     modifier: Modifier = Modifier,
     supporting: String? = null,
+    holdHeight: Boolean = false,
     header: (@Composable ColumnScope.() -> Unit)? = null,
     actions: (@Composable ColumnScope.() -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
-    Column(modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .then(if (holdHeight) Modifier.fillMaxHeight() else Modifier)
+            .animateContentSize(Motion.standard())
+            .windowInsetsPadding(WindowInsets.navigationBars),
+    ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.sm, bottom = Spacing.md),
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.xs, bottom = Spacing.md),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
-            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
-            supporting?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            SheetTitle(title, supporting)
             if (header != null) {
                 Spacer(Modifier.size(Spacing.xs))
                 header()
             }
         }
         LazyColumn(
-            Modifier.weight(1f, fill = false).fillMaxWidth().selectableGroup(),
+            Modifier.weight(1f, fill = holdHeight).fillMaxWidth().selectableGroup(),
             contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.xs),
             verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             content = content,
@@ -134,7 +145,7 @@ fun ChoiceRow(
     ) {
         RadioMark(selected)
         Spacer(Modifier.width(Spacing.md))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = s.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
             supporting?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = s.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -143,7 +154,7 @@ fun ChoiceRow(
     }
 }
 
-/** 20dp radio mark: an outline ring, or a filled accent disc with a check when selected. Decorative for TalkBack. */
+/** 22dp radio mark: an outline ring, or a filled accent disc with a check when selected. Decorative for TalkBack. */
 @Composable
 private fun RadioMark(selected: Boolean) {
     val s = MaterialTheme.colorScheme
@@ -151,7 +162,7 @@ private fun RadioMark(selected: Boolean) {
     val fill by animateColorAsState(if (selected) s.primary else Color.Transparent, Motion.standard(Motion.SHORT), label = "radioFill")
     val stroke by animateDpAsState(if (selected) 0.dp else 1.5.dp, Motion.standard(Motion.SHORT), label = "radioStroke")
     Box(
-        Modifier.size(22.dp).clip(CircleShape).background(fill).border(stroke, ring, CircleShape),
+        Modifier.size(Sizes.icon).clip(CircleShape).background(fill).border(stroke, ring, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         if (selected) Icon(CcIcons.Check, contentDescription = null, Modifier.size(14.dp), tint = s.onPrimary)

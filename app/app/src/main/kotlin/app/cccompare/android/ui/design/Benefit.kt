@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -11,6 +12,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.cccompare.android.theme.CcTheme
@@ -19,9 +23,21 @@ import app.cccompare.core.model.BenefitType
 import app.cccompare.core.model.EntitlementStatus
 
 /**
- * One benefit on one card (ui-design.md "Benefit card"). Header: glyph tile, title, period, status chip. Then an
- * optional big [headline] ("2 visits left"), the engine's explanation verbatim, an optional [progress] slot
- * ([ThresholdProgress] or [ProgressBar]) and at most one action.
+ * The app's one benefit card (ui-design.md "Benefit card"): one benefit on one card, drawn the same on Home, Benefits
+ * and Card detail. Top to bottom:
+ *
+ * - Header: [icon] tile (tinted by [statusTone]), [title] (up to two lines) with [cardName] under it (up to two lines,
+ *   so the last four digits are never cut; the presenter joins them to the word before with a no-break space), and
+ *   the [status] chip on the right. Leave [cardName] null where the screen is already about one card.
+ * - Count line, when [count] is set: a large rolling [AnimatedCount] and its [countCaption] ("of 2 visits left this
+ *   quarter"); TalkBack reads them as one sentence.
+ * - The engine's [explanation], verbatim.
+ * - An optional [progress] slot: [ThresholdProgress] for a spend gate, [EarnCapProgress] for an earn cap.
+ * - [caption] (validity or period), faint.
+ * - At most one action, a secondary button; [actionDescription] is what TalkBack announces for it ("Log a lounge
+ *   visit on Aurora Credit x4401").
+ *
+ * Glyphs come only from [BenefitType.icon] and tones only from [EntitlementStatus.tone].
  */
 @Composable
 fun BenefitCard(
@@ -31,39 +47,67 @@ fun BenefitCard(
     modifier: Modifier = Modifier,
     statusTone: Tone = Tone.Neutral,
     icon: ImageVector = CcIcons.Sparkle,
-    subtitle: String? = null,
-    headline: String? = null,
-    usage: String? = null,
-    period: String? = null,
+    cardName: String? = null,
+    count: Int? = null,
+    countCaption: String? = null,
+    caption: String? = null,
     progress: (@Composable () -> Unit)? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    actionDescription: String? = null,
     onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
 ) {
-    CcCard(modifier, onClick = onClick, spacing = Spacing.md) {
+    CcCard(modifier, onClick = onClick, onClickLabel = onClickLabel, spacing = Spacing.md) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(icon, tone = if (statusTone == Tone.Neutral) Tone.Neutral else statusTone)
+            IconTile(icon, tone = statusTone)
             Spacer(Modifier.width(Spacing.md))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                cardName?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
             }
             Spacer(Modifier.width(Spacing.sm))
             StatusChip(status, tone = statusTone)
         }
-        if (headline != null || usage != null) {
-            Row {
-                headline?.let { Text(it, Modifier.alignByBaseline(), style = CcTheme.numbers.large, color = MaterialTheme.colorScheme.onSurface) }
-                if (headline != null && usage != null) Spacer(Modifier.width(Spacing.sm))
-                usage?.let { Text(it, Modifier.alignByBaseline(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (count != null) {
+            Row(Modifier.clearAndSetSemantics { contentDescription = "$count ${countCaption.orEmpty()}".trim() }) {
+                AnimatedCount(count.toString(), Modifier.alignByBaseline(), style = CcTheme.numbers.large, color = MaterialTheme.colorScheme.onSurface)
+                countCaption?.let {
+                    Spacer(Modifier.width(Spacing.sm))
+                    Text(it, Modifier.alignByBaseline().weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
         Text(explanation, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         progress?.invoke()
-        period?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
+        caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
         if (actionLabel != null && onAction != null) {
-            SecondaryButton(actionLabel, onAction, icon = CcIcons.Plus)
+            SecondaryButton(
+                actionLabel,
+                onAction,
+                modifier = if (actionDescription != null) Modifier.semantics { contentDescription = actionDescription } else Modifier,
+                icon = CcIcons.Plus,
+            )
         }
+    }
+}
+
+/**
+ * Earn toward a cap, for a [BenefitCard]'s progress slot: "₹320 of ₹500 cap" (the amount reads first, the rest
+ * muted) over a [ProgressBar], amber once [capped]. The presenter splits the text into [earned] and [rest].
+ */
+@Composable
+fun EarnCapProgress(earned: String, rest: String?, fraction: Float?, capped: Boolean, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Row {
+            Text(earned, Modifier.alignByBaseline(), style = CcTheme.numbers.row, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false)
+            rest?.let {
+                Text(" $it", Modifier.alignByBaseline(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        fraction?.let { ProgressBar(it, tone = if (capped) Tone.Warning else Tone.Accent) }
     }
 }
 

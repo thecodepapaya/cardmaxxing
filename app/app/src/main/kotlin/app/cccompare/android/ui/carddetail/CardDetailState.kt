@@ -86,6 +86,11 @@ data class CycleSection(
     val predictedStatementShort: String = predictedStatementDate,
 )
 
+/**
+ * One benefit on one card, ready for the design system's one `BenefitCard`. Built once by
+ * [CardDetailPresenter.benefitRow] and used as-is by Card detail, Benefits and Home, so the same benefit reads the
+ * same everywhere. Every string is final display text; nothing is parsed while drawing.
+ */
 @Immutable
 data class BenefitRow(
     val ruleId: String,
@@ -94,17 +99,27 @@ data class BenefitRow(
     val status: EntitlementStatus,
     val statusLabel: String,
     val explanation: String,
+    /**
+     * Spend gate still to meet, drawn as threshold progress. Null once met (the status chip and the explanation say
+     * so). Its window is blank when it repeats [period].
+     */
     val gate: GateRow?,
     /** "1 of 2 used" for quota benefits. */
     val usage: String?,
     /** Earn progress, for example "₹120 of ₹500 cap". */
     val earn: String?,
     val earnFraction: Float?,
+    /** "1 Oct – 31 Dec"; both years when the range crosses one. */
     val period: String?,
     val canLogUse: Boolean,
-    /** Big count for quota benefits that can be used now ("1"), with its words ("of 2 visits left"). */
-    val headline: String? = null,
-    val headlineCaption: String? = null,
+    /** Big count for quota benefits that can be used now (1), with its words ("of 2 visits left this quarter"). */
+    val count: Int? = null,
+    val countCaption: String? = null,
+    /** [earn] split for drawing: the figure ("₹120") and the rest ("of ₹500 cap", "earned"). */
+    val earnValue: String? = null,
+    val earnRest: String? = null,
+    /** The card's footer: "Valid till 31 Dec" beside a count, otherwise usage and period ("1 of 2 used · Period …"). */
+    val caption: String? = null,
 )
 
 @Immutable
