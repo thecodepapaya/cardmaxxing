@@ -1,5 +1,6 @@
 package app.cccompare.android.ui.home
 
+import app.cccompare.android.ui.design.Tone
 import app.cccompare.android.ui.preview.FakeData
 import app.cccompare.core.model.BenefitType
 import org.junit.Assert.assertEquals
@@ -64,6 +65,67 @@ class HomePresenterTest {
         // Without a catalog there is no product name to shorten.
         val bare = HomePresenter.build(null, f.instruments, f.events, f.balances, f.cycles, null, 0, f.NOW, f.TODAY)
         assertTrue(bare.dues.first().instrumentName.endsWith("x4401"))
+        // Only credit cards have bills, so a generic name drops "credit" and the digits stay within two lines.
+        assertEquals("Card${nbsp}x4401", bare.dues.first().instrumentName)
+        assertEquals("Lakeshore card x7720", HomePresenter.dueName("Lakeshore credit card x7720"))
+        assertEquals("Harbor Credit x7720", HomePresenter.dueName("Harbor Credit x7720"))
+    }
+
+    @Test fun contributionCountsCarryTheirUnit() {
+        val rows = full().headline!!.byCard
+        assertEquals(listOf("visit", "visit", "visits"), rows.map { it.availableUnit })
+        assertEquals("uses", HomePresenter.shortNoun(BenefitType.FEE_WAIVER, 3))
+    }
+
+    @Test fun duesTotalIsTheMoneyHeadline() {
+        val s = full()
+        val t = s.duesTotal!!
+        // ₹8,450 stated plus ₹4,500 predicted: an estimate, so it carries ≈ on screen.
+        assertEquals("₹12,950", t.amount)
+        assertTrue(t.estimated)
+        assertEquals("Across 2 cards · next due today · 1 predicted", t.caption.replace(nbsp, ' '))
+        // Parts wrap only between each other.
+        assertTrue(t.caption.contains("next${nbsp}due${nbsp}today"))
+    }
+
+    @Test fun dueUrgencyIsWorkedOutInThePresenter() {
+        val s = full()
+        assertEquals(listOf(Tone.Warning, Tone.Neutral), s.dues.map { it.urgency })
+        assertEquals("23" to "Dec", s.dues[0].day to s.dues[0].month)
+        assertEquals(Tone.Negative, HomePresenter.dueTone(-1))
+        assertEquals(Tone.Warning, HomePresenter.dueTone(0))
+        assertEquals(Tone.Warning, HomePresenter.dueTone(3))
+        assertEquals(Tone.Neutral, HomePresenter.dueTone(4))
+        val overdue = HomePreviewStates.overdue().dues
+        assertEquals(listOf(Tone.Negative, Tone.Warning), overdue.map { it.urgency })
+        assertEquals("overdue by 2 days", overdue[0].whenText)
+        assertEquals("21 Dec", overdue[0].dueDateText)
+    }
+
+    @Test fun balancesLeadWithAGlyphAndSayEstimatedOnce() {
+        val s = full()
+        val savings = s.balances.first { it.instrumentId == f.SAVINGS }
+        assertTrue(savings.estimated)
+        assertFalse(savings.isCard)
+        // The full honest line stays; the caption drops the word the chip already shows.
+        assertTrue(savings.provenance.startsWith("Estimated · last observed"))
+        assertTrue(savings.caption.startsWith("Last observed"))
+        // An account has no glyph to carry its digits, so its name keeps them.
+        assertTrue(savings.instrumentName.endsWith("x${savings.last4}"))
+        val harbor = s.balances.first { it.instrumentId == f.HARBOR }
+        assertTrue(harbor.isCard)
+        assertEquals("7720", harbor.last4)
+        assertEquals("Harbor Credit", harbor.instrumentName)
+        assertEquals("Observed 2 days ago", harbor.caption)
+    }
+
+    @Test fun noBenefitsStateAsksForTheMappingOnce() {
+        val s = HomePreviewStates.noBenefits()
+        assertNull(s.headline)
+        assertTrue(s.unmappedCards > 0)
+        assertTrue(s.attention.none { it.kind == AttentionKind.NEW_CARD })
+        // Before the catalog arrives the benefits card is not shown, so the attention row stays.
+        assertTrue(HomePreviewStates.catalogPending().attention.any { it.kind == AttentionKind.NEW_CARD })
     }
 
     @Test fun dateLineAndInstrumentsFlag() {

@@ -23,7 +23,7 @@ class HomeScreenshotTest {
 
     @Test fun populatedFirstScreen() = captureVariants("home_populated") { HomeScreen(HomePreviewStates.populated()) }
 
-    /** The lower half of the populated screen: scrolled so the attention list is at the top. */
+    /** The middle of the populated screen: scrolled so the benefits section is at the top. */
     @Test fun populatedScrolled() = captureVariants("home_populated_scrolled") {
         HomeScreen(HomePreviewStates.populated(), listState = rememberLazyListState(initialFirstVisibleItemIndex = 2))
     }
@@ -34,9 +34,8 @@ class HomeScreenshotTest {
 
     @Test fun settled() = captureVariants("home_settled") { HomeScreen(HomePreviewStates.settled()) }
 
-    @Test fun overdue() = captureVariants("home_overdue") {
-        HomeScreen(HomePreviewStates.overdue(), listState = rememberLazyListState(initialFirstVisibleItemIndex = 2))
-    }
+    /** Dues lead the screen, so the overdue (red) and near (amber) bills show on the first screen. */
+    @Test fun overdue() = captureVariants("home_overdue") { HomeScreen(HomePreviewStates.overdue()) }
 
     @Test fun loading() = captureVariants("home_loading") { HomeScreen(HomePreviewStates.loading()) }
 

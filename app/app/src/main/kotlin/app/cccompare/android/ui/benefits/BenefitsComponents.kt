@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -34,7 +35,11 @@ import app.cccompare.android.theme.CcTheme
 import app.cccompare.android.theme.Sizes
 import app.cccompare.android.theme.Spacing
 import app.cccompare.android.ui.common.GateRow
+import app.cccompare.android.ui.design.AnimatedCount
 import app.cccompare.android.ui.design.BenefitCard
+import app.cccompare.android.ui.design.CcIcons
+import app.cccompare.android.ui.design.SecondaryButton
+import app.cccompare.android.ui.design.StatusChip
 import app.cccompare.android.ui.design.CardShape
 import app.cccompare.android.ui.design.CcCard
 import app.cccompare.android.ui.design.IconTile
@@ -71,20 +76,21 @@ private fun Gate(g: GateRow) = WrappingThresholdProgress(g.spent, g.threshold, g
 @Composable
 internal fun LoungeVisitCard(row: LoungeEntitlementRow, onLog: (InstrumentId, BenefitType, String) -> Unit, modifier: Modifier = Modifier) {
     val b = row.benefit
-    BenefitCard(
+    CrossCardBenefitCard(
         title = b.title,
         status = b.statusLabel,
         explanation = b.explanation,
         modifier = modifier,
         statusTone = b.status.tone(),
         icon = row.type.icon(),
-        subtitle = row.cardName,
-        headline = row.count?.toString(),
-        usage = row.availableCaption,
-        period = row.validity,
+        cardName = row.cardName,
+        count = row.count,
+        countCaption = row.availableCaption,
+        caption = row.validity,
         progress = row.pendingGate?.let { g -> { Gate(g) } },
         actionLabel = if (b.canLogUse) "Log a visit" else null,
         onAction = { onLog(row.instrumentId, row.type, row.cardName) },
+        actionDescription = "Log a lounge visit on ${row.cardName}",
     )
 }
 
@@ -101,19 +107,76 @@ internal fun OtherBenefitCard(row: OtherBenefitRow, modifier: Modifier = Modifie
         b.earn != null -> { { EarnProgress(b.earn, b.earnFraction, capped = b.status == EntitlementStatus.CAPPED) } }
         else -> null
     }
-    BenefitCard(
+    CrossCardBenefitCard(
         title = b.title,
         status = b.statusLabel,
         explanation = b.explanation,
         modifier = modifier,
         statusTone = b.status.tone(),
         icon = b.type.icon(),
-        subtitle = row.cardName,
-        headline = b.headline,
-        usage = b.headlineCaption,
-        period = row.caption,
+        cardName = row.cardName,
+        count = b.headline?.toIntOrNull(),
+        countCaption = b.headlineCaption,
+        caption = row.caption,
         progress = progress,
     )
+}
+
+/**
+ * [BenefitCard]'s anatomy, line for line (ui-design.md "Benefit card": glyph tile, title, card name, status chip in
+ * the header; count; explanation; progress; caption; one action), with three differences a list across many cards
+ * needs: the card name may wrap to a second line so its last four digits are never cut off, the count rolls when it
+ * changes, and the action names its card for TalkBack. Fold back into [BenefitCard] once it takes these options.
+ */
+@Composable
+private fun CrossCardBenefitCard(
+    title: String,
+    status: String,
+    explanation: String,
+    cardName: String,
+    modifier: Modifier = Modifier,
+    statusTone: Tone = Tone.Neutral,
+    icon: ImageVector,
+    count: Int? = null,
+    countCaption: String? = null,
+    caption: String? = null,
+    progress: (@Composable () -> Unit)? = null,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    actionDescription: String? = null,
+) {
+    CcCard(modifier, spacing = Spacing.md) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(icon, tone = statusTone)
+            Spacer(Modifier.width(Spacing.md))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(cardName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.width(Spacing.sm))
+            StatusChip(status, tone = statusTone)
+        }
+        if (count != null) {
+            Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "$count ${countCaption.orEmpty()}".trim() }) {
+                AnimatedCount(count, Modifier.alignByBaseline(), style = CcTheme.numbers.large, color = MaterialTheme.colorScheme.onSurface)
+                countCaption?.let {
+                    Spacer(Modifier.width(Spacing.sm))
+                    Text(it, Modifier.alignByBaseline(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        Text(explanation, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        progress?.invoke()
+        caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
+        if (actionLabel != null && onAction != null) {
+            SecondaryButton(
+                actionLabel,
+                onAction,
+                modifier = if (actionDescription != null) Modifier.semantics { contentDescription = actionDescription } else Modifier,
+                icon = CcIcons.Plus,
+            )
+        }
+    }
 }
 
 /** "₹320 of ₹500 cap" over a bar; the amount reads first. */

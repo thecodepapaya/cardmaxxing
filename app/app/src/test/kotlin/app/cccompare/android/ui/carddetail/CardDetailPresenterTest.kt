@@ -92,6 +92,34 @@ class CardDetailPresenterTest {
         assertEquals(keys.size, keys.toSet().size)
     }
 
+    @Test fun recentActivityTitleCasesMerchantsAndKeepsTimesWhole() {
+        val recent = CardDetailSamples.credit.recent
+        assertEquals(listOf("Payment received", "Acme Store", "Acme Store", "Blue Kettle Cafe"), recent.map { it.title })
+        // "16 Dec" and "3:10 PM" never break across lines.
+        assertTrue(recent.all { "\u00A0AM" in it.subtitle || "\u00A0PM" in it.subtitle })
+        assertTrue(recent.none { Regex("""\d [AP]M""").containsMatchIn(it.subtitle) })
+    }
+
+    @Test fun benefitExplanationIsScopedToTheCard() {
+        val lounge = CardDetailSamples.credit.benefits.first()
+        assertEquals("Included with the card", lounge.explanation)
+        assertEquals(
+            "Spend ₹14,000 more this quarter to unlock 1",
+            CardDetailPresenter.cardScopedExplanation("0 railway lounge visits this quarter on Lakeshore Harbor Credit x7720: spend ₹14,000 more this quarter to unlock 1", "7720", hasHeadline = false),
+        )
+        // The "(1 of 2 used)" note goes only when the count headline already says it.
+        assertEquals(
+            "Included with the card (1 of 2 used)",
+            CardDetailPresenter.cardScopedExplanation("1 visit this month on Card x4401: included with the card (1 of 2 used)", "4401", hasHeadline = false),
+        )
+        assertEquals("Odd shape kept", CardDetailPresenter.cardScopedExplanation("Odd shape kept", "4401", hasHeadline = true))
+    }
+
+    @Test fun accountCarriesDigitsForTheGlyph() {
+        assertEquals("4401", CardDetailSamples.credit.last4)
+        assertTrue(CardDetailSamples.account.balances.isNotEmpty())
+    }
+
     @Test fun failedReadShowsErrorAndRetryRecovers() = runTest(dispatcher) {
         val fake = FakeUiSource()
         var fail = true

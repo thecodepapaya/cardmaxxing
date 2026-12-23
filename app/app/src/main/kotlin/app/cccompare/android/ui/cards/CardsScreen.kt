@@ -240,7 +240,9 @@ private fun InstrumentRowView(row: InstrumentRow, onClick: () -> Unit) {
             .semantics(mergeDescendants = true) {}
             .heightIn(min = Sizes.rowTwoLine)
             .padding(RowContentPadding),
-        verticalAlignment = Alignment.CenterVertically,
+        // With a balance the row runs to three or more lines: top-align so the glyph sits beside the name instead of
+        // adrift in the middle. Shorter rows centre, like every other list row.
+        verticalAlignment = if (b != null) Alignment.Top else Alignment.CenterVertically,
     ) {
         Leading(row)
         Spacer(Modifier.width(Spacing.md))

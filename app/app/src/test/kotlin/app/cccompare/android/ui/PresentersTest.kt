@@ -97,7 +97,7 @@ class PresentersTest {
         val lounge = s.benefits.single()
         assertTrue(lounge.canLogUse)
         assertEquals("1 of 2 used", lounge.usage)
-        assertEquals(listOf("Payment received", "ACME STORE", "ACME STORE", "BLUE KETTLE CAFE"), s.recent.map { it.title })
+        assertEquals(listOf("Payment received", "Acme Store", "Acme Store", "Blue Kettle Cafe"), s.recent.map { it.title })
         assertTrue(s.recent.first().credit)
     }
 

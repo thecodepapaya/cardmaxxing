@@ -27,13 +27,11 @@ object HomePreviewStates {
     /** Bills that need acting on: one overdue, one due in two days. Dates and wording as the presenter writes them. */
     fun overdue(): HomeUiState = settled().let { s ->
         val (aurora, harbor) = s.dues
-        s.copy(
-            dues = listOf(
-                HomePresenter.redate(aurora, f.TODAY.minusDays(2), f.TODAY),
-                HomePresenter.redate(harbor, f.TODAY.plusDays(2), f.TODAY),
-            ),
-            duesTotal = s.duesTotal?.copy(caption = "Across 2 cards · 1 overdue · 1 predicted"),
+        val dues = listOf(
+            HomePresenter.redate(aurora, f.TODAY.minusDays(2), f.TODAY),
+            HomePresenter.redate(harbor, f.TODAY.plusDays(2), f.TODAY),
         )
+        s.copy(dues = dues, duesTotal = s.duesTotal?.copy(caption = HomePresenter.duesCaption(dues)))
     }
 
     /** First launch: the catalog is installed but no card or account has been seen yet. */

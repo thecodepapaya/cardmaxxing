@@ -251,7 +251,7 @@ object HomePresenter {
         val ranked = totals.sortedByDescending { it.available }
         val headline = ranked.firstOrNull()
         val dueRows = upcomingDues(active, events, cycles, names, today)
-            .map { due(it.copy(instrumentName = keepLast4(compactName(it.instrumentId, it.instrumentName, names))), today) }
+            .map { due(it.copy(instrumentName = keepLast4(dueName(compactName(it.instrumentId, it.instrumentName, names)))), today) }
         // With no benefit totals the benefits card itself asks for the mapping, so the attention row would repeat it.
         val benefitsCardAsks = catalog != null && headline == null
         return HomeUiState(
@@ -329,20 +329,28 @@ object HomePresenter {
             val estimate = Bills.effectiveEstimate(i, cycleBy[i.id], names.issuer(i.issuerId)?.typicalGraceDays)
             Bills.currentDue(i, events, estimate, today)?.let(Bills::remaining)?.value ?: 0L
         }
-        val overdue = rows.count { it.urgency == Tone.Negative }
         val predicted = stated.count { it.predicted }
-        val unstated = rows.size - stated.size
-        val caption = listOfNotNull(
-            if (rows.size == 1) "On 1 card" else "Across ${rows.size} cards",
-            if (overdue > 0) "$overdue overdue" else "next ${rows.first().whenText}",
-            predicted.takeIf { it > 0 }?.let { "$it predicted" },
-            unstated.takeIf { it > 0 }?.let { if (it == 1) "1 amount not stated" else "$it amounts not stated" },
-        ).joinToString(" · ")
         return DuesTotal(
             amount = if (stated.isEmpty()) null else Format.money(Paise(sum)),
             estimated = predicted > 0,
-            caption = caption,
+            caption = duesCaption(rows),
         )
+    }
+
+    /**
+     * `Across 2 cards · next due today · 1 predicted`. Each part keeps its words together, so a narrow or large-text
+     * screen wraps only between parts.
+     */
+    internal fun duesCaption(rows: List<HomeDueRow>): String {
+        val overdue = rows.count { it.urgency == Tone.Negative }
+        val predicted = rows.count { it.predicted && it.amount != null }
+        val unstated = rows.count { it.amount == null }
+        return listOfNotNull(
+            if (rows.size == 1) "On 1 card" else "Across ${rows.size} cards",
+            if (overdue > 0) "$overdue overdue" else rows.firstOrNull()?.let { "next ${it.whenText}" },
+            predicted.takeIf { it > 0 }?.let { "$it predicted" },
+            unstated.takeIf { it > 0 }?.let { if (it == 1) "1 amount not stated" else "$it amounts not stated" },
+        ).joinToString(" · ") { it.replace(' ', NBSP) }
     }
 
     /** Home's balance row: card names lose the digits their glyph shows; the caption drops the chip's word. */
@@ -362,6 +370,16 @@ object HomePresenter {
             last4 = last4,
             isCard = isCard,
         )
+    }
+
+    /**
+     * A bill row's card name. Only credit cards have bills, so a generic name drops the word: `Lakeshore card x7720`
+     * for `Lakeshore credit card x7720`. That keeps the digits within two lines at large text beside the amount.
+     */
+    internal fun dueName(name: String): String = when {
+        name.startsWith("Credit card x") -> "Card x" + name.removePrefix("Credit card x")
+        name.contains(" credit card x") -> name.replace(" credit card x", " card x")
+        else -> name
     }
 
     /** The unit after a per-card count: `visit`, `visits`, `use`, `uses`. */
