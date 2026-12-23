@@ -1,0 +1,29 @@
+# Hand-written baseline profile for the app's own code (performance pass). AGP merges it with the libraries' profiles
+# (Compose, Activity, Navigation, Lifecycle ship theirs) into assets/dexopt/baseline.prof, R8 rewrites it to the
+# obfuscated names, and androidx.profileinstaller hands it to ART on first launch.
+#
+# Covers the launch path and every screen, so the first frames and the first scroll of each tab do not run in the
+# interpreter. Replace with a measured profile (androidx.baselineprofile on a device) when one is recorded; see the
+# note in build.gradle.kts.
+
+# Launch: application, container, activity.
+HSPLapp/cccompare/android/CcCompareApplication;->**(**)**
+HSPLapp/cccompare/android/AppContainer;->**(**)**
+HSPLapp/cccompare/android/MainActivity;->**(**)**
+Lapp/cccompare/android/CcCompareApplication;
+Lapp/cccompare/android/AppContainer;
+Lapp/cccompare/android/MainActivity;
+
+# Theme, navigation shell and every screen, view model and design component.
+HSPLapp/cccompare/android/theme/**;->**(**)**
+HSPLapp/cccompare/android/shell/**;->**(**)**
+HSPLapp/cccompare/android/ui/**;->**(**)**
+Lapp/cccompare/android/theme/**;
+Lapp/cccompare/android/shell/**;
+Lapp/cccompare/android/ui/**;
+
+# Derived views the first screen waits for: deduplication, balances, cycles, benefits (pure core modules).
+HSPLapp/cccompare/core/domain/**;->**(**)**
+HSPLapp/cccompare/core/benefits/**;->**(**)**
+Lapp/cccompare/core/domain/**;
+Lapp/cccompare/core/benefits/**;

@@ -88,7 +88,11 @@ android {
         release {
             // Empty when nothing is configured: packaging the release then fails (checkReleaseCatalogKeys).
             buildConfigField("String", "CATALOG_KEYS", quoted(catalogKeys.release))
+            // R8 in full mode (the AGP default; nothing turns it off in gradle.properties): shrink, optimise and obfuscate
+            // code, then drop resources nothing references. Keep rules: proguard-rules.pro plus the consumer rules
+            // Room, SQLCipher, kotlinx-serialization, WorkManager and ML Kit ship in their AARs.
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -96,6 +100,12 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.toVersion(libs.versions.jvm.target.get())
         targetCompatibility = JavaVersion.toVersion(libs.versions.jvm.target.get())
+    }
+
+    androidResources {
+        // The UI is English only; drop the libraries' translations so system text never mixes languages with ours
+        // (and resources.arsc shrinks).
+        localeFilters += "en"
     }
 
     buildFeatures {
@@ -124,13 +134,22 @@ android {
     }
 }
 
-// Compose compiler stability reports (performance pass): written on every compile to
-// app/build/compose_compiler/<variant>/ (*-classes.txt, *-composables.txt, *-module.json). Read them when a screen
-// recomposes more than it should; see app/README.md.
+// Compose compiler stability reports (performance pass), written on every compile to app/build/compose_compiler/:
+// app-classes.txt (stability of each class), app-composables.txt (skippability and parameter stability of each
+// composable) and <variant>/app-module.json (totals). The .txt files cover only what the last compile recompiled;
+// run `./gradlew :app:compileReleaseKotlin --rerun` for a full report. compose-stability.conf declares the immutable
+// types from outside this module (java.time, Regex, core-model).
 composeCompiler {
     reportsDestination = layout.buildDirectory.dir("compose_compiler")
     metricsDestination = layout.buildDirectory.dir("compose_compiler")
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
 }
+
+// Baseline profile: src/main/baseline-prof.txt is merged with the libraries' profiles (Compose ships its own) into
+// the APK's assets/dexopt/baseline.prof, and androidx.profileinstaller (on the classpath through Compose and
+// Activity) installs it on first launch, so startup and first frames run AOT-compiled code even when sideloaded.
+// To replace the hand-written rules with a measured profile, add a com.android.test module applying
+// androidx.baselineprofile, record the launch-and-scroll journey on a device, and point this module at it.
 
 // Robolectric runs offline from the android-all jar Gradle resolved (into GRADLE_USER_HOME), never from ~/.m2.
 val robolectricRuntime: Configuration by configurations.creating {
