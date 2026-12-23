@@ -8,13 +8,19 @@ ENV_FILE="${ENV_FILE:-$DEPLOY/.env}"
 
 # Load deploy/.env for the scripts' own settings (BACKUP_DIR, OCI_*, ...).
 # Compose reads it itself through compose.yaml.
+# Parsed, not sourced (no shell evaluation, like Compose); a variable already set
+# in the environment wins, so `BACKUP_KEEP_DAILY=3 backup.sh` works.
 load_env() {
-  if [ -f "$ENV_FILE" ]; then
-    set -a
-    # shellcheck disable=SC1090
-    . "$ENV_FILE"
-    set +a
-  fi
+  [ -f "$ENV_FILE" ] || return 0
+  local line key val
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in '' | '#'*) continue ;; esac
+    key="${line%%=*}"
+    val="${line#*=}"
+    case "$key" in '' | *[!A-Za-z0-9_]*) continue ;; esac
+    case "$val" in \"*\") val="${val#\"}"; val="${val%\"}" ;; \'*\') val="${val#\'}"; val="${val%\'}" ;; esac
+    if [ -z "${!key+x}" ]; then export "$key=$val"; fi
+  done <"$ENV_FILE"
 }
 
 # The compose command. Tests (smoke.sh) override it with their own project/files:
