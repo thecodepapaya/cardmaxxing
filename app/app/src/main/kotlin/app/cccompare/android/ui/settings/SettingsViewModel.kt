@@ -1,0 +1,52 @@
+package app.cccompare.android.ui.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.cccompare.android.ui.format.Format
+import app.cccompare.android.ui.source.UiEnv
+import app.cccompare.core.model.InstrumentId
+import app.cccompare.core.ports.LlmAvailability
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class SettingsViewModel(private val env: UiEnv) : ViewModel() {
+    private val s = env.source
+    private val advanced = MutableStateFlow(false)
+    private val llm = MutableStateFlow<LlmAvailability?>(null)
+
+    val state: StateFlow<SettingsUiState> = combine(
+        combine(s.catalog, s.instruments, s.billingCycles) { c, i, b -> Triple(c, i, b) },
+        s.syncStatus, advanced, llm,
+    ) { (catalog, instruments, cycles), sync, adv, l ->
+        SettingsUiState(
+            loading = false,
+            showAdvanced = adv,
+            cycles = SettingsPresenter.cycleRows(catalog, instruments, cycles, env.today()),
+            sync = SettingsPresenter.syncRow(sync, env.now(), env.today()),
+            llm = Format.llmAvailability(l),
+            llmAvailability = l,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
+
+    init {
+        refreshLlm()
+    }
+
+    fun refreshLlm() {
+        viewModelScope.launch { llm.value = runCatching { s.llmAvailability() }.getOrDefault(LlmAvailability.UNAVAILABLE) }
+    }
+
+    fun setAdvanced(show: Boolean) { advanced.value = show }
+
+    /** Manual statement-day override, 1..31; null clears it and returns to the estimate. */
+    fun setOverride(id: InstrumentId, day: Int?) {
+        require(day == null || day in 1..31) { "statement day must be 1..31" }
+        viewModelScope.launch { s.setStatementDayOverride(id, day) }
+    }
+
+    fun syncNow() = s.syncNow()
+}

@@ -242,6 +242,13 @@ CREATE INDEX source_fetches_doc_idx ON source_fetches (document_sha256);
 -- status:
 --   staging     extracted; after reconcile, staging means "auto-publishable"
 --   published   live in the catalog for [effective_from, effective_to)
+--
+-- Date ranges in this database are half-open: effective_to is the first day
+-- the fact no longer applies, and NULL effective_from means "no known start".
+-- The snapshot uses inclusive ranges, so the snapshot builder renders
+-- effective_to - 1 day, and a NULL effective_from as 2000-01-01
+-- (server-interfaces.md 4.4, snapshot). The same holds for programme_lounges
+-- and card_programmes.
 --   conflict    waiting on the internal review page (see conflicts)
 --   rejected    dropped (duplicate of a published fact, or rejected in review)
 --   superseded  replaced by superseded_by for the same period (a correction)
@@ -537,12 +544,13 @@ CREATE TRIGGER change_ledger_guard BEFORE UPDATE OR DELETE ON change_ledger
 -- Sender registry
 -- ---------------------------------------------------------------------------
 
--- Known bank sender headers. id is the normalised header: the DLT header
--- with the operator prefix and any suffix removed, upper case
--- (e.g. 'XY-ABCBNK-S' -> 'ABCBNK'). The phone normalises the same way.
--- kind follows catalog.schema.json (sender.kind).
+-- Known bank sender headers. id is the normalised sender id of
+-- template-format.md 5.1 (e.g. 'XY-ABCBNK-S' -> 'ABCBNK'), the same pattern as
+-- catalog.schema.json sender.key and template.schema.json senders.
+-- kind follows catalog.schema.json (sender.kind). Only 'active' rows go into
+-- the snapshot.
 CREATE TABLE senders (
-    id            text PRIMARY KEY CHECK (id ~ '^[A-Z0-9]{3,11}$'),
+    id            text PRIMARY KEY CHECK (id ~ '^[A-Z0-9]{2,20}$'),
     issuer_id     text NOT NULL REFERENCES issuers(id),
     display_name  text NOT NULL CHECK (length(btrim(display_name)) > 0),
     kind          text NOT NULL DEFAULT 'transactional'
@@ -553,6 +561,21 @@ CREATE TABLE senders (
 );
 CREATE INDEX senders_issuer_idx ON senders (issuer_id);
 CREATE TRIGGER senders_updated_at BEFORE UPDATE ON senders
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- Spend categories
+-- ---------------------------------------------------------------------------
+
+-- The closed list of category keys (snapshot spend_categories). Written by
+-- seeds only; rule facts may only name keys listed here.
+CREATE TABLE spend_categories (
+    id          text PRIMARY KEY CHECK (id ~ '^[a-z][a-z0-9_]{0,63}$'),
+    name        text NOT NULL CHECK (length(btrim(name)) > 0),
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE TRIGGER spend_categories_updated_at BEFORE UPDATE ON spend_categories
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 -- ---------------------------------------------------------------------------

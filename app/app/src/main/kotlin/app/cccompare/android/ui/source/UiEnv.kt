@@ -1,0 +1,26 @@
+package app.cccompare.android.ui.source
+
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import app.cccompare.core.model.serialization.INDIA
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+
+/** What every screen ViewModel needs: the data source and a clock (fixed in tests and previews). */
+class UiEnv(val source: UiSource, val clock: Clock = Clock.system(INDIA)) {
+    fun now(): Instant = clock.instant()
+
+    /** Today's India date. */
+    fun today(): LocalDate = LocalDate.ofInstant(clock.instant(), INDIA)
+}
+
+/** Provided once by the navigation shell; screens read it to build their ViewModels. */
+val LocalUiEnv = staticCompositionLocalOf<UiEnv> { error("LocalUiEnv not provided: wrap the screens in CompositionLocalProvider(LocalUiEnv provides …)") }
+
+/** A factory for a ViewModel built from the environment, for `viewModel(factory = …)`. */
+inline fun <reified VM : ViewModel> envFactory(env: UiEnv, crossinline create: (UiEnv) -> VM): ViewModelProvider.Factory =
+    viewModelFactory { initializer { create(env) } }

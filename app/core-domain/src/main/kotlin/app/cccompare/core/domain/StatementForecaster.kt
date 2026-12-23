@@ -41,6 +41,8 @@ data class StatementForecast(
 /** Pure. Feed it deduplicated events (DefaultUpiDeduplicator). */
 object StatementForecaster {
 
+    private val TOLERANCE: Long =DefaultBillingCycleEstimator.TOLERANCE_DAYS.toLong()
+
     /** Null for anything but a credit card with an estimated statement day. */
     fun forecast(instrument: Instrument, events: List<Event>, estimate: BillingCycleEstimate, today: LocalDate): StatementForecast? {
         if (instrument.kind != InstrumentKind.CREDIT_CARD) return null
@@ -49,10 +51,18 @@ object StatementForecaster {
 
         val id = instrument.id
         val upToToday = events.filter { it.instrumentId == id && !it.date.isAfter(today) }
-        val cycle = DomainDates.statementCycle(today, day)
         val last = StatementHistory.statements(id, upToToday, today).lastOrNull()
+        var cycle = DomainDates.statementCycle(today, day)
+        // This cycle's statement already arrived (on its day or a little early): the bill being built is the next one.
+        if (last != null && !last.statementDate.isBefore(cycle.end.minusDays(TOLERANCE))) {
+            cycle = DomainDates.statementCycle(cycle.end.plusDays(1), day)
+        }
 
-        val unbilledStart = if (last == null) cycle.start else maxOf(cycle.start, last.statementDate.plusDays(1))
+        // The observed statement closes the previous cycle when it is within the drift tolerance of the cycle start;
+        // an older one means statements were missed, and the activity in between is carried over.
+        val previousEnd = cycle.start.minusDays(1)
+        val closesPrevious = last != null && !last.statementDate.isBefore(previousEnd.minusDays(TOLERANCE))
+        val unbilledStart = if (closesPrevious) last!!.statementDate.plusDays(1) else cycle.start
         val unbilledWindow = if (unbilledStart.isAfter(today)) null else DateWindow(unbilledStart, today)
         val unbilled = unbilledWindow?.let { CardActivity.of(id, upToToday, it) } ?: CardActivity.NONE
 
@@ -60,11 +70,10 @@ object StatementForecaster {
         val carried: Paise = if (last == null || baseline == null) {
             Paise.ZERO
         } else {
-            val gapStart = last.statementDate.plusDays(1)
-            val gap = if (gapStart.isBefore(cycle.start)) {
-                CardActivity.of(id, upToToday, DateWindow(gapStart, cycle.start.minusDays(1))).net
-            } else {
+            val gap = if (closesPrevious) {
                 Paise.ZERO
+            } else {
+                CardActivity.of(id, upToToday, DateWindow(last.statementDate.plusDays(1), previousEnd)).net
             }
             baseline + gap - CardActivity.payments(id, upToToday) { last.precedes(it) }
         }

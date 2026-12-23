@@ -173,8 +173,8 @@ func contains(t *testing.T, r resp, want ...string) {
 
 // seedBase inserts the fake issuer, sources, a run, one document with a page and a sender.
 func (e *env) seedBase() {
-	e.exec(`INSERT INTO issuers (id, name) VALUES ('example-bank', 'Example Bank')`)
-	e.exec(`INSERT INTO card_products (id, issuer_id, name, card_kind, network) VALUES ('example-gold', 'example-bank', 'Example Gold', 'credit', 'visa')`)
+	e.exec(`INSERT INTO issuers (id, name, short_name) VALUES ('example-bank', 'Example Bank', 'ExBank')`)
+	e.exec(`INSERT INTO card_products (id, issuer_id, name, short_name, card_kind, network) VALUES ('example-gold', 'example-bank', 'Example Gold', 'Gold', 'credit', 'visa')`)
 	e.exec(`INSERT INTO lounge_programmes (id, name, operator) VALUES ('fake-lounge-pass', 'Fake Lounge Pass', 'aggregator')`)
 	e.exec(`INSERT INTO sources (url, tier, source_type, format, issuer_id) VALUES
 	  ('https://example.test/terms.pdf', 1, 'issuer_document', 'pdf', 'example-bank'),
@@ -374,9 +374,9 @@ func TestCSRFChecks(t *testing.T) {
 func TestMapLounge(t *testing.T) {
 	e := newEnv(t)
 	e.seedBase()
-	e.exec(`INSERT INTO lounges (id, kind, location_code, location_name, name, normalised_name) VALUES
-	  ('del-t3-fake-one', 'airport', 'DEL', 'Delhi', 'Fake One', 'fake one'),
-	  ('del-t3-fake-two', 'airport', 'DEL', 'Delhi', 'Fake Two', 'fake two')`)
+	e.exec(`INSERT INTO lounges (id, kind, location_code, location_name, city, zone, name, normalised_name) VALUES
+	  ('del-t3-fake-one', 'airport', 'DEL', 'Delhi', 'Delhi', 'domestic', 'Fake One', 'fake one'),
+	  ('del-t3-fake-two', 'airport', 'DEL', 'Delhi', 'Delhi', 'domestic', 'Fake Two', 'fake two')`)
 	f := e.addFact(3, "lounge_listing", "fake-lounge-pass:DEL:fake lounge", "listing",
 		`{"name": "Fake Lounge", "location_code": "DEL", "terminal": "T3", "kind": "airport"}`, "published", "Fake Lounge, Terminal 3")
 	c := e.addConflict(f, nil, "lounge_match_ambiguous")

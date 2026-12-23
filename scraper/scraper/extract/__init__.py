@@ -1,0 +1,21 @@
+"""Extract stage: raw documents to cited catalog facts (server-interfaces.md 4.3, 4.4)."""
+
+from scraper.extract.citations import citation_problem, normalise, verify_citation
+from scraper.extract.stage import extract_documents
+from scraper.extract.text import (
+    DocumentTextError,
+    ScannedPDFError,
+    UnsupportedDocumentError,
+    extract_pages,
+)
+
+__all__ = [
+    "DocumentTextError",
+    "ScannedPDFError",
+    "UnsupportedDocumentError",
+    "citation_problem",
+    "extract_documents",
+    "extract_pages",
+    "normalise",
+    "verify_citation",
+]

@@ -8,7 +8,11 @@ import (
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 )
+
+var messagePrinter = message.NewPrinter(language.English)
 
 // Schema wraps a compiled JSON Schema.
 type Schema struct{ s *jsonschema.Schema }

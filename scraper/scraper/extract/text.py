@@ -14,7 +14,6 @@ one per line with cells separated by " | ".
 from __future__ import annotations
 
 import io
-import logging
 import re
 from dataclasses import dataclass
 
@@ -22,7 +21,9 @@ from bs4 import BeautifulSoup, NavigableString, Tag
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
-log = logging.getLogger(__name__)
+from scraper.core.log import get_logger
+
+log = get_logger(__name__)
 
 
 class DocumentTextError(Exception):
@@ -81,6 +82,8 @@ _MANY_BLANK_LINES = re.compile(r"\n{3,}")
 
 
 def _tidy(text: str) -> str:
+    # Postgres text cannot hold NUL, and it is never meaningful in a document.
+    text = text.replace("\x00", "")
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = _TRAILING_SPACES.sub("\n", text)
     text = _MANY_BLANK_LINES.sub("\n\n", text)
@@ -94,7 +97,7 @@ def _page_text(page) -> str:
     try:
         text = page.extract_text(extraction_mode="layout")
     except Exception as exc:  # pypdf raises a variety of errors on odd pages
-        log.debug("layout extraction failed, falling back to plain: %s", exc)
+        log.debug("extract.pdf_layout_fallback", extra={"error": str(exc)})
         text = page.extract_text()
     return _tidy(text or "")
 
@@ -217,7 +220,7 @@ def extract_html_pages(content: bytes, content_type: str | None = None) -> list[
     out: list[str] = []
     _render(_main_element(soup), out)
     lines = (_SPACES.sub(" ", line).strip() for line in "".join(out).split("\n"))
-    text = "\n".join(line for line in lines if line)
+    text = "\n".join(line for line in lines if line).replace("\x00", "")
     if not text:
         raise DocumentTextError("HTML has no text in its main content")
     return [Page(1, text)]

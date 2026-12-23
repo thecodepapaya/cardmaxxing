@@ -213,7 +213,9 @@ type Store struct{ /* *pgxpool.Pool */ }
 func NewStore(db *pgxpool.Pool) *Store
 func (s *Store) Sync(ctx context.Context, sinceVersion int64, limit int) (SyncPage, error)
 // InsertCandidate inserts t (Version and Status ignored; status 'candidate').
-// If a row with the same event_type and pattern exists it returns that row and existed=true.
+// If a row with the same event_type and pattern exists it returns that row and existed=true;
+// when that row's senders lack t.Senders[0], it appends it in the same transaction (the
+// trigger gives the row a new version) and returns the updated row.
 func (s *Store) InsertCandidate(ctx context.Context, t Template) (tpl Template, existed bool, err error)
 func (s *Store) Get(ctx context.Context, id string) (Template, error)
 func (s *Store) ListByStatus(ctx context.Context, status string, limit int) ([]Template, error)
@@ -240,7 +242,7 @@ var ErrNotFound = errors.New("template not found")
 6. Insert request row `pending`; call `LLM.Chat` with temperature 0 and a JSON schema asking only for `event_type`, `rail`, `funding_source`, `pattern`, `fields` and `description`. Never send anything but the scrubbed text, sender id, event type hint and fixed instructions (the template-format rules, the placeholder vocabulary and sub-patterns of 9.2).
 7. The server fills the rest: `format_version = 1`, `id = "gen-" + first 16 hex of sha256(event_type + "\n" + pattern)`, `senders = [sender_id]`, `priority = 90` (below the usual 100 of curated templates, so a curated template wins when both match), `status = 'candidate'`, `origin = 'generated'`, `scrubbed_sample` = the request text.
 8. `templates.Validate` fails → mark request `failed` with the rule code, 502 `invalid_model_output`. `ErrLLMUnavailable` → `failed`, 503.
-9. `Store.InsertCandidate`; mark request `succeeded` with `template_id`, token counts, latency; return 200 `cached: false` with the stored row (an existing row if the same pattern was already stored).
+9. `Store.InsertCandidate`; mark request `succeeded` with `template_id`, token counts, latency; return 200 `cached: false` with the stored row (an existing row if the same pattern was already stored, with `sender_id` added to its senders so the phone's D43 test can match). If that existing row is `withdrawn`, mark the request `failed` and return 502 `invalid_model_output` instead: a withdrawn template is never handed out.
 
 Rate limiting (`internal/ratelimit`):
 
@@ -406,12 +408,12 @@ Every stage takes an open connection and commits its own work in one transaction
 | reconcile | `reconcile(conn, run: Run) -> ReconcileResult` | `extracted_facts`, `sources` | `extracted_facts.status / status_reason`, `conflicts` |
 | publish | `publish(conn, run: Run, *, now: datetime) -> PublishResult` | `extracted_facts`, `conflicts` | `extracted_facts` (status, dates, `published_at`, `superseded_by`), `change_ledger` |
 | lounges | `merge_lounges(conn, run: Run) -> LoungeMergeResult` | `change_ledger` (this night), `extracted_facts` (published), `lounges`, `lounge_aliases`, `lounge_programmes`, `card_products` | `lounges`, `lounge_aliases`, `programme_lounges`, `card_programmes`, `conflicts` |
-| snapshot | `build_snapshot(conn, run: Run, *, signing_key: Ed25519PrivateKey, now: datetime) -> SnapshotResult \| None` | `issuers`, `card_products`, `lounge_programmes`, `lounges`, `programme_lounges`, `card_programmes`, `senders`, `extracted_facts` (published), `sources`, `source_fetches`, `change_ledger`, `catalog_snapshots` | `catalog_snapshots`, `change_ledger.snapshot_version` |
+| snapshot | `build_snapshot(conn, run: Run, *, signing_key: Ed25519PrivateKey, now: datetime) -> SnapshotResult \| None` | `issuers`, `card_products`, `lounge_programmes`, `lounges`, `programme_lounges`, `card_programmes`, `senders`, `spend_categories`, `extracted_facts` (published), `sources`, `source_fetches`, `change_ledger`, `catalog_snapshots` | `catalog_snapshots`, `change_ledger.snapshot_version` |
 | rollback (manual) | `rollback_snapshot(conn, *, to_version: int, reason: str, signing_key: Ed25519PrivateKey, now: datetime) -> int` | `catalog_snapshots` | `catalog_snapshots`, `change_ledger` (`snapshot_rollback`) |
 
 `scraper run` = `start_run` → fetch → extract → reconcile → publish → lounges → snapshot → `finish_run`. Cron runs it nightly (deploy owns the schedule). Other subcommands: `fetch`, `extract`, `reconcile`, `publish`, `lounges`, `snapshot` (single stages against today's run), `rollback --to N --reason TEXT`, `keygen`.
 
-No stage writes `issuers`, `card_products`, `lounge_programmes`, `sources` rows or `senders` (except `sources.last_*`); those come from `db/seeds` and later migrations or seeds. No stage writes `sms_templates` or `template_generation_requests`; those belong to the API.
+No stage writes `issuers`, `card_products`, `lounge_programmes`, `sources` rows, `senders` or `spend_categories` (except `sources.last_*`); those come from `db/seeds` and later migrations or seeds. No stage writes `sms_templates` or `template_generation_requests`; those belong to the API.
 
 ### 4.4 Stage rules
 

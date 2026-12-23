@@ -81,6 +81,10 @@ func run(ctx context.Context, getenv func(string) string) error {
 	health := platform.HealthHandler(pool)
 	muxes.Public.Handle("GET /healthz", health)
 	muxes.Internal.Handle("GET /healthz", health)
+	// Unknown public routes get the openapi Error body instead of plain text.
+	muxes.Public.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		platform.WriteError(w, http.StatusNotFound, platform.CodeNotFound, "no such route")
+	}))
 
 	servers := []*http.Server{
 		newServer(cfg.PublicAddr, muxes.Public, logger),
