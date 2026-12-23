@@ -100,6 +100,7 @@ class HomePresenterTest {
         assertEquals(listOf(Tone.Negative, Tone.Warning), overdue.map { it.urgency })
         assertEquals("overdue by 2 days", overdue[0].whenText)
         assertEquals("21 Dec", overdue[0].dueDateText)
+        assertEquals("Across 2 cards · 1 overdue · 1 predicted", HomePreviewStates.overdue().duesTotal!!.caption.replace(nbsp, ' '))
     }
 
     @Test fun balancesLeadWithAGlyphAndSayEstimatedOnce() {

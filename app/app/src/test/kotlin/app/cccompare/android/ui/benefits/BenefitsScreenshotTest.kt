@@ -23,8 +23,8 @@ class BenefitsScreenshotTest {
     // Tall cases render the whole scrolling list: the Robolectric window must be as tall as the capture.
 
 
-    @Config(qualifiers = "w360dp-h3300dp-xhdpi")
-    @Test fun populated() = captureVariants("benefits_populated", heightDp = 3300) { BenefitsScreen(BenefitsPreviewData.populated) }
+    @Config(qualifiers = "w360dp-h3400dp-xhdpi")
+    @Test fun populated() = captureVariants("benefits_populated", heightDp = 3400) { BenefitsScreen(BenefitsPreviewData.populated) }
 
     @Test fun populatedFirstScreen() = captureVariants("benefits_first_screen") { BenefitsScreen(BenefitsPreviewData.populated) }
 

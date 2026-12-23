@@ -334,20 +334,18 @@ private fun ContributionLine(c: ContributionRow, showCount: Boolean, onClick: ()
         leading = { Glyph(c.last4, c.instrumentId) },
         trailing = if (showCount) {
             {
-                Row {
+                // Stacked, so the unit costs no width the engine's reason needs at large text.
+                Column(horizontalAlignment = Alignment.End) {
                     Text(
                         c.available.toString(),
-                        Modifier.alignByBaseline(),
                         style = CcTheme.numbers.large,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         softWrap = false,
                     )
-                    Spacer(Modifier.width(Spacing.xs))
                     Text(
                         c.availableUnit,
-                        Modifier.alignByBaseline(),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         softWrap = false,
