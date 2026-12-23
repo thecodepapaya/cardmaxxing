@@ -1,0 +1,267 @@
+package app.cccompare.android.ui.design
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.cccompare.android.theme.CcTheme
+import app.cccompare.android.theme.Sizes
+import app.cccompare.android.theme.Spacing
+
+/**
+ * The list row (ui-design.md "List row"). Optional leading tile, a headline, up to two supporting lines, and a
+ * trailing slot (amount, chip, switch) or a chevron when it navigates. 56dp minimum (64dp with supporting text),
+ * 16dp side padding. Inside a [CardGroup] or [CcCard] it adds no outer margin.
+ */
+@Composable
+fun ListRow(
+    headline: String,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    caption: String? = null,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
+    showChevron: Boolean = onClick != null && trailing == null,
+    supportingColor: Color = Color.Unspecified,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .rowClick(onClick, onClickLabel)
+            .semantics(mergeDescendants = true) {}
+            .heightIn(min = if (supporting == null) Sizes.rowMin else Sizes.rowTwoLine)
+            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(Spacing.md))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(headline, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            supporting?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (supportingColor != Color.Unspecified) supportingColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(Spacing.md))
+            trailing()
+        }
+        if (showChevron) {
+            Spacer(Modifier.width(Spacing.sm))
+            Icon(CcIcons.ChevronRight, contentDescription = null, Modifier.size(18.dp), tint = CcTheme.colors.inkFaint)
+        }
+    }
+}
+
+/** Label on the left, value on the right, inside a card (ui-design.md "Key-value row"). Money values align right. */
+@Composable
+fun KeyValueRow(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    emphasise: Boolean = false,
+    estimated: Boolean = false,
+) {
+    Row(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            label,
+            Modifier.weight(1f).padding(end = Spacing.md),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val style = if (emphasise) CcTheme.numbers.row else CcTheme.numbers.small.copy(fontSize = MaterialTheme.typography.bodyMedium.fontSize)
+        MoneyText(value, style = style, estimated = estimated, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/**
+ * A transaction (ui-design.md "Transaction row"): merchant, a supporting line (card · date), amount on the right.
+ * Credits (refunds, payments) are green with `+`; spends stay ink.
+ */
+@Composable
+fun TransactionRow(
+    title: String,
+    subtitle: String,
+    amount: String,
+    modifier: Modifier = Modifier,
+    credit: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    ListRow(
+        headline = title,
+        supporting = subtitle,
+        modifier = modifier,
+        leading = { Monogram(title) },
+        trailing = { MoneyText(amount, tone = if (credit) AmountTone.Credit else AmountTone.Default) },
+        onClick = onClick,
+        showChevron = false,
+    )
+}
+
+/**
+ * A balance with its provenance (ui-design.md "Balance", D46, D47). An estimated figure carries `≈` and the
+ * "Estimated" chip; the provenance line always says when it was last observed. Never alert-coloured: a re-anchored
+ * balance looks exactly like any other.
+ */
+@Composable
+fun BalanceLine(
+    label: String,
+    amount: String,
+    provenance: String,
+    estimated: Boolean,
+    modifier: Modifier = Modifier,
+    name: String? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .rowClick(onClick, null)
+            .semantics(mergeDescendants = true) {}
+            .heightIn(min = Sizes.rowTwoLine)
+            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = Spacing.md), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (name != null) Text(name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(label, style = if (name == null) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
+                color = if (name == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(provenance, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            MoneyText(amount, estimated = estimated)
+            if (estimated) StatusChip("Estimated")
+        }
+    }
+}
+
+/**
+ * An upcoming payment (ui-design.md "Due row"): a date badge, the card, how soon, and the amount. Due within three
+ * days is amber, overdue is red; a predicted amount carries `≈` and "Predicted".
+ */
+@Composable
+fun DueLine(
+    name: String,
+    day: String,
+    month: String,
+    whenText: String,
+    amount: String?,
+    modifier: Modifier = Modifier,
+    minimumDue: String? = null,
+    predicted: Boolean = false,
+    urgency: Tone = Tone.Neutral,
+    onClick: (() -> Unit)? = null,
+) {
+    val whenColor = when (urgency) {
+        Tone.Warning, Tone.Negative -> urgency.colors().content
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    ListRow(
+        headline = name,
+        supporting = whenText.replaceFirstChar { it.uppercase() },
+        supportingColor = whenColor,
+        modifier = modifier,
+        leading = { DateBadge(day, month, urgency) },
+        trailing = {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (amount != null) MoneyText(amount, estimated = predicted)
+                else Text("Not stated", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                when {
+                    predicted -> Text("Predicted", style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+                    minimumDue != null -> Text("Min $minimumDue", style = CcTheme.numbers.small.copy(fontWeight = null), color = CcTheme.colors.inkFaint)
+                }
+            }
+        },
+        onClick = onClick,
+        showChevron = false,
+    )
+}
+
+/** Day-of-month badge: big day number over a short month, tinted by urgency. */
+@Composable
+fun DateBadge(day: String, month: String, tone: Tone = Tone.Neutral, modifier: Modifier = Modifier) {
+    val c = tone.colors()
+    val fg = if (tone == Tone.Neutral) MaterialTheme.colorScheme.onSurface else c.onContainer
+    Column(
+        modifier.size(Sizes.leading + 4.dp).clip(RoundedCornerShape(12.dp)).background(c.container),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(day, style = CcTheme.numbers.row.copy(lineHeight = CcTheme.numbers.row.fontSize), color = fg)
+        Text(month.uppercase(), style = MaterialTheme.typography.labelSmall.copy(lineHeight = MaterialTheme.typography.labelSmall.fontSize), color = fg.copy(alpha = 0.75f))
+    }
+}
+
+/**
+ * Initials in a tile, coloured from the series palette by name, so a merchant or card is recognisable at a glance
+ * without logos (the app ships none).
+ */
+@Composable
+fun Monogram(name: String, modifier: Modifier = Modifier) {
+    val series = CcTheme.colors.series
+    val color = series[Math.floorMod(name.hashCode(), series.size)]
+    val initials = name.split(' ', '-', '.').filter { it.isNotBlank() && it.first().isLetterOrDigit() }.take(2)
+        .joinToString("") { it.first().uppercase() }.ifEmpty { "•" }
+    Box(
+        modifier.size(Sizes.leading).clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = if (CcTheme.colors.isDark) 0.22f else 0.12f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(initials, style = MaterialTheme.typography.labelLarge, color = if (CcTheme.colors.isDark) color else color.darken())
+    }
+}
+
+private fun Color.darken(): Color = Color(red * 0.8f, green * 0.8f, blue * 0.8f, alpha)
+
+/**
+ * A small card face (40x28dp) with the last four digits, coloured by [seed]. Leads card rows on Cards and Home.
+ */
+@Composable
+fun CardGlyph(last4: String, seed: String, modifier: Modifier = Modifier) {
+    val series = CcTheme.colors.series
+    val base = series[Math.floorMod(seed.hashCode(), series.size)]
+    val top = if (CcTheme.colors.isDark) base.copy(alpha = 0.9f) else base
+    Box(
+        modifier
+            .size(width = 44.dp, height = 30.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Brush.linearGradient(listOf(top, top.darken()))),
+        contentAlignment = Alignment.BottomEnd,
+    ) {
+        Text(
+            last4,
+            Modifier.padding(end = 5.dp, bottom = 3.dp),
+            style = CcTheme.numbers.small.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize, lineHeight = MaterialTheme.typography.labelSmall.fontSize),
+            color = if (CcTheme.colors.isDark) Color(0xFF0C0E11) else Color.White,
+        )
+    }
+}

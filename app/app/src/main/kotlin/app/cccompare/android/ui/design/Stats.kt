@@ -1,0 +1,204 @@
+package app.cccompare.android.ui.design
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.cccompare.android.theme.CcTheme
+import app.cccompare.android.theme.LocalReduceMotion
+import app.cccompare.android.theme.Motion
+import app.cccompare.android.theme.Sizes
+import app.cccompare.android.theme.Spacing
+
+/**
+ * A labelled figure in a card (ui-design.md "Stat tile"): small label, large tabular value, one supporting line.
+ * Use two side by side in a [StatTileRow]; never three on a phone. [value] may be money or a count.
+ */
+@Composable
+fun StatTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    tone: Tone = Tone.Neutral,
+    estimated: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    CcCard(modifier, onClick = onClick, spacing = Spacing.xs) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        AnimatedMoneyText(
+            value,
+            style = CcTheme.numbers.large,
+            estimated = estimated,
+            tone = AmountTone.Default,
+        )
+        supporting?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (tone == Tone.Neutral) CcTheme.colors.inkFaint else tone.colors().content,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Two [StatTile]s of equal height side by side at the gutter. */
+@Composable
+fun StatTileRow(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Row(
+        modifier.fillMaxWidth().gutter().height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+        content = content,
+    )
+}
+
+/** Weight-1, full-height modifier for tiles inside [StatTileRow]. */
+fun androidx.compose.foundation.layout.RowScope.tile(): Modifier = Modifier.weight(1f).fillMaxHeight()
+
+/**
+ * Rounded progress bar (ui-design.md "Progress"). Animates fill changes over [Motion.EMPHASIS]; first composition
+ * draws the final value so lists don't flicker. Optional [marker] fraction draws a thin tick (e.g. a cap).
+ */
+@Composable
+fun ProgressBar(
+    fraction: Float,
+    modifier: Modifier = Modifier,
+    tone: Tone = Tone.Accent,
+    color: Color = Color.Unspecified,
+    height: Dp = Sizes.progress,
+    marker: Float? = null,
+) {
+    val target = fraction.coerceIn(0f, 1f)
+    val animated by animateFloatAsState(
+        target,
+        animationSpec = if (LocalReduceMotion.current) androidx.compose.animation.core.snap() else Motion.standard(Motion.EMPHASIS),
+        label = "progress",
+    )
+    val fill = if (color != Color.Unspecified) color else tone.colors().content
+    val track = CcTheme.colors.track
+    val tick = MaterialTheme.colorScheme.onSurfaceVariant
+    Canvas(
+        modifier.fillMaxWidth().height(height).clip(CircleShape)
+            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(target, 0f..1f) },
+    ) {
+        val r = CornerRadius(size.height / 2, size.height / 2)
+        drawRoundRect(track, cornerRadius = r)
+        if (animated > 0f) {
+            val w = (size.width * animated).coerceAtLeast(size.height)
+            drawRoundRect(fill, size = Size(w, size.height), cornerRadius = r)
+        }
+        marker?.let { m ->
+            val x = size.width * m.coerceIn(0f, 1f)
+            drawLine(tick, Offset(x, 0f), Offset(x, size.height), strokeWidth = 2.dp.toPx())
+        }
+    }
+}
+
+/**
+ * Progress toward a spend threshold (ui-design.md "Threshold progress"): "₹42,300 of ₹50,000" over the bar,
+ * what is left (or "Met") on the right, and the counting window below. Met turns the bar green.
+ */
+@Composable
+fun ThresholdProgress(
+    spent: String,
+    threshold: String,
+    fraction: Float,
+    met: Boolean,
+    modifier: Modifier = Modifier,
+    remaining: String? = null,
+    window: String? = null,
+) {
+    Column(
+        modifier.fillMaxWidth().clearAndSetSemantics {
+            contentDescription = buildString {
+                append("$spent of $threshold spent")
+                if (met) append(", met") else if (remaining != null) append(", $remaining to go")
+                if (window != null) append(", counted $window")
+            }
+            progressBarRangeInfo = ProgressBarRangeInfo(fraction.coerceIn(0f, 1f), 0f..1f)
+        },
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
+                MoneyText(spent, style = CcTheme.numbers.row)
+                Text(" of ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                MoneyText(threshold, style = CcTheme.numbers.small.copy(fontSize = MaterialTheme.typography.bodyMedium.fontSize), tone = AmountTone.Muted)
+            }
+            if (met) StatusChip("Met", tone = Tone.Positive, icon = CcIcons.Check)
+            else if (remaining != null) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    MoneyText(remaining, style = CcTheme.numbers.small, color = MaterialTheme.colorScheme.primary)
+                    Text(" to go", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        ProgressBar(fraction, tone = if (met) Tone.Positive else Tone.Accent)
+        window?.let { Text("Counted $it", style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
+    }
+}
+
+/**
+ * One line of a breakdown (ui-design.md "Breakdown"): coloured dot, label, amount, and a thin bar for its share.
+ * Give consecutive rows consecutive [seriesIndex]es.
+ */
+@Composable
+fun BreakdownRow(
+    label: String,
+    amount: String,
+    fraction: Float,
+    seriesIndex: Int,
+    modifier: Modifier = Modifier,
+    share: String? = null,
+) {
+    val series = CcTheme.colors.series
+    val color = series[Math.floorMod(seriesIndex, series.size)]
+    Column(
+        modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(horizontal = Spacing.lg, vertical = Spacing.md),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Canvas(Modifier.size(8.dp)) { drawCircle(color) }
+            Spacer(Modifier.width(Spacing.sm + 2.dp))
+            Text(label, Modifier.weight(1f).padding(end = Spacing.md), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            share?.let {
+                Text(it, style = CcTheme.numbers.small.copy(fontWeight = null), color = CcTheme.colors.inkFaint)
+                Spacer(Modifier.width(Spacing.sm))
+            }
+            MoneyText(amount, style = CcTheme.numbers.small.copy(fontSize = MaterialTheme.typography.bodyMedium.fontSize))
+        }
+        ProgressBar(fraction, color = color, height = 4.dp, modifier = Modifier.padding(start = 18.dp))
+    }
+}

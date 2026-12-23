@@ -249,3 +249,18 @@ interface SyncStateDao {
     @Upsert
     suspend fun put(entity: SyncStateEntity)
 }
+
+@Dao
+interface CategoryOverrideDao {
+    @Query("SELECT * FROM category_overrides ORDER BY merchant_key")
+    suspend fun getAll(): List<CategoryOverrideEntity>
+
+    @Query("SELECT * FROM category_overrides WHERE merchant_key = :merchantKey")
+    suspend fun get(merchantKey: String): CategoryOverrideEntity?
+
+    @Upsert
+    suspend fun upsert(entity: CategoryOverrideEntity)
+
+    @Query("DELETE FROM category_overrides WHERE merchant_key = :merchantKey")
+    suspend fun delete(merchantKey: String): Int
+}

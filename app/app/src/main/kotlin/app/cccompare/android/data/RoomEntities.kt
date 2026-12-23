@@ -190,3 +190,14 @@ data class SyncStateEntity(
     @PrimaryKey val key: String,
     val value: String,
 )
+
+/**
+ * USER DATA. A user's spend-category correction for one merchant key (core-merchant CategoryOverride). A null
+ * [category] means the user marked the merchant as uncategorised. Survives a rebuild and catalog updates.
+ */
+@Entity(tableName = "category_overrides")
+data class CategoryOverrideEntity(
+    @PrimaryKey @ColumnInfo(name = "merchant_key") val merchantKey: String,
+    val category: String?,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
