@@ -6,10 +6,11 @@
 -- Contains no BEGIN/COMMIT; the API's migration runner and db/seeds/load.sh each wrap it
 -- in one transaction. No personal data.
 --
--- Seeded lounges are a matching baseline, not catalog content: the snapshot leaves
--- out every lounge and programme without a citation from a published fact
--- (server-interfaces.md 4.4), and every programme_lounges row here has fact_id
--- NULL. They appear on phones after the scraper publishes lounge_listing facts
+-- Seeded lounges are a matching baseline, not catalog content on their own: every
+-- programme_lounges row here has fact_id NULL, and the snapshot leaves out a row with
+-- neither a published fact nor an owner confirmation (server-interfaces.md 4.4). They
+-- reach phones when the owner confirms them on the review page (cited from
+-- 0210_lounge_seed_documents.sql), or when the scraper publishes lounge_listing facts
 -- from the sources below and the lounges stage attaches them to these rows.
 
 -- Needs db/seeds/catalog applied first: its lounge programmes and source documents.

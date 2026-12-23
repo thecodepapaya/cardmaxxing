@@ -226,6 +226,15 @@ class RealDataTest(unittest.TestCase):
     def test_outputs_are_up_to_date(self):
         self.assertEqual(bs.SQL_OUT.read_text(encoding="utf-8"), bs.render_sql(self.ds))
         self.assertEqual((HERE / "merged-lounges.csv").read_text(encoding="utf-8"), bs.render_csv(self.ds))
+        self.assertEqual(bs.DOCS_SQL_OUT.read_text(encoding="utf-8"), bs.render_documents_sql(self.ds))
+
+    def test_every_list_document_is_recorded_once(self):
+        sql = bs.render_documents_sql(self.ds)
+        urls = {m["url"] for m in self.ds.lists}
+        for url in urls:
+            self.assertEqual(sql.count(f"('{url}', "), 1, url)
+        self.assertIn("WHERE NOT EXISTS (SELECT 1 FROM seed_documents d WHERE d.source_id = s.id)", sql)
+        self.assertNotRegex(sql, r"(?im)^\s*(BEGIN|COMMIT)\b")
 
     def test_every_list_has_provenance(self):
         for m in self.ds.lists:

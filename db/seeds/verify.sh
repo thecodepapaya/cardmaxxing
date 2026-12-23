@@ -47,6 +47,7 @@ SELECT 'lounges', to_jsonb(t) FROM lounges t ORDER BY id;
 SELECT 'lounge_aliases', to_jsonb(t) FROM lounge_aliases t ORDER BY id;
 SELECT 'programme_lounges', to_jsonb(t) FROM programme_lounges t ORDER BY id;
 SELECT 'card_programmes', to_jsonb(t) FROM card_programmes t ORDER BY id;
+SELECT 'seed_documents', to_jsonb(t) FROM seed_documents t ORDER BY source_id;
 SELECT 'senders', to_jsonb(t) FROM senders t ORDER BY id;
 SELECT 'sms_templates', to_jsonb(t) FROM sms_templates t ORDER BY id;
 SELECT 'sms_template_version_seq', last_value FROM sms_template_version_seq;
@@ -98,7 +99,12 @@ UNION ALL
 SELECT 'lounge without programme: ' || l.id FROM lounges l
  WHERE NOT EXISTS (SELECT 1 FROM programme_lounges p WHERE p.lounge_id = l.id)
 UNION ALL
-SELECT 'zone rule broken: ' || id FROM lounges WHERE (kind = 'airport') <> (zone IS NOT NULL);
+SELECT 'zone rule broken: ' || id FROM lounges WHERE (kind = 'airport') <> (zone IS NOT NULL)
+UNION ALL
+SELECT 'seeded lounge row has no citable seed document: ' || p.programme_id || ' ' || p.lounge_id
+  FROM programme_lounges p
+ WHERE NOT EXISTS (SELECT 1 FROM lounge_aliases a JOIN seed_documents d ON d.source_id = a.source_id
+                    WHERE a.lounge_id = p.lounge_id AND a.programme_id = p.programme_id);
 EOF
 )"
 [[ -z "$problems" ]] || { echo "verify.sh: FAIL" >&2; echo "$problems" >&2; exit 1; }
