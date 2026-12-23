@@ -139,12 +139,12 @@ fun SplitLegendRow(
 /**
  * A small label above a group of rows inside a long list, such as a day above its transactions
  * (ui-design.md "List row"). Quieter than a [SectionTitle]: label on the left, an optional figure on the right, both
- * at the gutter. A heading for TalkBack, so users can jump from day to day.
+ * inset to line up with the rows' content inside the card below. A heading for TalkBack, so users can jump from day to day.
  */
 @Composable
 fun GroupLabel(label: String, modifier: Modifier = Modifier, trailing: String? = null, trailingCredit: Boolean = false) {
     Row(
-        modifier.fillMaxWidth().heightIn(min = 36.dp).padding(start = Spacing.gutter + Spacing.xs, end = Spacing.gutter + Spacing.xs, top = Spacing.sm)
+        modifier.fillMaxWidth().heightIn(min = 36.dp).padding(start = Spacing.gutter + Spacing.lg, end = Spacing.gutter + Spacing.lg, top = Spacing.md)
             .semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,

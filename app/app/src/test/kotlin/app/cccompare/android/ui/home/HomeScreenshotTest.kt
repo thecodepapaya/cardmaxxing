@@ -1,6 +1,7 @@
 package app.cccompare.android.ui.home
 
 import android.app.Application
+import androidx.compose.foundation.lazy.rememberLazyListState
 import app.cccompare.android.ui.design.PHONE_QUALIFIERS
 import app.cccompare.android.ui.design.captureVariants
 import org.junit.Test
@@ -22,11 +23,20 @@ class HomeScreenshotTest {
 
     @Test fun populatedFirstScreen() = captureVariants("home_populated") { HomeScreen(HomePreviewStates.populated()) }
 
-    @Test fun populatedFullLength() = captureVariants("home_populated_full", heightDp = 1800) { HomeScreen(HomePreviewStates.populated()) }
+    /** The lower half of the populated screen: scrolled so the attention list is at the top. */
+    @Test fun populatedScrolled() = captureVariants("home_populated_scrolled") {
+        HomeScreen(HomePreviewStates.populated(), listState = rememberLazyListState(initialFirstVisibleItemIndex = 2))
+    }
 
-    @Test fun settled() = captureVariants("home_settled", heightDp = 1400) { HomeScreen(HomePreviewStates.settled()) }
+    @Test fun populatedBottom() = captureVariants("home_populated_bottom") {
+        HomeScreen(HomePreviewStates.populated(), listState = rememberLazyListState(initialFirstVisibleItemIndex = 6))
+    }
 
-    @Test fun overdue() = captureVariants("home_overdue", heightDp = 1200) { HomeScreen(HomePreviewStates.overdue()) }
+    @Test fun settled() = captureVariants("home_settled") { HomeScreen(HomePreviewStates.settled()) }
+
+    @Test fun overdue() = captureVariants("home_overdue") {
+        HomeScreen(HomePreviewStates.overdue(), listState = rememberLazyListState(initialFirstVisibleItemIndex = 2))
+    }
 
     @Test fun loading() = captureVariants("home_loading") { HomeScreen(HomePreviewStates.loading()) }
 
@@ -34,7 +44,7 @@ class HomeScreenshotTest {
 
     @Test fun error() = captureVariants("home_error") { HomeScreen(HomePreviewStates.error()) }
 
-    @Test fun catalogPending() = captureVariants("home_catalog_pending", heightDp = 1000) { HomeScreen(HomePreviewStates.catalogPending()) }
+    @Test fun catalogPending() = captureVariants("home_catalog_pending") { HomeScreen(HomePreviewStates.catalogPending()) }
 
-    @Test fun noBenefits() = captureVariants("home_no_benefits", heightDp = 1000) { HomeScreen(HomePreviewStates.noBenefits()) }
+    @Test fun noBenefits() = captureVariants("home_no_benefits") { HomeScreen(HomePreviewStates.noBenefits()) }
 }

@@ -198,8 +198,8 @@ private fun LazyListScope.populated(
     if (state.catalogMissing) {
         item(key = "catalog-missing", contentType = "banner") {
             Banner(
-                title = "Categories are on their way",
-                body = "Card names and spend categories fill in once the card catalog downloads. Your totals are already right.",
+                title = "Card details are on their way",
+                body = "Card names fill in once the card catalog downloads, and then you can correct categories. Your totals are already right.",
                 tone = Tone.Neutral,
                 icon = CcIcons.Info,
                 modifier = Modifier.animateItem().gutter().padding(top = Spacing.sm),
@@ -219,8 +219,8 @@ private fun LazyListScope.populated(
         item(key = "period-empty", contentType = "state") {
             EmptyState(
                 title = "Nothing spent here",
-                body = if (state.filtered) "No spends or refunds match these filters in ${state.window}."
-                else "No spends or refunds in ${state.window}. Try a longer period.",
+                body = if (state.filtered) "No spends or refunds match these filters for ${state.window}."
+                else "No spends or refunds for ${state.window}. Try a longer period.",
                 icon = CcIcons.Spend,
                 actionLabel = if (state.filtered) "Show all cards and rails" else null,
                 onAction = if (state.filtered) onClearFilters else null,

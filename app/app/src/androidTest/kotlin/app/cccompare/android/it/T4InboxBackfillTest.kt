@@ -20,7 +20,7 @@ import org.junit.runner.RunWith
 
 /**
  * Test 4: rows inserted into the emulator's real SMS content provider (content://sms/inbox, as the shell user, which
- * holds WRITE_SMS) are read by the inbox backfill worker through ContentResolver, with the same sender filter.
+ * holds WRITE_SMS; the WRITE_SMS app-op is allowed for the inserts) are read by the inbox backfill worker through ContentResolver, with the same sender filter.
  */
 @RunWith(AndroidJUnit4::class)
 class T4InboxBackfillTest {
@@ -43,7 +43,13 @@ class T4InboxBackfillTest {
         val promotional = Row(It.PROMO_SENDER_HEADER, "Spent INR 10.00 $run? Shop now for cashback.", base + 3_000)
         val otp = Row(It.CARD_SENDER_HEADER, "551177 is your OTP for txn of INR 99.00 at SYNTH $run. Do not share it.", base + 4_000)
         val rows = listOf(matched, unmatched, unregistered, promotional, otp)
-        val inserted = It.shellScript(rows.joinToString("\n") { it.insertCommand() } + "\n")
+        // The SMS provider silently drops inserts from apps that do not hold the WRITE_SMS app-op (only the default
+        // SMS app does); allow it for the shell user for the duration of the inserts.
+        val inserted = It.shellScript(
+            "appops set com.android.shell WRITE_SMS allow\n" +
+                rows.joinToString("\n") { it.insertCommand() } +
+                "\nappops set com.android.shell WRITE_SMS default\n",
+        )
         android.util.Log.i(It.TAG, "content insert: $inserted")
         val inbox = It.shell("content query --uri content://sms/inbox --projection address:body")
         rows.forEach { r -> assertTrue("row not in the provider: ${r.address}", inbox.contains(r.body)) }

@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -93,8 +96,9 @@ fun HomeScreen(
     onOpenBenefits: () -> Unit = {},
     onRetry: () -> Unit = {},
     modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
 ) {
-    ScreenScaffold(title = "Home", subtitle = state.dateLine.ifEmpty { null }, modifier = modifier) {
+    ScreenScaffold(title = "Home", subtitle = state.dateLine.ifEmpty { null }, modifier = modifier, listState = listState) {
         when {
             state.loading -> item(key = "loading", contentType = "loading") { HomeSkeleton() }
             state.error != null -> item(key = "error", contentType = "error") {
@@ -234,6 +238,7 @@ private fun HeadlineCard(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Icon(CcIcons.ChevronRight, contentDescription = null, Modifier.size(18.dp), tint = CcTheme.colors.inkFaint)
             }
             Spacer(Modifier.height(Spacing.md))
             Row(
@@ -261,7 +266,7 @@ private fun HeadlineCard(
         }
         total.byCard.forEach { c ->
             Hairline(Modifier.padding(start = Spacing.lg, end = Spacing.lg))
-            ContributionLine(c, total.byCard.size > 1, onClick = { onOpenCard(c.instrumentId) })
+            ContributionLine(c, showCount = total.byCard.size > 1, showUntil = total.sharedUntil == null, onClick = { onOpenCard(c.instrumentId) })
         }
         if (total.byCard.isEmpty() && total.explanation.isNotEmpty() && !available) {
             Hairline(Modifier.padding(horizontal = Spacing.lg))
@@ -277,17 +282,15 @@ private fun HeadlineCard(
 
 /** One card's share of the headline: glyph, card, the engine's reason, and its count with when it lapses. */
 @Composable
-private fun ContributionLine(c: ContributionRow, showCount: Boolean, onClick: () -> Unit) {
+private fun ContributionLine(c: ContributionRow, showCount: Boolean, showUntil: Boolean, onClick: () -> Unit) {
     ListRow(
         headline = c.shortName,
         supporting = c.reason,
+        caption = if (showUntil) c.until.replaceFirstChar { it.uppercase() } else null,
         leading = { CardGlyph(c.last4.ifEmpty { "••••" }, seed = c.cardName) },
-        trailing = {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (showCount) Text(c.available.toString(), style = CcTheme.numbers.row, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false)
-                Text(c.until.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 1, softWrap = false)
-            }
-        },
+        trailing = if (showCount) {
+            { Text(c.available.toString(), style = CcTheme.numbers.large, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false) }
+        } else null,
         onClick = onClick,
         onClickLabel = "Open card",
         showChevron = false,
@@ -414,9 +417,13 @@ internal fun HomeSkeleton(modifier: Modifier = Modifier) {
                 SkeletonRow(seed = it)
             }
         }
-        Spacer(Modifier.height(Spacing.sm))
+        Spacer(Modifier.height(Spacing.md))
         SkeletonLine(0.4f, Modifier.gutter(), height = 14.dp)
-        Box(Modifier.gutter().fillMaxWidth().height(152.dp).skeleton(CardShape))
+        CcCard(Modifier.gutter(), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
+            SkeletonRow(seed = 2)
+            Hairline(Modifier.padding(horizontal = Spacing.lg))
+            SkeletonRow(seed = 3)
+        }
     }
 }
 

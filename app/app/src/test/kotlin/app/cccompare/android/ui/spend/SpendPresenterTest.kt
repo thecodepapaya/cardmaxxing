@@ -55,28 +55,32 @@ class SpendPresenterTest {
         val s = build()
         val cafe = s.transactions.first { it.id == "sms:a1:0" }
         assertEquals("Blue Kettle Cafe", cafe.title)
-        assertEquals("Dining · Northwind Aurora Credit x4401", cafe.subtitle)
-        assertEquals("Card · 6:42 PM", cafe.caption)
+        assertEquals("Dining", cafe.subtitle)
+        assertEquals("Aurora ··4401 · Card", cafe.caption)
         assertEquals("dining", cafe.categoryId)
         assertTrue(cafe.canRecategorise)
         val person = s.transactions.first { it.id == "sms:u1:0" }
         assertEquals("Uncategorised", person.categoryLabel)
         // With one card selected the card name gives way to the rail.
         val aurora = build(SpendFilters(instrumentId = f.AURORA)).transactions.first { it.id == "sms:a1:0" }
-        assertEquals("Dining · Card", aurora.subtitle)
-        assertEquals("6:42 PM", aurora.caption)
+        assertEquals("Dining", aurora.subtitle)
+        assertEquals("Card · 6:42 PM", aurora.caption)
     }
 
     @Test fun merchantNamesReadAsWordsButAcronymsStay() {
         assertEquals("Blue Kettle Cafe", SpendPresenter.displayMerchant("BLUE KETTLE CAFE"))
         assertEquals("Spice Route KFC", SpendPresenter.displayMerchant("SPICE ROUTE KFC"))
         assertEquals("Store 24X7", SpendPresenter.displayMerchant("STORE 24X7"))
+        assertEquals("Threads And Co", SpendPresenter.displayMerchant("THREADS AND CO"))
         assertEquals("Already Mixed", SpendPresenter.displayMerchant("Already Mixed"))
     }
 
     @Test fun filterLabelsAndChoices() {
         val s = build(SpendFilters(instrumentId = f.HARBOR, rail = Rail.UPI))
-        assertEquals("Lakeshore Harbor Credit x7720", s.cardLabel)
+        assertEquals("Harbor ··7720", s.cardLabel)
+        assertEquals("UPI on Lakeshore Harbor ··7720 · 1 – 23 Dec · 1 spend", s.heroCaption)
+        assertEquals("Meridian account ··778", SpendPresenter.cardLabel(app.cccompare.android.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = true))
+        assertEquals("Northwind credit card ··9087", SpendPresenter.cardLabel(app.cccompare.android.ui.common.Names(f.catalog, f.instruments), f.NEW_CARD, medium = false))
         assertEquals("UPI", s.railLabel)
         assertTrue(s.filtered)
         assertEquals(SpendPeriod.entries.size, s.periodChoices.size)

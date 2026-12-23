@@ -126,6 +126,7 @@ class T2EncryptedStorageTest {
         assertEquals(marker, row!!.body)
         // Clean up the synthetic row's evidence file (the row itself is harmless PENDING data).
         stateFile.delete()
+        Unit
     }
 
     private fun contains(haystack: ByteArray, needle: ByteArray): Boolean {

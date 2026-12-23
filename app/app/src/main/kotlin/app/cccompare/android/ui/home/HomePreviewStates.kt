@@ -41,9 +41,9 @@ object HomePreviewStates {
     fun noBenefits(): HomeUiState =
         HomePresenter.build(f.catalog, f.instruments.map { it.copy(productId = null) }, f.events, f.balances, f.cycles, null, 0, f.NOW, f.TODAY)
 
-    fun loading(): HomeUiState = HomeUiState()
+    fun loading(): HomeUiState = HomeUiState(dateLine = HomePresenter.dateLine(f.TODAY))
 
-    fun error(): HomeUiState = HomeUiState(loading = false, error = HomeViewModel.LOAD_ERROR)
+    fun error(): HomeUiState = HomeUiState(loading = false, error = HomeViewModel.LOAD_ERROR, dateLine = HomePresenter.dateLine(f.TODAY))
 
     /** Theme frame for IDE previews, with motion reduced so they settle. */
     @Composable

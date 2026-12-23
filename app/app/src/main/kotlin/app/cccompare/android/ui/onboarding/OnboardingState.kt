@@ -135,7 +135,7 @@ object OnboardingPresenter {
     val example = ExampleUi(
         sms = "INR 1,249.00 spent on NWB Card XX4821 at NORTHWIND CAFE on 21-Dec-26. Avl lmt INR 84,210.00",
         merchant = "Northwind Cafe",
-        detail = "NWB card ··4821 · 21 Dec",
+        detail = "NWB ··4821 · 21 Dec",
         amount = "₹1,249",
     )
 
@@ -311,7 +311,7 @@ object OnboardingPresenter {
             BackfillProgress.NotStarted -> InboxUi(
                 InboxKind.Waiting, "Waiting", Tone.Neutral,
                 title = "Starting shortly",
-                body = "Past bank SMS are read in the background once the battery isn't low.",
+                body = "Reading begins in the background once the battery isn't low.",
             )
             is BackfillProgress.Running -> {
                 val total = b.total?.takeIf { it > 0 }

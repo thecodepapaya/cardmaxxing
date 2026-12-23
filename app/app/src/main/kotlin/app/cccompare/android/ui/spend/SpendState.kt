@@ -234,14 +234,13 @@ object SpendPresenter {
             val cat = categoryLabel(category)
             val rail = Format.rail(railOf(e))
             val at = e.occurredAt.atZone(INDIA).format(time)
-            val card = names.of(e.instrumentId)
             SpendTxn(
                 title = merchant?.let(::displayMerchant) ?: if (e is Refund) "Refund" else "Spend",
-                subtitle = if (filters.instrumentId == null) "$cat · $card" else "$cat · $rail",
+                subtitle = cat,
                 amount = (if (e is Refund) "+" else "") + Format.money(Paise(abs(signed(e)))),
                 refund = e is Refund,
                 id = e.id.value,
-                caption = if (filters.instrumentId == null) "$rail · $at" else at,
+                caption = if (filters.instrumentId == null) "${cardLabel(names, e.instrumentId, medium = false)} · $rail" else "$rail · $at",
                 categoryId = category,
                 categoryLabel = cat,
                 canRecategorise = merchantKey != null && catalogCategories.isNotEmpty(),
@@ -263,21 +262,23 @@ object SpendPresenter {
                 )
             }
 
-        val selectedCard = filters.instrumentId?.let { id -> names.instrument(id)?.let { names.of(it) } ?: names.of(id) }
+        val selectedCard = filters.instrumentId?.let { cardLabel(names, it, medium = false) }
 
         return SpendUiState(
             loading = false,
             filters = filters,
-            window = Format.date(w.start, today) + " – " + Format.date(minOf(w.end, today), today),
+            window = windowText,
             instrumentChoices = active.map { it.id to names.of(it) }.sortedBy { it.second },
             total = Format.money(Paise(net)),
             count = spends,
-            byCard = rows(byCard, { CALM_SERIES }) { names.of(InstrumentId(it)) },
+            byCard = rows(byCard, { CALM_SERIES }) { cardLabel(names, InstrumentId(it), medium = true) },
             byRail = rows(byRail, { Rail.valueOf(it).ordinal }) { Format.rail(Rail.valueOf(it)) },
             byCategory = rows(byCat, { CALM_SERIES }) { categoryLabel(it) },
             transactions = txns,
             heroLabel = filters.period.heroLabel,
             heroCaption = buildString {
+                val scope = listOfNotNull(filters.rail?.let { Format.rail(it) }, filters.instrumentId?.let { cardLabel(names, it, medium = true) })
+                if (scope.isNotEmpty()) append(scope.joinToString(" on ")).append(" · ")
                 append(windowText)
                 append(" · ")
                 append(if (spends == 1) "1 spend" else "$spends spends")
@@ -301,6 +302,27 @@ object SpendPresenter {
     }
 
     /**
+     * A card named the way people say it, with the last digits: "Harbor ··7720" ([medium] false, for rows that already
+     * carry a lot) or "Lakeshore Harbor ··7720" ([medium], for breakdowns and the filter chip). A nickname wins; a bank
+     * account reads "Meridian account ··778". The full catalog name stays in the card sheet.
+     */
+    fun cardLabel(names: Names, id: InstrumentId, medium: Boolean): String {
+        val i = names.instrument(id) ?: return names.of(id)
+        val tail = " ··" + i.last4
+        i.nickname?.takeIf { it.isNotBlank() }?.let { return it + tail }
+        val issuer = names.issuerName(i)
+        val product = names.product(i.productId)?.shortName
+        if (i.kind == InstrumentKind.BANK_ACCOUNT || product == null) {
+            val kind = if (i.kind == InstrumentKind.BANK_ACCOUNT) "account" else Format.instrumentKind(i.kind).lowercase()
+            return (if (issuer != null) "$issuer $kind" else kind.replaceFirstChar { it.uppercase() }) + tail
+        }
+        var core = if (issuer != null) product.removePrefix("$issuer ") else product
+        for (suffix in listOf(" Credit", " Debit", " Card")) core = core.removeSuffix(suffix)
+        if (core.isBlank()) core = product
+        return (if (medium && issuer != null && core != product) "$issuer $core" else core) + tail
+    }
+
+    /**
      * Bank SMS give merchants in capitals ("BLUE KETTLE CAFE"); shown as "Blue Kettle Cafe". Mixed-case names are kept,
      * and so are short or vowel-less words that read as acronyms ("SBI", "KFC").
      */
@@ -308,7 +330,7 @@ object SpendPresenter {
         if (raw.any { it.isLowerCase() }) return raw
         return raw.split(' ').joinToString(" ") { w ->
             val letters = w.filter { it.isLetter() }
-            val acronym = letters.length <= 2 || letters.none { it in "AEIOU" } || w.any { it.isDigit() }
+            val acronym = letters.isEmpty() || letters.none { it in "AEIOU" } || w.any { it.isDigit() }
             if (acronym) w else w.lowercase().replaceFirstChar { it.titlecase(Locale.ENGLISH) }
         }
     }

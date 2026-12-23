@@ -42,7 +42,7 @@ class HomeViewModel(private val env: UiEnv) : ViewModel() {
             .onStart { if (n > 0) emit(HomeUiState(dateLine = HomePresenter.dateLine(env.today()))) }
             .catch { e ->
                 if (e is CancellationException) throw e
-                emit(HomeUiState(loading = false, error = LOAD_ERROR))
+                emit(HomeUiState(loading = false, error = LOAD_ERROR, dateLine = HomePresenter.dateLine(env.today())))
             }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState(dateLine = HomePresenter.dateLine(env.today())))
 
