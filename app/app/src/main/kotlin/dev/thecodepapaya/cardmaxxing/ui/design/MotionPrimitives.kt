@@ -3,6 +3,12 @@ package dev.thecodepapaya.cardmaxxing.ui.design
 import android.annotation.SuppressLint
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
@@ -110,6 +116,56 @@ class EntranceState(internal val enabled: Boolean = true) {
     }
 }
 
+/**
+ * Keeps a [ScreenScaffold] list glued together while something inside one of its items changes height (an
+ * [AnimatedReveal] opening, a [ContentSwap] changing size). Normally every item's `animateItem()` placement spring
+ * chases a new position, so while an item above grows frame by frame the items below lag behind it and slide over
+ * it. While [following], the scaffold's items drop their placement spring and track the growing item exactly; it ends
+ * [FOLD_SETTLE_MS] after the last change (the `gentle` spring has settled by then). [AnimatedReveal] and
+ * [ContentSwap] hold it on their own; a screen only needs [hold] for a height change it animates itself.
+ */
+@Stable
+class ListFold {
+    private var holds by mutableIntStateOf(0)
+
+    /** Whether items should follow sizes directly now (read during composition, by the scaffold's `animateItem`). */
+    val following: Boolean get() = holds > 0
+
+    /** Follows for [millis] from now; overlapping holds extend each other. Call from a coroutine (an effect). */
+    suspend fun hold(millis: Long = FOLD_SETTLE_MS) {
+        holds++
+        try {
+            delay(millis)
+        } finally {
+            holds--
+        }
+    }
+}
+
+/** How long a [ListFold] holds after a change: the `gentle` spring and the swap's size change have settled by then. */
+const val FOLD_SETTLE_MS = 900L
+
+/** The [ListFold] of the enclosing [ScreenScaffold]; null outside one. */
+val LocalListFold = staticCompositionLocalOf<ListFold?> { null }
+
+/**
+ * Holds the enclosing [ListFold] each time [key] changes after the first composition, so the list follows the height
+ * change that [key] starts. No-op outside a scaffold and when animations are off.
+ */
+@Composable
+fun FollowHeight(key: Any?) {
+    val fold = LocalListFold.current ?: return
+    if (LocalReduceMotion.current) return
+    val first = remember { booleanArrayOf(true) }
+    LaunchedEffect(key) {
+        if (first[0]) {
+            first[0] = false
+            return@LaunchedEffect
+        }
+        fold.hold()
+    }
+}
+
 /** The entrance burst of the enclosing screen or sheet; null outside one (nothing animates). */
 val LocalEntrance = staticCompositionLocalOf<EntranceState?> { null }
 
@@ -160,23 +216,29 @@ private class EntranceNode(var explicit: EntranceState?) : Modifier.Node(), Layo
  * so screens get the staggered entrance with no code of their own. It also notes whether the list had a `"loading"`
  * item, so the scaffold can reopen the burst when content replaces the skeleton.
  */
-internal class EntranceListScope(private val delegate: LazyListScope, private val state: EntranceState) : LazyListScope {
+internal class EntranceListScope(
+    private val delegate: LazyListScope,
+    private val state: EntranceState,
+    private val fold: ListFold? = null,
+) : LazyListScope {
     var sawLoading = false
         private set
 
     override fun item(key: Any?, contentType: Any?, content: @Composable LazyItemScope.() -> Unit) {
         if (key == "loading") sawLoading = true
         val entrance = state
+        val fold = fold
         delegate.item(key, contentType) {
-            val scope = remember(this) { EntranceItemScope(this, entrance) }
+            val scope = remember(this) { EntranceItemScope(this, entrance, fold) }
             scope.content()
         }
     }
 
     override fun items(count: Int, key: ((index: Int) -> Any)?, contentType: (index: Int) -> Any?, itemContent: @Composable LazyItemScope.(index: Int) -> Unit) {
         val entrance = state
+        val fold = fold
         delegate.items(count, key, contentType) { i ->
-            val scope = remember(this) { EntranceItemScope(this, entrance) }
+            val scope = remember(this) { EntranceItemScope(this, entrance, fold) }
             scope.itemContent(i)
         }
     }
@@ -187,12 +249,21 @@ internal class EntranceListScope(private val delegate: LazyListScope, private va
     }
 }
 
-private class EntranceItemScope(private val delegate: LazyItemScope, private val state: EntranceState) : LazyItemScope by delegate {
+private class EntranceItemScope(
+    private val delegate: LazyItemScope,
+    private val state: EntranceState,
+    private val fold: ListFold?,
+) : LazyItemScope by delegate {
+    // While the list's fold is held, items follow height changes directly (no placement spring), see [ListFold].
+    // Reading `following` here is a snapshot read in the item's composition, so items recompose when it flips.
     override fun Modifier.animateItem(
         fadeInSpec: FiniteAnimationSpec<Float>?,
         placementSpec: FiniteAnimationSpec<IntOffset>?,
         fadeOutSpec: FiniteAnimationSpec<Float>?,
-    ): Modifier = with(delegate) { this@animateItem.animateItem(fadeInSpec, placementSpec, fadeOutSpec) }.entrance(state)
+    ): Modifier {
+        val placement = if (this@EntranceItemScope.fold?.following == true) null else placementSpec
+        return with(delegate) { this@animateItem.animateItem(fadeInSpec, placement, fadeOutSpec) }.entrance(state)
+    }
 }
 
 // ----- Reveal, swap, pop ----------------------------------------------------------------------------------------------
@@ -201,32 +272,57 @@ private class EntranceItemScope(private val delegate: LazyItemScope, private val
  * Expands or collapses content in place (an "advanced" section, an explanation under a row): height springs open
  * ([Motion.gentle]) while the content fades in after it; collapsing fades first, then closes faster. Size change is
  * the one layout animation the system allows; use it only for disclosure.
+ *
+ * Inside a [ScreenScaffold] list it holds the list's [ListFold], so the items below follow the opening item exactly
+ * instead of sliding over it on their placement spring. Content inside does not join the screen's entrance burst
+ * (counts do not count up from zero when opened early) unless [joinEntrance] is set by a caller that reopens the burst
+ * on purpose (Settings → Advanced).
  */
 @Composable
-fun AnimatedReveal(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun AnimatedReveal(visible: Boolean, modifier: Modifier = Modifier, joinEntrance: Boolean = false, content: @Composable () -> Unit) {
     val reduce = LocalReduceMotion.current
+    FollowHeight(visible)
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
         enter = if (reduce) EnterTransition.None else expandVertically(Motion.gentle(), expandFrom = Alignment.Top) + fadeIn(Motion.enter(Motion.MEDIUM, delay = 60)),
         exit = if (reduce) ExitTransition.None else fadeOut(Motion.exit()) + shrinkVertically(Motion.exit(Motion.MEDIUM), shrinkTowards = Alignment.Top),
-    ) { content() }
+    ) {
+        if (joinEntrance) content() else CompositionLocalProvider(LocalEntrance provides null, content = content)
+    }
 }
+
+/** How long [ContentSwap]'s outgoing content takes to fade out. */
+private const val SWAP_EXIT_MS = 90
+
+/** When [ContentSwap]'s size change starts: once the outgoing content is mostly gone, so it is never visibly cut. */
+private const val SWAP_SIZE_DELAY_MS = 60
+
+/** How long [ContentSwap]'s size change takes. */
+private const val SWAP_SIZE_MS = 150
+
+/** When [ContentSwap]'s incoming content starts to appear: after the old one has left and the size has settled. */
+private const val SWAP_ENTER_DELAY_MS = SWAP_SIZE_DELAY_MS + SWAP_SIZE_MS - 40
 
 /**
  * Swaps one piece of content for another in place (a status turning into a result, a skeleton block turning into a
- * figure outside a lazy list): the old fades out fast, the new fades in with a 2% scale-up after it. Never a pop.
+ * figure outside a lazy list). Strictly in turn, so the two never overlap and nothing is cut: the old fades out
+ * (90ms, accelerating), the box then changes size (150ms, standard curve, from 60ms), and the new content fades in
+ * with a 2% scale-up from 170ms, when the size is nearly settled. Never a pop. Inside a [ScreenScaffold] list a swap
+ * holds the list's [ListFold], so the items below follow the size change instead of springing after it.
  */
 @Composable
 fun <S> ContentSwap(targetState: S, modifier: Modifier = Modifier, label: String = "swap", content: @Composable (S) -> Unit) {
     val reduce = LocalReduceMotion.current
+    FollowHeight(targetState)
     AnimatedContent(
         targetState = targetState,
         modifier = modifier,
         transitionSpec = {
-            if (reduce) ContentTransform(EnterTransition.None, ExitTransition.None)
-            else (fadeIn(Motion.enter(Motion.MEDIUM, delay = 70)) + scaleIn(Motion.enter(Motion.MEDIUM, delay = 70), initialScale = 0.98f))
-                .togetherWith(fadeOut(Motion.exit(90)))
+            if (reduce) ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
+            else (fadeIn(Motion.enter(Motion.MEDIUM, delay = SWAP_ENTER_DELAY_MS)) + scaleIn(Motion.enter(Motion.MEDIUM, delay = SWAP_ENTER_DELAY_MS), initialScale = 0.98f))
+                .togetherWith(fadeOut(Motion.exit(SWAP_EXIT_MS)))
+                .using(SizeTransform(clip = true) { _, _ -> tween(SWAP_SIZE_MS, delayMillis = SWAP_SIZE_DELAY_MS, easing = Motion.Standard) })
         },
         label = label,
     ) { content(it) }

@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.Layout
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
@@ -227,26 +229,79 @@ fun DueLine(
         Tone.Warning, Tone.Negative -> urgency.colors().content
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    ListRow(
-        headline = name,
-        supporting = whenText.replaceFirstChar { it.uppercase() },
-        supportingColor = whenColor,
-        modifier = modifier,
-        leading = { DateBadge(day, month, urgency) },
-        trailing = {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (amount != null) MoneyText(amount, estimated = predicted)
-                else Text("Not stated", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                when {
-                    predicted -> Text("Predicted", style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
-                    minimumDue != null -> Text("Min $minimumDue", style = CcTheme.numbers.small.copy(fontWeight = null), color = CcTheme.colors.inkFaint)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .rowClick(onClick, null)
+            .semantics(mergeDescendants = true) {}
+            .heightIn(min = Sizes.rowTwoLine)
+            .padding(contentPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DateBadge(day, month, urgency)
+        Spacer(Modifier.width(Spacing.md))
+        NameBesideOrAbove(
+            name = { Text(name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            supporting = { Text(whenText.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium, color = whenColor, maxLines = 2) },
+            trailing = {
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (amount != null) MoneyText(amount, estimated = predicted)
+                    else Text("Not stated", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    when {
+                        predicted -> Text("Predicted", style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+                        minimumDue != null -> Text("Min $minimumDue", style = CcTheme.numbers.small.copy(fontWeight = null), color = CcTheme.colors.inkFaint, softWrap = false)
+                    }
                 }
+            },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/**
+ * A row's text and trailing amount that never break a name mid-phrase: the [name] sits on the first line beside the
+ * [trailing] column while it fits there on one line, with [supporting] under it; when it would wrap (font scale
+ * 1.3, a long nickname) the name takes the full width and [supporting] and [trailing] share the line below. Used by
+ * [DueLine]; one layout pass, intrinsics only.
+ */
+@Composable
+fun NameBesideOrAbove(
+    name: @Composable () -> Unit,
+    supporting: @Composable () -> Unit,
+    trailing: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Layout(contents = listOf(name, supporting, trailing), modifier = modifier) { (nM, sM, tM), constraints ->
+        val n = nM.first()
+        val sup = sM.first()
+        val tr = tM.first()
+        val width = constraints.maxWidth
+        val gap = Spacing.md.roundToPx()
+        val line = 2.dp.roundToPx()
+        val trailingW = tr.maxIntrinsicWidth(Constraints.Infinity).coerceAtMost(width / 2)
+        val textW = (width - trailingW - gap).coerceAtLeast(0)
+        val tp = tr.measure(Constraints(maxWidth = trailingW))
+        if (n.maxIntrinsicWidth(Constraints.Infinity) <= textW) {
+            val np = n.measure(Constraints(maxWidth = textW))
+            val sp = sup.measure(Constraints(maxWidth = textW))
+            val left = np.height + line + sp.height
+            val h = maxOf(left, tp.height)
+            layout(width, h) {
+                np.place(0, (h - left) / 2)
+                sp.place(0, (h - left) / 2 + np.height + line)
+                tp.place(width - tp.width, (h - tp.height) / 2)
             }
-        },
-        onClick = onClick,
-        showChevron = false,
-        contentPadding = contentPadding,
-    )
+        } else {
+            val np = n.measure(Constraints(maxWidth = width))
+            val sp = sup.measure(Constraints(maxWidth = textW))
+            val below = maxOf(sp.height, tp.height)
+            layout(width, np.height + line + below) {
+                np.place(0, 0)
+                sp.place(0, np.height + line)
+                tp.place(width - tp.width, np.height + line)
+            }
+        }
+    }
 }
 
 /** Day-of-month badge: big day number over a short month, tinted by urgency. */
@@ -272,7 +327,7 @@ fun DateBadge(day: String, month: String, tone: Tone = Tone.Neutral, modifier: M
 @Composable
 fun Monogram(name: String, modifier: Modifier = Modifier) {
     val series = CcTheme.colors.series
-    val color = series[Math.floorMod(name.hashCode(), series.size)]
+    val color = series[monogramIndex(name, series.size)]
     // Monograms lead every transaction row; split and join once per name, not on every recomposition.
     val initials = remember(name) {
         name.split(' ', '-', '.').filter { it.isNotBlank() && it.first().isLetterOrDigit() }.take(2)
@@ -284,6 +339,24 @@ fun Monogram(name: String, modifier: Modifier = Modifier) {
     ) {
         Text(initials, style = MaterialTheme.typography.titleSmall.copy(fontFamily = dev.thecodepapaya.cardmaxxing.theme.DisplayFace, fontWeight = FontWeight.Bold), color = if (CcTheme.colors.isDark) color else color.darken())
     }
+}
+
+/**
+ * The series slot of a monogram's name. `String.hashCode` is a poor spreader for short codes that differ in one or
+ * two letters (bank senders like NWBANK, MRBANK and LSBANK all landed on one hue), so this mixes the name with FNV-1a
+ * and a murmur finaliser before taking the slot. Case-insensitive, stable across runs and devices.
+ */
+internal fun monogramIndex(name: String, size: Int): Int {
+    var h = 0x811C9DC5.toInt()
+    for (ch in name.uppercase()) {
+        h = (h xor ch.code) * 0x01000193
+    }
+    h = h xor (h ushr 16)
+    h *= 0x85EBCA6B.toInt()
+    h = h xor (h ushr 13)
+    h *= 0xC2B2AE35.toInt()
+    h = h xor (h ushr 16)
+    return Integer.remainderUnsigned(h, size)
 }
 
 private fun Color.darken(): Color = Color(red * 0.8f, green * 0.8f, blue * 0.8f, alpha)

@@ -130,15 +130,6 @@ fun HomeScreen(
     benefitsExpanded: Boolean = false,
 ) {
     var expanded by rememberSaveable { mutableStateOf(benefitsExpanded) }
-    // While the benefit headline folds open or shut, the items below it follow its height frame by frame instead of
-    // chasing it on their placement spring (which would slide them over the opening card).
-    var follow by remember { mutableStateOf(false) }
-    LaunchedEffect(expanded) {
-        if (follow) {
-            delay(FOLD_SETTLE_MS)
-            follow = false
-        }
-    }
     ScreenScaffold(title = "Home", subtitle = state.dateLine.ifEmpty { null }, modifier = modifier, listState = listState) {
         when {
             state.loading -> item(key = "loading", contentType = "loading") { HomeSkeleton(Modifier.animateItem()) }
@@ -160,7 +151,7 @@ fun HomeScreen(
                     modifier = Modifier.animateItem().padding(top = Spacing.xxl),
                 )
             }
-            else -> populated(state, expanded, follow, { follow = true; expanded = it }, onOpenCard, onOpenCards, onOpenReview, onOpenBenefits)
+            else -> populated(state, expanded, { expanded = it }, onOpenCard, onOpenCards, onOpenReview, onOpenBenefits)
         }
     }
 }
@@ -168,7 +159,6 @@ fun HomeScreen(
 private fun LazyListScope.populated(
     state: HomeUiState,
     expanded: Boolean,
-    follow: Boolean,
     onExpand: (Boolean) -> Unit,
     onOpenCard: (InstrumentId) -> Unit,
     onOpenCards: () -> Unit,
@@ -208,7 +198,7 @@ private fun LazyListScope.populated(
             }
             if (state.moreAvailable.isNotEmpty()) {
                 gap("more-available")
-                foldRows(state.moreAvailable, follow, key = { "more-${it.type}" }, contentType = "more-available", dividerInset = TileRowInset) { t ->
+                groupedItems(state.moreAvailable, key = { "more-${it.type}" }, contentType = "more-available", dividerInset = TileRowInset) { t ->
                     ListRow(
                         headline = t.label,
                         supporting = t.summary,
@@ -223,66 +213,33 @@ private fun LazyListScope.populated(
     }
 
     if (state.attention.isNotEmpty()) {
-        foldHeader("attention", "Needs your attention", follow)
-        foldRows(state.attention, follow, key = { "attention-${it.kind}" }, contentType = "attention", dividerInset = TileRowInset) { a ->
+        sectionHeader("attention", "Needs your attention")
+        groupedItems(state.attention, key = { "attention-${it.kind}" }, contentType = "attention", dividerInset = TileRowInset) { a ->
             AttentionLine(a, onClick = if (a.kind == AttentionKind.REVIEW) onOpenReview else onOpenCards)
         }
     }
 
     if (state.gatesInProgress.isNotEmpty()) {
-        foldHeader("gates", "Spend to unlock", follow)
+        sectionHeader("gates", "Spend to unlock")
         state.gatesInProgress.forEachIndexed { i, g ->
             if (i > 0) gap("gate-$i")
             item(key = "gate-${g.instrumentId.value}-${g.title}", contentType = "gate") {
-                GateCard(g, onClick = { onOpenCard(g.instrumentId) }, modifier = followItem(follow).gutter())
+                GateCard(g, onClick = { onOpenCard(g.instrumentId) }, modifier = Modifier.animateItem().gutter())
             }
         }
     }
 
-    foldHeader("balances", "Balances", follow)
+    sectionHeader("balances", "Balances")
     if (state.balances.isEmpty()) {
         item(key = "balances-empty", contentType = "inline-empty") {
-            InlineEmpty("Balances appear once a bank SMS states one.", followItem(follow).gutter())
+            InlineEmpty("Balances appear once a bank SMS states one.", Modifier.animateItem().gutter())
         }
     } else {
-        foldRows(state.balances, follow, key = { "balance-${it.instrumentId.value}-${it.label}" }, contentType = "balance", dividerInset = GlyphRowInset) { b ->
+        groupedItems(state.balances, key = { "balance-${it.instrumentId.value}-${it.label}" }, contentType = "balance", dividerInset = GlyphRowInset) { b ->
             BalanceItem(b) { onOpenCard(b.instrumentId) }
         }
     }
 }
-
-/**
- * Placement for items below the benefit headline: normally the list's usual spring (so they slide when a bill arrives
- * above them), but none while the headline folds, so they stay glued to its bottom edge as it grows or shrinks.
- */
-private fun LazyItemScope.followItem(follow: Boolean): Modifier =
-    Modifier.animateItem(placementSpec = if (follow) null else ListPlacement)
-
-/** [sectionHeader] for a section below the benefit headline (see [followItem]). */
-private fun LazyListScope.foldHeader(key: String, title: String, follow: Boolean) {
-    item(key = "header-$key", contentType = "section-header") { SectionTitle(title, followItem(follow)) }
-}
-
-/** [groupedItems] for a group below the benefit headline (see [followItem]): the same slices, the same look. */
-private fun <T> LazyListScope.foldRows(
-    items: List<T>,
-    follow: Boolean,
-    key: (T) -> Any,
-    contentType: String,
-    dividerInset: Dp,
-    row: @Composable (T) -> Unit,
-) {
-    itemsIndexed(items, key = { _, it -> key(it) }, contentType = { _, _ -> contentType }) { i, item ->
-        val c = CcTheme.colors
-        Box(followItem(follow).gutter().groupSlice(GroupPosition.of(i, items.size), c.card, c.hairline, dividerInset, c.edgeTop, c.edgeBottom)) { row(item) }
-    }
-}
-
-/** The lazy list's default placement spring (as `animateItem()` uses). */
-private val ListPlacement = spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold)
-
-/** How long the items below the headline follow its fold: the `gentle` spring has settled by then. */
-private const val FOLD_SETTLE_MS = 900L
 
 // ----- Dues ---------------------------------------------------------------------------------------------------------
 

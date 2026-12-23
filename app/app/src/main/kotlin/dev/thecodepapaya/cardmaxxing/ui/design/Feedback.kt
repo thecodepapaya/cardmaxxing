@@ -77,28 +77,40 @@ fun Banner(
 ) {
     val c = tone.colors()
     val fg = if (tone == Tone.Neutral) MaterialTheme.colorScheme.onSurface else c.onContainer
-    Row(
+    val hasAction = actionLabel != null && onAction != null
+    // The glyph sits on the first line of text (the title, else the body), not in the middle of the block.
+    val firstLine = if (title != null) MaterialTheme.typography.titleSmall.lineHeight else MaterialTheme.typography.bodyMedium.lineHeight
+    val iconTop = with(LocalDensity.current) { ((firstLine.toDp() - BannerIcon) / 2).coerceAtLeast(0.dp) }
+    val text: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.Top) {
+            Icon(icon, contentDescription = null, Modifier.padding(top = iconTop).size(BannerIcon), tint = c.content)
+            Spacer(Modifier.width(Spacing.md))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                title?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = fg) }
+                Text(body, style = MaterialTheme.typography.bodyMedium, color = fg.copy(alpha = if (title != null) 0.85f else 1f))
+            }
+        }
+    }
+    Box(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(Radii.md + 2.dp))
             .background(c.container)
             .rowClick(onClick, null)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
-            .padding(start = Spacing.lg, end = if (actionLabel != null) Spacing.xs else Spacing.lg, top = Spacing.md, bottom = Spacing.md),
-        verticalAlignment = Alignment.Top,
+            .padding(start = Spacing.lg, end = if (hasAction) Spacing.xs else Spacing.lg, top = Spacing.md, bottom = if (hasAction) Spacing.xs else Spacing.md),
     ) {
-        // The glyph sits on the first line of text (the title, else the body), not in the middle of the block.
-        val firstLine = if (title != null) MaterialTheme.typography.titleSmall.lineHeight else MaterialTheme.typography.bodyMedium.lineHeight
-        val iconTop = with(LocalDensity.current) { ((firstLine.toDp() - BannerIcon) / 2).coerceAtLeast(0.dp) }
-        Icon(icon, contentDescription = null, Modifier.padding(top = iconTop).size(BannerIcon), tint = c.content)
-        Spacer(Modifier.width(Spacing.md))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            title?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = fg) }
-            Text(body, style = MaterialTheme.typography.bodyMedium, color = fg.copy(alpha = if (title != null) 0.85f else 1f))
-        }
-        if (actionLabel != null && onAction != null) {
-            Spacer(Modifier.width(Spacing.xs))
-            TextAction(actionLabel, onAction, Modifier.align(Alignment.CenterVertically), tone = if (tone == Tone.Neutral) Tone.Accent else tone)
+        if (!hasAction) {
+            text()
+        } else {
+            // The action sits beside the text while that costs the text no extra line; otherwise it drops under
+            // the text, its label lined up with the text's start (font scale 1.3, long copy).
+            ActionBesideOrBelow(
+                text = { Box(Modifier.padding(bottom = Spacing.md - Spacing.xs)) { text() } },
+                action = { TextAction(actionLabel!!, onAction!!, tone = if (tone == Tone.Neutral) Tone.Accent else tone) },
+                // The button's 12dp inner padding then puts its label exactly under the text column (glyph + 12dp).
+                belowStartOffset = -BannerIcon,
+            )
         }
     }
 }

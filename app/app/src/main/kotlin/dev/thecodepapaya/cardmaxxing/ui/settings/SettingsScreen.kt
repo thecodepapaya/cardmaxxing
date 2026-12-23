@@ -158,10 +158,10 @@ fun SettingsScreen(
             AdvancedSection(state, onAdvanced, onRefreshLlm, Modifier.animateItem())
         }
 
-        // Below the Advanced reveal: no placement spring, so these follow its height exactly instead of lagging into it.
-        item(key = "header-about", contentType = "section-header") { SectionTitle("About", Modifier.animateItem(placementSpec = null)) }
+        // Below the Advanced reveal: the reveal holds the scaffold's ListFold, so these follow its height exactly.
+        sectionHeader("about", "About")
         item(key = "about", contentType = "card") {
-            AboutCard(state.about, onLicences = { showLicences = true }, Modifier.animateItem(placementSpec = null).gutter())
+            AboutCard(state.about, onLicences = { showLicences = true }, Modifier.animateItem().gutter())
         }
     }
 
@@ -320,7 +320,7 @@ private fun AdvancedSection(state: SettingsUiState, onAdvanced: (Boolean) -> Uni
                 collapseLabel = "Hide diagnostics",
             )
         }
-        AnimatedReveal(state.showAdvanced) {
+        AnimatedReveal(state.showAdvanced, joinEntrance = true) {
             Column {
                 ConfidenceSection(state.cycles, Modifier.entrance())
                 state.sync?.let { sync ->

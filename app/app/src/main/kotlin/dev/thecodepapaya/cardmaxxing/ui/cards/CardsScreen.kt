@@ -69,7 +69,8 @@ import dev.thecodepapaya.cardmaxxing.ui.design.ScreenScaffold
 import dev.thecodepapaya.cardmaxxing.ui.design.SectionTitle
 import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonLine
 import dev.thecodepapaya.cardmaxxing.ui.design.TextAction
-import dev.thecodepapaya.cardmaxxing.ui.design.groupSlice
+import dev.thecodepapaya.cardmaxxing.ui.design.GroupSlice
+import dev.thecodepapaya.cardmaxxing.ui.design.FollowHeight
 import dev.thecodepapaya.cardmaxxing.ui.design.gutter
 import dev.thecodepapaya.cardmaxxing.ui.design.sectionHeader
 import dev.thecodepapaya.cardmaxxing.ui.design.skeleton
@@ -245,19 +246,20 @@ private fun LazyListScope.hiddenSection(rows: List<InstrumentRow>, expanded: Boo
  */
 private fun LazyListScope.instrumentItem(row: InstrumentRow, slot: Slot, catalogReady: Boolean, actions: RowActions) {
     item(key = "i-${row.id.value}", contentType = "instrument") {
-        val colors = CcTheme.colors
-        FormSwap(slot.form, Modifier.animateItem().gutter()) { form ->
+        // The row travels with its form: the outgoing look keeps the row it was drawn with (a new card does not show
+        // its product name in the old hero while it leaves), the incoming one gets the new row.
+        FormSwap(slot.form, row, Modifier.animateItem().gutter()) { form, shown ->
             when (form) {
-                Form.New -> Box(Modifier.padding(bottom = Spacing.md)) { NewCardHero(row, catalogReady) { actions.setUp(row) } }
-                Form.Held -> Box(Modifier.groupSlice(slot.position, colors.card, colors.hairline, CardFaceRowInset, colors.edgeTop, colors.edgeBottom)) {
-                    InstrumentRowView(row) { actions.open(row) }
+                Form.New -> Box(Modifier.padding(bottom = Spacing.md)) { NewCardHero(shown, catalogReady) { actions.setUp(shown) } }
+                Form.Held -> GroupSlice(slot.position, dividerInset = CardFaceRowInset) {
+                    InstrumentRowView(shown) { actions.open(shown) }
                 }
-                Form.Hidden -> Box(Modifier.groupSlice(slot.position, colors.card, colors.hairline, CardFaceRowInset, colors.edgeTop, colors.edgeBottom)) {
+                Form.Hidden -> GroupSlice(slot.position, dividerInset = CardFaceRowInset) {
                     CardBalanceRow(
-                        name = if (row.kind == InstrumentKind.BANK_ACCOUNT) row.name else row.title,
-                        leading = { Leading(row, blank = true) },
-                        detail = row.detail.ifBlank { null },
-                        trailing = { TextAction("Restore", { actions.restore(row) }) },
+                        name = if (shown.kind == InstrumentKind.BANK_ACCOUNT) shown.name else shown.title,
+                        leading = { Leading(shown, blank = true) },
+                        detail = shown.detail.ifBlank { null },
+                        trailing = { TextAction("Restore", { actions.restore(shown) }) },
                         contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.xs, top = Spacing.md, bottom = Spacing.md),
                     )
                 }
@@ -269,22 +271,28 @@ private fun LazyListScope.instrumentItem(row: InstrumentRow, slot: Slot, catalog
 /**
  * [ContentSwap] tuned for an item that changes form while it travels: the old look leaves in 90ms, the new one fades
  * in only once the move is mostly done (after 200ms), so a card never ghosts over the rows it passes. Size springs.
+ * The swap is keyed by [form] only; each side is drawn with the [row] it had when it was the target.
  */
 @Composable
-private fun FormSwap(form: Form, modifier: Modifier = Modifier, content: @Composable (Form) -> Unit) {
+private fun FormSwap(form: Form, row: InstrumentRow, modifier: Modifier = Modifier, content: @Composable (Form, InstrumentRow) -> Unit) {
     val reduce = LocalReduceMotion.current
+    FollowHeight(form)
     AnimatedContent(
-        targetState = form,
+        targetState = FormOf(form, row),
         modifier = modifier,
+        contentKey = { it.form },
         transitionSpec = {
-            if (reduce) ContentTransform(EnterTransition.None, ExitTransition.None)
+            if (reduce) ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
             else (fadeIn(Motion.enter(Motion.MEDIUM, delay = 200)) + scaleIn(Motion.enter(Motion.MEDIUM, delay = 200), initialScale = 0.98f))
                 .togetherWith(fadeOut(Motion.exit(90)))
                 .using(SizeTransform(clip = false) { _, _ -> Motion.gentle() })
         },
         label = "instrumentForm",
-    ) { content(it) }
+    ) { content(it.form, it.row) }
 }
+
+@Immutable
+private data class FormOf(val form: Form, val row: InstrumentRow)
 
 /** "Hidden · 2" with a chevron that turns as the list opens and closes; the whole header is the toggle. */
 @Composable

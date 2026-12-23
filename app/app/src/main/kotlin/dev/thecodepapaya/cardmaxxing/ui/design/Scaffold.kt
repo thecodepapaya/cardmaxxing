@@ -88,17 +88,21 @@ fun ScreenScaffold(
     val bg = MaterialTheme.colorScheme.background
     val reduce = LocalReduceMotion.current
     val entrance = remember(reduce) { EntranceState(enabled = !reduce) }
+    val fold = remember { ListFold() }
+    // Root (tab) screens have no back row: the large title sits just under the status bar, and the bar only takes
+    // form (canvas fill, collapsed title) once the title has scrolled away. Detail screens keep the 56dp back row.
+    val root = onBack == null
 
-    CompositionLocalProvider(LocalEntrance provides entrance) {
+    CompositionLocalProvider(LocalEntrance provides entrance, LocalListFold provides fold) {
         Box(modifier.fillMaxSize().background(bg)) {
             Column(Modifier.fillMaxSize()) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f).fillMaxWidth().semantics { traversalIndex = 1f },
-                    contentPadding = PaddingValues(top = statusTop + Sizes.topBar, bottom = (if (bottomBar == null) navBottom else 0.dp) + Spacing.xxxl),
+                    contentPadding = PaddingValues(top = statusTop + if (root) RootTitleTop else Sizes.topBar, bottom = (if (bottomBar == null) navBottom else 0.dp) + Spacing.xxxl),
                 ) {
                     item(key = "screen-title", contentType = "screen-title") { LargeTitle(title, subtitle, Modifier.entrance(entrance)) }
-                    val scope = EntranceListScope(this, entrance)
+                    val scope = EntranceListScope(this, entrance, fold)
                     scope.content()
                     if (entrance.hadLoading && !scope.sawLoading) entrance.reopen()
                     entrance.hadLoading = scope.sawLoading
@@ -116,6 +120,7 @@ fun ScreenScaffold(
                 titleVisible = titleHidden,
                 dividerVisible = scrolled,
                 onBack = onBack,
+                floating = root,
                 actions = actions,
                 modifier = Modifier.semantics { traversalIndex = 0f },
             )
@@ -152,6 +157,10 @@ private val SnackbarShape = RoundedCornerShape(16.dp)
  * The pinned bar: status-bar inset, back button, collapsed title, actions. Content scrolls under it: the bar is the
  * canvas colour and ends in a 16dp fade to transparent once something has scrolled under, so rows dissolve instead of
  * being cut. The collapsed title rises and fades in when the large title leaves.
+ *
+ * [floating] (root screens, no back button): the status-bar strip stays canvas, but the 56dp row is transparent until
+ * the collapsed title shows, because the large title sits under it at rest; until then content dissolves through a
+ * fade right under the status bar. All of it is drawn in the draw phase from the two animated alphas.
  */
 @Composable
 fun TopBar(
@@ -160,6 +169,7 @@ fun TopBar(
     titleVisible: Boolean = true,
     dividerVisible: Boolean = false,
     onBack: (() -> Unit)? = null,
+    floating: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val reduce = LocalReduceMotion.current
@@ -167,33 +177,51 @@ fun TopBar(
     val fadeAlpha by animateFloatAsState(if (dividerVisible) 1f else 0f, if (reduce) snap() else Motion.standard(Motion.MEDIUM), label = "barFade")
     val bg = MaterialTheme.colorScheme.background
     Column(modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().background(bg).windowInsetsPadding(WindowInsets.statusBars)) {
-            Row(
-                Modifier.fillMaxWidth().height(Sizes.topBar).padding(horizontal = Spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (onBack != null) IconAction(CcIcons.Back, "Back", onBack) else Spacer(Modifier.width(Spacing.gutter - Spacing.xs))
-                Text(
-                    title,
-                    Modifier.weight(1f).graphicsLayer { alpha = titleAlpha; translationY = (1f - titleAlpha) * 10.dp.toPx() }
-                        .padding(horizontal = if (onBack != null) Spacing.xs else 0.dp),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, content = actions)
-            }
+        Column(Modifier.fillMaxWidth().background(bg).windowInsetsPadding(WindowInsets.statusBars)) {}
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    if (!floating) {
+                        drawRect(bg)
+                    } else {
+                        val solid = titleAlpha
+                        if (solid > 0f) drawRect(bg.copy(alpha = solid))
+                        // While the large title scrolls up under the status bar, it dissolves instead of being cut.
+                        val dissolve = fadeAlpha * (1f - solid)
+                        if (dissolve > 0f) {
+                            drawRect(Brush.verticalGradient(listOf(bg.copy(alpha = dissolve), bg.copy(alpha = 0f)), endY = ScrollFade.toPx()))
+                        }
+                    }
+                }
+                .height(Sizes.topBar)
+                .padding(horizontal = Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onBack != null) IconAction(CcIcons.Back, "Back", onBack) else Spacer(Modifier.width(Spacing.gutter - Spacing.xs))
+            Text(
+                title,
+                Modifier.weight(1f).graphicsLayer { alpha = titleAlpha; translationY = (1f - titleAlpha) * 10.dp.toPx() }
+                    .padding(horizontal = if (onBack != null) Spacing.xs else 0.dp),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, content = actions)
         }
-        // The animated alpha is read in the draw phase: the bar does not recompose on every frame of the fade.
+        // The animated alphas are read in the draw phase: the bar does not recompose on every frame of the fade.
         Box(
             Modifier.fillMaxWidth().height(ScrollFade).drawBehind {
-                val a = fadeAlpha
+                val a = if (floating) fadeAlpha * titleAlpha else fadeAlpha
                 if (a > 0f) drawRect(Brush.verticalGradient(listOf(bg.copy(alpha = a), bg.copy(alpha = 0f))))
             },
         )
     }
 }
+
+/** Space between the status bar and the large title's box on a root screen (the title adds 8dp above its text). */
+internal val RootTitleTop = Spacing.lg
 
 /** Height of the fade under the top bar (and above the navigation bar) where scrolled content dissolves. */
 internal val ScrollFade = 16.dp

@@ -205,26 +205,31 @@ fun CardBalanceRow(
     ) {
         Box(Modifier.width(CardFaceRow).padding(top = if (amount != null) Spacing.xxs else 0.dp), contentAlignment = Alignment.Center) { leading() }
         Spacer(Modifier.width(Spacing.md))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-            Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (amount != null) {
-                EndOrBelow(endAlign = Alignment.End) {
-                    Text(label.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    AnimatedMoneyText(amount, style = CcTheme.numbers.row, estimated = estimated)
-                }
-                if (provenance != null || estimated) {
-                    EndOrBelow(endAlign = Alignment.Start) {
-                        Text(provenance.orEmpty(), style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
-                        if (estimated) StatusChip("Estimated") else Spacer(Modifier)
+        val text: @Composable () -> Unit = {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+                Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (amount != null) {
+                    EndOrBelow(endAlign = Alignment.End) {
+                        Text(label.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        AnimatedMoneyText(amount, style = CcTheme.numbers.row, estimated = estimated)
                     }
+                    if (provenance != null || estimated) {
+                        EndOrBelow(endAlign = Alignment.Start) {
+                            Text(provenance.orEmpty(), style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+                            if (estimated) StatusChip("Estimated") else Spacer(Modifier)
+                        }
+                    }
+                } else if (!detail.isNullOrBlank()) {
+                    Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-            } else if (!detail.isNullOrBlank()) {
-                Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (trailing != null) {
-            Spacer(Modifier.width(Spacing.sm))
-            trailing()
+        if (trailing == null) {
+            Box(Modifier.weight(1f)) { text() }
+        } else {
+            // "Restore" beside the name while that costs the text no extra line; else under it, label lined up with
+            // the name (the text button's 12dp inner padding is pulled back).
+            ActionBesideOrBelow(text = text, action = trailing, modifier = Modifier.weight(1f), gap = Spacing.sm, belowStartOffset = Spacing.md)
         }
     }
 }

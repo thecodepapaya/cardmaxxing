@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.text.style.TextAlign
@@ -182,9 +181,9 @@ private fun LazyListScope.content(state: CardDetailUiState, onLogUse: (BenefitTy
         if (cycle.dueDate != null) {
             sectionHeader("payment", "Payment")
             item(key = "payment", contentType = "payment") {
-                // Drawn above the items after it: while "Statement details" springs open, the list below slides down
-                // on its own placement spring a moment behind, and passes under the growing card instead of over it.
-                PaymentCard(cycle, Modifier.zIndex(1f).animateItem().gutter(), initiallyOpen = paymentDetailsOpen)
+                // While "Statement details" springs open, the reveal holds the scaffold's ListFold: the items below
+                // follow the card's growing edge exactly instead of sliding over it.
+                PaymentCard(cycle, Modifier.animateItem().gutter(), initiallyOpen = paymentDetailsOpen)
             }
         }
     } else if (state.kind == InstrumentKind.BANK_ACCOUNT && state.balances.isNotEmpty()) {

@@ -1,8 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.cards
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.graphics.graphicsLayer
 import dev.thecodepapaya.cardmaxxing.theme.Motion
@@ -63,18 +61,11 @@ import dev.thecodepapaya.cardmaxxing.ui.design.entrance
 import dev.thecodepapaya.cardmaxxing.ui.design.pickerGroupLabel
 import dev.thecodepapaya.cardmaxxing.ui.design.popIn
 import dev.thecodepapaya.cardmaxxing.ui.design.rememberHaptics
+import dev.thecodepapaya.cardmaxxing.ui.design.reflowItem
 import kotlinx.coroutines.delay
 
 /** Show a search field once the list is longer than this; short lists read faster without one. */
 private const val SEARCH_THRESHOLD = 6
-
-/**
- * Search results as the user types: rows that stop matching leave in 90ms while the survivors wait 80ms, then slide up past where they were
- * (no text ghosting over text); new matches fade in once the list has mostly settled.
- */
-private val ResultOut = tween<Float>(90, easing = Motion.EmphasizedAccelerate)
-private val ResultIn = tween<Float>(220, delayMillis = 140, easing = Motion.EmphasizedDecelerate)
-private val ResultMove = tween<IntOffset>(320, delayMillis = 80, easing = Motion.Standard)
 
 /** How long the "set up" confirmation stays before the sheet closes on its own. */
 private const val SUCCESS_HOLD_MS = 1600L
@@ -203,26 +194,26 @@ private fun MappingPicker(
             !catalogReady -> item(key = "no-catalog", contentType = "notice") {
                 Notice(
                     "The card catalog hasn't downloaded yet. It arrives with the next sync, usually within a day; this card will wait here until then.",
-                    Modifier.animateItem(fadeInSpec = ResultIn, placementSpec = ResultMove, fadeOutSpec = ResultOut),
+                    reflowItem(),
                 )
             }
             options.isEmpty() -> item(key = "no-options", contentType = "notice") {
-                Notice("The catalog has no $kindWord cards to choose from yet. It is updated daily.", Modifier.animateItem(fadeInSpec = ResultIn, placementSpec = ResultMove, fadeOutSpec = ResultOut))
+                Notice("The catalog has no $kindWord cards to choose from yet. It is updated daily.", reflowItem())
             }
             filtered.isEmpty() -> item(key = "no-match", contentType = "notice") {
-                Notice("No $kindWord card matches “${query.trim()}”. Try the bank or card name.", Modifier.animateItem(fadeInSpec = ResultIn, placementSpec = ResultMove, fadeOutSpec = ResultOut))
+                Notice("No $kindWord card matches “${query.trim()}”. Try the bank or card name.", reflowItem())
             }
         }
         if (sameIssuer.isNotEmpty()) {
             pickerGroupLabel("same", row.issuer?.let { "From $it" } ?: "Suggested")
             items(sameIssuer, key = { it.productId }, contentType = { "choice" }) { o ->
-                ChoiceRow(o.name, selected == o.productId, onClick = { selected = o.productId }, Modifier.animateItem(fadeInSpec = ResultIn, placementSpec = ResultMove, fadeOutSpec = ResultOut), supporting = o.shortDetail)
+                ChoiceRow(o.name, selected == o.productId, onClick = { selected = o.productId }, reflowItem(), supporting = o.shortDetail)
             }
         }
         if (others.isNotEmpty()) {
             pickerGroupLabel("others", if (sameIssuer.isEmpty()) "${kindWord.replaceFirstChar { it.uppercase() }} cards" else "Other $kindWord cards")
             items(others, key = { it.productId }, contentType = { "choice" }) { o ->
-                ChoiceRow(o.name, selected == o.productId, onClick = { selected = o.productId }, Modifier.animateItem(fadeInSpec = ResultIn, placementSpec = ResultMove, fadeOutSpec = ResultOut), supporting = o.detail)
+                ChoiceRow(o.name, selected == o.productId, onClick = { selected = o.productId }, reflowItem(), supporting = o.detail)
             }
         }
     }
@@ -255,7 +246,8 @@ private fun MappingDone(row: InstrumentRow, productName: String, onDone: () -> U
     val reduce = LocalReduceMotion.current
     val burst = remember(reduce) { EntranceState(enabled = !reduce) }
     val done by rememberUpdatedState(onDone)
-    if (!reduce) LaunchedEffect(Unit) {
+    // Closes on its own after the hold, with or without animations (with them off the sheet just goes).
+    LaunchedEffect(Unit) {
         delay(SUCCESS_HOLD_MS)
         done()
     }

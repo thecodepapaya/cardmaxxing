@@ -108,7 +108,7 @@ fun LazyListScope.pickerGroupLabel(key: String, text: String) {
     item(key = "group-$key", contentType = "picker-group") {
         Text(
             text,
-            Modifier.fillMaxWidth().animateItem().semantics { heading() }.padding(start = Spacing.sm, end = Spacing.sm, top = Spacing.md, bottom = Spacing.xs),
+            reflowItem().fillMaxWidth().semantics { heading() }.padding(start = Spacing.sm, end = Spacing.sm, top = Spacing.md, bottom = Spacing.xs),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
