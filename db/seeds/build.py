@@ -285,8 +285,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"build.py: wrote {SMS_SQL.name}")
 
-    # Loaders apply only top-level NNNN_*.sql files. SQL anywhere else would be applied by
-    # some loaders (the API image flattens listed subdirectories) and missed by others.
+    # Loaders (the API, its image, load.sh, spec-check, tests/e2e) apply only top-level
+    # NNNN_*.sql files. SQL anywhere else would never be applied, or applied by some only.
     stray = sorted(str(p.relative_to(HERE)) for p in HERE.rglob("*.sql")
                    if p.parent != HERE or not p.name[:4].isdigit())
     if stray:

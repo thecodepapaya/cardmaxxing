@@ -79,9 +79,9 @@ object Format {
         if (d.toHours() < 24) return "${d.toHours()} h ago"
         val thenDate = then.atZone(INDIA).toLocalDate()
         val today = now.atZone(INDIA).toLocalDate()
-        // India calendar days, like "yesterday": 25 hours across midnight is "2 days ago", never "1 days ago".
-        val days = java.time.temporal.ChronoUnit.DAYS.between(thenDate, today)
         if (thenDate == today.minusDays(1)) return "yesterday"
+        // 24 to 47 hours that are not "yesterday" span two India midnights: "2 days ago", never "1 days ago".
+        val days = maxOf(d.toDays(), 2L)
         if (days < 30) return "$days days ago"
         return "on " + date(thenDate, today)
     }

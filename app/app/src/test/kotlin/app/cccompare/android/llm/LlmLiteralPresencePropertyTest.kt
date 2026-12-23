@@ -11,7 +11,6 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -97,7 +96,7 @@ class LlmLiteralPresencePropertyTest {
             }
 
             val extraction = LlmOutputParser.parse(output(amountRaw, amountValue, cardRaw, cardValue))
-                ?: fail("parser dropped a well-formed answer") as Nothing
+                ?: throw AssertionError("parser dropped a well-formed answer")
             when (val v = guard.check(sms, at, extraction)) {
                 is GuardVerdict.Accepted -> {
                     accepted++

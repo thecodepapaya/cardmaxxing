@@ -62,7 +62,7 @@ Tests use fakes and never call OpenRouter. `make build` and `make test` cover ev
 
 `make smoke` (`deploy/scripts/smoke.sh`, needs Docker and `python3`, `openssl`, `curl` on the host) checks the whole deployment locally and removes it afterwards (`--keep` leaves it running). It builds both images, writes a throwaway env with a fresh signing key and random host ports, and brings up `db`, `api` and `caddy` (with `DOMAIN=localhost`) under the Compose project `cardcatalog-smoke`, plus two test-only services from `deploy/compose.smoke.yml`: `tools/fake-openrouter` with the canned replies in `tests/e2e/fixtures/model/scraper`, and a static server for the synthetic documents in `tests/e2e/fixtures/docs`. It then checks:
 
-1. every `db/migrations` file and every flattened seed is recorded in `schema_migrations`, the seeded tables are non-empty, and an API restart applies nothing again;
+1. every `db/migrations` file and every top-level `db/seeds` file is recorded in `schema_migrations`, the seeded tables are non-empty, and an API restart applies nothing again;
 2. `GET /healthz` (direct and through Caddy over TLS), `GET /v1/catalog/latest` (404 before any snapshot), `GET /v1/catalog/changelog`, `GET /v1/templates`, and that `POST /v1/templates/generate` without a token is 401;
 3. the review page answers on `127.0.0.1:<REVIEW_PORT>`, is not served on the public listener or through Caddy, is published on loopback only, and refuses connections on the machine's LAN address;
 4. after loading `tests/e2e/fixtures/e2e_seed.sql` (which deactivates every real issuer source in this throwaway database), `scraper run` inside the scraper container succeeds, publishes facts, and the snapshot served by the API verifies against the public key;

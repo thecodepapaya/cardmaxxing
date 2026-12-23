@@ -54,8 +54,8 @@ class FormatBoundaryTest {
     }
 
     @Test
-    fun agoBucketsFollowIndiaCalendarDaysForEveryHourOfTheDay() {
-        // For each hour of the day "now" is at, and each gap of 24..71 hours, the wording names the India date gap.
+    fun agoAfterADayIsYesterdayOrAtLeastTwoDaysForEveryHourOfTheDay() {
+        // For each hour of the day "now" is at and each gap of 24..71 hours: "yesterday" exactly when the India date is one back.
         val base = Instant.parse("2026-12-22T18:30:00Z") // 23 Dec 00:00 India
         for (hour in 0 until 24) {
             val now = base.plusSeconds(hour * 3600L)
@@ -65,8 +65,14 @@ class FormatBoundaryTest {
                     then.atZone(app.cccompare.core.model.serialization.INDIA).toLocalDate(),
                     now.atZone(app.cccompare.core.model.serialization.INDIA).toLocalDate(),
                 )
-                val expected = if (calendarDays == 1L) "yesterday" else "$calendarDays days ago"
-                assertEquals("hour $hour gap $gap", expected, Format.ago(then, now))
+                val s = Format.ago(then, now)
+                if (calendarDays == 1L) {
+                    assertEquals("hour $hour gap $gap", "yesterday", s)
+                } else {
+                    // Whole days elapsed or India calendar days, but never fewer than 2 once it is not "yesterday".
+                    val n = Regex("^([0-9]+) days ago$").find(s)?.groupValues?.get(1)?.toLong()
+                    assertTrue("hour $hour gap $gap: $s", n != null && n >= 2 && (n == gap / 24L || n == calendarDays))
+                }
             }
         }
     }

@@ -431,10 +431,11 @@ def q1(dsn: str, sql: str, params: tuple = ()) -> dict | None:
 
 
 def flatten_seeds(stack: Stack) -> Path:
-    """The API applies SEEDS_DIR/*.sql only (server-interfaces.md 3.2) while
-    db/seeds keeps its SQL in per-topic subdirectories. Produce the flattened
-    set exactly as the API image does (deploy/api.Dockerfile, seeds-export
-    stage, the same command as `make seeds`)."""
+    """The API applies SEEDS_DIR/*.sql only (server-interfaces.md 3.2), and the
+    seed SQL is generated at the top level of db/seeds (subdirectories hold only
+    inputs). Export the seed files the API image bakes in (deploy/api.Dockerfile,
+    seeds-export stage, the same command as `make seeds`) and check they are
+    exactly the top-level db/seeds/*.sql, byte for byte, with no SQL left below."""
     if shutil.which("docker") is None:
         raise Skip("docker is not on PATH")
     out = stack.tmp / "seeds"
@@ -444,19 +445,22 @@ def flatten_seeds(stack: Stack) -> Path:
         capture_output=True, text=True, check=False, timeout=600)
     if run.returncode != 0:
         raise AssertionError(f"docker build --target seeds-export failed: {run.stderr.strip()[-800:]}")
-    want = sorted(SEEDS_DIR.rglob("*.sql"))
-    got = sorted(out.glob("*.sql"))
-    check(len(got) == len(want) and want,
-          f"flattened {len(got)} seed files, db/seeds holds {len(want)}")
+    want = sorted(SEEDS_DIR.glob("*.sql"))
+    below = sorted(p for p in SEEDS_DIR.rglob("*.sql") if p.parent != SEEDS_DIR)
+    check(not below, f"seed SQL below the top level of db/seeds is never applied: "
+          f"{[str(p.relative_to(REPO)) for p in below]}")
+    got = sorted(p for p in out.rglob("*") if p.is_file())
+    check(want and [g.name for g in got] == [w.name for w in want] and all(g.parent == out for g in got),
+          f"image seeds {[str(g.relative_to(out)) for g in got]}, db/seeds holds {[w.name for w in want]}")
     for src in want:
-        check(any(g.read_bytes() == src.read_bytes() for g in got),
-              f"{src.relative_to(REPO)} is missing from the flattened seeds")
+        check((out / src.name).read_bytes() == src.read_bytes(),
+              f"{src.relative_to(REPO)} differs from the image's copy")
     return out
 
 
 def apply_migrations_like_api(dsn: str, seeds_dir: Path) -> None:
     """Fallback used only when the API cannot run: applies db/migrations and
-    the flattened seeds exactly as server-interfaces.md 3.2 describes the API's
+    the seed files exactly as server-interfaces.md 3.2 describes the API's
     runner, so the scraper half of the test can still run."""
     with psycopg.connect(dsn, autocommit=True) as c:
         c.execute("SELECT pg_advisory_lock(hashtext('schema_migrations'))")
@@ -560,7 +564,7 @@ def phase_infrastructure(ctx: Ctx) -> None:
 
     def seeds() -> None:
         ctx.seeds_dir = flatten_seeds(ctx.stack)
-    r.run("I2b", "db/seeds flattened as the API image does (deploy/api.Dockerfile seeds-export)",
+    r.run("I2b", "db/seeds/*.sql exported as the API image bakes them in (deploy/api.Dockerfile seeds-export)",
           seeds)
 
     def fake() -> None:
