@@ -8,94 +8,112 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 /**
- * Fixed palette (docs/specs/ui-design.md section 2). Neutral, slightly cool greys carry almost everything; one indigo
- * accent marks what is interactive or selected; green, amber and red are reserved for meaning (money in or a goal met,
- * something needing attention, something wrong). Every text pair here passes WCAG AA (4.5:1) on its background.
+ * Fixed palette (docs/specs/ui-design.md section 2). Dark is the primary theme: a near-black canvas, four surface
+ * levels that step up in lightness (depth comes from tone, not from borders or shadows), three text levels, one
+ * signature accent (iris) used sparingly against monochrome, and semantic tones (positive, warning, danger) tuned for
+ * black. Light is derived from the same roles. Every text pair here passes WCAG AA (4.5:1) on the surfaces it is used
+ * on; contrast figures are in the spec.
  */
 internal object Palette {
-    // Light
-    val LBackground = Color(0xFFF5F6F8)
-    val LCard = Color(0xFFFFFFFF)
-    val LContainerLow = Color(0xFFF9FAFB)
-    val LContainer = Color(0xFFEEF0F3)
-    val LContainerHigh = Color(0xFFE6E9ED)
-    val LContainerHighest = Color(0xFFDDE1E6)
-    val LInk = Color(0xFF13161B)
-    val LInkMuted = Color(0xFF575E69)
-    val LInkFaint = Color(0xFF676E79)
-    val LOutline = Color(0xFF8A919C)
-    val LHairline = Color(0xFFE4E7EB)
-    val LPrimary = Color(0xFF2E47C7)
-    val LOnPrimary = Color(0xFFFFFFFF)
-    val LPrimaryContainer = Color(0xFFE4E8FC)
-    val LOnPrimaryContainer = Color(0xFF15246B)
-    val LPositive = Color(0xFF0B7A4F)
-    val LPositiveContainer = Color(0xFFDDF2E7)
-    val LOnPositiveContainer = Color(0xFF053D27)
-    val LWarning = Color(0xFF8C5600)
-    val LWarningContainer = Color(0xFFFBEFD7)
+    // ----- Dark (primary) -----
+    /** Canvas: the screen. Near-black with a hint of cool, so pure-black OLED smear is avoided and surfaces read. */
+    val DCanvas = Color(0xFF060708)
+    /** Surface 1: cards, grouped lists, sheets, the bottom bar's pill. */
+    val DS1 = Color(0xFF101114)
+    /** Surface 2: inputs, tiles and chips inside a card; skeleton base. */
+    val DS2 = Color(0xFF17181C)
+    /** Surface 3: pressed and selected fills, switch track off, navigation indicator. */
+    val DS3 = Color(0xFF1F2025)
+    /** Surface 4: the highest level (snackbar, tooltips). */
+    val DS4 = Color(0xFF292A30)
+    val DInk = Color(0xFFF3F4F6)
+    val DMuted = Color(0xFFA3A6AE)
+    val DFaint = Color(0xFF878A93)
+    val DOutline = Color(0xFF5E616A)
+    val DHairline = Color(0xFF1D1E23)
+    val DAccent = Color(0xFFA39DFF)
+    val DOnAccent = Color(0xFF120D5C)
+    val DAccentContainer = Color(0xFF1F1D4D)
+    val DOnAccentContainer = Color(0xFFE1DEFF)
+    val DPositive = Color(0xFF4ADE9B)
+    val DPositiveContainer = Color(0xFF0F2A1F)
+    val DOnPositiveContainer = Color(0xFFBDF5D9)
+    val DWarning = Color(0xFFFFB84D)
+    val DWarningContainer = Color(0xFF2E2210)
+    val DOnWarningContainer = Color(0xFFFFE2B3)
+    val DError = Color(0xFFFF7A70)
+    val DErrorContainer = Color(0xFF33161A)
+    val DOnErrorContainer = Color(0xFFFFD3CE)
+
+    // ----- Light (derived from the same roles) -----
+    val LCanvas = Color(0xFFF3F3F5)
+    val LS1 = Color(0xFFFFFFFF)
+    val LS2 = Color(0xFFECECEF)
+    val LS3 = Color(0xFFE3E3E7)
+    val LS4 = Color(0xFFD8D8DD)
+    val LInk = Color(0xFF0A0B0D)
+    val LMuted = Color(0xFF55585F)
+    val LFaint = Color(0xFF666970)
+    val LOutline = Color(0xFF8B8E96)
+    val LHairline = Color(0xFFE4E4E8)
+    val LAccent = Color(0xFF4B3FD6)
+    val LOnAccent = Color(0xFFFFFFFF)
+    val LAccentContainer = Color(0xFFE7E4FC)
+    val LOnAccentContainer = Color(0xFF1C1470)
+    val LPositive = Color(0xFF0A7A4B)
+    val LPositiveContainer = Color(0xFFDDF3E8)
+    val LOnPositiveContainer = Color(0xFF05402A)
+    val LWarning = Color(0xFF8A5300)
+    val LWarningContainer = Color(0xFFFAEED6)
     val LOnWarningContainer = Color(0xFF4A2E00)
-    val LError = Color(0xFFBE3127)
-    val LErrorContainer = Color(0xFFFCE5E2)
-    val LOnErrorContainer = Color(0xFF6B140E)
-    val LSkeleton = Color(0xFFE8EBEF)
-    val LSkeletonHighlight = Color(0xFFF4F6F8)
+    val LError = Color(0xFFC2342B)
+    val LErrorContainer = Color(0xFFFBE3E0)
+    val LOnErrorContainer = Color(0xFF6E140E)
 
-    // Dark
-    val DBackground = Color(0xFF0C0E11)
-    val DCard = Color(0xFF16191D)
-    val DContainerLow = Color(0xFF121418)
-    val DContainer = Color(0xFF1D2025)
-    val DContainerHigh = Color(0xFF25292F)
-    val DContainerHighest = Color(0xFF2D3238)
-    val DInk = Color(0xFFEDEFF2)
-    val DInkMuted = Color(0xFFA4AAB4)
-    val DInkFaint = Color(0xFF858C97)
-    val DOutline = Color(0xFF6E7580)
-    val DHairline = Color(0xFF262A30)
-    val DPrimary = Color(0xFFAAB8FF)
-    val DOnPrimary = Color(0xFF0E1C69)
-    val DPrimaryContainer = Color(0xFF243378)
-    val DOnPrimaryContainer = Color(0xFFDFE4FF)
-    val DPositive = Color(0xFF5CD39C)
-    val DPositiveContainer = Color(0xFF0F3826)
-    val DOnPositiveContainer = Color(0xFFC0F1D8)
-    val DWarning = Color(0xFFF2BA5E)
-    val DWarningContainer = Color(0xFF3B2908)
-    val DOnWarningContainer = Color(0xFFFCE4BA)
-    val DError = Color(0xFFFF8E82)
-    val DErrorContainer = Color(0xFF4A1612)
-    val DOnErrorContainer = Color(0xFFFFDAD5)
-    val DSkeleton = Color(0xFF1F2328)
-    val DSkeletonHighlight = Color(0xFF2A2E34)
+    /** Categorical series (breakdown bars, monograms, swatches), in order. Same hues as [CardFaces]. */
+    val DSeries = listOf(Color(0xFF8E98FF), Color(0xFF45CDBE), Color(0xFFF0A25A), Color(0xFFC89AF5), Color(0xFF74B4F7), Color(0xFFF28AB3))
+    val LSeries = listOf(Color(0xFF4B53D9), Color(0xFF0C8A7D), Color(0xFFB8610C), Color(0xFF8840C2), Color(0xFF2F72CF), Color(0xFFB83570))
 
-    /** Categorical series for breakdown bars, in order. Distinguishable in both themes; never the only signal. */
-    val LSeries = listOf(Color(0xFF2E47C7), Color(0xFF0E8A7E), Color(0xFFC2620A), Color(0xFF8A3FB5), Color(0xFF3C7BD9), Color(0xFFB8336A))
-    val DSeries = listOf(Color(0xFFAAB8FF), Color(0xFF5BCFC2), Color(0xFFF2A65E), Color(0xFFD3A0F0), Color(0xFF8DB9F7), Color(0xFFF59AC0))
+    /**
+     * Card faces for `CardGlyph`: deep jewel tones with a lighter top-left, so a card looks like a physical card on
+     * black. Index-aligned with the series, so a card's glyph, bar and swatch share one hue. Same in both themes.
+     */
+    val CardFaces = listOf(
+        CardFace(Color(0xFF6A71F0), Color(0xFF262A92)),
+        CardFace(Color(0xFF22B3A4), Color(0xFF0A524C)),
+        CardFace(Color(0xFFE08A38), Color(0xFF73390C)),
+        CardFace(Color(0xFFA567E6), Color(0xFF462284)),
+        CardFace(Color(0xFF4991EC), Color(0xFF15397F)),
+        CardFace(Color(0xFFE05C93), Color(0xFF6F1B3F)),
+    )
 }
 
+/** A card face: [light] at the top-left corner, [deep] at the bottom-right. */
+@Immutable
+data class CardFace(val light: Color, val deep: Color)
+
 internal val LightColorScheme: ColorScheme = lightColorScheme(
-    primary = Palette.LPrimary,
-    onPrimary = Palette.LOnPrimary,
-    primaryContainer = Palette.LPrimaryContainer,
-    onPrimaryContainer = Palette.LOnPrimaryContainer,
-    inversePrimary = Palette.DPrimary,
-    secondary = Palette.LInkMuted,
+    primary = Palette.LAccent,
+    onPrimary = Palette.LOnAccent,
+    primaryContainer = Palette.LAccentContainer,
+    onPrimaryContainer = Palette.LOnAccentContainer,
+    inversePrimary = Palette.DAccent,
+    secondary = Palette.LMuted,
     onSecondary = Color.White,
-    secondaryContainer = Palette.LContainer,
+    secondaryContainer = Palette.LS2,
     onSecondaryContainer = Palette.LInk,
     tertiary = Palette.LPositive,
     onTertiary = Color.White,
     tertiaryContainer = Palette.LPositiveContainer,
     onTertiaryContainer = Palette.LOnPositiveContainer,
-    background = Palette.LBackground,
+    background = Palette.LCanvas,
     onBackground = Palette.LInk,
-    surface = Palette.LBackground,
+    surface = Palette.LCanvas,
     onSurface = Palette.LInk,
-    surfaceVariant = Palette.LContainer,
-    onSurfaceVariant = Palette.LInkMuted,
+    surfaceVariant = Palette.LS2,
+    onSurfaceVariant = Palette.LMuted,
     surfaceTint = Color.Transparent,
-    inverseSurface = Palette.DCard,
+    inverseSurface = Palette.DS3,
     inverseOnSurface = Palette.DInk,
     error = Palette.LError,
     onError = Color.White,
@@ -104,52 +122,52 @@ internal val LightColorScheme: ColorScheme = lightColorScheme(
     outline = Palette.LOutline,
     outlineVariant = Palette.LHairline,
     scrim = Color(0xFF000000),
-    surfaceBright = Palette.LCard,
-    surfaceDim = Palette.LContainerHigh,
-    surfaceContainerLowest = Palette.LCard,
-    surfaceContainerLow = Palette.LContainerLow,
-    surfaceContainer = Palette.LContainer,
-    surfaceContainerHigh = Palette.LContainerHigh,
-    surfaceContainerHighest = Palette.LContainerHighest,
+    surfaceBright = Palette.LS1,
+    surfaceDim = Palette.LS3,
+    surfaceContainerLowest = Palette.LS1,
+    surfaceContainerLow = Palette.LS1,
+    surfaceContainer = Palette.LS2,
+    surfaceContainerHigh = Palette.LS3,
+    surfaceContainerHighest = Palette.LS4,
 )
 
 internal val DarkColorScheme: ColorScheme = darkColorScheme(
-    primary = Palette.DPrimary,
-    onPrimary = Palette.DOnPrimary,
-    primaryContainer = Palette.DPrimaryContainer,
-    onPrimaryContainer = Palette.DOnPrimaryContainer,
-    inversePrimary = Palette.LPrimary,
-    secondary = Palette.DInkMuted,
-    onSecondary = Palette.DBackground,
-    secondaryContainer = Palette.DContainerHigh,
+    primary = Palette.DAccent,
+    onPrimary = Palette.DOnAccent,
+    primaryContainer = Palette.DAccentContainer,
+    onPrimaryContainer = Palette.DOnAccentContainer,
+    inversePrimary = Palette.LAccent,
+    secondary = Palette.DMuted,
+    onSecondary = Palette.DCanvas,
+    secondaryContainer = Palette.DS3,
     onSecondaryContainer = Palette.DInk,
     tertiary = Palette.DPositive,
     onTertiary = Color(0xFF00391F),
     tertiaryContainer = Palette.DPositiveContainer,
     onTertiaryContainer = Palette.DOnPositiveContainer,
-    background = Palette.DBackground,
+    background = Palette.DCanvas,
     onBackground = Palette.DInk,
-    surface = Palette.DBackground,
+    surface = Palette.DCanvas,
     onSurface = Palette.DInk,
-    surfaceVariant = Palette.DContainer,
-    onSurfaceVariant = Palette.DInkMuted,
+    surfaceVariant = Palette.DS2,
+    onSurfaceVariant = Palette.DMuted,
     surfaceTint = Color.Transparent,
-    inverseSurface = Palette.LCard,
-    inverseOnSurface = Palette.LInk,
+    inverseSurface = Palette.DS4,
+    inverseOnSurface = Palette.DInk,
     error = Palette.DError,
-    onError = Color(0xFF5C0F09),
+    onError = Color(0xFF4A0B07),
     errorContainer = Palette.DErrorContainer,
     onErrorContainer = Palette.DOnErrorContainer,
     outline = Palette.DOutline,
     outlineVariant = Palette.DHairline,
     scrim = Color(0xFF000000),
-    surfaceBright = Palette.DContainerHighest,
-    surfaceDim = Palette.DBackground,
-    surfaceContainerLowest = Palette.DContainerLow,
-    surfaceContainerLow = Palette.DContainerLow,
-    surfaceContainer = Palette.DContainer,
-    surfaceContainerHigh = Palette.DContainerHigh,
-    surfaceContainerHighest = Palette.DContainerHighest,
+    surfaceBright = Palette.DS4,
+    surfaceDim = Palette.DCanvas,
+    surfaceContainerLowest = Palette.DCanvas,
+    surfaceContainerLow = Palette.DS1,
+    surfaceContainer = Palette.DS2,
+    surfaceContainerHigh = Palette.DS3,
+    surfaceContainerHighest = Palette.DS4,
 )
 
 /**
@@ -158,11 +176,11 @@ internal val DarkColorScheme: ColorScheme = darkColorScheme(
  */
 @Immutable
 data class CcColors(
-    /** Raised content surface: cards, grouped lists, sheets. Sits on `colorScheme.background`. */
+    /** Surface 1: cards, grouped lists, sheets. Sits on `colorScheme.background` (the canvas). */
     val card: Color,
-    /** 1dp separators inside cards and under a scrolled top bar. */
+    /** 1dp separators inside a group (between rows), never around a card in dark. */
     val hairline: Color,
-    /** Third level of text: timestamps, provenance lines. Only for text 12sp and up; passes AA on card and background. */
+    /** Third level of text: timestamps, provenance lines. Only for text 12sp and up, on canvas, surface 1 or 2. */
     val inkFaint: Color,
     val positive: Color,
     val positiveContainer: Color,
@@ -176,41 +194,70 @@ data class CcColors(
     val track: Color,
     /** Ordered categorical colours for breakdown bars. */
     val series: List<Color>,
+    /** Card faces for `CardGlyph`, index-aligned with [series]. */
+    val cardFaces: List<CardFace>,
+    /**
+     * The raised-surface edge (ui-design.md section 6): a 1dp stroke whose colour fades from [edgeTop] at the top to
+     * [edgeBottom] at the bottom. In dark it is a faint light catch on the top edge; in light it is a plain hairline.
+     */
+    val edgeTop: Color,
+    val edgeBottom: Color,
+    /** Drawn over a surface while it is pressed (with the press scale). */
+    val pressOverlay: Color,
+    /** The primary button: inverted ink, so the one main action is the brightest thing on a dark screen. */
+    val primaryAction: Color,
+    val onPrimaryAction: Color,
+    /** Alpha of the black scrim behind sheets. */
+    val scrimAlpha: Float,
     val isDark: Boolean,
 )
 
 internal val LightCcColors = CcColors(
-    card = Palette.LCard,
+    card = Palette.LS1,
     hairline = Palette.LHairline,
-    inkFaint = Palette.LInkFaint,
+    inkFaint = Palette.LFaint,
     positive = Palette.LPositive,
     positiveContainer = Palette.LPositiveContainer,
     onPositiveContainer = Palette.LOnPositiveContainer,
     warning = Palette.LWarning,
     warningContainer = Palette.LWarningContainer,
     onWarningContainer = Palette.LOnWarningContainer,
-    skeleton = Palette.LSkeleton,
-    skeletonHighlight = Palette.LSkeletonHighlight,
-    track = Palette.LContainer,
+    skeleton = Palette.LS2,
+    skeletonHighlight = Color(0xFFF8F8FA),
+    track = Palette.LS2,
     series = Palette.LSeries,
+    cardFaces = Palette.CardFaces,
+    edgeTop = Palette.LHairline,
+    edgeBottom = Palette.LHairline,
+    pressOverlay = Color(0x0F0A0B0D),
+    primaryAction = Palette.LInk,
+    onPrimaryAction = Palette.LCanvas,
+    scrimAlpha = 0.36f,
     isDark = false,
 )
 
 internal val DarkCcColors = CcColors(
-    card = Palette.DCard,
+    card = Palette.DS1,
     hairline = Palette.DHairline,
-    inkFaint = Palette.DInkFaint,
+    inkFaint = Palette.DFaint,
     positive = Palette.DPositive,
     positiveContainer = Palette.DPositiveContainer,
     onPositiveContainer = Palette.DOnPositiveContainer,
     warning = Palette.DWarning,
     warningContainer = Palette.DWarningContainer,
     onWarningContainer = Palette.DOnWarningContainer,
-    skeleton = Palette.DSkeleton,
-    skeletonHighlight = Palette.DSkeletonHighlight,
-    track = Palette.DContainerHigh,
+    skeleton = Palette.DS2,
+    skeletonHighlight = Color(0xFF24252B),
+    track = Palette.DS3,
     series = Palette.DSeries,
+    cardFaces = Palette.CardFaces,
+    edgeTop = Color(0x17FFFFFF),
+    edgeBottom = Color(0x05FFFFFF),
+    pressOverlay = Color(0x0FFFFFFF),
+    primaryAction = Palette.DInk,
+    onPrimaryAction = Palette.DCanvas,
+    scrimAlpha = 0.7f,
     isDark = true,
 )
 
-val LocalCcColors = staticCompositionLocalOf { LightCcColors }
+val LocalCcColors = staticCompositionLocalOf { DarkCcColors }

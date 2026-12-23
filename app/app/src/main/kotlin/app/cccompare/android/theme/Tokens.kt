@@ -3,6 +3,8 @@ package app.cccompare.android.theme
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
@@ -57,16 +59,16 @@ object Sizes {
     val hairline: Dp = 1.dp
 }
 
-/** Corner radii (ui-design.md section 5). */
+/** Corner radii (ui-design.md section 5). Bigger surfaces get bigger corners. */
 object Radii {
-    /** Code blocks, small tags. */
+    /** Code blocks, small tags, card-glyph faces. */
     val sm: Dp = 8.dp
-    /** Leading icon tiles, inputs, banners. */
-    val md: Dp = 12.dp
+    /** Leading icon tiles, inputs, banners, choice rows. */
+    val md: Dp = 14.dp
     /** Cards and grouped lists. */
-    val lg: Dp = 20.dp
-    /** Bottom sheet top corners, dialogs. */
-    val xl: Dp = 28.dp
+    val lg: Dp = 24.dp
+    /** Bottom sheet top corners, hero surfaces. */
+    val xl: Dp = 32.dp
 }
 
 internal val CcShapes = Shapes(
@@ -78,33 +80,65 @@ internal val CcShapes = Shapes(
 )
 
 /**
- * Motion tokens (ui-design.md section 7). Durations are short; content enters on a decelerating curve and leaves on an
- * accelerating one. Everything respects [LocalReduceMotion].
+ * Motion tokens (ui-design.md section 7). Two families:
+ *
+ * - **Springs** for anything the finger drives or that should feel physical (press, indicator, sheet, chips,
+ *   counts). Springs are interruptible and carry velocity, so a second tap mid-animation never jumps.
+ * - **Tweens** with the emphasized curves for choreographed, time-boxed changes (screen transitions, entrances,
+ *   fades), so sequences stay in step.
+ *
+ * Choreography: what matters most moves first. Entrances rise [ENTER_RISE_DP] and fade in over [ENTER] ms on
+ * [EmphasizedDecelerate], each list item [STAGGER] ms after the one above, capped at [STAGGER_MAX] items so the last
+ * one lands within ~0.7s. Leaving is always faster than entering. Everything snaps when [LocalReduceMotion] is set
+ * (system "Remove animations", previews, screenshots).
  */
 object Motion {
-    /** Press feedback, chip selection, icon tint. */
-    const val SHORT = 120
+    /** Colour and tint changes, press release fades. */
+    const val SHORT = 150
     /** Content swaps inside a screen, fades, banner in or out. */
-    const val MEDIUM = 220
-    /** Destination transitions, sheets. */
-    const val LONG = 320
-    /** Rolling digits and progress fills. */
-    const val EMPHASIS = 500
+    const val MEDIUM = 250
+    /** Destination transitions. */
+    const val LONG = 400
+    /** Number counts and progress fills. */
+    const val EMPHASIS = 700
+    /** One item's entrance. */
+    const val ENTER = 420
+    /** Delay between consecutive items of a staggered entrance. */
+    const val STAGGER = 45
+    /** Items after this index enter together with it. */
+    const val STAGGER_MAX = 8
+    /** How far an entering item rises, in dp. */
+    const val ENTER_RISE_DP = 18
 
     /** Default curve for anything that moves and stays on screen. */
     val Standard: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-    /** Entering content. */
-    val Decelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
-    /** Leaving content. */
-    val Accelerate: Easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+    /** Entering content: fast start, long gentle landing. */
+    val EmphasizedDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+    /** Leaving content: slow start, quick exit. */
+    val EmphasizedAccelerate: Easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+    /** Kept for existing callers: same as [EmphasizedDecelerate]. */
+    val Decelerate: Easing = EmphasizedDecelerate
+    /** Kept for existing callers: same as [EmphasizedAccelerate]. */
+    val Accelerate: Easing = EmphasizedAccelerate
 
     fun <T> standard(duration: Int = MEDIUM): FiniteAnimationSpec<T> = tween(duration, easing = Standard)
-    fun <T> enter(duration: Int = MEDIUM, delay: Int = 0): FiniteAnimationSpec<T> = tween(duration, delay, Decelerate)
-    fun <T> exit(duration: Int = SHORT): FiniteAnimationSpec<T> = tween(duration, easing = Accelerate)
+    fun <T> enter(duration: Int = MEDIUM, delay: Int = 0): FiniteAnimationSpec<T> = tween(duration, delay, EmphasizedDecelerate)
+    fun <T> exit(duration: Int = SHORT): FiniteAnimationSpec<T> = tween(duration, easing = EmphasizedAccelerate)
+
+    /** Press down: quick and firm, no overshoot. */
+    fun <T> pressIn(): SpringSpec<T> = spring(dampingRatio = 1f, stiffness = 2400f)
+    /** Press release: springs back with a small, physical overshoot. */
+    fun <T> pressOut(): SpringSpec<T> = spring(dampingRatio = 0.5f, stiffness = 900f)
+    /** Indicators, chips, toggles, segmented controls: snappy with a hint of give. */
+    fun <T> snappy(): SpringSpec<T> = spring(dampingRatio = 0.78f, stiffness = 700f)
+    /** Larger surfaces (sheets, expanding sections): smooth, settles without bounce. */
+    fun <T> gentle(): SpringSpec<T> = spring(dampingRatio = 0.92f, stiffness = 320f)
+    /** Confirmations and pop-ins (a check appearing, an empty-state glyph): visible bounce. */
+    fun <T> bouncy(): SpringSpec<T> = spring(dampingRatio = 0.55f, stiffness = 500f)
 }
 
 /**
  * True when the user turned animations off (animator duration scale 0) or when rendering screenshots. Components then
- * skip shimmer and number rolls and snap to their end state.
+ * skip shimmer, entrances and counts and snap to their end state.
  */
 val LocalReduceMotion = staticCompositionLocalOf { false }

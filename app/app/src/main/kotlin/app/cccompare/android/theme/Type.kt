@@ -5,23 +5,44 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import app.cccompare.android.R
 
 /**
- * Type scale (ui-design.md section 3). One family, the platform sans (Roboto / Google Sans Text on Pixel), so text
- * matches the system and costs nothing to load. Hierarchy comes from size and weight, never from colour alone.
- * Figures in every amount style are tabular and lining ("tnum", "lnum") so columns of money line up.
+ * Type system (ui-design.md section 3). Two bundled SIL OFL families, subset to Latin plus `₹ − ≈` (licences in
+ * `assets/licenses/fonts/`):
+ *
+ * - [DisplayFace] (Manrope, a geometric grotesk): every headline, title and figure. Wide, confident numerals; tight
+ *   negative tracking at large sizes.
+ * - [TextFace] (Inter): body copy, labels and captions, where small-size legibility matters most.
+ *
+ * Every number style sets tabular, lining figures (`tnum, lnum`) so money lines up in columns and does not jitter
+ * while it counts.
  */
-private val Sans = FontFamily.Default
+val DisplayFace = FontFamily(
+    Font(R.font.manrope_medium, FontWeight.Medium),
+    Font(R.font.manrope_semibold, FontWeight.SemiBold),
+    Font(R.font.manrope_bold, FontWeight.Bold),
+    Font(R.font.manrope_extrabold, FontWeight.ExtraBold),
+)
+
+val TextFace = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+)
 
 private val Trim = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
 
-private fun style(size: Int, line: Int, weight: FontWeight, tracking: Double = 0.0, features: String? = null) = TextStyle(
-    fontFamily = Sans,
+private const val NUM = "tnum, lnum"
+
+private fun style(family: FontFamily, size: Int, line: Int, weight: FontWeight, tracking: Double = 0.0, features: String? = null) = TextStyle(
+    fontFamily = family,
     fontSize = size.sp,
     lineHeight = line.sp,
     fontWeight = weight,
@@ -31,30 +52,28 @@ private fun style(size: Int, line: Int, weight: FontWeight, tracking: Double = 0
     lineHeightStyle = Trim,
 )
 
-private const val NUM = "tnum, lnum"
-
 internal val CcTypography = Typography(
-    displayLarge = style(44, 52, FontWeight.SemiBold, -0.02, NUM),
-    displayMedium = style(36, 44, FontWeight.SemiBold, -0.02, NUM),
-    displaySmall = style(30, 38, FontWeight.SemiBold, -0.015, NUM),
-    headlineLarge = style(28, 34, FontWeight.SemiBold, -0.01),
-    headlineMedium = style(24, 30, FontWeight.SemiBold, -0.01),
-    headlineSmall = style(20, 26, FontWeight.SemiBold, -0.005),
-    titleLarge = style(18, 24, FontWeight.SemiBold),
-    titleMedium = style(16, 22, FontWeight.SemiBold),
-    titleSmall = style(14, 20, FontWeight.SemiBold),
-    bodyLarge = style(16, 24, FontWeight.Normal),
-    bodyMedium = style(14, 20, FontWeight.Normal),
-    bodySmall = style(12, 16, FontWeight.Normal, 0.005),
-    labelLarge = style(14, 20, FontWeight.Medium, 0.005),
-    labelMedium = style(12, 16, FontWeight.Medium, 0.01),
-    labelSmall = style(11, 14, FontWeight.Medium, 0.02),
+    displayLarge = style(DisplayFace, 52, 56, FontWeight.ExtraBold, -0.04, NUM),
+    displayMedium = style(DisplayFace, 44, 48, FontWeight.Bold, -0.035, NUM),
+    displaySmall = style(DisplayFace, 36, 40, FontWeight.Bold, -0.03, NUM),
+    headlineLarge = style(DisplayFace, 32, 38, FontWeight.Bold, -0.03),
+    headlineMedium = style(DisplayFace, 26, 32, FontWeight.Bold, -0.025),
+    headlineSmall = style(DisplayFace, 22, 28, FontWeight.Bold, -0.02),
+    titleLarge = style(DisplayFace, 18, 24, FontWeight.Bold, -0.015),
+    titleMedium = style(DisplayFace, 16, 22, FontWeight.Bold, -0.01),
+    titleSmall = style(TextFace, 14, 20, FontWeight.SemiBold, -0.006),
+    bodyLarge = style(TextFace, 16, 24, FontWeight.Normal, -0.011),
+    bodyMedium = style(TextFace, 14, 20, FontWeight.Normal, -0.006),
+    bodySmall = style(TextFace, 12, 16, FontWeight.Normal, 0.0),
+    labelLarge = style(TextFace, 14, 20, FontWeight.Medium, -0.006),
+    labelMedium = style(TextFace, 12, 16, FontWeight.Medium, 0.0),
+    labelSmall = style(TextFace, 11, 14, FontWeight.SemiBold, 0.06),
 )
 
-/** Styles for money and counts. Read through `CcTheme.numbers`. All tabular. */
+/** Styles for money and counts. Read through `CcTheme.numbers`. All Manrope, all tabular. */
 @Immutable
 data class CcNumberStyles(
-    /** The one hero figure of a screen (total spend, a balance on its detail screen). */
+    /** The one hero figure of a screen (total dues, a balance on its detail screen). */
     val hero: TextStyle,
     /** Figure in a stat tile or a card headline. */
     val large: TextStyle,
@@ -65,10 +84,16 @@ data class CcNumberStyles(
 )
 
 internal val CcNumbers = CcNumberStyles(
-    hero = style(40, 46, FontWeight.SemiBold, -0.025, NUM),
-    large = style(24, 30, FontWeight.SemiBold, -0.015, NUM),
-    row = style(16, 22, FontWeight.Medium, -0.005, NUM),
-    small = style(13, 18, FontWeight.Medium, 0.0, NUM),
+    hero = style(DisplayFace, 44, 50, FontWeight.ExtraBold, -0.04, NUM),
+    large = style(DisplayFace, 28, 34, FontWeight.Bold, -0.03, NUM),
+    row = style(DisplayFace, 16, 22, FontWeight.Bold, -0.01, NUM),
+    small = style(DisplayFace, 13, 18, FontWeight.SemiBold, 0.0, NUM),
 )
+
+/**
+ * The section overline (ui-design.md "Section header"): small, tracked-out capitals in the muted ink. Uppercasing is
+ * done when drawing; the semantics keep the sentence-case text for TalkBack and tests.
+ */
+internal val Overline = style(TextFace, 12, 16, FontWeight.SemiBold, 0.1)
 
 val LocalCcNumbers = staticCompositionLocalOf { CcNumbers }

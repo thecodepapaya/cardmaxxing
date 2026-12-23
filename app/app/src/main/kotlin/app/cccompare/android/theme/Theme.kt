@@ -2,7 +2,7 @@ package app.cccompare.android.theme
 
 import android.os.Build
 import android.provider.Settings
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -16,14 +16,16 @@ import androidx.compose.ui.platform.LocalInspectionMode
 
 /**
  * The app theme: Material 3 with the fixed palette, type scale and shapes of ui-design.md, plus the app's own roles
- * ([CcTheme.colors], [CcTheme.numbers]) and [LocalReduceMotion].
+ * ([CcTheme.colors], [CcTheme.numbers]), [LocalReduceMotion] and the press indication every `clickable` uses
+ * ([CcPressIndication]: a short scale-down and tone overlay instead of a ripple).
  *
- * Dynamic colour is off by default: wallpaper colours can clash with the money semantics (green = money in) and the
- * fixed palette is tuned for contrast. [dynamicColor] remains for experiments; semantic roles stay fixed either way.
+ * Dark is the default (D-row of 2026-12-23). The app passes [darkTheme] from the user's [ThemeMode]; previews and
+ * screenshots pass it explicitly. Dynamic colour is off: wallpaper colours would clash with the money semantics
+ * (green = money in) and the fixed palette is tuned for contrast.
  */
 @Composable
 fun CcCompareTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = true,
     dynamicColor: Boolean = false,
     reduceMotion: Boolean? = null,
     content: @Composable () -> Unit,
@@ -45,7 +47,10 @@ fun CcCompareTheme(
         LocalCcNumbers provides CcNumbers,
         LocalReduceMotion provides (reduceMotion ?: (systemReduce || inspection)),
     ) {
-        MaterialTheme(colorScheme = colors, typography = CcTypography, shapes = CcShapes, content = content)
+        MaterialTheme(colorScheme = colors, typography = CcTypography, shapes = CcShapes) {
+            // After MaterialTheme, which provides a ripple: every clickable in the app gets the press scale instead.
+            CompositionLocalProvider(LocalIndication provides CcPressIndication, content = content)
+        }
     }
 }
 
