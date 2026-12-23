@@ -31,6 +31,11 @@ data class CardBenefitRow(
     val key: String = benefit.ruleId + "|" + instrumentId.value,
     /** [cardName] as drawn: a no-break space keeps "x7720" with the word before it when the name wraps. */
     val cardLabel: String = HomePresenter.keepLast4(cardName),
+    /**
+     * The engine's explanation without what the card already shows: the card name (drawn under the title) and, beside
+     * a count, the trailing "(1 of 2 used)". Built by [BenefitsPresenter.reason]; shown when the card is opened.
+     */
+    val reason: String = benefit.explanation,
 ) {
     val type: BenefitType get() = benefit.type
 }
@@ -77,6 +82,10 @@ data class LoungeSummary(
     val supporting: String,
     /** True when at least one visit is available. */
     val available: Boolean,
+    /** [supporting] in a few words, for the hero's two columns: "On 3 cards", "₹14,000 to unlock", "All used". */
+    val short: String = supporting,
+    /** Visits available now, as a number (the sum of [value] across tiles is the hero figure). */
+    val count: Int = value.toIntOrNull() ?: 0,
 )
 
 @Immutable
@@ -91,6 +100,8 @@ data class BenefitsUiState(
     val otherBenefits: List<CardBenefitRow> = emptyList(),
     /** Last log action result, shown as a snackbar. */
     val message: String? = null,
+    /** [message] reports a failure: the screen plays the reject haptic instead of confirm. */
+    val messageFailed: Boolean = false,
     /** At most two tiles: airport and railway lounge visits available now. */
     val summary: List<LoungeSummary> = emptyList(),
     /** [lounges] split into airport and railway runs. */
@@ -126,8 +137,25 @@ object BenefitsPresenter {
     private fun plural(n: Int, one: String, many: String = one + "s") = if (n == 1) "$n $one" else "$n $many"
 
     /** One benefit on one card: the shared [CardDetailPresenter.benefitRow] with the card it is on. */
-    internal fun cardBenefitRow(e: Entitlement, cardName: String, title: String, today: LocalDate): CardBenefitRow =
-        CardBenefitRow(e.instrumentId, cardName, CardDetailPresenter.benefitRow(e, title, today))
+    internal fun cardBenefitRow(e: Entitlement, cardName: String, title: String, today: LocalDate, last4: String = ""): CardBenefitRow {
+        val row = CardDetailPresenter.benefitRow(e, title, today)
+        return CardBenefitRow(e.instrumentId, cardName, row, reason = reason(row.explanation, cardName, last4, row.count != null))
+    }
+
+    /**
+     * The engine's explanation shortened for a card that already shows the card name (and the count, when
+     * [hasCount]): first [CardDetailPresenter.cardScopedExplanation] ("<what> on <card> x1234: <reason>" keeps the
+     * reason); otherwise " on <card name>" is cut out of the sentence. Anything else is kept whole. The engine's
+     * wording is otherwise untouched.
+     */
+    fun reason(explanation: String, cardName: String, last4: String, hasCount: Boolean): String {
+        val scoped = CardDetailPresenter.cardScopedExplanation(explanation, last4, hasCount)
+        if (scoped != explanation) return scoped
+        val on = " on $cardName"
+        val at = if (cardName.isBlank()) -1 else explanation.indexOf(on)
+        if (at < 0) return explanation
+        return (explanation.substring(0, at) + explanation.substring(at + on.length)).trim().ifEmpty { explanation }
+    }
 
     /** One summary tile over the lounge entitlements of [types]; null when no card has such a benefit. */
     private fun summary(key: String, label: String, ents: List<Entitlement>): LoungeSummary? {
@@ -137,13 +165,20 @@ object BenefitsPresenter {
         val cards = open.map { it.instrumentId }.distinct().size
         val nearestGate = ents.filter { it.status == EntitlementStatus.LOCKED }
             .mapNotNull { it.gate?.takeIf { g -> !g.met } }.minByOrNull { it.remainingPaise.value }
+        val exhausted = ents.any { it.status == EntitlementStatus.EXHAUSTED }
         val supporting = when {
             total > 0 -> "Visits left on " + plural(cards, "card")
             nearestGate != null -> "Spend ${Format.money(nearestGate.remainingPaise)} more to unlock"
-            ents.any { it.status == EntitlementStatus.EXHAUSTED } -> "All used this period"
+            exhausted -> "All used this period"
             else -> "None available now"
         }
-        return LoungeSummary(key, label, total.toString(), supporting, available = total > 0)
+        val short = when {
+            total > 0 -> "On " + plural(cards, "card")
+            nearestGate != null -> "${Format.money(nearestGate.remainingPaise)} to unlock"
+            exhausted -> "All used"
+            else -> "None now"
+        }
+        return LoungeSummary(key, label, total.toString(), supporting, available = total > 0, short = short, count = total)
     }
 
     fun build(
@@ -154,6 +189,7 @@ object BenefitsPresenter {
         today: LocalDate,
     ): BenefitsUiState {
         val names = Names(catalog, instruments)
+        val last4 = instruments.associate { it.id to it.last4 }
         val titles = catalog?.benefitRules?.associate { it.id to it.title }.orEmpty()
         val ents = entitlements?.entitlements.orEmpty()
         val statusOrder = listOf(EntitlementStatus.UNLOCKED, EntitlementStatus.EARNING, EntitlementStatus.IN_PROGRESS,
@@ -163,10 +199,10 @@ object BenefitsPresenter {
         val loungeEnts = ents.filter { Format.isLounge(it.benefitType) }
         val loungeRows = loungeEnts
             .sortedWith(compareBy<Entitlement>({ statusOrder.indexOf(it.status) }, { -(it.available ?: 0) }, { names.of(it.instrumentId) }))
-            .map { e -> cardBenefitRow(e, names.of(e.instrumentId), titles[e.ruleId] ?: Format.benefitType(e.benefitType), today) }
+            .map { e -> cardBenefitRow(e, names.of(e.instrumentId), titles[e.ruleId] ?: Format.benefitType(e.benefitType), today, last4[e.instrumentId].orEmpty()) }
         val other = ents.filter { !Format.isLounge(it.benefitType) }
             .sortedWith(compareBy<Entitlement>({ statusOrder.indexOf(it.status) }, { names.of(it.instrumentId) }))
-            .map { e -> cardBenefitRow(e, names.of(e.instrumentId), titles[e.ruleId] ?: Format.benefitType(e.benefitType), today) }
+            .map { e -> cardBenefitRow(e, names.of(e.instrumentId), titles[e.ruleId] ?: Format.benefitType(e.benefitType), today, last4[e.instrumentId].orEmpty()) }
         val summary = listOfNotNull(
             summary("airport", "Airport lounges", loungeEnts.filter { it.benefitType != BenefitType.RAILWAY_LOUNGE }),
             summary("railway", "Railway lounges", loungeEnts.filter { it.benefitType == BenefitType.RAILWAY_LOUNGE }),

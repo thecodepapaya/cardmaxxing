@@ -45,6 +45,14 @@ data class ScrubPreview(val id: RawSmsId, val original: String, val text: String
             1 -> "1 detail replaced, highlighted above. Check that nothing of yours is left."
             else -> "$placeholders details replaced, highlighted above. Check that nothing of yours is left."
         }
+
+    /** Chip beside the scrubbed text's label: how many details were replaced, or that the copy is blocked. */
+    val replacedChip: String
+        get() = when {
+            unsafe -> "Blocked"
+            placeholders == 1 -> "1 replaced"
+            else -> "$placeholders replaced"
+        }
 }
 
 /**

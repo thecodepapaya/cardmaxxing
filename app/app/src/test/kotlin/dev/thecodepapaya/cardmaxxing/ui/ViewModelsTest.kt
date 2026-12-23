@@ -123,8 +123,11 @@ class ViewModelsTest {
         assertTrue(p.text.contains("{AMT}"))
         vm.approve()
         assertEquals("approve r1", source.actions.last())
+        // The sheet stays open and shows what happened; nothing goes to the snackbar.
+        assertEquals("Sent. Message read", vm.state.value.outcome?.title)
+        assertNull(vm.state.value.message)
+        vm.closePreview()
         assertNull(vm.state.value.preview)
-        assertEquals("Sent the scrubbed text; the message is now read", vm.state.value.message)
     }
 
     @Test fun reviewApproveReportsWhatActuallyHappened() = runTest(dispatcher) {
@@ -133,12 +136,15 @@ class ViewModelsTest {
         source.approveResult = UploadResult.BACKEND_UNAVAILABLE
         vm.openPreview(RawSmsId("r1"))
         vm.approve()
-        assertEquals("Could not reach the server; the message stays in review and is retried later", vm.state.value.message)
+        assertEquals("Couldn't reach the server", vm.state.value.outcome?.title)
+        assertFalse(vm.state.value.outcome!!.sent)
+        vm.closePreview()
         // A failure in the pipeline or network is reported, not thrown into viewModelScope.
         source.approveError = IllegalStateException("boom")
         vm.openPreview(RawSmsId("r1"))
         vm.approve()
-        assertEquals("Could not send the scrubbed text; the message stays in review", vm.state.value.message)
+        assertEquals("Couldn't send", vm.state.value.outcome?.title)
+        vm.closePreview()
         assertNull(vm.state.value.preview)
     }
 

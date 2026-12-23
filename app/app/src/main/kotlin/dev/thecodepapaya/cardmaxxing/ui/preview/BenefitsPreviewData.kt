@@ -77,6 +77,14 @@ object BenefitsPreviewData {
     /** Everything: tiles, four lounge benefits, three other benefits, seven lounges. */
     val populated: BenefitsUiState = BenefitsPresenter.build(catalog, FakeData.instruments, entitlements, "", FakeData.TODAY)
 
+    /** [populated] after one visit is logged on the first available card: its count and the hero drop by one. */
+    val afterLog: BenefitsUiState = BenefitsPresenter.build(catalog, FakeData.instruments,
+        entitlements.copy(entitlements = entitlements.entitlements.map {
+            if (it.instrumentId == populated.loungeEntitlements.first().instrumentId && it.status == EntitlementStatus.UNLOCKED && it.available != null)
+                it.copy(used = (it.used ?: 0) + 1, available = it.available!! - 1)
+            else it
+        }), "", FakeData.TODAY)
+
     /** Only the shipped fake data (one unmatched card, no other benefits). */
     val basic: BenefitsUiState = BenefitsPresenter.build(FakeData.catalog, FakeData.instruments, FakeData.entitlements, "", FakeData.TODAY)
 

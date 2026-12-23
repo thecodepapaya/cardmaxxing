@@ -1,100 +1,98 @@
 package dev.thecodepapaya.cardmaxxing.ui.settings
 
-import dev.thecodepapaya.cardmaxxing.theme.LocalThemeController
-import dev.thecodepapaya.cardmaxxing.theme.ThemeController
-import dev.thecodepapaya.cardmaxxing.theme.ThemeMode
-import dev.thecodepapaya.cardmaxxing.ui.design.SegmentedControl
-
 import androidx.compose.animation.core.animateFloatAsState
-import dev.thecodepapaya.cardmaxxing.ui.design.TileRowInset
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.Icon
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Density
-import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
-import dev.thecodepapaya.cardmaxxing.theme.Motion
-import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
+import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
+import dev.thecodepapaya.cardmaxxing.theme.LocalThemeController
+import dev.thecodepapaya.cardmaxxing.theme.Motion
+import dev.thecodepapaya.cardmaxxing.theme.Radii
+import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
+import dev.thecodepapaya.cardmaxxing.theme.ThemeController
+import dev.thecodepapaya.cardmaxxing.theme.ThemeMode
 import dev.thecodepapaya.cardmaxxing.ui.design.ActionRow
+import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedReveal
 import dev.thecodepapaya.cardmaxxing.ui.design.CardGlyph
+import dev.thecodepapaya.cardmaxxing.ui.design.CardGroup
 import dev.thecodepapaya.cardmaxxing.ui.design.CcBottomSheet
 import dev.thecodepapaya.cardmaxxing.ui.design.CcCard
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
+import dev.thecodepapaya.cardmaxxing.ui.design.ContentSwap
+import dev.thecodepapaya.cardmaxxing.ui.design.GlyphRowInset
 import dev.thecodepapaya.cardmaxxing.ui.design.Hairline
 import dev.thecodepapaya.cardmaxxing.ui.design.IconTile
 import dev.thecodepapaya.cardmaxxing.ui.design.InlineEmpty
 import dev.thecodepapaya.cardmaxxing.ui.design.KeyValueRow
 import dev.thecodepapaya.cardmaxxing.ui.design.ListRow
+import dev.thecodepapaya.cardmaxxing.ui.design.LocalEntrance
 import dev.thecodepapaya.cardmaxxing.ui.design.NoteRow
 import dev.thecodepapaya.cardmaxxing.ui.design.PreviewSurface
 import dev.thecodepapaya.cardmaxxing.ui.design.PrimaryButton
 import dev.thecodepapaya.cardmaxxing.ui.design.ProgressBar
+import dev.thecodepapaya.cardmaxxing.ui.design.RowPadding
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenScaffold
 import dev.thecodepapaya.cardmaxxing.ui.design.SecondaryButton
+import dev.thecodepapaya.cardmaxxing.ui.design.SectionTitle
+import dev.thecodepapaya.cardmaxxing.ui.design.SegmentedControl
 import dev.thecodepapaya.cardmaxxing.ui.design.SheetContent
 import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonLine
-import dev.thecodepapaya.cardmaxxing.ui.design.RowPadding
-import dev.thecodepapaya.cardmaxxing.ui.design.skeleton
-import dev.thecodepapaya.cardmaxxing.ui.design.StackedValue
-import dev.thecodepapaya.cardmaxxing.ui.design.TextAction
+import dev.thecodepapaya.cardmaxxing.ui.design.TileRowInset
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
+import dev.thecodepapaya.cardmaxxing.ui.design.entrance
 import dev.thecodepapaya.cardmaxxing.ui.design.gutter
+import dev.thecodepapaya.cardmaxxing.ui.design.rememberHaptics
 import dev.thecodepapaya.cardmaxxing.ui.design.sectionHeader
+import dev.thecodepapaya.cardmaxxing.ui.design.skeleton
 import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
 import dev.thecodepapaya.cardmaxxing.ui.source.envFactory
-import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
-import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsRoute(onOpenReview: () -> Unit = {}) {
@@ -113,11 +111,10 @@ fun parseOverride(text: String): Result<Int?> {
 }
 
 /**
- * Settings (ui-design.md). What the eye lands on first is the user's data: what is waiting for review, with the promise
- * that messages stay on the phone set as a caption beneath it. Then the health of the catalog and format updates, then
- * one disclosure row (a chevron, not a switch: it changes what is shown, not how the app behaves) that reveals the
- * advanced settings: billing cycles with their confidence (the only place it appears, D23) and manual override,
- * sync versions, and the on-device model.
+ * Settings (ui-design.md "Settings"). Quiet, grouped and fast: Appearance, SMS and privacy, Data and sync, Cards,
+ * Advanced, About, each one card of consistent rows. Billing-cycle confidence, sync versions and the on-device model
+ * stay behind the Advanced disclosure (D23: confidence appears nowhere else). Opening it springs the section open and
+ * reruns the entrance burst for what it reveals, so the confidence bars fill in.
  */
 @Composable
 fun SettingsScreen(
@@ -131,43 +128,38 @@ fun SettingsScreen(
     theme: ThemeController = LocalThemeController.current,
 ) {
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showLicences by rememberSaveable { mutableStateOf(false) }
+    val haptics = rememberHaptics()
 
     ScreenScaffold(title = "Settings", modifier = modifier) {
         if (state.loading) {
-            item(key = "loading", contentType = "loading") { SettingsSkeleton() }
+            item(key = "loading", contentType = "loading") { SettingsSkeleton(Modifier.animateItem()) }
             return@ScreenScaffold
-        }
-
-        sectionHeader("data", "Your data")
-        item(key = "data", contentType = "card") {
-            DataCard(state.reviewCount, onOpenReview, Modifier.animateItem().gutter())
-        }
-        item(key = "privacy-note", contentType = "caption") { PrivacyNote(Modifier.animateItem().gutter()) }
-
-        state.sync?.let { sync ->
-            sectionHeader("updates", "Updates")
-            item(key = "updates", contentType = "card") { UpdatesCard(sync, onSyncNow, Modifier.animateItem().gutter()) }
         }
 
         sectionHeader("appearance", "Appearance")
         item(key = "appearance", contentType = "card") { AppearanceCard(theme, Modifier.animateItem().gutter()) }
 
-        item(key = "advanced-toggle", contentType = "card") {
-            CcCard(
-                Modifier.animateItem().gutter().padding(top = Spacing.xl),
-                contentPadding = PaddingValues(vertical = Spacing.xs),
-                spacing = 0.dp,
-            ) {
-                DisclosureRow(
-                    title = "Advanced settings",
-                    supporting = "Billing cycles, sync versions and the on-device model",
-                    expanded = state.showAdvanced,
-                    onToggle = { onAdvanced(!state.showAdvanced) },
-                )
-            }
+        sectionHeader("privacy", "SMS and privacy")
+        item(key = "privacy", contentType = "card") { PrivacyCard(state.reviewCount, onOpenReview, Modifier.animateItem().gutter()) }
+
+        state.sync?.let { sync ->
+            sectionHeader("sync", "Data and sync")
+            item(key = "sync", contentType = "card") { SyncCard(sync, onSyncNow, Modifier.animateItem().gutter()) }
         }
 
-        if (state.showAdvanced) advancedItems(state, onOverride, onRefreshLlm, onEdit = { editingId = it.instrumentId.value })
+        sectionHeader("cards", "Cards")
+        item(key = "cards", contentType = "card") {
+            CardsCard(state.cycles, onEdit = { editingId = it.instrumentId.value }, Modifier.animateItem().gutter())
+        }
+
+        sectionHeader("advanced", "Advanced")
+        item(key = "advanced", contentType = "advanced") {
+            AdvancedSection(state, onAdvanced, onRefreshLlm, Modifier.animateItem())
+        }
+
+        sectionHeader("about", "About")
+        item(key = "about", contentType = "card") { AboutCard(state.about, onLicences = { showLicences = true }, Modifier.animateItem().gutter()) }
     }
 
     val editing = remember(editingId, state.cycles) { editingId?.let { id -> state.cycles.firstOrNull { it.instrumentId.value == id } } }
@@ -175,62 +167,19 @@ fun SettingsScreen(
         CcBottomSheet(onDismiss = { editingId = null }) {
             StatementDaySheet(
                 row = editing,
-                onSave = { day -> onOverride(editing.instrumentId, day); editingId = null },
-                onUseEstimate = { onOverride(editing.instrumentId, null); editingId = null },
+                onSave = { day -> onOverride(editing.instrumentId, day); haptics.confirm(); editingId = null },
+                onUseEstimate = { onOverride(editing.instrumentId, null); haptics.confirm(); editingId = null },
             )
         }
     }
+    if (showLicences) {
+        CcBottomSheet(onDismiss = { showLicences = false }) { LicencesSheet(SettingsPresenter.licences) }
+    }
 }
 
-private fun LazyListScope.advancedItems(
-    state: SettingsUiState,
-    onOverride: (InstrumentId, Int?) -> Unit,
-    onRefreshLlm: () -> Unit,
-    onEdit: (CycleRow) -> Unit,
-) {
-    sectionHeader("cycles", "Billing cycles")
-    item(key = "cycles-intro", contentType = "intro") {
-        Text(
-            "How sure the app is of each card's statement day. If one looks wrong, set it yourself.",
-            Modifier.animateItem().gutter().padding(bottom = Spacing.md),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-    if (state.cycles.isEmpty()) {
-        item(key = "cycles-empty", contentType = "empty") {
-            InlineEmpty(
-                "Each credit card the app finds in your SMS gets its billing cycle here.",
-                Modifier.animateItem().gutter(),
-            )
-        }
-    }
-    items(state.cycles, key = { "cycle-${it.instrumentId.value}" }, contentType = { "cycle" }) { c ->
-        CycleCard(
-            c,
-            onEdit = { onEdit(c) },
-            onUseEstimate = { onOverride(c.instrumentId, null) },
-            modifier = Modifier.animateItem().gutter().padding(bottom = Spacing.md),
-        )
-    }
+// ----- Groups ----------------------------------------------------------------------------------------------------------
 
-    state.sync?.let { sync ->
-        sectionHeader("versions", "Sync versions")
-        item(key = "versions", contentType = "card") {
-            CcCard(Modifier.animateItem().gutter()) {
-                KeyValueRow("SMS formats", sync.templates)
-                KeyValueRow("Card catalog", sync.catalog)
-            }
-        }
-    }
-
-    sectionHeader("llm", "On-device model")
-    item(key = "llm", contentType = "card") { LlmCard(state.llmRow, onRefreshLlm, Modifier.animateItem().gutter()) }
-}
-
-// ----- Sections --------------------------------------------------------------------------------------------------------
-
-/** The theme choice (Dark, Light, Follow system), applied at once and kept on the phone. Dark is the default. */
+/** Theme: Dark (default), Light, System. The control's pill slides; the whole app cross-fades (ThemeCrossfade). */
 @Composable
 private fun AppearanceCard(theme: ThemeController, modifier: Modifier = Modifier) {
     val modes = ThemeMode.entries
@@ -242,14 +191,20 @@ private fun AppearanceCard(theme: ThemeController, modifier: Modifier = Modifier
             onSelect = { theme.setMode(modes[it]) },
             description = "Theme",
         )
+        ContentSwap(theme.mode, label = "themeCaption") { mode ->
+            Text(
+                SettingsPresenter.themeCaption(mode),
+                Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodySmall,
+                color = CcTheme.colors.inkFaint,
+            )
+        }
     }
 }
 
-/** Inset that lines a divider up with the text column of rows that have a 40dp leading tile. */
-private val TileInset = TileRowInset
-
+/** What is waiting for review, and the on-device promise beneath it. */
 @Composable
-private fun DataCard(reviewCount: Int, onOpenReview: () -> Unit, modifier: Modifier = Modifier) {
+private fun PrivacyCard(reviewCount: Int, onOpenReview: () -> Unit, modifier: Modifier = Modifier) {
     CcCard(modifier, contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
         ListRow(
             headline = "Messages to review",
@@ -258,6 +213,12 @@ private fun DataCard(reviewCount: Int, onOpenReview: () -> Unit, modifier: Modif
             showChevron = true,
             onClick = onOpenReview,
             onClickLabel = "Open review",
+        )
+        Hairline(Modifier.padding(start = TileRowInset, end = Spacing.lg))
+        NoteRow(
+            title = "Stays on this phone",
+            body = "Messages are kept encrypted here. Only the scrubbed text of a message the app can't read is ever sent, and only after you see it.",
+            leading = { IconTile(CcIcons.Lock) },
         )
     }
 }
@@ -269,39 +230,216 @@ internal fun reviewSupporting(count: Int): String = when (count) {
 }
 
 /**
- * The on-device promise, set as a caption under the data card rather than a row: it is a statement, not a control,
- * so it has no tile, no tint and no touch target.
+ * Catalog and SMS-format sync. The status cross-fades when it changes (checking → up to date or failed), the action
+ * cross-fades to its spinner while it runs, and the result lands with a confirm or reject haptic.
  */
 @Composable
-private fun PrivacyNote(modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.sm, bottom = Spacing.sm).semantics(mergeDescendants = true) {},
-        verticalAlignment = Alignment.Top,
-    ) {
-        Icon(
-            CcIcons.Lock,
-            contentDescription = null,
-            Modifier.padding(top = 2.dp).size(14.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.width(Spacing.sm))
+private fun SyncCard(sync: SyncRow, onSyncNow: () -> Unit, modifier: Modifier = Modifier) {
+    val haptics = rememberHaptics()
+    val wasRunning = remember { booleanArrayOf(sync.running) }
+    LaunchedEffect(sync.running, sync.health) {
+        if (wasRunning[0] && !sync.running) {
+            if (sync.health == SyncHealth.Failed) haptics.reject() else haptics.confirm()
+        }
+        wasRunning[0] = sync.running
+    }
+    CcCard(modifier, contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
+        ContentSwap(sync.health, label = "syncStatus") { health ->
+            val (icon, tone) = when (health) {
+                SyncHealth.UpToDate -> CcIcons.CheckCircle to Tone.Positive
+                SyncHealth.Checking -> CcIcons.Refresh to Tone.Accent
+                SyncHealth.Failed -> CcIcons.Alert to Tone.Negative
+                SyncHealth.NoCatalog -> CcIcons.Alert to Tone.Warning
+                SyncHealth.NeverChecked -> CcIcons.Info to Tone.Neutral
+            }
+            NoteRow(title = sync.headline, body = sync.detail, caption = sync.lastSync, leading = { IconTile(icon, tone = tone) })
+        }
+        Hairline(Modifier.padding(start = TileRowInset, end = Spacing.lg))
+        ContentSwap(sync.running, label = "syncAction") { running ->
+            ActionRow(
+                label = if (sync.health == SyncHealth.Failed) "Try again" else "Check for updates",
+                icon = CcIcons.Refresh,
+                onClick = { haptics.tap(); onSyncNow() },
+                busy = running,
+                busyLabel = "Checking…",
+            )
+        }
+    }
+}
+
+/** Each credit card's statement day, in words; tap to set it. Estimates say so; confidence figures stay in Advanced. */
+@Composable
+private fun CardsCard(cycles: List<CycleRow>, onEdit: (CycleRow) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        if (cycles.isEmpty()) {
+            InlineEmpty("Each credit card the app finds in your SMS shows its statement day here.")
+            return@Column
+        }
+        CardGroup(cycles, dividerInset = GlyphRowInset) { c ->
+            ListRow(
+                headline = c.glyphName,
+                supporting = c.summary,
+                caption = c.datesLine,
+                leading = { CardGlyph(c.last4, c.instrumentId) },
+                showChevron = true,
+                onClick = { onEdit(c) },
+                onClickLabel = "Set statement day",
+            )
+        }
         Text(
-            buildAnnotatedString {
-                withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)) { append("Stored only on this phone, encrypted. ") }
-                append("Only the scrubbed text of a message the app can't read is ever sent, and only after you see it.")
-            },
+            "Worked out from your bank SMS. Tap a card to set its statement day yourself.",
+            Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.sm),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = CcTheme.colors.inkFaint,
         )
     }
 }
 
 /**
- * Shows or hides a section in place. A chevron, not a switch: nothing about the app changes, only what is on screen.
- * TalkBack hears a button with an "Expanded" or "Collapsed" state.
+ * The Advanced disclosure and what it reveals. The body springs open ([AnimatedReveal]); opening also reopens the
+ * screen's entrance burst, so the revealed sections rise in, staggered, and the confidence bars fill from empty.
  */
 @Composable
-private fun DisclosureRow(title: String, supporting: String, expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+private fun AdvancedSection(state: SettingsUiState, onAdvanced: (Boolean) -> Unit, onRefreshLlm: () -> Unit, modifier: Modifier = Modifier) {
+    val entrance = LocalEntrance.current
+    Column(modifier.fillMaxWidth()) {
+        CcCard(Modifier.gutter(), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
+            DisclosureRow(
+                title = "Diagnostics",
+                supporting = "Billing-cycle confidence, sync versions and the on-device model",
+                expanded = state.showAdvanced,
+                onToggle = {
+                    if (!state.showAdvanced) entrance?.reopen()
+                    onAdvanced(!state.showAdvanced)
+                },
+                expandLabel = "Show diagnostics",
+                collapseLabel = "Hide diagnostics",
+            )
+        }
+        AnimatedReveal(state.showAdvanced) {
+            Column {
+                ConfidenceSection(state.cycles, Modifier.entrance())
+                state.sync?.let { sync ->
+                    Column(Modifier.entrance()) {
+                        SectionTitle("Sync versions")
+                        CcCard(Modifier.gutter()) {
+                            KeyValueRow("SMS formats", sync.templates)
+                            KeyValueRow("Card catalog", sync.catalog)
+                        }
+                    }
+                }
+                Column(Modifier.entrance()) {
+                    SectionTitle("On-device model")
+                    LlmCard(state.llmRow, onRefreshLlm, Modifier.gutter())
+                }
+            }
+        }
+    }
+}
+
+/** How sure the estimator is of each statement day (D23: the only place this appears). */
+@Composable
+private fun ConfidenceSection(cycles: List<CycleRow>, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        SectionTitle("Billing-cycle confidence")
+        Text(
+            "How sure the app is of each card's statement day.",
+            Modifier.gutter().padding(bottom = Spacing.md),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (cycles.isEmpty()) {
+            InlineEmpty("Appears once the app has seen a credit card's statement or due-date SMS.", Modifier.gutter())
+        } else {
+            CardGroup(cycles, Modifier.gutter(), dividerInset = GlyphRowInset) { ConfidenceRow(it) }
+        }
+    }
+}
+
+@Composable
+private fun ConfidenceRow(c: CycleRow) {
+    val showFigure = c.confidenceLevel in setOf(ConfidenceLevel.High, ConfidenceLevel.Medium, ConfidenceLevel.Low)
+    val tone = when (c.confidenceLevel) {
+        ConfidenceLevel.High -> Tone.Positive
+        ConfidenceLevel.Medium -> Tone.Accent
+        else -> Tone.Warning
+    }
+    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.heightIn(min = Sizes.rowTwoLine).padding(RowPadding)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CardGlyph(c.last4, c.instrumentId)
+            Spacer(Modifier.width(Spacing.md))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(c.glyphName, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2)
+                Text(c.confidenceLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (showFigure) {
+                Spacer(Modifier.width(Spacing.md))
+                Text(
+                    c.confidence,
+                    style = CcTheme.numbers.row,
+                    color = if (c.confidenceLevel == ConfidenceLevel.Low) CcTheme.colors.warning else MaterialTheme.colorScheme.onSurface,
+                    softWrap = false,
+                )
+            }
+        }
+        Column(Modifier.padding(start = Sizes.cardGlyph + Spacing.md, top = Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            if (showFigure) ProgressBar(c.confidenceFraction, tone = tone)
+            Text(c.evidenceLine, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+        }
+    }
+}
+
+@Composable
+private fun LlmCard(llm: LlmRow, onRefresh: () -> Unit, modifier: Modifier = Modifier) {
+    val tone = if (llm.availability == LlmAvailability.AVAILABLE) Tone.Positive else Tone.Neutral
+    CcCard(modifier, contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
+        ContentSwap(llm.availability, label = "llmStatus") {
+            NoteRow(title = llm.headline, body = llm.detail, leading = { IconTile(CcIcons.Sparkle, tone = tone) })
+        }
+        Hairline(Modifier.padding(start = TileRowInset, end = Spacing.lg))
+        ContentSwap(llm.availability == null, label = "llmAction") { busy ->
+            ActionRow("Check again", CcIcons.Refresh, onRefresh, busy = busy, busyLabel = "Checking…")
+        }
+    }
+}
+
+/** App name and version, and the open-source licences of what the app bundles. */
+@Composable
+private fun AboutCard(about: AboutRow, onLicences: () -> Unit, modifier: Modifier = Modifier) {
+    CcCard(modifier, contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
+        ListRow(
+            headline = about.appName,
+            supporting = about.version,
+            leading = { IconTile(CcIcons.Cards, tone = Tone.Accent) },
+        )
+        Hairline(Modifier.padding(start = TileRowInset, end = Spacing.lg))
+        ListRow(
+            headline = "Open-source licences",
+            supporting = "Fonts bundled with the app",
+            leading = { IconTile(CcIcons.Info) },
+            showChevron = true,
+            onClick = onLicences,
+            onClickLabel = "Show licences",
+        )
+    }
+}
+
+/**
+ * Shows or hides content in place. A chevron, not a switch: nothing about the app changes, only what is on screen.
+ * The chevron turns on the standard curve with a toggle haptic; TalkBack hears "Expanded" or "Collapsed".
+ */
+@Composable
+private fun DisclosureRow(
+    title: String,
+    supporting: String?,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    expandLabel: String,
+    collapseLabel: String,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = RowPadding,
+) {
+    val haptics = rememberHaptics()
     val rotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         animationSpec = if (LocalReduceMotion.current) snap() else Motion.standard(Motion.MEDIUM),
@@ -310,140 +448,79 @@ private fun DisclosureRow(title: String, supporting: String, expanded: Boolean, 
     Row(
         modifier
             .fillMaxWidth()
-            .clickable(onClickLabel = if (expanded) "Hide advanced settings" else "Show advanced settings", role = Role.Button, onClick = onToggle)
+            .clickable(onClickLabel = if (expanded) collapseLabel else expandLabel, role = Role.Button) { haptics.toggle(!expanded); onToggle() }
             .semantics(mergeDescendants = true) { stateDescription = if (expanded) "Expanded" else "Collapsed" }
-            .heightIn(min = Sizes.rowTwoLine)
-            .padding(RowPadding),
+            .heightIn(min = if (supporting == null) Sizes.rowMin else Sizes.rowTwoLine)
+            .padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            Text(supporting, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            supporting?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Spacer(Modifier.width(Spacing.md))
-        Icon(
-            CcIcons.ChevronDown,
-            contentDescription = null,
-            Modifier.size(20.dp).graphicsLayer { rotationZ = rotation },
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Icon(CcIcons.ChevronDown, contentDescription = null, Modifier.size(20.dp).graphicsLayer { rotationZ = rotation }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
-@Composable
-private fun UpdatesCard(sync: SyncRow, onSyncNow: () -> Unit, modifier: Modifier = Modifier) {
-    val (icon, tone) = when (sync.health) {
-        SyncHealth.UpToDate -> CcIcons.CheckCircle to Tone.Positive
-        SyncHealth.Checking -> CcIcons.Refresh to Tone.Accent
-        SyncHealth.Failed -> CcIcons.Alert to Tone.Negative
-        SyncHealth.NoCatalog -> CcIcons.Alert to Tone.Warning
-        SyncHealth.NeverChecked -> CcIcons.Info to Tone.Neutral
-    }
-    CcCard(modifier, contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
-        NoteRow(
-            title = sync.headline,
-            body = sync.detail,
-            caption = sync.lastSync,
-            leading = { IconTile(icon, tone = tone) },
-        )
-        Hairline(Modifier.padding(start = TileInset, end = Spacing.lg))
-        ActionRow(
-            label = if (sync.health == SyncHealth.Failed) "Try again" else "Check for updates",
-            icon = CcIcons.Refresh,
-            onClick = onSyncNow,
-            busy = sync.running,
-            busyLabel = "Checking…",
-        )
-    }
-}
+// ----- Sheets ----------------------------------------------------------------------------------------------------------
 
-@Composable
-private fun CycleCard(c: CycleRow, onEdit: () -> Unit, onUseEstimate: () -> Unit, modifier: Modifier = Modifier) {
-    val userSet = c.confidenceLevel == ConfidenceLevel.UserSet
-    val noData = c.confidenceLevel == ConfidenceLevel.NoData
-    val barTone = when (c.confidenceLevel) {
-        ConfidenceLevel.High -> Tone.Positive
-        ConfidenceLevel.Medium -> Tone.Accent
-        else -> Tone.Warning
-    }
-    // The text actions at the bottom bring their own 48dp touch height, so the card's bottom padding is trimmed to match the top.
-    CcCard(modifier, contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg, bottom = Spacing.xs), spacing = Spacing.md) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CycleGlyph(c)
-            Spacer(Modifier.width(Spacing.md))
-            Text(
-                c.cardName,
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+/** Reads a licence text from the app's assets, off the main thread. */
+private suspend fun readAsset(context: android.content.Context, path: String): String =
+    withContext(Dispatchers.IO) { context.assets.open(path).bufferedReader().use { it.readText() } }
 
-        Row(Modifier.padding(top = Spacing.xs), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-            StackedValue("Statement day", c.statementDayShort, Modifier.weight(1f))
-            when {
-                userSet -> StackedValue("Source", "Set by you", Modifier.weight(1f))
-                noData -> StackedValue("Confidence", "None yet", Modifier.weight(1f), valueColor = CcTheme.colors.warning)
-                c.confidenceLevel == ConfidenceLevel.Low -> StackedValue("Confidence", "${c.confidence} · Low", Modifier.weight(1f), valueColor = CcTheme.colors.warning)
-                else -> StackedValue("Confidence", c.confidence, Modifier.weight(1f))
-            }
-        }
-        if (noData) {
-            Text(c.evidence, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
-        } else if (!userSet) {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                ProgressBar(c.confidenceFraction, tone = barTone)
-                Text(
-                    "${c.evidence} · ${c.method}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CcTheme.colors.inkFaint,
+/**
+ * The bundled fonts' licences: one disclosure row per font; opening one springs its full licence text open (read from
+ * assets/licenses/fonts/ when first shown). [readText] is replaceable for screenshots.
+ */
+@Composable
+internal fun LicencesSheet(
+    licences: List<LicenceRow>,
+    modifier: Modifier = Modifier,
+    initiallyOpen: String? = null,
+    readText: (suspend (String) -> String)? = null,
+) {
+    val context = LocalContext.current
+    val read: suspend (String) -> String = readText ?: { readAsset(context, it) }
+    var open by rememberSaveable { mutableStateOf(initiallyOpen) }
+    SheetContent(
+        title = "Open-source licences",
+        supporting = "${SettingsPresenter.APP_NAME} bundles these fonts under the SIL Open Font License 1.1.",
+        modifier = modifier,
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            licences.forEachIndexed { i, l ->
+                if (i > 0) Hairline()
+                DisclosureRow(
+                    title = l.name,
+                    supporting = l.summary,
+                    expanded = open == l.id,
+                    onToggle = { open = if (open == l.id) null else l.id },
+                    expandLabel = "Show the ${l.name} licence",
+                    collapseLabel = "Hide the ${l.name} licence",
+                    contentPadding = PaddingValues(vertical = Spacing.md),
                 )
+                AnimatedReveal(open == l.id) { LicenceText(l.assetPath, read) }
             }
-        } else {
-            Text(
-                "Your day is used instead of the estimate.",
-                style = MaterialTheme.typography.bodySmall,
-                color = CcTheme.colors.inkFaint,
-            )
-        }
-
-        if (c.nextStatement != null || c.nextDue != null || c.graceDays != null) {
-            Hairline(Modifier.padding(vertical = Spacing.xxs))
-            c.nextStatement?.let { KeyValueRow("Next statement", it) }
-            c.nextDue?.let { KeyValueRow("Next payment due", it) }
-            c.graceDays?.let { KeyValueRow("Grace period", it) }
-        }
-
-        // Text actions sit flush with the content edge: pull them left by their own inner padding.
-        Row(Modifier.offset(x = -Spacing.md), verticalAlignment = Alignment.CenterVertically) {
-            TextAction(if (userSet) "Change day" else "Set statement day", onEdit)
-            if (userSet) TextAction("Use estimate", onUseEstimate)
         }
     }
 }
 
-/** The card's glyph, in the colour it has on every screen (only hidden cards are drawn uncoloured). */
 @Composable
-private fun CycleGlyph(c: CycleRow) {
-    CardGlyph(c.last4, c.instrumentId)
-}
-
-@Composable
-private fun LlmCard(llm: LlmRow, onRefresh: () -> Unit, modifier: Modifier = Modifier) {
-    val tone = when (llm.availability) {
-        LlmAvailability.AVAILABLE -> Tone.Positive
-        else -> Tone.Neutral
-    }
-    CcCard(modifier, contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
-        NoteRow(
-            title = llm.headline,
-            body = llm.detail,
-            leading = { IconTile(CcIcons.Sparkle, tone = tone) },
-        )
-        Hairline(Modifier.padding(start = TileInset, end = Spacing.lg))
-        ActionRow("Check again", CcIcons.Refresh, onRefresh, busy = llm.availability == null, busyLabel = "Checking…")
+private fun LicenceText(path: String, read: suspend (String) -> String) {
+    val text by produceState<String?>(null, path) { value = runCatching { read(path) }.getOrElse { "The licence text could not be read." } }
+    Box(
+        Modifier.fillMaxWidth().padding(bottom = Spacing.md)
+            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(Radii.md))
+            .padding(Spacing.md),
+    ) {
+        ContentSwap(text, label = "licence") { t ->
+            if (t == null) {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) { repeat(4) { SkeletonLine(0.9f - it * 0.15f, height = 10.dp) } }
+            } else {
+                Text(t.trim(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
@@ -483,35 +560,36 @@ internal fun StatementDaySheet(row: CycleRow, onSave: (Int?) -> Unit, onUseEstim
     }
 }
 
-/** Loading: the same blocks as the content, so nothing jumps when data arrives. */
+/** Loading: the same groups as the content, so nothing jumps when data arrives; it fades out as content rises in. */
 @Composable
-private fun SettingsSkeleton() {
+private fun SettingsSkeleton(modifier: Modifier = Modifier) {
     Column(
-        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading settings" },
+        modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading settings" },
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        SkeletonLine(0.3f, Modifier.gutter().padding(top = Spacing.lg), height = 16.dp)
-        CcCard(Modifier.gutter(), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
-            SkeletonSettingRow(0.5f, 0.7f)
+        SkeletonLine(0.3f, Modifier.gutter().padding(top = Spacing.xl), height = 12.dp)
+        CcCard(Modifier.gutter()) {
+            SkeletonLine(0.25f, height = 14.dp)
+            Box(Modifier.fillMaxWidth().heightIn(min = Sizes.touch).skeleton(RoundedCornerShape(50)))
         }
-        SkeletonLine(0.85f, Modifier.gutter().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.xs), height = 10.dp)
-        SkeletonLine(0.6f, Modifier.gutter().padding(start = Spacing.lg, end = Spacing.lg), height = 10.dp)
-        SkeletonLine(0.24f, Modifier.gutter().padding(top = Spacing.lg), height = 16.dp)
+        SkeletonLine(0.36f, Modifier.gutter().padding(top = Spacing.xl), height = 12.dp)
         CcCard(Modifier.gutter(), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
-            SkeletonSettingRow(0.4f, 0.3f)
+            SkeletonSettingRow(0.5f, 0.3f)
+            SkeletonSettingRow(0.4f, 0.8f)
+        }
+        SkeletonLine(0.3f, Modifier.gutter().padding(top = Spacing.xl), height = 12.dp)
+        CcCard(Modifier.gutter(), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
+            SkeletonSettingRow(0.35f, 0.45f)
             SkeletonSettingRow(0.45f, null)
-        }
-        CcCard(Modifier.gutter().padding(top = Spacing.lg), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
-            SkeletonSettingRow(0.5f, 0.75f)
         }
     }
 }
 
-/** Placeholder for a settings row: tile, title line, optional supporting line. No trailing amount, unlike [SkeletonRow]. */
+/** Placeholder for a settings row: tile, title line, optional supporting line. */
 @Composable
 private fun SkeletonSettingRow(title: Float, supporting: Float?) {
-    Row(Modifier.fillMaxWidth().padding(RowPadding), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(40.dp).skeleton(RoundedCornerShape(12.dp)))
+    Row(Modifier.fillMaxWidth().heightIn(min = Sizes.rowTwoLine).padding(RowPadding), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(Sizes.leading).skeleton(RoundedCornerShape(Sizes.leading * 0.32f)))
         Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             SkeletonLine(title, height = 14.dp)
@@ -520,7 +598,7 @@ private fun SkeletonSettingRow(title: Float, supporting: Float?) {
     }
 }
 
-@Preview(name = "Settings", widthDp = 360, heightDp = 1800)
+@Preview(name = "Settings", widthDp = 360, heightDp = 2000)
 @Composable
 private fun SettingsPreview() {
     PreviewSurface { SettingsScreen(SettingsPreviewStates.advanced) }

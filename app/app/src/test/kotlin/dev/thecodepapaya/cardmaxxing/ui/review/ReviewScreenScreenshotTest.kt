@@ -1,13 +1,17 @@
 package dev.thecodepapaya.cardmaxxing.ui.review
 
-import dev.thecodepapaya.cardmaxxing.ui.design.ScreenshotTest
 import android.app.Application
 import androidx.compose.runtime.Composable
-import dev.thecodepapaya.cardmaxxing.ui.design.SheetPreview
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.ui.design.PHONE_QUALIFIERS
+import dev.thecodepapaya.cardmaxxing.ui.design.ScreenshotTest
+import dev.thecodepapaya.cardmaxxing.ui.design.SheetPreview
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.ReviewFakeData
-import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.ui.source.UploadResult
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -15,9 +19,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The review screen in every state, in dark, light and at font scale 1.3 (both themes).
- * Record with `./gradlew :app:recordRoborazziDebug --tests '*ReviewScreenScreenshotTest*'`;
- * PNGs: app/build/outputs/roborazzi/review_<state>_<variant>.png.
+ * The review screen in every state, in dark, light and at font scale 1.3 (both themes), plus filmstrips of its own
+ * motion. Record with `./gradlew :app:recordRoborazziDebug --tests '*ReviewScreenScreenshotTest*'`;
+ * PNGs: app/build/outputs/roborazzi/review_<state>_<variant>.png and motion_review_<name>.png.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -25,15 +29,17 @@ import org.robolectric.annotation.GraphicsMode
 class ReviewScreenScreenshotTest : ScreenshotTest() {
     private val full = ReviewPresenter.build(ReviewFakeData.queue, FakeData.TODAY)
     private val short = ReviewPresenter.build(FakeData.review, FakeData.TODAY)
+    private val safe = ScrubPreview(short[0].id, short[0].body, ReviewFakeData.SCRUBBED, 5, unsafe = false)
 
     /** The whole queue on one tall page, so every card can be checked. */
-    @Config(qualifiers = "w360dp-h1700dp-xhdpi")
-    @Test fun populated() = captureVariants("review_populated", heightDp = 1700) {
-        ReviewScreen(ReviewUiState(loading = false, items = full))
+    @Config(qualifiers = "w360dp-h1900dp-xhdpi")
+    @Test fun populated() = captureVariants("review_populated", heightDp = 1900) {
+        ReviewScreen(ReviewUiState(loading = false, items = full), onBack = {})
     }
 
+    /** The first screenful, with a scrub being prepared on the first card. */
     @Test fun populatedFold() = captureVariants("review_fold") {
-        ReviewScreen(ReviewUiState(loading = false, items = short, preparingId = RawSmsId("r1")), onBack = {})
+        ReviewScreen(ReviewUiState(loading = false, items = full, preparingId = RawSmsId("r1")), onBack = {})
     }
 
     @Test fun loading() = captureVariants("review_loading") { ReviewScreen(ReviewUiState(loading = true), onBack = {}) }
@@ -42,22 +48,74 @@ class ReviewScreenScreenshotTest : ScreenshotTest() {
 
     @Test fun error() = captureVariants("review_error") { ReviewScreen(ReviewUiState(loading = false, loadFailed = true), onBack = {}) }
 
-    @Config(qualifiers = "w360dp-h900dp-xhdpi")
-    @Test fun sheet() = captureVariants("review_sheet", heightDp = 900) {
-        SheetOver(ScrubPreview(short[0].id, short[0].body, ReviewFakeData.SCRUBBED, 5, unsafe = false), sending = false)
+    @Config(qualifiers = "w360dp-h1000dp-xhdpi")
+    @Test fun sheet() = captureVariants("review_sheet", heightDp = 1000) { SheetOver(safe) }
+
+    @Config(qualifiers = "w360dp-h1000dp-xhdpi")
+    @Test fun sheetConsented() = captureVariants("review_sheet_consented", heightDp = 1000) { SheetOver(safe, consented = true) }
+
+    @Config(qualifiers = "w360dp-h1000dp-xhdpi")
+    @Test fun sheetSending() = captureVariants("review_sheet_sending", heightDp = 1000) { SheetOver(safe, sending = true, consented = true) }
+
+    @Test fun sheetSent() = captureVariants("review_sheet_sent") { SheetOver(safe, outcome = ReviewPresenter.outcome(UploadResult.PARSED)) }
+
+    @Test fun sheetFailed() = captureVariants("review_sheet_failed") {
+        SheetOver(safe, outcome = ReviewPresenter.outcome(UploadResult.BACKEND_UNAVAILABLE))
     }
 
-    @Config(qualifiers = "w360dp-h900dp-xhdpi")
-    @Test fun sheetUnsafe() = captureVariants("review_sheet_unsafe", heightDp = 900) {
+    @Config(qualifiers = "w360dp-h1000dp-xhdpi")
+    @Test fun sheetUnsafe() = captureVariants("review_sheet_unsafe", heightDp = 1000) {
         val row = full.first { it.id == RawSmsId("r3") }
-        SheetOver(ScrubPreview(row.id, row.body, ReviewFakeData.SCRUBBED_UNSAFE, 4, unsafe = true), sending = false)
+        SheetOver(ScrubPreview(row.id, row.body, ReviewFakeData.SCRUBBED_UNSAFE, 4, unsafe = true))
+    }
+
+    // ----- Filmstrips ---------------------------------------------------------------------------------------------
+
+    /** Dismissing the middle card: it fades out quickly, the hero counts down and the cards below close up on a spring. */
+    @Test fun dismissFilmstrip() {
+        var items by mutableStateOf(full)
+        captureFilmstrip(
+            "review_dismiss",
+            frames = listOf(0L, 50L, 100L, 150L, 250L, 400L, 700L),
+            action = { items = items.filterNot { it.id == RawSmsId("r3") } },
+        ) {
+            ReviewScreen(ReviewUiState(loading = false, items = items), onBack = {})
+        }
+    }
+
+    /** The last message leaves: the card fades, then "All caught up" rises in and its glyph pops. */
+    @Test fun caughtUpFilmstrip() {
+        var items by mutableStateOf(short.take(1))
+        captureFilmstrip(
+            "review_caught_up",
+            frames = listOf(0L, 100L, 200L, 300L, 450L, 600L, 900L),
+            action = { items = emptyList() },
+        ) {
+            ReviewScreen(ReviewUiState(loading = false, items = items), onBack = {})
+        }
+    }
+
+    /** Send: the consent row turns into progress, then the result swaps in and its glyph pops. */
+    @Config(qualifiers = "w360dp-h1000dp-xhdpi")
+    @Test fun sendFilmstrip() {
+        var sending by mutableStateOf(false)
+        var outcome by mutableStateOf<SendOutcome?>(null)
+        captureFilmstrip(
+            "review_send",
+            frames = listOf(0L, 100L, 200L, 400L, 700L, 800L, 900L, 1050L, 1300L),
+            heightDp = 1000,
+            action = { sending = true },
+            events = mapOf(700L to { sending = false; outcome = ReviewPresenter.outcome(UploadResult.PARSED) }),
+        ) {
+            SheetOver(safe, sending = sending, outcome = outcome, consented = true)
+        }
     }
 
     /** The scrub sheet open over the queue, drawn in place (a modal sheet's own window is not captured). */
     @Composable
-    private fun SheetOver(p: ScrubPreview, sending: Boolean) {
+    private fun SheetOver(p: ScrubPreview, sending: Boolean = false, outcome: SendOutcome? = null, consented: Boolean = false) {
         SheetPreview(behind = { ReviewScreen(ReviewUiState(loading = false, items = short), onBack = {}) }) {
-            ScrubPreviewSheet(p, sending, onApprove = {}, onDecline = {})
+            ScrubPreviewSheet(p, sending, onApprove = {}, onDecline = {}, outcome = outcome, initiallyConsented = consented)
         }
     }
 }

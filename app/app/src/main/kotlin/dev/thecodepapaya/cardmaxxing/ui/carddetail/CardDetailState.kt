@@ -85,6 +85,9 @@ data class CycleSection(
     val statementDate: String? = null,
     /** [predictedStatementDate] without a year ("5 Jan"), for tight spaces. */
     val predictedStatementShort: String = predictedStatementDate,
+    /** The cycle's first and last day without a year ("6 Dec", "5 Jan"), for the ends of the cycle bar. */
+    val cycleStartShort: String = "",
+    val cycleEndShort: String = "",
 )
 
 /**
@@ -159,6 +162,9 @@ data class CardDetailUiState(
     val last4: String = "",
     /** The card catalog has not downloaded yet, so product names and benefits are not known. */
     val catalogMissing: Boolean = false,
+    /** [subtitle]'s parts, drawn stacked beside the card plate: the kind ("Credit card", null when the title already says it) and the issuer. */
+    val kindLabel: String? = null,
+    val issuer: String? = null,
 ) {
     val isCreditCard: Boolean get() = kind == InstrumentKind.CREDIT_CARD
     /** Bank accounts have no benefits section. */
@@ -346,6 +352,8 @@ object CardDetailPresenter {
                     statementTotal = stated?.totalDue?.let(Format::money),
                     statementDate = stated?.statementDate?.let { Format.date(it, today) },
                     predictedStatementShort = f.statementDate.format(dayMonth),
+                    cycleStartShort = f.cycle.start.format(dayMonth),
+                    cycleEndShort = f.cycle.end.format(dayMonth),
                 )
             } else {
                 hint = "Statement day not known yet. It is estimated from statement SMS, or you can set it in Settings › Advanced."
@@ -362,14 +370,17 @@ object CardDetailPresenter {
 
         val name = names.of(i)
         val title = names.full(i)
+        val kindLabel = Format.instrumentKind(i.kind).takeIf { !it.equals(title, ignoreCase = true) }
+        val issuer = names.issuerName(i)
         return CardDetailUiState(
             loading = false,
             id = id,
             name = name,
             title = title,
             // Without a catalog the title falls back to the kind ("Credit card"); do not say it twice.
-            subtitle = listOfNotNull(Format.instrumentKind(i.kind).takeIf { !it.equals(title, ignoreCase = true) }, names.issuerName(i))
-                .joinToString(" · "),
+            subtitle = listOfNotNull(kindLabel, issuer).joinToString(" · "),
+            kindLabel = kindLabel,
+            issuer = issuer,
             productName = product?.name,
             needsMapping = catalog != null && i.isCard && i.productId == null,
             balances = balances.filter { it.anchor.instrumentId == id }.sortedBy { it.anchor.kind }.map { balanceRow(it, names, now) },

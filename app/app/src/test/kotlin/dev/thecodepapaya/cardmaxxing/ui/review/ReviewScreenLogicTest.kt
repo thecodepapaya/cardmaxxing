@@ -97,7 +97,37 @@ class ReviewScreenLogicTest {
         assertFalse(vm.state.value.sending)
         vm.approve()
         assertFalse(vm.state.value.sending)
+        // The sheet stays open on the result until the user closes it.
+        assertEquals(RawSmsId("r1"), vm.state.value.preview?.id)
+        assertEquals(Tone.Positive, vm.state.value.outcome?.tone)
+        assertTrue(vm.state.value.outcome!!.sent)
+        vm.approve() // a second tap on a finished send does nothing
+        vm.closePreview()
         assertNull(vm.state.value.preview)
+        assertNull(vm.state.value.outcome)
+    }
+
+    @Test fun outcomesSayWhatHappenedAndWhetherItWasSent() {
+        val ok = ReviewPresenter.outcome(dev.thecodepapaya.cardmaxxing.ui.source.UploadResult.PARSED)
+        assertTrue(ok.sent)
+        assertEquals(Tone.Positive, ok.tone)
+        val down = ReviewPresenter.outcome(dev.thecodepapaya.cardmaxxing.ui.source.UploadResult.BACKEND_UNAVAILABLE)
+        assertFalse(down.sent)
+        assertEquals(Tone.Negative, down.tone)
+        assertTrue(ReviewPresenter.outcome(dev.thecodepapaya.cardmaxxing.ui.source.UploadResult.STILL_QUEUED).sent)
+        assertFalse(ReviewPresenter.outcome(dev.thecodepapaya.cardmaxxing.ui.source.UploadResult.NOT_PROCESSED).sent)
+        assertFalse(ReviewPresenter.sendFailed.sent)
+    }
+
+    @Test fun heroCountsWhatWaitsForTheOwner() {
+        val full = ReviewUiState(loading = false, items = ReviewPresenter.build(ReviewFakeData.queue, FakeData.TODAY))
+        assertEquals("3", full.heroCount)
+        assertEquals("waiting for your OK", full.heroLabel)
+        val onlyOther = ReviewPresenter.build(FakeData.review.drop(1), FakeData.TODAY)
+        assertEquals("1", ReviewPresenter.heroCount(onlyOther))
+        assertEquals("message kept on this phone", ReviewPresenter.heroLabel(onlyOther))
+        assertEquals("5 replaced", ScrubPreview(RawSmsId("r1"), "", "", 5, false).replacedChip)
+        assertEquals("Blocked", ScrubPreview(RawSmsId("r1"), "", "", 5, true).replacedChip)
     }
 
     @Test fun dismissConfirmsWithASnackbar() = runTest(dispatcher) {
@@ -106,6 +136,7 @@ class ReviewScreenLogicTest {
         collect(vm.state)
         vm.dismiss(RawSmsId("r2"))
         assertEquals("Dismissed. The message stays stored on this phone", vm.state.value.message)
+        assertFalse(vm.state.value.messageFailed)
         assertEquals(listOf(RawSmsId("r1")), vm.state.value.items.map { it.id })
     }
 

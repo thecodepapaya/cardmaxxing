@@ -4,6 +4,8 @@ import dev.thecodepapaya.cardmaxxing.ui.design.ScreenshotTest
 import android.app.Application
 import dev.thecodepapaya.cardmaxxing.ui.preview.CardDetailSamples
 import org.junit.Test
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -33,4 +35,23 @@ class CardDetailScreenshotTest : ScreenshotTest() {
     @Test fun loading() = shot("loading", 800, CardDetailSamples.loading)
     @Test fun error() = shot("error", 800, CardDetailSamples.error)
     @Test fun notFound() = shot("not_found", 800, CardDetailSamples.notFound)
+
+    /** The payment card with "Statement details" open. */
+    @Test fun paymentDetails() =
+        captureVariants("carddetail_payment_details", heightDp = 1200) { CardDetailScreen(CardDetailSamples.credit, onBack = {}, paymentDetailsOpen = true) }
+
+    /** The screen opening: title, the plate dealt in from the right, hero count-up, cycle bar fill, tiles rising. */
+    @Test fun entranceFilmstrip() = captureFilmstrip(
+        "carddetail_entrance",
+        frames = listOf(0L, 60L, 120L, 200L, 300L, 450L, 700L, 1000L),
+        heightDp = 760,
+    ) { CardDetailScreen(CardDetailSamples.credit, onBack = {}) }
+
+    /** "Statement details" springing open inside the payment card, the chevron turning over. */
+    @Test fun paymentDetailsFilmstrip() = captureFilmstrip(
+        "carddetail_payment_details",
+        frames = listOf(0L, 50L, 100L, 150L, 250L, 400L, 700L),
+        heightDp = 1150,
+        action = { composeRule.onNodeWithTag(PAYMENT_DETAILS_TAG).performClick() },
+    ) { CardDetailScreen(CardDetailSamples.credit, onBack = {}) }
 }

@@ -32,8 +32,11 @@ data class ProgressStep(val label: String, val state: StepState, val detail: Str
  */
 enum class OnboardingPhase { Intro, Setup }
 
-/** What a button on this screen does; the route maps each to a callback. */
-enum class OnboardingAction { RequestPermission, OpenSettings, Finish, Retry }
+/**
+ * What a button on this screen does; the route maps each to a callback. [Next] moves the intro from the example to
+ * the privacy promise; the screen handles it itself.
+ */
+enum class OnboardingAction { RequestPermission, OpenSettings, Finish, Retry, Next }
 
 @Immutable
 data class ActionUi(val label: String, val action: OnboardingAction)
@@ -44,9 +47,19 @@ enum class PointIcon { Lock, Message, Send, Shield, Catalog, Formats, Llm }
 @Immutable
 data class PrivacyPoint(val key: String, val icon: PointIcon, val title: String, val body: String)
 
-/** A synthetic bank SMS and what the app makes of it: shown on the intro so "what it does" is concrete. */
+/**
+ * A synthetic bank SMS and what the app makes of it: shown on the intro so "what it does" is concrete. [marks] are the
+ * character ranges of [sms] the app reads (amount, card digits, merchant, date), highlighted in that order.
+ */
 @Immutable
-data class ExampleUi(val sms: String, val merchant: String, val detail: String, val amount: String)
+data class ExampleUi(
+    val sms: String,
+    val merchant: String,
+    val detail: String,
+    val amount: String,
+    val sender: String = "NWBANK",
+    val marks: List<IntRange> = emptyList(),
+)
 
 /** A notice above the setup content (sync failure) or on the intro (permission refused). */
 @Immutable
@@ -80,6 +93,8 @@ data class InboxUi(
     val count: String? = null,
     val countLabel: String? = null,
     val fraction: Float? = null,
+    /** "32%" beside the bar while reading with a known total. */
+    val percent: String? = null,
     val title: String? = null,
     val body: String? = null,
     val action: ActionUi? = null,
@@ -110,20 +125,20 @@ data class OnboardingUiState(
 
 object OnboardingPresenter {
 
-    /** Why the app asks for SMS access and what it promises. Shown before the system dialog. */
+    /**
+     * Why the app asks for SMS access and what it promises, on the second intro step, before the system dialog.
+     * Each must stay true to how the app works: SMS is read and kept (encrypted) on the phone, only bank messages
+     * are kept, and nothing is sent without consent, then only a scrubbed copy the user has seen.
+     */
     val privacyPoints: List<PrivacyPoint> = listOf(
         PrivacyPoint(
-            "kept", PointIcon.Lock, "Read and kept on this phone",
-            "Only bank messages are kept, and they're encrypted.",
-        ),
-        PrivacyPoint(
-            "ignored", PointIcon.Message, "Everything else is ignored",
-            "OTPs, offers and personal messages are never stored.",
+            "kept", PointIcon.Lock, "Kept on this phone, encrypted",
+            "Only bank messages are kept. OTPs, offers and personal messages are never stored.",
         ),
         PrivacyPoint(
             "scrubbed", PointIcon.Send, "Nothing is sent without your OK",
-            "If a bank message has an unfamiliar format, you can send a scrubbed copy to learn it. Amounts, card and " +
-                "account digits, names, references and dates are replaced first, and you see the text before it goes.",
+            "An unfamiliar bank format can be shared as a scrubbed copy: amounts, digits, names and dates are " +
+                "replaced, and you see it before it goes.",
         ),
         PrivacyPoint(
             "account", PointIcon.Shield, "No account, no sign-in",
@@ -131,16 +146,38 @@ object OnboardingPresenter {
         ),
     )
 
+    private const val EXAMPLE_SMS = "INR 1,249.00 spent on NWB Card XX4821 at NORTHWIND CAFE on 21-Dec-26. Avl lmt INR 84,210.00"
+
+    private fun mark(text: String, part: String): IntRange {
+        val i = text.indexOf(part)
+        require(i >= 0) { "$part not in the example" }
+        return i until i + part.length
+    }
+
     /** Synthetic example: fake bank, fake card digits, fake merchant. */
     val example = ExampleUi(
-        sms = "INR 1,249.00 spent on NWB Card XX4821 at NORTHWIND CAFE on 21-Dec-26. Avl lmt INR 84,210.00",
+        sms = EXAMPLE_SMS,
         merchant = "Northwind Cafe",
         detail = "NWB x4821 · 21 Dec",
         amount = "₹1,249",
+        marks = listOf("INR 1,249.00", "XX4821", "NORTHWIND CAFE", "21-Dec-26").map { mark(EXAMPLE_SMS, it) },
     )
 
+    /** Under the example: where the work happens. */
+    const val EXAMPLE_CAPTION = "Worked out on this phone"
+
+    /** The intro's first step moves on to the privacy promise. */
+    val next = ActionUi("Get started", OnboardingAction.Next)
+
+    /** Second intro step: title and subtitle over [privacyPoints]. */
+    const val PRIVACY_TITLE = "Private by design"
+    const val PRIVACY_SUBTITLE = "Your SMS is read on this phone, not on a server."
+
     const val PERMISSION_NOTE =
-        "Next, Android asks to let the app read and receive SMS: reading imports past bank messages, receiving tracks new ones."
+        "Android asks next. Reading imports past bank SMS; receiving tracks new ones."
+
+    /** Label over the inbox import figure. */
+    const val INBOX_LABEL = "Past bank SMS"
 
     const val FOOTER =
         "Messages stay on this phone. Anything sent to learn a new format is scrubbed and shown to you first."
@@ -225,7 +262,7 @@ object OnboardingPresenter {
             canFinish = canFinish,
             phase = OnboardingPhase.Intro,
             title = "Track every card",
-            subtitle = "Spend, dues, balances and benefits, worked out on this phone from the SMS your bank already sends.",
+            subtitle = "Spend, dues and benefits, worked out from the SMS your bank already sends.",
             notice = notice,
             primary = primary,
             primaryEmphasis = true,
@@ -323,6 +360,7 @@ object OnboardingPresenter {
                     count = count(b.processed),
                     countLabel = if (total != null) "of ${count(total)} messages read" else plural(b.processed, "message read so far", "messages read so far"),
                     fraction = total?.let { (b.processed.toFloat() / it).coerceIn(0f, 1f) },
+                    percent = total?.let { "${(b.processed.toLong() * 100 / it).coerceIn(0, 100)}%" },
                 )
             }
             is BackfillProgress.Done ->

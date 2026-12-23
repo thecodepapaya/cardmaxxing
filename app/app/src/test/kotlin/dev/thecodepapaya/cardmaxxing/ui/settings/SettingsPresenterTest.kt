@@ -43,4 +43,33 @@ class SettingsPresenterTest {
         assertEquals("1 waiting for you", reviewSupporting(1))
         assertEquals("2 waiting for you", reviewSupporting(2))
     }
+
+    @Test fun cardsGroupLinesSayEstimatedOrSetByYou() {
+        val rows = SettingsPresenter.cycleRows(
+            f.catalog,
+            f.instruments.map { if (it.id == f.HARBOR) it.copy(statementDayOverride = 14) else it },
+            f.cycles,
+            f.TODAY,
+        )
+        val harbor = rows.first { it.instrumentId == f.HARBOR }
+        assertEquals("Statement on the 14th · Set by you", harbor.summary)
+        val aurora = rows.first { it.instrumentId == f.AURORA }
+        assertEquals("Statement on the 5th · Estimated", aurora.summary)
+        assertEquals("Next statement 5 Jan · Due 23 Dec", aurora.datesLine)
+        assertTrue(aurora.evidenceLine.endsWith("From statement SMS"))
+        assertFalse(aurora.glyphName.contains(aurora.last4))
+        assertEquals("Statement day not known yet", rows.first { it.instrumentId == f.NEW_CARD }.summary)
+    }
+
+    @Test fun aboutShowsAppNameAndVersion() {
+        val about = SettingsPresenter.aboutRow("0.1.0")
+        assertEquals("CardMaxxing", about.appName)
+        assertEquals("Version 0.1.0", about.version)
+    }
+
+    @Test fun licencesPointAtBundledFontTexts() {
+        val paths = SettingsPresenter.licences.map { it.assetPath }
+        assertEquals(listOf("licenses/fonts/Inter-OFL.txt", "licenses/fonts/Manrope-OFL.txt"), paths)
+        paths.forEach { assertTrue(it, java.io.File("src/main/assets/$it").exists()) }
+    }
 }

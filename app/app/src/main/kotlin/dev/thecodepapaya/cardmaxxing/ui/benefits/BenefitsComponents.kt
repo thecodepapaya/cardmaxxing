@@ -33,10 +33,20 @@ import androidx.compose.ui.unit.dp
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
-import dev.thecodepapaya.cardmaxxing.ui.carddetail.BenefitRowCard
+import androidx.compose.material3.Icon
+import androidx.compose.ui.semantics.Role
+import dev.thecodepapaya.cardmaxxing.theme.Radii
+import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedCount
+import dev.thecodepapaya.cardmaxxing.ui.design.BenefitItem
+import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
+import dev.thecodepapaya.cardmaxxing.ui.design.EarnCapProgress
+import dev.thecodepapaya.cardmaxxing.ui.design.ThresholdProgress
+import dev.thecodepapaya.cardmaxxing.ui.design.Tone
+import dev.thecodepapaya.cardmaxxing.ui.design.colors
+import dev.thecodepapaya.cardmaxxing.ui.design.raisedSurface
+import dev.thecodepapaya.cardmaxxing.ui.design.tone
+import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
 import dev.thecodepapaya.cardmaxxing.ui.design.cardColor
-import dev.thecodepapaya.cardmaxxing.ui.design.BenefitCard
-import dev.thecodepapaya.cardmaxxing.ui.design.CardShape
 import dev.thecodepapaya.cardmaxxing.ui.design.CcCard
 import dev.thecodepapaya.cardmaxxing.ui.design.IconTile
 import dev.thecodepapaya.cardmaxxing.ui.design.RowPadding
@@ -55,18 +65,118 @@ private val PillShape = RoundedCornerShape(percent = 50)
 internal val LOUNGE_DIVIDER_INSET = TileRowInset
 
 /**
- * One benefit on one of the user's cards: the shared [BenefitRowCard] (the same card Card detail and Home draw) with
- * the card's name under the title and, for an available lounge visit, the one-tap log.
+ * One benefit on one of the user's cards as the design system's compact [BenefitItem]: the same [BenefitRow] that
+ * Card detail and Home draw (glyph, tone, count, gate or earn progress, caption), the card's name under the title,
+ * the engine's reason shortened by the presenter ([CardBenefitRow.reason]) behind a tap, and for an available lounge
+ * visit the one-tap log.
  */
 @Composable
-internal fun CardBenefitCard(row: CardBenefitRow, onLog: (InstrumentId, BenefitType, String) -> Unit, modifier: Modifier = Modifier) {
-    BenefitRowCard(
-        row.benefit,
-        modifier,
-        cardLabel = row.cardLabel,
-        cardName = row.cardName,
-        onLogUse = { onLog(row.instrumentId, row.type, row.cardName) },
+internal fun CardBenefitItem(
+    row: CardBenefitRow,
+    expanded: Boolean,
+    onToggle: (String) -> Unit,
+    onLog: (InstrumentId, BenefitType, String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val b = row.benefit
+    val gate = b.gate
+    val earnValue = b.earnValue
+    BenefitItem(
+        title = b.title,
+        status = b.statusLabel,
+        explanation = row.reason,
+        expanded = expanded,
+        onToggle = { onToggle(row.key) },
+        modifier = modifier,
+        statusTone = b.status.tone(),
+        icon = b.type.icon(),
+        cardName = row.cardLabel,
+        count = b.count,
+        countCaption = b.countCaption,
+        caption = b.caption,
+        progress = when {
+            gate != null -> {
+                { ThresholdProgress(gate.spent, gate.threshold, gate.fraction, gate.met, remaining = gate.remaining, window = gate.window.ifBlank { null }) }
+            }
+            earnValue != null -> {
+                { EarnCapProgress(earnValue, b.earnRest, b.earnFraction, capped = b.status == EntitlementStatus.CAPPED) }
+            }
+            else -> null
+        },
+        actionLabel = if (b.canLogUse) "Log a visit" else null,
+        onAction = if (b.canLogUse) ({ onLog(row.instrumentId, row.type, row.cardName) }) else null,
+        actionDescription = if (b.canLogUse) "Log a lounge visit on ${row.cardName}" else null,
     )
+}
+
+/**
+ * The screen's hero: lounge visits available now, airport and railway side by side, each a large rolling count
+ * (counts up on entrance, rolls down when a visit is logged) over its few-word status. The status is accent while a
+ * visit is available ("On 3 cards"), faint otherwise ("₹14,000 to unlock"). One TalkBack stop per column.
+ */
+@Composable
+internal fun LoungeHero(summary: List<LoungeSummary>, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Text("Lounge visits left", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+            summary.forEach { s -> key(s.key) { HeroColumn(s, Modifier.weight(1f)) } }
+        }
+    }
+}
+
+@Composable
+private fun HeroColumn(s: LoungeSummary, modifier: Modifier) {
+    val glyph = if (s.key == "railway") BenefitType.RAILWAY_LOUNGE.icon() else BenefitType.DOMESTIC_AIRPORT_LOUNGE.icon()
+    val name = if (s.key == "railway") "Railway" else "Airport"
+    Column(
+        modifier.clearAndSetSemantics { contentDescription = "${s.label}: ${s.value}, ${s.supporting}" },
+        verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+    ) {
+        AnimatedCount(
+            s.value,
+            style = CcTheme.numbers.hero,
+            color = if (s.available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(glyph, contentDescription = null, Modifier.size(Sizes.iconSmall), tint = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.width(Spacing.xs))
+            Text(name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+        }
+        Text(
+            s.short,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (s.available) MaterialTheme.colorScheme.primary else CcTheme.colors.inkFaint,
+            maxLines = 2,
+        )
+    }
+}
+
+/**
+ * Cards not matched to a catalog product, as one quiet tappable row (not a tinted banner: nothing is wrong, the
+ * benefits are just not counted yet). Amber glyph, one line of what and one of why, "Match" with a chevron; the
+ * whole row opens Cards.
+ */
+@Composable
+internal fun UnmatchedNotice(count: Int, onOpenCards: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .raisedSurface(RoundedCornerShape(Radii.md + Spacing.xs), onClick = onOpenCards, onClickLabel = "Match cards", role = Role.Button)
+            .heightIn(min = Sizes.rowTwoLine)
+            .padding(start = Spacing.lg, end = Spacing.md, top = Spacing.md, bottom = Spacing.md)
+            .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(CcIcons.Alert, contentDescription = null, Modifier.size(Sizes.icon), tint = Tone.Warning.colors().content)
+        Spacer(Modifier.width(Spacing.md))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+            Text(if (count == 1) "1 card isn't matched" else "$count cards aren't matched", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(if (count == 1) "Its benefits aren't counted yet" else "Their benefits aren't counted yet", style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+        }
+        Spacer(Modifier.width(Spacing.sm))
+        Text("Match", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+        Icon(CcIcons.ChevronRight, contentDescription = null, Modifier.size(Sizes.iconSmall + Spacing.xxs), tint = MaterialTheme.colorScheme.primary)
+    }
 }
 
 /** Glyph of a lounge in the directory: the same lounge glyph as the lounge benefits above it. */
@@ -141,52 +251,56 @@ private fun AccessChip(a: LoungeAccess) {
 
 // ----- Loading -------------------------------------------------------------------------------------------------------
 
-/** Loading state shaped like the populated screen: two tiles, a section title, two benefit cards. */
+/** Loading state shaped like the populated screen: the hero's two counts, a section title, two compact benefit cards. */
 @Composable
 internal fun BenefitsSkeleton() {
     Column(
         Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading benefits" },
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
-        Row(Modifier.gutter(), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            repeat(2) { Box(Modifier.weight(1f).height(108.dp).skeleton(CardShape)) }
+        Column(Modifier.gutter().padding(top = Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            SkeletonLine(0.36f, height = 12.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+                repeat(2) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        Box(Modifier.width(56.dp).height(44.dp).skeleton())
+                        SkeletonLine(0.5f, height = 12.dp)
+                        SkeletonLine(0.7f, height = 10.dp)
+                    }
+                }
+            }
         }
-        SkeletonLine(0.32f, Modifier.gutter().padding(top = Spacing.lg, bottom = Spacing.xs), height = 14.dp)
-        repeat(2) { BenefitCardSkeleton(it) }
+        SkeletonLine(0.32f, Modifier.gutter().padding(top = Spacing.xl, bottom = Spacing.xs), height = 12.dp)
+        repeat(2) { BenefitItemSkeleton(it) }
     }
 }
 
 /** The lounge section while the benefits engine has not produced a result yet. */
 @Composable
-internal fun PendingBenefits() {
+internal fun PendingBenefits(modifier: Modifier = Modifier) {
     Column(
-        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Working out your benefits" },
+        modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Working out your benefits" },
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
-    ) { repeat(2) { BenefitCardSkeleton(it) } }
+    ) { repeat(2) { BenefitItemSkeleton(it) } }
 }
 
-/** A [BenefitCard] in outline: header with its chip, count line, explanation, caption and action. */
+/** A collapsed [BenefitItem] in outline: header with its chevron, the count line and the action row. */
 @Composable
-private fun BenefitCardSkeleton(seed: Int) {
+private fun BenefitItemSkeleton(seed: Int) {
     CcCard(Modifier.gutter(), spacing = Spacing.md) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.Top) {
             Box(Modifier.size(Sizes.leading).skeleton(RoundedCornerShape(12.dp)))
             Spacer(Modifier.width(Spacing.md))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                SkeletonLine(if (seed == 0) 0.72f else 0.64f, height = 14.dp)
-                SkeletonLine(0.5f, height = 10.dp)
+                SkeletonLine(if (seed == 0) 0.72f else 0.6f, height = 14.dp)
+                SkeletonLine(0.46f, height = 10.dp)
             }
-            Spacer(Modifier.width(Spacing.sm))
-            Box(Modifier.width(72.dp).height(24.dp).skeleton(CircleShape))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(18.dp).height(26.dp).skeleton())
             Spacer(Modifier.width(Spacing.sm))
-            SkeletonLine(0.45f, height = 12.dp)
+            SkeletonLine(0.5f, height = 12.dp)
         }
-        SkeletonLine(0.94f, height = 12.dp)
-        SkeletonLine(if (seed == 0) 0.62f else 0.74f, height = 12.dp)
-        SkeletonLine(0.3f, height = 10.dp)
-        Box(Modifier.width(128.dp).height(Sizes.touch).skeleton(CircleShape))
+        Box(Modifier.width(132.dp).height(Sizes.touch).skeleton(CircleShape))
     }
 }

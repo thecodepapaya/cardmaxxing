@@ -20,7 +20,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.thecodepapaya.cardmaxxing.shell.LocalShellNavigator
 import dev.thecodepapaya.cardmaxxing.shell.TopLevelDestination
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
-import dev.thecodepapaya.cardmaxxing.ui.design.Banner
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
 import dev.thecodepapaya.cardmaxxing.ui.design.CcPreviews
 import dev.thecodepapaya.cardmaxxing.ui.design.EmptyState
@@ -30,14 +29,11 @@ import dev.thecodepapaya.cardmaxxing.ui.design.InlineEmpty
 import dev.thecodepapaya.cardmaxxing.ui.design.PreviewSurface
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenScaffold
 import dev.thecodepapaya.cardmaxxing.ui.design.SearchField
-import dev.thecodepapaya.cardmaxxing.ui.design.StatTile
-import dev.thecodepapaya.cardmaxxing.ui.design.StatTileRow
 import dev.thecodepapaya.cardmaxxing.ui.design.TextAction
-import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.design.groupedItems
 import dev.thecodepapaya.cardmaxxing.ui.design.gutter
 import dev.thecodepapaya.cardmaxxing.ui.design.sectionHeader
-import dev.thecodepapaya.cardmaxxing.ui.design.tile
+import dev.thecodepapaya.cardmaxxing.ui.design.rememberHaptics
 import dev.thecodepapaya.cardmaxxing.ui.preview.BenefitsPreviewData
 import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
 import dev.thecodepapaya.cardmaxxing.ui.source.envFactory
@@ -67,8 +63,9 @@ fun BenefitsRoute(onOpenCards: (() -> Unit)? = null) {
 
 /**
  * Every entitlement across the user's cards with the engine's reason for it, the lounges those cards open, and a
- * one-tap log of a lounge visit (D24). Reading order, top to bottom: what is available now (tiles), each lounge
- * benefit by card, other benefits, then the lounge directory, which is the longest and least urgent.
+ * one-tap log of a lounge visit (D24). Reading order, top to bottom: the hero (airport and railway visits available
+ * now), a slim notice for unmatched cards, each lounge benefit by card as a compact card whose reason opens on tap,
+ * other benefits, then the lounge directory, which is the longest and least urgent.
  */
 @Composable
 fun BenefitsScreen(
@@ -79,13 +76,23 @@ fun BenefitsScreen(
     onRetry: () -> Unit = {},
     onOpenCards: () -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
+    /** Row keys of benefit cards that start open (previews and screenshots). */
+    initiallyExpanded: List<String> = emptyList(),
 ) {
     // Long lounge runs open collapsed; a search always shows every match.
     var showAllLounges by rememberSaveable { mutableStateOf(false) }
+    // Benefit cards the user opened to read the engine's reason (progressive disclosure), by row key.
+    var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
     val snackbar = remember { SnackbarHostState() }
+    val haptics = rememberHaptics()
     LaunchedEffect(state.message) {
-        state.message?.let { snackbar.showSnackbar(it); onMessageShown() }
+        state.message?.let {
+            if (state.messageFailed) haptics.reject() else haptics.confirm()
+            snackbar.showSnackbar(it)
+            onMessageShown()
+        }
     }
+    val onToggle: (String) -> Unit = remember { { key -> expanded = if (key in expanded) expanded - key else expanded + key } }
 
     ScreenScaffold(title = "Benefits", listState = listState, snackbarHostState = snackbar) {
         when {
@@ -118,7 +125,7 @@ fun BenefitsScreen(
                     onAction = onOpenCards,
                 )
             }
-            else -> content(state, onQuery, onLog, onOpenCards, showAllLounges) { showAllLounges = true }
+            else -> content(state, onQuery, onLog, onOpenCards, expanded, onToggle, showAllLounges) { showAllLounges = true }
         }
     }
 }
@@ -128,48 +135,37 @@ private fun LazyListScope.content(
     onQuery: (String) -> Unit,
     onLog: (InstrumentId, BenefitType, String) -> Unit,
     onOpenCards: () -> Unit,
+    expanded: List<String>,
+    onToggle: (String) -> Unit,
     showAllLounges: Boolean,
     onShowAllLounges: () -> Unit,
 ) {
     if (state.summary.isNotEmpty()) {
         item(key = "summary", contentType = "summary") {
-            StatTileRow(Modifier.animateItem()) {
-                state.summary.forEach { s ->
-                    // Muted supporting line: it is not tappable, so it does not borrow the accent.
-                    StatTile(s.label, s.value, tile(), supporting = s.supporting, tone = Tone.Neutral)
-                }
-            }
+            LoungeHero(state.summary, Modifier.animateItem().gutter().padding(top = Spacing.sm))
         }
     }
 
     if (state.unmappedCards > 0) {
-        item(key = "unmapped", contentType = "banner") {
-            Banner(
-                body = if (state.unmappedCards == 1) "Its benefits aren't counted until you choose which card it is."
-                else "Their benefits aren't counted until you choose which cards they are.",
-                title = if (state.unmappedCards == 1) "1 card isn't matched yet" else "${state.unmappedCards} cards aren't matched yet",
-                tone = Tone.Warning,
-                actionLabel = "Match",
-                onAction = onOpenCards,
-                modifier = Modifier.animateItem().gutter().padding(top = Spacing.lg),
-            )
+        item(key = "unmapped", contentType = "notice") {
+            UnmatchedNotice(state.unmappedCards, onOpenCards, Modifier.animateItem().gutter().padding(top = Spacing.xl))
         }
     }
 
     if (state.entitlementsPending) {
         sectionHeader("visits", "Lounge visits")
-        item(key = "visits-pending", contentType = "loading") { PendingBenefits() }
+        item(key = "visits-pending", contentType = "loading") { PendingBenefits(Modifier.animateItem()) }
     } else if (state.loungeEntitlements.isNotEmpty()) {
         sectionHeader("visits", "Lounge visits")
         items(state.loungeEntitlements, key = { it.key }, contentType = { "benefit" }) { row ->
-            CardBenefitCard(row, onLog, Modifier.animateItem().gutter().padding(bottom = Spacing.md))
+            CardBenefitItem(row, row.key in expanded, onToggle, onLog, Modifier.animateItem().gutter().padding(bottom = Spacing.md))
         }
     }
 
     if (state.otherBenefits.isNotEmpty()) {
         sectionHeader("other", "Other benefits")
         items(state.otherBenefits, key = { it.key }, contentType = { "benefit" }) { row ->
-            CardBenefitCard(row, onLog, Modifier.animateItem().gutter().padding(bottom = Spacing.md))
+            CardBenefitItem(row, row.key in expanded, onToggle, onLog, Modifier.animateItem().gutter().padding(bottom = Spacing.md))
         }
     }
 

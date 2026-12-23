@@ -89,9 +89,17 @@ fun CcBottomSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> 
     ) {
         val haptics = rememberHaptics()
         LaunchedEffect(Unit) { haptics.tap() }
-        SheetSurface(onClose = { scope.launch { state.hide() }.invokeOnCompletion { if (!state.isVisible) onDismiss() } }, content = content)
+        val close: () -> Unit = { scope.launch { state.hide() }.invokeOnCompletion { if (!state.isVisible) onDismiss() } }
+        CompositionLocalProvider(LocalSheetClose provides close) { SheetSurface(onClose = close, content = content) }
     }
 }
+
+/**
+ * Closes the enclosing [CcBottomSheet] the animated way (it slides down, then its `onDismiss` runs), for content that
+ * finishes on its own (a success view's "Done"). Removing the sheet from composition instead makes it vanish in one
+ * frame. Null outside a modal sheet ([SheetPreview]); fall back to the caller's own dismiss then.
+ */
+val LocalSheetClose = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
 
 /**
  * The chrome every bottom sheet shares: a card-coloured panel with 28dp top corners and the one drag handle, centred

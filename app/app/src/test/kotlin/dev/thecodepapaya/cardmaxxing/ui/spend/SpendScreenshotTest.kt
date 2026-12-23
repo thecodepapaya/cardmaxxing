@@ -7,6 +7,9 @@ import dev.thecodepapaya.cardmaxxing.ui.design.SheetPreview
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.SpendFakeData
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -63,5 +66,54 @@ class SpendScreenshotTest : ScreenshotTest() {
 
     @Test fun periodSheet() = captureVariants("spend_sheet_period", heightDp = 480) {
         SheetPreview { PeriodSheet(build()) {} }
+    }
+
+    /** The breakdown switched to "Card". */
+    @Config(qualifiers = "w360dp-h1400dp-xhdpi")
+    @Test fun byCard() = captureVariants("spend_by_card", heightDp = 1400) { SpendScreen(build(), initialBreakdown = 1) }
+
+    /**
+     * Filter change (all rails → UPI): the hero counts down to the UPI total, the split fades away, breakdown bars
+     * re-fill and rows slide to their new places while card-only rows fade out. Nothing pops.
+     */
+    @Config(qualifiers = "w360dp-h1400dp-xhdpi")
+    @Test fun filterChangeFilmstrip() {
+        var filters by mutableStateOf(SpendFilters())
+        captureFilmstrip(
+            "spend_filter_change",
+            frames = listOf(0L, 50L, 100L, 200L, 300L, 450L, 700L, 1000L),
+            heightDp = 1400,
+            action = { filters = SpendFilters(rail = Rail.UPI) },
+        ) { SpendScreen(build(filters)) }
+    }
+
+    /** A category correction landing: only the row's category label cross-fades ("Dining" → "Travel"). */
+    @Config(qualifiers = "w360dp-h1200dp-xhdpi")
+    @Test fun categorySwapFilmstrip() {
+        val base = build(SpendFilters(instrumentId = FakeData.HARBOR))
+        var state by mutableStateOf(base)
+        captureFilmstrip(
+            "spend_category_swap",
+            frames = listOf(0L, 40L, 80L, 120L, 180L, 250L, 400L),
+            heightDp = 1200,
+            action = {
+                val first = base.days.flatMap { it.transactions }.first { it.canRecategorise }
+                val changed = first.copy(categoryId = "travel", categoryLabel = "Travel", subtitle = "Travel")
+                state = base.copy(
+                    transactions = base.transactions.map { if (it.id == first.id) changed else it },
+                    days = base.days.map { d -> d.copy(transactions = d.transactions.map { if (it.id == first.id) changed else it }) },
+                )
+            },
+        ) { SpendScreen(state) }
+    }
+
+    /** Loading → content: the skeleton fades out while the hero, split and rows rise in and the total counts up. */
+    @Test fun loadToContentFilmstrip() {
+        var state by mutableStateOf(SpendUiState())
+        captureFilmstrip(
+            "spend_load",
+            frames = listOf(0L, 50L, 100L, 200L, 300L, 450L, 700L, 1000L),
+            action = { state = build() },
+        ) { SpendScreen(state) }
     }
 }

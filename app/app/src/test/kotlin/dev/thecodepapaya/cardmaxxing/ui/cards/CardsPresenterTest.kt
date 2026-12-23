@@ -58,6 +58,14 @@ class CardsPresenterTest {
         assertEquals("RuPay · UPI", row.mappingOptions[1].shortDetail)
     }
 
+    @Test fun mappedCardMovesToItsSectionWithoutAFoundCaption() {
+        val s = CardsPreviewStates.populatedMapped
+        assertTrue(s.newlyDetected.isEmpty())
+        val row = s.creditCards.single { it.id == f.NEW_CARD }
+        assertNull(row.foundCaption)
+        assertFalse(row.needsMapping)
+    }
+
     @Test fun summaryCountsEachKind() {
         assertEquals("4 cards · 1 account", CardsPreviewStates.populated.summary)
         assertNull(CardsPreviewStates.empty.summary)

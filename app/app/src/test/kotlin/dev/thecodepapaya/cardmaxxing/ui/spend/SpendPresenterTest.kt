@@ -78,6 +78,11 @@ class SpendPresenterTest {
         val aurora = build(SpendFilters(instrumentId = f.AURORA)).transactions.first { it.id == "sms:a1:0" }
         assertEquals("Dining", aurora.subtitle)
         assertEquals("Card · 6:42\u00A0PM", aurora.caption)
+        // The row's split fields: the card (or the time with one card picked) beside the category, the rail under the amount.
+        assertEquals("Aurora Credit x4401", cafe.detail)
+        assertEquals("Card", cafe.rail)
+        assertEquals("6:42\u00A0PM", aurora.detail)
+        assertEquals("Card", aurora.rail)
     }
 
     @Test fun merchantNamesReadAsWordsButAcronymsStay() {

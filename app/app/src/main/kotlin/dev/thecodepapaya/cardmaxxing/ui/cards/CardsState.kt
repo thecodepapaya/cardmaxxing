@@ -66,6 +66,8 @@ data class InstrumentRow(
     val balance: BalanceUi? = null,
     /** Newly detected cards: when it was first seen (`21 Dec`). */
     val foundOn: String? = null,
+    /** Newly detected cards: the caption under the name (`Found in SMS on 21 Dec`). */
+    val foundCaption: String? = null,
 )
 
 /**
@@ -184,6 +186,7 @@ object CardsPresenter {
                 detail = detail,
                 balance = b?.let { balance(it, now) },
                 foundOn = foundOn.takeIf { needs },
+                foundCaption = "Found in SMS on $foundOn".takeIf { needs },
             )
         }
         val sorted = instruments.sortedWith(compareBy({ names.of(it) }, { it.id.value }))

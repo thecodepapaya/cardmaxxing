@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -121,13 +122,16 @@ fun BenefitItem(
                 Text(explanation, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        // Keep drawing the last action while its row collapses, so the button leaves with the row instead of vanishing.
+        val held = remember { arrayOfNulls<HeldAction>(1) }
+        if (hasAction) held[0] = HeldAction(actionLabel!!, onAction!!, actionDescription)
         AnimatedReveal(hasAction) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (actionLabel != null && onAction != null) {
+                held[0]?.let { a ->
                     SecondaryButton(
-                        actionLabel,
-                        onAction,
-                        modifier = if (actionDescription != null) Modifier.semantics { contentDescription = actionDescription } else Modifier,
+                        a.label,
+                        { if (hasAction) a.onClick() },
+                        modifier = if (a.description != null) Modifier.semantics { contentDescription = a.description } else Modifier,
                         icon = CcIcons.Plus,
                     )
                 }
@@ -139,3 +143,5 @@ fun BenefitItem(
         }
     }
 }
+
+private class HeldAction(val label: String, val onClick: () -> Unit, val description: String?)

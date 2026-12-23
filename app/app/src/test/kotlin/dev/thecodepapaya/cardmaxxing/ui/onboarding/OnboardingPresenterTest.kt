@@ -136,6 +136,17 @@ class OnboardingPresenterTest {
         assertEquals(OnboardingPresenter.privacyPoints.size, OnboardingPresenter.privacyPoints.map { it.key }.toSet().size)
     }
 
+    @Test fun exampleMarksTheReadPartsInOrder() {
+        val e = OnboardingPresenter.example
+        assertEquals(listOf("INR 1,249.00", "XX4821", "NORTHWIND CAFE", "21-Dec-26"), e.marks.map { e.sms.substring(it) })
+    }
+
+    @Test fun runningWithATotalShowsAPercentage() {
+        val s = OnboardingPresenter.build(PermissionStatus.GRANTED, SetupProgress(true, true, BackfillProgress.Running(1_284, 3_960)))
+        assertEquals("32%", s.inbox.percent)
+        assertNull(OnboardingPresenter.build(PermissionStatus.GRANTED, SetupProgress(true, true, BackfillProgress.Running(10, null))).inbox.percent)
+    }
+
     @Test fun exampleUsesTheAppWideLastFourFormat() {
         assertTrue(OnboardingPresenter.example.detail.contains("x4821"))
         assertTrue(OnboardingPresenter.example.sms.contains("4821"))

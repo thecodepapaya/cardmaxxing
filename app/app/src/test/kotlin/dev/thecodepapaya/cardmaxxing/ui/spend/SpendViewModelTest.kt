@@ -57,6 +57,7 @@ class SpendViewModelTest {
         // The refund at the same merchant moved too, so groceries lost both.
         assertTrue(vm.state.value.transactions.filter { it.title == "Acme Store" }.all { it.categoryId == "dining" })
         assertEquals("Acme Store is now Dining, here and from now on", vm.state.value.message)
+        assertFalse(vm.state.value.messageIsError)
         vm.messageShown()
         assertNull(vm.state.value.message)
     }
@@ -103,6 +104,7 @@ class SpendViewModelTest {
         source.writeError = IllegalStateException("disk full")
         vm.setCategory(vm.state.value.transactions.first { it.id == "sms:a1:0" }, "travel")
         assertEquals("Could not change the category; try again", vm.state.value.message)
+        assertTrue(vm.state.value.messageIsError)
     }
 
     @Test fun clearFiltersKeepsThePeriod() = runTest(dispatcher) {

@@ -22,13 +22,14 @@ import kotlinx.coroutines.launch
 class BenefitsViewModel(private val env: UiEnv) : ViewModel() {
     private val s = env.source
     private val query = MutableStateFlow("")
-    private val message = MutableStateFlow<String?>(null)
+    /** Last log result and whether it failed. */
+    private val message = MutableStateFlow<Pair<String, Boolean>?>(null)
     /** Bumped by [retry] to resubscribe to the source after a failure. */
     private val attempts = MutableStateFlow(0)
 
     val state: StateFlow<BenefitsUiState> = attempts.flatMapLatest {
         combine(s.catalog, s.instruments, s.entitlements, query, message) { catalog, instruments, ents, q, msg ->
-            BenefitsPresenter.build(catalog, instruments, ents, q, env.today()).copy(message = msg)
+            BenefitsPresenter.build(catalog, instruments, ents, q, env.today()).copy(message = msg?.first, messageFailed = msg?.second == true)
         }.catch { e ->
             if (e is CancellationException) throw e
             emit(BenefitsUiState(loading = false, error = true, query = query.value))
@@ -44,8 +45,8 @@ class BenefitsViewModel(private val env: UiEnv) : ViewModel() {
     fun logVisit(id: InstrumentId, type: BenefitType, cardName: String) {
         viewModelScope.launch {
             message.value = attempt { s.logBenefitUse(id, type, env.now()) }.fold(
-                { "Logged a ${Format.benefitType(type).lowercase()} visit on $cardName" },
-                { "Could not log the visit; try again" },
+                { "Logged a ${Format.benefitType(type).lowercase()} visit on $cardName" to false },
+                { "Could not log the visit; try again" to true },
             )
         }
     }

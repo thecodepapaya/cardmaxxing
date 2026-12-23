@@ -86,6 +86,15 @@ object CardsPreviewStates {
     /** Everything at once: two new cards, balances observed and estimated, a hidden card. */
     val busy: CardsUiState = CardsPresenter.build(bigCatalog, FakeData.instruments + extraInstruments, FakeData.balances + extraBalances, now, today)
 
+    /** [populated] after its new card was set up as a Pulse UPI: the card now sits under Credit cards. */
+    val populatedMapped: CardsUiState = CardsPresenter.build(
+        FakeData.catalog,
+        FakeData.instruments.map { if (it.id == FakeData.NEW_CARD) it.copy(productId = "nwb-pulse-upi-credit") else it },
+        FakeData.balances,
+        now,
+        today,
+    )
+
     /** The end of [busy]'s list (accounts and hidden), for screenshots that cannot scroll. */
     val busyBottom: CardsUiState get() = busy.copy(newlyDetected = emptyList(), creditCards = emptyList(), debitCards = emptyList())
 

@@ -34,6 +34,9 @@ object HomePreviewStates {
         s.copy(dues = dues, duesTotal = s.duesTotal?.copy(caption = HomePresenter.duesCaption(dues)))
     }
 
+    /** Every card matched and nothing due in the next 45 days. */
+    fun nothingDue(): HomeUiState = settled().copy(dues = emptyList(), duesTotal = null)
+
     /** First launch: the catalog is installed but no card or account has been seen yet. */
     fun empty(): HomeUiState =
         HomePresenter.build(f.catalog, emptyList(), emptyList(), emptyList(), emptyList(), null, 0, f.NOW, f.TODAY)

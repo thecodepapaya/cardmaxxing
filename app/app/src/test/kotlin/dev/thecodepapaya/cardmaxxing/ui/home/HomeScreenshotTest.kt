@@ -3,6 +3,11 @@ package dev.thecodepapaya.cardmaxxing.ui.home
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenshotTest
 import android.app.Application
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import dev.thecodepapaya.cardmaxxing.ui.design.PHONE_QUALIFIERS
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,11 +30,16 @@ class HomeScreenshotTest : ScreenshotTest() {
 
     /** The middle of the populated screen: scrolled so the benefits section is at the top. */
     @Test fun populatedScrolled() = captureVariants("home_populated_scrolled") {
-        HomeScreen(HomePreviewStates.populated(), listState = rememberLazyListState(initialFirstVisibleItemIndex = 2))
+        HomeScreen(HomePreviewStates.populated(), listState = rememberLazyListState(initialFirstVisibleItemIndex = BENEFITS_HEADER))
+    }
+
+    /** The benefit headline with its "By card" breakdown open. */
+    @Test fun benefitsExpanded() = captureVariants("home_benefits_expanded") {
+        HomeScreen(HomePreviewStates.populated(), listState = rememberLazyListState(initialFirstVisibleItemIndex = BENEFITS_HEADER), benefitsExpanded = true)
     }
 
     @Test fun populatedBottom() = captureVariants("home_populated_bottom") {
-        HomeScreen(HomePreviewStates.populated(), listState = rememberLazyListState(initialFirstVisibleItemIndex = 6))
+        HomeScreen(HomePreviewStates.populated(), listState = rememberLazyListState(initialFirstVisibleItemIndex = GATES_HEADER))
     }
 
     @Test fun settled() = captureVariants("home_settled") { HomeScreen(HomePreviewStates.settled()) }
@@ -46,4 +56,35 @@ class HomeScreenshotTest : ScreenshotTest() {
     @Test fun catalogPending() = captureVariants("home_catalog_pending") { HomeScreen(HomePreviewStates.catalogPending()) }
 
     @Test fun noBenefits() = captureVariants("home_no_benefits") { HomeScreen(HomePreviewStates.noBenefits()) }
+
+    /** Nothing due: the hero keeps its place and size and says so. */
+    @Test fun nothingDue() = captureVariants("home_nothing_due") { HomeScreen(HomePreviewStates.nothingDue()) }
+
+    /** Tapping "By card": the chevron turns over on a spring, the faces fade, the rows spring open and fade in. */
+    @Test fun breakdownExpandFilmstrip() = captureFilmstrip(
+        "home_breakdown_expand",
+        frames = listOf(0L, 50L, 100L, 150L, 250L, 400L, 700L),
+        action = { composeRule.onNodeWithText("By card").performClick() },
+    ) {
+        HomeScreen(HomePreviewStates.populated(), listState = rememberLazyListState(initialFirstVisibleItemIndex = BENEFITS_HEADER))
+    }
+
+    /** Loading to content: the skeleton fades out underneath while the hero, bills and benefits rise in; the total counts up. */
+    @Test fun loadingToContentFilmstrip() {
+        var loading by mutableStateOf(true)
+        captureFilmstrip(
+            "home_loading_to_content",
+            frames = listOf(0L, 50L, 100L, 150L, 250L, 400L, 700L, 1000L),
+            action = { loading = false },
+        ) {
+            HomeScreen(if (loading) HomePreviewStates.loading() else HomePreviewStates.populated())
+        }
+    }
+
+    private companion object {
+        /** Lazy indices in the populated state: title, hero, two bills, then the benefits header. */
+        const val BENEFITS_HEADER = 4
+        /** Benefits header, headline, attention header, two attention rows, then "Spend to unlock". */
+        const val GATES_HEADER = 9
+    }
 }

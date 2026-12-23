@@ -5,6 +5,12 @@ import android.app.Application
 import androidx.compose.foundation.lazy.rememberLazyListState
 import dev.thecodepapaya.cardmaxxing.ui.design.PHONE_QUALIFIERS
 import dev.thecodepapaya.cardmaxxing.ui.preview.BenefitsPreviewData
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -55,4 +61,36 @@ class BenefitsScreenshotTest : ScreenshotTest() {
     @Test fun unmatched() = captureVariants("benefits_unmatched") { BenefitsScreen(BenefitsPreviewData.unmatched, onOpenCards = {}) }
 
     @Test fun error() = captureVariants("benefits_error") { BenefitsScreen(BenefitsPreviewData.error) }
+
+    /** Two cards opened: the status chip and the engine's shortened reason revealed under the figure. */
+    @Config(qualifiers = "w360dp-h1600dp-xhdpi")
+    @Test fun expanded() = captureVariants("benefits_expanded", heightDp = 1600) {
+        val p = BenefitsPreviewData.populated
+        BenefitsScreen(p, initiallyExpanded = listOf(p.loungeEntitlements.first().key, p.loungeEntitlements.last().key, p.otherBenefits.first().key))
+    }
+
+    /** First appearance: hero counts roll up, cards rise in one after another, progress fills. */
+    @Test fun entranceFilmstrip() = captureFilmstrip("benefits_entrance", frames = listOf(0L, 60L, 120L, 200L, 300L, 450L, 700L, 1000L)) {
+        BenefitsScreen(BenefitsPreviewData.populated)
+    }
+
+    /** Tapping a benefit card: the chevron turns and the reason springs open below the count. */
+    @Test fun expandFilmstrip() = captureFilmstrip(
+        "benefits_expand",
+        frames = listOf(0L, 50L, 100L, 150L, 250L, 400L, 700L),
+        action = { composeRule.onAllNodesWithText("Domestic airport lounge access")[0].performClick() },
+    ) { BenefitsScreen(BenefitsPreviewData.populated) }
+
+    /** "Log a visit": the button sinks and springs back, then the engine's new count rolls 2 → 1 in card and hero. */
+    @Test fun logVisitFilmstrip() {
+        val before = BenefitsPreviewData.populated
+        val after = BenefitsPreviewData.afterLog
+        var state by mutableStateOf(before)
+        captureFilmstrip(
+            "benefits_log_visit",
+            frames = listOf(0L, 60L, 120L, 200L, 300L, 450L, 650L, 900L),
+            action = { composeRule.onAllNodesWithText("Log a visit")[0].performTouchInput { down(center) } },
+            events = mapOf(100L to { composeRule.onAllNodesWithText("Log a visit")[0].performTouchInput { up() }; state = after }),
+        ) { BenefitsScreen(state) }
+    }
 }

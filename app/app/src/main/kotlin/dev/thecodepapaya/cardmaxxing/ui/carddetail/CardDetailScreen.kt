@@ -1,6 +1,24 @@
 package dev.thecodepapaya.cardmaxxing.ui.carddetail
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.text.style.TextAlign
+import dev.thecodepapaya.cardmaxxing.theme.Radii
+import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedReveal
+import dev.thecodepapaya.cardmaxxing.ui.design.CardPlate
+import dev.thecodepapaya.cardmaxxing.ui.design.CardPlateHeight
+import dev.thecodepapaya.cardmaxxing.ui.design.CardPlateWidth
+import dev.thecodepapaya.cardmaxxing.ui.design.CardShape
+import dev.thecodepapaya.cardmaxxing.ui.design.DisclosureRow
+import dev.thecodepapaya.cardmaxxing.ui.design.dealIn
+import dev.thecodepapaya.cardmaxxing.ui.design.skeleton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,7 +34,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -29,7 +46,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -40,7 +56,6 @@ import dev.thecodepapaya.cardmaxxing.ui.common.BalanceRow
 import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedMoneyText
 import dev.thecodepapaya.cardmaxxing.ui.design.BalanceLine
 import dev.thecodepapaya.cardmaxxing.ui.design.Banner
-import dev.thecodepapaya.cardmaxxing.ui.design.CardGlyph
 import dev.thecodepapaya.cardmaxxing.ui.design.CardGroup
 import dev.thecodepapaya.cardmaxxing.ui.design.CcCard
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
@@ -49,7 +64,6 @@ import dev.thecodepapaya.cardmaxxing.ui.design.DateBadge
 import dev.thecodepapaya.cardmaxxing.ui.design.EmptyState
 import dev.thecodepapaya.cardmaxxing.ui.design.ErrorState
 import dev.thecodepapaya.cardmaxxing.ui.design.Hairline
-import dev.thecodepapaya.cardmaxxing.ui.design.IconTile
 import dev.thecodepapaya.cardmaxxing.ui.design.InlineEmpty
 import dev.thecodepapaya.cardmaxxing.ui.design.KeyValueRow
 import dev.thecodepapaya.cardmaxxing.ui.design.MoneyHeadline
@@ -57,7 +71,6 @@ import dev.thecodepapaya.cardmaxxing.ui.design.MoneyText
 import dev.thecodepapaya.cardmaxxing.ui.design.PreviewSurface
 import dev.thecodepapaya.cardmaxxing.ui.design.ProgressBar
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenScaffold
-import dev.thecodepapaya.cardmaxxing.ui.design.ScreenSkeleton
 import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonLine
 import dev.thecodepapaya.cardmaxxing.ui.design.StatTile
 import dev.thecodepapaya.cardmaxxing.ui.design.StatTileRow
@@ -111,6 +124,8 @@ fun CardDetailScreen(
     onBack: (() -> Unit)? = null,
     onRetry: () -> Unit = {},
     snackbarHostState: SnackbarHostState? = null,
+    /** Opens the payment card's "Statement details" at first (screenshots). */
+    paymentDetailsOpen: Boolean = false,
 ) {
     val ready = !state.loading && !state.error && !state.notFound
     ScreenScaffold(
@@ -143,18 +158,18 @@ fun CardDetailScreen(
             }
             else -> {
                 item(key = "identity", contentType = "identity") { Identity(state, Modifier.underTitle()) }
-                content(state, onLogUse, onMapCard)
+                content(state, onLogUse, onMapCard, paymentDetailsOpen)
             }
         }
     }
 }
 
-private fun LazyListScope.content(state: CardDetailUiState, onLogUse: (BenefitType) -> Unit, onMapCard: () -> Unit) {
+private fun LazyListScope.content(state: CardDetailUiState, onLogUse: (BenefitType) -> Unit, onMapCard: () -> Unit, paymentDetailsOpen: Boolean) {
     notices(state, onMapCard)
 
     val cycle = state.cycle
     if (cycle != null) {
-        item(key = "hero", contentType = "hero") { CycleHero(cycle, Modifier.animateItem()) }
+        item(key = "hero", contentType = "hero") { CycleHero(cycle, Modifier.animateItem().padding(top = Spacing.sm)) }
         gap("hero", Spacing.xl)
         item(key = "tiles", contentType = "tiles") {
             Column(Modifier.animateItem()) {
@@ -174,7 +189,7 @@ private fun LazyListScope.content(state: CardDetailUiState, onLogUse: (BenefitTy
         }
         if (cycle.dueDate != null) {
             sectionHeader("payment", "Payment")
-            item(key = "payment", contentType = "payment") { PaymentCard(cycle, Modifier.animateItem().gutter()) }
+            item(key = "payment", contentType = "payment") { PaymentCard(cycle, Modifier.animateItem().gutter(), initiallyOpen = paymentDetailsOpen) }
         }
     } else if (state.kind == InstrumentKind.BANK_ACCOUNT && state.balances.isNotEmpty()) {
         // A bank account is opened for its balance: that is the hero, the month's spend is the detail.
@@ -185,6 +200,7 @@ private fun LazyListScope.content(state: CardDetailUiState, onLogUse: (BenefitTy
                 amount = balance.amount,
                 caption = balance.provenance,
                 estimated = balance.estimated,
+                tag = if (balance.estimated) ({ StatusChip("Estimated") }) else null,
                 modifier = Modifier.animateItem().gutter().padding(top = Spacing.sm),
             )
         }
@@ -287,27 +303,50 @@ private fun LazyListScope.notices(state: CardDetailUiState, onMapCard: () -> Uni
     }
 }
 
-/** The hero: what this cycle has cost so far, with the cycle's dates and how much of it has run. */
+/**
+ * The hero: what this cycle has cost so far, then the cycle itself as a bar that fills to today (it fills from empty
+ * as the screen enters) with its first day, the days left and its last day under it. One TalkBack stop for the bar.
+ */
 @Composable
 private fun CycleHero(cycle: CycleSection, modifier: Modifier = Modifier) {
     Column(modifier.gutter().padding(top = Spacing.sm)) {
-        MoneyHeadline(label = "Spent this cycle", amount = cycle.spendThisCycle, caption = cycle.window + " · " + cycle.daysLeft)
-        Spacer(Modifier.height(Spacing.md))
-        ProgressBar(
-            cycle.cycleFraction,
-            Modifier.semantics { contentDescription = "Statement cycle, ${cycle.daysLeft.lowercase()}" },
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-            height = 4.dp,
-        )
+        MoneyHeadline(label = "Spent this cycle", amount = cycle.spendThisCycle)
+        Spacer(Modifier.height(Spacing.lg))
+        Column(
+            Modifier.fillMaxWidth().clearAndSetSemantics {
+                contentDescription = "Statement cycle ${cycle.window}, ${cycle.daysLeft.lowercase()}"
+                progressBarRangeInfo = ProgressBarRangeInfo(cycle.cycleFraction, 0f..1f)
+            },
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            ProgressBar(cycle.cycleFraction, tone = Tone.Accent)
+            if (cycle.cycleStartShort.isNotEmpty() && cycle.cycleEndShort.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(cycle.cycleStartShort, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 1, softWrap = false)
+                    Text(
+                        cycle.daysLeft,
+                        Modifier.weight(1f).padding(horizontal = Spacing.sm),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Text(cycle.cycleEndShort, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 1, softWrap = false)
+                }
+            } else {
+                Text(cycle.window + " · " + cycle.daysLeft, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+            }
+        }
     }
 }
 
 /**
- * The bill. The amount leads (left to pay, or the predicted bill with its `≈` as Home shows it), then when it is due
- * and how it stands, then the statement's figures as detail.
+ * The bill, kept calm: the amount leads with how it stands (a chip) beside it, then when it is due. The statement's
+ * figures (total, minimum, paid) wait behind "Statement details", which springs open in place.
  */
 @Composable
-private fun PaymentCard(cycle: CycleSection, modifier: Modifier = Modifier) {
+private fun PaymentCard(cycle: CycleSection, modifier: Modifier = Modifier, initiallyOpen: Boolean = false) {
     val urgencyTone = when (cycle.urgency) {
         DueUrgency.CALM -> Tone.Neutral
         DueUrgency.SOON -> Tone.Warning
@@ -333,11 +372,20 @@ private fun PaymentCard(cycle: CycleSection, modifier: Modifier = Modifier) {
         cycle.statementDate != null -> "Statement of ${cycle.statementDate}"
         else -> "From a payment reminder"
     }
-    CcCard(modifier, spacing = Spacing.lg) {
+    val details = !predicted && (cycle.statementTotal != null || cycle.minimumDue != null || cycle.paidSoFar != null)
+    var open by rememberSaveable { mutableStateOf(initiallyOpen) }
+    CcCard(
+        modifier,
+        spacing = Spacing.lg,
+        contentPadding = if (details) PaddingValues(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg, bottom = Spacing.xs) else PaddingValues(Spacing.lg),
+    ) {
         if (amount != null) {
-            Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                Text(amountLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                AnimatedMoneyText(amount, style = CcTheme.numbers.large, estimated = predicted)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    Text(amountLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    AnimatedMoneyText(amount, style = CcTheme.numbers.large, estimated = predicted)
+                }
+                chip?.let { (label, tone) -> StatusChip(label, Modifier.padding(start = Spacing.sm), tone = tone) }
             }
         }
         Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
@@ -348,22 +396,27 @@ private fun PaymentCard(cycle: CycleSection, modifier: Modifier = Modifier) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(dueText, style = MaterialTheme.typography.titleSmall, color = dueColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(support, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                // Under the text, not beside it, so the due line keeps the width at large font sizes.
-                chip?.let { (label, tone) -> StatusChip(label, Modifier.padding(top = Spacing.xs), tone = tone) }
             }
         }
-        val details = !predicted && (cycle.statementTotal != null || cycle.minimumDue != null || cycle.paidSoFar != null)
         if (details) {
-            Hairline()
-            // How the amount above was reached: the statement, its minimum, what has been paid.
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                cycle.statementTotal?.let { KeyValueRow("Statement total", it) }
-                cycle.minimumDue?.let { KeyValueRow("Minimum due", it) }
-                cycle.paidSoFar?.let { KeyValueRow("Paid so far", it) }
+            Column {
+                Hairline()
+                DisclosureRow("Statement details", expanded = open, onToggle = { open = !open }, modifier = Modifier.testTag(PAYMENT_DETAILS_TAG))
+                AnimatedReveal(open) {
+                    // How the amount above was reached: the statement, its minimum, what has been paid.
+                    Column(Modifier.padding(bottom = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        cycle.statementTotal?.let { KeyValueRow("Statement total", it) }
+                        cycle.minimumDue?.let { KeyValueRow("Minimum due", it) }
+                        cycle.paidSoFar?.let { KeyValueRow("Paid so far", it) }
+                    }
+                }
             }
         }
     }
 }
+
+/** Test tag of the payment card's "Statement details" toggle (filmstrips). */
+internal const val PAYMENT_DETAILS_TAG = "payment-details"
 
 /** A bank account's spend this month, as one quiet row under the balance hero. */
 @Composable
@@ -380,30 +433,27 @@ private fun MonthSpendCard(spend: String, window: String?, modifier: Modifier = 
 }
 
 /**
- * The line under the title: the card glyph in the colour the lists give this card (an account gets the bank tile),
- * then kind and issuer. The glyph carries the last four digits, so the text does not repeat them.
+ * The card itself, under the title: its plate in the colour the lists give this card (an account's plate carries the
+ * bank glyph), dealt onto the screen as it opens, with the kind and issuer stacked beside it. The plate carries the
+ * last four digits, so the text does not repeat them.
  */
 @Composable
 private fun Identity(state: CardDetailUiState, modifier: Modifier = Modifier) {
-    val digits = state.last4.takeIf { it.isNotEmpty() }
-    val text = state.subtitle
-    val spokenDigits = digits?.toCharArray()?.joinToString(" ")
+    val id = state.id ?: return
     Row(
         modifier.fillMaxWidth().gutter().semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val glyphModifier = Modifier.clearAndSetSemantics { if (spokenDigits != null) contentDescription = "ending $spokenDigits" }
-        val density = LocalDensity.current
-        // The glyph is a drawing, not text: it keeps its size at large font scales, as it does in the Cards list.
-        CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
-            when {
-                state.kind == InstrumentKind.BANK_ACCOUNT -> IconTile(CcIcons.Bank, glyphModifier, size = 32.dp)
-                digits != null && state.id != null -> CardGlyph(digits, state.id)
-            }
-        }
-        if (text.isNotEmpty()) {
-            Spacer(Modifier.width(Spacing.md))
-            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        CardPlate(
+            state.last4,
+            id,
+            Modifier.dealIn(),
+            icon = if (state.kind == InstrumentKind.BANK_ACCOUNT) CcIcons.Bank else null,
+        )
+        Spacer(Modifier.width(Spacing.lg))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            state.kindLabel?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface) }
+            state.issuer?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
@@ -423,15 +473,28 @@ private fun Footnote(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Loading: the title, hero, tiles and a card of rows as skeletons, where the real ones will appear. */
+/** Loading: the title, the plate, the hero, its cycle bar and the two tiles as skeletons, where the real ones will appear. */
 @Composable
 private fun CardDetailSkeleton(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading card" }) {
-        Column(Modifier.gutter().padding(top = Spacing.xs, bottom = Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            SkeletonLine(0.72f, height = 28.dp)
-            SkeletonLine(0.5f, height = 12.dp)
+        SkeletonLine(0.72f, Modifier.gutter().padding(top = Spacing.xs), height = 28.dp)
+        Row(Modifier.gutter().padding(top = Spacing.lg), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(CardPlateWidth, CardPlateHeight).skeleton(RoundedCornerShape(Radii.md)))
+            Spacer(Modifier.width(Spacing.lg))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                SkeletonLine(0.7f, height = 14.dp)
+                SkeletonLine(0.45f, height = 12.dp)
+            }
         }
-        ScreenSkeleton(rows = 3, hero = true)
+        Column(Modifier.gutter().padding(top = Spacing.xxl), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            SkeletonLine(0.32f, height = 12.dp)
+            SkeletonLine(0.5f, height = 40.dp)
+            SkeletonLine(1f, Modifier.padding(top = Spacing.sm), height = 6.dp)
+        }
+        Row(Modifier.gutter().padding(top = Spacing.xxl), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            Box(Modifier.weight(1f).height(104.dp).skeleton(CardShape))
+            Box(Modifier.weight(1f).height(104.dp).skeleton(CardShape))
+        }
     }
 }
 
