@@ -55,6 +55,34 @@ object CcIcons {
         }
     }
     val CheckCircle: ImageVector by lazy { icon("CheckCircle", REGULAR) { circle(12f, 12f, 9f); moveTo(8.2f, 12.3f); lineTo(11f, 15.1f); lineTo(16f, 9.6f) } }
+    // Benefit glyphs: an aeroplane for airport lounges and a train for railway lounges, so the two read apart at a
+    // glance. Reach them through `BenefitType.icon()`, so a benefit has the same glyph on every screen.
+    /** Aeroplane seen from above, nose up. */
+    val Plane: ImageVector by lazy {
+        icon("Plane", REGULAR) {
+            moveTo(12f, 2.8f); curveTo(13f, 2.8f, 13.6f, 3.8f, 13.6f, 5f); lineTo(13.6f, 9.6f); lineTo(20.5f, 13.6f)
+            lineTo(20.5f, 15.4f); lineTo(13.6f, 13.4f); lineTo(13.6f, 17.6f); lineTo(16f, 19.4f); lineTo(16f, 21f)
+            lineTo(12f, 20f); lineTo(8f, 21f); lineTo(8f, 19.4f); lineTo(10.4f, 17.6f); lineTo(10.4f, 13.4f)
+            lineTo(3.5f, 15.4f); lineTo(3.5f, 13.6f); lineTo(10.4f, 9.6f); lineTo(10.4f, 5f)
+            curveTo(10.4f, 3.8f, 11f, 2.8f, 12f, 2.8f); close()
+        }
+    }
+
+    /** Train seen from the front: body, window line, two lamps, and the rails. */
+    val Train: ImageVector by lazy {
+        icon("Train", REGULAR) {
+            moveTo(9f, 3f); lineTo(15f, 3f); arcTo(3f, 3f, 0f, false, true, 18f, 6f); lineTo(18f, 13.5f)
+            arcTo(3f, 3f, 0f, false, true, 15f, 16.5f); lineTo(9f, 16.5f); arcTo(3f, 3f, 0f, false, true, 6f, 13.5f)
+            lineTo(6f, 6f); arcTo(3f, 3f, 0f, false, true, 9f, 3f); close()
+            moveTo(6f, 10f); lineTo(18f, 10f)
+            moveTo(9f, 13.2f); lineTo(9f, 13.21f)
+            moveTo(15f, 13.2f); lineTo(15f, 13.21f)
+            moveTo(8.5f, 16.5f); lineTo(6.5f, 20.5f)
+            moveTo(15.5f, 16.5f); lineTo(17.5f, 20.5f)
+        }
+    }
+
+    /** Armchair: a lounge in general (no airport or railway context). */
     val Lounge: ImageVector by lazy {
         icon("Lounge", REGULAR) {
             // Armchair: back, two arms, seat, legs.
