@@ -45,8 +45,8 @@ class CardDetailPresenterTest {
         assertEquals("Dec", c.dueMonth)
         assertEquals("₹18,450", c.statementTotal)
         assertEquals("₹10,000", c.paidSoFar)
-        assertEquals("5 Dec", c.statementDate)
-        assertEquals("5 Jan", c.predictedStatementShort)
+        assertEquals("5 Dec", c.statementDate)
+        assertEquals("5 Jan", c.predictedStatementShort)
         assertEquals("13 days left", c.daysLeft)
         assertEquals(18f / 31f, c.cycleFraction, 1e-6f)
         val lounge = s.benefits.single()
@@ -83,7 +83,7 @@ class CardDetailPresenterTest {
         assertTrue(unmapped.needsMapping)
         assertNull(unmapped.cycle)
         assertEquals("₹0", unmapped.monthSpend)
-        assertEquals("1 – 23 Dec", unmapped.monthWindow)
+        assertEquals("1 – 23 Dec", unmapped.monthWindow)
         assertFalse(CardDetailSamples.account.showsBenefits)
     }
 
@@ -95,7 +95,7 @@ class CardDetailPresenterTest {
     @Test fun recentActivityTitleCasesMerchantsAndKeepsTimesWhole() {
         val recent = CardDetailSamples.credit.recent
         assertEquals(listOf("Payment received", "Acme Store", "Acme Store", "Blue Kettle Cafe"), recent.map { it.title })
-        // "16 Dec" and "3:10 PM" never break across lines.
+        // "16 Dec" and "3:10 PM" never break across lines.
         assertTrue(recent.all { "\u00A0AM" in it.subtitle || "\u00A0PM" in it.subtitle })
         assertTrue(recent.none { Regex("""\d [AP]M""").containsMatchIn(it.subtitle) })
     }

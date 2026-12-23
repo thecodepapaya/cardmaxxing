@@ -36,7 +36,7 @@ class PresentersTest {
         val lounge = s.benefitTotals.first { it.type == BenefitType.DOMESTIC_AIRPORT_LOUNGE }
         assertEquals(4, lounge.available)
         assertEquals(listOf("Northwind Aurora Credit x4401", "Meridian Compass Debit x5566", "Lakeshore Harbor Credit x7720"), lounge.byCard.map { it.cardName })
-        assertEquals("until 31 Dec", lounge.byCard.first().until)
+        assertEquals("until 31 Dec", lounge.byCard.first().until)
         assertTrue(lounge.byCard[2].why.contains("unlocked by ₹61,000 spend last quarter"))
 
         // Only the current-period gate still to be met is listed.
@@ -86,12 +86,12 @@ class PresentersTest {
     @Test fun cardDetailCreditCardCycle() {
         val s = CardDetailPresenter.build(f.AURORA, f.catalog, f.instruments, f.events, f.balances, f.cycles, f.entitlements, f.NOW, f.TODAY)
         val c = s.cycle!!
-        assertEquals("6 Dec – 5 Jan 2027", c.window)
+        assertEquals("6 Dec – 5 Jan 2027", c.window)
         assertEquals("₹4,809", c.spendThisCycle)
         assertEquals("₹4,249", c.unbilled)
         assertEquals("₹12,699", c.predictedStatement)
         assertNull(c.caveat)
-        assertEquals("23 Dec", c.dueDate)
+        assertEquals("23 Dec", c.dueDate)
         assertEquals("₹8,450", c.dueAmount)
         assertEquals("₹923", c.minimumDue)
         val lounge = s.benefits.single()
@@ -105,7 +105,7 @@ class PresentersTest {
         val s = CardDetailPresenter.build(f.HARBOR, f.catalog, f.instruments, f.events, f.balances, f.cycles, f.entitlements, f.NOW, f.TODAY)
         assertEquals("₹4,500", s.cycle!!.predictedStatement)
         assertNotNull(s.cycle!!.caveat)
-        assertEquals("1 Feb 2027", s.cycle!!.dueDate)
+        assertEquals("1 Feb 2027", s.cycle!!.dueDate)
         val rail = s.benefits.first { it.type == BenefitType.RAILWAY_LOUNGE }
         assertEquals(EntitlementStatus.LOCKED, rail.status)
         assertFalse(rail.canLogUse)
@@ -116,7 +116,7 @@ class PresentersTest {
     @Test fun cardDetailOverrideWinsAndUnknownDayGivesHint() {
         val withOverride = f.instruments.map { if (it.id == f.NEW_CARD) it.copy(statementDayOverride = 20) else it }
         val s = CardDetailPresenter.build(f.NEW_CARD, f.catalog, withOverride, f.events, f.balances, f.cycles, f.entitlements, f.NOW, f.TODAY)
-        assertEquals("21 Dec – 20 Jan 2027", s.cycle!!.window)
+        assertEquals("21 Dec – 20 Jan 2027", s.cycle!!.window)
         assertTrue(s.needsMapping)
         val noDay = CardDetailPresenter.build(f.NEW_CARD, f.catalog, f.instruments, f.events, f.balances, f.cycles, f.entitlements, f.NOW, f.TODAY)
         assertNull(noDay.cycle)

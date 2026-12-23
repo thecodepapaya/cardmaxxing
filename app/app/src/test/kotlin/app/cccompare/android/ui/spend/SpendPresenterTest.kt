@@ -18,16 +18,16 @@ class SpendPresenterTest {
     @Test fun heroLabelAndCaptionSayPeriodCountAndRefunds() {
         val s = build()
         assertEquals("Spent this month", s.heroLabel)
-        assertEquals("1 – 23 Dec · 5 spends, net of ₹560 refunded", s.heroCaption)
+        assertEquals("1 – 23 Dec · 5 spends, net of ₹560 refunded", s.heroCaption)
         assertEquals("Spent last month", build(SpendFilters(period = SpendPeriod.LAST_MONTH)).heroLabel)
     }
 
     @Test fun windowLabelsCollapseTheSharedMonthAndShowOtherYears() {
         val today = LocalDate.of(2026, 12, 23)
-        assertEquals("1 – 23 Dec", SpendPresenter.windowLabel(LocalDate.of(2026, 12, 1), today, today))
-        assertEquals("1 Oct – 23 Dec", SpendPresenter.windowLabel(LocalDate.of(2026, 10, 1), today, today))
-        assertEquals("1 Dec 2025 – 3 Jan", SpendPresenter.windowLabel(LocalDate.of(2025, 12, 1), LocalDate.of(2026, 1, 3), today))
-        assertEquals("23 Dec", SpendPresenter.windowLabel(today, today, today))
+        assertEquals("1 – 23 Dec", SpendPresenter.windowLabel(LocalDate.of(2026, 12, 1), today, today))
+        assertEquals("1 Oct – 23 Dec", SpendPresenter.windowLabel(LocalDate.of(2026, 10, 1), today, today))
+        assertEquals("1 Dec 2025 – 3 Jan", SpendPresenter.windowLabel(LocalDate.of(2025, 12, 1), LocalDate.of(2026, 1, 3), today))
+        assertEquals("23 Dec", SpendPresenter.windowLabel(today, today, today))
     }
 
     @Test fun breakdownSharesAddUpAndSeriesColoursAreStablePerKey() {
@@ -56,7 +56,7 @@ class SpendPresenterTest {
 
     @Test fun transactionsGroupByDayNewestFirstWithNetTotals() {
         val s = build()
-        assertEquals(listOf("Yesterday", "Mon, 21 Dec", "Sun, 20 Dec", "Wed, 16 Dec", "Mon, 14 Dec", "Tue, 8 Dec"), s.days.map { it.label })
+        assertEquals(listOf("Yesterday", "Mon, 21 Dec", "Sun, 20 Dec", "Wed, 16 Dec", "Mon, 14 Dec", "Tue, 8 Dec"), s.days.map { it.label })
         assertEquals("Yesterday", s.days.first().label)
         assertEquals(s.transactions, s.days.flatMap { it.transactions })
         val refundDay = s.days.first { d -> d.transactions.any { it.refund } }
@@ -91,7 +91,7 @@ class SpendPresenterTest {
     @Test fun filterLabelsAndChoices() {
         val s = build(SpendFilters(instrumentId = f.HARBOR, rail = Rail.UPI))
         assertEquals("Harbor Credit x7720", s.cardLabel)
-        assertEquals("UPI on Lakeshore Harbor Credit x7720 · 1 – 23 Dec · 1 spend", s.heroCaption)
+        assertEquals("UPI on Lakeshore Harbor Credit x7720 · 1 – 23 Dec · 1 spend", s.heroCaption)
         assertEquals("Meridian bank account x778", SpendPresenter.cardLabel(app.cccompare.android.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = true))
         assertEquals("Meridian bank account x778", SpendPresenter.cardLabel(app.cccompare.android.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = false))
         assertEquals("Harbor Credit x7720", build().byCard.first { it.key == f.HARBOR.value }.label)
@@ -99,7 +99,7 @@ class SpendPresenterTest {
         assertEquals("UPI", s.railLabel)
         assertTrue(s.filtered)
         assertEquals(SpendPeriod.entries.size, s.periodChoices.size)
-        assertEquals("1 – 23 Dec", s.periodChoices.first().window)
+        assertEquals("1 – 23 Dec", s.periodChoices.first().window)
         assertEquals(listOf("dining", "groceries", "travel"), s.categoryChoices.map { it.id })
         assertTrue(s.cardChoices.first { it.id == f.SAVINGS }.account)
         assertFalse(build().filtered)

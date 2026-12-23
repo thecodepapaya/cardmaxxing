@@ -45,7 +45,7 @@ class FormatBoundaryTest {
 
     @Test
     fun agoNeverSaysOneDaysAcrossIndiaMidnight() {
-        // now = 23 Dec 00:30 India; then = 21 Dec 23:30 India: 25 hours earlier, two calendar days earlier.
+        // now = 23 Dec 00:30 India; then = 21 Dec 23:30 India: 25 hours earlier, two calendar days earlier.
         val now = Instant.parse("2026-12-22T19:00:00Z")
         val then = Instant.parse("2026-12-21T18:00:00Z")
         val s = Format.ago(then, now)
@@ -56,7 +56,7 @@ class FormatBoundaryTest {
     @Test
     fun agoAfterADayIsYesterdayOrAtLeastTwoDaysForEveryHourOfTheDay() {
         // For each hour of the day "now" is at and each gap of 24..71 hours: "yesterday" exactly when the India date is one back.
-        val base = Instant.parse("2026-12-22T18:30:00Z") // 23 Dec 00:00 India
+        val base = Instant.parse("2026-12-22T18:30:00Z") // 23 Dec 00:00 India
         for (hour in 0 until 24) {
             val now = base.plusSeconds(hour * 3600L)
             for (gap in 24..71) {
@@ -80,9 +80,9 @@ class FormatBoundaryTest {
     @Test
     fun dateTimeIsShownInIndiaTimeWhateverTheInstant() {
         val today = LocalDate.of(2026, 12, 23)
-        assertEquals("31 Dec, 11:59\u00A0PM", Format.dateTime(Instant.parse("2026-12-31T18:29:00Z"), today))
-        assertEquals("1 Jan 2027, 12:00\u00A0AM", Format.dateTime(Instant.parse("2026-12-31T18:30:00Z"), today))
-        assertEquals("29 Feb 2028, 5:30\u00A0AM", Format.dateTime(Instant.parse("2028-02-29T00:00:00Z"), today))
+        assertEquals("31 Dec, 11:59\u00A0PM", Format.dateTime(Instant.parse("2026-12-31T18:29:00Z"), today))
+        assertEquals("1 Jan 2027, 12:00\u00A0AM", Format.dateTime(Instant.parse("2026-12-31T18:30:00Z"), today))
+        assertEquals("29 Feb 2028, 5:30\u00A0AM", Format.dateTime(Instant.parse("2028-02-29T00:00:00Z"), today))
     }
 
     @Test

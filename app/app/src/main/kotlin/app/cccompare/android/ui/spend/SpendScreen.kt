@@ -187,7 +187,9 @@ fun SpendScreen(
         SpendSheet.Rail -> CcBottomSheet(close) { RailSheet(state) { onRail(it); close() } }
         SpendSheet.Category -> {
             val txn = remember(state.transactions, categoryTxnId) { state.transactions.firstOrNull { it.id == categoryTxnId } }
-            if (txn == null) close() else CcBottomSheet(close) {
+            // The row can disappear (a filter change, a refresh): close the sheet as an effect, never during composition.
+            LaunchedEffect(txn == null) { if (txn == null) close() }
+            if (txn != null) CcBottomSheet(close) {
                 CategorySheet(txn, state.categoryChoices) { onSetCategory(txn, it); close() }
             }
         }

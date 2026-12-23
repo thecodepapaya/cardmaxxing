@@ -13,22 +13,22 @@ class SettingsPresenterTest {
     private val today = LocalDate.of(2026, 12, 23)
 
     @Test fun upcomingDatesShareOneRuleAcrossTheYearBoundary() {
-        assertEquals("23 Dec", SettingsPresenter.upcomingDate(LocalDate.of(2026, 12, 23), today))
-        assertEquals("12 Jan", SettingsPresenter.upcomingDate(LocalDate.of(2027, 1, 12), today))
-        assertEquals("1 Feb", SettingsPresenter.upcomingDate(LocalDate.of(2027, 2, 1), today))
-        assertEquals("23 Jun", SettingsPresenter.upcomingDate(LocalDate.of(2027, 6, 23), today))
-        assertEquals("24 Jun 2027", SettingsPresenter.upcomingDate(LocalDate.of(2027, 6, 24), today))
-        assertEquals("22 Jun 2026", SettingsPresenter.upcomingDate(LocalDate.of(2026, 6, 22), today))
+        assertEquals("23 Dec", SettingsPresenter.upcomingDate(LocalDate.of(2026, 12, 23), today))
+        assertEquals("12 Jan", SettingsPresenter.upcomingDate(LocalDate.of(2027, 1, 12), today))
+        assertEquals("1 Feb", SettingsPresenter.upcomingDate(LocalDate.of(2027, 2, 1), today))
+        assertEquals("23 Jun", SettingsPresenter.upcomingDate(LocalDate.of(2027, 6, 23), today))
+        assertEquals("24 Jun 2027", SettingsPresenter.upcomingDate(LocalDate.of(2027, 6, 24), today))
+        assertEquals("22 Jun 2026", SettingsPresenter.upcomingDate(LocalDate.of(2026, 6, 22), today))
     }
 
     @Test fun cycleRowsUseTheUpcomingDateRule() {
         val rows = SettingsPresenter.cycleRows(f.catalog, f.instruments, f.cycles, f.TODAY)
         val aurora = rows.first { it.instrumentId == f.AURORA }
-        assertEquals("5 Jan", aurora.nextStatement)
-        assertEquals("23 Dec", aurora.nextDue)
+        assertEquals("5 Jan", aurora.nextStatement)
+        assertEquals("23 Dec", aurora.nextDue)
         val harbor = rows.first { it.instrumentId == f.HARBOR }
-        assertEquals("12 Jan", harbor.nextStatement)
-        assertEquals("1 Feb", harbor.nextDue)
+        assertEquals("12 Jan", harbor.nextStatement)
+        assertEquals("1 Feb", harbor.nextDue)
     }
 
     @Test fun cardWithoutProductIsUnmappedLikeOnCards() {

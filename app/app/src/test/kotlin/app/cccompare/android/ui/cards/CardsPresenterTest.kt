@@ -50,7 +50,7 @@ class CardsPresenterTest {
 
     @Test fun newCardSaysWhenItWasFoundAndGroupsSameIssuerFirst() {
         val row = CardsPreviewStates.populated.newlyDetected.single()
-        assertEquals("21 Dec", row.foundOn)
+        assertEquals("21 Dec", row.foundOn)
         assertEquals("Northwind credit card", row.title)
         assertEquals("Northwind", row.issuer)
         assertEquals(listOf(true, true, false), row.mappingOptions.map { it.sameIssuer })

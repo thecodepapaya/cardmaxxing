@@ -23,8 +23,8 @@ class HomePresenterTest {
         assertEquals(BenefitType.DOMESTIC_AIRPORT_LOUNGE, h.type)
         assertEquals(4, h.available)
         assertEquals("domestic airport lounge${nbsp}visits", h.unit)
-        assertEquals("until 31 Dec", h.sharedUntil)
-        assertEquals("Across 3 cards · until 31 Dec", h.summary)
+        assertEquals("until 31 Dec", h.sharedUntil)
+        assertEquals("Across 3 cards · until 31 Dec", h.summary)
         // Railway lounge has nothing available, so it is not listed under the headline.
         assertTrue(s.moreAvailable.isEmpty())
     }
@@ -99,7 +99,7 @@ class HomePresenterTest {
         val overdue = HomePreviewStates.overdue().dues
         assertEquals(listOf(Tone.Negative, Tone.Warning), overdue.map { it.urgency })
         assertEquals("overdue by 2 days", overdue[0].whenText)
-        assertEquals("21 Dec", overdue[0].dueDateText)
+        assertEquals("21 Dec", overdue[0].dueDateText)
         assertEquals("Across 2 cards · 1 overdue · 1 predicted", HomePreviewStates.overdue().duesTotal!!.caption.replace(nbsp, ' '))
     }
 
@@ -131,7 +131,7 @@ class HomePresenterTest {
 
     @Test fun dateLineAndInstrumentsFlag() {
         val s = full()
-        assertEquals("Wednesday, 23 December", s.dateLine)
+        assertEquals("Wednesday, 23 December", s.dateLine)
         assertTrue(s.hasInstruments)
         assertTrue(s.catalogReady)
         assertNull(s.error)

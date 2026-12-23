@@ -169,7 +169,7 @@ data class HomeUiState(
 )
 
 object HomePresenter {
-    private val dateLine: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)
+    private val dateLine: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE, d'\u00A0'MMMM", Locale.ENGLISH)
 
     /** `Wednesday, 23 December`. Also used for the loading state, so the title block never shifts. */
     fun dateLine(today: LocalDate): String = today.format(dateLine)

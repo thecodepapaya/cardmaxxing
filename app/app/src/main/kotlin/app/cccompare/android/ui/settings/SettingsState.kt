@@ -143,8 +143,8 @@ object SettingsPresenter {
         return d.format(if (near) DAY_MONTH else DAY_MONTH_YEAR)
     }
 
-    private val DAY_MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
-    private val DAY_MONTH_YEAR: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+    private val DAY_MONTH: DateTimeFormatter get() = Format.dayMonth
+    private val DAY_MONTH_YEAR: DateTimeFormatter get() = Format.dayMonthYear
 
     fun syncRow(s: SyncStatus, now: Instant, @Suppress("UNUSED_PARAMETER") today: LocalDate): SyncRow {
         val health = when {

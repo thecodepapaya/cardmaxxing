@@ -36,7 +36,7 @@ class FormatTest {
         assertEquals("3 h ago", Format.ago(now.minusSeconds(3 * 3600), now))
         assertEquals("yesterday", Format.ago(Instant.parse("2026-12-22T04:00:00Z"), now))
         assertEquals("4 days ago", Format.ago(now.minusSeconds(4 * 86_400), now))
-        assertEquals("on 5 Oct", Format.ago(Instant.parse("2026-10-05T04:00:00Z"), now))
+        assertEquals("on 5 Oct", Format.ago(Instant.parse("2026-10-05T04:00:00Z"), now))
     }
 
     @Test fun dueIn() {
@@ -50,8 +50,8 @@ class FormatTest {
 
     @Test fun dateShowsYearOnlyOutsideTheCurrentYear() {
         val today = LocalDate.of(2026, 12, 23)
-        assertEquals("5 Jan", Format.date(LocalDate.of(2026, 1, 5), today))
-        assertEquals("5 Jan 2027", Format.date(LocalDate.of(2027, 1, 5), today))
+        assertEquals("5 Jan", Format.date(LocalDate.of(2026, 1, 5), today))
+        assertEquals("5 Jan 2027", Format.date(LocalDate.of(2027, 1, 5), today))
     }
 
     @Test fun balanceProvenanceSaysObservedOrEstimatedAndNeverAlerts() {

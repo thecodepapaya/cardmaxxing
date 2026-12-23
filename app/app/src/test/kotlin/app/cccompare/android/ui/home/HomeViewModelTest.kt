@@ -47,7 +47,7 @@ class HomeViewModelTest {
     @Test fun initialStateIsLoadingWithTheDate() {
         val vm = HomeViewModel(UiEnv(FakeUiSource(), clock))
         assertTrue(vm.state.value.loading)
-        assertEquals("Wednesday, 23 December", vm.state.value.dateLine)
+        assertEquals("Wednesday, 23 December", vm.state.value.dateLine)
     }
 
     @Test fun failureShowsErrorAndRetryRecovers() = runTest(dispatcher) {
@@ -57,7 +57,7 @@ class HomeViewModelTest {
 
         assertFalse(vm.state.value.loading)
         assertEquals(HomeViewModel.LOAD_ERROR, vm.state.value.error)
-        assertEquals("Wednesday, 23 December", vm.state.value.dateLine)
+        assertEquals("Wednesday, 23 December", vm.state.value.dateLine)
 
         source.failing = false
         vm.retry()

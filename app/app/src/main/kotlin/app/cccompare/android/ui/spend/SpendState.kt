@@ -144,11 +144,11 @@ object SpendPresenter {
     const val MAX_TRANSACTIONS = 100
 
     private val INDIA: ZoneId = ZoneId.of("Asia/Kolkata")
-    private val dayLabel: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH)
-    private val dayLabelYear: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)
+    private val dayLabel: DateTimeFormatter get() = Format.weekdayDayMonth
+    private val dayLabelYear: DateTimeFormatter get() = Format.weekdayDayMonthYear
     private val dayOnly: DateTimeFormatter = DateTimeFormatter.ofPattern("d", Locale.ENGLISH)
-    private val dayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
-    private val dayMonthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+    private val dayMonth: DateTimeFormatter get() = Format.dayMonth
+    private val dayMonthYear: DateTimeFormatter get() = Format.dayMonthYear
 
     /** "1 – 23 Dec", "1 Nov – 23 Dec", "1 Dec 2025 – 3 Jan" (the year only where it differs from today's). */
     fun windowLabel(start: LocalDate, end: LocalDate, today: LocalDate): String {

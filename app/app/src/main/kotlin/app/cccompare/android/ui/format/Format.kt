@@ -55,8 +55,16 @@ object Format {
 
     fun points(n: Long): String = indianGrouping(abs(n)).let { if (n < 0) "-$it" else it } + if (n == 1L) " point" else " points"
 
-    private val dayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
-    private val dayMonthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+    // Every UI date uses non-breaking spaces inside the date, so a wrapped line never splits "5 Jan" or "5 Jan 2027".
+    private const val NB = "'\u00A0'"
+    /** `5 Jan`. */
+    val dayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("d${NB}MMM", Locale.ENGLISH)
+    /** `5 Jan 2027`. */
+    val dayMonthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("d${NB}MMM${NB}yyyy", Locale.ENGLISH)
+    /** `Mon, 5 Jan`: the weekday stays attached to the date. */
+    val weekdayDayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE,${NB}d${NB}MMM", Locale.ENGLISH)
+    /** `Mon, 5 Jan 2027`. */
+    val weekdayDayMonthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE,${NB}d${NB}MMM${NB}yyyy", Locale.ENGLISH)
     /** `3:10 PM` with a non-breaking space, so a wrapped line never splits the time from its AM/PM. */
     private val time: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm'\u00A0'a", Locale.ENGLISH)
 

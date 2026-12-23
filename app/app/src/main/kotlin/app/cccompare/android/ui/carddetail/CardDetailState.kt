@@ -168,7 +168,7 @@ data class CardDetailUiState(
 object CardDetailPresenter {
 
     private val shortMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
-    private val dayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+    private val dayMonth: DateTimeFormatter get() = Format.dayMonth
 
     /**
      * A date range whose ends are never ambiguous: "1 Oct – 31 Dec" inside [today]'s year, "1 Jan – 31 Mar 2027" in
@@ -180,7 +180,7 @@ object CardDetailPresenter {
         else -> start.format(dayMonth) + " – " + end.format(dayMonthYear)
     }
 
-    private val dayMonthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+    private val dayMonthYear: DateTimeFormatter get() = Format.dayMonthYear
 
     private fun thisPeriod(type: PeriodType?): String? = when (type) {
         PeriodType.CALENDAR_MONTH -> "this month"
