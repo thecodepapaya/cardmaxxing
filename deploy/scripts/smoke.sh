@@ -183,7 +183,7 @@ for s in db api; do
   lc="$(docker inspect -f '{{.HostConfig.LogConfig.Type}} {{index .HostConfig.LogConfig.Config "max-size"}}' "$cid")"
   [ "$lc" = "json-file 10m" ] && pass "$s log rotation ($lc)" || fail "$s log config $lc"
 done
-u="$(docker top "$("${DC[@]}" ps -q api)" -o uid | tail -n +2 | sort -u | tr '\n' ' ')"
+u="$(docker top "$("${DC[@]}" ps -q api)" -o pid,uid | awk 'NR>1{print $2}' | sort -u | tr '\n' ' ')"
 [ "$u" = "65532 " ] && pass "api runs as uid 65532 (nonroot)" || fail "api uids: $u"
 u="$("${DC[@]}" exec -T db id -u)"; [ "$u" = 70 ] && pass "db runs as uid 70 (postgres)" || fail "db uid $u"
 "${DC[@]}" exec -T db sh -c 'touch /probe' 2>/dev/null && fail "db root filesystem writable" || pass "db: write to / refused (read-only)"

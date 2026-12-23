@@ -79,7 +79,7 @@ fun TokensPage() = Page {
         c.series.forEach { col -> Box(Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(col)) }
     }
     Row(Modifier.gutter(), horizontalArrangement = Arrangement.SpaceBetween) {
-        listOf("a1", "b22", "c333", "d4", "e5555", "f6").forEachIndexed { i, id -> CardGlyph("44${i}1", glyphIdFor(i)) }
+        repeat(6) { i -> CardGlyph("44${i}1", glyphIdFor(i)) }
     }
     SectionTitle("Type")
     CcCard(Modifier.gutter(), spacing = Spacing.sm) {
