@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -21,7 +23,8 @@ class SettingsViewModel(private val env: UiEnv) : ViewModel() {
     val state: StateFlow<SettingsUiState> = combine(
         combine(s.catalog, s.instruments, s.billingCycles) { c, i, b -> Triple(c, i, b) },
         s.syncStatus, advanced, llm,
-    ) { (catalog, instruments, cycles), sync, adv, l ->
+        s.reviewQueue.map(SettingsPresenter::reviewCount).distinctUntilChanged(),
+    ) { (catalog, instruments, cycles), sync, adv, l, pending ->
         SettingsUiState(
             loading = false,
             showAdvanced = adv,
@@ -29,6 +32,8 @@ class SettingsViewModel(private val env: UiEnv) : ViewModel() {
             sync = SettingsPresenter.syncRow(sync, env.now(), env.today()),
             llm = Format.llmAvailability(l),
             llmAvailability = l,
+            llmRow = SettingsPresenter.llmRow(l),
+            reviewCount = pending,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 

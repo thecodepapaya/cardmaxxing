@@ -1,5 +1,7 @@
 package app.cccompare.android.ui.review
 
+import androidx.compose.runtime.Immutable
+import app.cccompare.android.ui.design.Tone
 import app.cccompare.android.ui.format.Format
 import app.cccompare.android.ui.source.ReviewEntry
 import app.cccompare.android.ui.source.UploadResult
@@ -7,8 +9,10 @@ import app.cccompare.core.model.RawSmsId
 import app.cccompare.core.model.ReviewReason
 import java.time.LocalDate
 
+@Immutable
 data class ReviewRow(
     val id: RawSmsId,
+    /** Sender header exactly as received, for example "AD-NWBANK-S". */
     val sender: String,
     val received: String,
     val detected: String,
@@ -18,17 +22,41 @@ data class ReviewRow(
     /** Messages that may be sent for a template: the user can preview the scrubbed text and approve (D42). */
     val canSend: Boolean,
     val attempts: Int,
+    /** Short sender name for the row ("NWBANK"), from the normalised sender key. */
+    val senderName: String = sender,
+    /** Short status label for the chip ("Needs your OK", "Unknown card"). */
+    val status: String = "",
+    val statusTone: Tone = Tone.Neutral,
+    /** One line under the message: the reason, plus how many times it was tried when that helps. */
+    val detail: String = reason,
 )
 
 /** The scrubbed preview the user approves. [text] is exactly what would be sent; [unsafe] blocks sending. */
+@Immutable
 data class ScrubPreview(val id: RawSmsId, val original: String, val text: String, val placeholders: Int, val unsafe: Boolean)
 
+@Immutable
 data class ReviewUiState(
     val loading: Boolean = true,
     val items: List<ReviewRow> = emptyList(),
     val preview: ScrubPreview? = null,
     val message: String? = null,
-)
+    /** The queue could not be read; the screen offers a retry. */
+    val loadFailed: Boolean = false,
+    /** The message whose scrub preview is being prepared (its button shows a spinner). */
+    val preparingId: RawSmsId? = null,
+    /** The approved scrubbed text is being sent. */
+    val sending: Boolean = false,
+) {
+    /** Messages whose scrubbed text can be sent, first in the list. */
+    val sendable: List<ReviewRow> get() = items.filter { it.canSend }
+
+    /** Messages that sending would not help (unknown card, template did not fit). */
+    val others: List<ReviewRow> get() = items.filterNot { it.canSend }
+
+    /** Line under the screen title: "2 messages · 1 ready to send". */
+    val summary: String? get() = ReviewPresenter.summary(items)
+}
 
 object ReviewPresenter {
     /** Reasons for which sending the scrubbed text could still help. */
@@ -52,19 +80,49 @@ object ReviewPresenter {
         UploadResult.NOT_PROCESSED -> "Nothing was sent: this message is no longer processed"
     }
 
+    /** Chip label and tone per reason. Accent asks for the user's OK; amber means the app needs setup. */
+    fun status(r: ReviewReason): Pair<String, Tone> = when (r) {
+        ReviewReason.AWAITING_UPLOAD_CONSENT -> "Needs your OK" to Tone.Accent
+        ReviewReason.UPLOAD_DECLINED -> "Not sent" to Tone.Neutral
+        ReviewReason.BACKEND_UNAVAILABLE -> "Will retry" to Tone.Neutral
+        ReviewReason.LLM_GUARD_REJECTED -> "Unverified" to Tone.Neutral
+        ReviewReason.TEMPLATE_TEST_FAILED -> "No match" to Tone.Neutral
+        ReviewReason.INSTRUMENT_UNKNOWN -> "Unknown card" to Tone.Warning
+    }
+
+    fun summary(items: List<ReviewRow>): String? {
+        if (items.isEmpty()) return null
+        val n = items.size
+        val ready = items.count { it.canSend }
+        val head = if (n == 1) "1 message" else "$n messages"
+        return if (ready == 0) "$head · all stay on this phone" else "$head · $ready ready to send"
+    }
+
+    private fun tries(n: Int): String? = when {
+        n <= 0 -> null
+        n == 1 -> "tried once"
+        else -> "tried $n times"
+    }
+
     fun build(entries: List<ReviewEntry>, today: LocalDate): List<ReviewRow> =
         entries.filter { it.item.resolvedAt == null }
             .sortedByDescending { it.sms.receivedAt }
             .map { (item, sms) ->
+                val reason = Format.reviewReason(item.reason)
+                val (status, tone) = status(item.reason)
                 ReviewRow(
                     id = sms.id,
                     sender = sms.senderHeader,
                     received = Format.dateTime(sms.receivedAt, today),
-                    detected = Format.eventType(item.detectedType),
-                    reason = Format.reviewReason(item.reason),
+                    detected = item.detectedType?.let(Format::eventType) ?: "Bank message",
+                    reason = reason,
                     body = sms.body,
                     canSend = item.reason in sendable,
                     attempts = item.attempts,
+                    senderName = sms.senderKey.ifBlank { sms.senderHeader },
+                    status = status,
+                    statusTone = tone,
+                    detail = listOfNotNull(reason, tries(item.attempts)).joinToString(" · "),
                 )
             }
 }

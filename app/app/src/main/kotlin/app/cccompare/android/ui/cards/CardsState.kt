@@ -1,31 +1,76 @@
 package app.cccompare.android.ui.cards
 
+import androidx.compose.runtime.Immutable
 import app.cccompare.android.ui.common.Names
 import app.cccompare.android.ui.format.Format
+import app.cccompare.core.model.BalanceBasis
 import app.cccompare.core.model.BalanceEstimate
 import app.cccompare.core.model.Instrument
 import app.cccompare.core.model.InstrumentId
 import app.cccompare.core.model.InstrumentKind
 import app.cccompare.core.model.catalog.CatalogSnapshot
+import app.cccompare.core.model.catalog.Network
 import app.cccompare.core.model.catalog.ProductKind
 import app.cccompare.core.model.catalog.ProductStatus
+import app.cccompare.core.model.serialization.INDIA
 import java.time.Instant
 import java.time.LocalDate
 
-data class ProductOption(val productId: String, val name: String, val detail: String)
+/** One catalog product a detected card can be mapped to. [sameIssuer] options are listed first, under the bank's name. */
+@Immutable
+data class ProductOption(
+    val productId: String,
+    val name: String,
+    val detail: String,
+    val sameIssuer: Boolean = false,
+)
 
+/**
+ * A balance as the Cards list shows it (D46, D47): the figure, what kind it is, and where it came from. An estimate
+ * carries `≈` (drawn by MoneyText) and says so in [provenance]. Re-anchoring is never marked.
+ */
+@Immutable
+data class BalanceUi(
+    /** "Available limit", "Available balance", "Outstanding". */
+    val label: String,
+    /** `Format.money` string, without the `≈`. */
+    val amount: String,
+    /** "Observed 3 days ago" or "Estimated · last observed yesterday, 1 transaction since". */
+    val provenance: String,
+    val estimated: Boolean,
+)
+
+@Immutable
 data class InstrumentRow(
     val id: InstrumentId,
+    /** Full display name, ending in the masked digits (`Lakeshore Harbor Credit x7720`). */
     val name: String,
     val kind: InstrumentKind,
     val subtitle: String,
+    /** Legacy one-line balance (`Available limit ₹1,85,500`); [balance] carries the parts and the provenance. */
     val headline: String?,
     val needsMapping: Boolean,
     val archived: Boolean,
     /** Catalog products this card can be mapped to: same issuer and kind first. Empty for bank accounts. */
     val mappingOptions: List<ProductOption>,
+    /** [name] without the trailing digits, for rows whose leading glyph already shows them. */
+    val title: String = name,
+    /** Masked digits (4 for cards, 3 to 6 for accounts). */
+    val last4: String = "",
+    /** Issuer short name, when the catalog knows it. */
+    val issuer: String? = null,
+    /** Second line when there is no balance: issuer and network (`Lakeshore · Mastercard`), or the kind. */
+    val detail: String = subtitle,
+    val balance: BalanceUi? = null,
+    /** Newly detected cards: when it was first seen (`21 Dec`). */
+    val foundOn: String? = null,
 )
 
+/**
+ * Cards screen state. [catalogReady] is false until the first catalog download; detected cards can then not be mapped
+ * yet, and the screen says so instead of showing an empty picker.
+ */
+@Immutable
 data class CardsUiState(
     val loading: Boolean = true,
     val newlyDetected: List<InstrumentRow> = emptyList(),
@@ -33,7 +78,24 @@ data class CardsUiState(
     val debitCards: List<InstrumentRow> = emptyList(),
     val bankAccounts: List<InstrumentRow> = emptyList(),
     val archived: List<InstrumentRow> = emptyList(),
-)
+    val catalogReady: Boolean = true,
+    /** Loading the data failed; the screen offers a retry. Nothing on the phone is lost. */
+    val error: Boolean = false,
+    /** Under the title: "2 credit cards · 1 debit card · 1 account". Null when there is nothing. */
+    val summary: String? = null,
+) {
+    /** No instruments at all, hidden ones included. */
+    val isEmpty: Boolean
+        get() = newlyDetected.isEmpty() && creditCards.isEmpty() && debitCards.isEmpty() && bankAccounts.isEmpty() && archived.isEmpty()
+
+    /** Every row by id, for the mapping sheet to find its card after a recomposition or a configuration change. */
+    fun find(id: String): InstrumentRow? =
+        newlyDetected.firstOrNull { it.id.value == id }
+            ?: creditCards.firstOrNull { it.id.value == id }
+            ?: debitCards.firstOrNull { it.id.value == id }
+            ?: bankAccounts.firstOrNull { it.id.value == id }
+            ?: archived.firstOrNull { it.id.value == id }
+}
 
 object CardsPresenter {
 
@@ -47,12 +109,40 @@ object CardsPresenter {
             .map { p ->
                 val detail = listOfNotNull(
                     issuers[p.issuerId]?.shortName,
-                    p.network.name.lowercase().replaceFirstChar { it.uppercase() },
+                    networkName(p.network),
                     "UPI".takeIf { p.upiCapable },
                     "discontinued".takeIf { p.status == ProductStatus.DISCONTINUED },
                 ).joinToString(" · ")
-                ProductOption(p.id, p.shortName, detail)
+                ProductOption(p.id, p.shortName, detail, sameIssuer = i.issuerId != null && p.issuerId == i.issuerId)
             }
+    }
+
+    fun networkName(n: Network): String = when (n) {
+        Network.VISA -> "Visa"
+        Network.MASTERCARD -> "Mastercard"
+        Network.RUPAY -> "RuPay"
+        Network.AMEX -> "Amex"
+        Network.DINERS -> "Diners Club"
+    }
+
+    /** "Observed 2 h ago" or "Estimated · last observed yesterday, 1 transaction since" (D46); never a correction (D47). */
+    fun balance(b: BalanceEstimate, now: Instant): BalanceUi = BalanceUi(
+        label = Format.balanceKind(b.anchor.kind),
+        amount = Format.money(b.amount),
+        provenance = Format.balanceProvenance(b.basis, b.eventsApplied, b.anchor.observedAt, now),
+        estimated = b.basis == BalanceBasis.ESTIMATED,
+    )
+
+    /** "2 credit cards · 1 debit card · 1 account"; null when there is nothing to count. */
+    fun summary(credit: Int, debit: Int, accounts: Int, toSetUp: Int): String? {
+        fun n(count: Int, one: String, many: String) = if (count == 0) null else "$count ${if (count == 1) one else many}"
+        val parts = listOfNotNull(
+            n(credit, "credit card", "credit cards"),
+            n(debit, "debit card", "debit cards"),
+            n(accounts, "account", "accounts"),
+            n(toSetUp, "to set up", "to set up"),
+        )
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
 
     fun build(
@@ -67,31 +157,52 @@ object CardsPresenter {
         fun row(i: Instrument): InstrumentRow {
             val b = balanceBy[i.id]?.minByOrNull { it.anchor.kind }
             val needs = i.isCard && i.productId == null && !i.archived
+            val issuer = names.issuerName(i)
+            val foundOn = Format.date(i.discoveredAt.atZone(INDIA).toLocalDate(), today)
             val subtitle = buildList {
                 add(Format.instrumentKind(i.kind))
-                names.issuerName(i)?.let(::add)
-                if (needs) add("detected " + Format.date(i.discoveredAt.atZone(app.cccompare.core.model.serialization.INDIA).toLocalDate(), today))
+                issuer?.let(::add)
+                if (needs) add("detected $foundOn")
             }.joinToString(" · ")
+            val product = names.product(i.productId)
+            val detail = when {
+                product != null -> listOfNotNull(issuer, networkName(product.network)).joinToString(" · ")
+                issuer != null -> "$issuer · ${Format.instrumentKind(i.kind).lowercase()}"
+                else -> Format.instrumentKind(i.kind)
+            }
+            val name = names.of(i)
             return InstrumentRow(
                 id = i.id,
-                name = names.of(i),
+                name = name,
                 kind = i.kind,
                 subtitle = subtitle,
                 headline = b?.let { Format.balanceKind(it.anchor.kind) + " " + Format.money(it.amount) },
                 needsMapping = needs,
                 archived = i.archived,
                 mappingOptions = if (needs) mappingOptions(i, catalog) else emptyList(),
+                title = name.removeSuffix(" x${i.last4}"),
+                last4 = i.last4,
+                issuer = issuer,
+                detail = detail,
+                balance = b?.let { balance(it, now) },
+                foundOn = foundOn.takeIf { needs },
             )
         }
         val sorted = instruments.sortedWith(compareBy({ names.of(it) }, { it.id.value }))
         val live = sorted.filterNot { it.archived }
+        val newly = live.filter { it.isCard && it.productId == null }.map(::row)
+        val credit = live.filter { it.kind == InstrumentKind.CREDIT_CARD && it.productId != null }.map(::row)
+        val debit = live.filter { it.kind == InstrumentKind.DEBIT_CARD && it.productId != null }.map(::row)
+        val accounts = live.filter { it.kind == InstrumentKind.BANK_ACCOUNT }.map(::row)
         return CardsUiState(
             loading = false,
-            newlyDetected = live.filter { it.isCard && it.productId == null }.map(::row),
-            creditCards = live.filter { it.kind == InstrumentKind.CREDIT_CARD && it.productId != null }.map(::row),
-            debitCards = live.filter { it.kind == InstrumentKind.DEBIT_CARD && it.productId != null }.map(::row),
-            bankAccounts = live.filter { it.kind == InstrumentKind.BANK_ACCOUNT }.map(::row),
+            newlyDetected = newly,
+            creditCards = credit,
+            debitCards = debit,
+            bankAccounts = accounts,
             archived = sorted.filter { it.archived }.map(::row),
+            catalogReady = catalog != null,
+            summary = summary(credit.size, debit.size, accounts.size, newly.size),
         )
     }
 }

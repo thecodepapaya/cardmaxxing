@@ -1,7 +1,9 @@
 package app.cccompare.android.ui.settings
 
+import androidx.compose.runtime.Immutable
 import app.cccompare.android.ui.common.Names
 import app.cccompare.android.ui.format.Format
+import app.cccompare.android.ui.source.ReviewEntry
 import app.cccompare.android.ui.source.SyncStatus
 import app.cccompare.core.model.BillingCycleEstimate
 import app.cccompare.core.model.BillingCycleMethod
@@ -13,7 +15,11 @@ import app.cccompare.core.ports.LlmAvailability
 import java.time.Instant
 import java.time.LocalDate
 
+/** How sure the estimator is of a card's statement day, in words the screen can colour. */
+enum class ConfidenceLevel { UserSet, High, Medium, Low, NoData }
+
 /** Billing cycle detail for one credit card. Confidence lives here and nowhere else (D23). */
+@Immutable
 data class CycleRow(
     val instrumentId: InstrumentId,
     val cardName: String,
@@ -25,16 +31,37 @@ data class CycleRow(
     val nextDue: String?,
     val graceDays: String?,
     val overrideDay: Int?,
+    val last4: String = "",
+    /** 0..1, drives the confidence bar. */
+    val confidenceFraction: Float = 0f,
+    val confidenceLevel: ConfidenceLevel = ConfidenceLevel.NoData,
+    /** "High confidence", "Set by you", ... */
+    val confidenceLabel: String = "",
 )
 
+/** Overall state of the template and catalog sync, which decides the glyph and colour of the Updates card. */
+enum class SyncHealth { UpToDate, Checking, Failed, NoCatalog, NeverChecked }
+
+@Immutable
 data class SyncRow(
     val templates: String,
     val catalog: String,
     val lastSync: String,
     val error: String?,
     val running: Boolean,
+    val health: SyncHealth = SyncHealth.UpToDate,
+    /** One-line status: "Up to date", "Couldn't check for updates". */
+    val headline: String = "",
+    /** Optional sentence under the headline: what failed, or what a missing catalog means. */
+    val detail: String? = null,
+    val catalogInstalled: Boolean = true,
 )
 
+/** On-device LLM availability, as the screen shows it. */
+@Immutable
+data class LlmRow(val headline: String, val detail: String, val chip: String, val availability: LlmAvailability?)
+
+@Immutable
 data class SettingsUiState(
     val loading: Boolean = true,
     val showAdvanced: Boolean = false,
@@ -42,6 +69,9 @@ data class SettingsUiState(
     val sync: SyncRow? = null,
     val llm: String = Format.llmAvailability(null),
     val llmAvailability: LlmAvailability? = null,
+    val llmRow: LlmRow = SettingsPresenter.llmRow(null),
+    /** Unresolved messages in the review queue. */
+    val reviewCount: Int = 0,
 )
 
 object SettingsPresenter {
@@ -51,19 +81,28 @@ object SettingsPresenter {
         val by = cycles.associateBy { it.instrumentId }
         return instruments.filter { it.kind == InstrumentKind.CREDIT_CARD && !it.archived }.sortedBy { names.of(it) }.map { i ->
             val c = by[i.id]
+            val overridden = i.statementDayOverride != null
             val method = when {
-                i.statementDayOverride != null -> BillingCycleMethod.USER_OVERRIDE
+                overridden -> BillingCycleMethod.USER_OVERRIDE
                 else -> c?.method ?: BillingCycleMethod.NONE
             }
             val day = i.statementDayOverride ?: c?.statementDay
+            val fraction = if (overridden) 1.0 else (c?.confidence ?: 0.0).coerceIn(0.0, 1.0)
+            val level = when {
+                overridden -> ConfidenceLevel.UserSet
+                c == null || day == null || c.totalObservations == 0 -> ConfidenceLevel.NoData
+                fraction >= 0.75 -> ConfidenceLevel.High
+                fraction >= 0.5 -> ConfidenceLevel.Medium
+                else -> ConfidenceLevel.Low
+            }
             CycleRow(
                 instrumentId = i.id,
                 cardName = names.of(i),
                 statementDay = day?.let { Format.ordinalDay(it) + " of the month" } ?: "Unknown",
                 method = Format.billingMethod(method),
-                confidence = if (i.statementDayOverride != null) Format.percent(1.0) else Format.percent(c?.confidence ?: 0.0),
+                confidence = Format.percent(fraction),
                 evidence = when {
-                    i.statementDayOverride != null -> "Manual override"
+                    overridden -> "Manual override"
                     c == null || c.totalObservations == 0 -> "No statement or due-date SMS seen yet"
                     else -> "${c.supportingObservations} of ${c.totalObservations} observations agree"
                 },
@@ -71,15 +110,71 @@ object SettingsPresenter {
                 nextDue = c?.nextDueDate?.let { Format.date(it, today) },
                 graceDays = c?.graceDays?.let { "$it days" },
                 overrideDay = i.statementDayOverride,
+                last4 = i.last4,
+                confidenceFraction = fraction.toFloat(),
+                confidenceLevel = level,
+                confidenceLabel = when (level) {
+                    ConfidenceLevel.UserSet -> "Set by you"
+                    ConfidenceLevel.High -> "High confidence"
+                    ConfidenceLevel.Medium -> "Fair confidence"
+                    ConfidenceLevel.Low -> "Low confidence"
+                    ConfidenceLevel.NoData -> "No data yet"
+                },
             )
         }
     }
 
-    fun syncRow(s: SyncStatus, now: Instant, today: LocalDate): SyncRow = SyncRow(
-        templates = "Template set v${s.templateSetVersion} · ${s.templateCount} templates",
-        catalog = s.catalogVersion?.let { "Catalog snapshot v$it" } ?: "No catalog installed yet",
-        lastSync = s.lastSyncAt?.let { "Last checked ${Format.ago(it, now)}" } ?: "Never synced",
-        error = s.lastError,
-        running = s.running,
-    )
+    fun syncRow(s: SyncStatus, now: Instant, @Suppress("UNUSED_PARAMETER") today: LocalDate): SyncRow {
+        val health = when {
+            s.running -> SyncHealth.Checking
+            s.lastError != null -> SyncHealth.Failed
+            s.catalogVersion == null -> SyncHealth.NoCatalog
+            s.lastSyncAt == null -> SyncHealth.NeverChecked
+            else -> SyncHealth.UpToDate
+        }
+        return SyncRow(
+            templates = "${s.templateCount} formats · v${s.templateSetVersion}",
+            catalog = s.catalogVersion?.let { "v$it" } ?: "Not downloaded",
+            lastSync = s.lastSyncAt?.let { "Last checked ${Format.ago(it, now)}" } ?: "Never checked",
+            error = s.lastError,
+            running = s.running,
+            health = health,
+            headline = when (health) {
+                SyncHealth.Checking -> "Checking for updates"
+                SyncHealth.Failed -> "Couldn't check for updates"
+                SyncHealth.NoCatalog -> "Card catalog not downloaded yet"
+                SyncHealth.NeverChecked -> "Not checked yet"
+                SyncHealth.UpToDate -> "Up to date"
+            },
+            detail = when (health) {
+                SyncHealth.Failed -> "${s.lastError?.trimEnd('.')}. Nothing on this phone was lost."
+                SyncHealth.NoCatalog -> "Card names and benefits appear once it downloads. Needs an internet connection."
+                SyncHealth.Checking -> "Card catalog and SMS formats"
+                SyncHealth.NeverChecked -> "Card catalog and SMS formats are checked once a day."
+                SyncHealth.UpToDate -> null
+            },
+            catalogInstalled = s.catalogVersion != null,
+        )
+    }
+
+    fun llmRow(a: LlmAvailability?): LlmRow = when (a) {
+        LlmAvailability.AVAILABLE -> LlmRow(
+            "Ready on this phone",
+            "Messages no format matches are read here first, without leaving the phone.",
+            "Ready", a,
+        )
+        LlmAvailability.DOWNLOADABLE -> LlmRow(
+            "Supported, not downloaded",
+            "This phone supports it, but the model isn't on it yet. Until it is, unmatched messages go to review.",
+            "Not downloaded", a,
+        )
+        LlmAvailability.UNAVAILABLE -> LlmRow(
+            "Not available on this phone",
+            "Messages no format matches go to review, where you see the scrubbed text before anything is sent.",
+            "Unavailable", a,
+        )
+        null -> LlmRow("Checking this phone", "Looking for an on-device model.", "Checking", null)
+    }
+
+    fun reviewCount(queue: List<ReviewEntry>): Int = queue.count { it.item.resolvedAt == null }
 }
