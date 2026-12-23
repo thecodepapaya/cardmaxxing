@@ -170,7 +170,7 @@
       "effective_from": null,
       "verification": "primary",
       "source_owner": "catalog",
-      "note": "Participating list effective 1 June 2023, with Chennai T4, Jaipur and Goa (Manohar) added from 1 November 2024; mentions the Airtel card change of 12 April 2026. Set A (11 lounges) is a subset of Set B (21 lounges); loaded as the union under one programme, set noted per row (see GAPS.md)."
+      "note": "Participating list effective 1 June 2023, with Chennai T4, Jaipur and Goa (Manohar) added from 1 November 2024; mentions the Airtel card change of 12 April 2026. Set A (11 entries) is a subset of Set B (20 entries; one entry names Chennai T1 lounges A and B); loaded as the union under one programme, set noted per row (see GAPS.md)."
     },
     {
       "file": "lists/hdfc-debit-airport.csv",
