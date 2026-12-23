@@ -66,7 +66,7 @@ The `lounges` dataset is `lounge_programmes`, `lounges` and `card_programmes`. E
 
 `source_id` (the scraper's source registry id), `tier` (1 to 3), `url`, `document_sha256` (hash of the raw document the scraper stored), `page` (optional), `quote` (must appear literally in that document, D38), `retrieved_at`.
 
-One exception, with the same shape (no new field, so phones decode it unchanged): a seeded lounge membership, or a card programme mapping, that the owner confirmed on the internal review page (D68). A seeded lounge is cited from the seed list it was transcribed from: `document_sha256` is the hash recorded when that list was read and `retrieved_at` when it was read (the scraper never stored those bytes), and `quote` is the lounge's name as transcribed from the list. An owner-confirmed card programme carries the citations of its rule series' rules. That the item rests on owner review, not on an extracted fact, is recorded server-side in the change ledger (`reason = 'owner_review'`) and in the snapshot's changelog entry (reason `review_approved`, summary ending "Confirmed by owner review."). Details: [server-interfaces.md](server-interfaces.md) 4.4, snapshot.
+One exception, with the same shape (no new field, so phones decode it unchanged): a seeded lounge membership, or a card programme mapping, that the owner confirmed on the internal review page (D70). A seeded lounge is cited from the seed list it was transcribed from: `document_sha256` is the hash recorded when that list was read and `retrieved_at` when it was read (the scraper never stored those bytes), and `quote` is the lounge's name as transcribed from the list. An owner-confirmed card programme carries the citations of its rule series' rules. That the item rests on owner review, not on an extracted fact, is recorded server-side in the change ledger (`reason = 'owner_review'`) and in the snapshot's changelog entry (reason `review_approved`, summary ending "Confirmed by owner review."). Details: [server-interfaces.md](server-interfaces.md) 4.4, snapshot.
 
 ### Spend category
 
@@ -93,7 +93,7 @@ Only `transactional` and `service` keys are processed. Messages whose key is `pr
 `op` (`add` | `update` | `remove`), `entity`, `id`, `summary` (one human sentence), `fields` (for updates: `path`, `before`, `after`), `reason` (`source_changed` | `new_source` | `review_approved` | `correction` | `rollback` | `expired`), `citation`.
 
 - For a `card_programme` the `id` is `<product_id>/<programme_id>`. For a sender it is the key.
-- `review_approved` covers both a fact a reviewer approved and an owner-review decision on a seeded row (D68); the latter has no `citation` and its summary says so.
+- `review_approved` covers both a fact a reviewer approved and an owner-review decision on a seeded row (D70); the latter has no `citation` and its summary says so.
 - The snapshot carries only the entries since `previous_version`. The API serves the full history. The ledger in Postgres is the source of truth; the changelog is its public, per-version projection.
 
 ## 3. Benefit rules

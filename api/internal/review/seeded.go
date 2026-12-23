@@ -1,6 +1,6 @@
 package review
 
-// Owner review of seeded lounge data (decisions.md D68, server-interfaces.md 3.5).
+// Owner review of seeded lounge data (decisions.md D70, server-interfaces.md 3.5).
 //
 // Seeded programme_lounges rows have no fact behind them, so the snapshot leaves
 // them out until the owner confirms them here. The owner can also set and

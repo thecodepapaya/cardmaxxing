@@ -1,5 +1,5 @@
 -- 0003_owner_review.sql
--- Owner review of seeded lounge data (decisions.md D68).
+-- Owner review of seeded lounge data (decisions.md D70).
 --
 -- Seeded programme_lounges rows have no fact behind them (fact_id NULL), so the
 -- snapshot used to leave them out. The owner can now confirm or reject such a

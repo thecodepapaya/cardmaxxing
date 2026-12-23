@@ -1338,7 +1338,8 @@ data class ScrubResult(val scrubbedText: String, val spans: List<ScrubSpan>)
  * Replaces amounts, card and account digits, reference numbers, dates, balances, names, UPI ids and merchant names
  * with placeholders (D41), working on the canonical text (template-format.md 5.2).
  * Rule-based now; a small on-device model may replace or assist it later (D51). Pure, on-device, never throws.
- * Postcondition the pipeline checks before upload: no run of 4 or more ASCII digits remains (the API rejects those).
+ * Postcondition the pipeline checks before upload: the text passes the shared scrubbed-text check (scrub-check.md), the
+ * same rules the API applies.
  */
 fun interface Scrubber {
     fun scrub(canonicalText: String): ScrubResult
@@ -1655,7 +1656,7 @@ fun instrumentKindOf(fundingSource: FundingSource, fields: ParsedFields): Instru
 3. **Likely event?** `EventDetector`. Not an event (OTPs, offers): ignored, nothing stored.
 4. **Store** the `RawSms` (status `PENDING`).
 5. **On-device LLM** if `availability()` is `AVAILABLE`; `DOWNLOADABLE` counts as unavailable for this message. Output passes `ExtractionGuard` or is discarded.
-6. **Backend templating** (not in `REPARSE`): `Scrubber` on the canonical text; the pipeline refuses to upload if any run of 4 or more ASCII digits survives scrubbing; `UploadConsent` (`ASK_LATER` queues with `AWAITING_UPLOAD_CONSENT`); `TemplateBackend.requestTemplate`; `TemplateEngine.test` against the original. A pass stores the template as returned (normally status `candidate`, D55) with fresh local state and parses; a fail queues with `TEMPLATE_TEST_FAILED`.
+6. **Backend templating** (not in `REPARSE`): `Scrubber` on the canonical text; the pipeline refuses to upload if the scrubbed text fails the shared scrubbed-text check ([scrub-check.md](scrub-check.md)); `UploadConsent` (`ASK_LATER` queues with `AWAITING_UPLOAD_CONSENT`); `TemplateBackend.requestTemplate`; `TemplateEngine.test` against the original. A pass stores the template as returned (normally status `candidate`, D55) with fresh local state and parses; a fail queues with `TEMPLATE_TEST_FAILED`.
 7. **Review queue** otherwise, with the matching `ReviewReason`.
 
 After a parse: `InstrumentResolver` (null result queues with `INSTRUMENT_UNKNOWN`), then `EventFactory`. Every parsed `RawSms` records the `ParserVersion` (`pipeline` = the app's parser code version, `templateSet` = the template dataset version held at the time) and `parsedBy`, and template matches update `TemplateLocalState.matched(receivedAt)`.

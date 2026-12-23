@@ -6,7 +6,7 @@ All lists were read on **2026-12-23**. Gaps and open questions are in [db/seeds/
 
 ## What this seed is, and what it is not
 
-**Seeded lounges do not reach the phone by themselves.** The snapshot builder leaves out every lounge programme with no citation, and every lounge with no cited `programme_lounges` row (server-interfaces.md 4.4). Every `programme_lounges` row here has `fact_id` NULL, so a row is cited only once the owner confirms it on the internal review page (`/seeded`, decisions.md D68) or a published fact backs it. A confirmed row is cited from `../0210_lounge_seed_documents.sql`, which this script also writes: the list's URL, the sha256 of the bytes read and the read date, with the row's `raw_name` as the quote.
+**Seeded lounges do not reach the phone by themselves.** The snapshot builder leaves out every lounge programme with no citation, and every lounge with no cited `programme_lounges` row (server-interfaces.md 4.4). Every `programme_lounges` row here has `fact_id` NULL, so a row is cited only once the owner confirms it on the internal review page (`/seeded`, decisions.md D70) or a published fact backs it. A confirmed row is cited from `../0210_lounge_seed_documents.sql`, which this script also writes: the list's URL, the sha256 of the bytes read and the read date, with the row's `raw_name` as the quote.
 
 What the seed does give (decision P3, "a starting point before the scraper has run"):
 
@@ -16,7 +16,7 @@ What the seed does give (decision P3, "a starting point before the scraper has r
 
 `ScraperCompatibilityTest` in `test_build_seed.py` checks point 2 against the scraper's own matcher (see "Matching the scraper" below).
 
-4. **Owner-confirmable rows.** Each seeded row can be confirmed or rejected by the owner on the review page; confirmed rows are published with the seed-document citation above (D68). Unconfirmed rows never are.
+4. **Owner-confirmable rows.** Each seeded row can be confirmed or rejected by the owner on the review page; confirmed rows are published with the seed-document citation above (D70). Unconfirmed rows never are.
 
 ## Files
 

@@ -17,7 +17,7 @@ The SQL that loaders apply sits at the top level and is generated. The hand-edit
 
 The order matters: the lounge seed needs the catalog's lounge programmes and sources, `0210` needs the sources of both and migration `0003`, and the SMS seed needs the catalog's issuers.
 
-Seeded lounges are not published on their own. The owner confirms them on the internal review page (`/seeded`; top-level README, deploy step 9), and a confirmed row is cited from its `seed_documents` row (decisions.md D68, server-interfaces.md 4.4). Each of them raises a clear error if loaded too early.
+Seeded lounges are not published on their own. The owner confirms them on the internal review page (`/seeded`; top-level README, deploy step 9), and a confirmed row is cited from its `seed_documents` row (decisions.md D70, server-interfaces.md 4.4). Each of them raises a clear error if loaded too early.
 
 | Other file | What it is |
 |---|---|

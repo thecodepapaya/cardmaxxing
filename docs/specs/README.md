@@ -28,7 +28,7 @@ One object, one definition:
 | Normalised sender id `^[A-Z0-9]{2,20}$` | template-format.md 5.1 | template `senders`, catalog `sender.key`, `senders.id`, openapi `sender_id` |
 | Catalog snapshot | catalog.schema.json + catalog-schema.md | Kotlin `CatalogSnapshot`; built from the database per server-interfaces.md 4.4 |
 | Signature envelope | catalog-schema.md 6 | openapi `SignatureEnvelope` and `CatalogMeta`, `catalog_snapshots` columns, Kotlin `SignatureEnvelope` |
-| Scrubbed-text check rules | scrub-check/scrub-check.json + scrub-check.md | `api/internal/scrubcheck/scrub-check.json` (byte copy for `go:embed`, checked by test and spec-check), app Java resource `scrub-check.json` (packaged from docs/specs at build time) |
+| Scrubbed-text check rules | scrub-check/scrub-check.json + scrub-check.md | `api/internal/scrubcheck/scrub-check.json` (byte copy for `go:embed`, checked by test and spec-check), Java resource `scrub-check.json` of `core-parsing` (packaged from docs/specs at build time, read by `scrub/ScrubRules`) |
 | Changelog entry | catalog.schema.json `$defs/changelog_entry` | openapi `ChangelogEntry.changes`, `catalog_snapshots.changelog`, Kotlin `ChangelogEntry` |
 
 ## Directory ownership

@@ -4,7 +4,7 @@ Last updated: 2026-12-23
 
 One rule set answers "is this text really scrubbed?" for both ends of `POST /v1/templates/generate` (D68):
 
-- the phone's last check before upload, `net/ScrubbedPayloadGuard` (app);
+- the phone: the parse pipeline before it asks for consent (`DefaultParsePipeline.safeToUpload`, core-parsing) and the last check before upload (`net/ScrubbedPayloadGuard`, app), both through one interpreter, `scrub/ScrubRules` in core-parsing;
 - the server's check before it stores or forwards anything, `internal/scrubcheck` (api).
 
 The rules are data, not code: [scrub-check/scrub-check.json](scrub-check/scrub-check.json), structure in [scrub-check.schema.json](scrub-check.schema.json). Both sides load that one file and run a small generic interpreter over it. Neither side may add, drop or reorder a text rule in code. To change a rule, edit the JSON, add fixtures, and run both test suites.
@@ -14,7 +14,7 @@ The rules are data, not code: [scrub-check/scrub-check.json](scrub-check/scrub-c
 | Side | How |
 |---|---|
 | Go API | `api/internal/scrubcheck/scrub-check.json` is a byte-for-byte copy, embedded with `go:embed` (which cannot leave the module). Refresh it with `cd api && go generate ./internal/scrubcheck`. `TestEmbeddedCopyMatchesSpec` and `tools/spec-check` fail while it differs. |
-| Android app | `app/app/build.gradle.kts` adds `docs/specs/scrub-check/` as a Java resource directory, so the file ships as the resource `scrub-check.json`. The directory holds only that file. It is parsed once, on first use; the upload path calls `ScrubbedPayloadGuard.preload()` on the IO dispatcher first. |
+| Android app | `app/core-parsing/build.gradle.kts` adds `docs/specs/scrub-check/` as a Java resource directory, so the file ships in the core-parsing jar, and from there in the APK, as the resource `scrub-check.json`. The directory holds only that file. `ScrubRules.shared` parses it once, on first use. The upload path calls `ScrubbedPayloadGuard.preload()` on the IO dispatcher first. |
 
 ## 2. The file
 
@@ -72,7 +72,7 @@ Each rule refuses only text that the phone's `RuleScrubber` always replaces with
 
 ## 3. What each side does with a verdict
 
-- **Phone:** any violation throws `UnscrubbedPayloadError` and nothing is sent. Before the text rules, the phone also requires the sender id to be a normalised id (`^[A-Z0-9]{2,20}$`, template-format.md 5.1). That is a request-shape rule, not a text rule; the server checks it while decoding the request.
+- **Phone:** the pipeline queues a message whose scrubbed text fails, before consent is asked. If text still reaches the guard and fails, it throws `UnscrubbedPayloadError` and nothing is sent. Before the text rules, the phone also requires the sender id to be a normalised id (`^[A-Z0-9]{2,20}$`, template-format.md 5.1). That is a request-shape rule, not a text rule; the server checks it while decoding the request.
 - **Server:** `text_too_long` answers 422 `text_too_long`. Every other reason answers 422 `unscrubbed_text`. The text is never stored, logged or sent to the model. An empty `scrubbed_text` is already refused as 400 `bad_request` while decoding. The model's template description is dropped when it breaks any `unscrubbed_text` rule; the other reasons are not applied to it.
 - The database CHECK (`[0-9]{4,}` on stored text) stays as a last line.
 
@@ -89,4 +89,4 @@ Each rule refuses only text that the phone's `RuleScrubber` always replaces with
 - `reject.json` and `accept.json` are written by hand. They include every case of the 2026-12-23 phone/server mismatch.
 - `generated.json` comes from the app test `generatedCorpusFixtureIsCurrent`: the first 300 of its 3000 synthetic bank-like messages, which must be refused, and their `RuleScrubber` output, which must be accepted. Regenerate it with `UPDATE_SCRUB_FIXTURES=1 ./gradlew --no-daemon :app:testDebugUnitTest --tests '*ScrubbedPayloadGuardRulesTest*'` (in `app/`). The test fails while the file is stale.
 
-The Go tests (`api/internal/scrubcheck`) and the Kotlin tests (`ScrubbedPayloadGuardRulesTest`) both run every case and assert the same verdict, rule id and reason. Both also fail if some rule has no case that it refuses. `tools/spec-check` validates the files against the schema and checks the rule ids they name.
+The Go tests (`api/internal/scrubcheck`) and the Kotlin tests (`ScrubRulesConformanceTest` in core-parsing, `ScrubbedPayloadGuardRulesTest` in app, and the instrumented `ScrubFixturesOnDeviceTest`, which runs the cases on Android's ICU regex engine from the androidTest assets) all run every case and assert the same verdict, rule id and reason. Both also fail if some rule has no case that it refuses. `tools/spec-check` validates the files against the schema and checks the rule ids they name.

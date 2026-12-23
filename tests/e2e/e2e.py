@@ -1235,7 +1235,7 @@ def phase_api(ctx: Ctx) -> None:
 
 
 def phase_owner_review(ctx: Ctx) -> None:
-    """Seeded lounges reach the snapshot only after the owner confirms them (D68)."""
+    """Seeded lounges reach the snapshot only after the owner confirms them (D70)."""
     r = ctx.report
     s = ctx.schemas
     pick: dict[str, Any] = {}
