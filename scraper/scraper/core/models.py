@@ -227,6 +227,7 @@ class SourceRow:
     last_sha256: str | None
     created_at: datetime
     updated_at: datetime
+    last_text_sha256: str | None  # 0002_sources_text_hash
 
 
 @dataclass(frozen=True)

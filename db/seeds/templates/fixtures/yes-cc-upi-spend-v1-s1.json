@@ -1,0 +1,74 @@
+{
+  "fixture_format": 1,
+  "name": "yes-cc-upi-spend-v1-s1",
+  "description": "Seed sample for yes-cc-upi-spend-v1. Western digit grouping in the limit.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "yes-cc-upi-spend-v1",
+      "version": 501,
+      "senders": [
+        "YESBNK"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "pattern": "^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) spent on YES BANK Card X(?<card>[0-9]{4}) @UPI_(?<merchant>.+?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2} [AaPp][Mm])\\. Avl Lmt INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "lim"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "hh:mm:ss a"
+        }
+      },
+      "priority": 110,
+      "status": "active",
+      "origin": "curated",
+      "description": "Yes Bank RuPay credit card used on UPI (merchant prefixed @UPI_). Format seen in public sample messages (header and wording); sample values here are synthetic."
+    }
+  ],
+  "sender": "CP-YESBNK-S",
+  "received_at": "2026-12-24T18:18:00+05:30",
+  "sms": "INR 404.36 spent on YES BANK Card X3349 @UPI_SAMPLE FUEL STATION 24-12-2026 06:17:25 pm. Avl Lmt INR 211,476.24. SMS BLKCC 3349 to 9000000000 if not you",
+  "expected": {
+    "canonical_text": "INR 404.36 spent on YES BANK Card X3349 @UPI_SAMPLE FUEL STATION 24-12-2026 06:17:25 pm. Avl Lmt INR 211,476.24. SMS BLKCC 3349 to 9000000000 if not you",
+    "normalized_sender": "YESBNK",
+    "attempts": [
+      {
+        "template_id": "yes-cc-upi-spend-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "yes-cc-upi-spend-v1",
+      "template_version": 501,
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 40436,
+        "available_limit": 21147624,
+        "card_last4": "3349",
+        "merchant": "SAMPLE FUEL STATION",
+        "txn_date": "2026-12-24",
+        "txn_time": "18:17:25"
+      }
+    }
+  }
+}

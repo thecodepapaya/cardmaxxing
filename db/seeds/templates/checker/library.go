@@ -58,7 +58,7 @@ type Sample struct {
 type Library struct {
 	Root      string
 	Registry  Registry
-	Templates []*tpl.Template          // in file order: bank files sorted by name
+	Templates []*tpl.Template            // in file order: bank files sorted by name
 	Raw       map[string]json.RawMessage // template id -> raw JSON object
 	Bank      map[string]string          // template id -> library file stem
 	Samples   []*Sample
@@ -270,7 +270,8 @@ func checkSampleText(s *Sample, errs *problems) {
 // fakeNumber accepts the synthetic shapes the samples use: helplines and
 // phones that are a digit followed by zeros, and references starting with 6.
 func fakeNumber(s string) bool {
-	if strings.Trim(s[1:], "0") == "" {
+	t := strings.TrimPrefix(s, "1")
+	if strings.Trim(t[1:], "0") == "" {
 		return true
 	}
 	if s == "08000000000" {

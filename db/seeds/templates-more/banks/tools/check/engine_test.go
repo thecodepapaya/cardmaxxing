@@ -45,7 +45,7 @@ type rawState struct {
 func TestSpecConformanceFixtures(t *testing.T) {
 	files, _ := filepath.Glob(filepath.Join(specFixtures, "*.json"))
 	if len(files) == 0 {
-		t.Skip("spec fixtures not found")
+		t.Fatalf("no spec fixtures found under %s", specFixtures)
 	}
 	for _, f := range files {
 		t.Run(filepath.Base(f), func(t *testing.T) {
@@ -143,7 +143,7 @@ func toAny(m map[string]any) any {
 func TestSpecInvalidFixtures(t *testing.T) {
 	files, _ := filepath.Glob(filepath.Join(specFixtures, "invalid", "*.json"))
 	if len(files) == 0 {
-		t.Skip("spec invalid fixtures not found")
+		t.Fatalf("no spec invalid fixtures found under %s/invalid", specFixtures)
 	}
 	for _, f := range files {
 		t.Run(filepath.Base(f), func(t *testing.T) {

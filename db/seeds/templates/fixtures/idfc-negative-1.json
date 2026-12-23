@@ -1,0 +1,185 @@
+{
+  "fixture_format": 1,
+  "name": "idfc-negative-1",
+  "description": "Offer text does not match.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "idfc-acct-credit-v1",
+      "version": 904,
+      "senders": [
+        "IDFCFB",
+        "IDFCBK"
+      ],
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^Your A/C X{2,12}(?<acct>[0-9]{3,6}) is credited by INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2})(?: (?<time>[0-9]{2}:[0-9]{2}))?(?: for .+?)?\\. New Bal ?:INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd/MM/yy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "IDFC FIRST Bank account credit, including interest. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "idfc-acct-debit-v1",
+      "version": 903,
+      "senders": [
+        "IDFCFB",
+        "IDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^Your A/C X{2,12}(?<acct>[0-9]{3,6}) is debited by INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2})(?: (?<time>[0-9]{2}:[0-9]{2}))?(?: for .+?)?\\. New Bal ?:INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd/MM/yy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "IDFC FIRST Bank account debit. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "idfc-acct-upi-debit-v1",
+      "version": 902,
+      "senders": [
+        "IDFCFB",
+        "IDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^Your A/c XX(?<acct>[0-9]{3,6}) debited by Rs\\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}); (?<merchant>.+?) credited\\. RRN (?<ref>[0-9]{6,20})\\. Available balance Rs\\. ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd/MM/yy"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "IDFC FIRST Bank account payment with RRN and payee (UPI). Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "idfc-cc-spend-v1",
+      "version": 901,
+      "senders": [
+        "IDFCFB",
+        "IDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Transaction Successful! (?<cur>[A-Z]{3}) (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) spent on your IDFC FIRST Bank Credit Card ending XX(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) at (?<time>[0-9]{2}:[0-9]{2} [AaPp][Mm]) Avbl Limit: INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "lim"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "currency": {
+          "group": "cur"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MMM-yyyy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "hh:mm a"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "IDFC FIRST Bank credit card spend, any currency. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    }
+  ],
+  "sender": "BM-IDFCBK-S",
+  "received_at": "2026-12-01T09:00:00+05:30",
+  "sms": "IDFC First Bank: Get 10% cashback offer on all online purchases!",
+  "expected": {
+    "canonical_text": "IDFC First Bank: Get 10% cashback offer on all online purchases!",
+    "normalized_sender": "IDFCBK",
+    "attempts": [
+      {
+        "template_id": "idfc-acct-credit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "idfc-acct-debit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "idfc-acct-upi-debit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "idfc-cc-spend-v1",
+        "outcome": "no_pattern_match"
+      }
+    ],
+    "match": false
+  }
+}

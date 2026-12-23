@@ -1,0 +1,245 @@
+{
+  "fixture_format": 1,
+  "name": "indusind-upi-debit-v1-s1",
+  "description": "Seed sample for indusind-upi-debit-v1.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "indusind-balance-v1",
+      "version": 1006,
+      "senders": [
+        "INDUSB"
+      ],
+      "event_type": "balance_update",
+      "rail": null,
+      "funding_source": "bank_account",
+      "pattern": "^Your A/C [0-9]{1,6}\\*{2,10}(?<acct>[0-9]{3,6}) has Avl BAL of INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) as on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2} [AaPp][Mm])",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd/MM/yy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "hh:mm a"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "IndusInd Bank daily balance message. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "indusind-cc-refund-v1",
+      "version": 1002,
+      "senders": [
+        "INDUSB"
+      ],
+      "event_type": "refund",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Dear Customer, refund of INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) from (?<merchant>.+?) has been credited to your IndusInd Bank Credit Card X{2,12}(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MMM-yy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "IndusInd Bank credit card refund. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "indusind-cc-spend-v1",
+      "version": 1001,
+      "senders": [
+        "INDUSB"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) spent on IndusInd Card XX(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2} [AaPp][Mm]) at (?<merchant>.+?)\\. Avl Lmt: INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "lim"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "hh:mm:ss a"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "IndusInd Bank credit card spend. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "indusind-debit-card-purchase-v1",
+      "version": 1005,
+      "senders": [
+        "INDUSB"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "bank_account",
+      "pattern": "^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) debited from your A/C [0-9]{1,6}\\*{2,10}(?<acct>[0-9]{3,6}) towards Debit Card Purchase\\. Avl BAL INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "IndusInd Bank debit card purchase (no card digits; account digits are the instrument). Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "indusind-upi-credit-v1",
+      "version": 1004,
+      "senders": [
+        "INDUSB"
+      ],
+      "event_type": "payment_received",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^A/[Cc] \\*X{2,12}(?<acct>[0-9]{3,6}) credited by Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) from (?<vpa>[A-Za-z0-9][A-Za-z0-9._\\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63})\\. RRN: ?(?<ref>[0-9]{6,20})\\.(?: Avl Bal: ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?))?",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "upi_ref": {
+          "group": "ref"
+        },
+        "vpa": {
+          "group": "vpa"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "IndusInd Bank account UPI credit. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "indusind-upi-debit-v1",
+      "version": 1003,
+      "senders": [
+        "INDUSB"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^A/[Cc] \\*X{2,12}(?<acct>[0-9]{3,6}) debited by Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) towards (?<vpa>[A-Za-z0-9][A-Za-z0-9._\\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63})\\. RRN: ?(?<ref>[0-9]{6,20})",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "upi_ref": {
+          "group": "ref"
+        },
+        "vpa": {
+          "group": "vpa"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "IndusInd Bank account UPI payment. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    }
+  ],
+  "sender": "AD-INDUSB-S",
+  "received_at": "2026-12-10T10:00:00+05:30",
+  "sms": "A/c *XX1234 debited by Rs 1234.00 towards sample.payee@icici. RRN: 610048500000. Not You? call 18000000000- IndusInd Bank.",
+  "expected": {
+    "canonical_text": "A/c *XX1234 debited by Rs 1234.00 towards sample.payee@icici. RRN: 610048500000. Not You? call 18000000000- IndusInd Bank.",
+    "normalized_sender": "INDUSB",
+    "attempts": [
+      {
+        "template_id": "indusind-balance-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "indusind-cc-refund-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "indusind-cc-spend-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "indusind-debit-card-purchase-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "indusind-upi-credit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "indusind-upi-debit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "indusind-upi-debit-v1",
+      "template_version": 1003,
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "1234",
+        "amount": 123400,
+        "upi_ref": "610048500000",
+        "vpa": "sample.payee@icici"
+      }
+    }
+  }
+}

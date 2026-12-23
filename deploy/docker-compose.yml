@@ -48,7 +48,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
     ports:
       - "127.0.0.1:${PUBLIC_PORT:-8080}:8080"  # plain HTTP, VM loopback only (health checks); the world reaches it through caddy over TLS
-      - "127.0.0.1:8081:8081"              # review page: VM loopback only (reach via SSH tunnel)
+      - "127.0.0.1:${REVIEW_PORT:-8081}:8081"  # review page: VM loopback only (reach via SSH tunnel)
 
   # TLS terminating reverse proxy (automatic Let's Encrypt certificate for $DOMAIN).
   caddy:
@@ -59,9 +59,9 @@ services:
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN (public host name pointing at this VM) in deploy/.env}
     ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

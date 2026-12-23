@@ -1,0 +1,164 @@
+{
+  "fixture_format": 1,
+  "name": "axis-upi-credit-v1-s1",
+  "description": "Seed sample for axis-upi-credit-v1.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "axis-cc-spend-v1",
+      "version": 301,
+      "senders": [
+        "AXISBK"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Spent (?<cur>[A-Z]{3}) (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) using Axis Bank Credit Card no\\. XX(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) IST at (?<merchant>.+?)\\. Avl limit: INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "lim"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "currency": {
+          "group": "cur"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm:ss"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Axis Bank credit card spend. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "axis-debit-card-spend-v1",
+      "version": 302,
+      "senders": [
+        "AXISBK"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "bank_account",
+      "pattern": "^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) debited from A/c no\\. XX(?<acct>[0-9]{3,6}) on (?<merchant>.+?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) IST\\. Avl bal: INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)\\. Not you\\? SMS BLOCKCARD XX(?<card>[0-9]{4})",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm:ss"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Axis Bank debit card purchase; the card digits appear in the SMS BLOCKCARD instruction. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "axis-upi-credit-v1",
+      "version": 304,
+      "senders": [
+        "AXISBK"
+      ],
+      "event_type": "payment_received",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) credited A/c no\\. XX(?<acct>[0-9]{3,6}) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}), (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})(?: IST)? UPI/P2[AM]/(?<ref>[0-9]{6,20})/(?<merchant>.+?) Not you\\?",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm:ss"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "candidate",
+      "origin": "curated",
+      "description": "Axis Bank account UPI credit, multi-line format. Reconstructed from memory of the bank's wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md)."
+    }
+  ],
+  "sender": "AD-AXISBK-S",
+  "received_at": "2026-12-12T10:16:00+05:30",
+  "sms": "INR 500.00 credited\nA/c no. XX1234\n12-12-26, 10:15:30 IST\nUPI/P2A/612345678902/SAMPLE PERSON\nNot you? SMS BLOCKUPI Cust ID to 9000000000\nAxis Bank",
+  "expected": {
+    "canonical_text": "INR 500.00 credited A/c no. XX1234 12-12-26, 10:15:30 IST UPI/P2A/612345678902/SAMPLE PERSON Not you? SMS BLOCKUPI Cust ID to 9000000000 Axis Bank",
+    "normalized_sender": "AXISBK",
+    "attempts": [
+      {
+        "template_id": "axis-cc-spend-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "axis-debit-card-spend-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "axis-upi-credit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "axis-upi-credit-v1",
+      "template_version": 304,
+      "event_type": "payment_received",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "1234",
+        "amount": 50000,
+        "merchant": "SAMPLE PERSON",
+        "txn_date": "2026-12-12",
+        "txn_time": "10:15:30",
+        "upi_ref": "612345678902"
+      }
+    }
+  }
+}

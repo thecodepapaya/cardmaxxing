@@ -1,0 +1,144 @@
+{
+  "fixture_format": 1,
+  "name": "kotak-cc-due-reminder-v1-s1",
+  "description": "Seed sample for kotak-cc-due-reminder-v1.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "kotak-cc-upi-spend-v1",
+      "version": 804,
+      "senders": [
+        "KOTAKB",
+        "KOTAKD"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "pattern": "^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) spent on Kotak Credit Card [Xx](?<card>[0-9]{4}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4}) at UPI-(?<ref>[0-9]{6,20})-(?<merchant>.+?)\\. Avl limit INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "lim"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MMM-yyyy"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 110,
+      "status": "active",
+      "origin": "curated",
+      "description": "Kotak credit card (RuPay) used on UPI. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "kotak-acct-imps-credit-v1",
+      "version": 808,
+      "senders": [
+        "KOTAKB",
+        "KOTAKD"
+      ],
+      "event_type": "payment_received",
+      "rail": "bank_transfer",
+      "funding_source": "bank_account",
+      "pattern": "^Received Rs\\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) in your Kotak Bank A/C [Xx](?<acct>[0-9]{3,6}) by an A/C linked to mobile [Xx]{1,10}[0-9]{1,4}\\. IMPS Ref no (?<ref>[0-9]{6,20})",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yy"
+        },
+        "txn_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Kotak Mahindra Bank IMPS credit. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "kotak-cc-due-reminder-v1",
+      "version": 806,
+      "senders": [
+        "KOTAKB",
+        "KOTAKD"
+      ],
+      "event_type": "due_reminder",
+      "rail": null,
+      "funding_source": "credit_card",
+      "pattern": "^Payment of INR (?<total>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on Kotak Credit Card [Xx]{1,2}(?<card>[0-9]{4}) is due on (?<due>[0-9]{2}-[0-9]{2}-[0-9]{2})\\. Min due: INR (?<min>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "card_last4": {
+          "group": "card"
+        },
+        "due_date": {
+          "group": "due",
+          "format": "dd-MM-yy"
+        },
+        "minimum_due": {
+          "group": "min"
+        },
+        "total_due": {
+          "group": "total"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Kotak credit card payment due reminder. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    }
+  ],
+  "sender": "JD-KOTAKB-S",
+  "received_at": "2027-01-08T09:00:00+05:30",
+  "sms": "Payment of INR 1577 on Kotak Credit Card xx2222 is due on 13-01-27. Min due: INR 100. Tap to pay: https://example.invalid/pay Ignore if paid",
+  "expected": {
+    "canonical_text": "Payment of INR 1577 on Kotak Credit Card xx2222 is due on 13-01-27. Min due: INR 100. Tap to pay: https://example.invalid/pay Ignore if paid",
+    "normalized_sender": "KOTAKB",
+    "attempts": [
+      {
+        "template_id": "kotak-cc-upi-spend-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "kotak-acct-imps-credit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "kotak-cc-due-reminder-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "kotak-cc-due-reminder-v1",
+      "template_version": 806,
+      "event_type": "due_reminder",
+      "rail": null,
+      "funding_source": "credit_card",
+      "fields": {
+        "card_last4": "2222",
+        "due_date": "2027-01-13",
+        "minimum_due": 10000,
+        "total_due": 157700
+      }
+    }
+  }
+}

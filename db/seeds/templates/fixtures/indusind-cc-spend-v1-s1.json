@@ -1,0 +1,145 @@
+{
+  "fixture_format": 1,
+  "name": "indusind-cc-spend-v1-s1",
+  "description": "Seed sample for indusind-cc-spend-v1.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "indusind-balance-v1",
+      "version": 1006,
+      "senders": [
+        "INDUSB"
+      ],
+      "event_type": "balance_update",
+      "rail": null,
+      "funding_source": "bank_account",
+      "pattern": "^Your A/C [0-9]{1,6}\\*{2,10}(?<acct>[0-9]{3,6}) has Avl BAL of INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) as on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2} [AaPp][Mm])",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd/MM/yy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "hh:mm a"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "IndusInd Bank daily balance message. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "indusind-cc-refund-v1",
+      "version": 1002,
+      "senders": [
+        "INDUSB"
+      ],
+      "event_type": "refund",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Dear Customer, refund of INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) from (?<merchant>.+?) has been credited to your IndusInd Bank Credit Card X{2,12}(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MMM-yy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "IndusInd Bank credit card refund. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "indusind-cc-spend-v1",
+      "version": 1001,
+      "senders": [
+        "INDUSB"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) spent on IndusInd Card XX(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2} [AaPp][Mm]) at (?<merchant>.+?)\\. Avl Lmt: INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "lim"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "hh:mm:ss a"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "IndusInd Bank credit card spend. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    }
+  ],
+  "sender": "VM-INDUSB-S",
+  "received_at": "2026-12-14T16:22:00+05:30",
+  "sms": "INR 1,250.00 spent on IndusInd Card XX1234 on 14-12-2026 04:21:45 pm at SAMPLE GROCER. Avl Lmt: INR 48,750.00. To dispute, call 18000000000/SMS BLOCK 1234 to 9000000000",
+  "expected": {
+    "canonical_text": "INR 1,250.00 spent on IndusInd Card XX1234 on 14-12-2026 04:21:45 pm at SAMPLE GROCER. Avl Lmt: INR 48,750.00. To dispute, call 18000000000/SMS BLOCK 1234 to 9000000000",
+    "normalized_sender": "INDUSB",
+    "attempts": [
+      {
+        "template_id": "indusind-balance-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "indusind-cc-refund-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "indusind-cc-spend-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "indusind-cc-spend-v1",
+      "template_version": 1001,
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 125000,
+        "available_limit": 4875000,
+        "card_last4": "1234",
+        "merchant": "SAMPLE GROCER",
+        "txn_date": "2026-12-14",
+        "txn_time": "16:21:45"
+      }
+    }
+  }
+}

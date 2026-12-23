@@ -5,6 +5,7 @@ import app.cccompare.android.ui.source.ReviewEntry
 import app.cccompare.android.ui.source.SetupProgress
 import app.cccompare.android.ui.source.SyncStatus
 import app.cccompare.android.ui.source.UiSource
+import app.cccompare.android.ui.source.UploadResult
 import app.cccompare.core.model.BalanceEstimate
 import app.cccompare.core.model.BenefitType
 import app.cccompare.core.model.BillingCycleEstimate
@@ -87,7 +88,15 @@ class FakeUiSource(
         q.map { if (it.item.rawSmsId == id && resolution != null) it.copy(item = it.item.copy(resolvedAt = FakeData.NOW, resolution = resolution)) else it }
     }
 
-    override suspend fun approveUpload(id: RawSmsId) { actions += "approve ${id.value}" }
+    /** What approveUpload reports; set it in tests. Throws [approveError] instead when that is set. */
+    var approveResult: UploadResult = UploadResult.PARSED
+    var approveError: Exception? = null
+
+    override suspend fun approveUpload(id: RawSmsId): UploadResult {
+        actions += "approve ${id.value}"
+        approveError?.let { throw it }
+        return approveResult
+    }
     override suspend fun declineUpload(id: RawSmsId) { actions += "decline ${id.value}" }
     override suspend fun dismissReview(id: RawSmsId) { actions += "dismiss ${id.value}"; resolve(id, ReviewResolution.DISMISSED) }
 

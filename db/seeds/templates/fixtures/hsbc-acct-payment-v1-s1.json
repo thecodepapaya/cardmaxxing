@@ -1,0 +1,74 @@
+{
+  "fixture_format": 1,
+  "name": "hsbc-acct-payment-v1-s1",
+  "description": "Seed sample for hsbc-acct-payment-v1.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "hsbc-acct-payment-v1",
+      "version": 602,
+      "senders": [
+        "HSBCIN",
+        "HSBCIM"
+      ],
+      "event_type": "spend",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^HSBC: INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) is paid from account X{2,12}(?<acct>[0-9]{3,6}) to (?<merchant>.+?) on (?<date>[0-9]{2}[A-Z]{3}) with ref (?<ref>[A-Za-z0-9]{4,40})\\. Your available bal is INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "ddMMM"
+        },
+        "txn_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "HSBC India account payment (bill pay, transfer). Format seen in public sample messages (header and wording); sample values here are synthetic."
+    }
+  ],
+  "sender": "VM-HSBCIN-S",
+  "received_at": "2026-12-20T10:00:00+05:30",
+  "sms": "HSBC: INR 1000.50 is paid from account XXXXXX4567 to SAMPLE ELECTRICITY BOARD on 20DEC with ref 622222222222. Your available bal is INR 8000.00.",
+  "expected": {
+    "canonical_text": "HSBC: INR 1000.50 is paid from account XXXXXX4567 to SAMPLE ELECTRICITY BOARD on 20DEC with ref 622222222222. Your available bal is INR 8000.00.",
+    "normalized_sender": "HSBCIN",
+    "attempts": [
+      {
+        "template_id": "hsbc-acct-payment-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "hsbc-acct-payment-v1",
+      "template_version": 602,
+      "event_type": "spend",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "4567",
+        "amount": 100050,
+        "available_balance": 800000,
+        "merchant": "SAMPLE ELECTRICITY BOARD",
+        "txn_date": "2026-12-20",
+        "txn_ref": "622222222222"
+      }
+    }
+  }
+}

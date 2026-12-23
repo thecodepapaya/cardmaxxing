@@ -1,0 +1,154 @@
+{
+  "fixture_format": 1,
+  "name": "idfc-acct-upi-debit-v1-s1",
+  "description": "Seed sample for idfc-acct-upi-debit-v1.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "idfc-acct-credit-v1",
+      "version": 904,
+      "senders": [
+        "IDFCFB",
+        "IDFCBK"
+      ],
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^Your A/C X{2,12}(?<acct>[0-9]{3,6}) is credited by INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2})(?: (?<time>[0-9]{2}:[0-9]{2}))?(?: for .+?)?\\. New Bal ?:INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd/MM/yy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "IDFC FIRST Bank account credit, including interest. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "idfc-acct-debit-v1",
+      "version": 903,
+      "senders": [
+        "IDFCFB",
+        "IDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^Your A/C X{2,12}(?<acct>[0-9]{3,6}) is debited by INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2})(?: (?<time>[0-9]{2}:[0-9]{2}))?(?: for .+?)?\\. New Bal ?:INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd/MM/yy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "IDFC FIRST Bank account debit. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "idfc-acct-upi-debit-v1",
+      "version": 902,
+      "senders": [
+        "IDFCFB",
+        "IDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^Your A/c XX(?<acct>[0-9]{3,6}) debited by Rs\\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}); (?<merchant>.+?) credited\\. RRN (?<ref>[0-9]{6,20})\\. Available balance Rs\\. ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd/MM/yy"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "IDFC FIRST Bank account payment with RRN and payee (UPI). Format seen in public sample messages (header and wording); sample values here are synthetic."
+    }
+  ],
+  "sender": "JM-IDFCFB-S",
+  "received_at": "2026-12-15T10:00:00+05:30",
+  "sms": "Your A/c XX4614 debited by Rs. 1,172.06 on 15/12/26; SAMPLE BUS CO credited. RRN 634649910000. Available balance Rs. 9,134.15. Team IDFC FIRST Bank",
+  "expected": {
+    "canonical_text": "Your A/c XX4614 debited by Rs. 1,172.06 on 15/12/26; SAMPLE BUS CO credited. RRN 634649910000. Available balance Rs. 9,134.15. Team IDFC FIRST Bank",
+    "normalized_sender": "IDFCFB",
+    "attempts": [
+      {
+        "template_id": "idfc-acct-credit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "idfc-acct-debit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "idfc-acct-upi-debit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "idfc-acct-upi-debit-v1",
+      "template_version": 902,
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "4614",
+        "amount": 117206,
+        "available_balance": 913415,
+        "merchant": "SAMPLE BUS CO",
+        "txn_date": "2026-12-15",
+        "upi_ref": "634649910000"
+      }
+    }
+  }
+}

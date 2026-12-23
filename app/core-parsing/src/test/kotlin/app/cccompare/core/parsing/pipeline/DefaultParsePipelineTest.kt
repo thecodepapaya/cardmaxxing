@@ -27,11 +27,13 @@ import app.cccompare.core.ports.ParseMode
 import app.cccompare.core.ports.ParseOutcome
 import app.cccompare.core.ports.ScrubResult
 import app.cccompare.core.ports.Scrubber
+import app.cccompare.core.ports.SenderFilter
 import app.cccompare.core.ports.StoredTemplate
 import app.cccompare.core.ports.TemplateBackendResult
 import app.cccompare.core.ports.TemplateMode
 import java.security.MessageDigest
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.test.runTest
@@ -66,8 +68,8 @@ class DefaultParsePipelineTest {
         ),
     )
 
-    private fun pipeline(withLlm: Boolean = true) = DefaultParsePipeline(
-        senderFilter = senders,
+    private fun pipeline(withLlm: Boolean = true, filter: SenderFilter = senders) = DefaultParsePipeline(
+        senderFilter = filter,
         templateEngine = engine,
         templateRepository = templates,
         detector = KeywordEventDetector(),
@@ -212,7 +214,8 @@ class DefaultParsePipelineTest {
         assertEquals("gen-1", out.templateId)
         assertEquals(listOf(body), engine.testedBodies)
         assertEquals(listOf("gen-1"), templates.direct.map { it.id })
-        assertEquals(TemplateLocalState("gen-1", now, receivedAt), templates.stored.getValue("gen-1").state)
+        // Received before the template was stored: firstSeenAt stays the retirement reference.
+        assertEquals(TemplateLocalState("gen-1", now, null), templates.stored.getValue("gen-1").state)
         assertEquals("gen-1", store.raws.getValue(id).templateId)
     }
 
@@ -232,6 +235,63 @@ class DefaultParsePipelineTest {
             assertFalse(request.scrubbedText.contains(secret), secret)
         }
         assertEquals(request.scrubbedText, consent.previews.single().scrubbedText)
+    }
+
+    @Test
+    fun `a backfilled message 200 days old does not retire the template it brought in`() = runTest {
+        val old = sms.copy(receivedAt = now.minus(Duration.ofDays(200)))
+        backend.answer = { TemplateBackendResult.Success(template("gen-old")) }
+        engine.tester = { _, _ -> spendExtraction("gen-old") }
+
+        assertTrue(pipeline().process(old, ParseMode.BACKFILL) is ParseOutcome.Parsed)
+
+        val state = templates.stored.getValue("gen-old").state
+        assertEquals(now, state.firstSeenAt)
+        assertNull(state.lastMatchedAt)
+        assertFalse(state.isRetiredAsOf(now))
+        assertFalse(state.isRetiredAsOf(now.plus(Duration.ofDays(30))))
+
+        // A local template match on another old message does not move the reference back either.
+        engine.matcher = { _, _ -> spendExtraction("gen-old") }
+        pipeline().process(old.copy(receivedAt = old.receivedAt.plusSeconds(60)), ParseMode.BACKFILL)
+        assertFalse(templates.stored.getValue("gen-old").state.isRetiredAsOf(now))
+
+        // A new message does record the match.
+        val fresh = now.plusSeconds(3600)
+        pipeline().process(sms.copy(receivedAt = fresh), ParseMode.ON_ARRIVAL)
+        assertEquals(fresh, templates.stored.getValue("gen-old").state.lastMatchedAt)
+    }
+
+    @Test
+    fun `a newer version of a known template is stored as returned, the same version is not`() = runTest {
+        val firstSeen = Instant.parse("2026-06-01T00:00:00Z")
+        val v7 = template("gen-k", TemplateStatus.ACTIVE)
+        templates.stored[v7.id] = StoredTemplate(v7, TemplateLocalState(v7.id, firstSeen, null))
+        engine.tester = { _, _ -> spendExtraction("gen-k") }
+
+        backend.answer = { TemplateBackendResult.Success(v7) }
+        pipeline().process(sms, ParseMode.ON_ARRIVAL)
+        assertTrue(templates.direct.isEmpty())
+        assertEquals(TemplateLocalState(v7.id, firstSeen, receivedAt), templates.stored.getValue(v7.id).state)
+
+        val v9 = v7.copy(version = 9, status = TemplateStatus.CANDIDATE)
+        backend.answer = { TemplateBackendResult.Success(v9) }
+        val later = sms.copy(receivedAt = receivedAt.plusSeconds(60))
+        assertTrue(pipeline().process(later, ParseMode.ON_ARRIVAL) is ParseOutcome.Parsed)
+        assertEquals(listOf(9L), templates.direct.map { it.version })
+        assertEquals(9L, templates.stored.getValue(v7.id).template.version)
+        assertEquals(firstSeen, templates.stored.getValue(v7.id).state.firstSeenAt)
+    }
+
+    @Test
+    fun `an older copy of a template this phone knows as withdrawn is not used`() = runTest {
+        val withdrawn = template("gen-x", TemplateStatus.WITHDRAWN).copy(version = 8)
+        templates.stored[withdrawn.id] = StoredTemplate(withdrawn, TemplateLocalState(withdrawn.id, now, null))
+        backend.answer = { TemplateBackendResult.Success(withdrawn.copy(version = 7, status = TemplateStatus.CANDIDATE)) }
+        engine.tester = { _, _ -> spendExtraction("gen-x") }
+        val out = pipeline().process(sms, ParseMode.ON_ARRIVAL) as ParseOutcome.Queued
+        assertEquals(ReviewReason.TEMPLATE_TEST_FAILED, out.item.reason)
+        assertTrue(engine.testedBodies.isEmpty())
     }
 
     @Test
@@ -338,16 +398,74 @@ class DefaultParsePipelineTest {
 
     @Test
     fun `reparse of a message whose template was withdrawn drops its events`() = runTest {
+        val tpl = template("old", TemplateStatus.ACTIVE)
+        templates.stored[tpl.id] = StoredTemplate(tpl, TemplateLocalState(tpl.id, Instant.parse("2026-01-01T00:00:00Z"), null))
         engine.matcher = { _, _ -> spendExtraction("old") }
         val p = pipeline()
         p.process(sms, ParseMode.ON_ARRIVAL)
         assertEquals(1, store.events.getValue(id).size)
 
+        templates.stored[tpl.id] = templates.stored.getValue(tpl.id).let { it.copy(template = it.template.copy(status = TemplateStatus.WITHDRAWN)) }
         engine.matcher = { _, _ -> null }
         val out = p.reparse(listOf(id)).single() as ParseOutcome.Queued
         assertEquals(ReviewReason.BACKEND_UNAVAILABLE, out.item.reason)
         assertNull(store.events[id])
         assertNull(store.raws.getValue(id).parserVersion)
+    }
+
+    @Test
+    fun `reparse keeps a parse by the on-device model unless a template now matches`() = runTest {
+        llm.availability = LlmAvailability.AVAILABLE
+        llm.result = llmOutput
+        guard.verdict = { GuardVerdict.Accepted(spendExtraction(null, 123450), emptyList()) }
+        val p = pipeline()
+        p.process(sms, ParseMode.ON_ARRIVAL)
+        val before = store.raws.getValue(id)
+        assertEquals(ParsedBy.ON_DEVICE_LLM, before.parsedBy)
+
+        // No template matches and the model is gone: the parse and its events stay, nothing is queued.
+        llm.availability = LlmAvailability.UNAVAILABLE
+        assertTrue(p.reparse(listOf(id)).isEmpty())
+        assertEquals(before, store.raws.getValue(id))
+        assertEquals(1, store.events.getValue(id).size)
+        assertNull(store.reviews[id])
+
+        // A template that matches now replaces the model's parse.
+        val tpl = template("smpl-spend-v3", TemplateStatus.ACTIVE)
+        templates.stored[tpl.id] = StoredTemplate(tpl, TemplateLocalState(tpl.id, Instant.parse("2026-01-01T00:00:00Z"), null))
+        engine.matcher = { mode, _ -> if (mode == TemplateMode.REPARSE) spendExtraction(tpl.id) else null }
+        val out = p.reparse(listOf(id)).single() as ParseOutcome.Parsed
+        assertEquals(ParsedBy.TEMPLATE, out.by)
+        assertEquals(tpl.id, store.raws.getValue(id).templateId)
+    }
+
+    @Test
+    fun `reparse keeps a parse by a template still in force`() = runTest {
+        val tpl = template("live", TemplateStatus.ACTIVE)
+        templates.stored[tpl.id] = StoredTemplate(tpl, TemplateLocalState(tpl.id, Instant.parse("2026-01-01T00:00:00Z"), null))
+        engine.matcher = { mode, _ -> if (mode == TemplateMode.NEW) spendExtraction(tpl.id) else null }
+        val p = pipeline()
+        p.process(sms, ParseMode.ON_ARRIVAL)
+        assertTrue(p.reparse(listOf(id)).isEmpty())
+        assertEquals(ParseStatus.PARSED, store.raws.getValue(id).status)
+        assertEquals(1, store.events.getValue(id).size)
+    }
+
+    @Test
+    fun `promotional senders are told apart through an injected lookup, not a cast`() = runTest {
+        val plain = object : SenderFilter {
+            override fun normalise(header: String): String? = senders.normalise(header)
+            override fun accept(header: String): Sender? = senders.accept(header)
+        }
+        val promo = sms.copy(senderHeader = "VM-SMPLAD-P")
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), pipeline(filter = plain).process(promo, ParseMode.ON_ARRIVAL))
+        val withLookup = DefaultParsePipeline(
+            senderFilter = plain, templateEngine = engine, templateRepository = templates, detector = KeywordEventDetector(),
+            llm = null, guard = guard, scrubber = scrubber, consent = consent, backend = backend,
+            instrumentResolver = resolver, eventFactory = FakeEventFactory(), store = store,
+            clock = Clock.fixed(now, ZoneOffset.UTC), senderLookup = senders,
+        )
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.PROMOTIONAL_SENDER), withLookup.process(promo, ParseMode.ON_ARRIVAL))
     }
 
     @Test

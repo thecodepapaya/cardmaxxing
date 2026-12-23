@@ -1,0 +1,48 @@
+# Local smoke-test overlay. Never use on the VM.
+# Used by deploy/scripts/smoke.sh together with docker-compose.yml:
+#   docker compose -p cardcatalog-smoke -f deploy/docker-compose.yml -f deploy/compose.smoke.yml --env-file <tmp env> ...
+# Adds a fake OpenRouter (tools/fake-openrouter, canned replies from
+# tests/e2e/fixtures/model/scraper) and a static server for the synthetic
+# issuer documents in tests/e2e/fixtures/docs, so a full nightly run touches
+# no real model and no real issuer.
+services:
+  fake-openrouter:
+    image: golang:1.27
+    working_dir: /src
+    environment:
+      GOFLAGS: -buildvcs=false
+      GOTOOLCHAIN: local
+    volumes:
+      - ../tools/fake-openrouter:/src:ro
+      - ../tests/e2e/fixtures/model/scraper:/responses:ro
+    command: ["go", "run", ".", "-addr", "0.0.0.0:9000", "-responses", "/responses"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 90
+    # No published port.
+
+  docs:
+    image: python:3.12-slim
+    volumes:
+      - ../tests/e2e/fixtures/docs:/docs:ro
+    command: ["python", "-m", "http.server", "8000", "--bind", "0.0.0.0", "--directory", "/docs"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/orbit-product.html')"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  api:
+    environment:
+      OPENROUTER_BASE_URL: http://fake-openrouter:9000
+
+  scraper:
+    depends_on:
+      fake-openrouter:
+        condition: service_healthy
+      docs:
+        condition: service_healthy
+    environment:
+      OPENROUTER_BASE_URL: http://fake-openrouter:9000

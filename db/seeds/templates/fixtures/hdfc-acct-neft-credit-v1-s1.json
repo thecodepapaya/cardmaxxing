@@ -1,0 +1,65 @@
+{
+  "fixture_format": 1,
+  "name": "hdfc-acct-neft-credit-v1-s1",
+  "description": "Seed sample for hdfc-acct-neft-credit-v1.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "hdfc-acct-neft-credit-v1",
+      "version": 106,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "payment_received",
+      "rail": "bank_transfer",
+      "funding_source": "bank_account",
+      "pattern": "^Update! INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) deposited in HDFC Bank A/c XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) for (?:NEFT|IMPS|RTGS) Cr.+?\\.Avl bal INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MMM-yy"
+        }
+      },
+      "priority": 110,
+      "status": "active",
+      "origin": "curated",
+      "description": "HDFC Bank NEFT, IMPS or RTGS credit to an account. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    }
+  ],
+  "sender": "AD-HDFCBK-S",
+  "received_at": "2026-12-01T10:30:00+05:30",
+  "sms": "Update! INR 1,500.00 deposited in HDFC Bank A/c XX9999 on 01-DEC-26 for NEFT Cr-SAMP0000001-SAMPLE EMPLOYER-SAMPLE PERSON-SAMPN000000001.Avl bal INR 18,500.00. Cheque deposits in A/C are subject to clearing",
+  "expected": {
+    "canonical_text": "Update! INR 1,500.00 deposited in HDFC Bank A/c XX9999 on 01-DEC-26 for NEFT Cr-SAMP0000001-SAMPLE EMPLOYER-SAMPLE PERSON-SAMPN000000001.Avl bal INR 18,500.00. Cheque deposits in A/C are subject to clearing",
+    "normalized_sender": "HDFCBK",
+    "attempts": [
+      {
+        "template_id": "hdfc-acct-neft-credit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "hdfc-acct-neft-credit-v1",
+      "template_version": 106,
+      "event_type": "payment_received",
+      "rail": "bank_transfer",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "9999",
+        "amount": 150000,
+        "available_balance": 1850000,
+        "txn_date": "2026-12-01"
+      }
+    }
+  }
+}

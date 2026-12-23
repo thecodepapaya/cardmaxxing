@@ -9,15 +9,15 @@ import (
 
 // Outcomes of trying one template (template-format.md 8.2).
 const (
-	OutcomeWithdrawn   = "skipped_withdrawn"
-	OutcomeRetired     = "skipped_retired"
-	OutcomeNoMatch     = "no_pattern_match"
-	OutcomeConversion  = "conversion_failed"
-	OutcomeRequired    = "required_missing"
-	OutcomeMatched     = "matched"
-	retirementSeconds  = 183 * 86400
-	ModeNew            = "new"
-	ModeReparse        = "reparse"
+	OutcomeWithdrawn  = "skipped_withdrawn"
+	OutcomeRetired    = "skipped_retired"
+	OutcomeNoMatch    = "no_pattern_match"
+	OutcomeConversion = "conversion_failed"
+	OutcomeRequired   = "required_missing"
+	OutcomeMatched    = "matched"
+	retirementSeconds = 183 * 86400
+	ModeNew           = "new"
+	ModeReparse       = "reparse"
 )
 
 // State is a phone's local state for one template id (section 10).

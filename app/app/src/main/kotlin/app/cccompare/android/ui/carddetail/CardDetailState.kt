@@ -1,12 +1,14 @@
 package app.cccompare.android.ui.carddetail
 
 import app.cccompare.android.ui.common.BalanceRow
+import app.cccompare.android.ui.common.Bills
 import app.cccompare.android.ui.common.GateRow
 import app.cccompare.android.ui.common.Ledger
 import app.cccompare.android.ui.common.Names
 import app.cccompare.android.ui.common.balanceRow
 import app.cccompare.android.ui.common.gateRow
 import app.cccompare.android.ui.format.Format
+import app.cccompare.core.domain.DueStatus
 import app.cccompare.core.model.BalanceEstimate
 import app.cccompare.core.model.BenefitType
 import app.cccompare.core.model.BillingCycleEstimate
@@ -19,6 +21,7 @@ import app.cccompare.core.model.FeeCharged
 import app.cccompare.core.model.Instrument
 import app.cccompare.core.model.InstrumentId
 import app.cccompare.core.model.InstrumentKind
+import app.cccompare.core.model.Paise
 import app.cccompare.core.model.PaymentReceived
 import app.cccompare.core.model.Refund
 import app.cccompare.core.model.Spend
@@ -130,28 +133,29 @@ object CardDetailPresenter {
         val i = names.instrument(id) ?: return CardDetailUiState(loading = false, notFound = true, id = id)
         val product = names.product(i.productId)
         val titles = catalog?.benefitRules?.associate { it.id to it.title }.orEmpty()
-        val estimate = cycles.firstOrNull { it.instrumentId == id }
-        val statementDay = i.statementDayOverride ?: estimate?.statementDay
+        val estimate = Bills.effectiveEstimate(i, cycles.firstOrNull { it.instrumentId == id }, names.issuer(i.issuerId)?.typicalGraceDays)
 
         var cycle: CycleSection? = null
         var hint: String? = null
         var monthSpend: String? = null
         if (i.kind == InstrumentKind.CREDIT_CARD) {
-            if (statementDay != null) {
-                val c = Ledger.cycle(events, id, statementDay, today)
-                val due = Ledger.openDue(events, id, today)
-                val dueDate = due?.dueDate ?: estimate?.nextDueDate
+            val f = Bills.forecast(i, events, estimate, today)
+            if (f != null) {
+                val due = Bills.currentDue(i, events, estimate, today)
+                val stated = due?.takeIf { it.status != DueStatus.PREDICTED }
+                val dueDate = due?.dueDate ?: f.dueDate ?: estimate?.nextDueDate
+                val unbilled = f.unbilledActivity.net.let { if (it.value > 0) it else Paise.ZERO }
                 cycle = CycleSection(
-                    window = Format.date(c.window.start, today) + " – " + Format.date(c.window.end, today),
-                    spendThisCycle = Format.money(c.spend),
-                    unbilled = Format.money(c.unbilled),
-                    predictedStatement = Format.money(c.predictedStatement),
-                    predictedStatementDate = Format.date(c.predictedStatementDate, today),
-                    caveat = if (c.carryOverKnown) null else "No earlier statement seen, so any unpaid balance is not included",
+                    window = Format.date(f.cycle.start, today) + " – " + Format.date(f.cycle.end, today),
+                    spendThisCycle = Format.money(f.unbilledActivity.spend),
+                    unbilled = Format.money(unbilled),
+                    predictedStatement = Format.money(f.predictedAmount),
+                    predictedStatementDate = Format.date(f.statementDate, today),
+                    caveat = if (f.hasBaseline) null else "No earlier statement seen, so any unpaid balance is not included",
                     dueDate = dueDate?.let { Format.date(it, today) },
                     dueWhen = dueDate?.let { Format.dueIn(it, today) },
-                    dueAmount = due?.remaining?.let(Format::money),
-                    minimumDue = due?.minimumDue?.let(Format::money),
+                    dueAmount = stated?.let(Bills::remaining)?.let(Format::money),
+                    minimumDue = stated?.minimumDue?.let(Format::money),
                 )
             } else {
                 hint = "Statement day not known yet. It is estimated from statement SMS, or you can set it in Settings › Advanced."

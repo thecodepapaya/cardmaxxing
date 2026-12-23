@@ -1,0 +1,15 @@
+{
+  "fixture_format": 1,
+  "name": "icici-negative-2",
+  "description": "Promotional header ICICIS has no templates.",
+  "templates": [],
+  "sender": "JM-ICICIS-P",
+  "received_at": "2026-12-06T20:00:00+05:30",
+  "sms": "Get a Personal Loan up to Rs 10 lakh credited to your Savings Account through your ICICI Bank Credit Card. Give a missed call to 08000000000. T&Cs apply.",
+  "expected": {
+    "canonical_text": "Get a Personal Loan up to Rs 10 lakh credited to your Savings Account through your ICICI Bank Credit Card. Give a missed call to 08000000000. T&Cs apply.",
+    "normalized_sender": "ICICIS",
+    "attempts": [],
+    "match": false
+  }
+}

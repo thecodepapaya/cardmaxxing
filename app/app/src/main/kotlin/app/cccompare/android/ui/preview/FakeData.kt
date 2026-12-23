@@ -173,7 +173,7 @@ object FakeData {
 
     val cycles = listOf(
         BillingCycleEstimate(AURORA, 5, BillingCycleMethod.STATEMENT_HISTORY, 0.83, 5, 6, 18, LocalDate.of(2027, 1, 5), LocalDate.of(2026, 12, 23)),
-        BillingCycleEstimate(HARBOR, 12, BillingCycleMethod.DUE_DATE_MINUS_GRACE, 0.33, 2, 2, 20, LocalDate.of(2027, 1, 12), LocalDate.of(2027, 1, 1)),
+        BillingCycleEstimate(HARBOR, 12, BillingCycleMethod.DUE_DATE_MINUS_GRACE, 0.33, 2, 2, 20, LocalDate.of(2027, 1, 12), LocalDate.of(2027, 2, 1)),
     )
 
     private val month = BenefitPeriod(PeriodType.CALENDAR_MONTH, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31))

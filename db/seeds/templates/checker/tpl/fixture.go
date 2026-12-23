@@ -14,17 +14,17 @@ import (
 
 // Fixture is a top-level conformance fixture (template-format.md 13).
 type Fixture struct {
-	FixtureFormat int                        `json:"fixture_format"`
-	Name          string                     `json:"name"`
-	Description   string                     `json:"description"`
-	Templates     []json.RawMessage          `json:"templates"`
-	TemplateState map[string]FixtureState    `json:"template_state,omitempty"`
-	Mode          string                     `json:"mode,omitempty"`
-	Sender        string                     `json:"sender"`
-	ReceivedAt    string                     `json:"received_at"`
-	SMS           string                     `json:"sms"`
-	Expected      FixtureExpected            `json:"expected"`
-	Rehydration   []FixtureRehydration       `json:"rehydration,omitempty"`
+	FixtureFormat int                     `json:"fixture_format"`
+	Name          string                  `json:"name"`
+	Description   string                  `json:"description"`
+	Templates     []json.RawMessage       `json:"templates"`
+	TemplateState map[string]FixtureState `json:"template_state,omitempty"`
+	Mode          string                  `json:"mode,omitempty"`
+	Sender        string                  `json:"sender"`
+	ReceivedAt    string                  `json:"received_at"`
+	SMS           string                  `json:"sms"`
+	Expected      FixtureExpected         `json:"expected"`
+	Rehydration   []FixtureRehydration    `json:"rehydration,omitempty"`
 }
 
 // FixtureState is one template's local state.

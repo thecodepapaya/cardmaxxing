@@ -1,0 +1,145 @@
+{
+  "fixture_format": 1,
+  "name": "yes-cc-spend-v1-s1",
+  "description": "Seed sample for yes-cc-spend-v1.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "yes-cc-upi-spend-v1",
+      "version": 501,
+      "senders": [
+        "YESBNK"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "pattern": "^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) spent on YES BANK Card X(?<card>[0-9]{4}) @UPI_(?<merchant>.+?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2} [AaPp][Mm])\\. Avl Lmt INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "lim"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "hh:mm:ss a"
+        }
+      },
+      "priority": 110,
+      "status": "active",
+      "origin": "curated",
+      "description": "Yes Bank RuPay credit card used on UPI (merchant prefixed @UPI_). Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "yes-cc-due-reminder-v1",
+      "version": 503,
+      "senders": [
+        "YESBNK"
+      ],
+      "event_type": "due_reminder",
+      "rail": null,
+      "funding_source": "credit_card",
+      "pattern": "^Your Yes Bank Credit Card payment of INR (?<total>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) is due by (?<due>[0-9]{2}-[0-9]{2}-[0-9]{4})",
+      "fields": {
+        "due_date": {
+          "group": "due",
+          "format": "dd-MM-yyyy"
+        },
+        "total_due": {
+          "group": "total"
+        }
+      },
+      "priority": 100,
+      "status": "candidate",
+      "origin": "curated",
+      "description": "Yes Bank credit card payment due reminder (no card digits). Reconstructed from memory of the bank's wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md)."
+    },
+    {
+      "format_version": 1,
+      "id": "yes-cc-spend-v1",
+      "version": 502,
+      "senders": [
+        "YESBNK"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) spent on YES BANK Card X(?<card>[0-9]{4}) @(?<merchant>.+?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2} [AaPp][Mm])\\. Avl Lmt INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "lim"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "hh:mm:ss a"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Yes Bank credit card card-present or online spend. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    }
+  ],
+  "sender": "VM-YESBNK-S",
+  "received_at": "2026-12-23T11:52:00+05:30",
+  "sms": "INR 1,024.00 spent on YES BANK Card X3349 @SAMPLE PHARMACY 23-12-2026 11:51:19 am. Avl Lmt INR 210,452.24. SMS BLKCC 3349 to 9000000000 if not you",
+  "expected": {
+    "canonical_text": "INR 1,024.00 spent on YES BANK Card X3349 @SAMPLE PHARMACY 23-12-2026 11:51:19 am. Avl Lmt INR 210,452.24. SMS BLKCC 3349 to 9000000000 if not you",
+    "normalized_sender": "YESBNK",
+    "attempts": [
+      {
+        "template_id": "yes-cc-upi-spend-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "yes-cc-due-reminder-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "yes-cc-spend-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "yes-cc-spend-v1",
+      "template_version": 502,
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 102400,
+        "available_limit": 21045224,
+        "card_last4": "3349",
+        "merchant": "SAMPLE PHARMACY",
+        "txn_date": "2026-12-23",
+        "txn_time": "11:51:19"
+      }
+    }
+  }
+}

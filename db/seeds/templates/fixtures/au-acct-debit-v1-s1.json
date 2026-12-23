@@ -1,0 +1,96 @@
+{
+  "fixture_format": 1,
+  "name": "au-acct-debit-v1-s1",
+  "description": "Seed sample for au-acct-debit-v1.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "au-acct-credit-v1",
+      "version": 403,
+      "senders": [
+        "AUBANK"
+      ],
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^(?:Credited|Cr) INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) (?:to|in) (?:AU )?A/c X(?<acct>[0-9]{3,6}) (?:on )?(?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4})",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MMM-yyyy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "AU Small Finance Bank account credit, short format. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "au-acct-debit-v1",
+      "version": 402,
+      "senders": [
+        "AUBANK"
+      ],
+      "event_type": "spend",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^(?:Debited|Dr) INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) (?:from|- AU) A/c X(?<acct>[0-9]{3,6}) (?:on )?(?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{4})(?:\\. Bal INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?))?",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MMM-yyyy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "AU Small Finance Bank account debit, short format. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    }
+  ],
+  "sender": "VM-AUBANK",
+  "received_at": "2026-12-01T09:00:00+05:30",
+  "sms": "Debited INR 165.00 from A/c X7013 on 01-DEC-2026\n",
+  "expected": {
+    "canonical_text": "Debited INR 165.00 from A/c X7013 on 01-DEC-2026",
+    "normalized_sender": "AUBANK",
+    "attempts": [
+      {
+        "template_id": "au-acct-credit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "au-acct-debit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "au-acct-debit-v1",
+      "template_version": 402,
+      "event_type": "spend",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "7013",
+        "amount": 16500,
+        "txn_date": "2026-12-01"
+      }
+    }
+  }
+}

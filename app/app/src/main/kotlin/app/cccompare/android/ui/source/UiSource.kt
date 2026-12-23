@@ -33,6 +33,21 @@ sealed interface BackfillProgress {
     data class Failed(val message: String) : BackfillProgress
 }
 
+/** What happened when the user approved sending a previewed scrubbed text. */
+enum class UploadResult {
+    /** Sent; the returned template passed the local test and the message is now parsed. */
+    PARSED,
+
+    /** Sent, but the message is still in review (for example the returned template failed the local test). */
+    STILL_QUEUED,
+
+    /** Nothing reached the backend (network error, rate limit or refusal); the daily job retries it. */
+    BACKEND_UNAVAILABLE,
+
+    /** The pipeline did not process the message (it is gone, or no longer from a registered sender). */
+    NOT_PROCESSED,
+}
+
 /** What the settings screen shows about the daily sync (D49, D52, D53). */
 data class SyncStatus(
     val templateSetVersion: Long,
@@ -79,7 +94,7 @@ interface UiSource {
     suspend fun scrubPreview(id: RawSmsId): ScrubResult?
 
     /** The user approved sending the previewed scrubbed text; the pipeline retries this message now. */
-    suspend fun approveUpload(id: RawSmsId)
+    suspend fun approveUpload(id: RawSmsId): UploadResult
     suspend fun declineUpload(id: RawSmsId)
     suspend fun dismissReview(id: RawSmsId)
 

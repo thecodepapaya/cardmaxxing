@@ -11,10 +11,10 @@ import (
 var reIssuerID = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,79}$`)
 
 // SQLFile is the generated seed, relative to the library root.
-const SQLFile = "templates-more-cards.sql"
+const SQLFile = "cards.sql"
 
 func main() {
-	root := flag.String("root", "..", "library root (db/seeds/templates-more/cards)")
+	root := flag.String("root", "../..", "library root (db/seeds/templates-more/cards)")
 	write := flag.Bool("write", false, "regenerate fixtures/ and "+SQLFile)
 	flag.Parse()
 

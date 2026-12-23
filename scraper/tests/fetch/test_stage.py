@@ -70,24 +70,51 @@ def test_html_new_then_unchanged_despite_timestamp(conn, site, client):
     assert (len(r1.changed), r1.unchanged, r1.errors, r1.skipped, r1.signals) == (1, 0, 0, 0, 0)
     ch = r1.changed[0]
     assert (ch.source_id, ch.tier) == (sid, 2)
+    served1 = BODY.format(stamp="1 Dec 2026").encode()
     doc = conn.execute("SELECT * FROM raw_documents").fetchone()
-    assert doc["sha256"] == ch.sha256 == hashlib.sha256(doc["content"]).hexdigest()
-    text = bytes(doc["content"]).decode()
-    assert "Lounge access" in text and "Menu" not in text and "Last updated" not in text
+    # Stored under the sha256 of the exact bytes served (server-interfaces.md 4.4).
+    assert bytes(doc["content"]) == served1
+    assert doc["sha256"] == ch.sha256 == hashlib.sha256(served1).hexdigest()
+    assert doc["content_type"] == "text/html; charset=utf-8"
     assert fetches(conn, run)[sid]["outcome"] == "new"
     s = source(conn, sid)
     assert s["last_sha256"] == ch.sha256 and s["last_fetched_at"] == NOW and s["last_changed_at"] == NOW
+    text1 = s["last_text_sha256"]
+    assert text1 is not None and text1 != ch.sha256
 
-    # Next night: only the footer timestamp differs.
-    site.serve("/card", BODY.format(stamp="24 Dec 2026"))
+    # Next night: only the footer timestamp differs, so the bytes differ but the text does not.
+    served2 = BODY.format(stamp="24 Dec 2026").encode()
+    site.serve("/card", served2)
     run2 = new_run(conn, date(2026, 12, 25))
     later = NOW + timedelta(days=1)
     r2 = go(conn, run2, client, now=later)
     assert (len(r2.changed), r2.unchanged) == (0, 1)
-    assert fetches(conn, run2)[sid]["outcome"] == "unchanged"
-    assert conn.execute("SELECT count(*) AS n FROM raw_documents").fetchone()["n"] == 1
+    f2 = fetches(conn, run2)[sid]
+    assert f2["outcome"] == "unchanged"
+    # The new bytes are stored as they are, under their own hash ...
+    assert f2["document_sha256"] == hashlib.sha256(served2).hexdigest()
+    assert conn.execute("SELECT count(*) AS n FROM raw_documents").fetchone()["n"] == 2
+    # ... but the source still names the document its facts came from.
     s = source(conn, sid)
     assert s["last_fetched_at"] == later and s["last_changed_at"] == NOW
+    assert s["last_sha256"] == ch.sha256 and s["last_text_sha256"] == text1
+
+    # Same bytes again on a third night: nothing new stored.
+    r3 = go(conn, new_run(conn, date(2026, 12, 26)), client, now=later + timedelta(days=1))
+    assert (len(r3.changed), r3.unchanged) == (0, 1)
+    assert conn.execute("SELECT count(*) AS n FROM raw_documents").fetchone()["n"] == 2
+
+
+def test_html_source_without_text_hash_falls_back_to_bytes(conn, site, client):
+    """A source whose last fetch predates text hashes compares exact bytes once."""
+    body = BODY.format(stamp="1 Dec 2026").encode()
+    site.serve("/card", body)
+    sid = add_source(conn, site.url("/card"), last_sha256=hashlib.sha256(body).hexdigest(),
+                     last_fetched_at=NOW - timedelta(days=2))
+    run = new_run(conn)
+    r = go(conn, run, client)
+    assert (len(r.changed), r.unchanged) == (0, 1)
+    assert source(conn, sid)["last_text_sha256"] is not None
 
 
 def test_html_real_change_is_new_and_old_document_kept(conn, site, client):
@@ -224,7 +251,10 @@ def test_js_shell_falls_back_to_renderer(conn, site, client):
     rend = FakeRenderer(BODY)
     r = go(conn, new_run(conn), client, renderer=rend)
     assert len(r.changed) == 1 and rend.calls == [site.url("/spa")]
-    assert b"Lounge access" in bytes(conn.execute("SELECT content FROM raw_documents").fetchone()["content"])
+    doc = conn.execute("SELECT * FROM raw_documents").fetchone()
+    # the rendered HTML is what is stored, under the hash of those bytes
+    assert bytes(doc["content"]) == BODY.encode() and doc["sha256"] == r.changed[0].sha256
+    assert doc["sha256"] == hashlib.sha256(BODY.encode()).hexdigest()
 
 
 def test_renderer_not_used_for_rich_pages_and_failure_keeps_http_text(conn, site, client):

@@ -1,0 +1,130 @@
+{
+  "fixture_format": 1,
+  "name": "yes-negative-1",
+  "description": "OTP does not match.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "yes-cc-upi-spend-v1",
+      "version": 501,
+      "senders": [
+        "YESBNK"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "pattern": "^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) spent on YES BANK Card X(?<card>[0-9]{4}) @UPI_(?<merchant>.+?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2} [AaPp][Mm])\\. Avl Lmt INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "lim"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "hh:mm:ss a"
+        }
+      },
+      "priority": 110,
+      "status": "active",
+      "origin": "curated",
+      "description": "Yes Bank RuPay credit card used on UPI (merchant prefixed @UPI_). Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "yes-cc-due-reminder-v1",
+      "version": 503,
+      "senders": [
+        "YESBNK"
+      ],
+      "event_type": "due_reminder",
+      "rail": null,
+      "funding_source": "credit_card",
+      "pattern": "^Your Yes Bank Credit Card payment of INR (?<total>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) is due by (?<due>[0-9]{2}-[0-9]{2}-[0-9]{4})",
+      "fields": {
+        "due_date": {
+          "group": "due",
+          "format": "dd-MM-yyyy"
+        },
+        "total_due": {
+          "group": "total"
+        }
+      },
+      "priority": 100,
+      "status": "candidate",
+      "origin": "curated",
+      "description": "Yes Bank credit card payment due reminder (no card digits). Reconstructed from memory of the bank's wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md)."
+    },
+    {
+      "format_version": 1,
+      "id": "yes-cc-spend-v1",
+      "version": 502,
+      "senders": [
+        "YESBNK"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) spent on YES BANK Card X(?<card>[0-9]{4}) @(?<merchant>.+?) (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2} [AaPp][Mm])\\. Avl Lmt INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "lim"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "hh:mm:ss a"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Yes Bank credit card card-present or online spend. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    }
+  ],
+  "sender": "VM-YESBNK-T",
+  "received_at": "2026-12-20T09:00:00+05:30",
+  "sms": "Dear Customer, your OTP for login is 123456. Do not share with anyone. -Yes Bank",
+  "expected": {
+    "canonical_text": "Dear Customer, your OTP for login is 123456. Do not share with anyone. -Yes Bank",
+    "normalized_sender": "YESBNK",
+    "attempts": [
+      {
+        "template_id": "yes-cc-upi-spend-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "yes-cc-due-reminder-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "yes-cc-spend-v1",
+        "outcome": "no_pattern_match"
+      }
+    ],
+    "match": false
+  }
+}

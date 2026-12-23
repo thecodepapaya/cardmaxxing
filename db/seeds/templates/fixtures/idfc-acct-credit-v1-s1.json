@@ -1,0 +1,70 @@
+{
+  "fixture_format": 1,
+  "name": "idfc-acct-credit-v1-s1",
+  "description": "Seed sample for idfc-acct-credit-v1. No time; optional group absent.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "idfc-acct-credit-v1",
+      "version": 904,
+      "senders": [
+        "IDFCFB",
+        "IDFCBK"
+      ],
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^Your A/C X{2,12}(?<acct>[0-9]{3,6}) is credited by INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2})(?: (?<time>[0-9]{2}:[0-9]{2}))?(?: for .+?)?\\. New Bal ?:INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd/MM/yy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "IDFC FIRST Bank account credit, including interest. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    }
+  ],
+  "sender": "AX-IDFCBK-T",
+  "received_at": "2026-12-01T09:00:00+05:30",
+  "sms": "Your A/C XXXXXXX1234 is credited by INR 125.50 on 01/12/26 for monthly interest. New Bal :INR 15125.50",
+  "expected": {
+    "canonical_text": "Your A/C XXXXXXX1234 is credited by INR 125.50 on 01/12/26 for monthly interest. New Bal :INR 15125.50",
+    "normalized_sender": "IDFCBK",
+    "attempts": [
+      {
+        "template_id": "idfc-acct-credit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "idfc-acct-credit-v1",
+      "template_version": 904,
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "1234",
+        "amount": 12550,
+        "available_balance": 1512550,
+        "txn_date": "2026-12-01"
+      }
+    }
+  }
+}

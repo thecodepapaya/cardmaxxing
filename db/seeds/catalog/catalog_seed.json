@@ -183,22 +183,29 @@
   ],
   "benefit_rules": [
     {
-      "rule": {"id": "icici-amazon-pay-credit.amazon-prime.v1", "series": "icici-amazon-pay-credit.amazon-prime", "product_id": "icici-amazon-pay-credit", "benefit_type": "cashback", "title": "5% back on Amazon.in (Prime members)", "period": "statement_cycle", "quota": null, "spend_gate": null, "earn": {"unit": "paise", "rate_bp": 500}, "cap": null, "eligible_categories": [], "eligible_merchants": ["amazon"], "excluded_categories": [], "upi_spend_counts": false, "delivery": "reward_points", "reward_description": null, "effective_from": null, "effective_to": null},
-      "verified": true,
-      "verification_note": "Applies only to Amazon Prime members; the non-Prime rate is the amazon-non-prime series. Keep exactly one of the two for a given user. Reward points are credited as Amazon Pay balance; 1 point = Rs 1 is assumed from the rate being stated as a percentage of the transaction amount.",
-      "citations": [{"source": "icici-amazon-pay-tnc", "page": 16, "quote": "For Card Members having Amazon Prime Membership, earn rate of the Reward Points will be 5% of the"}]
-    },
-    {
-      "rule": {"id": "icici-amazon-pay-credit.amazon-non-prime.v1", "series": "icici-amazon-pay-credit.amazon-non-prime", "product_id": "icici-amazon-pay-credit", "benefit_type": "cashback", "title": "3% back on Amazon.in (non-Prime)", "period": "statement_cycle", "quota": null, "spend_gate": null, "earn": {"unit": "paise", "rate_bp": 300}, "cap": null, "eligible_categories": [], "eligible_merchants": ["amazon"], "excluded_categories": [], "upi_spend_counts": false, "delivery": "reward_points", "reward_description": null, "effective_from": null, "effective_to": null},
-      "verified": true,
-      "verification_note": "Alternative to the amazon-prime series for card members without Prime.",
-      "citations": [{"source": "icici-amazon-pay-tnc", "page": 17, "quote": "For Card Members not having Prime Membership, earn rate of the Reward Points will be 3% of the"}]
-    },
-    {
-      "rule": {"id": "icici-amazon-pay-credit.other-spends.v1", "series": "icici-amazon-pay-credit.other-spends", "product_id": "icici-amazon-pay-credit", "benefit_type": "cashback", "title": "1% back on other spends", "period": "statement_cycle", "quota": null, "spend_gate": null, "earn": {"unit": "paise", "rate_bp": 100}, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": ["education", "fuel", "government", "jewellery", "rent", "utilities"], "upi_spend_counts": false, "delivery": "reward_points", "reward_description": null, "effective_from": "2025-10-11", "effective_to": null},
-      "verified": true,
-      "verification_note": "The catalog cannot say 'every merchant except Amazon', so Amazon spend also matches this rule; the 2% rate on digitally fulfilled categories via Amazon Pay and the exclusion of international spend are not modelled. 'utilities' is excluded only outside Amazon; 'government' stands for tax payments.",
+      "rule": {"id": "icici-amazon-pay-credit.amazon-prime.v1", "series": "icici-amazon-pay-credit.amazon-prime", "product_id": "icici-amazon-pay-credit", "benefit_type": "reward_rate", "title": "5 points per Rs 100 on Amazon.in (Prime members)", "period": "statement_cycle", "quota": null, "spend_gate": null, "earn": {"unit": "points", "points": 5, "per_spend_paise": 10000}, "cap": null, "eligible_categories": [], "eligible_merchants": ["amazon"], "excluded_categories": [], "upi_spend_counts": false, "delivery": "reward_points", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": false,
+      "verification_note": "The figure is confirmed by the issuer, but this series is the Prime variant and excludes the amazon-non-prime series, which runs over the same dates. The catalog has no variant field (GAPS.md), so only the non-Prime series is seeded as verified. Mark this one verified, and the non-Prime one unverified, for a Prime member.",
       "citations": [
+        {"source": "icici-amazon-pay-page", "page": null, "quote": "Earn Points on every ₹100 spend 5 Prime Member 3 Non- Prime Member"},
+        {"source": "icici-amazon-pay-tnc", "page": 16, "quote": "For Card Members having Amazon Prime Membership, earn rate of the Reward Points will be 5% of the"}
+      ]
+    },
+    {
+      "rule": {"id": "icici-amazon-pay-credit.amazon-non-prime.v1", "series": "icici-amazon-pay-credit.amazon-non-prime", "product_id": "icici-amazon-pay-credit", "benefit_type": "reward_rate", "title": "3 points per Rs 100 on Amazon.in (non-Prime)", "period": "statement_cycle", "quota": null, "spend_gate": null, "earn": {"unit": "points", "points": 3, "per_spend_paise": 10000}, "cap": null, "eligible_categories": [], "eligible_merchants": ["amazon"], "excluded_categories": [], "upi_spend_counts": false, "delivery": "reward_points", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": true,
+      "verification_note": "The default of the two exclusive variants (see amazon-prime). Modelled in points per Rs 100, as the product page states it; the rupee value of a point is not stated, so no paise rate is claimed.",
+      "citations": [
+        {"source": "icici-amazon-pay-page", "page": null, "quote": "Earn Points on every ₹100 spend 5 Prime Member 3 Non- Prime Member"},
+        {"source": "icici-amazon-pay-tnc", "page": 17, "quote": "For Card Members not having Prime Membership, earn rate of the Reward Points will be 3% of the"}
+      ]
+    },
+    {
+      "rule": {"id": "icici-amazon-pay-credit.other-spends.v1", "series": "icici-amazon-pay-credit.other-spends", "product_id": "icici-amazon-pay-credit", "benefit_type": "reward_rate", "title": "1 point per Rs 100 on other spends", "period": "statement_cycle", "quota": null, "spend_gate": null, "earn": {"unit": "points", "points": 1, "per_spend_paise": 10000}, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": ["education", "fuel", "government", "jewellery", "rent", "utilities"], "upi_spend_counts": false, "delivery": "reward_points", "reward_description": null, "effective_from": "2025-10-11", "effective_to": null},
+      "verified": true,
+      "verification_note": "The page states earn as points per Rs 100 (5 and 3 for what the terms call 5% and 3%), so the terms' '1% Reward Points' is 1 point per Rs 100. The catalog cannot say 'every merchant except Amazon', so Amazon spend also matches this rule; the 2% rate on digitally fulfilled categories via Amazon Pay and the exclusion of international spend are not modelled. 'utilities' is excluded only outside Amazon; 'government' stands for tax payments.",
+      "citations": [
+        {"source": "icici-amazon-pay-page", "page": null, "quote": "Unlimited reward points of 1% on all other spends"},
         {"source": "icici-amazon-pay-tnc", "page": 17, "quote": "10. 1% Reward Points will be offered for all purchases on non-amazon platform"},
         {"source": "icici-amazon-pay-tnc", "page": 17, "quote": "With effect from Oct 11, 2025, utility transactions outside the Amazon platform will not be eligible for any Reward"},
         {"source": "icici-amazon-pay-tnc", "page": 17, "quote": "Transactions for the purchase of fuel, gold, silver, any precious metal, any Tax-related payments will not be"}
@@ -213,8 +220,8 @@
 
     {
       "rule": {"id": "icici-coral-rupay-credit.dom-lounge.v1", "series": "icici-coral-rupay-credit.dom-lounge", "product_id": "icici-coral-rupay-credit", "benefit_type": "domestic_airport_lounge", "title": "Domestic airport lounge access", "period": "calendar_quarter", "quota": 1, "spend_gate": {"threshold_paise": 7500000, "measured_over": "previous_period"}, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": true, "delivery": "swipe", "reward_description": null, "effective_from": null, "effective_to": null},
-      "verified": true,
-      "verification_note": "Primary cardholder only. Whether UPI spend counts toward the gate is not stated; true is assumed because the page says UPI spends earn reward points.",
+      "verified": false,
+      "verification_note": "Quota and threshold are confirmed by the issuer (primary cardholder only). Unverified because upi_spend_counts is assumed: the issuer does not say whether UPI spend counts toward the gate; true is assumed because UPI spends earn reward points.",
       "citations": [
         {"source": "icici-coral-page", "page": null, "quote": "Get 1 Domestic Airport Lounge access for primary cardholders on eligible spends of ₹75,000 or more in the preceding spends quarter."},
         {"source": "icici-coral-page", "page": null, "quote": "To enjoy domestic airport lounge access, you must spend ₹75,000 or more on your Coral Credit Card in a calendar quarter. This entitles you to avail the lounge access benefit in the following calendar quarter."}
@@ -227,15 +234,21 @@
       "citations": [{"source": "icici-coral-page", "page": null, "quote": "Get 1 complimentary access to select railway lounges in India every quarter."}]
     },
     {
-      "rule": {"id": "icici-coral-rupay-credit.reward-points.v1", "series": "icici-coral-rupay-credit.reward-points", "product_id": "icici-coral-rupay-credit", "benefit_type": "reward_rate", "title": "2 reward points per Rs 100 (domestic)", "period": "statement_cycle", "quota": null, "spend_gate": null, "earn": {"unit": "points", "points": 2, "per_spend_paise": 10000}, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": true, "delivery": "reward_points", "reward_description": null, "effective_from": null, "effective_to": null},
+      "rule": {"id": "icici-coral-rupay-credit.reward-points.v1", "series": "icici-coral-rupay-credit.reward-points", "product_id": "icici-coral-rupay-credit", "benefit_type": "reward_rate", "title": "2 reward points per Rs 100 on retail spend", "period": "statement_cycle", "quota": null, "spend_gate": null, "earn": {"unit": "points", "points": 2, "per_spend_paise": 10000}, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": ["insurance", "utilities"], "upi_spend_counts": true, "delivery": "reward_points", "reward_description": null, "effective_from": null, "effective_to": null},
       "verified": true,
-      "verification_note": "International spend earns 4 points per Rs 100; the catalog cannot tell domestic from international spend, so only the domestic rate is modelled. Category exclusions were not found.",
-      "citations": [{"source": "icici-coral-page", "page": null, "quote": "Earn Points on every ₹100 spend"}, {"source": "icici-rupay-credit-page", "page": null, "quote": "UPI spends earn reward points as per the reward structure of your Card variant."}]
+      "verification_note": "Retail spend: everything except utilities and insurance, which earn 1 point (reward-points-utility). The catalog cannot tell domestic from international spend, so no international rate is modelled.",
+      "citations": [{"source": "icici-coral-page", "page": null, "quote": "Earn Points on every ₹100 spend 2 On Retail Spend"}, {"source": "icici-rupay-credit-page", "page": null, "quote": "UPI spends earn reward points as per the reward structure of your Card variant."}]
+    },
+    {
+      "rule": {"id": "icici-coral-rupay-credit.reward-points-utility.v1", "series": "icici-coral-rupay-credit.reward-points-utility", "product_id": "icici-coral-rupay-credit", "benefit_type": "reward_rate", "title": "1 reward point per Rs 100 on utilities and insurance", "period": "statement_cycle", "quota": null, "spend_gate": null, "earn": {"unit": "points", "points": 1, "per_spend_paise": 10000}, "cap": null, "eligible_categories": ["insurance", "utilities"], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": true, "delivery": "reward_points", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": true,
+      "verification_note": null,
+      "citations": [{"source": "icici-coral-page", "page": null, "quote": "Earn Points on every ₹100 spend 2 On Retail Spend 1 On Utility and Insurance Spend"}, {"source": "icici-rupay-credit-page", "page": null, "quote": "UPI spends earn reward points as per the reward structure of your Card variant."}]
     },
     {
       "rule": {"id": "icici-coral-rupay-credit.fee-waiver.v1", "series": "icici-coral-rupay-credit.fee-waiver", "product_id": "icici-coral-rupay-credit", "benefit_type": "fee_waiver", "title": "Annual fee waiver", "period": "card_anniversary_year", "quota": null, "spend_gate": {"threshold_paise": 15000000, "measured_over": "current_period"}, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": true, "delivery": "statement_credit", "reward_description": "Next year's annual fee waived", "effective_from": null, "effective_to": null},
-      "verified": true,
-      "verification_note": "The issuer says 'over Rs 1.5 lakh'; the engine treats the gate as 'at least'.",
+      "verified": false,
+      "verification_note": "Threshold confirmed by the issuer. Unverified because upi_spend_counts is assumed (the issuer does not say whether UPI spend counts toward the waiver), and the issuer says 'over Rs 1.5 lakh' while the engine's gate is 'at least'.",
       "citations": [{"source": "icici-coral-page", "page": null, "quote": "Spend over ₹1.5 lakh and get annual fee waived off for the next year"}]
     },
     {
@@ -430,7 +443,8 @@
     "product_id": "icici-coral-rupay-credit",
     "first_threshold_rupees": 200000, "first_points": 2000,
     "step_rupees": 100000, "step_points": 1000, "max_points": 10000,
-    "verified": true,
+    "verified": false,
+    "verification_note": "Thresholds and points confirmed by the issuer. Unverified because upi_spend_counts is assumed: the issuer does not say whether UPI spend counts toward the milestones.",
     "citations": [{"source": "icici-coral-page", "page": null, "quote": "Get 2,000 reward points on ₹2 lakh spend and 1,000 for every additional ₹1 lakh spend (max 10,000 points per Anniversary year)"}]
   }
 }

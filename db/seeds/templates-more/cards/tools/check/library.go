@@ -295,7 +295,7 @@ func (lib *Library) Fixtures() (map[string][]byte, error) {
 		if err := enc.Encode(f); err != nil {
 			return nil, err
 		}
-		out[filepath.Join("fixtures", s.file, s.Name+".json")] = buf.Bytes()
+		out[filepath.Join("fixtures", s.Name+".json")] = buf.Bytes()
 	}
 	return out, nil
 }
@@ -307,7 +307,7 @@ func (lib *Library) SQL() (string, error) {
 	var b strings.Builder
 	b.WriteString("-- Seed: sender registry and curated SMS templates for credit card issuers and card-first brands.\n")
 	b.WriteString("-- Generated from db/seeds/templates-more/cards (senders.json, templates/*.json) by its checker:\n")
-	b.WriteString("--   cd db/seeds/templates-more/cards/checker && go run . -write\n")
+	b.WriteString("--   cd db/seeds/templates-more/cards/tools/check && go run . -write\n")
 	b.WriteString("-- Do not edit by hand. Every insert is ON CONFLICT DO NOTHING, so the file can run after other\n")
 	b.WriteString("-- seeds that register the same issuers or senders. sms_templates.version is assigned by trigger.\n\n")
 

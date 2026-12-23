@@ -1,0 +1,78 @@
+{
+  "fixture_format": 1,
+  "name": "axis-cc-spend-v1-s1",
+  "description": "Seed sample for axis-cc-spend-v1.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "axis-cc-spend-v1",
+      "version": 301,
+      "senders": [
+        "AXISBK"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Spent (?<cur>[A-Z]{3}) (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) using Axis Bank Credit Card no\\. XX(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) IST at (?<merchant>.+?)\\. Avl limit: INR (?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "lim"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "currency": {
+          "group": "cur"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm:ss"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Axis Bank credit card spend. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    }
+  ],
+  "sender": "AX-AXISBK-S",
+  "received_at": "2026-12-24T17:32:00+05:30",
+  "sms": "Spent INR 623 \nusing Axis Bank Credit Card no. XX1234 on 24-12-26 17:31:29 IST at \nSAMPLE FOOD APP. \nAvl limit: INR 50376.49. Not you? SMS BLOCK 1234 to 9000000000.",
+  "expected": {
+    "canonical_text": "Spent INR 623 using Axis Bank Credit Card no. XX1234 on 24-12-26 17:31:29 IST at SAMPLE FOOD APP. Avl limit: INR 50376.49. Not you? SMS BLOCK 1234 to 9000000000.",
+    "normalized_sender": "AXISBK",
+    "attempts": [
+      {
+        "template_id": "axis-cc-spend-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "axis-cc-spend-v1",
+      "template_version": 301,
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 62300,
+        "available_limit": 5037649,
+        "card_last4": "1234",
+        "currency": "INR",
+        "merchant": "SAMPLE FOOD APP",
+        "txn_date": "2026-12-24",
+        "txn_time": "17:31:29"
+      }
+    }
+  }
+}

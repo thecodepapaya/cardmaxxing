@@ -1,0 +1,196 @@
+{
+  "fixture_format": 1,
+  "name": "sbi-upi-debit-v1-s1",
+  "description": "Seed sample for sbi-upi-debit-v1. One decimal digit means tens of paise.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "sbi-acct-debit-v1",
+      "version": 701,
+      "senders": [
+        "SBIINB",
+        "CBSSBI",
+        "ATMSBI",
+        "SBIUPI"
+      ],
+      "event_type": "spend",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) debited from A/c X(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2})\\.(?: Avl Bal Rs\\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?))?",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "ddMMMyy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "SBI account debit, short format. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "sbi-acct-imps-credit-v1",
+      "version": 703,
+      "senders": [
+        "SBIINB",
+        "CBSSBI",
+        "ATMSBI",
+        "SBIUPI"
+      ],
+      "event_type": "payment_received",
+      "rail": "bank_transfer",
+      "funding_source": "bank_account",
+      "pattern": "^Dear Customer, Your a/c no\\. X{2,12}(?<acct>[0-9]{3,6}) is credited by Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) by a/c linked to mobile .+? \\(IMPS Ref no (?<ref>[0-9]{6,20})\\)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yy"
+        },
+        "txn_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "SBI IMPS credit from an account linked to a mobile number. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "sbi-debit-card-spend-v1",
+      "version": 702,
+      "senders": [
+        "SBIINB",
+        "CBSSBI",
+        "ATMSBI",
+        "SBIUPI"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "bank_account",
+      "pattern": "^Dear Customer, transaction number (?<ref>[A-Za-z0-9]{4,40}) for Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) by SBI Debit Card (?<card>[0-9]{4}) done at (?<merchant>.+?) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2}) at (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\\.(?: Your updated available balance is Rs\\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?))?",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "ddMMMyy"
+        },
+        "txn_ref": {
+          "group": "ref"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm:ss"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "SBI debit card purchase. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "sbi-upi-debit-v1",
+      "version": 704,
+      "senders": [
+        "SBIINB",
+        "CBSSBI",
+        "ATMSBI",
+        "SBIUPI"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^Dear UPI user A/C X(?<acct>[0-9]{3,6}) debited by (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on date (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2}) trf to (?<merchant>.+?) Refno (?<ref>[0-9]{6,20})",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "ddMMMyy"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "candidate",
+      "origin": "curated",
+      "description": "SBI UPI payment. Reconstructed from memory of the bank's wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md)."
+    }
+  ],
+  "sender": "VM-SBIUPI-S",
+  "received_at": "2026-12-12T12:00:00+05:30",
+  "sms": "Dear UPI user A/C X1234 debited by 500.0 on date 12Dec26 trf to SAMPLE PERSON Refno 612345678901. If not u? call 18000000000. -SBI",
+  "expected": {
+    "canonical_text": "Dear UPI user A/C X1234 debited by 500.0 on date 12Dec26 trf to SAMPLE PERSON Refno 612345678901. If not u? call 18000000000. -SBI",
+    "normalized_sender": "SBIUPI",
+    "attempts": [
+      {
+        "template_id": "sbi-acct-debit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "sbi-acct-imps-credit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "sbi-debit-card-spend-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "sbi-upi-debit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "sbi-upi-debit-v1",
+      "template_version": 704,
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "1234",
+        "amount": 50000,
+        "merchant": "SAMPLE PERSON",
+        "txn_date": "2026-12-12",
+        "upi_ref": "612345678901"
+      }
+    }
+  }
+}

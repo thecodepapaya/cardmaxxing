@@ -1,8 +1,9 @@
 """Turn an HTML page into stable main text.
 
-The content hash of an HTML source is the sha256 of this text, so navigation,
-scripts, footers, cookie banners and "last updated" stamps must not leak into
-it. Uses only the standard library parser.
+An HTML document is stored under the sha256 of its exact bytes; the sha256 of
+this text (sources.last_text_sha256) decides only whether the page meaningfully
+changed, so navigation, scripts, footers, cookie banners and "last updated"
+stamps must not leak into it. Uses only the standard library parser.
 """
 
 from __future__ import annotations

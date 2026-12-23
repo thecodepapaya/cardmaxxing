@@ -1,0 +1,157 @@
+{
+  "fixture_format": 1,
+  "name": "sbicard-negative-1",
+  "description": "A biller's due notice is not a card due reminder and must not match.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "sbicard-payment-received-v1",
+      "version": 753,
+      "senders": [
+        "SBICRD"
+      ],
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "credit_card",
+      "pattern": "^Your payment of Rs\\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) has been credited to your SBI Credit Card ending (?:with )?(?<card>[0-9]{4})\\. Your available limit is Rs\\.(?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "lim"
+        },
+        "card_last4": {
+          "group": "card"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "SBI Card credit card payment received. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "sbicard-spend-limit-v1",
+      "version": 752,
+      "senders": [
+        "SBICRD"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Rs\\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) spent on your SBI Credit Card ending (?:with )?(?<card>[0-9]{4}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2})\\. Your available limit is Rs\\.(?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "lim"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "ddMMMyy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "SBI Card credit card spend with available limit, no merchant. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "sbicard-spend-merchant-v1",
+      "version": 751,
+      "senders": [
+        "SBICRD"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Rs\\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) spent on your SBI Credit Card ending (?:with )?(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2})\\.",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd/MM/yy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "SBI Card credit card spend with merchant. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "sbicard-statement-v1",
+      "version": 754,
+      "senders": [
+        "SBICRD"
+      ],
+      "event_type": "statement_generated",
+      "rail": null,
+      "funding_source": "credit_card",
+      "pattern": "^E-statement of SBI Credit Card ending (?:XX)?(?<card>[0-9]{4}) dated (?<stmt>[0-9]{2}/[0-9]{2}/[0-9]{4}) has been mailed\\. Total Amt Due Rs\\.? ?(?<total>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?); Min Amt Due Rs\\.? ?(?<min>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?); Payable by (?<due>[0-9]{2}/[0-9]{2}/[0-9]{4})",
+      "fields": {
+        "card_last4": {
+          "group": "card"
+        },
+        "due_date": {
+          "group": "due",
+          "format": "dd/MM/yyyy"
+        },
+        "minimum_due": {
+          "group": "min"
+        },
+        "statement_date": {
+          "group": "stmt",
+          "format": "dd/MM/yyyy"
+        },
+        "total_due": {
+          "group": "total"
+        }
+      },
+      "priority": 100,
+      "status": "candidate",
+      "origin": "curated",
+      "description": "SBI Card statement generated. Reconstructed from memory of the bank's wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md)."
+    }
+  ],
+  "sender": "JD-SBICRD-S",
+  "received_at": "2026-11-15T10:00:00+05:30",
+  "sms": "SBI Card Bill Pay Alert! Dear Cardholder, you have a new Sample Postpaid bill with account no. XXXXXXXXXX for Rs. 850.00 due by 22-Nov-2026. Click here to pay now. - SBI Card",
+  "expected": {
+    "canonical_text": "SBI Card Bill Pay Alert! Dear Cardholder, you have a new Sample Postpaid bill with account no. XXXXXXXXXX for Rs. 850.00 due by 22-Nov-2026. Click here to pay now. - SBI Card",
+    "normalized_sender": "SBICRD",
+    "attempts": [
+      {
+        "template_id": "sbicard-payment-received-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "sbicard-spend-limit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "sbicard-spend-merchant-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "sbicard-statement-v1",
+        "outcome": "no_pattern_match"
+      }
+    ],
+    "match": false
+  }
+}

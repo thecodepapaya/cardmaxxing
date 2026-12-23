@@ -1,0 +1,435 @@
+{
+  "fixture_format": 1,
+  "name": "hdfc-cc-upi-txn-v1-s1",
+  "description": "Seed sample for hdfc-cc-upi-txn-v1.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "hdfc-acct-neft-credit-v1",
+      "version": 106,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "payment_received",
+      "rail": "bank_transfer",
+      "funding_source": "bank_account",
+      "pattern": "^Update! INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) deposited in HDFC Bank A/c XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) for (?:NEFT|IMPS|RTGS) Cr.+?\\.Avl bal INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MMM-yy"
+        }
+      },
+      "priority": 110,
+      "status": "active",
+      "origin": "curated",
+      "description": "HDFC Bank NEFT, IMPS or RTGS credit to an account. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "hdfc-acct-deposit-v1",
+      "version": 107,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^Update! INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) deposited in HDFC Bank A/c XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) for .+?\\.Avl bal INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MMM-yy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "HDFC Bank credit to an account, any channel. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "hdfc-acct-upi-debit-v1",
+      "version": 105,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^Rs\\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) debited from A/c XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) to (?<vpa>[A-Za-z0-9][A-Za-z0-9._\\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63}) \\(UPI Ref No\\.? (?<ref>[0-9]{6,20})\\)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MMM-yy"
+        },
+        "upi_ref": {
+          "group": "ref"
+        },
+        "vpa": {
+          "group": "vpa"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "HDFC Bank account debit to a UPI id. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "hdfc-cc-due-reminder-v1",
+      "version": 112,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "due_reminder",
+      "rail": null,
+      "funding_source": "credit_card",
+      "pattern": "^Payment of Rs\\.? ?(?<total>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) for HDFC Bank Credit Card XX(?<card>[0-9]{4}) is due on (?<due>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\\.(?: Minimum Amount Due:? Rs\\.? ?(?<min>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?))?",
+      "fields": {
+        "card_last4": {
+          "group": "card"
+        },
+        "due_date": {
+          "group": "due",
+          "format": "dd-MMM-yy"
+        },
+        "minimum_due": {
+          "group": "min"
+        },
+        "total_due": {
+          "group": "total"
+        }
+      },
+      "priority": 100,
+      "status": "candidate",
+      "origin": "curated",
+      "description": "HDFC Bank credit card payment due reminder. Reconstructed from memory of the bank's wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md)."
+    },
+    {
+      "format_version": 1,
+      "id": "hdfc-cc-payment-received-v1",
+      "version": 110,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "credit_card",
+      "pattern": "^DEAR CARDMEMBER, PAYMENT OF Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH (?<card>[0-9]{4}) ON (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        }
+      },
+      "priority": 100,
+      "status": "candidate",
+      "origin": "curated",
+      "description": "HDFC Bank credit card bill payment received. Reconstructed from memory of the bank's wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md)."
+    },
+    {
+      "format_version": 1,
+      "id": "hdfc-cc-reversal-v1",
+      "version": 108,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "refund",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Transaction Reversed! ?On HDFC Bank CREDIT Card (?:xx|XX)(?<card>[0-9]{4}) Amt: Rs\\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) By (?<merchant>.+?) On (?<date>[0-9]{4}-[0-9]{2}-[0-9]{2}):(?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "yyyy-MM-dd"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm:ss"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "HDFC Bank credit card transaction reversed. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "hdfc-cc-reward-points-v1",
+      "version": 113,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "reward_points_credited",
+      "rail": null,
+      "funding_source": "credit_card",
+      "pattern": "^Congratulations! (?<pts>[0-9]+(?:,[0-9]{2,3})*) Reward Points have been credited to your HDFC Bank Credit Card XX(?<card>[0-9]{4})(?: on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}))?\\.(?: Total Reward Points:? (?<bal>[0-9]+(?:,[0-9]{2,3})*))?",
+      "fields": {
+        "card_last4": {
+          "group": "card"
+        },
+        "points": {
+          "group": "pts"
+        },
+        "points_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        }
+      },
+      "priority": 100,
+      "status": "candidate",
+      "origin": "curated",
+      "description": "HDFC Bank credit card reward points credited. Reconstructed from memory of the bank's wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md)."
+    },
+    {
+      "format_version": 1,
+      "id": "hdfc-cc-spend-v1",
+      "version": 101,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Spent Rs\\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) On HDFC Bank Card (?<card>[0-9]{4}) At (?<merchant>.+?) On (?<date>[0-9]{4}-[0-9]{2}-[0-9]{2}):(?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "yyyy-MM-dd"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm:ss"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "HDFC Bank credit card swipe or online spend. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "hdfc-cc-statement-v1",
+      "version": 111,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "statement_generated",
+      "rail": null,
+      "funding_source": "credit_card",
+      "pattern": "^HDFC Bank Credit Card XX(?<card>[0-9]{4}) Statement: Total Amt Due:? Rs\\.? ?(?<total>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?),? Min(?:imum)? Amt Due:? Rs\\.? ?(?<min>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?),? Payment Due Date:? (?<due>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})",
+      "fields": {
+        "card_last4": {
+          "group": "card"
+        },
+        "due_date": {
+          "group": "due",
+          "format": "dd-MMM-yy"
+        },
+        "minimum_due": {
+          "group": "min"
+        },
+        "total_due": {
+          "group": "total"
+        }
+      },
+      "priority": 100,
+      "status": "candidate",
+      "origin": "curated",
+      "description": "HDFC Bank credit card statement generated. Reconstructed from memory of the bank's wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md)."
+    },
+    {
+      "format_version": 1,
+      "id": "hdfc-cc-upi-spend-v1",
+      "version": 103,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "pattern": "^Sent Rs\\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) From HDFC Bank Card [Xx]{1,2}(?<card>[0-9]{4}) To (?<merchant>.+?) On (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) Ref (?<ref>[0-9]{6,20})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd/MM/yy"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "candidate",
+      "origin": "curated",
+      "description": "HDFC Bank RuPay credit card used on UPI (for example the HDFC Bank UPI Credit Card). Reconstructed from memory of the bank's wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md)."
+    },
+    {
+      "format_version": 1,
+      "id": "hdfc-cc-upi-txn-v1",
+      "version": 104,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "pattern": "^A transaction of Rs\\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) was made using your HDFC Bank (?:[A-Za-z ]{1,40} )?Credit Card at (?<vpa>[A-Za-z0-9][A-Za-z0-9._\\-]{0,99}@[A-Za-z][A-Za-z0-9.]{1,63}) via UPI (?<ref>[0-9]{6,20}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2}) at (?<time>[0-9]{2}:[0-9]{2})\\..*?SMS BLOCK[A-Z]{0,6} (?<card>[0-9]{4}) to ",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd/MM/yy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm"
+        },
+        "upi_ref": {
+          "group": "ref"
+        },
+        "vpa": {
+          "group": "vpa"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "HDFC Bank co-branded RuPay credit card used on UPI; the card digits appear only in the SMS BLOCK instruction. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    }
+  ],
+  "sender": "JM-HDFCBK-S",
+  "received_at": "2026-11-16T21:38:00+05:30",
+  "sms": "A transaction of Rs. 2,379.11 was made using your HDFC Bank Sample Play Credit Card at payee.travel@axis via UPI 600011122233 on 16/11/26 at 21:37. Not you? Block your Card: https://example.invalid/b or SMS BLOCKPCC 5521 to 9000000000",
+  "expected": {
+    "canonical_text": "A transaction of Rs. 2,379.11 was made using your HDFC Bank Sample Play Credit Card at payee.travel@axis via UPI 600011122233 on 16/11/26 at 21:37. Not you? Block your Card: https://example.invalid/b or SMS BLOCKPCC 5521 to 9000000000",
+    "normalized_sender": "HDFCBK",
+    "attempts": [
+      {
+        "template_id": "hdfc-acct-neft-credit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "hdfc-acct-deposit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "hdfc-acct-upi-debit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "hdfc-cc-due-reminder-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "hdfc-cc-payment-received-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "hdfc-cc-reversal-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "hdfc-cc-reward-points-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "hdfc-cc-spend-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "hdfc-cc-statement-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "hdfc-cc-upi-spend-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "hdfc-cc-upi-txn-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "hdfc-cc-upi-txn-v1",
+      "template_version": 104,
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 237911,
+        "card_last4": "5521",
+        "txn_date": "2026-11-16",
+        "txn_time": "21:37:00",
+        "upi_ref": "600011122233",
+        "vpa": "payee.travel@axis"
+      }
+    }
+  }
+}

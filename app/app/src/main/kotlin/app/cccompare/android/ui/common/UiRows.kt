@@ -1,6 +1,7 @@
 package app.cccompare.android.ui.common
 
 import app.cccompare.android.ui.format.Format
+import app.cccompare.core.domain.DueStatus
 import app.cccompare.core.model.BalanceEstimate
 import app.cccompare.core.model.BillingCycleEstimate
 import app.cccompare.core.model.Entitlement
@@ -66,9 +67,9 @@ data class DueRow(
 )
 
 /**
- * Upcoming dues across credit cards, earliest first. A stated due (statement or reminder SMS, less payments since)
- * wins; otherwise the billing-cycle estimate's next due date with the predicted statement amount.
- * Only dues within [horizonDays] of today are listed.
+ * Dues across credit cards, earliest first: per card, the latest bill seen in SMS while it is open (an unpaid overdue
+ * bill stays listed), else the predicted next bill (core-domain DuesCalendar). Bills more than [horizonDays] ahead
+ * are left out.
  */
 fun upcomingDues(
     instruments: List<Instrument>,
@@ -80,17 +81,18 @@ fun upcomingDues(
 ): List<DueRow> {
     val cycleBy = cycles.associateBy { it.instrumentId }
     return instruments.filter { it.kind == InstrumentKind.CREDIT_CARD && !it.archived }.mapNotNull { i ->
-        val stated = Ledger.openDue(events, i.id, today)
-        if (stated != null) {
-            DueRow(i.id, names.of(i), stated.dueDate, Format.date(stated.dueDate, today), Format.dueIn(stated.dueDate, today),
-                stated.remaining?.let(Format::money), stated.minimumDue?.let(Format::money), predicted = false)
-        } else {
-            val c = cycleBy[i.id] ?: return@mapNotNull null
-            val due = c.nextDueDate ?: return@mapNotNull null
-            val day = i.statementDayOverride ?: c.statementDay
-            val amount = day?.let { Ledger.cycle(events, i.id, it, today).predictedStatement }
-            DueRow(i.id, names.of(i), due, Format.date(due, today), Format.dueIn(due, today),
-                amount?.takeIf { it.value > 0 }?.let(Format::money), null, predicted = true)
-        }
+        val estimate = Bills.effectiveEstimate(i, cycleBy[i.id], names.issuer(i.issuerId)?.typicalGraceDays)
+        val d = Bills.currentDue(i, events, estimate, today) ?: return@mapNotNull null
+        val predicted = d.status == DueStatus.PREDICTED
+        DueRow(
+            instrumentId = i.id,
+            instrumentName = names.of(i),
+            dueDate = d.dueDate,
+            dueDateText = Format.date(d.dueDate, today),
+            whenText = Format.dueIn(d.dueDate, today),
+            amount = Bills.remaining(d)?.takeIf { !predicted || it.value > 0 }?.let(Format::money),
+            minimumDue = if (predicted) null else d.minimumDue?.let(Format::money),
+            predicted = predicted,
+        )
     }.filter { !it.dueDate.isAfter(today.plusDays(horizonDays)) }.sortedBy { it.dueDate }
 }

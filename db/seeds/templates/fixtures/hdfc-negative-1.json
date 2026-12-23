@@ -1,0 +1,15 @@
+{
+  "fixture_format": 1,
+  "name": "hdfc-negative-1",
+  "description": "Promotional header HDFCBN has no templates, so nothing matches.",
+  "templates": [],
+  "sender": "AX-HDFCBN-P",
+  "received_at": "2026-12-10T12:00:00+05:30",
+  "sms": "More spends, smaller payments. Convert Rs.3619 spent on your HDFC Bank Credit Card ending xx4821 to SmartEMI: https://example.invalid/a T&C",
+  "expected": {
+    "canonical_text": "More spends, smaller payments. Convert Rs.3619 spent on your HDFC Bank Credit Card ending xx4821 to SmartEMI: https://example.invalid/a T&C",
+    "normalized_sender": "HDFCBN",
+    "attempts": [],
+    "match": false
+  }
+}

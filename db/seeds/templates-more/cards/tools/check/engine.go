@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -103,20 +104,11 @@ var eventRules = map[string]eventRule{
 }
 
 func (r eventRule) allowed(field string) bool {
-	for _, f := range r.required {
-		if f == field {
-			return true
-		}
+	if slices.Contains(r.required, field) || slices.Contains(r.optional, field) {
+		return true
 	}
 	for _, s := range r.sets {
-		for _, f := range s {
-			if f == field {
-				return true
-			}
-		}
-	}
-	for _, f := range r.optional {
-		if f == field {
+		if slices.Contains(s, field) {
 			return true
 		}
 	}
@@ -718,11 +710,8 @@ type MatchOutput struct {
 func Candidates(tpls []Template, sender string) []Template {
 	var out []Template
 	for _, t := range tpls {
-		for _, s := range t.Senders {
-			if s == sender {
-				out = append(out, t)
-				break
-			}
+		if slices.Contains(t.Senders, sender) {
+			out = append(out, t)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -734,8 +723,24 @@ func Candidates(tpls []Template, sender string) []Template {
 	return out
 }
 
-// Process runs the order of trial of template-format.md 8.2.
+// LocalState is a template's phone-side state (template-format.md 10).
+type LocalState struct {
+	FirstSeenAt   time.Time
+	LastMatchedAt *time.Time
+}
+
+const retireAfter = 183 * 24 * time.Hour
+
+// Process runs the order of trial of template-format.md 8.2 in mode new
+// with fresh local state, which is how every seed sample is run.
 func Process(tpls []Template, rawSender, body string, receivedAt time.Time) (MatchOutput, error) {
+	return ProcessWithState(tpls, rawSender, body, receivedAt, "new", nil)
+}
+
+// ProcessWithState runs the order of trial with a mode and local state; a
+// template missing from state counts as first seen at receivedAt.
+func ProcessWithState(tpls []Template, rawSender, body string, receivedAt time.Time,
+	mode string, state map[string]LocalState) (MatchOutput, error) {
 	out := MatchOutput{Canonical: Canonical(body), Reasons: map[string]string{}}
 	sender, ok := NormalizeSender(rawSender)
 	if !ok {
@@ -749,6 +754,18 @@ func Process(tpls []Template, rawSender, body string, receivedAt time.Time) (Mat
 		if t.Status == "withdrawn" {
 			out.Attempts = append(out.Attempts, Attempt{t.ID, "skipped_withdrawn"})
 			continue
+		}
+		if mode == "new" {
+			if st, ok := state[t.ID]; ok {
+				ref := st.FirstSeenAt
+				if st.LastMatchedAt != nil {
+					ref = *st.LastMatchedAt
+				}
+				if receivedAt.Sub(ref) > retireAfter {
+					out.Attempts = append(out.Attempts, Attempt{t.ID, "skipped_retired"})
+					continue
+				}
+			}
 		}
 		re, err := regexp.Compile(t.Pattern)
 		if err != nil {

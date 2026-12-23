@@ -1,0 +1,287 @@
+{
+  "fixture_format": 1,
+  "name": "icici-cc-lounge-voucher-v1-s1",
+  "description": "Seed sample for icici-cc-lounge-voucher-v1.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "icici-atm-withdrawal-v1",
+      "version": 204,
+      "senders": [
+        "ICICIT",
+        "ICICIB"
+      ],
+      "event_type": "spend",
+      "rail": "atm",
+      "funding_source": "bank_account",
+      "pattern": "^ICICI Bank Acc(?:ount)? XX(?<acct>[0-9]{3,6}) debited Rs\\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) NFS\\*?CASH WDL\\*?\\. ?Av[bl] Bal Rs\\. ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MMM-yy"
+        }
+      },
+      "priority": 110,
+      "status": "active",
+      "origin": "curated",
+      "description": "ICICI Bank ATM cash withdrawal. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "icici-acct-credit-v1",
+      "version": 203,
+      "senders": [
+        "ICICIT",
+        "ICICIB"
+      ],
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^ICICI Bank Account XX(?<acct>[0-9]{3,6}) credited:Rs\\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\\. Info .+?\\. Available Balance is Rs\\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MMM-yy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "ICICI Bank account credit (salary, NEFT, ACH). Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "icici-acct-debit-v1",
+      "version": 205,
+      "senders": [
+        "ICICIT",
+        "ICICIB"
+      ],
+      "event_type": "spend",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^ICICI Bank Acc(?:ount)? XX(?<acct>[0-9]{3,6}) debited Rs\\. ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) ?(?<info>.+?)\\. ?Av[bl] Bal Rs\\. ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "merchant": {
+          "group": "info"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MMM-yy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "ICICI Bank account debit (ACH, NACH, bill payments); merchant is the Info text as printed. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "icici-acct-upi-credit-v1",
+      "version": 207,
+      "senders": [
+        "ICICIT",
+        "ICICIB"
+      ],
+      "event_type": "payment_received",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^Dear Customer, Acct XX(?<acct>[0-9]{3,6}) is credited with Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) from (?<merchant>.+?)\\. UPI:(?<ref>[0-9]{6,20})",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MMM-yy"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "candidate",
+      "origin": "curated",
+      "description": "ICICI Bank account UPI credit. Reconstructed from memory of the bank's wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md)."
+    },
+    {
+      "format_version": 1,
+      "id": "icici-acct-upi-debit-v1",
+      "version": 202,
+      "senders": [
+        "ICICIT",
+        "ICICIB"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^ICICI Bank Acct XX(?<acct>[0-9]{3,6}) debited for Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}); (?<merchant>.+?) credited\\. UPI:(?<ref>[0-9]{6,20})\\.",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MMM-yy"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "ICICI Bank account UPI payment. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "icici-cc-due-reminder-v1",
+      "version": 209,
+      "senders": [
+        "ICICIT",
+        "ICICIB"
+      ],
+      "event_type": "due_reminder",
+      "rail": null,
+      "funding_source": "credit_card",
+      "pattern": "^Your ICICI Bank Credit Card XX(?<card>[0-9]{4}) payment of INR (?<total>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) is due on (?<due>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\\.(?: Minimum amount due is INR (?<min>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?))?",
+      "fields": {
+        "card_last4": {
+          "group": "card"
+        },
+        "due_date": {
+          "group": "due",
+          "format": "dd-MMM-yy"
+        },
+        "minimum_due": {
+          "group": "min"
+        },
+        "total_due": {
+          "group": "total"
+        }
+      },
+      "priority": 100,
+      "status": "candidate",
+      "origin": "curated",
+      "description": "ICICI Bank credit card payment due reminder. Reconstructed from memory of the bank's wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md)."
+    },
+    {
+      "format_version": 1,
+      "id": "icici-cc-lounge-voucher-v1",
+      "version": 210,
+      "senders": [
+        "ICICIT",
+        "ICICIB"
+      ],
+      "event_type": "lounge_voucher_issued",
+      "rail": null,
+      "funding_source": "credit_card",
+      "pattern": "^Dear Customer, your complimentary airport lounge access voucher (?<code>[A-Za-z0-9]{6,20}) for ICICI Bank Credit Card XX(?<card>[0-9]{4}) is valid till (?<until>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})",
+      "fields": {
+        "card_last4": {
+          "group": "card"
+        },
+        "valid_until": {
+          "group": "until",
+          "format": "dd-MMM-yy"
+        },
+        "voucher_code": {
+          "group": "code"
+        }
+      },
+      "priority": 100,
+      "status": "candidate",
+      "origin": "curated",
+      "description": "ICICI Bank credit card complimentary lounge voucher issued. Reconstructed from memory of the bank's wording, not confirmed in a public source; kept as candidate until a real message confirms it (GAPS.md)."
+    }
+  ],
+  "sender": "AD-ICICIT-S",
+  "received_at": "2026-12-02T09:00:00+05:30",
+  "sms": "Dear Customer, your complimentary airport lounge access voucher SMPL2026AB for ICICI Bank Credit Card XX5678 is valid till 31-Mar-27. T&C apply.",
+  "expected": {
+    "canonical_text": "Dear Customer, your complimentary airport lounge access voucher SMPL2026AB for ICICI Bank Credit Card XX5678 is valid till 31-Mar-27. T&C apply.",
+    "normalized_sender": "ICICIT",
+    "attempts": [
+      {
+        "template_id": "icici-atm-withdrawal-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "icici-acct-credit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "icici-acct-debit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "icici-acct-upi-credit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "icici-acct-upi-debit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "icici-cc-due-reminder-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "icici-cc-lounge-voucher-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "icici-cc-lounge-voucher-v1",
+      "template_version": 210,
+      "event_type": "lounge_voucher_issued",
+      "rail": null,
+      "funding_source": "credit_card",
+      "fields": {
+        "card_last4": "5678",
+        "valid_until": "2027-03-31",
+        "voucher_code": "SMPL2026AB"
+      }
+    }
+  }
+}

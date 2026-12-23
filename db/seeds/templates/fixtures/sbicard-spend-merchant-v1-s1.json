@@ -1,0 +1,131 @@
+{
+  "fixture_format": 1,
+  "name": "sbicard-spend-merchant-v1-s1",
+  "description": "Seed sample for sbicard-spend-merchant-v1.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "sbicard-payment-received-v1",
+      "version": 753,
+      "senders": [
+        "SBICRD"
+      ],
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "credit_card",
+      "pattern": "^Your payment of Rs\\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) has been credited to your SBI Credit Card ending (?:with )?(?<card>[0-9]{4})\\. Your available limit is Rs\\.(?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "lim"
+        },
+        "card_last4": {
+          "group": "card"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "SBI Card credit card payment received. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "sbicard-spend-limit-v1",
+      "version": 752,
+      "senders": [
+        "SBICRD"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Rs\\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) spent on your SBI Credit Card ending (?:with )?(?<card>[0-9]{4}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{2})\\. Your available limit is Rs\\.(?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "lim"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "ddMMMyy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "SBI Card credit card spend with available limit, no merchant. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "sbicard-spend-merchant-v1",
+      "version": 751,
+      "senders": [
+        "SBICRD"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Rs\\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) spent on your SBI Credit Card ending (?:with )?(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2})\\.",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd/MM/yy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "SBI Card credit card spend with merchant. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    }
+  ],
+  "sender": "JD-SBICRD-S",
+  "received_at": "2026-12-15T19:00:00+05:30",
+  "sms": "Rs.499.00 spent on your SBI Credit Card ending with 1234 at SAMPLEPOSTPAID on 15/12/26. Trxn. not done by you? Report at https://example.invalid/Dispute",
+  "expected": {
+    "canonical_text": "Rs.499.00 spent on your SBI Credit Card ending with 1234 at SAMPLEPOSTPAID on 15/12/26. Trxn. not done by you? Report at https://example.invalid/Dispute",
+    "normalized_sender": "SBICRD",
+    "attempts": [
+      {
+        "template_id": "sbicard-payment-received-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "sbicard-spend-limit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "sbicard-spend-merchant-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "sbicard-spend-merchant-v1",
+      "template_version": 751,
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 49900,
+        "card_last4": "1234",
+        "merchant": "SAMPLEPOSTPAID",
+        "txn_date": "2026-12-15"
+      }
+    }
+  }
+}

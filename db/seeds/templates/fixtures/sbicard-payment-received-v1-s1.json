@@ -1,0 +1,60 @@
+{
+  "fixture_format": 1,
+  "name": "sbicard-payment-received-v1-s1",
+  "description": "Seed sample for sbicard-payment-received-v1.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "sbicard-payment-received-v1",
+      "version": 753,
+      "senders": [
+        "SBICRD"
+      ],
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "credit_card",
+      "pattern": "^Your payment of Rs\\.(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) has been credited to your SBI Credit Card ending (?:with )?(?<card>[0-9]{4})\\. Your available limit is Rs\\.(?<lim>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "lim"
+        },
+        "card_last4": {
+          "group": "card"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "SBI Card credit card payment received. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    }
+  ],
+  "sender": "JD-SBICRD-S",
+  "received_at": "2026-12-16T10:00:00+05:30",
+  "sms": "Your payment of Rs.1,644.55 has been credited to your SBI Credit Card ending with 5667. Your available limit is Rs.48,355.45.",
+  "expected": {
+    "canonical_text": "Your payment of Rs.1,644.55 has been credited to your SBI Credit Card ending with 5667. Your available limit is Rs.48,355.45.",
+    "normalized_sender": "SBICRD",
+    "attempts": [
+      {
+        "template_id": "sbicard-payment-received-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "sbicard-payment-received-v1",
+      "template_version": 753,
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 164455,
+        "available_limit": 4835545,
+        "card_last4": "5667"
+      }
+    }
+  }
+}

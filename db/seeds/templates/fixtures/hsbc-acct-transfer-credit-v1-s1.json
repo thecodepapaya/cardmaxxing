@@ -1,0 +1,117 @@
+{
+  "fixture_format": 1,
+  "name": "hsbc-acct-transfer-credit-v1-s1",
+  "description": "Seed sample for hsbc-acct-transfer-credit-v1.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "hsbc-acct-payment-v1",
+      "version": 602,
+      "senders": [
+        "HSBCIN",
+        "HSBCIM"
+      ],
+      "event_type": "spend",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^HSBC: INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) is paid from account X{2,12}(?<acct>[0-9]{3,6}) to (?<merchant>.+?) on (?<date>[0-9]{2}[A-Z]{3}) with ref (?<ref>[A-Za-z0-9]{4,40})\\. Your available bal is INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "ddMMM"
+        },
+        "txn_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "HSBC India account payment (bill pay, transfer). Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "hsbc-acct-transfer-credit-v1",
+      "version": 601,
+      "senders": [
+        "HSBCIN",
+        "HSBCIM"
+      ],
+      "event_type": "payment_received",
+      "rail": "bank_transfer",
+      "funding_source": "bank_account",
+      "pattern": "^HSBC: A/c [0-9]{3}-[0-9]{3}\\*{3}-(?<acct>[0-9]{3,6}) is credited with INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}[A-Z]{3}) at (?<time>[0-9]{2}\\.[0-9]{2}\\.[0-9]{2}) with UTR (?<ref>[A-Za-z0-9]{4,40}) as (?:NEFT|IMPS|RTGS) from .+?\\. Your Avl Bal is INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "ddMMM"
+        },
+        "txn_ref": {
+          "group": "ref"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH.mm.ss"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "HSBC India NEFT, IMPS or RTGS credit to an account (yearless date). Format seen in public sample messages (header and wording); sample values here are synthetic."
+    }
+  ],
+  "sender": "VM-HSBCIN-S",
+  "received_at": "2026-11-27T06:34:00+05:30",
+  "sms": "HSBC: A/c 074-260***-006 is credited with INR 5000.00 on 27NOV at 06.33.02 with UTR SAMPH1000000000 as NEFT from SAMP A/c ***6983 of SAMPLE PERSON . Your Avl Bal is INR 15000.50.",
+  "expected": {
+    "canonical_text": "HSBC: A/c 074-260***-006 is credited with INR 5000.00 on 27NOV at 06.33.02 with UTR SAMPH1000000000 as NEFT from SAMP A/c ***6983 of SAMPLE PERSON . Your Avl Bal is INR 15000.50.",
+    "normalized_sender": "HSBCIN",
+    "attempts": [
+      {
+        "template_id": "hsbc-acct-payment-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "hsbc-acct-transfer-credit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "hsbc-acct-transfer-credit-v1",
+      "template_version": 601,
+      "event_type": "payment_received",
+      "rail": "bank_transfer",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "006",
+        "amount": 500000,
+        "available_balance": 1500050,
+        "txn_date": "2026-11-27",
+        "txn_ref": "SAMPH1000000000",
+        "txn_time": "06:33:02"
+      }
+    }
+  }
+}
