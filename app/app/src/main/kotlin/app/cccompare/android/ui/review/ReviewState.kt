@@ -24,7 +24,7 @@ data class ReviewRow(
     val attempts: Int,
     /** Short sender name for the row ("NWBANK"), from the normalised sender key. */
     val senderName: String = sender,
-    /** Short status label for the chip ("Needs your OK", "Unknown card"). */
+    /** Short status ("Needs your OK", "Unknown card"): what TalkBack hears for the status glyph. */
     val status: String = "",
     val statusTone: Tone = Tone.Neutral,
     /** One line under the message: the reason, plus how many times it was tried when that helps. */
@@ -78,7 +78,7 @@ object ReviewPresenter {
     )
 
     /** Mirrors the pipeline's upload refusal (phone-data-model.md 8.1): no run of 4 or more ASCII digits may survive. */
-    private val digitRun = Regex("[0-9]{4,}")
+    val digitRun = Regex("[0-9]{4,}")
 
     fun isUploadSafe(scrubbed: String): Boolean = !digitRun.containsMatchIn(scrubbed)
 
@@ -90,7 +90,7 @@ object ReviewPresenter {
         UploadResult.NOT_PROCESSED -> "Nothing was sent: this message is no longer processed"
     }
 
-    /** Chip label and tone per reason. Accent asks for the user's OK; amber means the app needs setup. */
+    /** Status word and tone per reason. Accent asks for the user's OK; amber means the app needs setup. */
     fun status(r: ReviewReason): Pair<String, Tone> = when (r) {
         ReviewReason.AWAITING_UPLOAD_CONSENT -> "Needs your OK" to Tone.Accent
         ReviewReason.UPLOAD_DECLINED -> "Not sent" to Tone.Neutral

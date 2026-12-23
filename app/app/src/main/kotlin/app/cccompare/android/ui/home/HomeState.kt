@@ -137,7 +137,7 @@ object HomePresenter {
                     why = why,
                     last4 = last4,
                     shortName = if (last4.isNotEmpty()) name.removeSuffix(" x$last4") else name,
-                    reason = reasonOf(why),
+                    reason = noWidow(reasonOf(why)),
                 )
             }
             val sharedUntil = cards.map { it.until }.distinct().singleOrNull()
@@ -167,7 +167,7 @@ object HomePresenter {
                 GateWatchRow(
                     instrumentId = e.instrumentId,
                     title = ruleTitles[e.ruleId] ?: Format.benefitType(e.benefitType),
-                    cardName = names.of(e.instrumentId),
+                    cardName = keepLast4(names.of(e.instrumentId)),
                     gate = it,
                     explanation = e.explanation,
                     type = e.benefitType,
@@ -189,8 +189,8 @@ object HomePresenter {
             gatesInProgress = gates,
             balances = balances.filter { b -> active.any { it.id == b.anchor.instrumentId } }
                 .sortedWith(compareBy({ names.of(it.anchor.instrumentId) }, { it.anchor.kind }))
-                .map { balanceRow(it, names, now) },
-            dues = upcomingDues(active, events, cycles, names, today),
+                .map { balanceRow(it, names, now).let { r -> r.copy(instrumentName = keepLast4(r.instrumentName)) } },
+            dues = upcomingDues(active, events, cycles, names, today).map { it.copy(instrumentName = keepLast4(it.instrumentName)) },
             unmappedCards = unmapped.size,
             reviewCount = reviewCount,
             needsSetupCount = needsSetup,
@@ -199,32 +199,46 @@ object HomePresenter {
             hasInstruments = active.isNotEmpty(),
             headline = headline,
             moreAvailable = ranked.drop(1).filter { it.available > 0 },
-            attention = attention(unmapped.map { names.of(it) }, reviewCount, needsSetup),
+            attention = attention(unmapped.map { keepLast4(names.of(it)) }, reviewCount, needsSetup),
         )
     }
 
     private fun attention(newCards: List<String>, reviewCount: Int, needsSetup: Int): List<AttentionRow> = buildList {
         if (newCards.isNotEmpty()) add(
-            AttentionRow(
-                AttentionKind.NEW_CARD,
-                if (newCards.size == 1) "New card detected" else "${newCards.size} new cards detected",
-                if (newCards.size == 1) "${newCards.single()} · choose which card it is" else "Choose which cards they are to see their benefits",
-            ),
+            if (newCards.size == 1) AttentionRow(AttentionKind.NEW_CARD, newCards.single(), noWidow("New card · choose which one it is"))
+            else AttentionRow(AttentionKind.NEW_CARD, "${newCards.size} new cards detected", noWidow("Choose which product each one is")),
         )
         if (reviewCount > 0) add(
             AttentionRow(
                 AttentionKind.REVIEW,
                 if (reviewCount == 1) "1 message to review" else "$reviewCount messages to review",
-                "Bank SMS the phone could not read yet",
+                noWidow("Bank SMS not read yet"),
             ),
         )
         if (needsSetup > 0) add(
             AttentionRow(
                 AttentionKind.NEEDS_SETUP,
                 if (needsSetup == 1) "1 benefit needs setup" else "$needsSetup benefits need setup",
-                "Add a card detail so they can be tracked",
+                noWidow(if (needsSetup == 1) "A card detail is missing" else "Some card details are missing"),
             ),
         )
+    }
+
+    private const val NBSP = '\u00A0'
+
+    /** Joins the last two words, so a wrapped line never ends with one word on its own. */
+    internal fun noWidow(text: String): String {
+        val i = text.lastIndexOf(' ')
+        return if (i <= 0) text else text.substring(0, i) + NBSP + text.substring(i + 1)
+    }
+
+    /** `Lakeshore Harbor Credit x7720`: keeps the last word with the digits, so a wrap never strands ` x7720`. */
+    internal fun keepLast4(name: String): String {
+        val i = name.lastIndexOf(" x")
+        if (i <= 0 || name.substring(i + 2).any { !it.isDigit() }) return name
+        val j = name.lastIndexOf(' ', i - 1)
+        val head = if (j < 0) name.substring(0, i) else name.substring(0, j) + NBSP + name.substring(j + 1, i)
+        return head + NBSP + name.substring(i + 1)
     }
 
     /** The reason part of an entitlement explanation (`… on {card}: {reason}`), capitalised; the whole text otherwise. */

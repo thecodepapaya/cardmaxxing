@@ -194,7 +194,7 @@ private fun LazyListScope.content(state: CardDetailUiState, onLogUse: (BenefitTy
         item(key = "tiles", contentType = "tiles") {
             Column(Modifier.animateItem()) {
                 StatTileRow {
-                    StatTile("Unbilled", cycle.unbilled, tile(), supporting = "Not on a statement yet")
+                    StatTile("Unbilled", cycle.unbilled, tile(), supporting = "Not yet billed")
                     StatTile(
                         "Next statement",
                         cycle.predictedStatement,
@@ -339,11 +339,12 @@ private fun PaymentCard(cycle: CycleSection, modifier: Modifier = Modifier) {
                 DateBadge(cycle.dueDay, cycle.dueMonth, urgencyTone)
                 Spacer(Modifier.width(Spacing.md))
             }
-            Column(Modifier.weight(1f).padding(end = Spacing.sm), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(headline, style = MaterialTheme.typography.titleSmall, color = headlineColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(support, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // Under the text, not beside it, so the headline keeps the width at large font sizes.
+                StatusChip(chip, Modifier.padding(top = Spacing.xs), tone = chipTone, icon = if (cycle.standing == PaymentStanding.OVERDUE) CcIcons.Alert else null)
             }
-            StatusChip(chip, tone = chipTone, icon = if (cycle.standing == PaymentStanding.OVERDUE) CcIcons.Alert else null)
         }
         if (!predicted && (cycle.statementTotal != null || cycle.dueAmount != null)) {
             Hairline()

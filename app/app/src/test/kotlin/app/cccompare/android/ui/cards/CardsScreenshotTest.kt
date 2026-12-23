@@ -37,9 +37,14 @@ class CardsScreenshotTest {
 
     @Test fun populated() = captureVariants("cards_populated") { CardsScreen(CardsPreviewStates.populated) }
 
-    @Test fun busyWithHiddenOpen() = captureVariants("cards_busy", heightDp = 1100) {
-        CardsScreen(CardsPreviewStates.busy, initialHiddenExpanded = true)
+    @Test fun busy() = captureVariants("cards_busy") { CardsScreen(CardsPreviewStates.busy) }
+
+    /** The bottom of [CardsPreviewStates.busy]: accounts and the hidden list, opened. */
+    @Test fun hiddenOpen() = captureVariants("cards_hidden_open") {
+        CardsScreen(CardsPreviewStates.busyBottom, initialHiddenExpanded = true)
     }
+
+    @Test fun hiddenClosed() = captureVariants("cards_hidden_closed") { CardsScreen(CardsPreviewStates.busyBottom) }
 
     @Test fun loading() = captureVariants("cards_loading") { CardsScreen(CardsPreviewStates.loading) }
 

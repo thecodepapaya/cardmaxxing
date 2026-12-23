@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -41,18 +43,17 @@ import app.cccompare.android.ui.design.CardShape
 import app.cccompare.android.ui.design.CcBottomSheet
 import app.cccompare.android.ui.design.CcCard
 import app.cccompare.android.ui.design.CcIcons
+import app.cccompare.android.ui.design.CheckedScrubbedText
+import app.cccompare.android.ui.design.IconAction
+import app.cccompare.android.ui.design.colors
 import app.cccompare.android.ui.design.EmptyState
 import app.cccompare.android.ui.design.ErrorState
-import app.cccompare.android.ui.design.Monogram
 import app.cccompare.android.ui.design.PreviewSurface
 import app.cccompare.android.ui.design.PrimaryButton
 import app.cccompare.android.ui.design.ScreenScaffold
-import app.cccompare.android.ui.design.ScrubbedText
 import app.cccompare.android.ui.design.SecondaryButton
 import app.cccompare.android.ui.design.SheetContent
 import app.cccompare.android.ui.design.SkeletonLine
-import app.cccompare.android.ui.design.StatusChip
-import app.cccompare.android.ui.design.TextAction
 import app.cccompare.android.ui.design.Tone
 import app.cccompare.android.ui.design.gutter
 import app.cccompare.android.ui.design.sectionHeader
@@ -136,14 +137,14 @@ fun ReviewScreen(
             else -> {
                 item(key = "privacy", contentType = "banner") {
                     Banner(
-                        body = "These messages stay on this phone. Only a scrubbed copy is ever sent, and only after you check it.",
+                        body = "Messages stay on this phone. Only a scrubbed copy is sent, after you check it.",
                         tone = Tone.Neutral,
                         icon = CcIcons.Lock,
                         modifier = Modifier.animateItem().gutter(),
                     )
                 }
                 reviewSection("ready", "Ready to send", sendable, state.preparingId, onPreview, onDismiss)
-                reviewSection("others", "Sending won't help these", others, state.preparingId, onPreview, onDismiss)
+                reviewSection("others", "Other messages", others, state.preparingId, onPreview, onDismiss)
             }
         }
     }
@@ -186,29 +187,51 @@ internal fun ReviewCard(
     modifier: Modifier = Modifier,
 ) {
     CcCard(modifier, spacing = Spacing.md) {
-        Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
-            Monogram(row.senderName)
-            Spacer(Modifier.width(Spacing.md))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(row.detected, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            Column(
+                Modifier.weight(1f).padding(top = Spacing.xxs).semantics(mergeDescendants = true) { heading() },
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(row.detected, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(row.meta, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
             }
-            Spacer(Modifier.width(Spacing.sm))
-            StatusChip(row.status, tone = row.statusTone)
+            // Pulled into the card padding so the glyph lines up with the text edge; the 48dp target stays whole.
+            IconAction(
+                CcIcons.Close,
+                "Dismiss message from ${row.senderName}",
+                onDismiss,
+                Modifier.offset(x = Spacing.md, y = -Spacing.md),
+            )
         }
         MessageText(row.body)
-        Row(verticalAlignment = Alignment.Top) {
-            Icon(CcIcons.Info, contentDescription = null, Modifier.padding(top = 1.dp).size(14.dp), tint = CcTheme.colors.inkFaint)
-            Spacer(Modifier.width(6.dp))
-            Text(row.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        StatusLine(row)
+        if (row.canSend) {
+            SecondaryButton(
+                if (preparing) "Scrubbing on this phone" else "Check and send",
+                onPreview,
+                Modifier.fillMaxWidth().padding(top = Spacing.xxs),
+                loading = preparing,
+                icon = CcIcons.Send,
+            )
         }
-        Row(Modifier.fillMaxWidth().padding(top = Spacing.xxs), verticalAlignment = Alignment.CenterVertically) {
-            if (row.canSend) {
-                SecondaryButton("Check and send", onPreview, loading = preparing, icon = CcIcons.Send)
-            }
-            Spacer(Modifier.weight(1f))
-            TextAction("Dismiss", onDismiss, tone = Tone.Neutral)
-        }
+    }
+}
+
+/** Why the message is here. The glyph carries the tone (accent: your OK is needed; amber: setup needed). */
+@Composable
+private fun StatusLine(row: ReviewRow) {
+    val tint = when (row.statusTone) {
+        Tone.Neutral -> CcTheme.colors.inkFaint
+        else -> row.statusTone.colors().content
+    }
+    val icon = when (row.statusTone) {
+        Tone.Warning, Tone.Negative -> CcIcons.Alert
+        else -> CcIcons.Info
+    }
+    Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
+        Icon(icon, contentDescription = row.status.ifBlank { null }, Modifier.padding(top = 1.dp).size(16.dp), tint = tint)
+        Spacer(Modifier.width(Spacing.sm))
+        Text(row.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -246,7 +269,7 @@ internal fun ScrubPreviewSheet(p: ScrubPreview, sending: Boolean, onApprove: () 
         },
     ) {
         SheetLabel("What will be sent")
-        ScrubbedText(p.text)
+        CheckedScrubbedText(p.text, ReviewPresenter.digitRun)
         Legend(p.replacedSummary)
         if (p.unsafe) {
             Banner(
@@ -289,18 +312,13 @@ internal fun ReviewSkeleton() {
         SkeletonLine(0.35f, Modifier.gutter().padding(top = Spacing.lg, bottom = Spacing.xs), height = 14.dp)
         repeat(2) { i ->
             CcCard(Modifier.gutter()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(40.dp).skeleton(RoundedCornerShape(12.dp)))
-                    Spacer(Modifier.width(Spacing.md))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        SkeletonLine(if (i == 0) 0.45f else 0.6f, height = 14.dp)
-                        SkeletonLine(0.5f, height = 10.dp)
-                    }
-                    Box(Modifier.size(width = 72.dp, height = 24.dp).skeleton(RoundedCornerShape(12.dp)))
+                Column(Modifier.padding(top = Spacing.xs), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    SkeletonLine(if (i == 0) 0.3f else 0.42f, height = 16.dp)
+                    SkeletonLine(0.5f, height = 10.dp)
                 }
                 Box(Modifier.fillMaxWidth().height(72.dp).skeleton(RoundedCornerShape(Radii.md)))
                 SkeletonLine(0.7f, height = 10.dp)
-                Box(Modifier.size(width = 148.dp, height = 40.dp).skeleton(CardShape))
+                Box(Modifier.fillMaxWidth().height(48.dp).skeleton(CardShape))
             }
         }
     }

@@ -20,6 +20,7 @@ import app.cccompare.android.ui.design.CcIcons
 import app.cccompare.android.ui.design.CcPreviews
 import app.cccompare.android.ui.design.EmptyState
 import app.cccompare.android.ui.design.ErrorState
+import app.cccompare.android.ui.design.GroupLabel
 import app.cccompare.android.ui.design.InlineEmpty
 import app.cccompare.android.ui.design.PreviewSurface
 import app.cccompare.android.ui.design.ScreenScaffold
@@ -118,6 +119,16 @@ private fun LazyListScope.content(
     onLog: (InstrumentId, BenefitType, String) -> Unit,
     onOpenCards: (() -> Unit)?,
 ) {
+    if (state.summary.isNotEmpty()) {
+        item(key = "summary", contentType = "summary") {
+            StatTileRow(Modifier.animateItem()) {
+                state.summary.forEach { s ->
+                    StatTile(s.label, s.value, tile(), supporting = s.supporting, tone = if (s.available) Tone.Accent else Tone.Neutral)
+                }
+            }
+        }
+    }
+
     if (state.unmappedCards > 0) {
         item(key = "unmapped", contentType = "banner") {
             Banner(
@@ -127,18 +138,8 @@ private fun LazyListScope.content(
                 tone = Tone.Warning,
                 actionLabel = if (onOpenCards != null) "Match" else null,
                 onAction = onOpenCards,
-                modifier = Modifier.animateItem().gutter().padding(bottom = Spacing.lg),
+                modifier = Modifier.animateItem().gutter().padding(top = Spacing.lg),
             )
-        }
-    }
-
-    if (state.summary.isNotEmpty()) {
-        item(key = "summary", contentType = "summary") {
-            StatTileRow(Modifier.animateItem()) {
-                state.summary.forEach { s ->
-                    StatTile(s.label, s.value, tile(), supporting = s.supporting, tone = if (s.available) Tone.Accent else Tone.Neutral)
-                }
-            }
         }
     }
 
@@ -174,7 +175,7 @@ private fun LazyListScope.content(
         }
         state.loungeGroups.forEach { group ->
             item(key = "lounge-group-${group.key}", contentType = "group-label") {
-                LoungeGroupLabel(group.title, group.rows.size, Modifier.animateItem())
+                GroupLabel(group.title, Modifier.animateItem(), trailing = group.rows.size.toString())
             }
             groupedItems(group.rows, key = { "lounge-" + it.id }, contentType = "lounge", dividerInset = LOUNGE_DIVIDER_INSET) { row ->
                 LoungeListRow(row)

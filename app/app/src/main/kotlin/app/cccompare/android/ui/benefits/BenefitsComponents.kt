@@ -30,7 +30,7 @@ import app.cccompare.android.theme.CcTheme
 import app.cccompare.android.theme.Sizes
 import app.cccompare.android.theme.Spacing
 import app.cccompare.android.ui.common.GateRow
-import app.cccompare.android.ui.design.BenefitCard
+import app.cccompare.android.ui.design.EntitlementCard
 import app.cccompare.android.ui.design.CardShape
 import app.cccompare.android.ui.design.CcCard
 import app.cccompare.android.ui.design.IconTile
@@ -58,25 +58,27 @@ private fun loungeIcon(type: BenefitType): ImageVector =
 
 /** Spend still needed to unlock, as the design system's threshold bar. */
 @Composable
-private fun Gate(g: GateRow) = ThresholdProgress(g.spent, g.threshold, g.fraction, g.met, remaining = g.remaining, window = g.window)
+private fun Gate(g: GateRow) = ThresholdProgress(g.spent, g.threshold, g.fraction, g.met, remaining = g.remaining, window = g.window.ifBlank { null })
 
 /** One lounge benefit on one card: the count left, the engine's reason, and the one-tap log. */
 @Composable
 internal fun LoungeVisitCard(row: LoungeEntitlementRow, onLog: (InstrumentId, BenefitType, String) -> Unit, modifier: Modifier = Modifier) {
     val b = row.benefit
-    BenefitCard(
+    EntitlementCard(
         title = row.cardName,
         subtitle = b.title,
         status = b.statusLabel,
         statusTone = b.status.tone(),
         icon = loungeIcon(row.type),
-        headline = row.available,
-        usage = row.availableCaption,
+        count = row.count,
+        countCaption = row.availableCaption,
+        countAvailable = (row.count ?: 0) > 0,
         explanation = b.explanation,
-        period = row.validity,
+        caption = row.validity,
         progress = row.pendingGate?.let { g -> { Gate(g) } },
         actionLabel = if (b.canLogUse) "Log a visit" else null,
         onAction = { onLog(row.instrumentId, row.type, row.cardName) },
+        actionDescription = "Log a lounge visit on ${row.cardName}",
         modifier = modifier,
     )
 }
@@ -86,19 +88,18 @@ internal fun LoungeVisitCard(row: LoungeEntitlementRow, onLog: (InstrumentId, Be
 internal fun OtherBenefitCard(row: OtherBenefitRow, modifier: Modifier = Modifier) {
     val b = row.benefit
     val progress: (@Composable () -> Unit)? = when {
-        b.gate != null -> { { Gate(b.gate) } }
+        row.gate != null -> { { Gate(row.gate) } }
         b.earn != null -> { { EarnProgress(b.earn, b.earnFraction, capped = b.status == EntitlementStatus.CAPPED) } }
         else -> null
     }
-    BenefitCard(
+    EntitlementCard(
         title = b.title,
         subtitle = row.cardName,
         status = b.statusLabel,
         statusTone = b.status.tone(),
         icon = b.type.icon(),
-        usage = b.usage,
         explanation = b.explanation,
-        period = b.period?.let { "Period $it" },
+        caption = row.caption,
         progress = progress,
         modifier = modifier,
     )
@@ -116,20 +117,6 @@ private fun EarnProgress(text: String, fraction: Float?, capped: Boolean) {
             }
         }
         fraction?.let { ProgressBar(it, tone = if (capped) Tone.Warning else Tone.Accent) }
-    }
-}
-
-/** "Airport  2" above a run of lounges. A heading for TalkBack. */
-@Composable
-internal fun LoungeGroupLabel(title: String, count: Int, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().gutter().padding(start = Spacing.xs, top = Spacing.md, bottom = Spacing.sm)
-            .clearAndSetSemantics { heading(); contentDescription = "$title lounges, $count" },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(Spacing.sm))
-        Text(count.toString(), style = CcTheme.numbers.small, color = CcTheme.colors.inkFaint)
     }
 }
 

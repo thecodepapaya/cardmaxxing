@@ -54,6 +54,11 @@ class T4InboxBackfillTest {
         val inbox = It.shell("content query --uri content://sms/inbox --projection address:body")
         rows.forEach { r -> assertTrue("row not in the provider: ${r.address}", inbox.contains(r.body)) }
 
+        val visible = app.cccompare.android.sms.ContentResolverInboxReader(It.app.contentResolver).readBatch(0, 500)
+        android.util.Log.i(It.TAG, "inbox as the app reads it: ${visible.map { "${it.rowId}:${it.sms.senderHeader}" }}")
+        // Rows written by a non-default SMS app are stored with restricted=1 and hidden from other apps unless bound
+        // restricted=0 (and rows the platform flags contains_otp=1 are hidden too); check the app really sees them.
+        rows.forEach { r -> assertTrue("app cannot see inbox row ${r.address}", visible.any { it.sms.body == r.body }) }
         val result = TestListenableWorkerBuilder<InboxBackfillWorker>(It.app).build().doWork()
         assertTrue("backfill worker result: $result", result is ListenableWorker.Result.Success)
         android.util.Log.i(It.TAG, "backfill output: ${(result as ListenableWorker.Result.Success).outputData.keyValueMap}")
@@ -78,6 +83,6 @@ class T4InboxBackfillTest {
     private data class Row(val address: String, val body: String, val time: Long) {
         fun insertCommand(): String =
             "content insert --uri content://sms/inbox --bind address:s:${It.shellQuote(address)} " +
-                "--bind body:s:${It.shellQuote(body)} --bind date:l:$time --bind date_sent:l:$time --bind read:i:1 --bind type:i:1"
+                "--bind body:s:${It.shellQuote(body)} --bind date:l:$time --bind date_sent:l:$time --bind read:i:1 --bind type:i:1 --bind seen:i:1 --bind restricted:i:0"
     }
 }

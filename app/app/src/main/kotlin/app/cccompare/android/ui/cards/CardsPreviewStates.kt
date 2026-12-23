@@ -86,6 +86,9 @@ object CardsPreviewStates {
     /** Everything at once: two new cards, balances observed and estimated, a hidden card. */
     val busy: CardsUiState = CardsPresenter.build(bigCatalog, FakeData.instruments + extraInstruments, FakeData.balances + extraBalances, now, today)
 
+    /** The end of [busy]'s list (accounts and hidden), for screenshots that cannot scroll. */
+    val busyBottom: CardsUiState get() = busy.copy(newlyDetected = emptyList(), creditCards = emptyList(), debitCards = emptyList())
+
     /** The new credit card of [busy], with a long list to choose from. */
     val newCard: InstrumentRow get() = busy.newlyDetected.first { it.id == FakeData.NEW_CARD }
 

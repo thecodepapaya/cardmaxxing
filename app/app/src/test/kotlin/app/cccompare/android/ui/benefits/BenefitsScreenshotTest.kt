@@ -19,17 +19,24 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = PHONE_QUALIFIERS, application = Application::class)
 class BenefitsScreenshotTest {
+    // Tall cases render the whole scrolling list: the Robolectric window must be as tall as the capture.
 
-    @Test fun populated() = captureVariants("benefits_populated", heightDp = 2600) { BenefitsScreen(BenefitsPreviewData.populated) }
+
+    @Config(qualifiers = "w360dp-h3300dp-xhdpi")
+    @Test fun populated() = captureVariants("benefits_populated", heightDp = 3300) { BenefitsScreen(BenefitsPreviewData.populated) }
 
     @Test fun populatedFirstScreen() = captureVariants("benefits_first_screen") { BenefitsScreen(BenefitsPreviewData.populated) }
 
+    @Config(qualifiers = "w360dp-h1800dp-xhdpi")
     @Test fun basic() = captureVariants("benefits_basic", heightDp = 1800) { BenefitsScreen(BenefitsPreviewData.basic) }
 
+    @Config(qualifiers = "w360dp-h1400dp-xhdpi")
     @Test fun usedUp() = captureVariants("benefits_used_up", heightDp = 1400) { BenefitsScreen(BenefitsPreviewData.usedUp) }
 
+    @Config(qualifiers = "w360dp-h1800dp-xhdpi")
     @Test fun searchNoMatch() = captureVariants("benefits_search_no_match", heightDp = 1800) { BenefitsScreen(BenefitsPreviewData.noMatch) }
 
+    @Config(qualifiers = "w360dp-h1200dp-xhdpi")
     @Test fun pending() = captureVariants("benefits_pending", heightDp = 1200) { BenefitsScreen(BenefitsPreviewData.pending) }
 
     @Test fun loading() = captureVariants("benefits_loading") { BenefitsScreen(BenefitsPreviewData.loading) }

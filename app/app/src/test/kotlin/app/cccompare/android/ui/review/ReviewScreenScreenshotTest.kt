@@ -41,7 +41,9 @@ class ReviewScreenScreenshotTest {
     private val full = ReviewPresenter.build(ReviewFakeData.queue, FakeData.TODAY)
     private val short = ReviewPresenter.build(FakeData.review, FakeData.TODAY)
 
-    @Test fun populated() = captureVariants("review_populated", heightDp = 2000) {
+    /** The whole queue on one tall page, so every card can be checked. */
+    @Config(qualifiers = "w360dp-h1700dp-xhdpi")
+    @Test fun populated() = captureVariants("review_populated", heightDp = 1700) {
         ReviewScreen(ReviewUiState(loading = false, items = full))
     }
 

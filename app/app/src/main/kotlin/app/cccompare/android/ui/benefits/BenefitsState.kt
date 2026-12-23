@@ -27,8 +27,8 @@ data class LoungeEntitlementRow(
     val benefit: BenefitRow,
     /** Stable list key. */
     val key: String = benefit.ruleId + "|" + instrumentId.value,
-    /** The big count: visits left now ("2"); null when the benefit is locked or needs setup. */
-    val available: String? = null,
+    /** The big count: visits left now; null when the benefit is locked or needs setup. */
+    val count: Int? = null,
     /** What the count means: "of 2 left this quarter". */
     val availableCaption: String? = null,
     /** "Valid till 31 Dec". */
@@ -86,6 +86,10 @@ data class OtherBenefitRow(
     val instrumentId: InstrumentId,
     val cardName: String,
     val benefit: BenefitRow,
+    /** Spend gate, without its window when that is the same as the period shown in the footer. */
+    val gate: GateRow? = benefit.gate?.let { BenefitsPresenter.dedupeWindow(it, benefit.period) },
+    /** Footer caption: usage and period, "1 of 2 used · Period 1 Oct – 31 Dec". */
+    val caption: String? = listOfNotNull(benefit.usage, benefit.period?.let { "Period $it" }).joinToString(" · ").ifEmpty { null },
 )
 
 @Immutable
@@ -136,6 +140,9 @@ object BenefitsPresenter {
         null -> "now"
     }
 
+    /** Drops a gate's "Counted …" window when it repeats the benefit period shown elsewhere on the card. */
+    fun dedupeWindow(g: GateRow, period: String?): GateRow = if (g.window == period) g.copy(window = "") else g
+
     private fun plural(n: Int, one: String, many: String = one + "s") = if (n == 1) "$n $one" else "$n $many"
 
     internal fun loungeRow(e: Entitlement, cardName: String, title: String, today: LocalDate): LoungeEntitlementRow {
@@ -147,10 +154,10 @@ object BenefitsPresenter {
             cardName = cardName,
             type = e.benefitType,
             benefit = benefit,
-            available = if (showCount) e.available.toString() else null,
+            count = if (showCount) e.available else null,
             availableCaption = if (showCount) "of ${e.quota} left ${thisPeriod(e.period?.type)}" else null,
             validity = e.period?.let { "Valid till " + Format.date(it.end, today) },
-            pendingGate = benefit.gate?.takeIf { !it.met },
+            pendingGate = benefit.gate?.takeIf { !it.met }?.let { dedupeWindow(it, benefit.period) },
         )
     }
 

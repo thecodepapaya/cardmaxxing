@@ -48,14 +48,14 @@ class BenefitsPresenterTest {
         assertEquals(EntitlementStatus.LOCKED, rows.last().benefit.status)
         val harbor = rows.first()
         assertEquals(f.HARBOR, harbor.instrumentId)
-        assertEquals("2", harbor.available)
+        assertEquals(2, harbor.count)
         assertEquals("of 2 left this quarter", harbor.availableCaption)
         assertEquals("Valid till 31 Dec", harbor.validity)
         assertNull("a met gate is explained in words, not drawn", harbor.pendingGate)
         assertTrue(harbor.benefit.canLogUse)
 
         val rail = rows.last()
-        assertNull(rail.available)
+        assertNull(rail.count)
         assertEquals("₹14,000", rail.pendingGate!!.remaining)
         assertFalse(rail.benefit.canLogUse)
         assertEquals(rows.size, rows.map { it.key }.toSet().size)
@@ -65,7 +65,7 @@ class BenefitsPresenterTest {
         val s = BenefitsPreviewData.usedUp
         val used = s.loungeEntitlements.filter { it.benefit.status == EntitlementStatus.EXHAUSTED }
         assertEquals(3, used.size)
-        assertTrue(used.all { it.available == "0" && !it.benefit.canLogUse })
+        assertTrue(used.all { it.count == 0 && !it.benefit.canLogUse })
         assertEquals("All used this period", s.summary.first().supporting)
     }
 
