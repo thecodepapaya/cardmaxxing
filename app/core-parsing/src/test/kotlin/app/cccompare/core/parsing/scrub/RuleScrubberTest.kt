@@ -124,6 +124,40 @@ class RuleScrubberTest {
     }
 
     @Test
+    fun `payee of a slash-delimited UPI info string is hidden and the channel code kept`() {
+        val sms = "Acct XX345 debited for Rs 300.00 on 21-Dec-26. Amt Rs 300 Info: UPI/P2P/612345678901/Sunita Devi"
+        val r = scrubber.scrub(sms)
+        assertEquals("Acct XX{ACCT} debited for Rs {AMT} on {DATE:dd-MMM-yy}. Amt Rs {AMT} Info: UPI/P2P/{REF}/{NAME}", r.scrubbedText)
+        assertScrubbedSafely(sms, r)
+        assertEquals(
+            "Rs {AMT} debited. Info: UPI/P2M/{REF}/{MERCHANT}/Payment. Avl Bal Rs {BAL}",
+            scrubber.scrub("Rs 120.00 debited. Info: UPI/P2M/612345678902/sample cafe/Payment. Avl Bal Rs 5,000.00").scrubbedText,
+        )
+        assertEquals(
+            "Rs {AMT} credited via UPI/{REF}/{NAME} on {DATE:dd-MM-yy}",
+            scrubber.scrub("Rs 75 credited via UPI/612345678903/ravi sharma on 21-12-26").scrubbedText,
+        )
+    }
+
+    @Test
+    fun `greeting names and lower-case payees in transfers are hidden`() {
+        assertEquals(
+            "Hi {NAME}, Rs. {AMT} credited to your A/c XX{ACCT}.",
+            scrubber.scrub("Hi Neha Joshi, Rs. 5 credited to your A/c XX345.").scrubbedText,
+        )
+        assertEquals("Hello {NAME}: your card is ready.", scrubber.scrub("Hello rahul verma: your card is ready.").scrubbedText)
+        assertEquals("Hello Customer, hi there, ok", scrubber.scrub("Hello Customer, hi there, ok").scrubbedText)
+        assertEquals(
+            "Rs {AMT} sent to {NAME} on {DATE:dd-MM-yy} from A/c XX{ACCT}",
+            scrubber.scrub("Rs 410 sent to amit kumar on 21-12-26 from A/c XX345").scrubbedText,
+        )
+        assertEquals(
+            "Rs {AMT} received from {NAME} in your A/c XX{ACCT}. Call us to block.",
+            scrubber.scrub("Rs 410 received from priya nair in your A/c XX345. Call us to block.").scrubbedText,
+        )
+    }
+
+    @Test
     fun `upper case merchant after on, refund merchant after from`() {
         assertEquals(
             "USD {AMT} spent on Sample Bank Card XX{CARD4} on {DATE:dd-MMM-yy} on {MERCHANT}. Avl Limit: INR {BAL}.",
@@ -193,6 +227,8 @@ class RuleScrubberTest {
     companion object {
         private val FOUR_DIGITS = Regex("[0-9]{4}")
         private val PLACEHOLDER = Regex("""\{(?:AMT|BAL|CARD4|ACCT|REF|DATE|TIME|NAME|VPA|MERCHANT|NUM|PHONE|EMAIL|URL)(?::[^}]*)?\}""")
+        /** The fixed UPI channel codes stay literal: `UPI/P2P/`. */
+        private val UPI_CHANNEL = Regex("""(?i)(?<![A-Za-z])(?:upi|imps|neft)/p2[pma]/""")
         private val AMOUNT = Regex("""(?i)(?:rs\.?|inr|₹|usd) ?[0-9]|[0-9]+(?:,[0-9]{2,3})*\.[0-9]{1,2}""")
 
         /** The safety properties every scrub result must have. */
@@ -200,7 +236,7 @@ class RuleScrubberTest {
             val out = result.scrubbedText
             assertFalse(FOUR_DIGITS.containsMatchIn(out), "4-digit run left in: $out")
             assertFalse(AMOUNT.containsMatchIn(out), "amount left in: $out")
-            assertFalse(PLACEHOLDER.replace(out, "").any { Character.isDigit(it) }, "digit left in: $out")
+            assertFalse(UPI_CHANNEL.replace(PLACEHOLDER.replace(out, ""), "").any { Character.isDigit(it) }, "digit left in: $out")
             // Spans are ordered, disjoint, inside the original, and rebuild the scrubbed text exactly.
             var pos = 0
             val rebuilt = StringBuilder()

@@ -1,0 +1,167 @@
+{
+  "samples_format": 1,
+  "samples": [
+    {
+      "template_id": "icici-cc-spend-v1",
+      "sender": "JM-ICICIT-S",
+      "received_at": "2026-12-06T20:00:00+05:30",
+      "sms": "INR 500.00 spent using ICICI Bank Card XX5678 on 06-Dec-26 on SAMPLE FOODS. Avl Limit: INR 1,50,000.00. If not you, call 18000000000/SMS BLOCK 5678 to 9000000000.",
+      "fields": {
+        "currency": "INR",
+        "amount": 50000,
+        "card_last4": "5678",
+        "txn_date": "2026-12-06",
+        "merchant": "SAMPLE FOODS",
+        "available_limit": 15000000
+      },
+      "description": ""
+    },
+    {
+      "template_id": "icici-cc-spend-v1",
+      "sender": "JM-ICICIT-S",
+      "received_at": "2026-12-03T23:00:00+05:30",
+      "sms": "USD 11.80 spent using ICICI Bank Card XX5678 on 03-Dec-26 on SAMPLE SOFTWARE CO . Avl Limit: INR 1,49,000.53. If not you, call 18000000000/SMS BLOCK 5678 to 9000000000.",
+      "fields": {
+        "currency": "USD",
+        "amount": 1180,
+        "card_last4": "5678",
+        "txn_date": "2026-12-03",
+        "merchant": "SAMPLE SOFTWARE CO",
+        "available_limit": 14900053
+      },
+      "description": "Foreign currency spend; the merchant's trailing space is trimmed."
+    },
+    {
+      "template_id": "icici-acct-upi-debit-v1",
+      "sender": "ICICIB",
+      "received_at": "2026-12-10T18:34:00+05:30",
+      "sms": "ICICI Bank Acct XX051 debited for Rs 180.00 on 10-Dec-26; SAMPLE TIFFIN CENTRE credited. UPI:612345678901. Call 18000000000 for dispute. SMS BLOCK 051 to 9000000000. 06:33 PM",
+      "fields": {
+        "account_suffix": "051",
+        "amount": 18000,
+        "txn_date": "2026-12-10",
+        "merchant": "SAMPLE TIFFIN CENTRE",
+        "upi_ref": "612345678901"
+      },
+      "description": ""
+    },
+    {
+      "template_id": "icici-acct-credit-v1",
+      "sender": "VM-ICICIT-S",
+      "received_at": "2026-11-30T10:00:00+05:30",
+      "sms": "ICICI Bank Account XX566 credited:Rs. 18,832.00 on 30-Nov-26. Info NEFT-SAMP0000001-SAMPLE EMPLOYER. Available Balance is Rs. 28,076.14.",
+      "fields": {
+        "account_suffix": "566",
+        "amount": 1883200,
+        "txn_date": "2026-11-30",
+        "available_balance": 2807614
+      },
+      "description": ""
+    },
+    {
+      "template_id": "icici-atm-withdrawal-v1",
+      "sender": "JD-ICICIT-S",
+      "received_at": "2026-12-20T11:00:00+05:30",
+      "sms": "ICICI Bank Acc XX921 debited Rs. 10,000.00 on 20-Dec-26 NFS*CASH WDL*. Avb Bal Rs. 3,943.84. To dispute Call 18000000000 or SMS BLOCK 921 to 9000000000 .",
+      "fields": {
+        "account_suffix": "921",
+        "amount": 1000000,
+        "txn_date": "2026-12-20",
+        "available_balance": 394384
+      },
+      "description": ""
+    },
+    {
+      "template_id": "icici-acct-debit-v1",
+      "sender": "AX-ICICIT",
+      "received_at": "2026-11-10T09:00:00+05:30",
+      "sms": "ICICI Bank Acc XX710 debited Rs. 4,500.00 on 10-Nov-26 InfoACH*SAMPLE FINANCE EMI.Avl Bal Rs. 50,000.00.To dispute call 18000000000",
+      "fields": {
+        "account_suffix": "710",
+        "amount": 450000,
+        "txn_date": "2026-11-10",
+        "merchant": "InfoACH*SAMPLE FINANCE EMI",
+        "available_balance": 5000000
+      },
+      "description": ""
+    },
+    {
+      "template_id": "icici-cc-payment-received-v1",
+      "sender": "AD-ICICIT-S",
+      "received_at": "2026-12-06T15:00:00+05:30",
+      "sms": "Payment of Rs 26,266.00 has been received on your ICICI Bank Credit Card XX5678 through Bharat Bill Payment System on 06-DEC-26.",
+      "fields": {
+        "amount": 2626600,
+        "card_last4": "5678",
+        "txn_date": "2026-12-06"
+      },
+      "description": ""
+    },
+    {
+      "template_id": "icici-acct-upi-credit-v1",
+      "sender": "VM-ICICIB-S",
+      "received_at": "2026-12-24T12:00:00+05:30",
+      "sms": "Dear Customer, Acct XX123 is credited with Rs 500.00 on 24-Dec-26 from SAMPLE PERSON. UPI:612300001111-ICICI Bank.",
+      "fields": {
+        "account_suffix": "123",
+        "amount": 50000,
+        "txn_date": "2026-12-24",
+        "merchant": "SAMPLE PERSON",
+        "upi_ref": "612300001111"
+      },
+      "description": ""
+    },
+    {
+      "template_id": "icici-cc-statement-v1",
+      "sender": "AD-ICICIT-S",
+      "received_at": "2026-12-15T09:00:00+05:30",
+      "sms": "Statement of ICICI Bank Credit Card XX5678 has been generated. Total Amount Due is INR 12,345.67, Minimum Amount Due is INR 620.00, Payment Due Date is 02-JAN-27.",
+      "fields": {
+        "card_last4": "5678",
+        "total_due": 1234567,
+        "minimum_due": 62000,
+        "due_date": "2027-01-02"
+      },
+      "description": ""
+    },
+    {
+      "template_id": "icici-cc-due-reminder-v1",
+      "sender": "AD-ICICIT-S",
+      "received_at": "2026-12-29T09:00:00+05:30",
+      "sms": "Your ICICI Bank Credit Card XX5678 payment of INR 12,345.67 is due on 02-Jan-27. Minimum amount due is INR 620.00. Ignore if paid.",
+      "fields": {
+        "card_last4": "5678",
+        "total_due": 1234567,
+        "due_date": "2027-01-02",
+        "minimum_due": 62000
+      },
+      "description": "Due date falls in the next year."
+    },
+    {
+      "template_id": "icici-cc-lounge-voucher-v1",
+      "sender": "AD-ICICIT-S",
+      "received_at": "2026-12-02T09:00:00+05:30",
+      "sms": "Dear Customer, your complimentary airport lounge access voucher SMPL2026AB for ICICI Bank Credit Card XX5678 is valid till 31-Mar-27. T&C apply.",
+      "fields": {
+        "voucher_code": "SMPL2026AB",
+        "card_last4": "5678",
+        "valid_until": "2027-03-31"
+      },
+      "description": ""
+    },
+    {
+      "template_id": null,
+      "sender": "JM-ICICIT-S",
+      "received_at": "2026-12-06T20:00:00+05:30",
+      "sms": "123456 is One-Time Password for INR 478.00 transaction towards SAMPLE MERCHANT using ICICI Bank Card XX5678. OTPs are SECRET. DO NOT disclose",
+      "description": "OTP quoting an amount and card must not match."
+    },
+    {
+      "template_id": null,
+      "sender": "JM-ICICIS-P",
+      "received_at": "2026-12-06T20:00:00+05:30",
+      "sms": "Get a Personal Loan up to Rs 10 lakh credited to your Savings Account through your ICICI Bank Credit Card. Give a missed call to 08000000000. T&Cs apply.",
+      "description": "Promotional header ICICIS has no templates."
+    }
+  ]
+}

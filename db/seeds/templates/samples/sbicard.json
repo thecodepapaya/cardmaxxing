@@ -1,0 +1,64 @@
+{
+  "samples_format": 1,
+  "samples": [
+    {
+      "template_id": "sbicard-spend-merchant-v1",
+      "sender": "JD-SBICRD-S",
+      "received_at": "2026-12-15T19:00:00+05:30",
+      "sms": "Rs.499.00 spent on your SBI Credit Card ending with 1234 at SAMPLEPOSTPAID on 15/12/26. Trxn. not done by you? Report at https://example.invalid/Dispute",
+      "fields": {
+        "amount": 49900,
+        "card_last4": "1234",
+        "merchant": "SAMPLEPOSTPAID",
+        "txn_date": "2026-12-15"
+      },
+      "description": ""
+    },
+    {
+      "template_id": "sbicard-spend-limit-v1",
+      "sender": "SBICRD",
+      "received_at": "2026-12-15T19:00:00+05:30",
+      "sms": "Rs.259.00 spent on your SBI Credit Card ending with 1234 on 15Dec26. Your available limit is Rs.1,235.00. If not done by you, call 18000000000.",
+      "fields": {
+        "amount": 25900,
+        "card_last4": "1234",
+        "txn_date": "2026-12-15",
+        "available_limit": 123500
+      },
+      "description": ""
+    },
+    {
+      "template_id": "sbicard-payment-received-v1",
+      "sender": "JD-SBICRD-S",
+      "received_at": "2026-12-16T10:00:00+05:30",
+      "sms": "Your payment of Rs.1,644.55 has been credited to your SBI Credit Card ending with 5667. Your available limit is Rs.48,355.45.",
+      "fields": {
+        "amount": 164455,
+        "card_last4": "5667",
+        "available_limit": 4835545
+      },
+      "description": ""
+    },
+    {
+      "template_id": "sbicard-statement-v1",
+      "sender": "JD-SBICRD-S",
+      "received_at": "2026-12-12T10:00:00+05:30",
+      "sms": "E-statement of SBI Credit Card ending XX1234 dated 12/12/2026 has been mailed. Total Amt Due Rs 12,345.00; Min Amt Due Rs 620.00; Payable by 01/01/2027.",
+      "fields": {
+        "card_last4": "1234",
+        "statement_date": "2026-12-12",
+        "total_due": 1234500,
+        "minimum_due": 62000,
+        "due_date": "2027-01-01"
+      },
+      "description": ""
+    },
+    {
+      "template_id": null,
+      "sender": "JD-SBICRD-S",
+      "received_at": "2026-11-15T10:00:00+05:30",
+      "sms": "SBI Card Bill Pay Alert! Dear Cardholder, you have a new Sample Postpaid bill with account no. XXXXXXXXXX for Rs. 850.00 due by 22-Nov-2026. Click here to pay now. - SBI Card",
+      "description": "A biller's due notice is not a card due reminder and must not match."
+    }
+  ]
+}

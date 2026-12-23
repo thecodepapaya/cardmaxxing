@@ -66,7 +66,7 @@ class MerchantKeyCleanerTest {
             "Zentro Mart" to "zentro mart",
             "zentro-mart" to "zentro mart",
             "  Blue  Fern   Café  " to "blue fern cafe",
-            "DOMINO'S PIZZA" to "domino s pizza",
+            "DOMINO'S PIZZA" to "dominos",
             // Payment gateway prefixes.
             "RAZ*ZENTRO MART" to "zentro mart",
             "RAZ * ZENTRO MART" to "zentro mart",
@@ -131,8 +131,33 @@ class MerchantKeyCleanerTest {
             // Dictionary names are never cut.
             "AIR INDIA" to "air india",
             "AIR INDIA LTD MUMBAI" to "air india",
-            "LIC OF INDIA" to "lic of india",
-            "LIC OF INDIA MUMBAI" to "lic of india",
+            "LIC OF INDIA" to "lic",
+            "LIC OF INDIA MUMBAI" to "lic",
+            // One merchant, one key: dictionary aliases become the canonical key.
+            "AMAZON SELLER SERVICES" to "amazon",
+            "AMAZON SELLER SERVICES PVT LTD BANGALORE" to "amazon",
+            "AMZN MKTP IN" to "amazon",
+            "FLIPKART INTERNET PVT LTD" to "flipkart",
+            "WWW.FLIPKART.COM" to "flipkart",
+            "UBER INDIA" to "uber",
+            "UBER TRIP 412345" to "uber",
+            "SWIGGY BANGALORE" to "swiggy",
+            "BUNDL TECHNOLOGIES PVT LTD" to "swiggy",
+            "BIG BASKET" to "bigbasket",
+            "SONYLIV" to "sony liv",
+            "MAKE MY TRIP INDIA PVT LTD" to "makemytrip",
+            // Aliases do not swallow different merchants of the same brand.
+            "AMAZON PAY" to "amazon pay",
+            "SWIGGY INSTAMART" to "swiggy instamart",
+            // A place is cut only when two tokens remain or the rest is a dictionary name.
+            "HOTEL DELHI" to "hotel delhi",
+            "SAMPLE IN" to "sample in",
+            "ZENTROMART MUMBAI" to "zentromart mumbai",
+            "HOTEL SAMPLE DELHI" to "hotel sample",
+            // Non-Latin scripts keep their letters (synthetic names).
+            "किराना भंडार" to "किराना भंडार",
+            "RAZ*किराना भंडार MUMBAI" to "किराना भंडार",
+            "சாம்பிள் கடை" to "சாம்பிள் கடை",
             // Never cut to (almost) nothing.
             "MUMBAI" to "mumbai",
             "AB INDIA" to "ab india",

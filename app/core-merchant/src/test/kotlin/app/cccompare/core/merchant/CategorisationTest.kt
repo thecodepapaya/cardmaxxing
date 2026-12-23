@@ -16,7 +16,7 @@ import org.junit.jupiter.params.provider.MethodSource
  * invented shop names, references and VPAs around well-known public brand names.
  */
 class CategorisationTest {
-    private val normaliser = DefaultMerchantNormaliser(allowedCategories = sampleCategories)
+    private val normaliser = DefaultMerchantNormaliser(allowedCategories = seedCategories)
 
     @ParameterizedTest(name = "[{index}] {0} -> {1}")
     @MethodSource("cases")
@@ -35,9 +35,9 @@ class CategorisationTest {
     @Test
     fun `every expected category in the table is a catalog category`() {
         val used = cases().mapNotNull { it.get()[1] as String? }.toSet()
-        assertTrue(sampleCategories.containsAll(used), "unknown: ${used - sampleCategories}")
-        // The table exercises every category of the sample snapshot.
-        assertEquals(sampleCategories, used)
+        assertTrue(seedCategories.containsAll(used), "unknown: ${used - seedCategories}")
+        // The table exercises every category of the real catalog seed.
+        assertEquals(seedCategories, used)
     }
 
     @Test
@@ -100,14 +100,14 @@ class CategorisationTest {
 
     @Test
     fun `min confidence turns weak guesses into unknown`() {
-        val strict = DefaultMerchantNormaliser(allowedCategories = sampleCategories, minConfidence = 0.9)
+        val strict = DefaultMerchantNormaliser(allowedCategories = seedCategories, minConfidence = 0.9)
         assertEquals("dining", strict.category("swiggy", null))
         assertNull(strict.category("blue fern cafe", null))
     }
 
     @Test
     fun `deterministic across instances and repeated calls`() {
-        val other = DefaultMerchantNormaliser(allowedCategories = sampleCategories)
+        val other = DefaultMerchantNormaliser(allowedCategories = seedCategories)
         for (args in cases()) {
             val raw = args.get()[0] as String
             val a = normaliser.categorise(normaliser.key(raw), null)
@@ -129,6 +129,7 @@ class CategorisationTest {
             CoreJson.decodeFromString(CatalogSnapshot.serializer(), dir.resolve("catalog/sample-snapshot.json").readText())
         }
         val sampleCategories: Set<String> by lazy { sampleSnapshot.spendCategories.map { it.id }.toSet() }
+        val seedCategories: Set<String> get() = CatalogSeed.spendCategories
 
         @JvmStatic
         fun cases(): List<Arguments> = listOf(
@@ -275,9 +276,41 @@ class CategorisationTest {
             "RAZORPAY" to null,
             "BILLDESK" to null,
             "CRED" to null,
-            "NETFLIX" to null,
-            "TANISHQ" to null,
-            "KALYAN JEWELLERS" to null,
+            // jewellery
+            "TANISHQ" to "jewellery",
+            "KALYAN JEWELLERS" to "jewellery",
+            "MALABAR GOLD AND DIAMONDS" to "jewellery",
+            "SAMPLE JEWELLERS PVT LTD" to "jewellery",
+            "SHREE SAMPLE GOLD PALACE" to "jewellery",
+            "CARATLANE ONLINE" to "jewellery",
+            "RAZ*SAMPLE ORNAMENTS" to "jewellery",
+            // pharmacy
+            "APOLLO PHARMACY" to "pharmacy",
+            "SAMPLE MEDICALS" to "pharmacy",
+            "SAMPLE CHEMIST AND DRUGGIST" to "pharmacy",
+            "MEDPLUS MART" to "pharmacy",
+            "PHARMEASY" to "pharmacy",
+            "TATA 1MG" to "pharmacy",
+            "NETMEDS.COM" to "pharmacy",
+            // entertainment
+            "PVR CINEMAS" to "entertainment",
+            "PVR LTD" to "entertainment",
+            "INOX LEISURE LTD" to "entertainment",
+            "BOOKMYSHOW" to "entertainment",
+            "BIGTREE ENTERTAINMENT PVT LTD" to "entertainment",
+            "NETFLIX" to "entertainment",
+            "NETFLIX.COM" to "entertainment",
+            "SONYLIV" to "entertainment",
+            "JIO CINEMA" to "entertainment",
+            "SAMPLE TALKIES" to "entertainment",
+            "SAMPLE MULTIPLEX" to "entertainment",
+            // unknown: too broad, or a one-word brand inside an unrelated name
+            "ONLINE PAYMENT" to null,
+            "SAMPLE ONLINE PAYMENT" to null,
+            "SHELL BEACH CAFE" to null,
+            "GOLD LEAF CAFE" to null,
+            "TITAN" to null,
+            "CULT FIT" to null,
             "LOAN EMI" to null,
             "RENTOMOJO" to null,
             "LIC HOUSING FINANCE" to null,

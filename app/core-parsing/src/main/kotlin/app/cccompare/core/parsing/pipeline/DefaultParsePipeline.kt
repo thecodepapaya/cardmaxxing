@@ -32,6 +32,7 @@ import app.cccompare.core.ports.ParsePipeline
 import app.cccompare.core.ports.ScrubResult
 import app.cccompare.core.ports.Scrubber
 import app.cccompare.core.ports.SenderFilter
+import app.cccompare.core.ports.StoredTemplate
 import app.cccompare.core.ports.TemplateBackend
 import app.cccompare.core.ports.TemplateBackendResult
 import app.cccompare.core.ports.TemplateEngine
@@ -39,6 +40,7 @@ import app.cccompare.core.ports.TemplateMode
 import app.cccompare.core.ports.TemplateRequest
 import app.cccompare.core.ports.UploadConsent
 import java.time.Clock
+import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -59,8 +61,20 @@ import kotlin.coroutines.cancellation.CancellationException
  *
  * Only [ScrubResult.scrubbedText] ever leaves the phone, and only through [TemplateBackend.requestTemplate].
  *
+ * Template local state: a match records `lastMatchedAt` through [TemplateLocalState.matched], except for a message
+ * received before the template was first stored on this phone (backfill). Recording such a date would put the
+ * retirement reference (template-format.md section 10) in the past and could retire a template the moment it is
+ * stored; `firstSeenAt` stays the reference instead.
+ *
+ * Backend templates (step 6): a pass stores the template as returned when its id is new or the returned version is
+ * newer than the stored one; otherwise only the local state is updated. A `withdrawn` template is never used
+ * (template-format.md section 10; the server never hands one out, server-interfaces.md), so it queues with
+ * TEMPLATE_TEST_FAILED without a test, as does a returned version older than a stored withdrawn one.
+ *
  * @param llm null on phones without an on-device model (D17).
  * @param pipelineVersion version of this parsing code, recorded in every ParserVersion.
+ * @param senderLookup tells a promotional sender from an unregistered one for [IgnoreReason]; without it every
+ *   rejected sender is reported as UNREGISTERED_SENDER. Defaults to [senderFilter] when it implements [SenderLookup].
  */
 class DefaultParsePipeline(
     private val senderFilter: SenderFilter,
@@ -77,6 +91,7 @@ class DefaultParsePipeline(
     private val store: RawSmsStore,
     private val clock: Clock,
     private val pipelineVersion: Int = PIPELINE_VERSION,
+    private val senderLookup: SenderLookup? = senderFilter as? SenderLookup,
 ) : ParsePipeline {
 
     override suspend fun process(sms: IncomingSms, mode: ParseMode): ParseOutcome {
@@ -108,6 +123,11 @@ class DefaultParsePipeline(
      * D54: re-runs stored messages in mode REPARSE. Retired templates are tried too and the backend is never called.
      * Unknown ids, DISMISSED messages and manual parses are skipped, so the result can be shorter than [ids].
      * A message whose sender left the registry is reported as Ignored and left untouched.
+     *
+     * A PARSED message is only re-parsed in full when the template that parsed it is now `withdrawn` (8.1). Any other
+     * PARSED message (on-device LLM, or a template still in force) is replaced only when a template matches now;
+     * otherwise it keeps its parse and events and is left out of the result, so a correct parse is never lost to
+     * the review queue.
      */
     override suspend fun reparse(ids: List<RawSmsId>): List<ParseOutcome> {
         val out = mutableListOf<ParseOutcome>()
@@ -119,6 +139,13 @@ class DefaultParsePipeline(
                 out += ParseOutcome.Ignored(rejectionReason(raw.senderKey))
                 continue
             }
+            if (raw.status == ParseStatus.PARSED) {
+                val templates = templateRepository.templates()
+                if (!parsedByWithdrawnTemplate(raw, templates)) {
+                    matchTemplates(raw, sender, TemplateMode.REPARSE, templates, store.reviewItem(raw.id))?.let { out += it }
+                    continue
+                }
+            }
             out += run(raw, sender, ParseMode.REPARSE, stored = true)
         }
         return out
@@ -128,6 +155,9 @@ class DefaultParsePipeline(
      * Runs a stored, unparsed message through the whole order again, backend included: the daily retry of
      * BACKEND_UNAVAILABLE items (mode BACKFILL, never prompts) and the retry after the user approved an upload
      * (mode ON_ARRIVAL). Returns null when the id is unknown or the message is already PARSED or DISMISSED.
+     *
+     * Not part of the [ParsePipeline] port in phone-data-model.md section 8 yet; the Android SMS module calls it on
+     * this class directly.
      */
     suspend fun retry(id: RawSmsId, mode: ParseMode): ParseOutcome? {
         val raw = store.find(id) ?: return null
@@ -144,13 +174,7 @@ class DefaultParsePipeline(
         val openItem = if (stored) store.reviewItem(raw.id) else null
 
         // 2. Templates.
-        val matched = templateEngine.match(raw.senderHeader, raw.body, raw.receivedAt, templateMode, templates)
-        if (matched != null) {
-            templates.firstOrNull { it.template.id == matched.templateId }?.let {
-                templateRepository.saveState(it.state.matched(raw.receivedAt))
-            }
-            return finish(raw, sender, matched, ParsedBy.TEMPLATE, matched.templateId, openItem)
-        }
+        matchTemplates(raw, sender, templateMode, templates, openItem)?.let { return it }
 
         // 3. Likely event? A message already stored was judged one before; it is not dropped now.
         val canonical = templateEngine.canonicalText(raw.body)
@@ -200,7 +224,10 @@ class DefaultParsePipeline(
         }
         val template = (result as? TemplateBackendResult.Success)?.template
             ?: return queue(raw, ReviewReason.BACKEND_UNAVAILABLE, detection, openItem)
-        if (template.status == TemplateStatus.WITHDRAWN) {
+        val known = templates.firstOrNull { it.template.id == template.id }
+        val knownWithdrawn = known != null && known.template.status == TemplateStatus.WITHDRAWN &&
+            known.template.version >= template.version
+        if (template.status == TemplateStatus.WITHDRAWN || knownWithdrawn) {
             return queue(raw, ReviewReason.TEMPLATE_TEST_FAILED, detection, openItem)
         }
 
@@ -208,15 +235,42 @@ class DefaultParsePipeline(
         val tested = attempt { templateEngine.test(template, raw.senderHeader, raw.body, raw.receivedAt) }
             ?: return queue(raw, ReviewReason.TEMPLATE_TEST_FAILED, detection, openItem)
 
-        val known = templates.firstOrNull { it.template.id == template.id }
-        if (known == null) {
-            val fresh = TemplateLocalState(templateId = template.id, firstSeenAt = clock.instant(), lastMatchedAt = null)
-            templateRepository.saveDirect(template, fresh.matched(raw.receivedAt))
-        } else {
-            // Upserts of a known id belong to template sync, which keeps the stored record on conflicts (section 11).
-            templateRepository.saveState(known.state.matched(raw.receivedAt))
+        when {
+            known == null -> {
+                val fresh = TemplateLocalState(templateId = template.id, firstSeenAt = clock.instant(), lastMatchedAt = null)
+                templateRepository.saveDirect(template, fresh.afterMatch(raw.receivedAt))
+            }
+            // Spec 8.1 stores the template as returned: a newer version replaces the stored one, so a later reparse
+            // runs the version this message was parsed with. firstSeenAt is kept (it is set once).
+            template.version > known.template.version ->
+                templateRepository.saveDirect(template, known.state.afterMatch(raw.receivedAt))
+            else -> recordMatch(known.state, raw.receivedAt)
         }
         return finish(raw, sender, tested, ParsedBy.BACKEND_TEMPLATE, template.id, openItem)
+    }
+
+    /** Step 2: a template match parses the message and records the match in the template's local state. */
+    private suspend fun matchTemplates(
+        raw: RawSms,
+        sender: Sender,
+        mode: TemplateMode,
+        templates: List<StoredTemplate>,
+        openItem: ReviewItem?,
+    ): ParseOutcome? {
+        val matched = templateEngine.match(raw.senderHeader, raw.body, raw.receivedAt, mode, templates) ?: return null
+        templates.firstOrNull { it.template.id == matched.templateId }?.let { recordMatch(it.state, raw.receivedAt) }
+        return finish(raw, sender, matched, ParsedBy.TEMPLATE, matched.templateId, openItem)
+    }
+
+    private suspend fun recordMatch(state: TemplateLocalState, receivedAt: Instant) {
+        val next = state.afterMatch(receivedAt)
+        if (next != state) templateRepository.saveState(next)
+    }
+
+    private fun parsedByWithdrawnTemplate(raw: RawSms, templates: List<StoredTemplate>): Boolean {
+        if (raw.parsedBy != ParsedBy.TEMPLATE && raw.parsedBy != ParsedBy.BACKEND_TEMPLATE) return false
+        val id = raw.templateId ?: return false
+        return templates.firstOrNull { it.template.id == id }?.template?.status == TemplateStatus.WITHDRAWN
     }
 
     private suspend fun finish(
@@ -265,7 +319,7 @@ class DefaultParsePipeline(
     }
 
     private fun rejectionReason(key: String): IgnoreReason =
-        if ((senderFilter as? SenderLookup)?.lookup(key)?.kind == SenderKind.PROMOTIONAL) {
+        if (senderLookup?.lookup(key)?.kind == SenderKind.PROMOTIONAL) {
             IgnoreReason.PROMOTIONAL_SENDER
         } else {
             IgnoreReason.UNREGISTERED_SENDER
@@ -286,6 +340,13 @@ class DefaultParsePipeline(
         const val PIPELINE_VERSION: Int = 1
 
         private val FOUR_DIGITS = Regex("[0-9]{4}")
+
+        /**
+         * [TemplateLocalState.matched], except that a message received before the template was first stored leaves the
+         * state as it is, so a backfilled match never moves the retirement reference before `firstSeenAt`.
+         */
+        internal fun TemplateLocalState.afterMatch(receivedAt: Instant): TemplateLocalState =
+            if (receivedAt.isBefore(firstSeenAt)) this else matched(receivedAt)
 
         /** The API rejects scrubbed text with a run of 4 or more ASCII digits; the phone refuses to send it at all. */
         fun safeToUpload(result: ScrubResult): Boolean = !FOUR_DIGITS.containsMatchIn(result.scrubbedText)

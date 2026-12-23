@@ -1,0 +1,114 @@
+{
+  "library_format": 1,
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "hsbc-acct-transfer-credit-v1",
+      "version": 601,
+      "senders": [
+        "HSBCIN",
+        "HSBCIM"
+      ],
+      "event_type": "payment_received",
+      "rail": "bank_transfer",
+      "funding_source": "bank_account",
+      "pattern": "^HSBC: A/c [0-9]{3}-[0-9]{3}\\*{3}-(?<acct>[0-9]{3,6}) is credited with INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}[A-Z]{3}) at (?<time>[0-9]{2}\\.[0-9]{2}\\.[0-9]{2}) with UTR (?<ref>[A-Za-z0-9]{4,40}) as (?:NEFT|IMPS|RTGS) from .+?\\. Your Avl Bal is INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "ddMMM"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH.mm.ss"
+        },
+        "txn_ref": {
+          "group": "ref"
+        },
+        "available_balance": {
+          "group": "bal"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "HSBC India NEFT, IMPS or RTGS credit to an account (yearless date). Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "hsbc-acct-payment-v1",
+      "version": 602,
+      "senders": [
+        "HSBCIN",
+        "HSBCIM"
+      ],
+      "event_type": "spend",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^HSBC: INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) is paid from account X{2,12}(?<acct>[0-9]{3,6}) to (?<merchant>.+?) on (?<date>[0-9]{2}[A-Z]{3}) with ref (?<ref>[A-Za-z0-9]{4,40})\\. Your available bal is INR (?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "account_suffix": {
+          "group": "acct"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "ddMMM"
+        },
+        "txn_ref": {
+          "group": "ref"
+        },
+        "available_balance": {
+          "group": "bal"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "HSBC India account payment (bill pay, transfer). Format seen in public sample messages (header and wording); sample values here are synthetic."
+    },
+    {
+      "format_version": 1,
+      "id": "hsbc-cc-spend-v1",
+      "version": 603,
+      "senders": [
+        "HSBCIN",
+        "HSBCIM"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Your HSBC credit ?card [Xx]{2,12}(?<card>[0-9]{4}) used at (?<merchant>.+?) for INR (?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2})\\.",
+      "fields": {
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "HSBC India credit card spend. Format seen in public sample messages (header and wording); sample values here are synthetic."
+    }
+  ]
+}

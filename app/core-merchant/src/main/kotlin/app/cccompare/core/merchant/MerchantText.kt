@@ -5,21 +5,32 @@ import java.util.Locale
 
 /** Text helpers shared by the cleaner and the categoriser. Pure functions. */
 object MerchantText {
-    private val NON_ALNUM = Regex("[^a-z0-9]+")
-    private val MARKS = Regex("\\p{M}+")
+    /** Separators: anything that is not a letter, digit or combining mark, in any script. */
+    private val NON_ALNUM = Regex("[^\\p{L}\\p{N}\\p{M}]+")
 
-    /** Lower case with accents folded away (`Café` -> `cafe`), locale independent. */
-    fun fold(s: String): String =
-        MARKS.replace(Normalizer.normalize(s, Normalizer.Form.NFKD), "").lowercase(Locale.ROOT)
+    /** Combining marks on a Latin letter (accents). Marks in other scripts, such as Devanagari vowel signs, stay. */
+    private val LATIN_MARKS = Regex("(?<=\\p{IsLatin})\\p{M}+")
+    private val LETTER_OR_DIGIT = Regex("[\\p{L}\\p{N}]")
+
+    /**
+     * Lower case with accents on Latin letters folded away (`Café` -> `cafe`), compatibility forms unfolded
+     * (`ﬁ` -> `fi`), locale independent. Text in other scripts keeps its letters and marks, recomposed (NFC).
+     */
+    fun fold(s: String): String {
+        val decomposed = Normalizer.normalize(s, Normalizer.Form.NFKD)
+        val stripped = LATIN_MARKS.replace(decomposed, "")
+        return Normalizer.normalize(stripped, Normalizer.Form.NFC).lowercase(Locale.ROOT)
+    }
 
     /**
      * The key form of phone-data-model.md `MerchantNormaliser.key`: lower case, every run of non-alphanumerics
-     * replaced by one space, trimmed. Null for null or a string with no letters or digits.
+     * replaced by one space, trimmed. Letters and digits of every script count as alphanumeric, so a merchant name
+     * written in Devanagari keeps a key. Null for null or a string with no letters or digits.
      */
     fun basicKey(s: String?): String? {
         if (s == null) return null
         val k = NON_ALNUM.replace(fold(s), " ").trim()
-        return k.ifEmpty { null }
+        return if (LETTER_OR_DIGIT.containsMatchIn(k)) k else null
     }
 
     fun tokens(key: String): List<String> = if (key.isEmpty()) emptyList() else key.split(' ')

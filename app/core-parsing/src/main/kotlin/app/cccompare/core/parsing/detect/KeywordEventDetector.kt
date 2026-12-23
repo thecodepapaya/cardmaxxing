@@ -10,7 +10,12 @@ import app.cccompare.core.ports.EventDetector
  *
  * Order of decisions:
  * 1. Sender: a blank key, or a key outside [knownSenderKeys] when that set is given, is not an event.
- * 2. Negative rules: one-time passwords and verification codes, then promotional wording.
+ * 2. Negative rules. One-time passwords: only OTP-delivery shapes ("123456 is your OTP", "OTP is 123456",
+ *    "OTP for txn of Rs.500 is 123456", "OTP: 123456"), so a transactional SMS with a "never share your OTP/PIN"
+ *    footer is still an event. Promotional wording: only when no strong money event matched (a money figure, a
+ *    spent/debited/credited-style verb and card or account wording), so "To dispute click here" or "Win exciting
+ *    rewards!" footers do not hide a real spend. A message dropped here is never stored, so these rules lean
+ *    towards keeping messages.
  * 3. Event rules, first match wins, in this order: lounge voucher, terms change, statement, EMI conversion,
  *    reward points, fee, refund, due reminder, spend, payment received, balance update. Money events
  *    (spend, refund, payment received, fee, EMI, balance) also need a money figure in the text.
@@ -24,8 +29,10 @@ class KeywordEventDetector(private val knownSenderKeys: Set<String>? = null) : E
         if (knownSenderKeys != null && senderKey !in knownSenderKeys) return NOT_EVENT
         val t = canonicalText.lowercase()
         if (t.isBlank()) return NOT_EVENT
-        if (OTP.containsMatchIn(t) || PROMO.containsMatchIn(t)) return NOT_EVENT
+        if (OTP_DELIVERY.any { it.containsMatchIn(t) }) return NOT_EVENT
         val hasMoney = MONEY.containsMatchIn(t)
+        val strongMoneyEvent = hasMoney && TXN_VERB.containsMatchIn(t) && INSTRUMENT_WORD.containsMatchIn(t)
+        if (!strongMoneyEvent && PROMO.containsMatchIn(t)) return NOT_EVENT
         for (rule in RULES) {
             if (rule.needsMoney && !hasMoney) continue
             if (rule.all.all { it.containsMatchIn(t) }) return Detection(likelyEvent = true, type = rule.type, score = 1.0f)
@@ -40,12 +47,30 @@ class KeywordEventDetector(private val knownSenderKeys: Set<String>? = null) : E
     private companion object {
         val NOT_EVENT = Detection(likelyEvent = false, type = null, score = 0.0f)
 
-        val OTP = Regex("""\botp\b|one[- ]time password|verification code|security code|\bpasscode\b|\bauth(?:entication)? code\b""")
+        private const val OTP_WORD =
+            """(?:\botp\b|one[- ]time password|verification code|security code|\bpasscode\b|\bauth(?:entication)? code\b)"""
+        private const val CODE = """[0-9]{4,8}\b"""
+
+        /** Shapes that deliver a code. Warnings such as "do not share your OTP/PIN" match none of them. */
+        val OTP_DELIVERY = listOf(
+            // "123456 is your OTP", "123456 is the one-time password", "use 4411 as OTP"
+            Regex("""\b$CODE (?:is|as) (?:your |the |ur )?$OTP_WORD"""),
+            // "OTP is 123456", "OTP: 123456", "OTP - 123456", "your verification code is 4411"
+            Regex("""$OTP_WORD ?(?:is|:|-|=) ?$CODE"""),
+            // "OTP for txn of Rs.2,500.00 on card 4821 is 123456"
+            Regex("""$OTP_WORD (?:for|to) [^\n]{0,100}? is:? $CODE"""),
+            // "Use one-time password 4411 to log in", "enter OTP 123456"
+            Regex("""\b(?:use|enter) (?:the |your )?$OTP_WORD:? $CODE"""),
+        )
         val PROMO = Regex(
             """pre-?approved|apply now|click here|limited period|\bhurry\b|offer valid|exclusive offer|get up to|""" +
                 """\bupto [0-9]+% off|loan of up to|eligible for a\b|upgrade now|avail now|shop now|book now|\buse code\b|""" +
                 """\bwin\b|congratulations! you are eligible|instant loan""",
         )
+        val TXN_VERB = Regex(
+            """\b(?:spent|debited|credited|withdrawn|paid|sent|received|deposited|refunded|reversed|charged|purchase|txn of|transaction of)\b""",
+        )
+        val INSTRUMENT_WORD = Regex("""\b(?:card|cards|cc|a/c|ac|acct|account|vpa|upi)\b""")
         val MONEY = Regex("""(?:\brs\.?|\binr|₹|\busd|\beur|\bgbp|\baed) ?[0-9]|[0-9][0-9,]*\.[0-9]{2}\b|[0-9] ?(?:inr|rs\b)""")
 
         val RULES = listOf(

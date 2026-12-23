@@ -1,0 +1,207 @@
+{
+  "samples_format": 1,
+  "samples": [
+    {
+      "template_id": "hdfc-cc-spend-v1",
+      "sender": "AD-HDFCBK-S",
+      "received_at": "2026-12-20T19:42:40+05:30",
+      "sms": "Spent Rs.1,249.00 On HDFC Bank Card 4821 At ..SAMPLE BOOKSTORE On 2026-12-20:19:42:11.Not You? To Block+Reissue Call 18000000000/SMS BLOCK CC 4821 to 9000000000",
+      "fields": {
+        "amount": 124900,
+        "card_last4": "4821",
+        "merchant": "..SAMPLE BOOKSTORE",
+        "txn_date": "2026-12-20",
+        "txn_time": "19:42:11"
+      },
+      "description": ""
+    },
+    {
+      "template_id": "hdfc-cc-spend-v1",
+      "sender": "VM-HDFCBK-S",
+      "received_at": "2026-12-21T08:05:00+05:30",
+      "sms": "Spent Rs.89 On HDFC Bank Card 4821 At ACME METRO RAIL On 2026-12-21:08:04:30.Not You? To Block+Reissue Call 18000000000/SMS BLOCK CC 4821 to 9000000000",
+      "fields": {
+        "amount": 8900,
+        "card_last4": "4821",
+        "merchant": "ACME METRO RAIL",
+        "txn_date": "2026-12-21",
+        "txn_time": "08:04:30"
+      },
+      "description": "Whole-rupee amount."
+    },
+    {
+      "template_id": "hdfc-upi-debit-v1",
+      "sender": "AD-HDFCBK-S",
+      "received_at": "2026-12-12T13:10:00+05:30",
+      "sms": "Sent Rs.450.00\nFrom HDFC Bank A/C *1234\nTo SAMPLE CAFE\nOn 12/12/26\nRef 612345678901\nNot You?\nCall 18000000000/SMS BLOCK UPI to 9000000000",
+      "fields": {
+        "amount": 45000,
+        "account_suffix": "1234",
+        "merchant": "SAMPLE CAFE",
+        "txn_date": "2026-12-12",
+        "upi_ref": "612345678901"
+      },
+      "description": "Multi-line message; line breaks become single spaces."
+    },
+    {
+      "template_id": "hdfc-cc-upi-spend-v1",
+      "sender": "AD-HDFCBK-S",
+      "received_at": "2026-12-14T10:00:00+05:30",
+      "sms": "Sent Rs.35.00\nFrom HDFC Bank Card x7788\nTo SAMPLE TEA STALL\nOn 14/12/26\nRef 634512345678\nNot You?\nCall 18000000000/SMS BLOCK CC 7788 to 9000000000",
+      "fields": {
+        "amount": 3500,
+        "card_last4": "7788",
+        "merchant": "SAMPLE TEA STALL",
+        "txn_date": "2026-12-14",
+        "upi_ref": "634512345678"
+      },
+      "description": ""
+    },
+    {
+      "template_id": "hdfc-cc-upi-txn-v1",
+      "sender": "JM-HDFCBK-S",
+      "received_at": "2026-11-16T21:38:00+05:30",
+      "sms": "A transaction of Rs. 2,379.11 was made using your HDFC Bank Sample Play Credit Card at payee.travel@axis via UPI 600011122233 on 16/11/26 at 21:37. Not you? Block your Card: https://example.invalid/b or SMS BLOCKPCC 5521 to 9000000000",
+      "fields": {
+        "amount": 237911,
+        "vpa": "payee.travel@axis",
+        "upi_ref": "600011122233",
+        "txn_date": "2026-11-16",
+        "txn_time": "21:37:00",
+        "card_last4": "5521"
+      },
+      "description": ""
+    },
+    {
+      "template_id": "hdfc-acct-upi-debit-v1",
+      "sender": "VM-HDFCBK-S",
+      "received_at": "2026-12-20T09:00:00+05:30",
+      "sms": "Rs.500.00 debited from A/c XX1234 on 20-Dec-26 to Sample.Shop@okaxis (UPI Ref No 612398765432)",
+      "fields": {
+        "amount": 50000,
+        "account_suffix": "1234",
+        "txn_date": "2026-12-20",
+        "vpa": "sample.shop@okaxis",
+        "upi_ref": "612398765432"
+      },
+      "description": "VPA is lower-cased on output."
+    },
+    {
+      "template_id": "hdfc-acct-neft-credit-v1",
+      "sender": "AD-HDFCBK-S",
+      "received_at": "2026-12-01T10:30:00+05:30",
+      "sms": "Update! INR 1,500.00 deposited in HDFC Bank A/c XX9999 on 01-DEC-26 for NEFT Cr-SAMP0000001-SAMPLE EMPLOYER-SAMPLE PERSON-SAMPN000000001.Avl bal INR 18,500.00. Cheque deposits in A/C are subject to clearing",
+      "fields": {
+        "amount": 150000,
+        "account_suffix": "9999",
+        "txn_date": "2026-12-01",
+        "available_balance": 1850000
+      },
+      "description": ""
+    },
+    {
+      "template_id": "hdfc-acct-deposit-v1",
+      "sender": "AD-HDFCBK-S",
+      "received_at": "2026-12-01T11:00:00+05:30",
+      "sms": "Update! INR 2,000.00 deposited in HDFC Bank A/c XX1111 on 01-DEC-26 for rent due on 01-DEC-26.Avl bal INR 9,000.00",
+      "fields": {
+        "amount": 200000,
+        "account_suffix": "1111",
+        "txn_date": "2026-12-01",
+        "available_balance": 900000
+      },
+      "description": "Non-NEFT deposit falls through to the generic template."
+    },
+    {
+      "template_id": "hdfc-cc-reversal-v1",
+      "sender": "AD-HDFCBK-S",
+      "received_at": "2026-12-21T05:21:00+05:30",
+      "sms": "Transaction Reversed!On HDFC Bank CREDIT Card xx4821 Amt: Rs.862.16 By SAMPLE ONLINE STORE        000 On 2026-12-21:05:20:26",
+      "fields": {
+        "card_last4": "4821",
+        "amount": 86216,
+        "merchant": "SAMPLE ONLINE STORE 000",
+        "txn_date": "2026-12-21",
+        "txn_time": "05:20:26"
+      },
+      "description": "Padding spaces in the merchant collapse to one."
+    },
+    {
+      "template_id": "hdfc-netbanking-payment-v1",
+      "sender": "AD-HDFCBK-S",
+      "received_at": "2026-12-05T16:00:00+05:30",
+      "sms": "Payment Successful! Rs. 3,456.70 from A/c ****4321 to SAMPLEPOWERCO via HDFC Bank NetBanking. Not you?Call 18000000000",
+      "fields": {
+        "amount": 345670,
+        "account_suffix": "4321",
+        "merchant": "SAMPLEPOWERCO"
+      },
+      "description": ""
+    },
+    {
+      "template_id": "hdfc-cc-payment-received-v1",
+      "sender": "AD-HDFCBK-S",
+      "received_at": "2026-12-18T12:00:00+05:30",
+      "sms": "DEAR CARDMEMBER, PAYMENT OF Rs. 15,000.00 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 4821 ON 18-12-2026. YOUR AVAILABLE LIMIT IS Rs. 1,85,000.00",
+      "fields": {
+        "amount": 1500000,
+        "card_last4": "4821",
+        "txn_date": "2026-12-18"
+      },
+      "description": ""
+    },
+    {
+      "template_id": "hdfc-cc-statement-v1",
+      "sender": "AD-HDFCBK-S",
+      "received_at": "2026-12-12T09:00:00+05:30",
+      "sms": "HDFC Bank Credit Card XX4821 Statement: Total Amt Due Rs.34,567.80, Min Amt Due Rs.1,730.00, Payment Due Date 01-JAN-27. Pay via NetBanking or the app.",
+      "fields": {
+        "card_last4": "4821",
+        "total_due": 3456780,
+        "minimum_due": 173000,
+        "due_date": "2027-01-01"
+      },
+      "description": ""
+    },
+    {
+      "template_id": "hdfc-cc-due-reminder-v1",
+      "sender": "AD-HDFCBK-S",
+      "received_at": "2026-12-28T09:00:00+05:30",
+      "sms": "Payment of Rs.34,567.80 for HDFC Bank Credit Card XX4821 is due on 01-JAN-27. Minimum Amount Due: Rs.1,730.00. Please ignore if paid.",
+      "fields": {
+        "total_due": 3456780,
+        "card_last4": "4821",
+        "due_date": "2027-01-01",
+        "minimum_due": 173000
+      },
+      "description": ""
+    },
+    {
+      "template_id": "hdfc-cc-reward-points-v1",
+      "sender": "AD-HDFCBK-S",
+      "received_at": "2026-12-20T09:00:00+05:30",
+      "sms": "Congratulations! 500 Reward Points have been credited to your HDFC Bank Credit Card XX4821 on 20-12-2026. Total Reward Points: 12,345",
+      "fields": {
+        "points": 500,
+        "card_last4": "4821",
+        "txn_date": "2026-12-20",
+        "points_balance": 12345
+      },
+      "description": ""
+    },
+    {
+      "template_id": null,
+      "sender": "AX-HDFCBN-P",
+      "received_at": "2026-12-10T12:00:00+05:30",
+      "sms": "More spends, smaller payments. Convert Rs.3619 spent on your HDFC Bank Credit Card ending xx4821 to SmartEMI: https://example.invalid/a T&C",
+      "description": "Promotional header HDFCBN has no templates, so nothing matches."
+    },
+    {
+      "template_id": null,
+      "sender": "AD-HDFCBK-S",
+      "received_at": "2026-12-10T12:00:00+05:30",
+      "sms": "123456 is your OTP for a transaction of Rs.1,249.00 at SAMPLE BOOKSTORE on HDFC Bank Card 4821. Do not share it with anyone.",
+      "description": "OTP quoting an amount and card must not match a spend template."
+    }
+  ]
+}

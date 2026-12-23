@@ -21,11 +21,15 @@ import app.cccompare.core.ports.Scrubber
  * 6. card and account digits, masked (`XX1234`) or after a card or account keyword; a digit string already
  *    classified elsewhere in the message gets the same class (`SMS BLOCK 1234`)
  * 7. bare decimal amounts, long digit runs and mixed letter-digit codes (`{AMT}`/`{BAL}`, `{REF}`)
- * 8. names and merchants after `at`, `to`, `from`, `by`, `towards`, `on` (upper-case only), `Dear`, `; X credited`
+ * 8. names and merchants: the payee of a slash-delimited UPI info string (`UPI/P2P/<ref>/<payee>`, where the
+ *    `P2P`/`P2M` channel code stays literal), a salutation (`Dear`, `Hi`, `Hello`, `Hey`), `; X credited`, and
+ *    text after `at`, `to`, `from`, `by`, `towards`, `on` (upper-case only). After `to`/`from`/`by` a lower-case
+ *    payee is accepted too when the sentence is about a transfer (UPI, sent, credited, ...).
  * 9. every remaining number becomes `{NUM}`, and finally every remaining digit of any script does too.
  *
- * Step 9 means the scrubbed text contains no digit at all outside placeholder names, which is stronger than the
- * "no run of 4 or more ASCII digits" postcondition the pipeline and the API check. Names in free text can still be
+ * Step 9 means the scrubbed text contains no digit outside placeholder names and the fixed UPI channel codes
+ * (`P2P`, `P2M`, `P2A`), which is stronger than the "no run of 4 or more ASCII digits" postcondition the pipeline
+ * and the API check. Names in free text can still be
  * missed by rules; that is why the user previews the result (D42).
  *
  * Pure and deterministic. Never throws: if a rule fails unexpectedly the scrubber falls back to replacing every
@@ -71,6 +75,11 @@ class RuleScrubber : Scrubber {
             if (start < 0 || end > text.length || start >= end) return false
             for (i in start until end) if (taken[i]) return false
             return true
+        }
+
+        /** Keeps [start, end) as literal text: no later rule may replace it. */
+        fun protect(start: Int, end: Int) {
+            if (isFree(start, end)) for (i in start until end) taken[i] = true
         }
 
         fun claim(placeholder: Placeholder, start: Int, end: Int, rendered: String = "{${placeholder.token}}"): Boolean {
@@ -284,7 +293,8 @@ class RuleScrubber : Scrubber {
         }
 
         fun names() {
-            for (m in DEAR.findAll(text)) {
+            upiInfoPayees()
+            for (m in SALUTATION.findAll(text)) {
                 val g = m.groups[1] ?: continue
                 val name = g.value.trimEnd(' ', '.')
                 if (name.lowercase() in GENERIC_SALUTATIONS || name.length < 2) continue
@@ -301,7 +311,7 @@ class RuleScrubber : Scrubber {
                 val start = m.range.last + 1
                 val end = candidateEnd(start) ?: continue
                 val cand = text.substring(start, end)
-                if (!acceptCandidate(trigger, cand)) continue
+                if (!acceptCandidate(trigger, cand, transferContext(m.range.first))) continue
                 val kind = when (trigger) {
                     "at", "towards", "on" -> Placeholder.MERCHANT
                     else -> if (isUpper(cand) || BUSINESS_WORD.containsMatchIn(cand)) Placeholder.MERCHANT else Placeholder.NAME
@@ -310,14 +320,44 @@ class RuleScrubber : Scrubber {
             }
         }
 
+        /**
+         * `UPI/P2P/612345678901/Sunita Devi/...`, `UPI/P2M/<ref>/ACME STORE`: the channel code stays literal, a
+         * reference with digits becomes `{REF}`, and the payee segment becomes `{NAME}` (P2P, P2A) or `{MERCHANT}`
+         * (P2M, or an upper-case payee with a business word), whatever its case.
+         */
+        private fun upiInfoPayees() {
+            for (m in UPI_INFO.findAll(text)) {
+                val channel = m.groups["ch"]
+                if (channel != null) protect(channel.range.first, channel.range.last + 1)
+                val ref = m.groups["ref"]!!
+                if (ref.value.any { it in '0'..'9' }) claim(Placeholder.REF, ref.range.first, ref.range.last + 1)
+                val start = m.range.last + 1
+                if (start >= text.length || !isFree(start, start + 1)) continue
+                val end = candidateEnd(start, extraStops = "/") ?: continue
+                val cand = text.substring(start, end)
+                if (cand.count { it.isLetter() } < 2 || excluded(cand)) continue
+                val ch = channel?.value?.uppercase()
+                val kind = when {
+                    ch == "P2M" -> Placeholder.MERCHANT
+                    ch == null && isUpper(cand) && BUSINESS_WORD.containsMatchIn(cand) -> Placeholder.MERCHANT
+                    else -> Placeholder.NAME
+                }
+                claim(kind, start, end)
+            }
+        }
+
+        /** True when the sentence up to [pos] is about moving money, where a lower-case word after `to` is a payee. */
+        private fun transferContext(pos: Int): Boolean =
+            TRANSFER_WORD.containsMatchIn(text.substring(maxOf(sentenceStart(pos), pos - 120), pos))
+
         /** End (exclusive, trimmed) of a name starting at [start], or null if there is none or it runs too long. */
-        private fun candidateEnd(start: Int): Int? {
+        private fun candidateEnd(start: Int, extraStops: String = ""): Int? {
             var i = start
             var stop = -1
             while (i < text.length) {
                 val c = text[i]
                 if (taken[i]) { stop = i; break }
-                if (c in HARD_STOPS) { stop = i; break }
+                if (c in HARD_STOPS || c in extraStops) { stop = i; break }
                 if (c == '.' && (i + 1 == text.length || text[i + 1] == ' ')) { stop = i; break }
                 if (c == ' ') {
                     if (i + 1 < text.length && text[i + 1] == '-') { stop = i; break }
@@ -337,7 +377,7 @@ class RuleScrubber : Scrubber {
             return if (end > start) end else null
         }
 
-        private fun acceptCandidate(trigger: String, cand: String): Boolean {
+        private fun acceptCandidate(trigger: String, cand: String, transfer: Boolean): Boolean {
             if (cand.count { it.isLetter() } < 2) return false
             if (!cand[0].isLetter()) return false
             if (excluded(cand)) return false
@@ -346,7 +386,7 @@ class RuleScrubber : Scrubber {
                 "on" -> isUpper(cand) && cand.count { it.isLetter() } >= 3
                 "at" -> first !in AT_STOP_FIRST
                 "towards" -> true
-                else -> cand[0].isUpperCase()
+                else -> cand[0].isUpperCase() || (transfer && first !in LOWER_PAYEE_STOP_FIRST)
             }
         }
 
@@ -467,7 +507,21 @@ class RuleScrubber : Scrubber {
         val MIXED_CODE = Regex("""(?<![A-Za-z0-9])(?=[A-Za-z0-9]*[0-9])(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{6,40}(?![A-Za-z0-9])""")
         val ANY_NUMBER = Regex("""[0-9]{1,3}(?:,[0-9]{2,3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?""")
 
-        val DEAR = Regex("""\bDear ([A-Z][A-Za-z.' ]{0,40}?)(?=[,:!]| -|$)""")
+        val SALUTATION = Regex("""(?i)\b(?:dear|hi|hello|hey) ([A-Za-z][A-Za-z.' ]{0,40}?)(?=[,:!]| -|$)""")
+        val UPI_INFO = Regex(
+            """(?i)(?<![A-Za-z])(?:upi|imps|neft)/(?:(?<ch>p2p|p2m|p2a)/)?(?<ref>[A-Za-z0-9]{4,40})/""",
+        )
+        val TRANSFER_WORD = Regex(
+            """(?i)\b(?:upi|vpa|imps|neft|rtgs|sent|send|transferred|transfer|paid|credited|debited|received|remitted)\b""",
+        )
+
+        /** First words after `to`/`from`/`by` that start ordinary wording, not a lower-case payee. */
+        val LOWER_PAYEE_STOP_FIRST = setOf(
+            "a", "an", "any", "anyone", "be", "pay", "avoid", "know", "report", "block", "dispute", "check", "view",
+            "get", "other", "another", "registered", "linked", "savings", "current", "receive", "help", "stop",
+            "continue", "reach", "contact", "unblock", "raise", "us", "you", "it", "them", "him", "her", "all",
+            "date", "today", "verify", "confirm", "login", "log", "change", "update",
+        )
         val CREDITED_PAYEE = Regex("""[;,] ([A-Z][A-Za-z.' ]{1,40}?) credited\b""")
         val NAME_TRIGGER = Regex("""(?<![A-Za-z/])(at|At|AT|towards|Towards|TOWARDS|to|To|TO|from|From|FROM|by|By|BY|on|On|ON) """)
         val WORD_AT = Regex("""[A-Za-z/&]+""")
@@ -497,7 +551,8 @@ class RuleScrubber : Scrubber {
         )
         val GENERIC_SALUTATIONS = setOf(
             "customer", "cardholder", "card holder", "cardmember", "card member", "sir", "madam", "sir/madam", "user",
-            "member", "valued customer", "client", "patron", "investor", "applicant", "subscriber",
+            "member", "valued customer", "client", "patron", "investor", "applicant", "subscriber", "there", "all",
+            "team", "friend", "folks", "everyone",
         )
 
         fun isUpper(s: String): Boolean = s.any { it.isLetter() } && s.none { it.isLowerCase() }

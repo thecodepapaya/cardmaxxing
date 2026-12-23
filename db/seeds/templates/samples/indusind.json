@@ -1,0 +1,85 @@
+{
+  "samples_format": 1,
+  "samples": [
+    {
+      "template_id": "indusind-cc-spend-v1",
+      "sender": "VM-INDUSB-S",
+      "received_at": "2026-12-14T16:22:00+05:30",
+      "sms": "INR 1,250.00 spent on IndusInd Card XX1234 on 14-12-2026 04:21:45 pm at SAMPLE GROCER. Avl Lmt: INR 48,750.00. To dispute, call 18000000000/SMS BLOCK 1234 to 9000000000",
+      "fields": {
+        "amount": 125000,
+        "card_last4": "1234",
+        "txn_date": "2026-12-14",
+        "txn_time": "16:21:45",
+        "merchant": "SAMPLE GROCER",
+        "available_limit": 4875000
+      },
+      "description": ""
+    },
+    {
+      "template_id": "indusind-cc-refund-v1",
+      "sender": "JD-INDUSB-S",
+      "received_at": "2026-12-11T10:00:00+05:30",
+      "sms": "Dear Customer, refund of INR 250 from Sample Foods Limited has been credited to your IndusInd Bank Credit Card XXXX5678 on 11-Dec-26 and the refund amount has been adjusted against the outstanding on your card account - IndusInd Bank",
+      "fields": {
+        "amount": 25000,
+        "merchant": "Sample Foods Limited",
+        "card_last4": "5678",
+        "txn_date": "2026-12-11"
+      },
+      "description": ""
+    },
+    {
+      "template_id": "indusind-upi-debit-v1",
+      "sender": "AD-INDUSB-S",
+      "received_at": "2026-12-10T10:00:00+05:30",
+      "sms": "A/c *XX1234 debited by Rs 1234.00 towards sample.payee@icici. RRN: 610048500000. Not You? call 18000000000- IndusInd Bank.",
+      "fields": {
+        "account_suffix": "1234",
+        "amount": 123400,
+        "vpa": "sample.payee@icici",
+        "upi_ref": "610048500000"
+      },
+      "description": ""
+    },
+    {
+      "template_id": "indusind-upi-credit-v1",
+      "sender": "JK-INDUSB-S",
+      "received_at": "2026-12-10T10:00:00+05:30",
+      "sms": "A/C *XX1234 credited by Rs 25000.00 from sample.payer@ybl. RRN:610048500001. Avl Bal:105502.12. Not you? Call 18000000000 - IndusInd bank.",
+      "fields": {
+        "account_suffix": "1234",
+        "amount": 2500000,
+        "vpa": "sample.payer@ybl",
+        "upi_ref": "610048500001",
+        "available_balance": 10550212
+      },
+      "description": ""
+    },
+    {
+      "template_id": "indusind-debit-card-purchase-v1",
+      "sender": "VM-INDUSB-T",
+      "received_at": "2026-12-10T10:00:00+05:30",
+      "sms": "INR 1,101.53 debited from your A/C 201***123456 towards Debit Card Purchase. Avl BAL INR 400.20 - Not you? Call 18000000000 to report issue - IndusInd Bank.",
+      "fields": {
+        "amount": 110153,
+        "account_suffix": "123456",
+        "available_balance": 40020
+      },
+      "description": ""
+    },
+    {
+      "template_id": "indusind-balance-v1",
+      "sender": "JM-INDUSB-S",
+      "received_at": "2026-12-05T04:11:00+05:30",
+      "sms": "Your A/C 2134***12345 has Avl BAL of INR 1,234.56 as on 05/12/26 04:10 AM. Download the app from PlayStore - IndusInd Bank",
+      "fields": {
+        "account_suffix": "12345",
+        "available_balance": 123456,
+        "txn_date": "2026-12-05",
+        "txn_time": "04:10:00"
+      },
+      "description": ""
+    }
+  ]
+}

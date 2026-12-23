@@ -206,7 +206,7 @@ class FakePipeline(
     val processed = mutableListOf<Triple<IncomingSms, ParseMode, Boolean>>()
     val reparsed = mutableListOf<List<RawSmsId>>()
     val retried = mutableListOf<Pair<RawSmsId, ParseMode>>()
-    var onRetry: (RawSmsId, ParseMode) -> ParseOutcome? = { id, _ -> parsed(id) }
+    var onRetry: suspend (RawSmsId, ParseMode) -> ParseOutcome? = { id, _ -> parsed(id) }
 
     override suspend fun process(sms: IncomingSms, mode: ParseMode): ParseOutcome {
         processed += Triple(sms, mode, currentCoroutineContext()[DeferSlowStages] != null)

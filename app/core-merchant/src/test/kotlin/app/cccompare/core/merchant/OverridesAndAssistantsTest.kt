@@ -91,6 +91,38 @@ class OverridesAndAssistantsTest {
     }
 
     @Test
+    fun `a merchant named in a non-Latin script has a key and can be corrected`() {
+        val n = DefaultMerchantNormaliser(categories)
+        val key = n.key("RAZ*किराना भंडार MUMBAI")
+        assertEquals("किराना भंडार", key)
+        assertNull(n.category(key, null))
+        assertEquals("किराना भंडार", n.correct("किराना भंडार", "groceries"))
+        assertEquals("groceries", n.category(n.key("किराना  भंडार"), null))
+    }
+
+    @Test
+    fun `a correction does not spread to unrelated merchants through a cut place`() {
+        val n = DefaultMerchantNormaliser(categories)
+        assertEquals("hotel delhi", n.correct("HOTEL DELHI", "travel"))
+        assertNull(n.category(n.key("HOTEL MUMBAI"), null))
+        assertEquals("travel", n.category(n.key("HOTEL DELHI"), null))
+    }
+
+    @Test
+    fun `a correction made on an alias applies to the canonical merchant`() {
+        val n = DefaultMerchantNormaliser(categories)
+        assertEquals("amazon", n.correct("AMAZON SELLER SERVICES PVT LTD", "groceries"))
+        assertEquals("groceries", n.category(n.key("AMZN MKTP IN"), null))
+    }
+
+    @Test
+    fun `a category the installed catalog lacks is unknown`() {
+        // The sample snapshot has no jewellery category; the rules' answer is discarded rather than stored.
+        val n = DefaultMerchantNormaliser(categories)
+        assertNull(n.category(n.key("TANISHQ"), null))
+    }
+
+    @Test
     fun `category result validates confidence`() {
         assertThrows(IllegalArgumentException::class.java) { CategoryResult("fuel", 1.5, CategorySource.NONE) }
     }

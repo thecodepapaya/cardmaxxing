@@ -74,15 +74,19 @@ class ScrubberPropertyTest {
         val phone: String,
         val vpa: String,
         val merchant: String,
+        val name: String,
         val date: String,
         val time: String,
     ) {
         /** Values that must never survive scrubbing. Short account digits are checked through the digit rule. */
-        fun secrets(): List<String> = listOf(amount, balance, card, ref, phone, vpa, date, time) +
+        fun secrets(): List<String> = listOf(amount, balance, card, ref, phone, vpa, date, time, name) +
             (if (acct.length >= 4) listOf(acct) else emptyList())
 
         companion object {
             private val MERCHANTS = listOf("ACME STORE", "BLUE KETTLE CAFE", "SAMPLE MART", "TEST TRAVELS", "DEMO FOODS")
+            private val NAMES = listOf(
+                "Sunita Devi", "Neha Joshi", "amit kumar", "Ravi Sharma", "priya nair", "TEST PAYEE", "Kiran Rao",
+            )
             private val VPA_DOMAINS = listOf("oksample", "ybl", "okdemo", "testbank")
             private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
@@ -98,6 +102,7 @@ class ScrubberPropertyTest {
                     phone = "9" + digits(r, 9),
                     vpa = "user" + digits(r, 3) + "@" + VPA_DOMAINS.random(r),
                     merchant = MERCHANTS.random(r),
+                    name = NAMES.random(r),
                     date = when (r.nextInt(4)) {
                         0 -> "${pad(r.nextInt(1, 29))}-${pad(r.nextInt(1, 13))}-20${pad(r.nextInt(20, 30))}"
                         1 -> "${pad(r.nextInt(1, 29))}-${MONTHS.random(r)}-${pad(r.nextInt(20, 30))}"
@@ -136,6 +141,11 @@ class ScrubberPropertyTest {
             { v -> "Acct XX${v.acct} debited with INR ${v.amount}/- on ${v.date}; Avl Bal: INR ${v.balance}. Call ${v.phone}" },
             { v -> "Payment of ${v.amount} INR received on card **${v.card} at ${v.time}. Outstanding Rs. ${v.balance}" },
             { v -> "Rs.${v.amount} sent to ${v.vpa} from Sample Bank a/c ${v.acct} on ${v.date}. RRN ${v.ref}" },
+            { v -> "Amt Rs ${v.amount} debited from A/c XX${v.acct} on ${v.date} Info: UPI/P2P/${v.ref}/${v.name}" },
+            { v -> "Hi ${v.name}, Rs. ${v.amount} credited to your A/c XX${v.acct} on ${v.date}. Avl Bal Rs ${v.balance}" },
+            { v -> "Rs ${v.amount} sent to ${v.name} on ${v.date} from A/c XX${v.acct}. UPI Ref ${v.ref}" },
+            { v -> "Dear ${v.name}, Rs.${v.amount} received from ${v.name} via UPI on ${v.date} ${v.time}" },
+            { v -> "INR ${v.amount} debited. Info: UPI/P2M/${v.ref}/${v.merchant}/Payment. Avl Bal INR ${v.balance}" },
         )
     }
 }

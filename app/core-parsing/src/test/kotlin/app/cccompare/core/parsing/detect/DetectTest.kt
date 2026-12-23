@@ -117,6 +117,32 @@ class KeywordEventDetectorTest {
     }
 
     @Test
+    fun `transactional messages with security or promotional footers are still events`() {
+        mapOf(
+            "Rs.500.00 spent on Sample Bank Card XX4821 at ACME STORE on 21-12-26. Never share your OTP with anyone" to EventType.SPEND,
+            "INR 1,200.00 debited from A/c XX345 on 21-12-26. Do not share OTP/PIN with anyone" to EventType.SPEND,
+            "Rs 250 spent on card 4821. To dispute click here https://example.com/d" to EventType.SPEND,
+            "Rs 99 spent on your card XX4821 at ACME STORE. Win exciting rewards!" to EventType.SPEND,
+            "Rs.1,000.00 credited to A/c XX4417. Never share OTP, PIN or CVV. Apply now for a pre-approved loan" to EventType.PAYMENT_RECEIVED,
+        ).forEach { (sms, type) ->
+            val d = detector.detect("SAMPLE", sms)
+            assertTrue(d.likelyEvent, sms)
+            assertEquals(type, d.type, sms)
+        }
+    }
+
+    @Test
+    fun `otp delivery shapes are not events`() {
+        listOf(
+            "Your OTP is 482113 for login. Valid for 5 mins.",
+            "OTP: 773120 for txn on card XX4821. Do not share.",
+            "OTP for txn of Rs.2,500.00 on card XX4821 at SAMPLE SHOP is 551902. Do not share.",
+            "Use 9182 as your verification code for Rs.10.00 debit on A/c XX345.",
+            "Enter OTP 662211 to complete your purchase of Rs 4,999.00 on card 4821",
+        ).forEach { sms -> assertFalse(detector.detect("SAMPLE", sms).likelyEvent, sms) }
+    }
+
+    @Test
     fun `sender rules`() {
         val sms = "Rs.250.00 debited from Sample Credit Card XX7712."
         assertFalse(detector.detect("", sms).likelyEvent)

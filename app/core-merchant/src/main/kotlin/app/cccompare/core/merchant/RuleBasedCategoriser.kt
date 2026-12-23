@@ -14,7 +14,8 @@ package app.cccompare.core.merchant
  *      against a longer name, because SMS truncates merchant names (`swiggy instama`): [TRUNCATED].
  *
  *    The longest name wins, then the higher confidence. A null-category name (a blocker) that wins makes the
- *    result unknown and stops the keyword step. Two different categories tied on both is unknown.
+ *    result unknown and stops the keyword step. Two different categories tied on both is unknown. A one-word
+ *    name that is not the whole key is vetoed (unknown) when the key also holds a keyword of another category.
  * 2. **Keywords.** Each category scores the summed length of its keyword phrases found in the key. One category
  *    alone: [KEYWORD_ALONE]. Several: the top score wins with [KEYWORD_CONTESTED] if it is strictly higher, else
  *    unknown.
@@ -84,6 +85,11 @@ class RuleBasedCategoriser internal constructor(private val c: CompiledRules) : 
                 it.name.category != best.name.category
         }
         if (tiedOther || best.name.category == null) return CategoryResult(null, 0.0, CategorySource.NONE, best.name.key)
+        // A one-word name found inside a longer key (`shell` in `shell beach cafe`) is vetoed by a keyword of
+        // another category: the word may be part of an unrelated name.
+        if (best.name.tokens.size == 1 && best.confidence < EXACT && keywordScores(key).keys.any { it != best.name.category }) {
+            return CategoryResult(null, 0.0, CategorySource.NONE, best.name.key)
+        }
         return CategoryResult(best.name.category, best.confidence, CategorySource.DICTIONARY, best.name.key)
     }
 
@@ -97,9 +103,24 @@ class RuleBasedCategoriser internal constructor(private val c: CompiledRules) : 
     }
 
     private fun keywords(key: String): CategoryResult? {
+        val longest = HashMap<String, CompiledRules.Term>()
+        val score = keywordScores(key, longest)
+        if (score.isEmpty()) return null
+        val ranked = score.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+        val top = ranked.first()
+        val matched = longest[top.key]!!.tokens.joinToString(" ")
+        if (ranked.size == 1) return CategoryResult(top.key, KEYWORD_ALONE, CategorySource.KEYWORD, matched)
+        if (top.value > ranked[1].value) return CategoryResult(top.key, KEYWORD_CONTESTED, CategorySource.KEYWORD, matched)
+        return CategoryResult(null, 0.0, CategorySource.NONE, null)
+    }
+
+    /** Category -> summed length of its keyword phrases in [key]; [longest] collects each category's longest. */
+    private fun keywordScores(
+        key: String,
+        longest: MutableMap<String, CompiledRules.Term> = HashMap(),
+    ): Map<String, Int> {
         val tokens = MerchantText.tokens(key)
         val score = HashMap<String, Int>()
-        val longest = HashMap<String, CompiledRules.Term>()
         for ((i, t) in tokens.withIndex()) {
             for (term in c.termsByFirstToken[t].orEmpty()) {
                 if (i + term.tokens.size <= tokens.size && tokens.subList(i, i + term.tokens.size) == term.tokens) {
@@ -109,13 +130,7 @@ class RuleBasedCategoriser internal constructor(private val c: CompiledRules) : 
                 }
             }
         }
-        if (score.isEmpty()) return null
-        val ranked = score.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
-        val top = ranked.first()
-        val matched = longest[top.key]!!.tokens.joinToString(" ")
-        if (ranked.size == 1) return CategoryResult(top.key, KEYWORD_ALONE, CategorySource.KEYWORD, matched)
-        if (top.value > ranked[1].value) return CategoryResult(top.key, KEYWORD_CONTESTED, CategorySource.KEYWORD, matched)
-        return CategoryResult(null, 0.0, CategorySource.NONE, null)
+        return score
     }
 
     companion object {

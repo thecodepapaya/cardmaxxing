@@ -1,0 +1,67 @@
+{
+  "samples_format": 1,
+  "samples": [
+    {
+      "template_id": "axis-cc-spend-v1",
+      "sender": "AX-AXISBK-S",
+      "received_at": "2026-12-24T17:32:00+05:30",
+      "sms": "Spent INR 623 \nusing Axis Bank Credit Card no. XX1234 on 24-12-26 17:31:29 IST at \nSAMPLE FOOD APP. \nAvl limit: INR 50376.49. Not you? SMS BLOCK 1234 to 9000000000.",
+      "fields": {
+        "currency": "INR",
+        "amount": 62300,
+        "card_last4": "1234",
+        "txn_date": "2026-12-24",
+        "txn_time": "17:31:29",
+        "merchant": "SAMPLE FOOD APP",
+        "available_limit": 5037649
+      },
+      "description": ""
+    },
+    {
+      "template_id": "axis-debit-card-spend-v1",
+      "sender": "JD-AXISBK-S",
+      "received_at": "2026-12-04T13:14:00+05:30",
+      "sms": "INR 209.00 debited from A/c no. XX312225 on SAMPLE GRILL 04-12-2026 13:13:27 IST. Avl bal: INR 10,000.00. Not you? SMS BLOCKCARD XX0023 to 9000000000 - Axis Bank",
+      "fields": {
+        "amount": 20900,
+        "account_suffix": "312225",
+        "merchant": "SAMPLE GRILL",
+        "txn_date": "2026-12-04",
+        "txn_time": "13:13:27",
+        "available_balance": 1000000,
+        "card_last4": "0023"
+      },
+      "description": ""
+    },
+    {
+      "template_id": "axis-upi-debit-v1",
+      "sender": "AD-AXISBK-S",
+      "received_at": "2026-12-12T10:16:00+05:30",
+      "sms": "INR 100.00 debited\nA/c no. XX1234\n12-12-26, 10:15:30\nUPI/P2M/612345678901/SAMPLE STORE\nNot you? SMS BLOCKUPI Cust ID to 9000000000\nAxis Bank",
+      "fields": {
+        "amount": 10000,
+        "account_suffix": "1234",
+        "txn_date": "2026-12-12",
+        "txn_time": "10:15:30",
+        "upi_ref": "612345678901",
+        "merchant": "SAMPLE STORE"
+      },
+      "description": ""
+    },
+    {
+      "template_id": "axis-upi-credit-v1",
+      "sender": "AD-AXISBK-S",
+      "received_at": "2026-12-12T10:16:00+05:30",
+      "sms": "INR 500.00 credited\nA/c no. XX1234\n12-12-26, 10:15:30 IST\nUPI/P2A/612345678902/SAMPLE PERSON\nNot you? SMS BLOCKUPI Cust ID to 9000000000\nAxis Bank",
+      "fields": {
+        "amount": 50000,
+        "account_suffix": "1234",
+        "txn_date": "2026-12-12",
+        "txn_time": "10:15:30",
+        "upi_ref": "612345678902",
+        "merchant": "SAMPLE PERSON"
+      },
+      "description": ""
+    }
+  ]
+}

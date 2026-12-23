@@ -24,6 +24,13 @@ data class MerchantRules(
     @SerialName("legal_suffixes") val legalSuffixes: List<String>,
     /** Cities, states and country codes dropped from the end. */
     val places: List<String>,
+    /**
+     * One key per merchant: canonical dictionary name -> other dictionary names (spellings, legal entities, site
+     * names) of the same merchant. The cleaner returns the canonical name for any of them, so the key matches the
+     * catalog's `eligible_merchants` (`AMAZON SELLER SERVICES` -> `amazon`). Every name here must be in [merchants],
+     * all under one category.
+     */
+    val canonical: Map<String, List<String>> = emptyMap(),
     val merchants: List<MerchantGroup>,
     val keywords: List<KeywordGroup>,
 ) {
@@ -72,6 +79,27 @@ data class MerchantRules(
         for (g in keywords) for (t in g.terms) {
             requireNotNull(MerchantText.basicKey(t)) { "blank keyword in ${g.category}" }
         }
+        val aliasOf = HashMap<String, String>()
+        for ((canon, aliases) in canonical) {
+            val ck = requireNotNull(MerchantText.basicKey(canon)) { "blank canonical name" }
+            require(byCompact.containsKey(MerchantText.compact(ck))) { "canonical '$canon' is not a dictionary name" }
+            for (a in aliases) {
+                val ak = requireNotNull(MerchantText.basicKey(a)) { "blank alias of '$canon'" }
+                val c = MerchantText.compact(ak)
+                require(byCompact.containsKey(c)) { "alias '$a' of '$canon' is not a dictionary name" }
+                require(byCompact[c] == byCompact[MerchantText.compact(ck)]) {
+                    "alias '$a' and canonical '$canon' have different categories"
+                }
+                val prev = aliasOf.put(c, ck)
+                require(prev == null || prev == ck) { "alias '$a' is listed under both '$prev' and '$canon'" }
+            }
+        }
+        for ((canon, _) in canonical) {
+            val c = MerchantText.compact(MerchantText.basicKey(canon)!!)
+            require(aliasOf[c].let { it == null || it == MerchantText.basicKey(canon) }) {
+                "canonical '$canon' is itself an alias of '${aliasOf[c]}'"
+            }
+        }
         val allNoise = gatewayPrefixes + gatewayWords + leadingNoise + legalSuffixes + places
         for (t in allNoise) requireNotNull(MerchantText.basicKey(t)) { "blank noise token" }
     }
@@ -112,6 +140,22 @@ internal class CompiledRules(val rules: MerchantRules) {
 
     /** True when [key] (already in key form) is exactly a dictionary name, compared with or without spaces. */
     fun isKnownName(key: String): Boolean = byKey.containsKey(key) || byCompact.containsKey(MerchantText.compact(key))
+
+    /**
+     * Compact form -> the one key for that merchant: the canonical name from [MerchantRules.canonical], else the
+     * first-listed dictionary name with that compact form (`big basket` and `bigbasket` share one key).
+     */
+    private val canonicalByCompact: Map<String, String> = HashMap<String, String>().also { m ->
+        for (n in names) m.putIfAbsent(n.compact, n.key)
+        for ((canon, aliases) in rules.canonical) {
+            val ck = MerchantText.basicKey(canon)!!
+            m[MerchantText.compact(ck)] = ck
+            for (a in aliases) m[MerchantText.compact(MerchantText.basicKey(a)!!)] = ck
+        }
+    }
+
+    /** The merchant's one key when [key] is a dictionary name, else [key] unchanged. Idempotent. */
+    fun canonical(key: String): String = canonicalByCompact[MerchantText.compact(key)] ?: key
 
     private fun phrases(list: List<String>): List<List<String>> =
         list.mapNotNull { MerchantText.basicKey(it) }.distinct().map { MerchantText.tokens(it) }

@@ -12,11 +12,17 @@ import app.cccompare.core.ports.StoredTemplate
  * Persistence the parse pipeline needs for raw messages, their derived events and the review queue.
  * The Android data layer implements it over the SQLCipher Room database; tests use an in-memory fake.
  * Every write for one message must be atomic (one transaction).
+ *
+ * Not yet listed in phone-data-model.md section 8; it is this module's own persistence port.
  */
 interface RawSmsStore {
     suspend fun find(id: RawSmsId): RawSms?
 
-    /** Step 4 of the parse order: store a likely-event message with status PENDING before any LLM or backend step. */
+    /**
+     * Step 4 of the parse order: store a likely-event message with status PENDING before any LLM or backend step.
+     * Insert-or-ignore on the primary key: the receiver and the inbox backfill can process the same SMS at once, and
+     * the second insert must neither fail nor overwrite the row (or its later status) written by the first.
+     */
     suspend fun insertPending(sms: RawSms)
 
     /** The review item for a message, resolved or not; null if it was never queued. */
@@ -32,7 +38,10 @@ interface RawSmsStore {
     suspend fun saveQueued(sms: RawSms, item: ReviewItem)
 }
 
-/** The phone's template set and its local state (template-format.md sections 10 and 11). */
+/**
+ * The phone's template set and its local state (template-format.md sections 10 and 11).
+ * Not yet listed in phone-data-model.md section 8; it is this module's own persistence port.
+ */
 interface TemplateRepository {
     /** Every stored template with its local state, retired and withdrawn ones included. */
     suspend fun templates(): List<StoredTemplate>
@@ -42,6 +51,9 @@ interface TemplateRepository {
 
     suspend fun saveState(state: TemplateLocalState)
 
-    /** D55: store a template the backend wrote for this phone, with its (fresh) local state. */
+    /**
+     * D55: store a template the backend wrote for this phone, as returned, with its local state: fresh for a new id,
+     * the existing state (same firstSeenAt) when a newer version of a known id replaces the stored one.
+     */
     suspend fun saveDirect(template: SmsTemplate, state: TemplateLocalState)
 }

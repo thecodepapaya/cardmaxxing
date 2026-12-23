@@ -16,16 +16,22 @@ package app.cccompare.core.merchant
  * 4. Leading channel words (`POS`, `ECOM`, `UPI`) are dropped.
  * 5. Trailing reference numbers, company forms (`PVT LTD`), cities, state codes and `IN`/`IND`/`INDIA` are dropped.
  *
+ * A place is cut only when at least two tokens remain or the rest is a dictionary name (`HOTEL DELHI` stays).
  * A dictionary name is never cut further (`AIR INDIA` keeps `india`), nothing is cut to an empty key, and if
- * cleaning would leave nothing the basic key of the whole input is returned. Deterministic and idempotent:
- * `clean(clean(x)) == clean(x)`.
+ * cleaning would leave nothing the basic key of the whole input is returned.
+ *
+ * 6. A key that is, or reduces to, a dictionary name becomes that merchant's one canonical key
+ *    ([MerchantRules.canonical]): `AMAZON SELLER SERVICES PVT LTD`, `AMZN MKTP IN` and `AMAZON.IN` all give
+ *    `amazon`, the key the catalog's `eligible_merchants` uses.
+ *
+ * Deterministic and idempotent: `clean(clean(x)) == clean(x)`.
  */
 class MerchantKeyCleaner internal constructor(private val c: CompiledRules) {
     constructor(rules: MerchantRules = MerchantRules.bundled()) : this(CompiledRules(rules))
 
     fun clean(raw: String?): String? {
         val basic = MerchantText.basicKey(raw) ?: return null
-        if (c.isKnownName(basic)) return basic
+        if (c.isKnownName(basic)) return c.canonical(basic)
         var s = MerchantText.fold(raw!!).trim()
 
         // 1. UPI wrapper or bare VPA.
@@ -59,7 +65,8 @@ class MerchantKeyCleaner internal constructor(private val c: CompiledRules) {
                 tokens.removeAt(tokens.lastIndex)
                 continue
             }
-            var cut = trailingPhrase(tokens, c.legalSuffixes) ?: trailingPhrase(tokens, c.places) ?: break
+            val legalCut = trailingPhrase(tokens, c.legalSuffixes)
+            var cut = legalCut ?: trailingPhrase(tokens, c.places) ?: break
             // `air india ltd` ends in the phrase `india ltd`, but cutting only `ltd` reaches a dictionary name.
             for (k in 1 until cut) {
                 if (c.isKnownName(tokens.subList(0, tokens.size - k).joinToString(" "))) {
@@ -69,9 +76,12 @@ class MerchantKeyCleaner internal constructor(private val c: CompiledRules) {
             }
             val remaining = tokens.subList(0, tokens.size - cut)
             if (MerchantText.compact(remaining.joinToString(" ")).length < MIN_REMAINING) break
+            // A place is cut only when two tokens remain or what remains is a dictionary name, so `HOTEL DELHI`
+            // and `SAMPLE IN` keep their place instead of merging with every other `hotel` or `sample`.
+            if (legalCut == null && remaining.size < 2 && !c.isKnownName(remaining.joinToString(" "))) break
             tokens = remaining.toMutableList()
         }
-        return tokens.joinToString(" ").ifEmpty { null } ?: basic
+        return c.canonical(tokens.joinToString(" ").ifEmpty { null } ?: basic)
     }
 
     /** The name part of a VPA's local part, for categorising (`cred.rent@axisb` -> `cred rent`). Null if generic. */

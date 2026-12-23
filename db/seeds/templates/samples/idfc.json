@@ -1,0 +1,70 @@
+{
+  "samples_format": 1,
+  "samples": [
+    {
+      "template_id": "idfc-cc-spend-v1",
+      "sender": "BM-IDFCBK-S",
+      "received_at": "2026-12-08T13:30:00+05:30",
+      "sms": "Transaction Successful! EUR 50.00 spent on your IDFC FIRST Bank Credit Card ending XX1234 at SAMPLE SHOP EU on 08-DEC-2026 at 01:28 PM Avbl Limit: INR 4074.10 If not done by you, call 18000000000",
+      "fields": {
+        "currency": "EUR",
+        "amount": 5000,
+        "card_last4": "1234",
+        "merchant": "SAMPLE SHOP EU",
+        "txn_date": "2026-12-08",
+        "txn_time": "13:28:00",
+        "available_limit": 407410
+      },
+      "description": ""
+    },
+    {
+      "template_id": "idfc-acct-upi-debit-v1",
+      "sender": "JM-IDFCFB-S",
+      "received_at": "2026-12-15T10:00:00+05:30",
+      "sms": "Your A/c XX4614 debited by Rs. 1,172.06 on 15/12/26; SAMPLE BUS CO credited. RRN 634649910000. Available balance Rs. 9,134.15. Team IDFC FIRST Bank",
+      "fields": {
+        "account_suffix": "4614",
+        "amount": 117206,
+        "txn_date": "2026-12-15",
+        "merchant": "SAMPLE BUS CO",
+        "upi_ref": "634649910000",
+        "available_balance": 913415
+      },
+      "description": ""
+    },
+    {
+      "template_id": "idfc-acct-debit-v1",
+      "sender": "AX-IDFCBK-T",
+      "received_at": "2026-12-06T17:37:00+05:30",
+      "sms": "Your A/C XXXXXXX1234 is debited by INR 68.00 on 06/12/26 17:36. New Bal :INR 5000.00",
+      "fields": {
+        "account_suffix": "1234",
+        "amount": 6800,
+        "txn_date": "2026-12-06",
+        "txn_time": "17:36:00",
+        "available_balance": 500000
+      },
+      "description": ""
+    },
+    {
+      "template_id": "idfc-acct-credit-v1",
+      "sender": "AX-IDFCBK-T",
+      "received_at": "2026-12-01T09:00:00+05:30",
+      "sms": "Your A/C XXXXXXX1234 is credited by INR 125.50 on 01/12/26 for monthly interest. New Bal :INR 15125.50",
+      "fields": {
+        "account_suffix": "1234",
+        "amount": 12550,
+        "txn_date": "2026-12-01",
+        "available_balance": 1512550
+      },
+      "description": "No time; optional group absent."
+    },
+    {
+      "template_id": null,
+      "sender": "BM-IDFCBK-S",
+      "received_at": "2026-12-01T09:00:00+05:30",
+      "sms": "IDFC First Bank: Get 10% cashback offer on all online purchases!",
+      "description": "Offer text does not match."
+    }
+  ]
+}
