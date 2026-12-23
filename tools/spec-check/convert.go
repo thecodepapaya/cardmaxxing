@@ -342,7 +342,7 @@ func (sc *scanner) word(n int) (string, bool) {
 	}
 	w := sc.s[sc.i : sc.i+n]
 	for _, c := range []byte(w) {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
 			return "", false
 		}
 	}

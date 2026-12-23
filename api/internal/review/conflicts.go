@@ -258,7 +258,7 @@ func (s *server) resolveConflict(r *http.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	factID, kind, err := lockOpenConflict(ctx, tx, id)
 	if err != nil {
 		return "", err
@@ -297,7 +297,7 @@ func (s *server) mapLounge(r *http.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	factID, kind, err := lockOpenConflict(ctx, tx, id)
 	if err != nil {
 		return "", err

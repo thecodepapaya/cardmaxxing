@@ -606,7 +606,9 @@ func TestDecodeOutputAndBuild(t *testing.T) {
 		t.Fatalf("built template invalid: %v", err)
 	}
 	var fields map[string]map[string]string
-	json.Unmarshal(tpl.Fields, &fields)
+	if err := json.Unmarshal(tpl.Fields, &fields); err != nil {
+		t.Fatal(err)
+	}
 	if _, ok := fields["amount"]["format"]; ok {
 		t.Error("null format should be omitted")
 	}

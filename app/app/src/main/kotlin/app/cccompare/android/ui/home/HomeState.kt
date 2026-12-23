@@ -56,6 +56,10 @@ data class ContributionRow(
     val shortName: String = cardName,
     /** The part of [why] after the card (catalog-schema.md 4.9 templates), capitalised: `Included with the card`. */
     val reason: String = why,
+    /** Usage the engine appends in brackets, if any: `1 of 2 used`. */
+    val usage: String? = null,
+    /** Faint third line of the row: usage, plus [until] when the cards lapse on different days. */
+    val caption: String? = null,
 )
 
 /** A gated benefit still to be unlocked, so the user sees how far they are. */
@@ -137,16 +141,21 @@ object HomePresenter {
                     why = why,
                     last4 = last4,
                     shortName = if (last4.isNotEmpty()) name.removeSuffix(" x$last4") else name,
-                    reason = noWidow(reasonOf(why)),
+                    reason = noWidow(reasonOf(why).substringBefore(" (")),
+                    usage = usageOf(why),
                 )
             }
             val sharedUntil = cards.map { it.until }.distinct().singleOrNull()
+            val withCaptions = cards.map { c ->
+                c.copy(caption = listOfNotNull(c.usage, c.until.takeIf { sharedUntil == null }).joinToString(" · ").ifEmpty { null }
+                    ?.replaceFirstChar { it.uppercase() })
+            }
             BenefitTotalRow(
                 type = t.benefitType,
                 title = Format.benefitType(t.benefitType),
                 available = t.available,
                 explanation = t.explanation,
-                byCard = cards,
+                byCard = withCaptions,
                 unit = noWidow(noun(t.benefitType, t.available)),
                 summary = when {
                     t.available <= 0 -> "None available right now"
@@ -242,13 +251,15 @@ object HomePresenter {
     /** The reason part of an entitlement explanation (`… on {card}: {reason}`), capitalised; the whole text otherwise. */
     internal fun reasonOf(explanation: String): String {
         val i = explanation.indexOf(": ")
-        var reason = if (i < 0) explanation else explanation.substring(i + 2)
-        // "included with the card (1 of 2 used)" reads better in a row as "… · 1 of 2 used".
-        val open = reason.lastIndexOf(" (")
-        if (open > 0 && reason.endsWith(")")) {
-            reason = reason.substring(0, open) + " · " + reason.substring(open + 2, reason.length - 1).replace(' ', NBSP)
-        }
+        val reason = if (i < 0) explanation else explanation.substring(i + 2)
         return reason.replaceFirstChar { it.uppercase() }
+    }
+
+    /** The bracketed usage the engine appends to an unlocked quota (`… (1 of 2 used)`), or null. */
+    internal fun usageOf(explanation: String): String? {
+        if (!explanation.endsWith(" used)")) return null
+        val open = explanation.lastIndexOf(" (")
+        return if (open < 0) null else explanation.substring(open + 2, explanation.length - 1)
     }
 
     /** `noun(type, n)` of catalog-schema.md 4.9. */

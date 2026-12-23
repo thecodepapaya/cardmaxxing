@@ -75,7 +75,7 @@ func startContainer() error {
 		conn, err := pgx.Connect(ctx, adminURL)
 		if err == nil {
 			err = conn.Ping(ctx)
-			conn.Close(ctx)
+			_ = conn.Close(ctx)
 		}
 		cancel()
 		if err == nil {
@@ -109,7 +109,7 @@ func newTestPool(t *testing.T) *pgxpool.Pool {
 	if err != nil {
 		t.Fatalf("connect admin: %v", err)
 	}
-	defer admin.Close(ctx)
+	defer func() { _ = admin.Close(ctx) }()
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
 		t.Fatalf("create database: %v", err)
 	}
@@ -123,7 +123,7 @@ func newTestPool(t *testing.T) *pgxpool.Pool {
 		if err != nil {
 			return
 		}
-		defer admin.Close(context.Background())
+		defer func() { _ = admin.Close(context.Background()) }()
 		_, _ = admin.Exec(context.Background(), "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
 	})
 	if err := platform.Migrate(ctx, pool, "../../../db/migrations", t.TempDir(), nil); err != nil {
@@ -166,7 +166,7 @@ func TestRegisterEndToEndWithPostgres(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer res.Body.Close()
+		defer func() { _ = res.Body.Close() }()
 		return res.StatusCode, readAll(t, res)
 	}
 
@@ -217,7 +217,9 @@ func TestRegisterEndToEndWithPostgres(t *testing.T) {
 		t.Fatalf("model calls = %d", n)
 	}
 	var cacheRows int
-	pool.QueryRow(ctx, `SELECT count(*) FROM template_generation_requests WHERE served_from_cache AND status = 'succeeded'`).Scan(&cacheRows)
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM template_generation_requests WHERE served_from_cache AND status = 'succeeded'`).Scan(&cacheRows); err != nil {
+		t.Fatal(err)
+	}
 	if cacheRows != 1 {
 		t.Fatalf("cache rows = %d", cacheRows)
 	}
@@ -232,7 +234,9 @@ func TestRegisterEndToEndWithPostgres(t *testing.T) {
 		t.Fatalf("after withdrawal: %d %s", code, body)
 	}
 	var lastErr string
-	pool.QueryRow(ctx, `SELECT error FROM template_generation_requests ORDER BY id DESC LIMIT 1`).Scan(&lastErr)
+	if err := pool.QueryRow(ctx, `SELECT error FROM template_generation_requests ORDER BY id DESC LIMIT 1`).Scan(&lastErr); err != nil {
+		t.Fatal(err)
+	}
 	if lastErr != "withdrawn_template" {
 		t.Fatalf("error column = %q", lastErr)
 	}
@@ -246,7 +250,9 @@ func TestRegisterEndToEndWithPostgres(t *testing.T) {
 		t.Fatalf("invalid output: %d %s", code, body)
 	}
 	var errText string
-	pool.QueryRow(ctx, `SELECT error FROM template_generation_requests ORDER BY id DESC LIMIT 1`).Scan(&errText)
+	if err := pool.QueryRow(ctx, `SELECT error FROM template_generation_requests ORDER BY id DESC LIMIT 1`).Scan(&errText); err != nil {
+		t.Fatal(err)
+	}
 	if !strings.HasPrefix(errText, "T02:") {
 		t.Fatalf("error column = %q", errText)
 	}
@@ -263,7 +269,9 @@ func TestRegisterEndToEndWithPostgres(t *testing.T) {
 		t.Fatalf("unscrubbed: %d", code)
 	}
 	var leaked int
-	pool.QueryRow(ctx, `SELECT count(*) FROM template_generation_requests WHERE scrubbed_text LIKE '%4821%'`).Scan(&leaked)
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM template_generation_requests WHERE scrubbed_text LIKE '%4821%'`).Scan(&leaked); err != nil {
+		t.Fatal(err)
+	}
 	if leaked != 0 {
 		t.Fatal("unscrubbed text stored")
 	}

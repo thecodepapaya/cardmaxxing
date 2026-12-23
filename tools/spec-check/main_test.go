@@ -304,7 +304,7 @@ func TestCatalogAndBenefits(t *testing.T) {
 	// a snapshot that lost snapshot_version must fail, not be skipped
 	write(t, root, catalogFixtures+"/s.json", `{"schema_version":1}`)
 	expectFail(t, Run(root, ""), "catalog", "snapshot_version")
-	os.Remove(filepath.Join(root, catalogFixtures, "s.json"))
+	_ = os.Remove(filepath.Join(root, catalogFixtures, "s.json"))
 	write(t, root, benefitsFixtures+"/01.json", `{"name":"x","as_of":"23/12/2026","events":{}}`)
 	rep := Run(root, "")
 	expectFail(t, rep, "benefits", "missing required key")
@@ -352,7 +352,7 @@ func TestDatabase(t *testing.T) {
 	}
 	write(t, root, migrationsDir+"/0003_c.sql", "ALTER TABLE missing ADD COLUMN x int;")
 	expectFail(t, Run(root, url), "database", "0003_c.sql")
-	os.Remove(filepath.Join(root, migrationsDir, "0003_c.sql"))
+	_ = os.Remove(filepath.Join(root, migrationsDir, "0003_c.sql"))
 	write(t, root, seedsDir+"/t.sql", "INSERT INTO t (nope) VALUES (1);")
 	expectFail(t, Run(root, url), "database", "seed")
 }

@@ -39,7 +39,7 @@ func TestMalformedProviderResponses(t *testing.T) {
 			var calls atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
-				io.WriteString(w, c.body)
+				_, _ = io.WriteString(w, c.body)
 			}))
 			defer srv.Close()
 			cl := noSleep(New("k", srv.URL, "m", nil))
@@ -61,7 +61,7 @@ func TestMalformedProviderResponses(t *testing.T) {
 func TestNonRetryableStatusIsTypedError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
-		io.WriteString(w, `{"error":{"message":"SECRET prompt echo"}}`)
+		_, _ = io.WriteString(w, `{"error":{"message":"SECRET prompt echo"}}`)
 	}))
 	defer srv.Close()
 	_, err := noSleep(New("k", srv.URL, "m", nil)).Chat(context.Background(), platform.ChatRequest{})

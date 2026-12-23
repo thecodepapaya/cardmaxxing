@@ -207,7 +207,7 @@ func (c *Client) try(ctx context.Context, body []byte) (platform.ChatResponse, *
 	if err != nil {
 		return platform.ChatResponse{}, &attemptError{err: unavailable("transport error"), retryable: ctx.Err() == nil}
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes))
 	if err != nil {
 		return platform.ChatResponse{}, &attemptError{err: unavailable("reading response"), retryable: ctx.Err() == nil}

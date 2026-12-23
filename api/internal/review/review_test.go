@@ -41,7 +41,7 @@ func TestMain(m *testing.M) {
 			return m.Run()
 		}
 		id := strings.TrimSpace(string(out))
-		defer exec.Command("docker", "rm", "-f", id).Run()
+		defer func() { _ = exec.Command("docker", "rm", "-f", id).Run() }()
 		portOut, err := exec.Command("docker", "port", id, "5432/tcp").Output()
 		if err != nil {
 			noDocker = "docker port: " + err.Error()

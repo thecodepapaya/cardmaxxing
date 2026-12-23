@@ -32,7 +32,11 @@ class HomePresenterTest {
         val rows = full().headline!!.byCard
         assertEquals(listOf("4401", "5566", "7720"), rows.map { it.last4 })
         assertEquals("Northwind Aurora Credit", rows[0].shortName)
-        assertEquals("Included with the card · 1${nbsp}of${nbsp}2${nbsp}used", rows[0].reason)
+        assertEquals("Included with the${nbsp}card", rows[0].reason)
+        assertEquals("1 of 2 used", rows[0].usage)
+        assertNull(rows[1].usage)
+        assertEquals("1 of 2 used", rows[0].caption)
+        assertNull(rows[1].caption)
         assertEquals("Unlocked by ₹61,000 spend last${nbsp}quarter", rows[2].reason)
         // The verbatim engine text stays available.
         assertTrue(rows[2].why.startsWith("2 domestic airport lounge visits this quarter on Lakeshore Harbor Credit x7720"))
@@ -85,6 +89,8 @@ class HomePresenterTest {
         assertEquals("Card xray", HomePresenter.keepLast4("Card xray"))
         assertEquals("Included with the card", HomePresenter.reasonOf("1 visit this month on A x1: included with the card"))
         assertEquals("No colon here", HomePresenter.reasonOf("no colon here"))
+        assertEquals("1 of 2 used", HomePresenter.usageOf("1 visit this month on A x1: included with the card (1 of 2 used)"))
+        assertNull(HomePresenter.usageOf("1 visit this month on A x1: included with the card"))
         assertEquals("use", HomePresenter.noun(BenefitType.FEE_WAIVER, 1))
         assertEquals("railway lounge visits", HomePresenter.noun(BenefitType.RAILWAY_LOUNGE, 0))
     }

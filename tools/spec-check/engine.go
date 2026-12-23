@@ -514,7 +514,11 @@ func checkTemplateFixture(rep *Report, root string, ts *Schema, path string) {
 			continue
 		}
 		var t Template
-		json.Unmarshal(rt, &t)
+		if err := json.Unmarshal(rt, &t); err != nil {
+			valid = false
+			rep.Fail("template-valid", name, "templates[%d]: %v", i, err)
+			continue
+		}
 		tpls = append(tpls, t)
 	}
 	if !valid {
@@ -568,7 +572,7 @@ func checkTemplateFixture(rep *Report, root string, ts *Schema, path string) {
 	for _, a := range fx.Expected.Attempts {
 		want = append(want, Attempt{a.TemplateID, a.Outcome})
 	}
-	if !reflect.DeepEqual(want, o.Attempts) && !(len(want) == 0 && len(o.Attempts) == 0) {
+	if !reflect.DeepEqual(want, o.Attempts) && (len(want) != 0 || len(o.Attempts) != 0) {
 		fail("attempts differ: fixture says %v, derived %v (order of trial, section 8.2)", want, o.Attempts)
 	}
 	if fx.Expected.Match != (o.Matched != nil) {

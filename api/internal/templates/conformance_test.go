@@ -77,7 +77,7 @@ func TestConformanceFixtures(t *testing.T) {
 			}
 			state := map[string]LocalState{}
 			for id, s := range fx.TemplateState {
-				state[id] = LocalState{FirstSeenAt: s.FirstSeenAt, LastMatchedAt: s.LastMatchedAt}
+				state[id] = LocalState(s)
 			}
 			mode := Mode(fx.Mode)
 			if mode == "" {

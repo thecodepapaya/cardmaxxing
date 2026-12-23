@@ -276,7 +276,7 @@ func (s *Server) modeFor(all string) string {
 	if i := strings.Index(all, MarkerPrefix); i >= 0 {
 		rest := all[i+len(MarkerPrefix):]
 		end := strings.IndexFunc(rest, func(r rune) bool {
-			return !(r >= 'a' && r <= 'z' || r == '-')
+			return (r < 'a' || r > 'z') && r != '-'
 		})
 		if end < 0 {
 			end = len(rest)

@@ -55,7 +55,7 @@ func CheckDatabase(rep *Report, root, url string) {
 		rep.Fail("database", "database url", "cannot connect: %v", err)
 		return
 	}
-	defer conn.Close(context.Background())
+	defer func() { _ = conn.Close(context.Background()) }()
 	if _, err := conn.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
 		rep.Fail("database", "database url", "cannot create scratch schema: %v", err)
 		return
@@ -91,7 +91,8 @@ func applyInTx(ctx context.Context, conn *pgx.Conn, sqlText string) error {
 		return err
 	}
 	if _, err := conn.Exec(ctx, sqlText); err != nil {
-		conn.Exec(context.Background(), "ROLLBACK")
+		// Best effort: the original error is the one worth returning.
+		_, _ = conn.Exec(context.Background(), "ROLLBACK")
 		return err
 	}
 	_, err := conn.Exec(ctx, "COMMIT")

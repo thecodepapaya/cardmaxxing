@@ -142,7 +142,7 @@ func TestConcurrentGenerationSamePattern(t *testing.T) {
 					results <- err.Error()
 					return
 				}
-				defer res.Body.Close()
+				defer func() { _ = res.Body.Close() }()
 				results <- fmt.Sprintf("%d %s", res.StatusCode, readAll(t, res))
 			}(s)
 		}

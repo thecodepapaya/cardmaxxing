@@ -81,7 +81,7 @@ func (f *fixture) get(t *testing.T, path string, headers ...string) (*http.Respo
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(resp.Body)
 	return resp, body
 }
@@ -420,7 +420,7 @@ func TestFixtureSnapshotServedByteForByte(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 	got, _ := io.ReadAll(r.Body)
 	if r.StatusCode != 200 || string(got) != string(content) {
 		t.Fatalf("status %d, bytes equal: %v", r.StatusCode, string(got) == string(content))

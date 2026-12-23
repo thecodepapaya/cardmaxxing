@@ -266,7 +266,7 @@ private fun HeadlineCard(
         }
         total.byCard.forEach { c ->
             Hairline(Modifier.padding(start = Spacing.lg, end = Spacing.lg))
-            ContributionLine(c, showCount = total.byCard.size > 1, showUntil = total.sharedUntil == null, onClick = { onOpenCard(c.instrumentId) })
+            ContributionLine(c, showCount = total.byCard.size > 1, onClick = { onOpenCard(c.instrumentId) })
         }
         if (total.byCard.isEmpty() && total.explanation.isNotEmpty() && !available) {
             Hairline(Modifier.padding(horizontal = Spacing.lg))
@@ -282,11 +282,11 @@ private fun HeadlineCard(
 
 /** One card's share of the headline: glyph, card, the engine's reason, and its count with when it lapses. */
 @Composable
-private fun ContributionLine(c: ContributionRow, showCount: Boolean, showUntil: Boolean, onClick: () -> Unit) {
+private fun ContributionLine(c: ContributionRow, showCount: Boolean, onClick: () -> Unit) {
     ListRow(
         headline = c.shortName,
         supporting = c.reason,
-        caption = if (showUntil) c.until.replaceFirstChar { it.uppercase() } else null,
+        caption = c.caption,
         leading = { CardGlyph(c.last4.ifEmpty { "••••" }, seed = c.cardName) },
         trailing = if (showCount) {
             { Text(c.available.toString(), style = CcTheme.numbers.large, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false) }

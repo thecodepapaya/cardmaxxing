@@ -53,13 +53,6 @@ func (p *parser) fail(format string, a ...any) {
 	panic(dialectError(fmt.Sprintf(format, a...)))
 }
 
-func (p *parser) peek() (rune, bool) {
-	if p.pos < len(p.r) {
-		return p.r[p.pos], true
-	}
-	return 0, false
-}
-
 const metaChars = ".^$|?*+()[]{}\\"
 
 func isLiteral(r rune) bool {

@@ -44,7 +44,8 @@ func jsonFiles(dir string) []string {
 
 func walkFiles(dir, suffix string) []string {
 	var out []string
-	filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+	// The callback never returns an error (unreadable entries are skipped), so WalkDir cannot fail.
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
 		if err == nil && !d.IsDir() && strings.HasSuffix(p, suffix) {
 			out = append(out, p)
 		}
@@ -256,7 +257,11 @@ func checkScrubbedSample(rep *Report, name string, i int, raw json.RawMessage, g
 	var t struct {
 		Sample string `json:"scrubbed_sample"`
 	}
-	json.Unmarshal(raw, &t)
+	if err := json.Unmarshal(raw, &t); err != nil {
+		*good = false
+		rep.Fail("seed-template", name, "item %d: %v", i, err)
+		return
+	}
 	if digitRun.MatchString(t.Sample) {
 		*good = false
 		rep.Fail("seed-template", name, "item %d: scrubbed_sample contains a run of 4 or more digits", i)

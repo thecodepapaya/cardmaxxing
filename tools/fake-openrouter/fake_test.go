@@ -75,7 +75,7 @@ func post(t *testing.T, url string, body []byte, auth bool) (int, chatReply) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var r chatReply
 	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
 		t.Fatal(err)
@@ -148,7 +148,7 @@ func TestFabricatedCitationServerMode(t *testing.T) {
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("put mode: %v %v", err, resp)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	_, r := post(t, ts.URL, chatBody(t, "catalog_facts", extractionSchema, "sys", "E2E-DOC-A"), true)
 	if q := content(t, r)["facts"].([]any)[0].(map[string]any)["quote"]; q != FabricatedQuote {
 		t.Fatalf("quote %v", q)
@@ -297,7 +297,7 @@ func TestRequestLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var out struct {
 		Requests []Recorded `json:"requests"`
 	}

@@ -36,7 +36,7 @@ func TestChatRequestShape(t *testing.T) {
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, okBody)
+		_, _ = io.WriteString(w, okBody)
 	}))
 	defer srv.Close()
 
@@ -78,11 +78,13 @@ func TestChatWithoutSchemaOmitsResponseFormat(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var m map[string]any
 		b, _ := io.ReadAll(r.Body)
-		json.Unmarshal(b, &m)
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatal(err)
+		}
 		if _, ok := m["response_format"]; ok {
 			t.Error("response_format should be absent")
 		}
-		io.WriteString(w, okBody)
+		_, _ = io.WriteString(w, okBody)
 	}))
 	defer srv.Close()
 	if _, err := New("k", srv.URL, "m", nil).Chat(context.Background(), platform.ChatRequest{
@@ -101,7 +103,7 @@ func TestRetriesThenSucceeds(t *testing.T) {
 		case 2:
 			w.WriteHeader(http.StatusBadGateway)
 		default:
-			io.WriteString(w, okBody)
+			_, _ = io.WriteString(w, okBody)
 		}
 	}))
 	defer srv.Close()
@@ -136,7 +138,7 @@ func TestStatusMapping(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			n.Add(1)
 			w.WriteHeader(tc.status)
-			io.WriteString(w, tc.body)
+			_, _ = io.WriteString(w, tc.body)
 		}))
 		c := noSleep(New("k", srv.URL, "m", nil))
 		_, err := c.Chat(context.Background(), platform.ChatRequest{})
@@ -201,7 +203,7 @@ func TestRetryAfterHonouredAndCapped(t *testing.T) {
 	defer srv.Close()
 	c := New("k", srv.URL, "m", nil)
 	c.sleep = func(ctx context.Context, d time.Duration) error { waits = append(waits, d); return nil }
-	c.Chat(context.Background(), platform.ChatRequest{})
+	_, _ = c.Chat(context.Background(), platform.ChatRequest{})
 	if len(waits) != 2 || waits[0] != 5*time.Second || waits[1] != 5*time.Second {
 		t.Fatalf("waits = %v", waits)
 	}

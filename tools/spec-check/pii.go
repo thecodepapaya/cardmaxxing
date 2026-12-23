@@ -159,7 +159,8 @@ func CheckPII(rep *Report, root string) {
 			rep.Note("%s not found, PII scan skipped for it", d)
 			continue
 		}
-		filepath.WalkDir(dir, func(p string, e os.DirEntry, err error) error {
+		// The callback never returns an error (read failures are reported as findings), so WalkDir cannot fail.
+		_ = filepath.WalkDir(dir, func(p string, e os.DirEntry, err error) error {
 			if err != nil || e.IsDir() || !textExts[strings.ToLower(filepath.Ext(p))] {
 				return nil
 			}
