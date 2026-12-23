@@ -1,0 +1,60 @@
+[
+  {
+    "template_id": "bandhan-acct-upi-debit-v1",
+    "sender": "XY-BDNSMS-S",
+    "received_at": "2026-12-16T12:00:00+05:30",
+    "sms": "INR 180.00 debited from A/c XXXXXXXXXX1234 towards UPI/DR/D600112345001/Acme Store Value 16-DEC-2026 . Clear Bal is INR 9999.99. Bandhan Bank",
+    "expected_fields": {
+      "amount": 18000,
+      "account_suffix": "1234",
+      "upi_ref": "600112345001",
+      "merchant": "Acme Store",
+      "txn_date": "2026-12-16",
+      "available_balance": 999999
+    },
+    "description": "UPI debit."
+  },
+  {
+    "template_id": "bandhan-acct-upi-credit-v1",
+    "sender": "XY-BDNSMS-S",
+    "received_at": "2026-12-03T12:00:00+05:30",
+    "sms": "INR 25,000.00 deposited to A/c XXXXXXXXXX1234 towards UPI/CR/C600112345002/TEST USER/u on 03-DEC-2026 . Clear Bal is INR 30,123.00 . Bandhan Bank.",
+    "expected_fields": {
+      "amount": 2500000,
+      "account_suffix": "1234",
+      "upi_ref": "600112345002",
+      "merchant": "TEST USER",
+      "txn_date": "2026-12-03",
+      "available_balance": 3012300
+    },
+    "description": "UPI credit."
+  },
+  {
+    "template_id": "bandhan-acct-interest-credit-v1",
+    "sender": "XY-BDNSMS-S",
+    "received_at": "2026-12-01T09:00:00+05:30",
+    "sms": "Dear Customer, your account XXXXXXXXXX1234 is credited with INR 3.00 on 01-DEC-2026 towards interest. Bandhan Bank",
+    "expected_fields": {
+      "account_suffix": "1234",
+      "amount": 300,
+      "txn_date": "2026-12-01"
+    },
+    "description": "Interest credit."
+  },
+  {
+    "template_id": null,
+    "sender": "XY-BDNSMS-S",
+    "received_at": "2026-12-01T09:00:00+05:30",
+    "sms": "Your Bandhan Bank OTP is 123456. Do not share with anyone.",
+    "expected_fields": null,
+    "description": "OTP."
+  },
+  {
+    "template_id": null,
+    "sender": "XY-BDNSMS-S",
+    "received_at": "2026-12-01T09:00:00+05:30",
+    "sms": "Bandhan Bank offers 7% interest on fixed deposits. Visit branch today!",
+    "expected_fields": null,
+    "description": "Promotion."
+  }
+]

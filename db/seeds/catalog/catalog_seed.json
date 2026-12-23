@@ -1,0 +1,436 @@
+{
+  "format": 1,
+  "researched_on": "2026-12-23",
+  "notes": [
+    "Hand-researched seed for the nine cards in docs/notes/user-cards.md. Edit this file, then run `seedtool.py generate` to rewrite the SQL files.",
+    "verified=true means the figure was read from the issuer's own page or PDF on researched_on and the quote was found literally in the downloaded text. verified=false means it was not confirmed from the issuer (co-brand partner page, blocked page, or a modelling approximation); see verification_note and GAPS.md.",
+    "url_status: ok = fetched with HTTP 200 on researched_on; blocked = the server refused an automated fetch (403 or timeout), so the URL is unconfirmed; linked = URL taken from a link on a fetched issuer page but not itself fetched.",
+    "effective_from null means no known start date (the database stores NULL; the snapshot builder renders 2000-01-01, server-interfaces.md 4.4)."
+  ],
+  "spend_categories": [
+    {"id": "dining", "name": "Dining"},
+    {"id": "education", "name": "Education"},
+    {"id": "entertainment", "name": "Movies and entertainment"},
+    {"id": "fuel", "name": "Fuel"},
+    {"id": "government", "name": "Government payments"},
+    {"id": "groceries", "name": "Groceries"},
+    {"id": "insurance", "name": "Insurance"},
+    {"id": "jewellery", "name": "Gold and jewellery"},
+    {"id": "online_shopping", "name": "Online shopping"},
+    {"id": "pharmacy", "name": "Pharmacy"},
+    {"id": "rent", "name": "Rent"},
+    {"id": "travel", "name": "Travel"},
+    {"id": "utilities", "name": "Utilities"},
+    {"id": "wallet_load", "name": "Wallet load"}
+  ],
+  "issuers": [
+    {
+      "id": "icici", "name": "ICICI Bank Limited", "short_name": "ICICI Bank", "website": "https://www.icici.bank.in",
+      "typical_grace_days": {
+        "value": 18, "verified": true,
+        "verification_note": "Derived: the shortest interest-free period equals the days from statement date to payment due date.",
+        "citations": [{"source": "icici-mitc-cc", "page": null, "quote": "The interest free period could range from 18 to 48 days"}]
+      }
+    },
+    {
+      "id": "hdfc", "name": "HDFC Bank Limited", "short_name": "HDFC Bank", "website": "https://www.hdfc.bank.in",
+      "typical_grace_days": {
+        "value": 20, "verified": true,
+        "verification_note": "Derived: the shortest interest-free period equals the days from statement date to payment due date.",
+        "citations": [{"source": "hdfc-cc-mitc", "page": null, "quote": "free credit period could range from 20 to 50 days"}]
+      }
+    },
+    {"id": "axis", "name": "Axis Bank Limited", "short_name": "Axis Bank", "website": "https://www.axis.bank.in", "typical_grace_days": null},
+    {"id": "au", "name": "AU Small Finance Bank Limited", "short_name": "AU Bank", "website": "https://www.au.bank.in", "typical_grace_days": null},
+    {"id": "yes", "name": "YES BANK Limited", "short_name": "YES BANK", "website": "https://www.yes.bank.in", "typical_grace_days": null},
+    {"id": "hsbc", "name": "The Hongkong and Shanghai Banking Corporation Limited, India", "short_name": "HSBC India", "website": "https://www.hsbc.bank.in", "typical_grace_days": null}
+  ],
+  "products": [
+    {
+      "id": "icici-amazon-pay-credit", "issuer_id": "icici", "name": "Amazon Pay ICICI Bank Credit Card",
+      "short_name": "ICICI Amazon Pay Credit", "kind": "credit", "network": "visa", "digital_only": false,
+      "upi_capable": false, "co_brand": "Amazon Pay", "status": "active",
+      "aliases": ["Amazon Pay ICICI", "Amazon Pay Credit Card", "APay ICICI"],
+      "fees": {"joining_paise": 0, "annual_paise": 0, "verified": true,
+               "citations": [{"source": "icici-amazon-pay-page", "page": null, "quote": "no Joining Fee and no Annual Fee"}]}
+    },
+    {
+      "id": "icici-coral-rupay-credit", "issuer_id": "icici", "name": "ICICI Bank Coral RuPay Credit Card",
+      "short_name": "ICICI Coral RuPay Credit", "kind": "credit", "network": "rupay", "digital_only": false,
+      "upi_capable": true, "co_brand": null, "status": "active",
+      "aliases": ["Coral", "ICICI Coral", "Coral RuPay"],
+      "fees": {"joining_paise": 50000, "annual_paise": 50000, "verified": true,
+               "citations": [{"source": "icici-rupay-credit-page", "page": null, "quote": "₹500 + GST for Coral Credit Card"}]}
+    },
+    {
+      "id": "hdfc-millennia-credit", "issuer_id": "hdfc", "name": "HDFC Bank Millennia Credit Card",
+      "short_name": "HDFC Millennia Credit", "kind": "credit", "network": "visa", "digital_only": false,
+      "upi_capable": false, "co_brand": null, "status": "active",
+      "aliases": ["Millennia", "HDFC Millennia"],
+      "fees": {"joining_paise": 100000, "annual_paise": 100000, "verified": true,
+               "citations": [{"source": "hdfc-millennia-credit-page", "page": null, "quote": "Joining/Renewal Membership Fee – ₹1,000/- + Applicable Taxes"}]}
+    },
+    {
+      "id": "hdfc-millennia-debit", "issuer_id": "hdfc", "name": "HDFC Bank Millennia Debit Card",
+      "short_name": "HDFC Millennia Debit", "kind": "debit", "network": "visa", "digital_only": false,
+      "upi_capable": false, "co_brand": null, "status": "active",
+      "aliases": ["Millennia Debit", "HDFC Millennia Debit"],
+      "fees": null,
+      "fee_facts": [{"field": "fees.annual_paise", "value": 50000, "verified": true,
+                     "citations": [{"source": "hdfc-millennia-debit-page", "page": null, "quote": "Annual fee per Card ₹500 + applicable taxes"}]}]
+    },
+    {
+      "id": "axis-my-zone-credit", "issuer_id": "axis", "name": "Axis Bank MY Zone Credit Card",
+      "short_name": "Axis MY Zone Credit", "kind": "credit", "network": "mastercard", "digital_only": false,
+      "upi_capable": false, "co_brand": null, "status": "active",
+      "aliases": ["MY Zone", "Myzone", "Axis My Zone"],
+      "fees": null
+    },
+    {
+      "id": "au-ixigo-credit", "issuer_id": "au", "name": "ixigo AU Credit Card",
+      "short_name": "AU ixigo Credit", "kind": "credit", "network": "visa", "digital_only": false,
+      "upi_capable": false, "co_brand": "ixigo", "status": "active",
+      "aliases": ["ixigo AU", "AU ixigo"],
+      "fees": {"joining_paise": 0, "annual_paise": 0, "verified": false,
+               "verification_note": "Only the co-brand partner's page (ixigo.com) was readable; the AU Bank page refused automated fetches.",
+               "citations": [{"source": "ixigo-card-rewards", "page": null, "quote": "No joining fee, no annual fee and up to 3 free add-on cards."}]}
+    },
+    {
+      "id": "hdfc-upi-rupay-credit", "issuer_id": "hdfc", "name": "HDFC Bank UPI RuPay Credit Card",
+      "short_name": "HDFC UPI RuPay Credit", "kind": "credit", "network": "rupay", "digital_only": true,
+      "upi_capable": true, "co_brand": null, "status": "active",
+      "aliases": ["HDFC UPI RuPay", "HDFC Bank UPI Credit Card", "UPI RuPay"],
+      "fees": null,
+      "digital_only_citations": [{"source": "hdfc-upi-rupay-page", "page": null, "quote": "Since the UPI RuPay Card is a virtual card, no physical card will be delivered."}]
+    },
+    {
+      "id": "yes-uni-credit", "issuer_id": "yes", "name": "Uni Card (YES BANK)",
+      "short_name": "Uni YES BANK Credit", "kind": "credit", "network": "mastercard", "digital_only": false,
+      "upi_capable": false, "co_brand": "Uni", "status": "active",
+      "aliases": ["Uni", "Uni Card", "Uni Pay 1/3rd"],
+      "fees": null,
+      "verification_note": "Network taken from docs/notes/user-cards.md; no issuer page could be fetched."
+    },
+    {
+      "id": "hsbc-advance-debit", "issuer_id": "hsbc", "name": "HSBC Advance Debit Card",
+      "short_name": "HSBC Advance Debit", "kind": "debit", "network": "visa", "digital_only": false,
+      "upi_capable": false, "co_brand": null, "status": "active",
+      "aliases": ["HSBC Advance", "HSBC Advance Platinum Debit"],
+      "fees": null,
+      "verification_note": "UNVERIFIED network. user-cards.md leaves it blank; HSBC India's debit card page lists Visa Platinum and RuPay Platinum cards. Visa is assumed; confirm from the physical card."
+    }
+  ],
+  "lounge_programmes": [
+    {"id": "icici-domestic-airport", "name": "ICICI Bank domestic airport lounge programme", "operator": "issuer", "website": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/domestic_consolidated_lounge_list-1.pdf"},
+    {"id": "icici-railway", "name": "ICICI Bank railway lounge programme", "operator": "issuer", "website": "https://www.icici.bank.in/content/dam/icicibank/icici-assets/personal-banking/railway-lounge-programme.pdf"},
+    {"id": "hdfc-debit-airport", "name": "HDFC Bank debit card airport lounge voucher programme", "operator": "issuer", "website": "https://www.hdfc.bank.in/debit-cards/services/airport-lounge-access-on-debit-cards"},
+    {"id": "axis-domestic-airport", "name": "Axis Bank credit cards domestic airport lounge access programme", "operator": "issuer", "website": "https://www.axis.bank.in/docs/default-source/default-document-library/axis-bank-airport-lounge-access-program.pdf"},
+    {"id": "au-railway", "name": "AU Small Finance Bank railway lounge access programme", "operator": "issuer", "website": "https://www.au.bank.in/pdf/ixigo-railway-lounge.pdf"},
+    {"id": "rupay-lounge", "name": "RuPay lounge access programme", "operator": "rupay", "website": "https://www.rupay.co.in/lounges"},
+    {"id": "priority-pass", "name": "Priority Pass", "operator": "aggregator", "website": "https://www.prioritypass.com/"}
+  ],
+  "sources": [
+    {"key": "icici-amazon-pay-page", "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/amazon-pay-credit-card", "source_type": "issuer_page", "format": "html", "cadence": "daily", "issuer_id": "icici", "card_product_id": "icici-amazon-pay-credit", "programme_id": null, "url_status": "ok", "description": "Amazon Pay ICICI Bank Credit Card product page"},
+    {"key": "icici-amazon-pay-tnc", "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/tc-for-amazon-pay-credit-card.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "daily", "issuer_id": "icici", "card_product_id": "icici-amazon-pay-credit", "programme_id": null, "url_status": "ok", "description": "Amazon Pay ICICI Bank Credit Card terms and conditions (reward scheme in section XXIV)"},
+    {"key": "icici-amazon-pay-mitc", "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/mitc-cc-gk-t.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "weekly", "issuer_id": "icici", "card_product_id": "icici-amazon-pay-credit", "programme_id": null, "url_status": "ok", "description": "MITC linked from the Amazon Pay ICICI product page"},
+    {"key": "icici-coral-page", "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/coral-credit-card", "source_type": "issuer_page", "format": "html", "cadence": "daily", "issuer_id": "icici", "card_product_id": "icici-coral-rupay-credit", "programme_id": null, "url_status": "ok", "description": "ICICI Bank Coral Credit Card product page (covers the RuPay variant)"},
+    {"key": "icici-rupay-credit-page", "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/rupay-credit-card", "source_type": "issuer_page", "format": "html", "cadence": "daily", "issuer_id": "icici", "card_product_id": "icici-coral-rupay-credit", "programme_id": null, "url_status": "ok", "description": "ICICI Bank RuPay credit cards page (Coral RuPay fees, UPI linking)"},
+    {"key": "icici-mitc-cc", "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/mitc_cc.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "weekly", "issuer_id": "icici", "card_product_id": "icici-coral-rupay-credit", "programme_id": null, "url_status": "ok", "description": "ICICI Bank credit cards MITC linked from the Coral page"},
+    {"key": "icici-cc-tnc", "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/tnc_english.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "weekly", "issuer_id": "icici", "card_product_id": "icici-coral-rupay-credit", "programme_id": null, "url_status": "ok", "description": "ICICI Bank credit card terms and conditions linked from the Coral page"},
+    {"key": "icici-domestic-lounge-list", "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/domestic_consolidated_lounge_list-1.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "weekly", "issuer_id": "icici", "card_product_id": null, "programme_id": "icici-domestic-airport", "url_status": "ok", "description": "ICICI Bank consolidated domestic airport lounge list"},
+    {"key": "icici-railway-lounge", "url": "https://www.icici.bank.in/content/dam/icicibank/icici-assets/personal-banking/railway-lounge-programme.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "weekly", "issuer_id": "icici", "card_product_id": null, "programme_id": "icici-railway", "url_status": "ok", "description": "ICICI Bank railway lounge programme and lounge list"},
+
+    {"key": "hdfc-millennia-credit-page", "url": "https://www.hdfc.bank.in/credit-cards/millennia-credit-card", "source_type": "issuer_page", "format": "html", "cadence": "daily", "issuer_id": "hdfc", "card_product_id": "hdfc-millennia-credit", "programme_id": null, "url_status": "ok", "description": "HDFC Bank Millennia Credit Card product page"},
+    {"key": "hdfc-millennia-credit-fees", "url": "https://www.hdfc.bank.in/credit-cards/millennia-credit-card/fees-and-charges", "source_type": "issuer_page", "format": "html", "cadence": "weekly", "issuer_id": "hdfc", "card_product_id": "hdfc-millennia-credit", "programme_id": null, "url_status": "ok", "description": "HDFC Bank Millennia Credit Card fees and charges page"},
+    {"key": "hdfc-millennia-credit-tnc", "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/millennia-credit-card/pdf/millennia-tnc-20th-jul26.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "daily", "issuer_id": "hdfc", "card_product_id": "hdfc-millennia-credit", "programme_id": null, "url_status": "ok", "description": "Millennia Credit Card terms and conditions, published 20 Jul 2026"},
+    {"key": "hdfc-millennia-credit-lounge", "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/millennia-credit-card/pdf/lounge-voucher-on-millennia-credit-card.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "weekly", "issuer_id": "hdfc", "card_product_id": "hdfc-millennia-credit", "programme_id": null, "url_status": "ok", "description": "Millennia Credit Card lounge access (voucher via quarterly milestone), published 06 Feb 2026"},
+    {"key": "hdfc-millennia-credit-milestone", "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/millennia-credit-card/pdf/quarterly-spends-milestone-program.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "weekly", "issuer_id": "hdfc", "card_product_id": "hdfc-millennia-credit", "programme_id": null, "url_status": "ok", "description": "Millennia Credit Card quarterly spends milestone programme FAQ"},
+    {"key": "hdfc-millennia-credit-faq", "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/millennia-credit-card/pdf/faq-millennia.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "weekly", "issuer_id": "hdfc", "card_product_id": "hdfc-millennia-credit", "programme_id": null, "url_status": "linked", "description": "Millennia Credit Card FAQ"},
+    {"key": "hdfc-cc-mitc", "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/personal-mitc/mitc-in-english.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "weekly", "issuer_id": "hdfc", "card_product_id": null, "programme_id": null, "url_status": "ok", "description": "HDFC Bank personal credit cards MITC (English)"},
+    {"key": "hdfc-millennia-debit-page", "url": "https://www.hdfc.bank.in/debit-cards/millennia-debit-card", "source_type": "issuer_page", "format": "html", "cadence": "daily", "issuer_id": "hdfc", "card_product_id": "hdfc-millennia-debit", "programme_id": null, "url_status": "ok", "description": "HDFC Bank Millennia Debit Card product page"},
+    {"key": "hdfc-millennia-debit-fees", "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/debit-cards/millennia-debit-card/pdfs/fees-and-charges-for-debit-card.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "weekly", "issuer_id": "hdfc", "card_product_id": "hdfc-millennia-debit", "programme_id": null, "url_status": "ok", "description": "HDFC Bank debit card fees and charges"},
+    {"key": "hdfc-millennia-debit-exclusions", "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/debit-cards/millennia-debit-card/pdfs/standard-exclusion-mccs-for-millennia-product-feature-cashback-accrual.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "weekly", "issuer_id": "hdfc", "card_product_id": "hdfc-millennia-debit", "programme_id": null, "url_status": "ok", "description": "Millennia Debit Card cashback exclusion MCC list"},
+    {"key": "hdfc-debit-key-facts", "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/debit-cards/membership-kit/pdfs/key-fact-sheet.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "monthly", "issuer_id": "hdfc", "card_product_id": "hdfc-millennia-debit", "programme_id": null, "url_status": "linked", "description": "HDFC Bank debit card key fact sheet"},
+    {"key": "hdfc-debit-lounge-page", "url": "https://www.hdfc.bank.in/debit-cards/services/airport-lounge-access-on-debit-cards", "source_type": "issuer_page", "format": "html", "cadence": "daily", "issuer_id": "hdfc", "card_product_id": null, "programme_id": "hdfc-debit-airport", "url_status": "ok", "description": "HDFC Bank debit card airport lounge access (voucher programme from 10 Jan 2026)"},
+    {"key": "hdfc-upi-rupay-page", "url": "https://www.hdfc.bank.in/credit-cards/hdfc-bank-upi-rupay-credit-card", "source_type": "issuer_page", "format": "html", "cadence": "daily", "issuer_id": "hdfc", "card_product_id": "hdfc-upi-rupay-credit", "programme_id": null, "url_status": "ok", "description": "HDFC Bank UPI RuPay Credit Card product page"},
+    {"key": "hdfc-upi-rupay-tnc", "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/hdfc-bank-upi-rupay-credit-card/Terms-and-Conditions-HDFC-Bank-UPI-RuPay-Credit-Card-27032025.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "daily", "issuer_id": "hdfc", "card_product_id": "hdfc-upi-rupay-credit", "programme_id": null, "url_status": "ok", "description": "HDFC Bank UPI RuPay Credit Card terms and conditions"},
+
+    {"key": "axis-my-zone-page", "url": "https://www.axis.bank.in/cards/credit-card/axis-bank-my-zone-credit-card", "source_type": "issuer_page", "format": "html", "cadence": "daily", "issuer_id": "axis", "card_product_id": "axis-my-zone-credit", "programme_id": null, "url_status": "ok", "description": "Axis Bank MY Zone Credit Card product page"},
+    {"key": "axis-my-zone-tnc", "url": "https://www.axis.bank.in/docs/default-source/default-document-library/credit-cards/terms-and-conditions-for-myzone-credit-card.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "daily", "issuer_id": "axis", "card_product_id": "axis-my-zone-credit", "programme_id": null, "url_status": "ok", "description": "Revision of MYZONE Credit Card terms and conditions (changes from 20 Jun 2025 and 1 Apr 2026)"},
+    {"key": "axis-my-zone-tnc-campaign", "url": "https://campaign.axis.bank.in/generic/terms-and-conditions-myzone.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "weekly", "issuer_id": "axis", "card_product_id": "axis-my-zone-credit", "programme_id": null, "url_status": "ok", "description": "MYZONE terms and conditions, campaign copy linked from the product page"},
+    {"key": "axis-lounge-programme", "url": "https://www.axis.bank.in/docs/default-source/default-document-library/axis-bank-airport-lounge-access-program.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "weekly", "issuer_id": "axis", "card_product_id": null, "programme_id": "axis-domestic-airport", "url_status": "ok", "description": "Axis Bank credit cards domestic airport lounge access programme, spend criteria and lounge sets"},
+
+    {"key": "au-ixigo-page", "url": "https://www.au.bank.in/personal-banking/credit-cards/ixigo-au-credit-card", "source_type": "issuer_page", "format": "html", "cadence": "daily", "issuer_id": "au", "card_product_id": "au-ixigo-credit", "programme_id": null, "url_status": "blocked", "description": "ixigo AU Credit Card product page (refused automated fetches on 2026-12-23)"},
+    {"key": "au-railway-lounge", "url": "https://www.au.bank.in/pdf/ixigo-railway-lounge.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "weekly", "issuer_id": "au", "card_product_id": null, "programme_id": "au-railway", "url_status": "ok", "description": "Railway lounge access programme for AU credit cards (dated 04 Oct 2024)"},
+    {"key": "ixigo-card-rewards", "url": "https://www.ixigo.com/travel-credit-card/rewards-and-benefits", "source_type": "community", "format": "html", "cadence": "weekly", "issuer_id": "au", "card_product_id": "au-ixigo-credit", "programme_id": null, "url_status": "ok", "description": "Co-brand partner (ixigo) rewards page. Not the issuer: change signal only"},
+    {"key": "ixigo-card-lounges", "url": "https://www.ixigo.com/travel-credit-card/lounge-access", "source_type": "community", "format": "html", "cadence": "weekly", "issuer_id": "au", "card_product_id": "au-ixigo-credit", "programme_id": null, "url_status": "ok", "description": "Co-brand partner (ixigo) lounge page. Not the issuer: change signal only"},
+
+    {"key": "uni-yes-kfs", "url": "https://www.uni.cards/credit-card-key-facts/yesbank", "source_type": "community", "format": "html", "cadence": "weekly", "issuer_id": "yes", "card_product_id": "yes-uni-credit", "programme_id": null, "url_status": "blocked", "description": "Uni key fact statement for the YES BANK card, hosted by the co-brand partner. Blocked automated fetches; no YES BANK-hosted copy found"},
+
+    {"key": "hsbc-debit-card-page", "url": "https://www.hsbc.bank.in/accounts/products/debit-card/", "source_type": "issuer_page", "format": "html", "cadence": "weekly", "issuer_id": "hsbc", "card_product_id": "hsbc-advance-debit", "programme_id": null, "url_status": "ok", "description": "HSBC India debit cards page (no Advance-specific page exists on the new domain)"},
+    {"key": "hsbc-debit-card-tnc", "url": "https://www.hsbc.bank.in/content/dam/hsbc/in/documents/accounts/debit-card/terms-and-conditions.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "monthly", "issuer_id": "hsbc", "card_product_id": "hsbc-advance-debit", "programme_id": null, "url_status": "ok", "description": "HSBC India debit card terms and conditions"},
+    {"key": "hsbc-debit-card-guide", "url": "https://www.hsbc.bank.in/content/dam/hsbc/in/documents/accounts/debit-card/guide.pdf", "source_type": "issuer_document", "format": "pdf", "cadence": "monthly", "issuer_id": "hsbc", "card_product_id": "hsbc-advance-debit", "programme_id": null, "url_status": "linked", "description": "HSBC India debit card guide"},
+
+    {"key": "rupay-lounges", "url": "https://www.rupay.co.in/lounges", "source_type": "lounge_programme_page", "format": "html", "cadence": "weekly", "issuer_id": null, "card_product_id": null, "programme_id": "rupay-lounge", "url_status": "blocked", "description": "RuPay lounge list (refused automated fetches on 2026-12-23)"},
+    {"key": "rupay-lounge-tnc", "url": "https://www.rupay.co.in/PDF/rupay/Lounge_tnc.pdf", "source_type": "network_page", "format": "pdf", "cadence": "weekly", "issuer_id": null, "card_product_id": null, "programme_id": "rupay-lounge", "url_status": "blocked", "description": "RuPay lounge programme terms (refused automated fetches on 2026-12-23)"},
+    {"key": "priority-pass-home", "url": "https://www.prioritypass.com/", "source_type": "lounge_programme_page", "format": "html", "cadence": "monthly", "issuer_id": null, "card_product_id": null, "programme_id": "priority-pass", "url_status": "ok", "description": "Priority Pass programme home page"}
+  ],
+  "card_programmes": [
+    {"product_id": "icici-coral-rupay-credit", "programme_id": "icici-domestic-airport", "rule_series": "icici-coral-rupay-credit.dom-lounge", "verified": true},
+    {"product_id": "icici-coral-rupay-credit", "programme_id": "icici-railway", "rule_series": "icici-coral-rupay-credit.railway-lounge", "verified": true},
+    {"product_id": "hdfc-millennia-debit", "programme_id": "hdfc-debit-airport", "rule_series": "hdfc-millennia-debit.dom-lounge", "verified": true},
+    {"product_id": "axis-my-zone-credit", "programme_id": "axis-domestic-airport", "rule_series": "axis-my-zone-credit.dom-lounge", "verified": true}
+  ],
+  "benefit_rules": [
+    {
+      "rule": {"id": "icici-amazon-pay-credit.amazon-prime.v1", "series": "icici-amazon-pay-credit.amazon-prime", "product_id": "icici-amazon-pay-credit", "benefit_type": "cashback", "title": "5% back on Amazon.in (Prime members)", "period": "statement_cycle", "quota": null, "spend_gate": null, "earn": {"unit": "paise", "rate_bp": 500}, "cap": null, "eligible_categories": [], "eligible_merchants": ["amazon"], "excluded_categories": [], "upi_spend_counts": false, "delivery": "reward_points", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": true,
+      "verification_note": "Applies only to Amazon Prime members; the non-Prime rate is the amazon-non-prime series. Keep exactly one of the two for a given user. Reward points are credited as Amazon Pay balance; 1 point = Rs 1 is assumed from the rate being stated as a percentage of the transaction amount.",
+      "citations": [{"source": "icici-amazon-pay-tnc", "page": 16, "quote": "For Card Members having Amazon Prime Membership, earn rate of the Reward Points will be 5% of the"}]
+    },
+    {
+      "rule": {"id": "icici-amazon-pay-credit.amazon-non-prime.v1", "series": "icici-amazon-pay-credit.amazon-non-prime", "product_id": "icici-amazon-pay-credit", "benefit_type": "cashback", "title": "3% back on Amazon.in (non-Prime)", "period": "statement_cycle", "quota": null, "spend_gate": null, "earn": {"unit": "paise", "rate_bp": 300}, "cap": null, "eligible_categories": [], "eligible_merchants": ["amazon"], "excluded_categories": [], "upi_spend_counts": false, "delivery": "reward_points", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": true,
+      "verification_note": "Alternative to the amazon-prime series for card members without Prime.",
+      "citations": [{"source": "icici-amazon-pay-tnc", "page": 17, "quote": "For Card Members not having Prime Membership, earn rate of the Reward Points will be 3% of the"}]
+    },
+    {
+      "rule": {"id": "icici-amazon-pay-credit.other-spends.v1", "series": "icici-amazon-pay-credit.other-spends", "product_id": "icici-amazon-pay-credit", "benefit_type": "cashback", "title": "1% back on other spends", "period": "statement_cycle", "quota": null, "spend_gate": null, "earn": {"unit": "paise", "rate_bp": 100}, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": ["education", "fuel", "government", "jewellery", "rent", "utilities"], "upi_spend_counts": false, "delivery": "reward_points", "reward_description": null, "effective_from": "2025-10-11", "effective_to": null},
+      "verified": true,
+      "verification_note": "The catalog cannot say 'every merchant except Amazon', so Amazon spend also matches this rule; the 2% rate on digitally fulfilled categories via Amazon Pay and the exclusion of international spend are not modelled. 'utilities' is excluded only outside Amazon; 'government' stands for tax payments.",
+      "citations": [
+        {"source": "icici-amazon-pay-tnc", "page": 17, "quote": "10. 1% Reward Points will be offered for all purchases on non-amazon platform"},
+        {"source": "icici-amazon-pay-tnc", "page": 17, "quote": "With effect from Oct 11, 2025, utility transactions outside the Amazon platform will not be eligible for any Reward"},
+        {"source": "icici-amazon-pay-tnc", "page": 17, "quote": "Transactions for the purchase of fuel, gold, silver, any precious metal, any Tax-related payments will not be"}
+      ]
+    },
+    {
+      "rule": {"id": "icici-amazon-pay-credit.fuel-surcharge.v1", "series": "icici-amazon-pay-credit.fuel-surcharge", "product_id": "icici-amazon-pay-credit", "benefit_type": "fuel_surcharge_waiver", "title": "1% fuel surcharge waiver", "period": "statement_cycle", "quota": null, "spend_gate": null, "earn": {"unit": "paise", "rate_bp": 100}, "cap": null, "eligible_categories": ["fuel"], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": false, "delivery": "statement_credit", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": true,
+      "verification_note": "No cap or transaction band was found in the terms; check the MITC before relying on 'no cap'.",
+      "citations": [{"source": "icici-amazon-pay-tnc", "page": 17, "quote": "However, fuel transactions will be eligible for 1% surcharge waiver."}]
+    },
+
+    {
+      "rule": {"id": "icici-coral-rupay-credit.dom-lounge.v1", "series": "icici-coral-rupay-credit.dom-lounge", "product_id": "icici-coral-rupay-credit", "benefit_type": "domestic_airport_lounge", "title": "Domestic airport lounge access", "period": "calendar_quarter", "quota": 1, "spend_gate": {"threshold_paise": 7500000, "measured_over": "previous_period"}, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": true, "delivery": "swipe", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": true,
+      "verification_note": "Primary cardholder only. Whether UPI spend counts toward the gate is not stated; true is assumed because the page says UPI spends earn reward points.",
+      "citations": [
+        {"source": "icici-coral-page", "page": null, "quote": "Get 1 Domestic Airport Lounge access for primary cardholders on eligible spends of ₹75,000 or more in the preceding spends quarter."},
+        {"source": "icici-coral-page", "page": null, "quote": "To enjoy domestic airport lounge access, you must spend ₹75,000 or more on your Coral Credit Card in a calendar quarter. This entitles you to avail the lounge access benefit in the following calendar quarter."}
+      ]
+    },
+    {
+      "rule": {"id": "icici-coral-rupay-credit.railway-lounge.v1", "series": "icici-coral-rupay-credit.railway-lounge", "product_id": "icici-coral-rupay-credit", "benefit_type": "railway_lounge", "title": "Railway lounge access", "period": "calendar_quarter", "quota": 1, "spend_gate": null, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": true, "delivery": "swipe", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": true,
+      "verification_note": "'every quarter' is read as calendar quarter.",
+      "citations": [{"source": "icici-coral-page", "page": null, "quote": "Get 1 complimentary access to select railway lounges in India every quarter."}]
+    },
+    {
+      "rule": {"id": "icici-coral-rupay-credit.reward-points.v1", "series": "icici-coral-rupay-credit.reward-points", "product_id": "icici-coral-rupay-credit", "benefit_type": "reward_rate", "title": "2 reward points per Rs 100 (domestic)", "period": "statement_cycle", "quota": null, "spend_gate": null, "earn": {"unit": "points", "points": 2, "per_spend_paise": 10000}, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": true, "delivery": "reward_points", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": true,
+      "verification_note": "International spend earns 4 points per Rs 100; the catalog cannot tell domestic from international spend, so only the domestic rate is modelled. Category exclusions were not found.",
+      "citations": [{"source": "icici-coral-page", "page": null, "quote": "Earn Points on every ₹100 spend"}, {"source": "icici-rupay-credit-page", "page": null, "quote": "UPI spends earn reward points as per the reward structure of your Card variant."}]
+    },
+    {
+      "rule": {"id": "icici-coral-rupay-credit.fee-waiver.v1", "series": "icici-coral-rupay-credit.fee-waiver", "product_id": "icici-coral-rupay-credit", "benefit_type": "fee_waiver", "title": "Annual fee waiver", "period": "card_anniversary_year", "quota": null, "spend_gate": {"threshold_paise": 15000000, "measured_over": "current_period"}, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": true, "delivery": "statement_credit", "reward_description": "Next year's annual fee waived", "effective_from": null, "effective_to": null},
+      "verified": true,
+      "verification_note": "The issuer says 'over Rs 1.5 lakh'; the engine treats the gate as 'at least'.",
+      "citations": [{"source": "icici-coral-page", "page": null, "quote": "Spend over ₹1.5 lakh and get annual fee waived off for the next year"}]
+    },
+    {
+      "rule": {"id": "icici-coral-rupay-credit.fuel-surcharge.v1", "series": "icici-coral-rupay-credit.fuel-surcharge", "product_id": "icici-coral-rupay-credit", "benefit_type": "fuel_surcharge_waiver", "title": "1% fuel surcharge waiver at HPCL", "period": "statement_cycle", "quota": null, "spend_gate": null, "earn": {"unit": "paise", "rate_bp": 100}, "cap": null, "eligible_categories": ["fuel"], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": true, "delivery": "statement_credit", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": false,
+      "verification_note": "Approximation: the waiver applies only at HPCL pumps on ICICI Bank swipe machines and only to transactions of Rs 400 to Rs 4,000; the catalog models it as all fuel spend.",
+      "citations": [{"source": "icici-coral-page", "page": null, "quote": "Get 1% waiver on fuel transactions worth ₹400 – ₹4,000 at Hindustan Petroleum Corporation Limited (HPCL) pumps*"}]
+    },
+
+    {
+      "rule": {"id": "hdfc-millennia-credit.cashback-merchants.v1", "series": "hdfc-millennia-credit.cashback-merchants", "product_id": "hdfc-millennia-credit", "benefit_type": "cashback", "title": "5% cashback on 10 online merchants", "period": "calendar_month", "quota": null, "spend_gate": null, "earn": {"unit": "paise", "rate_bp": 500}, "cap": {"amount": 100000}, "eligible_categories": [], "eligible_merchants": ["amazon", "bookmyshow", "cult fit", "flipkart", "myntra", "sony liv", "swiggy", "tata cliq", "uber", "zomato"], "excluded_categories": ["fuel", "government", "rent", "wallet_load"], "upi_spend_counts": false, "delivery": "reward_points", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": true,
+      "verification_note": "CashPoints: 1 CashPoint = Rs 1, so the 1,000 CashPoint monthly cap is Rs 1,000. Merchant keys follow the phone's normaliser (lower case, non-alphanumerics to one space). EMI spend is excluded by the issuer and is never spend in the engine.",
+      "citations": [
+        {"source": "hdfc-millennia-credit-tnc", "page": 2, "quote": "10 online merchants qualifying for 5% CashBack are Amazon, BookMyShow, Cult.fit, Flipkart, Myntra, Sony LIV, Swiggy, Tata CLiQ, Uber & Zomato"},
+        {"source": "hdfc-millennia-credit-tnc", "page": 2, "quote": "The Cardholder can earn up to 1,000 CashPoints under the 5% CashBack on 10 online merchants in a calendar month."},
+        {"source": "hdfc-millennia-credit-tnc", "page": 2, "quote": "1 CashPoint = ₹1 for Millennia Credit Card Holders."}
+      ]
+    },
+    {
+      "rule": {"id": "hdfc-millennia-credit.cashback-other.v1", "series": "hdfc-millennia-credit.cashback-other", "product_id": "hdfc-millennia-credit", "benefit_type": "cashback", "title": "1% cashback on other spends", "period": "calendar_month", "quota": null, "spend_gate": null, "earn": {"unit": "paise", "rate_bp": 100}, "cap": {"amount": 100000}, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": ["fuel", "government", "rent", "wallet_load"], "upi_spend_counts": false, "delivery": "reward_points", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": true,
+      "verification_note": "The catalog cannot exclude the 10 merchants of the 5% series, so their spend also matches here.",
+      "citations": [
+        {"source": "hdfc-millennia-credit-tnc", "page": 3, "quote": "1% cashback on all other spends excluding Fuel, Wallet, EMI, govt, rental transactions."},
+        {"source": "hdfc-millennia-credit-tnc", "page": 3, "quote": "The Cardholder can earn up to 1,000 CashPoints under the 1% CashBack on other spends in a calendar month."}
+      ]
+    },
+    {
+      "rule": {"id": "hdfc-millennia-credit.quarterly-milestone.v1", "series": "hdfc-millennia-credit.quarterly-milestone", "product_id": "hdfc-millennia-credit", "benefit_type": "milestone_reward", "title": "Quarterly spend milestone", "period": "calendar_quarter", "quota": null, "spend_gate": {"threshold_paise": 10000000, "measured_over": "current_period"}, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": false, "delivery": "voucher", "reward_description": "Rs 1,000 gift voucher or one domestic airport lounge voucher", "effective_from": "2023-12-01", "effective_to": null},
+      "verified": true,
+      "verification_note": "The lounge voucher is an alternative to the gift voucher, not an extra benefit, so no lounge quota rule is seeded for this card. Start date is when lounge access was folded into this milestone.",
+      "citations": [
+        {"source": "hdfc-millennia-credit-milestone", "page": 1, "quote": "Customers spending Rs. 1 Lakh or more in a calendar quarter are eligible for gift voucher worth Rs. 1000."},
+        {"source": "hdfc-millennia-credit-lounge", "page": 1, "quote": "Upon achieving quarterly spends milestone, users can either opt for HOI airport lounge access voucher (Or) Rs.1000 voucher from available list of Brands."}
+      ]
+    },
+    {
+      "rule": {"id": "hdfc-millennia-credit.fuel-surcharge.v1", "series": "hdfc-millennia-credit.fuel-surcharge", "product_id": "hdfc-millennia-credit", "benefit_type": "fuel_surcharge_waiver", "title": "1% fuel surcharge waiver", "period": "statement_cycle", "quota": null, "spend_gate": null, "earn": {"unit": "paise", "rate_bp": 100}, "cap": {"amount": 25000}, "eligible_categories": ["fuel"], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": false, "delivery": "statement_credit", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": true,
+      "verification_note": "The Rs 400 minimum and Rs 5,000 maximum per transaction are not modelled.",
+      "citations": [{"source": "hdfc-millennia-credit-tnc", "page": 4, "quote": "1% Fuel Surcharge waiver on fuel transactions (Minimum transaction of ₹400, Maximum transaction of ₹5,000 & Maximum waiver of ₹250 per statement cycle)."}]
+    },
+    {
+      "rule": {"id": "hdfc-millennia-credit.fee-waiver.v1", "series": "hdfc-millennia-credit.fee-waiver", "product_id": "hdfc-millennia-credit", "benefit_type": "fee_waiver", "title": "Renewal fee waiver", "period": "card_anniversary_year", "quota": null, "spend_gate": {"threshold_paise": 10000000, "measured_over": "current_period"}, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": false, "delivery": "statement_credit", "reward_description": "Renewal membership fee waived", "effective_from": null, "effective_to": null},
+      "verified": true,
+      "verification_note": null,
+      "citations": [{"source": "hdfc-millennia-credit-page", "page": null, "quote": "Spend over ₹1,00,000 in a year before renewal to get your Credit Card fee waived."}]
+    },
+    {
+      "rule": {"id": "hdfc-millennia-credit.welcome.v1", "series": "hdfc-millennia-credit.welcome", "product_id": "hdfc-millennia-credit", "benefit_type": "welcome_benefit", "title": "Welcome CashPoints", "period": "calendar_year", "quota": null, "spend_gate": null, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": false, "delivery": "reward_points", "reward_description": "1,000 CashPoints once the joining fee is paid", "effective_from": null, "effective_to": null},
+      "verified": true,
+      "verification_note": null,
+      "citations": [{"source": "hdfc-millennia-credit-tnc", "page": 4, "quote": "Welcome Benefit of 1000 CashPoints will be given to the cardholder if the joining membership fee is paid."}]
+    },
+
+    {
+      "rule": {"id": "hdfc-millennia-debit.dom-lounge.v1", "series": "hdfc-millennia-debit.dom-lounge", "product_id": "hdfc-millennia-debit", "benefit_type": "domestic_airport_lounge", "title": "Domestic airport lounge access", "period": "calendar_quarter", "quota": 1, "spend_gate": {"threshold_paise": 500000, "measured_over": "previous_period"}, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": false, "delivery": "swipe", "reward_description": null, "effective_from": null, "effective_to": "2026-01-09"},
+      "verified": true,
+      "verification_note": "The programme before the 10 Jan 2026 change. The quota of 1 per quarter is from the product page.",
+      "citations": [{"source": "hdfc-debit-lounge-page", "page": null, "quote": "Under the current process, customers who meet the quarterly spends criteria of Rs. 5,000 become eligible for the lounge benefits in the following quarter and can avail the benefits by swiping the physical debit card at the lounge."}]
+    },
+    {
+      "rule": {"id": "hdfc-millennia-debit.dom-lounge.v2", "series": "hdfc-millennia-debit.dom-lounge", "product_id": "hdfc-millennia-debit", "benefit_type": "domestic_airport_lounge", "title": "Domestic airport lounge access", "period": "calendar_quarter", "quota": 1, "spend_gate": {"threshold_paise": 1000000, "measured_over": "current_period"}, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": false, "delivery": "voucher", "reward_description": null, "effective_from": "2026-01-10", "effective_to": null},
+      "verified": true,
+      "verification_note": "Read as: spend Rs 10,000 in a calendar quarter and the voucher arrives within days, usable in that quarter. The page does not say how long the voucher stays valid.",
+      "citations": [
+        {"source": "hdfc-debit-lounge-page", "page": null, "quote": "Customers will get complimentary lounge access in a calendar quarter only if they have spent Rs. 10,000 or more on their HDFC Bank Debit Card."},
+        {"source": "hdfc-millennia-debit-page", "page": null, "quote": "Get 1 complimentary lounge visits per calendar quarter at select airports across India."}
+      ]
+    },
+    {
+      "rule": {"id": "hdfc-millennia-debit.cashback-online.v1", "series": "hdfc-millennia-debit.cashback-online", "product_id": "hdfc-millennia-debit", "benefit_type": "cashback", "title": "2.5% cashback on online spends", "period": "calendar_month", "quota": null, "spend_gate": null, "earn": {"unit": "paise", "rate_bp": 250}, "cap": {"amount": 40000}, "eligible_categories": ["online_shopping"], "eligible_merchants": [], "excluded_categories": ["fuel", "insurance", "jewellery"], "upi_spend_counts": false, "delivery": "reward_points", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": false,
+      "verification_note": "Approximation: the 400-point cap is shared across all cashback features per account per month, which the catalog cannot express; 1 point = Rs 1 is inferred from 'up to Rs 4,800 CashBack every year' (400 x 12); only transactions over Rs 400 earn.",
+      "citations": [
+        {"source": "hdfc-millennia-debit-page", "page": null, "quote": "2.5% CashBack points on eligible online Spends"},
+        {"source": "hdfc-millennia-debit-page", "page": null, "quote": "Maximum aggregate CashBack Points per account per month is 400"}
+      ]
+    },
+    {
+      "rule": {"id": "hdfc-millennia-debit.cashback-other.v1", "series": "hdfc-millennia-debit.cashback-other", "product_id": "hdfc-millennia-debit", "benefit_type": "cashback", "title": "1% cashback on other spends", "period": "calendar_month", "quota": null, "spend_gate": null, "earn": {"unit": "paise", "rate_bp": 100}, "cap": {"amount": 40000}, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": ["fuel", "insurance", "jewellery"], "upi_spend_counts": false, "delivery": "reward_points", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": false,
+      "verification_note": "Same shared-cap approximation as cashback-online; online spend also matches this rule.",
+      "citations": [
+        {"source": "hdfc-millennia-debit-page", "page": null, "quote": "1% CashBack points on eligible spends and Wallet reloads"},
+        {"source": "hdfc-millennia-debit-page", "page": null, "quote": "No CashBack points for transactions on Fuel, Jewellery & Business Services including Credit Card Payment, Insurance Premium Payment & other Business Services"}
+      ]
+    },
+
+    {
+      "rule": {"id": "hdfc-upi-rupay-credit.cashpoints-select.v1", "series": "hdfc-upi-rupay-credit.cashpoints-select", "product_id": "hdfc-upi-rupay-credit", "benefit_type": "reward_rate", "title": "3% CashPoints on groceries and dining", "period": "calendar_month", "quota": null, "spend_gate": null, "earn": {"unit": "points", "points": 3, "per_spend_paise": 10000}, "cap": {"amount": 500}, "eligible_categories": ["dining", "groceries"], "eligible_merchants": [], "excluded_categories": ["education", "fuel", "government", "insurance", "rent", "wallet_load"], "upi_spend_counts": true, "delivery": "reward_points", "reward_description": null, "effective_from": null, "effective_to": "2026-12-31"},
+      "verified": true,
+      "verification_note": "'3%' means 3 CashPoints per Rs 100 (the issuer's worked example: 3% of Rs 9,000 = 270). 1 CashPoint = Rs 0.25. PayZapp transactions also earn 3% until 31 Dec 2026, which the catalog cannot express.",
+      "citations": [
+        {"source": "hdfc-upi-rupay-tnc", "page": 1, "quote": "3% CashPoints for ₹9,000 = 270"},
+        {"source": "hdfc-upi-rupay-tnc", "page": 2, "quote": "The Cardholder can earn up to 500 CashPoints under this feature in a calendar month"}
+      ]
+    },
+    {
+      "rule": {"id": "hdfc-upi-rupay-credit.cashpoints-select.v2", "series": "hdfc-upi-rupay-credit.cashpoints-select", "product_id": "hdfc-upi-rupay-credit", "benefit_type": "reward_rate", "title": "3% CashPoints on groceries, dining and pharmacy", "period": "calendar_month", "quota": null, "spend_gate": null, "earn": {"unit": "points", "points": 3, "per_spend_paise": 10000}, "cap": {"amount": 500}, "eligible_categories": ["dining", "groceries", "pharmacy"], "eligible_merchants": [], "excluded_categories": ["education", "fuel", "government", "insurance", "rent", "wallet_load"], "upi_spend_counts": true, "delivery": "reward_points", "reward_description": null, "effective_from": "2027-01-01", "effective_to": null},
+      "verified": true,
+      "verification_note": "Future-dated: from 1 Jan 2027 pharmacy replaces PayZapp.",
+      "citations": [{"source": "hdfc-upi-rupay-tnc", "page": 2, "quote": "W.e.f 1st Jan’27, 3% CashPoints will be given on Groceries, SuperMarket, Dining & Pharmacy transactions"}]
+    },
+    {
+      "rule": {"id": "hdfc-upi-rupay-credit.cashpoints-utility.v1", "series": "hdfc-upi-rupay-credit.cashpoints-utility", "product_id": "hdfc-upi-rupay-credit", "benefit_type": "reward_rate", "title": "2% CashPoints on utilities", "period": "calendar_month", "quota": null, "spend_gate": null, "earn": {"unit": "points", "points": 2, "per_spend_paise": 10000}, "cap": {"amount": 500}, "eligible_categories": ["utilities"], "eligible_merchants": [], "excluded_categories": ["education", "fuel", "government", "insurance", "rent", "wallet_load"], "upi_spend_counts": true, "delivery": "reward_points", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": true,
+      "verification_note": null,
+      "citations": [
+        {"source": "hdfc-upi-rupay-tnc", "page": 1, "quote": "2% CashPoints on Utility Spends for ₹1,000 = 20"},
+        {"source": "hdfc-upi-rupay-tnc", "page": 3, "quote": "The Maximum CashPoints that can be earned under this feature is 500 points per Calendar Month"}
+      ]
+    },
+    {
+      "rule": {"id": "hdfc-upi-rupay-credit.cashpoints-other.v1", "series": "hdfc-upi-rupay-credit.cashpoints-other", "product_id": "hdfc-upi-rupay-credit", "benefit_type": "reward_rate", "title": "1% CashPoints on other spends", "period": "calendar_month", "quota": null, "spend_gate": null, "earn": {"unit": "points", "points": 1, "per_spend_paise": 10000}, "cap": {"amount": 500}, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": ["education", "fuel", "government", "insurance", "rent", "wallet_load"], "upi_spend_counts": true, "delivery": "reward_points", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": true,
+      "verification_note": "The catalog cannot exclude the 3% and 2% categories from 'other spends', so their spend also matches here.",
+      "citations": [
+        {"source": "hdfc-upi-rupay-tnc", "page": 1, "quote": "1% CashPoints on other spends for ₹2,000 = 20"},
+        {"source": "hdfc-upi-rupay-tnc", "page": 3, "quote": "The Maximum CashPoints that can be earned under this feature is 500 points per Calendar Month"}
+      ]
+    },
+    {
+      "rule": {"id": "hdfc-upi-rupay-credit.fee-waiver.v1", "series": "hdfc-upi-rupay-credit.fee-waiver", "product_id": "hdfc-upi-rupay-credit", "benefit_type": "fee_waiver", "title": "Renewal fee waiver", "period": "card_anniversary_year", "quota": null, "spend_gate": {"threshold_paise": 2500000, "measured_over": "current_period"}, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": true, "delivery": "statement_credit", "reward_description": "Renewal membership fee waived from the 2nd year", "effective_from": null, "effective_to": null},
+      "verified": true,
+      "verification_note": "Spend in the current card year waives the next renewal fee.",
+      "citations": [{"source": "hdfc-upi-rupay-tnc", "page": 4, "quote": "From 2nd year onwards renewal membership fee will be waived off if the customer spends Rs.25,000 in the"}]
+    },
+
+    {
+      "rule": {"id": "axis-my-zone-credit.dom-lounge.v1", "series": "axis-my-zone-credit.dom-lounge", "product_id": "axis-my-zone-credit", "benefit_type": "domestic_airport_lounge", "title": "Domestic airport lounge access", "period": "calendar_quarter", "quota": 1, "spend_gate": {"threshold_paise": 5000000, "measured_over": "previous_period"}, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": false, "delivery": "swipe", "reward_description": null, "effective_from": "2024-05-01", "effective_to": null},
+      "verified": false,
+      "verification_note": "Approximation: Axis measures Rs 50,000 over the previous 3 calendar months (a rolling window), and waives the gate for new cards; the catalog models it as the previous calendar quarter. Quota and threshold are from the issuer.",
+      "citations": [
+        {"source": "axis-lounge-programme", "page": 1, "quote": "Axis Bank My Zone Credit Card (1 complimentary lounge access per quarter)"},
+        {"source": "axis-lounge-programme", "page": null, "quote": "Effective 1st May 2024, access to domestic airport lounges is based on a minimum eligible spend of Rs. 50,000 in"}
+      ]
+    },
+    {
+      "rule": {"id": "axis-my-zone-credit.annual-milestone.v1", "series": "axis-my-zone-credit.annual-milestone", "product_id": "axis-my-zone-credit", "benefit_type": "milestone_reward", "title": "Annual spend milestone", "period": "card_anniversary_year", "quota": null, "spend_gate": {"threshold_paise": 15000000, "measured_over": "current_period"}, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": ["education", "entertainment", "fuel", "government", "insurance", "jewellery", "rent", "utilities", "wallet_load"], "upi_spend_counts": false, "delivery": "reward_points", "reward_description": "1,000 EDGE REWARD Points", "effective_from": "2026-04-01", "effective_to": null},
+      "verified": true,
+      "verification_note": "'Movie' exclusion is mapped to the entertainment category.",
+      "citations": [
+        {"source": "axis-my-zone-tnc", "page": 1, "quote": "Starting 1st April 2026, you will be eligible to earn 1,000 EDGE REWARD Points on achieving annual spends of INR1.5 lakhs in your card anniversary year."},
+        {"source": "axis-my-zone-tnc", "page": 1, "quote": "Note: Spends on Movie, Fuel, Insurance, Utility, Rent, Wallet, Jewelry, Education, Government Institu-"}
+      ]
+    },
+    {
+      "rule": {"id": "axis-my-zone-credit.fuel-surcharge.v1", "series": "axis-my-zone-credit.fuel-surcharge", "product_id": "axis-my-zone-credit", "benefit_type": "fuel_surcharge_waiver", "title": "1% fuel surcharge waiver", "period": "calendar_month", "quota": null, "spend_gate": null, "earn": {"unit": "paise", "rate_bp": 100}, "cap": {"amount": 40000}, "eligible_categories": ["fuel"], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": false, "delivery": "statement_credit", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": true,
+      "verification_note": "Only fuel transactions of Rs 400 to Rs 4,000 qualify; not modelled.",
+      "citations": [{"source": "axis-my-zone-page", "page": null, "quote": "1% of transaction amount (Refunded for fuel transactions between ₹400 to ₹4,000. Maximum benefits up to ₹400 per month)"}]
+    },
+    {
+      "rule": {"id": "axis-my-zone-credit.welcome.v1", "series": "axis-my-zone-credit.welcome", "product_id": "axis-my-zone-credit", "benefit_type": "welcome_benefit", "title": "SonyLIV Premium annual subscription", "period": "calendar_year", "quota": null, "spend_gate": null, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": false, "delivery": "on_request", "reward_description": "SonyLIV Premium annual subscription on the first purchase within 30 days of issue", "effective_from": null, "effective_to": null},
+      "verified": true,
+      "verification_note": null,
+      "citations": [{"source": "axis-my-zone-page", "page": null, "quote": "Receive a SonyLIV premium annual subscription valued at ₹1499 for free with your first purchase within first 30 days of issuance."}]
+    },
+
+    {
+      "rule": {"id": "au-ixigo-credit.reward-points.v1", "series": "au-ixigo-credit.reward-points", "product_id": "au-ixigo-credit", "benefit_type": "reward_rate", "title": "5 reward points per Rs 200", "period": "calendar_month", "quota": null, "spend_gate": null, "earn": {"unit": "points", "points": 5, "per_spend_paise": 20000}, "cap": {"amount": 10000}, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": ["fuel", "government", "jewellery", "rent", "wallet_load"], "upi_spend_counts": true, "delivery": "reward_points", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": false,
+      "verification_note": "From the co-brand partner's page only; the AU Bank page and MITC could not be fetched. Whether the cap is per calendar month or per statement is not stated.",
+      "citations": [
+        {"source": "ixigo-card-rewards", "page": null, "quote": "Earn 5 reward points per ₹200 on most spends, plus 1,000 welcome points and ₹1,000 ixigo money."},
+        {"source": "ixigo-card-rewards", "page": null, "quote": "Points earned are capped at 10,000 per month."}
+      ]
+    },
+    {
+      "rule": {"id": "au-ixigo-credit.quarterly-milestone.v1", "series": "au-ixigo-credit.quarterly-milestone", "product_id": "au-ixigo-credit", "benefit_type": "milestone_reward", "title": "Quarterly spend milestone", "period": "calendar_quarter", "quota": null, "spend_gate": {"threshold_paise": 7500000, "measured_over": "current_period"}, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": true, "delivery": "reward_points", "reward_description": "5,000 bonus reward points", "effective_from": null, "effective_to": null},
+      "verified": false,
+      "verification_note": "From the co-brand partner's page only.",
+      "citations": [{"source": "ixigo-card-rewards", "page": null, "quote": "Spend ₹75,000 or more in a calendar quarter, and you earn 5,000 bonus reward points."}]
+    },
+    {
+      "rule": {"id": "au-ixigo-credit.fuel-surcharge.v1", "series": "au-ixigo-credit.fuel-surcharge", "product_id": "au-ixigo-credit", "benefit_type": "fuel_surcharge_waiver", "title": "1% fuel surcharge waiver", "period": "calendar_month", "quota": null, "spend_gate": null, "earn": {"unit": "paise", "rate_bp": 100}, "cap": {"amount": 25000}, "eligible_categories": ["fuel"], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": true, "delivery": "statement_credit", "reward_description": null, "effective_from": null, "effective_to": null},
+      "verified": false,
+      "verification_note": "From the co-brand partner's page only; transaction band unknown.",
+      "citations": [{"source": "ixigo-card-rewards", "page": null, "quote": "1% fuel surcharge waiver of up to ₹250 per month, on fuel transactions across India."}]
+    },
+    {
+      "rule": {"id": "au-ixigo-credit.welcome.v1", "series": "au-ixigo-credit.welcome", "product_id": "au-ixigo-credit", "benefit_type": "welcome_benefit", "title": "Welcome points and ixigo money", "period": "calendar_year", "quota": null, "spend_gate": null, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": true, "delivery": "app", "reward_description": "1,000 reward points and Rs 1,000 ixigo money", "effective_from": null, "effective_to": null},
+      "verified": false,
+      "verification_note": "From the co-brand partner's page only; qualifying conditions not stated.",
+      "citations": [{"source": "ixigo-card-rewards", "page": null, "quote": "Earn 5 reward points per ₹200 on most spends, plus 1,000 welcome points and ₹1,000 ixigo money."}]
+    }
+  ],
+  "coral_milestones": {
+    "note": "Expanded by seedtool into one milestone_reward series per threshold: 2,000 points at Rs 2 lakh, then 1,000 more for every further Rs 1 lakh, up to the 10,000-point annual maximum (Rs 10 lakh).",
+    "product_id": "icici-coral-rupay-credit",
+    "first_threshold_rupees": 200000, "first_points": 2000,
+    "step_rupees": 100000, "step_points": 1000, "max_points": 10000,
+    "verified": true,
+    "citations": [{"source": "icici-coral-page", "page": null, "quote": "Get 2,000 reward points on ₹2 lakh spend and 1,000 for every additional ₹1 lakh spend (max 10,000 points per Anniversary year)"}]
+  }
+}

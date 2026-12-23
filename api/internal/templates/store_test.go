@@ -338,19 +338,25 @@ func TestRegisterRejectsMissingDependencies(t *testing.T) {
 }
 
 func TestInsertCandidateAtSenderLimitReturnsRowUnchanged(t *testing.T) {
-	s, _ := newStore(t)
+	s, pool := newStore(t)
 	ctx := context.Background()
 	base := tpl(1)
 	base.Senders = nil
-	for i := 0; i < 50; i++ {
-		base.Senders = append(base.Senders, fmt.Sprintf("BK%02d", i))
+	for i := 0; i < 51; i++ {
+		id := fmt.Sprintf("BK%02d", i)
+		if _, err := pool.Exec(ctx, `INSERT INTO senders (id, issuer_id, display_name) VALUES ($1, 'unit-bank', $1)`, id); err != nil {
+			t.Fatal(err)
+		}
+		if i < 50 {
+			base.Senders = append(base.Senders, id)
+		}
 	}
 	first, _, err := s.InsertCandidate(ctx, base)
 	if err != nil {
 		t.Fatal(err)
 	}
 	extra := tpl(1)
-	extra.Senders = []string{"EXTRABK"}
+	extra.Senders = []string{"BK50"}
 	got, existed, err := s.InsertCandidate(ctx, extra)
 	if err != nil || !existed || len(got.Senders) != 50 || got.Version != first.Version {
 		t.Fatalf("full sender list: %+v existed=%v err=%v", got, existed, err)

@@ -24,7 +24,9 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
 
+@ExtendWith(ResetTestIds::class)
 class CycleInsightsTest {
 
     private fun est(id: InstrumentId, day: Int?, grace: Int?, method: BillingCycleMethod = BillingCycleMethod.STATEMENT_HISTORY) =

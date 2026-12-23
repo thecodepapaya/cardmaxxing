@@ -175,7 +175,7 @@ class RuleScrubberTest {
     @Test
     fun `non ASCII digits are hidden too`() {
         val r = scrubber.scrub("Rs.\u0967\u0968\u0969\u096A debited")
-        assertFalse(r.scrubbedText.any { Character.isDigit(it) }, r.scrubbedText)
+        assertEquals("Rs.{NUM} debited", r.scrubbedText)
     }
 
     private fun fixtureFiles(): List<File> =
@@ -192,6 +192,7 @@ class RuleScrubberTest {
 
     companion object {
         private val FOUR_DIGITS = Regex("[0-9]{4}")
+        private val PLACEHOLDER = Regex("""\{(?:AMT|BAL|CARD4|ACCT|REF|DATE|TIME|NAME|VPA|MERCHANT|NUM|PHONE|EMAIL|URL)(?::[^}]*)?\}""")
         private val AMOUNT = Regex("""(?i)(?:rs\.?|inr|₹|usd) ?[0-9]|[0-9]+(?:,[0-9]{2,3})*\.[0-9]{1,2}""")
 
         /** The safety properties every scrub result must have. */
@@ -199,7 +200,7 @@ class RuleScrubberTest {
             val out = result.scrubbedText
             assertFalse(FOUR_DIGITS.containsMatchIn(out), "4-digit run left in: $out")
             assertFalse(AMOUNT.containsMatchIn(out), "amount left in: $out")
-            assertFalse(out.any { it in '0'..'9' }, "digit left in: $out")
+            assertFalse(PLACEHOLDER.replace(out, "").any { Character.isDigit(it) }, "digit left in: $out")
             // Spans are ordered, disjoint, inside the original, and rebuild the scrubbed text exactly.
             var pos = 0
             val rebuilt = StringBuilder()

@@ -8,7 +8,7 @@ IXB1D,Take off Bar,Terminal 1 | Domestic | IXB1D,airport,IXB,Bagdogra Internatio
 BLR9,080 Domestic Lounge,Terminal 2 | Domestic | BLR9,airport,BLR,Kempegowda International Airport,Bengaluru,T2,domestic,,
 BHO,Primus Lounge,Domestic Terminal | Domestic | BHO,airport,BHO,Bhopal Raja Bhoj,Bhopal,,domestic,,
 IXC6,Primus Lounge,Domestic Terminal | Domestic | IXC6,airport,IXC,Chandigarh International Airport,Chandigarh,,domestic,,
-COK1,Travel Club,Terminal 1 | Domestic | COK1,airport,COK,Cochin International Airport,Kochi,T1,domestic,,
+COK1,Travel Club,Terminal 1 | Domestic | COK1,airport,COK,Cochin International Airport,Kochi,T1,domestic,Travel Club Lounge,"same lounge code COK1 as the main table, which names it Travel Club Lounge"
 CJB1D,BlackBerry Restaurant & Bar,NA | Domestic | CJB1D,airport,CJB,Coimbatore International Airport,Coimbatore,,domestic,,
 DIB,Primus Lounge,NA | Domestic | DIB,airport,DIB,Dibrugarh Mohanbari,Dibrugarh,,domestic,,
 GWL,Paahun Executive Lounge,Domestic Terminal | Domestic | GWL,airport,GWL,Gwalior Airport,Gwalior,,domestic,,

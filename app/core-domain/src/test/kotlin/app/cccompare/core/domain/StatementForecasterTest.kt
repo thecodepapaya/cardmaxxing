@@ -21,7 +21,9 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
 
+@ExtendWith(ResetTestIds::class)
 class StatementForecasterTest {
     private val estimator = DefaultBillingCycleEstimator()
 
@@ -128,6 +130,59 @@ class StatementForecasterTest {
         val f = StatementForecaster.forecast(card, events, estimator.estimate(card, events, null, today), today)!!
         assertEquals(DateWindow(d("2024-02-01"), d("2024-02-29")), f.cycle)
         assertEquals(rupees(110), f.predictedAmount)
+    }
+
+    @Test
+    fun `a late statement SMS with no stated date does not lose spend made before it arrived`() {
+        // Statement day 15; the SMS for the 15 Mar statement arrives on 17 Mar and states no date.
+        val card = instrument(CARD, override = 15)
+        val events = listOf(
+            statement(CARD, "2027-02-15", total = rupees(1000)),
+            payment(CARD, "2027-03-01", rupees(1000)),
+            spend(CARD, "2027-03-10", rupees(3000)), // on the 15 Mar statement
+            spend(CARD, "2027-03-16", rupees(400)), // after the statement was generated, before its SMS
+            payment(CARD, "2027-03-16", rupees(3000)), // pays the 15 Mar bill
+            statement(CARD, "2027-03-17", total = rupees(3000)),
+            spend(CARD, "2027-03-18", rupees(600)),
+        )
+        val today = d("2027-03-20")
+        val f = StatementForecaster.forecast(card, events, estimator.estimate(card, events, null, today), today)!!
+        assertEquals(d("2027-03-15"), f.lastStatement!!.statementDate)
+        assertFalse(f.lastStatement!!.dateStated)
+        assertEquals(DateWindow(d("2027-03-16"), d("2027-04-15")), f.cycle)
+        assertEquals(DateWindow(d("2027-03-16"), today), f.unbilledWindow)
+        assertEquals(rupees(1000), f.unbilledSpend)
+        assertEquals(Paise.ZERO, f.carriedOver)
+        assertEquals(rupees(1000), f.predictedAmount)
+    }
+
+    @Test
+    fun `an unstated statement too late to match the statement day still starts unbilled at the cycle start`() {
+        // Statement day 15, SMS arrives on the 18th (beyond the drift tolerance, so it keeps its arrival date).
+        val card = instrument(CARD, override = 15)
+        val events = listOf(
+            spend(CARD, "2027-03-16", rupees(400)),
+            statement(CARD, "2027-03-18", total = rupees(0)),
+            spend(CARD, "2027-03-19", rupees(600)),
+        )
+        val today = d("2027-03-20")
+        val f = StatementForecaster.forecast(card, events, estimator.estimate(card, events, null, today), today)!!
+        assertEquals(d("2027-03-18"), f.lastStatement!!.statementDate)
+        assertEquals(DateWindow(d("2027-03-16"), today), f.unbilledWindow)
+        assertEquals(rupees(1000), f.unbilledSpend)
+    }
+
+    @Test
+    fun `a stated statement date is the unbilled cut-off even when the SMS came later`() {
+        val card = instrument(CARD, override = 15)
+        val events = listOf(
+            spend(CARD, "2027-03-16", rupees(400)),
+            statement(CARD, "2027-03-17", statementDate = "2027-03-15", total = rupees(0)),
+        )
+        val today = d("2027-03-20")
+        val f = StatementForecaster.forecast(card, events, estimator.estimate(card, events, null, today), today)!!
+        assertTrue(f.lastStatement!!.dateStated)
+        assertEquals(rupees(400), f.unbilledSpend)
     }
 
     @Test

@@ -15,6 +15,7 @@ KNOWN = KnownEntities(
     issuers=frozenset({"nwb"}),
     products=frozenset({"nwb-aurora-credit"}),
     programmes=frozenset({"visa-domestic-lounges", "railrest"}),
+    categories=frozenset({"fuel", "rent", "dining"}),
 )
 SHA = "a" * 64
 
@@ -218,3 +219,153 @@ def test_benefit_rule_product_must_be_known_and_series_short():
             field="rule",
             value_json=json.dumps(RULE),
         )
+
+
+EARN_RULE = {
+    **RULE,
+    "benefit_type": "reward_rate",
+    "title": "Reward points on spends",
+    "period": "statement_cycle",
+    "quota": None,
+    "spend_gate": None,
+    "earn": {"unit": "points", "points": 2, "per_spend_paise": 15000},
+    "cap": {"amount": 5000},
+    "delivery": "reward_points",
+}
+MILESTONE_RULE = {
+    **RULE,
+    "benefit_type": "milestone_reward",
+    "title": "Annual spend milestone",
+    "period": "card_anniversary_year",
+    "quota": None,
+    "earn": None,
+    "delivery": "voucher",
+    "reward_description": "A Rs. 1,000 voucher",
+}
+
+
+def build_rule(value):
+    return build(
+        entity_type="benefit_rule",
+        entity_id="nwb-aurora-credit.rule",
+        field="rule",
+        value_json=json.dumps(value),
+    )
+
+
+def test_earn_and_milestone_rules_are_accepted():
+    assert build_rule(EARN_RULE).value == EARN_RULE
+    assert build_rule(MILESTONE_RULE).value == MILESTONE_RULE
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        # Each of these passes the per-field checks; catalog.schema.json rejects them.
+        ({**EARN_RULE, "quota": 5}, "no quota"),
+        (
+            {
+                **EARN_RULE,
+                "spend_gate": {"threshold_paise": 100, "measured_over": "current_period"},
+            },
+            "no quota and no spend_gate",
+        ),
+        ({**RULE, "earn": {"unit": "paise", "rate_bp": 100}}, "no earn"),
+        ({**MILESTONE_RULE, "quota": 5}, "no quota and no earn"),
+        ({**MILESTONE_RULE, "earn": {"unit": "paise", "rate_bp": 100}}, "no quota and no earn"),
+        (
+            {
+                **RULE,
+                "benefit_type": "welcome_benefit",
+                "quota": 1,
+                "earn": {"unit": "paise", "rate_bp": 100},
+            },
+            "earn has no quota",
+        ),
+        ({**MILESTONE_RULE, "reward_description": "x" * 201}, "200"),
+        ({**RULE, "eligible_categories": ["casino"]}, "unknown spend categories casino"),
+        ({**RULE, "excluded_categories": ["fuel", "groceries"]}, "unknown spend categories"),
+    ],
+)
+def test_rules_the_snapshot_schema_rejects_are_invalid(value, message):
+    with pytest.raises(InvalidFact, match=message):
+        build_rule(value)
+
+
+def test_accepted_rules_validate_against_the_catalog_schema():
+    from jsonschema import Draft202012Validator
+
+    from scraper.publish.validate import catalog_schema
+
+    schema = catalog_schema()
+    validator = Draft202012Validator(
+        {"$schema": schema["$schema"], "$defs": schema["$defs"], "$ref": "#/$defs/benefit_rule"}
+    )
+    citation = {
+        "source_id": "nwb-mitc",
+        "tier": 1,
+        "url": "https://example.com/mitc.pdf",
+        "document_sha256": SHA,
+        "page": 2,
+        "quote": "Annual fee",
+        "retrieved_at": "2026-12-23T00:00:00Z",
+    }
+    for value in (RULE, EARN_RULE, MILESTONE_RULE):
+        f = build_rule(value)
+        doc = {
+            "id": "nwb-aurora-credit.rule.v1",
+            "series": f.entity_id,
+            **f.value,
+            "effective_from": "2027-01-01",
+            "effective_to": None,
+            "citations": [citation],
+        }
+        assert list(validator.iter_errors(doc)) == []
+
+
+def test_schema_check_catches_what_the_field_checks_miss():
+    # Guard: the schema itself is consulted, not only the hand-written checks.
+    from scraper.extract import facts
+
+    with pytest.raises(InvalidFact, match=r"catalog\.schema\.json"):
+        facts._check_against_schema({**RULE, "title": ""})
+
+
+def test_series_must_belong_to_the_rule_product():
+    known = KnownEntities(
+        issuers=KNOWN.issuers,
+        products=KNOWN.products | {"nwb-zenith-credit"},
+        programmes=KNOWN.programmes,
+        categories=KNOWN.categories,
+    )
+    with pytest.raises(InvalidFact, match="belongs to product"):
+        build_fact(
+            item(
+                entity_type="benefit_rule",
+                entity_id="nwb-zenith-credit.dom-lounge",
+                field="rule",
+                value_json=json.dumps(RULE),
+            ),
+            document_sha256=SHA,
+            chunk_pages=(1,),
+            known=known,
+        )
+
+
+def test_long_terminal_is_accepted():
+    f = build(
+        entity_type="lounge_listing",
+        entity_id="visa-domestic-lounges",
+        field="listing",
+        value_json=json.dumps(
+            {
+                "name": "Skyline Lounge",
+                "location_code": "BOM",
+                "terminal": "Terminal 2, International Departures, Level 4",
+                "kind": "airport",
+                "zone": "international",
+                "city": "Mumbai",
+            }
+        ),
+    )
+    assert f.value["terminal"] == "Terminal 2, International Departures, Level 4"

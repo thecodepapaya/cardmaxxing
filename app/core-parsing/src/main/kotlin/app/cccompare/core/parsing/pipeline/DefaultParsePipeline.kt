@@ -65,7 +65,7 @@ import kotlin.coroutines.cancellation.CancellationException
 class DefaultParsePipeline(
     private val senderFilter: SenderFilter,
     private val templateEngine: TemplateEngine,
-    private val templateStore: TemplateStore,
+    private val templateRepository: TemplateRepository,
     private val detector: EventDetector,
     private val llm: OnDeviceLlm?,
     private val guard: ExtractionGuard,
@@ -139,7 +139,7 @@ class DefaultParsePipeline(
     // ---------------------------------------------------------------------------------------------- the order
 
     private suspend fun run(raw: RawSms, sender: Sender, mode: ParseMode, stored: Boolean): ParseOutcome {
-        val templates = templateStore.templates()
+        val templates = templateRepository.templates()
         val templateMode = if (mode == ParseMode.REPARSE) TemplateMode.REPARSE else TemplateMode.NEW
         val openItem = if (stored) store.reviewItem(raw.id) else null
 
@@ -147,7 +147,7 @@ class DefaultParsePipeline(
         val matched = templateEngine.match(raw.senderHeader, raw.body, raw.receivedAt, templateMode, templates)
         if (matched != null) {
             templates.firstOrNull { it.template.id == matched.templateId }?.let {
-                templateStore.saveState(it.state.matched(raw.receivedAt))
+                templateRepository.saveState(it.state.matched(raw.receivedAt))
             }
             return finish(raw, sender, matched, ParsedBy.TEMPLATE, matched.templateId, openItem)
         }
@@ -211,10 +211,10 @@ class DefaultParsePipeline(
         val known = templates.firstOrNull { it.template.id == template.id }
         if (known == null) {
             val fresh = TemplateLocalState(templateId = template.id, firstSeenAt = clock.instant(), lastMatchedAt = null)
-            templateStore.saveDirect(template, fresh.matched(raw.receivedAt))
+            templateRepository.saveDirect(template, fresh.matched(raw.receivedAt))
         } else {
             // Upserts of a known id belong to template sync, which keeps the stored record on conflicts (section 11).
-            templateStore.saveState(known.state.matched(raw.receivedAt))
+            templateRepository.saveState(known.state.matched(raw.receivedAt))
         }
         return finish(raw, sender, tested, ParsedBy.BACKEND_TEMPLATE, template.id, openItem)
     }
@@ -230,7 +230,7 @@ class DefaultParsePipeline(
         val instrument = instrumentResolver.resolve(sender.issuerId, extraction, raw.receivedAt, raw.id)
             ?: return queue(raw, ReviewReason.INSTRUMENT_UNKNOWN, extraction.eventType, openItem)
         val now = clock.instant()
-        val version = ParserVersion(pipeline = pipelineVersion, templateSet = templateStore.templateSetVersion())
+        val version = ParserVersion(pipeline = pipelineVersion, templateSet = templateRepository.templateSetVersion())
         val parsed = raw.copy(
             status = ParseStatus.PARSED,
             parsedBy = by,

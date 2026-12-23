@@ -97,11 +97,12 @@ class TemplateValidator(private val engine: DefaultTemplateEngine = DefaultTempl
             if (err != null) v += Violation(RuleCode.T08, "field '$field': $err")
         }
         if (Placeholders.containsPlaceholder(t.pattern)) v += Violation(RuleCode.T09, "pattern contains a placeholder")
-        if (analysis.matchesEmpty) v += Violation(RuleCode.T11, "pattern matches the empty string")
-        // T10 needs a pattern that is otherwise sound.
+        // T10 needs T01 to T09 to pass. It runs before the T11 check so that a template failing both reports T10,
+        // the lowest code, as the Go validator does.
         if (v.isEmpty() && t.scrubbedSample != null) {
             rehydrationErrors(t).forEach { v += Violation(RuleCode.T10, it) }
         }
+        if (analysis.matchesEmpty) v += Violation(RuleCode.T11, "pattern matches the empty string")
         return done()
     }
 
@@ -140,23 +141,56 @@ class TemplateValidator(private val engine: DefaultTemplateEngine = DefaultTempl
                 errors += "sample set $set: ${outcome.name.lowercase()}"
                 continue
             }
-            // A captured field that overlaps a placeholder must cover exactly that placeholder's value.
-            val pattern = java.util.regex.Pattern.compile(t.pattern, 0)
-            val matcher = pattern.matcher(report.canonicalText)
-            if (!matcher.find()) continue
+            // Value check: every captured non-text field must cover exactly one placeholder value (spans mapped into
+            // the canonical text), that placeholder must fit the field, and the field must convert to the value the
+            // sample itself converts to (123456 for {AMT} in set A, and so on). Mirrors api/internal/templates.
+            val offsets = Normalization.canonicalOffsets(r.text)
+            val matcher = java.util.regex.Pattern.compile(t.pattern, 0).matcher(report.canonicalText)
+            if (!matcher.find()) {
+                errors += "sample set $set: pattern does not match the canonical text"
+                continue
+            }
             for ((field, spec) in t.fields) {
+                val type = FieldTypes.typeOf(field) ?: continue
+                if (type == FieldType.TEXT || type == FieldType.CURRENCY) continue
                 val s = matcher.start(spec.group)
                 val e = matcher.end(spec.group)
                 if (s < 0 || e <= s) continue
-                for (span in r.spans) {
-                    val overlaps = s < span.end && span.start < e
-                    if (overlaps && (s != span.start || e != span.end)) {
-                        errors += "sample set $set: field '$field' does not capture exactly the {${span.name}} value"
-                    }
+                val hit = r.spans.firstOrNull { sp ->
+                    sp.end > sp.start && offsets[sp.start] == s && offsets[sp.end - 1] + 1 == e
+                }
+                if (hit == null) {
+                    errors += "sample set $set: field '$field' does not capture exactly one placeholder value"
+                    continue
+                }
+                if (!placeholderFits(field, type, hit.name)) {
+                    errors += "sample set $set: field '$field' captured {${hit.name}}, which does not fit it"
+                    continue
+                }
+                val want = (FieldConversion.convert(type, hit.value, spec.format, REHYDRATION_RECEIVED_AT) as? Conversion.Value)?.value
+                val got = m.values[field]
+                if (want == null || got != want) {
+                    errors += "sample set $set: field '$field' gave $got, want $want"
                 }
             }
         }
         return errors
+    }
+
+    /** Whether [field] may be captured where placeholder [ph] stood (same table as the Go validator). */
+    private fun placeholderFits(field: String, type: FieldType, ph: String): Boolean = when (field) {
+        "amount" -> ph == "AMT"
+        "available_balance", "available_limit", "total_outstanding" -> ph == "BAL"
+        else -> when (type) {
+            FieldType.AMOUNT, FieldType.INTEGER -> ph == "AMT" || ph == "BAL" || ph == "NUM"
+            FieldType.LAST4 -> ph == "CARD4"
+            FieldType.ACCOUNT_SUFFIX -> ph == "ACCT"
+            FieldType.REF -> ph == "REF"
+            FieldType.VPA -> ph == "VPA"
+            FieldType.DATE -> ph == "DATE"
+            FieldType.TIME -> ph == "TIME"
+            else -> true
+        }
     }
 
     companion object {
@@ -312,9 +346,13 @@ object Placeholders {
     private val DATES = LocalDate.of(2026, 11, 5) to LocalDate.of(2027, 1, 28)
     private val TIMES = LocalTime.of(9, 5, 7) to LocalTime.of(21, 47, 30)
 
-    /** Where one placeholder's value landed in the rehydrated text. */
-    data class Span(val name: String, val start: Int, val end: Int)
+    /** Where one placeholder's [value] landed in the rehydrated text (UTF-16 indexes into [Rehydrated.text]). */
+    data class Span(val name: String, val start: Int, val end: Int, val value: String)
 
+    /**
+     * The rehydrated text exactly as built (not canonicalised) and the placeholder spans in it.
+     * Map spans into the canonical text with [Normalization.canonicalOffsets].
+     */
     data class Rehydrated(val text: String, val spans: List<Span>)
 
     /** Replaces every placeholder with the sample value of [set]. Null when a DATE or TIME format is invalid. */
@@ -342,13 +380,10 @@ object Placeholders {
             }
             val start = sb.length
             sb.append(value)
-            spans += Span(name, start, sb.length)
+            spans += Span(name, start, sb.length, value)
             last = m.range.last + 1
         }
         sb.append(scrubbed, last, scrubbed.length)
-        // Spans index the canonical text; rehydrated samples are already canonical unless they carry extra spaces.
-        val text = sb.toString()
-        val canonical = Normalization.canonicalText(text)
-        return if (canonical == text) Rehydrated(text, spans) else Rehydrated(canonical, emptyList())
+        return Rehydrated(sb.toString(), spans)
     }
 }

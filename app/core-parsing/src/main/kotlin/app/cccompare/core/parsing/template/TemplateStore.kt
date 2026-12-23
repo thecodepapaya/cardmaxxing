@@ -158,6 +158,13 @@ class TemplateStore(
             // An older record never overwrites a newer one.
             if (t.version < old.version) continue
             if (t != old) {
+                // The mutable properties (senders, priority, status, description) are validated too; on failure the
+                // stored record is kept.
+                val r = validator.validate(t)
+                if (!r.valid) {
+                    rejected += TemplateRejection.Invalid(t.id, r.violations)
+                    continue
+                }
                 records[t.id] = existing.copy(template = t)
                 changed += t.id
                 if (t.status == TemplateStatus.WITHDRAWN && old.status != TemplateStatus.WITHDRAWN) withdrawn += t.id

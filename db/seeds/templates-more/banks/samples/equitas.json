@@ -1,0 +1,77 @@
+[
+  {
+    "template_id": "equitas-acct-upi-debit-v1",
+    "sender": "CP-EQUTAS-S",
+    "received_at": "2026-12-19T12:00:00+05:30",
+    "sms": "INR 500.00 debited via UPI from Equitas A/c 1234 -Ref:600112346001 on 19-12-26 to TEST USER. Avl Bal is INR 15,000.50.Not U?Call 1800000000/SMS BLOCK UPI/BLOCK ACT 1234 to 9000000000.",
+    "expected_fields": {
+      "amount": 50000,
+      "account_suffix": "1234",
+      "upi_ref": "600112346001",
+      "txn_date": "2026-12-19",
+      "merchant": "TEST USER",
+      "available_balance": 1500050
+    },
+    "description": "UPI debit, long form."
+  },
+  {
+    "template_id": "equitas-acct-upi-credit-v1",
+    "sender": "CP-EQUTAS-S",
+    "received_at": "2026-12-18T12:00:00+05:30",
+    "sms": "INR 2,000.00 credited via UPI to Equitas A/c 9012 -Ref:600112346002 on 18-12-26 from ACME PAYROLL. Avl Bal is INR 25,000.00.Not U?Call 1800000000.",
+    "expected_fields": {
+      "amount": 200000,
+      "account_suffix": "9012",
+      "upi_ref": "600112346002",
+      "txn_date": "2026-12-18",
+      "merchant": "ACME PAYROLL",
+      "available_balance": 2500000
+    },
+    "description": "UPI credit, long form."
+  },
+  {
+    "template_id": "equitas-acct-upi-debit-short-v1",
+    "sender": "CP-EQUTAS-S",
+    "received_at": "2026-12-20T12:00:00+05:30",
+    "sms": "INR 978.00 debited from Equitas-1234 via UPI -Ref:600112346003 to Blue Kettle Cafe Pvt on 20-12-26.Bal INR 25,000.00.Not U?SMS BLOCK UPI to 9000000000",
+    "expected_fields": {
+      "amount": 97800,
+      "account_suffix": "1234",
+      "upi_ref": "600112346003",
+      "merchant": "Blue Kettle Cafe Pvt",
+      "txn_date": "2026-12-20",
+      "available_balance": 2500000
+    },
+    "description": "UPI debit, short form with payee."
+  },
+  {
+    "template_id": "equitas-acct-upi-debit-short-v1",
+    "sender": "CP-EQUTAS-S",
+    "received_at": "2026-12-20T12:00:00+05:30",
+    "sms": "INR 13,428.00 debited from Equitas-1234 via UPI -Ref:600112346004  on 20-12-26.Bal INR 10,000.00.Not U?SMS BLOCK UPI to 9000000000",
+    "expected_fields": {
+      "amount": 1342800,
+      "account_suffix": "1234",
+      "upi_ref": "600112346004",
+      "txn_date": "2026-12-20",
+      "available_balance": 1000000
+    },
+    "description": "UPI debit, short form without payee."
+  },
+  {
+    "template_id": null,
+    "sender": "CP-EQUTAS-S",
+    "received_at": "2026-12-20T12:00:00+05:30",
+    "sms": "Your Equitas Bank OTP for UPI transaction is 123456. Do not share with anyone.",
+    "expected_fields": null,
+    "description": "OTP."
+  },
+  {
+    "template_id": null,
+    "sender": "CP-EQUTAS-S",
+    "received_at": "2026-12-20T12:00:00+05:30",
+    "sms": "Equitas Bank: Get 5% cashback offer on all UPI transactions! T&C apply.",
+    "expected_fields": null,
+    "description": "Promotion."
+  }
+]

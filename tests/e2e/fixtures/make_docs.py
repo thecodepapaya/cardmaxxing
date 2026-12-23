@@ -18,9 +18,11 @@ DOCS = Path(__file__).resolve().parent / "docs"
 
 # Quotes the canned model replies cite. Each must appear on one line of its page.
 TERMS_GRACE_QUOTE = "The payment due date is 20 days after the statement date."
-TERMS_KIND_QUOTE = "The Orbit Credit Card is a credit card issued on the RuPay network."
+TERMS_LOUNGE_QUOTE = (
+    "Cardholders get 2 complimentary domestic airport lounge visits every calendar quarter."
+)
 FEES_QUOTE = "Annual fee: Rs. 499 plus taxes."
-PRODUCT_QUOTE = "The Orbit Credit Card is a digital-only card with no physical plastic."
+PRODUCT_QUOTE = "New cardholders receive welcome vouchers after their first spend."
 
 TERMS_PAGES = [
     [
@@ -28,7 +30,7 @@ TERMS_PAGES = [
         "Most Important Terms and Conditions (synthetic test document)",
         "Document code E2E-DOC-TERMS",
         "All names in this document are fictional.",
-        TERMS_KIND_QUOTE,
+        TERMS_LOUNGE_QUOTE,
     ],
     [
         "Payment due date",

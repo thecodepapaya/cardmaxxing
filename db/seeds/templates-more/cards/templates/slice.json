@@ -1,0 +1,148 @@
+[
+  {
+    "format_version": 1,
+    "id": "slice-cc-upi-spend-v1",
+    "version": 1,
+    "senders": ["SLCEIT", "SLICEIT", "SLCBNK"],
+    "event_type": "spend",
+    "rail": "upi",
+    "funding_source": "credit_card",
+    "pattern": "^Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) spent on your credit card [Xx*]{2,12}(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) \\(UPI Ref: ?(?<ref>[0-9]{12})\\)",
+    "fields": {
+      "amount": { "group": "amt" },
+      "card_last4": { "group": "card" },
+      "merchant": { "group": "merchant" },
+      "txn_date": { "group": "date", "format": "dd-MMM-yy" },
+      "upi_ref": { "group": "ref" }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "slice credit card UPI spend: 'Rs. X spent on your credit card xxNNNN at MERCHANT on dd-Mon-yy (UPI Ref: N). Not you? ... - slice'."
+  },
+  {
+    "format_version": 1,
+    "id": "slice-cc-card-spend-v1",
+    "version": 1,
+    "senders": ["SLCEIT", "SLICEIT", "SLCBNK"],
+    "event_type": "spend",
+    "rail": "card",
+    "funding_source": "credit_card",
+    "pattern": "^(?:[A-Z]{3} [0-9][0-9,.]{0,19} \\| )?Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) spent on your credit card [Xx*]{2,12}(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2})\\.",
+    "fields": {
+      "amount": { "group": "amt" },
+      "card_last4": { "group": "card" },
+      "merchant": { "group": "merchant" },
+      "txn_date": { "group": "date", "format": "dd-MMM-yy" }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "slice credit card spend without a UPI reference, including the foreign-currency form 'USD X | Rs. Y spent on your credit card xxNNNN at MERCHANT on dd-Mon-yy.' The amount is the rupee figure."
+  },
+  {
+    "format_version": 1,
+    "id": "slice-cc-refund-v1",
+    "version": 1,
+    "senders": ["SLCEIT", "SLICEIT", "SLCBNK"],
+    "event_type": "refund",
+    "rail": "card",
+    "funding_source": "credit_card",
+    "pattern": "^Refund of Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) from (?<merchant>.+?) has been successfully processed to your credit card [Xx*]{2,12}(?<card>[0-9]{4})",
+    "fields": {
+      "amount": { "group": "amt" },
+      "merchant": { "group": "merchant" },
+      "card_last4": { "group": "card" }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "slice credit card refund: 'Refund of Rs. X from MERCHANT has been successfully processed to your credit card xxxxNNNN - slice'."
+  },
+  {
+    "format_version": 1,
+    "id": "slice-acct-upi-credit-v1",
+    "version": 1,
+    "senders": ["SLCEIT", "SLICEIT", "SLCBNK"],
+    "event_type": "payment_received",
+    "rail": "upi",
+    "funding_source": "bank_account",
+    "pattern": "^Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) received in (?:slice )?A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) from (?<merchant>.+?) via UPI \\(Ref ID: ?(?<ref>[0-9]{12})\\)\\.(?: Avl\\. Bal[.:]? Rs\\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?))?",
+    "fields": {
+      "amount": { "group": "amt" },
+      "account_suffix": { "group": "acct" },
+      "txn_date": { "group": "date", "format": "dd-MMM-yy" },
+      "merchant": { "group": "merchant" },
+      "upi_ref": { "group": "ref" },
+      "available_balance": { "group": "bal" }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "slice savings account UPI credit: 'Rs. X received in slice A/c xxNNNN on dd-Mon-yy from PAYER via UPI (Ref ID: N). Avl. Bal. Rs. Y - slice'."
+  },
+  {
+    "format_version": 1,
+    "id": "slice-acct-transfer-credit-v1",
+    "version": 1,
+    "senders": ["SLCEIT", "SLICEIT", "SLCBNK"],
+    "event_type": "payment_received",
+    "rail": "bank_transfer",
+    "funding_source": "bank_account",
+    "pattern": "^Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) received in (?:slice )?A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) from (?<merchant>.+?) via (?:IMPS|NEFT|RTGS) \\(Ref ID: ?(?<ref>[A-Za-z0-9]{4,40})\\)\\.(?: Avl\\. Bal[.:]? Rs\\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?))?",
+    "fields": {
+      "amount": { "group": "amt" },
+      "account_suffix": { "group": "acct" },
+      "txn_date": { "group": "date", "format": "dd-MMM-yy" },
+      "merchant": { "group": "merchant" },
+      "txn_ref": { "group": "ref" },
+      "available_balance": { "group": "bal" }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "slice savings account IMPS/NEFT/RTGS credit: 'Rs. X received in A/c xxNNNN on dd-Mon-yy from PAYER via IMPS (Ref ID: N). Avl. Bal. Rs. Y - slice'."
+  },
+  {
+    "format_version": 1,
+    "id": "slice-acct-upi-debit-v1",
+    "version": 1,
+    "senders": ["SLCEIT", "SLICEIT", "SLCBNK"],
+    "event_type": "spend",
+    "rail": "upi",
+    "funding_source": "bank_account",
+    "pattern": "^Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) sent from a/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) to (?<merchant>.+?) \\(UPI Ref: ?(?<ref>[0-9]{12})\\)",
+    "fields": {
+      "amount": { "group": "amt" },
+      "account_suffix": { "group": "acct" },
+      "txn_date": { "group": "date", "format": "dd-MMM-yy" },
+      "merchant": { "group": "merchant" },
+      "upi_ref": { "group": "ref" }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "slice savings account UPI debit: 'Rs. X sent from a/c xxNNNN on dd-Mon-yy to PAYEE (UPI Ref: N). Not you? ... - slice'."
+  },
+  {
+    "format_version": 1,
+    "id": "slice-acct-imps-debit-v1",
+    "version": 1,
+    "senders": ["SLCEIT", "SLICEIT", "SLCBNK"],
+    "event_type": "spend",
+    "rail": "bank_transfer",
+    "funding_source": "bank_account",
+    "pattern": "^IMPS payment of Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) from A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) done on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) to (?<merchant>.+?) is successful \\(Ref ID: ?(?<ref>[A-Za-z0-9]{4,40})\\)",
+    "fields": {
+      "amount": { "group": "amt" },
+      "account_suffix": { "group": "acct" },
+      "txn_date": { "group": "date", "format": "dd-MMM-yy" },
+      "merchant": { "group": "merchant" },
+      "txn_ref": { "group": "ref" }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "slice savings account IMPS debit: 'IMPS payment of Rs. X from A/c xxNNNN done on dd-Mon-yy to PAYEE is successful (Ref ID: N).'"
+  }
+]

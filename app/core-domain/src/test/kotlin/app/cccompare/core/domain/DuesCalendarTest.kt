@@ -18,7 +18,9 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
 
+@ExtendWith(ResetTestIds::class)
 class DuesCalendarTest {
     private val estimator = DefaultBillingCycleEstimator()
 
@@ -43,6 +45,24 @@ class DuesCalendarTest {
         assertEquals(rupees(2800 + 450), dues[2].totalDue)
         assertFalse(dues[2].dueDateStated)
         assertTrue(dues[2].sourceEventIds.isEmpty())
+    }
+
+    @Test
+    fun `a payment between the statement date and a late SMS with no stated date pays the new bill`() {
+        // Statement day 15. The 15 Mar statement SMS states no date and arrives on 17 Mar; the 16 Mar payment is for it.
+        val card = instrument(CARD, override = 15)
+        val events = listOf(
+            statement(CARD, "2027-02-15", due = "2027-03-07", total = rupees(1000), minimum = rupees(100)),
+            payment(CARD, "2027-03-01", rupees(1000)),
+            payment(CARD, "2027-03-16", rupees(3000)),
+            statement(CARD, "2027-03-17", due = "2027-04-04", total = rupees(3000), minimum = rupees(150)),
+        )
+        val today = d("2027-03-20")
+        val dues = DuesCalendar.forInstrument(card, events, estimator.estimate(card, events, issuer(20), today), today)
+        val observed = dues.filter { it.status != DueStatus.PREDICTED }
+        assertEquals(listOf(d("2027-02-15"), d("2027-03-15")), observed.map { it.statementDate })
+        assertEquals(listOf(rupees(1000), rupees(3000)), observed.map { it.paid })
+        assertEquals(listOf(DueStatus.PAID, DueStatus.PAID), observed.map { it.status })
     }
 
     @Test

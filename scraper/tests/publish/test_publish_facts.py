@@ -81,6 +81,12 @@ def test_plan_bounded_fact_inside_a_published_period_would_split_it() -> None:
     assert plan.action == "split"
 
 
+def test_plan_undated_fact_ending_before_tonight_is_its_own_case() -> None:
+    p = fact(9, 2, f=date(2025, 1, 1))
+    plan = plan_publication(fact(1, 5, t=date(2026, 12, 1)), [p], NIGHT)
+    assert plan.action == "ends_before_night"
+
+
 # ---------------------------------------------------------------------------
 # Against Postgres
 # ---------------------------------------------------------------------------
@@ -174,6 +180,27 @@ def test_fact_that_would_split_a_period_waits_for_review(world) -> None:
     assert (c["kind"], c["detail"], c["existing_fact_id"]) == (
         "needs_review",
         "would_split_period",
+        current,
+    )
+
+
+@pytest.mark.db
+def test_undated_fact_ending_before_tonight_waits_with_its_own_reason(world) -> None:
+    old_run = world.run(date(2026, 12, 1))
+    current = world.fact(old_run, 2, status="published", effective_from=date(2025, 1, 1))
+    stale = world.fact(
+        old_run, 4, status="conflict", review_decision="approved", effective_to=date(2026, 12, 1)
+    )
+    run = world.run()
+    result = publish(world.conn, run, now=NOW)
+
+    assert result.published == 0 and _ledger(world) == []
+    s = world.row("extracted_facts", stale)
+    assert (s["status"], s["status_reason"]) == ("conflict", "ends_before_night")
+    [c] = world.rows("SELECT * FROM conflicts WHERE fact_id = %s", (stale,))
+    assert (c["kind"], c["detail"], c["existing_fact_id"]) == (
+        "needs_review",
+        "ends_before_night",
         current,
     )
 

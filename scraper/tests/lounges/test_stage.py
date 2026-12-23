@@ -125,25 +125,103 @@ def test_merges_across_programmes_and_records_everything(db):
 def test_rerun_is_idempotent(db):
     c, run = db
     listing(c, run, "visa-pass", "Aurora Premium Lounge", terminal="T3")
-    listing(c, run, "bank-own", "Aurora Lounge", terminal=None)  # flagged, separate
+    listing(c, run, "bank-own", "Aurora Lounge", terminal=None)  # ambiguous: conflict only
     first = merge_lounges(c, run)
     again = merge_lounges(c, run)
-    assert first.lounges_added == 2 and first.ambiguous == 1
-    assert (again.lounges_added, again.aliases_added, again.ambiguous) == (0, 0, 0)
-    assert len(rows(c, "SELECT 1 FROM lounges")) == 2
+    assert first.lounges_added == 1 and first.ambiguous == 1
+    assert (again.lounges_added, again.aliases_added) == (0, 0)
+    assert len(rows(c, "SELECT 1 FROM lounges")) == 1
     assert len(rows(c, "SELECT 1 FROM conflicts WHERE status = 'open'")) == 1
-    assert len(rows(c, "SELECT 1 FROM programme_lounges")) == 2
+    assert len(rows(c, "SELECT 1 FROM programme_lounges")) == 1
 
 
-def test_weak_match_stays_separate_and_opens_conflict(db):
+def test_weak_match_opens_conflict_and_writes_nothing_else(db):
     c, run = db
     listing(c, run, "visa-pass", "Adani Lounge", "AMD", "T1")
     listing(c, run, "bank-own", "Adani Premium Lounge", "AMD", "T1")
     res = merge_lounges(c, run)
-    assert res.lounges_added == 2 and res.ambiguous == 1
+    assert res.lounges_added == 1 and res.ambiguous == 1
     conflict = rows(c, "SELECT * FROM conflicts")[0]
     assert conflict["kind"] == "lounge_match_ambiguous"
     assert "amd-t1-adani-lounge" in conflict["detail"]
+    assert len(rows(c, "SELECT 1 FROM lounge_aliases")) == 1
+    assert [r["programme_id"] for r in rows(c, "SELECT * FROM programme_lounges")] == ["visa-pass"]
+
+
+def test_manual_alias_resolves_ambiguous_listing_next_run(db):
+    c, run = db
+    listing(c, run, "visa-pass", "Adani Lounge", "AMD", "T1")
+    listing(c, run, "bank-own", "Adani Premium Lounge", "AMD", "T1")
+    merge_lounges(c, run)
+    c.execute(
+        "INSERT INTO lounge_aliases (lounge_id, programme_id, raw_name, location_code,"
+        " raw_terminal, normalised_name, match_method)"
+        " VALUES ('amd-t1-adani-lounge', 'bank-own', 'Adani Premium Lounge', 'AMD', 'T1',"
+        " 'adani premium lounge', 'manual')"
+    )
+    c.commit()
+    res = merge_lounges(c, run)
+    assert res.ambiguous == 0 and res.lounges_added == 0
+    assert len(rows(c, "SELECT 1 FROM programme_lounges")) == 2
+
+
+def test_same_identity_different_zone_is_a_conflict_not_a_crash(db):
+    c, run = db
+    listing(c, run, "visa-pass", "Aurora Lounge", terminal="T3", zone="domestic")
+    listing(c, run, "bank-own", "Aurora Lounge", terminal="T3", zone="international")
+    res = merge_lounges(c, run)
+    assert res.lounges_added == 1
+    assert [r["detail"][:13] for r in rows(c, "SELECT detail FROM conflicts")] == ["zone_mismatch"]
+
+
+def test_zone_is_normalised_and_bad_zone_is_a_conflict(db):
+    c, run = db
+    listing(c, run, "visa-pass", "Aurora Lounge", terminal="T3", zone="Intl")
+    listing(c, run, "visa-pass", "Borealis Lounge", terminal="T3", zone="Terminal side")
+    merge_lounges(c, run)
+    assert [r["zone"] for r in rows(c, "SELECT zone FROM lounges")] == ["international"]
+    assert len(rows(c, "SELECT 1 FROM conflicts WHERE detail LIKE 'invalid_listing%'")) == 1
+
+
+def _next_run(c, day):
+    rid = c.execute(
+        "INSERT INTO pipeline_runs (run_date) VALUES (%s) RETURNING id", (day,)
+    ).fetchone()["id"]
+    c.commit()
+    return Run(rid, day)
+
+
+def test_later_dated_fact_keeps_earlier_coverage(db):
+    c, run = db
+    p = listing(c, run, "visa-pass", "Aurora Lounge", terminal="T3")
+    merge_lounges(c, run)
+    run2 = _next_run(c, date(2026, 12, 24))
+    # publish truncates P and publishes F from February
+    c.execute("UPDATE extracted_facts SET effective_to = '2027-02-01' WHERE id = %s", (p,))
+    listing(c, run2, "visa-pass", "Aurora Lounge", terminal="T3", dates=(date(2027, 2, 1), None))
+    merge_lounges(c, run2)
+    pl = rows(c, "SELECT effective_from, effective_to FROM programme_lounges ORDER BY id")
+    assert [(r["effective_from"], r["effective_to"]) for r in pl] == [
+        (None, date(2027, 2, 1)),
+        (date(2027, 2, 1), None),
+    ]
+
+
+def test_corrected_listing_drops_link_to_old_lounge(db):
+    c, run = db
+    old = listing(c, run, "visa-pass", "Aurora Lounge", terminal="T1")
+    merge_lounges(c, run)
+    run2 = _next_run(c, date(2026, 12, 24))
+    new = listing(c, run2, "visa-pass", "Aurora Lounge", terminal="T2", status="staging")
+    c.execute(
+        "UPDATE extracted_facts SET status = 'superseded', superseded_by = %s WHERE id = %s",
+        (new, old),
+    )
+    c.execute("UPDATE extracted_facts SET status = 'published' WHERE id = %s", (new,))
+    c.commit()
+    merge_lounges(c, run2)
+    pl = rows(c, "SELECT lounge_id FROM programme_lounges")
+    assert [r["lounge_id"] for r in pl] == ["del-t2-aurora-lounge"]
 
 
 def test_existing_lounge_gets_alias_for_new_programme_on_later_night(db):

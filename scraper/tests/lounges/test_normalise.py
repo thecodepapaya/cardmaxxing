@@ -31,11 +31,14 @@ def test_normalise_name(raw, want):
         ("t1", "T1"),
         ("1", "T1"),
         ("Terminal 2D", "T2D"),
-        ("B", "TB"),
-        ("Intl", "INTL"),
+        ("B", None),
+        ("Intl", None),
         ("", None),
         (None, None),
         ("a very long terminal name", None),
+        ("T", None),
+        ("Domestic", None),
+        ("Terminal A", "TA"),
     ],
 )
 def test_normalise_terminal(raw, want):

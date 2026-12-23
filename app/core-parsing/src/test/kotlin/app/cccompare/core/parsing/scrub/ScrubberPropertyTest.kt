@@ -39,7 +39,6 @@ class ScrubberPropertyTest {
                 .replace(Regex("\\s+"), " ").trim()
             val result = scrubber.scrub(s)
             assertScrubbedSafely(s, result)
-            assertFalse(result.scrubbedText.any { Character.isDigit(it) }, result.scrubbedText)
         }
     }
 

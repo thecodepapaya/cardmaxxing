@@ -15,24 +15,14 @@
         "quote": "The payment due date is 20 days after the statement date."
       },
       {
-        "entity_type": "card_product",
-        "entity_id": "e2e-test-bank-orbit-credit",
-        "field": "kind",
-        "value_json": "\"credit\"",
+        "entity_type": "benefit_rule",
+        "entity_id": "e2e-test-bank-orbit-credit.dom-lounge",
+        "field": "rule",
+        "value_json": "{\"product_id\": \"e2e-test-bank-orbit-credit\", \"benefit_type\": \"domestic_airport_lounge\", \"title\": \"Domestic airport lounge access\", \"period\": \"calendar_quarter\", \"quota\": 2, \"spend_gate\": null, \"earn\": null, \"cap\": null, \"eligible_categories\": [], \"eligible_merchants\": [], \"excluded_categories\": [], \"upi_spend_counts\": false, \"delivery\": \"swipe\", \"reward_description\": null}",
         "effective_from": null,
         "effective_to": null,
         "page": 1,
-        "quote": "The Orbit Credit Card is a credit card issued on the RuPay network."
-      },
-      {
-        "entity_type": "card_product",
-        "entity_id": "e2e-test-bank-orbit-credit",
-        "field": "network",
-        "value_json": "\"rupay\"",
-        "effective_from": null,
-        "effective_to": null,
-        "page": 1,
-        "quote": "The Orbit Credit Card is a credit card issued on the RuPay network."
+        "quote": "Cardholders get 2 complimentary domestic airport lounge visits every calendar quarter."
       }
     ]
   }

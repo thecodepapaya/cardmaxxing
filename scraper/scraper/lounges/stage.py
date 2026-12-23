@@ -289,7 +289,6 @@ class _Stage:
         marks = ", ".join(["%s"] * len(cols))
         self.cur.execute(f"INSERT INTO {table} ({names}) VALUES ({marks})", tuple(cols.values()))
 
-
     def _sync_other_facts(self, table: str, fact: dict[str, Any]) -> None:
         """Bring rows written for other facts of the same entity in line with those facts as
         they are now: published (possibly truncated) -> their current dates; superseded or

@@ -76,7 +76,7 @@ class PresentersTest {
         assertTrue(newCard.needsMapping)
         // Only credit products, Northwind first.
         assertEquals(listOf("nwb-aurora-credit", "nwb-pulse-upi-credit", "lsb-harbor-credit"), newCard.mappingOptions.map { it.productId })
-        assertEquals(listOf(f.AURORA, f.HARBOR), s.creditCards.map { it.id })
+        assertEquals(listOf(f.HARBOR, f.AURORA), s.creditCards.map { it.id }) // sorted by display name
         assertEquals(listOf(f.COMPASS), s.debitCards.map { it.id })
         assertEquals(listOf(f.SAVINGS), s.bankAccounts.map { it.id })
         assertTrue(s.bankAccounts.single().mappingOptions.isEmpty())

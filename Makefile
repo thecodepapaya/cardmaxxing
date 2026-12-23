@@ -41,7 +41,7 @@ app-test:
 
 # ---- Local database for development ----
 db-up:                                    ## throwaway Postgres on localhost:5432 (user app, password dev, db catalog)
-	docker run -d --name cardcatalog-dev-db -p 127.0.0.1:5432:5432 -e POSTGRES_USER=app -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=catalog postgres:17-alpine
+	docker run -d --name cardcatalog-dev-db -p 127.0.0.1:5432:5432 -e POSTGRES_USER=app -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=catalog postgres:18-alpine
 db-down:
 	-docker rm -f cardcatalog-dev-db
 
@@ -55,7 +55,8 @@ images-multiarch:                         ## build both for arm64+amd64 (needs a
 	docker buildx build --platform $(PLATFORMS) -f deploy/api.Dockerfile -t cardcatalog-api:latest .
 	docker buildx build --platform $(PLATFORMS) -f deploy/scraper.Dockerfile -t cardcatalog-scraper:latest .
 up:
-	$(COMPOSE) up -d --build db api
+	$(COMPOSE) --profile jobs build scraper
+	$(COMPOSE) up -d --build db api caddy
 down:
 	$(COMPOSE) down
 logs:

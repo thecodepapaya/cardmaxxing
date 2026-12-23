@@ -157,6 +157,9 @@ class DefaultTemplateEngine : TemplateEngine {
     }
 
     companion object {
+        /** The only template format_version this engine understands (section 2). */
+        const val SUPPORTED_FORMAT_VERSION: Int = 1
+
         /** 183 x 86 400 seconds exactly (section 10). */
         val RETIREMENT: Duration = Duration.ofSeconds(183L * 86_400L)
 
@@ -167,10 +170,12 @@ class DefaultTemplateEngine : TemplateEngine {
         /**
          * Section 8.2 steps 3 and 4: templates whose senders contain [sender], by priority descending then id
          * ascending in byte order (ids are ASCII, so UTF-16 order equals byte order).
+         * Templates with a format_version other than [SUPPORTED_FORMAT_VERSION] are ignored (section 2), so they are
+         * never candidates even when a caller passes them in directly.
          */
         fun orderOfTrial(sender: String, templates: List<StoredTemplate>): List<StoredTemplate> =
             templates
-                .filter { sender in it.template.senders }
+                .filter { it.template.formatVersion == SUPPORTED_FORMAT_VERSION && sender in it.template.senders }
                 .sortedWith(compareByDescending<StoredTemplate> { it.template.priority }.thenBy { it.template.id })
 
         /** Typed view of the converted values. currency is "INR" when the SMS names none (section 7). */

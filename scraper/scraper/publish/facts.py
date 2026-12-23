@@ -17,6 +17,10 @@ entity and field whose period overlaps F's (half-open ranges, see
   current value instead of overwriting it.
 - F bounded inside P (P would be split in two) -> F is not published; a
   ``needs_review`` conflict with detail ``would_split_period`` is opened.
+- an undated F whose stated end is on or before the run's night, while a
+  published value exists -> not published; a ``needs_review`` conflict with
+  detail ``ends_before_night`` is opened (nothing current to publish without
+  rewriting history).
 
 Every publication writes exactly one ``change_ledger`` row: night, run, old
 and new value, both fact ids, source, tier, citation, and reason
@@ -39,13 +43,14 @@ from scraper.reconcile.periods import overlaps, starts_before
 from scraper.reconcile.stage import FACT_COLUMNS, published_for_key
 
 WOULD_SPLIT = "would_split_period"
+ENDS_BEFORE_NIGHT = "ends_before_night"
 
 
 @dataclass(frozen=True)
 class Plan:
     """What publishing one fact does. Pure output of ``plan_publication``."""
 
-    action: str  # 'publish' | 'split'
+    action: str  # 'publish' | 'split' | 'ends_before_night'
     change_kind: str | None = None  # 'added' | 'changed' | 'corrected'
     effective_from: date | None = None
     effective_to: date | None = None
@@ -69,7 +74,7 @@ def plan_publication(
         if f_to is not None and f_to <= f_from:
             # A stated end on or before tonight with no start: nothing current
             # to publish without rewriting history. Leave it to review.
-            return Plan("split", effective_from=fact.effective_from, effective_to=f_to)
+            return Plan("ends_before_night", effective_from=fact.effective_from, effective_to=f_to)
         hits = [p for p in published if overlaps(p.effective_from, p.effective_to, f_from, f_to)]
         if not hits:
             return Plan("publish", "added", f_from, f_to)
@@ -140,8 +145,9 @@ def publish(conn: psycopg.Connection, run: Run, *, now: datetime) -> PublishResu
         for fact in _candidates(conn, run):
             published = published_for_key(conn, fact.entity_type, fact.entity_id, fact.field)
             plan = plan_publication(fact, published, run.run_date)
-            if plan.action == "split":
-                _hold_for_review(cur, run, fact, published)
+            if plan.action in ("split", "ends_before_night"):
+                detail = WOULD_SPLIT if plan.action == "split" else ENDS_BEFORE_NIGHT
+                _hold_for_review(cur, run, fact, published, detail)
                 continue
 
             for pid in plan.supersede:
@@ -214,9 +220,13 @@ def _note(plan: Plan) -> str | None:
 
 
 def _hold_for_review(
-    cur: psycopg.Cursor, run: Run, fact: ExtractedFactRow, published: list[ExtractedFactRow]
+    cur: psycopg.Cursor,
+    run: Run,
+    fact: ExtractedFactRow,
+    published: list[ExtractedFactRow],
+    detail: str,
 ) -> None:
-    """F would split a published period: send it (back) to review."""
+    """F cannot join the timeline automatically: send it (back) to review."""
     existing = next(
         (
             p.id
@@ -228,12 +238,12 @@ def _hold_for_review(
     cur.execute(
         "UPDATE extracted_facts SET status = 'conflict', status_reason = %s,"
         " review_decision = NULL, reviewed_at = NULL WHERE id = %s",
-        (WOULD_SPLIT, fact.id),
+        (detail, fact.id),
     )
     cur.execute("SELECT id FROM conflicts WHERE fact_id = %s AND status = 'open'", (fact.id,))
     if cur.fetchone() is None:
         cur.execute(
             "INSERT INTO conflicts (run_id, fact_id, existing_fact_id, kind, detail)"
             " VALUES (%s, %s, %s, 'needs_review', %s)",
-            (run.id, fact.id, existing, WOULD_SPLIT),
+            (run.id, fact.id, existing, detail),
         )

@@ -9,25 +9,29 @@ import app.cccompare.core.ports.SenderFilter
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Entry points of SMS ingestion for the receiver and the screens.
+ * Entry points of SMS ingestion for the receiver and the review screen.
  *
  * The sender filter runs first, before anything else touches the message: a message from an unregistered or
  * promotional sender is dropped here and never stored (D18). Accepted messages go straight into the pipeline.
+ * After anything that can change the ledger, the derived views are refreshed.
  */
 class SmsIngestion(
-    private val senderFilter: () -> SenderFilter,
-    private val pipeline: SmsParsePipeline,
+    private val senderFilter: SenderFilter,
+    private val pipeline: SmsPipeline,
     private val derived: DerivedViewsRefresher,
+    private val consent: GatedConsent,
+    /** The scrubbed text of a stored message exactly as it would be sent, or null when the message is unknown. */
+    private val scrubbedPreview: suspend (RawSmsId) -> String?,
 ) {
-    /** True when [header] belongs to a registered, non-promotional sender. Cheap; no I/O. */
-    fun accepts(header: String): Boolean = senderFilter().accept(header) != null
+    /** True when [header] belongs to a registered, non-promotional sender. No I/O. */
+    fun accepts(header: String): Boolean = senderFilter.accept(header) != null
 
     /**
-     * Messages that just arrived (ON_ARRIVAL, D22: the LLM runs on arrival too). Returns the outcomes of the messages that were
-     * processed without an error. A failure on one message does not stop the others; that message is caught later by the inbox catch-up.
+     * Messages that just arrived (ON_ARRIVAL; D22: the on-device LLM runs on arrival too). Returns the outcomes of
+     * the messages processed without an error, in order. A message that failed is caught later by the inbox catch-up.
      */
     suspend fun onArrival(messages: List<IncomingSms>): List<ParseOutcome> {
-        val outcomes = messages.map { sms ->
+        val outcomes = messages.mapNotNull { sms ->
             if (!accepts(sms.senderHeader)) {
                 ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER)
             } else {
@@ -41,25 +45,22 @@ class SmsIngestion(
             }
         }
         if (outcomes.any { it.changesLedger() }) derived.refresh()
-        return outcomes.filterNotNull()
-    }
-
-    /**
-     * Runs stored messages again now, for example after the user approved sending the scrubbed preview (D42).
-     * Uses ON_ARRIVAL, so the consent decision may now allow the upload.
-     */
-    suspend fun retry(ids: List<RawSmsId>, mode: ParseMode = ParseMode.ON_ARRIVAL): List<ParseOutcome> {
-        val outcomes = ids.map { pipeline.retryStored(it, mode) }
-        if (outcomes.any { it.changesLedger() }) derived.refresh()
         return outcomes
     }
 
     /**
-     * The user approved the previewed scrubbed text of this stored message (D42, UiHooks.retryWithConsent): run it
-     * again with consent ALLOW, so the scrubbed text goes to the backend and the template is tested locally (D43).
+     * The user approved the previewed scrubbed text of a stored message (D42; UiHooks.retryWithConsent): run it again
+     * with that exact text allowed, so it goes to the backend and the returned template is tested locally (D43).
+     * Null when the message is unknown or already parsed or dismissed.
      */
-    suspend fun retryWithConsent(id: RawSmsId): ParseOutcome {
-        val outcome = pipeline.retryStored(id, ParseMode.ON_ARRIVAL, consentGiven = true)
+    suspend fun retryWithConsent(id: RawSmsId): ParseOutcome? {
+        val preview = scrubbedPreview(id) ?: return null
+        consent.approve(preview)
+        val outcome = try {
+            pipeline.retry(id, ParseMode.ON_ARRIVAL)
+        } finally {
+            consent.revoke(preview)
+        }
         if (outcome.changesLedger()) derived.refresh()
         return outcome
     }

@@ -33,7 +33,7 @@ interface RawSmsStore {
 }
 
 /** The phone's template set and its local state (template-format.md sections 10 and 11). */
-interface TemplateStore {
+interface TemplateRepository {
     /** Every stored template with its local state, retired and withdrawn ones included. */
     suspend fun templates(): List<StoredTemplate>
 

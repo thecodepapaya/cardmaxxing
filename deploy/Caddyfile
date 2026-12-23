@@ -1,0 +1,5 @@
+# TLS termination for the public API. The review listener (8081) is never proxied.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy api:8080
+}

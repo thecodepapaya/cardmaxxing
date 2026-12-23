@@ -59,8 +59,14 @@ class MerchantKeyCleaner internal constructor(private val c: CompiledRules) {
                 tokens.removeAt(tokens.lastIndex)
                 continue
             }
-            val cut = trailingPhrase(tokens, c.legalSuffixes) ?: trailingPhrase(tokens, c.places)
-            if (cut == null) break
+            var cut = trailingPhrase(tokens, c.legalSuffixes) ?: trailingPhrase(tokens, c.places) ?: break
+            // `air india ltd` ends in the phrase `india ltd`, but cutting only `ltd` reaches a dictionary name.
+            for (k in 1 until cut) {
+                if (c.isKnownName(tokens.subList(0, tokens.size - k).joinToString(" "))) {
+                    cut = k
+                    break
+                }
+            }
             val remaining = tokens.subList(0, tokens.size - cut)
             if (MerchantText.compact(remaining.joinToString(" ")).length < MIN_REMAINING) break
             tokens = remaining.toMutableList()

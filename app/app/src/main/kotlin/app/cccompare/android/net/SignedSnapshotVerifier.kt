@@ -6,12 +6,15 @@ import app.cccompare.core.model.serialization.CoreJson
 import app.cccompare.core.ports.SnapshotVerification
 import app.cccompare.core.ports.SnapshotVerifier
 import java.security.MessageDigest
+import java.time.DateTimeException
 import java.util.Base64
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonElement
 
 /**
  * catalog-schema.md section 6, phone verification steps 1 to 7, in order, rejecting at the first failure.
- * The bytes are never parsed before the signature has verified. Step 8 (atomic swap) belongs to the store.
+ * The bytes are never parsed before the signature has verified. Step 7 is [CatalogSchemaCheck] (schema rules the
+ * typed decode does not enforce) then [CatalogCrossCheck] (section 3). Step 8 (atomic swap) belongs to the store.
  */
 class SignedSnapshotVerifier(private val keys: CatalogKeys) : SnapshotVerifier {
 
@@ -34,12 +37,17 @@ class SignedSnapshotVerifier(private val keys: CatalogKeys) : SnapshotVerifier {
         }
         if (!Ed25519.verify(publicKey, digest, signature)) return invalid("bad signature")
         // 6. Only now parse; version must match the envelope and move forward.
+        val tree: JsonElement
         val snapshot = try {
-            CoreJson.decodeFromString(CatalogSnapshot.serializer(), bytes.toString(Charsets.UTF_8))
+            tree = CoreJson.parseToJsonElement(bytes.toString(Charsets.UTF_8))
+            CoreJson.decodeFromJsonElement(CatalogSnapshot.serializer(), tree)
         } catch (e: SerializationException) {
             return invalid("snapshot does not match the schema: ${e.message?.take(200)}")
         } catch (e: IllegalArgumentException) {
             return invalid("snapshot does not match the schema: ${e.message?.take(200)}")
+        } catch (e: DateTimeException) {
+            // LocalDate.parse / OffsetDateTime.parse inside the core-model serializers; not wrapped by the decoder.
+            return invalid("snapshot has a malformed date: ${e.message?.take(200)}")
         }
         if (snapshot.snapshotVersion != envelope.snapshotVersion) return invalid("snapshot_version differs from envelope")
         if (installedVersion != null && snapshot.snapshotVersion <= installedVersion) {
@@ -47,6 +55,8 @@ class SignedSnapshotVerifier(private val keys: CatalogKeys) : SnapshotVerifier {
         }
         // 7. Schema version and cross-reference rules.
         if (snapshot.schemaVersion != SUPPORTED_SCHEMA_VERSION) return invalid("unsupported schema_version ${snapshot.schemaVersion}")
+        CatalogSchemaCheck.rawProblem(tree)?.let { return invalid(it) }
+        CatalogSchemaCheck.firstProblem(snapshot)?.let { return invalid(it) }
         CatalogCrossCheck.firstProblem(snapshot)?.let { return invalid(it) }
         return SnapshotVerification.Valid(snapshot)
     }

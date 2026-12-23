@@ -10,6 +10,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -119,12 +120,36 @@ func (s *Store) Sync(ctx context.Context, sinceVersion int64, limit int) (SyncPa
 	return page, nil
 }
 
+type queryer interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+// maxSenders is the CHECK limit on sms_templates.senders.
+const maxSenders = 50
+
 // InsertCandidate stores t as a candidate (Version and Status are ignored). If
 // a row with the same event_type and pattern exists it is returned with
-// existed = true.
+// existed = true; the lookup, insert and sender append share one transaction.
 func (s *Store) InsertCandidate(ctx context.Context, t Template) (Template, bool, error) {
-	if existing, err := s.byPattern(ctx, t.EventType, t.Pattern); err == nil {
-		got, err := s.addSender(ctx, existing, t)
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return Template{}, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	got, existed, err := insertCandidateTx(ctx, tx, t)
+	if err != nil {
+		return Template{}, false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Template{}, false, err
+	}
+	return got, existed, nil
+}
+
+func insertCandidateTx(ctx context.Context, q queryer, t Template) (Template, bool, error) {
+	if existing, err := byPattern(ctx, q, t.EventType, t.Pattern, true); err == nil {
+		got, err := addSender(ctx, q, existing, t)
 		return got, true, err
 	} else if !errors.Is(err, ErrNotFound) {
 		return Template{}, false, err
@@ -144,7 +169,7 @@ func (s *Store) InsertCandidate(ctx context.Context, t Template) (Template, bool
 	if t.ScrubbedSample != "" {
 		sample = &t.ScrubbedSample
 	}
-	tag, err := s.db.Exec(ctx,
+	tag, err := q.Exec(ctx,
 		`INSERT INTO sms_templates
 		   (id, format_version, senders, event_type, rail, funding_source, pattern, fields,
 		    priority, status, origin, description, scrubbed_sample, version)
@@ -156,12 +181,13 @@ func (s *Store) InsertCandidate(ctx context.Context, t Template) (Template, bool
 		return Template{}, false, err
 	}
 	if tag.RowsAffected() == 1 {
-		got, err := s.Get(ctx, t.ID)
+		got, err := scan(q.QueryRow(ctx, `SELECT `+columns+` FROM sms_templates WHERE id = $1`, t.ID))
 		return got, false, err
 	}
-	// Lost a race on the pattern index (or the id).
-	if existing, err := s.byPattern(ctx, t.EventType, t.Pattern); err == nil {
-		got, err := s.addSender(ctx, existing, t)
+	// Conflict on the pattern index or the id. Under READ COMMITTED a
+	// concurrent winner is visible now.
+	if existing, err := byPattern(ctx, q, t.EventType, t.Pattern, true); err == nil {
+		got, err := addSender(ctx, q, existing, t)
 		return got, true, err
 	}
 	return Template{}, false, fmt.Errorf("templates: id %q is already used by a different template", t.ID)
@@ -169,23 +195,27 @@ func (s *Store) InsertCandidate(ctx context.Context, t Template) (Template, bool
 
 // addSender appends t.Senders[0] to an existing row that lacks it. The
 // trigger gives the row a new version, so phones receive the wider sender list.
-func (s *Store) addSender(ctx context.Context, existing, t Template) (Template, error) {
-	if len(t.Senders) == 0 || contains(existing.Senders, t.Senders[0]) {
+// A row that already has the maximum number of senders is returned unchanged.
+func addSender(ctx context.Context, q queryer, existing, t Template) (Template, error) {
+	if len(t.Senders) == 0 || contains(existing.Senders, t.Senders[0]) || len(existing.Senders) >= maxSenders {
 		return existing, nil
 	}
-	got, err := scan(s.db.QueryRow(ctx,
+	got, err := scan(q.QueryRow(ctx,
 		`UPDATE sms_templates SET senders = array_append(senders, $2)
-		  WHERE id = $1 AND NOT ($2 = ANY(senders)) RETURNING `+columns, existing.ID, t.Senders[0]))
-	if errors.Is(err, pgx.ErrNoRows) { // someone else added it first
-		return s.Get(ctx, existing.ID)
+		  WHERE id = $1 AND NOT ($2 = ANY(senders)) AND cardinality(senders) < $3 RETURNING `+columns,
+		existing.ID, t.Senders[0], maxSenders))
+	if errors.Is(err, pgx.ErrNoRows) { // someone else added it first, or the list is full
+		return scan(q.QueryRow(ctx, `SELECT `+columns+` FROM sms_templates WHERE id = $1`, existing.ID))
 	}
 	return got, err
 }
 
-func (s *Store) byPattern(ctx context.Context, eventType, pattern string) (Template, error) {
-	t, err := scan(s.db.QueryRow(ctx,
-		`SELECT `+columns+` FROM sms_templates WHERE event_type = $1 AND md5(pattern) = md5($2) AND pattern = $2`,
-		eventType, pattern))
+func byPattern(ctx context.Context, q queryer, eventType, pattern string, lock bool) (Template, error) {
+	sql := `SELECT ` + columns + ` FROM sms_templates WHERE event_type = $1 AND md5(pattern) = md5($2) AND pattern = $2`
+	if lock {
+		sql += ` FOR UPDATE`
+	}
+	t, err := scan(q.QueryRow(ctx, sql, eventType, pattern))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Template{}, ErrNotFound
 	}

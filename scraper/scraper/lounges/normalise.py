@@ -6,9 +6,7 @@ import re
 import unicodedata
 
 # A letter-only terminal needs an explicit prefix ("Terminal A", "T-B"); a bare number is fine.
-_TERMINAL_RE = re.compile(
-    r"^(?:(?:TERMINAL|TERM|T)\s*-?\s*(\d+[A-Z]?|[A-Z])|(\d+[A-Z]?))$"
-)
+_TERMINAL_RE = re.compile(r"^(?:(?:TERMINAL|TERM|T)\s*-?\s*(\d+[A-Z]?|[A-Z])|(\d+[A-Z]?))$")
 _CODE_RE = re.compile(r"^[A-Z]{2,5}$")
 
 

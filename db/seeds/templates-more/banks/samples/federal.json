@@ -1,0 +1,97 @@
+[
+  {
+    "template_id": "federal-acct-upi-debit-v1",
+    "sender": "JK-FEDBNK-T",
+    "received_at": "2026-12-10T12:34:30+05:30",
+    "sms": "Debited Rs 123.45 from a/c X9999 on 10Dec26 12:34 via UPI to sampleshop@o. Ref 600112347001.Bal Rs 1245.46. Not you?Call 1800000000 -Federal Bank",
+    "expected_fields": {
+      "amount": 12345,
+      "account_suffix": "9999",
+      "txn_date": "2026-12-10",
+      "txn_time": "12:34:00",
+      "merchant": "sampleshop@o",
+      "upi_ref": "600112347001",
+      "available_balance": 124546
+    },
+    "description": "UPI debit, truncated payee handle kept as merchant text."
+  },
+  {
+    "template_id": "federal-acct-imps-credit-v1",
+    "sender": "AD-FEDBNK",
+    "received_at": "2026-12-18T11:45:40+05:30",
+    "sms": "Rs 3500.50 credited to your A/c XX4567 via IMPS on 18DEC2026 11:45:30 IMPS Ref no 600112347002 Bal:Rs 25000.75 -Federal Bank",
+    "expected_fields": {
+      "amount": 350050,
+      "account_suffix": "4567",
+      "txn_date": "2026-12-18",
+      "txn_time": "11:45:30",
+      "txn_ref": "600112347002",
+      "available_balance": 2500075
+    },
+    "description": "IMPS credit."
+  },
+  {
+    "template_id": "federal-acct-received-v1",
+    "sender": "AD-FEDBNK",
+    "received_at": "2026-12-19T12:00:00+05:30",
+    "sms": "Test, you've received INR 10,509.09 in your Account XXXXXXXX1896. Woohoo! It was sent by SAMPLE PERSON on December 19, 2026. -Federal Bank",
+    "expected_fields": {
+      "amount": 1050909,
+      "account_suffix": "1896",
+      "merchant": "SAMPLE PERSON",
+      "txn_date": "2026-12-19"
+    },
+    "description": "Friendly-wording credit."
+  },
+  {
+    "template_id": "federal-acct-neft-out-v1",
+    "sender": "AD-FEDBNK-S",
+    "received_at": "2026-12-10T12:06:30+05:30",
+    "sms": "ACME Gold Private Limited has received Rs 21.00 from your A/c 7990 via NEFT on 10-Dec-2026 12:06:17. Ref no. TEST260000000001 - Federal Bank",
+    "expected_fields": {
+      "merchant": "ACME Gold Private Limited",
+      "amount": 2100,
+      "account_suffix": "7990",
+      "txn_date": "2026-12-10",
+      "txn_time": "12:06:17",
+      "txn_ref": "TEST260000000001"
+    },
+    "description": "Outgoing NEFT."
+  },
+  {
+    "template_id": "federal-debitcard-emandate-v1",
+    "sender": "AD-FEDBNK",
+    "received_at": "2026-12-05T08:00:00+05:30",
+    "sms": "Hi, payment of INR 199.00 for ACME Streaming via e-mandate ID: TST789XYZABC on Federal Bank Debit Card 3456 is processed successfully. To manage, visit: https://example.com/a1 T&CA - Federal Bank",
+    "expected_fields": {
+      "amount": 19900,
+      "merchant": "ACME Streaming",
+      "txn_ref": "TST789XYZABC",
+      "card_last4": "3456"
+    },
+    "description": "Debit card e-mandate payment."
+  },
+  {
+    "template_id": "federal-cc-spend-v1",
+    "sender": "AD-FEDBNK",
+    "received_at": "2026-12-09T15:30:30+05:30",
+    "sms": "INR 1200.00 spent on your credit card ending with 5678 at ACME STORE on 09-12-2026 15:30:15. Available limit Rs.38000.00 -Federal Bank",
+    "expected_fields": {
+      "amount": 120000,
+      "card_last4": "5678",
+      "merchant": "ACME STORE",
+      "txn_date": "2026-12-09",
+      "txn_time": "15:30:15",
+      "available_limit": 3800000
+    },
+    "description": "Credit card spend."
+  },
+  {
+    "template_id": null,
+    "sender": "AD-FEDBNK",
+    "received_at": "2026-12-09T15:30:30+05:30",
+    "sms": "Rs 150.00 debited via UPI on 15-12-2026 10:30:25 to VPA merchant01@ybl.Ref No 600112347003.Small txns?Use UPI Lite!-Federal Bank",
+    "expected_fields": null,
+    "description": "UPI debit without an account suffix cannot carry an instrument; no template."
+  }
+]

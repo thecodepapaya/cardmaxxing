@@ -3,7 +3,7 @@ name: cardcatalog
 
 services:
   db:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-app}
@@ -11,7 +11,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-catalog}
       TZ: UTC
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql   # postgres 18 images keep PGDATA in a versioned subdirectory of this path
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -47,8 +47,25 @@ services:
       TEMPLATE_DAILY_CAP: ${TEMPLATE_DAILY_CAP:-200}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     ports:
-      - "${PUBLIC_PORT:-8080}:8080"        # public API
+      - "127.0.0.1:${PUBLIC_PORT:-8080}:8080"  # plain HTTP, VM loopback only (health checks); the world reaches it through caddy over TLS
       - "127.0.0.1:8081:8081"              # review page: VM loopback only (reach via SSH tunnel)
+
+  # TLS terminating reverse proxy (automatic Let's Encrypt certificate for $DOMAIN).
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN (public host name pointing at this VM) in deploy/.env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
 
   # Nightly job. Not started by `up`; host cron runs it (see deploy/README section in the top-level README):
   #   docker compose -f deploy/docker-compose.yml --env-file deploy/.env --profile jobs run --rm scraper
@@ -66,7 +83,7 @@ services:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-openai/gpt-6-luna}
-      SNAPSHOT_SIGNING_KEY: ${SNAPSHOT_SIGNING_KEY:-}
+      SNAPSHOT_SIGNING_KEY: ${SNAPSHOT_SIGNING_KEY:-}   # presence is checked by nightly.sh before the run
       SNAPSHOT_KEY_ID: ${SNAPSHOT_KEY_ID:?set SNAPSHOT_KEY_ID}
       SCRAPER_USER_AGENT: ${SCRAPER_USER_AGENT:-cardcatalog-scraper/1.0}
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -74,3 +91,5 @@ services:
 
 volumes:
   pgdata:
+  caddy_data:
+  caddy_config:

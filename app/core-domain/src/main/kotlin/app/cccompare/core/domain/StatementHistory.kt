@@ -16,7 +16,8 @@ import java.time.LocalDate
 
 /**
  * One statement as the SMS told it. Statement SMS within 3 days of an earlier one are the same statement sent twice
- * (phone-data-model 8.3 rule 2); their stated figures are merged, earliest first.
+ * (phone-data-model 8.3 rule 2); their stated figures are merged, earliest first, and a stated statement date replaces
+ * one inferred from arrival.
  */
 data class ObservedStatement(
     val instrumentId: InstrumentId,
@@ -58,6 +59,8 @@ object StatementHistory {
             val last = out.lastOrNull()
             if (last != null && daysBetween(last.statementDate, date) <= DefaultBillingCycleEstimator.DUPLICATE_WINDOW_DAYS) {
                 out[out.lastIndex] = last.copy(
+                    // A date an SMS stated beats one inferred from arrival.
+                    statementDate = if (!last.dateStated && s.statementDate != null) s.statementDate!! else last.statementDate,
                     arrivedAt = minOf(last.arrivedAt, s.occurredAt),
                     dateStated = last.dateStated || s.statementDate != null,
                     totalDue = last.totalDue ?: s.totalDue,

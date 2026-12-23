@@ -1,0 +1,152 @@
+[
+  {
+    "template_id": "canara-acct-upi-debit-v1",
+    "sender": "VK-CANBNK-S",
+    "received_at": "2026-12-06T14:00:00+05:30",
+    "sms": "Dear Customer, Acct XXX123 Dr. INR 260.00 on 06/12/26 to SAMPLE MART; UPI: 600112341001; Bal INR 12,345.67.Not you? SMS BLOCKUPI to 9000000000-CanaraBank",
+    "expected_fields": {
+      "account_suffix": "123",
+      "amount": 26000,
+      "txn_date": "2026-12-06",
+      "merchant": "SAMPLE MART",
+      "upi_ref": "600112341001",
+      "available_balance": 1234567
+    },
+    "description": "UPI debit, INR amount."
+  },
+  {
+    "template_id": "canara-acct-upi-debit-v1",
+    "sender": "JK-CANBNK-S",
+    "received_at": "2026-12-07T09:00:00+05:30",
+    "sms": "Dear Customer, Acct XXX456 Dr. Rs. 75.50 on 07/12/26 to CITY CAFE, UPI: 600112341002; Bal INR 9,876.54.Not you? SMS BLOCKUPI to 9000000000-CanaraBank",
+    "expected_fields": {
+      "account_suffix": "456",
+      "amount": 7550,
+      "txn_date": "2026-12-07",
+      "merchant": "CITY CAFE",
+      "upi_ref": "600112341002",
+      "available_balance": 987654
+    },
+    "description": "UPI debit, Rs. amount, comma after payee."
+  },
+  {
+    "template_id": "canara-acct-upi-debit-yyyy-v1",
+    "sender": "JM-CANBNK-S",
+    "received_at": "2026-12-18T18:00:00+05:30",
+    "sms": "Dear Customer, Acct XX123 Dr. ₹80.00 on 18/12/2026 to M. K. STORES; UPI: 600112341003; Bal INR 3,669.50. Not you? SMS BLOCKUPI to 9000000000-CanaraBank",
+    "expected_fields": {
+      "account_suffix": "123",
+      "amount": 8000,
+      "txn_date": "2026-12-18",
+      "merchant": "M. K. STORES",
+      "upi_ref": "600112341003",
+      "available_balance": 366950
+    },
+    "description": "UPI debit with four-digit year and rupee sign."
+  },
+  {
+    "template_id": "canara-acct-upi-credit-v1",
+    "sender": "JM-CANBNK-S",
+    "received_at": "2026-12-18T10:00:00+05:30",
+    "sms": "Dear Customer, Acct XX123 credited with INR 1,000.00 on 18-12-26 from TEST PAYEE; UPI:600112341004; Bal INR 5,000.00-CanaraBank",
+    "expected_fields": {
+      "account_suffix": "123",
+      "amount": 100000,
+      "txn_date": "2026-12-18",
+      "merchant": "TEST PAYEE",
+      "upi_ref": "600112341004",
+      "available_balance": 500000
+    },
+    "description": "UPI credit."
+  },
+  {
+    "template_id": "canara-acct-transfer-credit-v1",
+    "sender": "JD-CANBNK-S",
+    "received_at": "2026-11-30T15:00:00+05:30",
+    "sms": "A/c XX123 Cr INR 1,00,000.00 on 30/11/26 from TEST PAYER; IMPS: 600112341005; Bal INR 1,05,000.00-CanaraBank",
+    "expected_fields": {
+      "account_suffix": "123",
+      "amount": 10000000,
+      "txn_date": "2026-11-30",
+      "merchant": "TEST PAYER",
+      "txn_ref": "600112341005",
+      "available_balance": 10500000
+    },
+    "description": "Compact IMPS credit with Indian grouping."
+  },
+  {
+    "template_id": "canara-acct-transfer-credit-v1",
+    "sender": "JD-CANBNK-S",
+    "received_at": "2026-11-30T16:00:00+05:30",
+    "sms": "A/c XX123 Cr INR 2,500.5 on 30/11/26 from TEST EMPLOYER; NEFT: N334260000000001; Bal INR 1,07,500.50-CanaraBank",
+    "expected_fields": {
+      "account_suffix": "123",
+      "amount": 250050,
+      "txn_date": "2026-11-30",
+      "merchant": "TEST EMPLOYER",
+      "txn_ref": "N334260000000001",
+      "available_balance": 10750050
+    },
+    "description": "Compact NEFT credit, one-digit decimal."
+  },
+  {
+    "template_id": "canara-acct-rtgs-credit-long-v1",
+    "sender": "VA-CANBNK-S",
+    "received_at": "2026-12-02T11:00:00+05:30",
+    "sms": "An amount of INR 3,30,614.75 has been credited to XXXX6785 on 02/12/2026 towards RTGS by Sender ACME MUTUAL FUND REDEMPTION, IFSC TEST0000001, Sender A/c XXXX0001, TEST BANK, SAMPLE BRANCH, UTR TESTR72026120200000001, Total Avail. Bal INR 679815.88- Canara Bank",
+    "expected_fields": {
+      "amount": 33061475,
+      "account_suffix": "6785",
+      "txn_date": "2026-12-02",
+      "merchant": "ACME MUTUAL FUND REDEMPTION",
+      "txn_ref": "TESTR72026120200000001",
+      "available_balance": 67981588
+    },
+    "description": "Long-form RTGS credit."
+  },
+  {
+    "template_id": "canara-cc-payment-received-v1",
+    "sender": "AX-CANBNK-S",
+    "received_at": "2026-12-05T12:00:00+05:30",
+    "sms": "Payment of INR 1500.0 received for CanaraBank CreditCard 4321 on 05-12-2026. Avl limit: INR 50000.0",
+    "expected_fields": {
+      "amount": 150000,
+      "card_last4": "4321",
+      "txn_date": "2026-12-05",
+      "available_limit": 5000000
+    },
+    "description": "Credit card bill payment received."
+  },
+  {
+    "template_id": null,
+    "sender": "VK-CANBNK-S",
+    "received_at": "2026-12-06T14:00:00+05:30",
+    "sms": "123456 is your OTP for a Dr. INR 500.00 transaction on your Canara Bank card. Do not share it with anyone.-Canara Bank",
+    "expected_fields": null,
+    "description": "OTP quoting an amount."
+  },
+  {
+    "template_id": null,
+    "sender": "JD-CANBNK-S",
+    "received_at": "2026-12-06T14:00:00+05:30",
+    "sms": "Reminder: scheduled IMPS Cr INR 500.00 to A/c XX123 is due on 30/12/26-Canara Bank",
+    "expected_fields": null,
+    "description": "Reminder quoting a compact credit."
+  },
+  {
+    "template_id": null,
+    "sender": "JD-CANBNK-S",
+    "received_at": "2026-12-06T14:00:00+05:30",
+    "sms": "Get Cr INR 500.00 cashback on your first UPI payment. Offer valid till 31/12/26. T&C apply.-Canara Bank",
+    "expected_fields": null,
+    "description": "Promotion."
+  },
+  {
+    "template_id": null,
+    "sender": "JK-CANBNK-S",
+    "received_at": "2026-12-06T14:00:00+05:30",
+    "sms": "Card ending 4321: Dear Customer, you have done 02 out of 06 free transactions at Canara ATMs in this month. Charges applicable beyond free transactions.-Canara Bank",
+    "expected_fields": null,
+    "description": "ATM usage notice."
+  }
+]

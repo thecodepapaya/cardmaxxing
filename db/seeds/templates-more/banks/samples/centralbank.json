@@ -1,0 +1,15 @@
+[
+  {
+    "template_id": "centralbank-acct-neft-credit-v1",
+    "sender": "JD-CENTBK-S",
+    "received_at": "2026-12-12T12:00:00+05:30",
+    "sms": "Rs. 2,500.00 credited to your A/c xxxxxx7731 on 12/12/2026 through NEFT vide Ref No./XUTR/TEST00000000001 By.ACME PAYROLL SERVICES-CBoI",
+    "expected_fields": {
+      "amount": 250000,
+      "account_suffix": "7731",
+      "txn_date": "2026-12-12",
+      "merchant": "ACME PAYROLL SERVICES"
+    },
+    "description": "NEFT credit."
+  }
+]

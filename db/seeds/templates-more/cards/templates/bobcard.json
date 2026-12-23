@@ -1,0 +1,64 @@
+[
+  {
+    "format_version": 1,
+    "id": "bobcard-cc-spend-v1",
+    "version": 1,
+    "senders": ["BOBCRD"],
+    "event_type": "spend",
+    "rail": "card",
+    "funding_source": "credit_card",
+    "pattern": "^ALERT: INR ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) (?:is )?spent on your BOBCARD ending (?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})(?: (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}))?\\.(?: Available credit limit is Rs\\.? ?(?<limit>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)(?:, Current outstanding is Rs\\.? ?(?<out>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?))?)?",
+    "fields": {
+      "amount": { "group": "amt" },
+      "card_last4": { "group": "card" },
+      "merchant": { "group": "merchant" },
+      "txn_date": { "group": "date", "format": "dd-MM-yyyy" },
+      "txn_time": { "group": "time", "format": "HH:mm:ss" },
+      "available_limit": { "group": "limit" },
+      "total_outstanding": { "group": "out" }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "BOBCARD credit card spend: 'ALERT: INR X [is] spent on your BOBCARD ending NNNN at MERCHANT on dd-mm-yyyy[ HH:mm:ss].' with optional available limit and current outstanding. UPI spends on a RuPay BOBCARD use the same text, so they are recorded as rail card."
+  },
+  {
+    "format_version": 1,
+    "id": "bobcard-cc-payment-received-v1",
+    "version": 1,
+    "senders": ["BOBCRD"],
+    "event_type": "payment_received",
+    "rail": "other",
+    "funding_source": "credit_card",
+    "pattern": "^(?:Update: )?Payment of Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) received for your BOBCARD ending (?<card>[0-9]{4}) on (?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})",
+    "fields": {
+      "amount": { "group": "amt" },
+      "card_last4": { "group": "card" },
+      "txn_date": { "group": "date", "format": "yyyy-MM-dd" }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "BOBCARD bill payment received, with or without the 'Update: ' prefix."
+  },
+  {
+    "format_version": 1,
+    "id": "bobcard-cc-statement-v1",
+    "version": 1,
+    "senders": ["BOBCRD"],
+    "event_type": "statement_generated",
+    "rail": null,
+    "funding_source": "credit_card",
+    "pattern": "^Statement for BOBCARD [Xx*]{2,4}(?<card>[0-9]{4}) for [A-Za-z]{3}[0-9]{2} is generated\\. Pay Total: Rs\\.? ?(?<total>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) or Min Due: Rs\\.? ?(?<min>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) by (?<due>[0-9]{2}-[0-9]{2}-[0-9]{2})\\.",
+    "fields": {
+      "card_last4": { "group": "card" },
+      "total_due": { "group": "total" },
+      "minimum_due": { "group": "min" },
+      "due_date": { "group": "due", "format": "dd-MM-yy" }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "BOBCARD statement generated: 'Statement for BOBCARD **NNNN for NOV26 is generated. Pay Total: Rs X or Min Due: Rs Y by dd-mm-yy.'"
+  }
+]

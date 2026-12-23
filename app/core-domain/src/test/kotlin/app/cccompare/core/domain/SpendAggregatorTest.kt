@@ -20,7 +20,9 @@ import app.cccompare.core.ports.SpendFilter
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
 
+@ExtendWith(ResetTestIds::class)
 class SpendAggregatorTest {
     private val agg = DefaultSpendAggregator()
     private val dec = DateWindow(d("2026-12-01"), d("2026-12-31"))

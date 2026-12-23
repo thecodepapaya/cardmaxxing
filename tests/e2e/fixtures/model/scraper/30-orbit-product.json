@@ -5,14 +5,14 @@
   "content": {
     "facts": [
       {
-        "entity_type": "card_product",
-        "entity_id": "e2e-test-bank-orbit-credit",
-        "field": "digital_only",
-        "value_json": "true",
+        "entity_type": "benefit_rule",
+        "entity_id": "e2e-test-bank-orbit-credit.welcome",
+        "field": "rule",
+        "value_json": "{\"product_id\": \"e2e-test-bank-orbit-credit\", \"benefit_type\": \"welcome_benefit\", \"title\": \"Welcome vouchers\", \"period\": \"calendar_year\", \"quota\": null, \"spend_gate\": null, \"earn\": null, \"cap\": null, \"eligible_categories\": [], \"eligible_merchants\": [], \"excluded_categories\": [], \"upi_spend_counts\": false, \"delivery\": \"voucher\", \"reward_description\": \"Welcome vouchers after the first spend\"}",
         "effective_from": null,
         "effective_to": null,
         "page": 1,
-        "quote": "The Orbit Credit Card is a digital-only card with no physical plastic."
+        "quote": "New cardholders receive welcome vouchers after their first spend."
       }
     ]
   }

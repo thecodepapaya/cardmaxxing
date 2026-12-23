@@ -2,8 +2,6 @@ package app.cccompare.android.ui.onboarding
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.cccompare.android.ui.source.BackfillProgress
-import app.cccompare.android.ui.source.SetupProgress
 import app.cccompare.android.ui.source.UiEnv
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted

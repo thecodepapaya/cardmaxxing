@@ -1,6 +1,5 @@
 package app.cccompare.android.sms
 
-import app.cccompare.core.model.Event
 import app.cccompare.core.model.Instrument
 import app.cccompare.core.model.InstrumentKind
 import app.cccompare.core.model.ParseStatus
@@ -8,57 +7,47 @@ import app.cccompare.core.model.RawSms
 import app.cccompare.core.model.RawSmsId
 import app.cccompare.core.model.ReviewItem
 import app.cccompare.core.model.ReviewReason
-import app.cccompare.core.model.ReviewResolution
-import app.cccompare.core.model.template.SmsTemplate
-import app.cccompare.core.ports.StoredTemplate
-import java.time.Instant
+import app.cccompare.core.parsing.pipeline.DefaultParsePipeline
+import app.cccompare.core.ports.IncomingSms
+import app.cccompare.core.ports.ParseMode
+import app.cccompare.core.ports.ParseOutcome
 
 /*
- * The storage the sms package needs, as small interfaces. RepositoryStores.kt implements them over the data package
- * repositories (SQLCipher database, D33); unit tests use in-memory fakes.
+ * Small interfaces the sms package codes against. RepositoryStores.kt implements the storage ones over the data
+ * package repositories (SQLCipher database, D33); unit tests use in-memory fakes.
  */
 
-/** Raw SMS (source of truth), their derived events and the review queue. */
-interface SmsStore {
-    suspend fun raw(id: RawSmsId): RawSms?
+/** The parse pipeline as the sms package uses it. [CoreSmsPipeline] adapts core-parsing's [DefaultParsePipeline]. */
+interface SmsPipeline {
+    suspend fun process(sms: IncomingSms, mode: ParseMode): ParseOutcome
 
-    suspend fun rawMany(ids: List<RawSmsId>): List<RawSms>
+    /** D54 re-parse of stored messages (mode REPARSE, backend never called). */
+    suspend fun reparse(ids: List<RawSmsId>): List<ParseOutcome>
 
-    /** False when a message with the same id is already stored. */
-    suspend fun insertRawIfAbsent(sms: RawSms): Boolean
+    /** Runs a stored, unparsed message through the whole order again. Null when unknown, PARSED or DISMISSED. */
+    suspend fun retry(id: RawSmsId, mode: ParseMode): ParseOutcome?
+}
 
-    suspend fun updateRaw(sms: RawSms)
+class CoreSmsPipeline(private val pipeline: DefaultParsePipeline) : SmsPipeline {
+    override suspend fun process(sms: IncomingSms, mode: ParseMode): ParseOutcome = pipeline.process(sms, mode)
 
+    override suspend fun reparse(ids: List<RawSmsId>): List<ParseOutcome> = pipeline.reparse(ids)
+
+    override suspend fun retry(id: RawSmsId, mode: ParseMode): ParseOutcome? = pipeline.retry(id, mode)
+}
+
+/** Read-only queries the batch worker needs to pick its backlog. */
+interface BacklogQueries {
     suspend fun rawWithStatus(vararg statuses: ParseStatus): List<RawSms>
 
     suspend fun rawParsedByTemplates(templateIds: Collection<String>): List<RawSms>
 
-    /** Replaces every event derived from [id] (parse or re-parse). */
-    suspend fun replaceEvents(id: RawSmsId, events: List<Event>)
-
-    suspend fun reviewItem(id: RawSmsId): ReviewItem?
-
+    /** Open (unresolved) review items with one of [reasons]. */
     suspend fun openReviewItems(vararg reasons: ReviewReason): List<ReviewItem>
 
-    /** Queues or re-queues; an existing item keeps createdAt and counts one more attempt. */
-    suspend fun enqueueReview(item: ReviewItem): ReviewItem
+    suspend fun withdrawnTemplateIds(): List<String>
 
-    suspend fun resolveReview(id: RawSmsId, resolution: ReviewResolution, at: Instant)
-}
-
-/** The phone's templates and their local state (template-format.md section 10). */
-interface SmsTemplateStore {
-    suspend fun forSender(senderKey: String): List<StoredTemplate>
-
-    /** Stores a template the backend wrote for this phone (status candidate, D55), keeping any local state. */
-    suspend fun storeCandidate(template: SmsTemplate, now: Instant)
-
-    suspend fun recordMatch(templateId: String, receivedAt: Instant)
-
-    /** Template dataset version fully applied (D52); goes into ParserVersion.templateSet. */
-    suspend fun templateSetVersion(): Long
-
-    suspend fun withdrawnIds(): List<String>
+    suspend fun raw(id: RawSmsId): RawSms?
 }
 
 interface InstrumentStore {
@@ -83,7 +72,7 @@ interface BackfillCursorStore {
 
     fun setLastRowId(rowId: Long)
 
-    /** Running totals of the backfill, for the setup screen. Ids and counts only, nothing personal. */
+    /** Running totals of the backfill, for the setup screen. Counts only, nothing from any message. */
     fun stats(): BackfillStats
 
     fun setStats(stats: BackfillStats)
@@ -91,14 +80,16 @@ interface BackfillCursorStore {
 
 /** Counts of what the backfill did so far. */
 data class BackfillStats(
+    /** Inbox rows read. */
     val read: Int = 0,
+    /** Rows from registered, non-promotional senders. */
     val accepted: Int = 0,
     val parsed: Int = 0,
-    val deferred: Int = 0,
+    /** Stored and queued: no template matched; the slow stages run later in the charging batch. */
     val queued: Int = 0,
     val finished: Boolean = false,
 ) {
-    operator fun plus(o: BackfillStats) = BackfillStats(
-        read + o.read, accepted + o.accepted, parsed + o.parsed, deferred + o.deferred, queued + o.queued, o.finished,
-    )
+    /** Adds the counts; [finished] comes from [o]. */
+    operator fun plus(o: BackfillStats) =
+        BackfillStats(read + o.read, accepted + o.accepted, parsed + o.parsed, queued + o.queued, o.finished)
 }

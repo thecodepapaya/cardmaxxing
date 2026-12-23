@@ -44,4 +44,32 @@ object Normalization {
         if (end > start && sb[end - 1] == ' ') end--
         return sb.substring(start, end)
     }
+
+    /**
+     * For each UTF-16 index i of [body] (and body.length), the index in [canonicalText] of body where that char lands.
+     * A char of a W run maps to where the run's single space would sit; a non-W char maps to its own position.
+     * So a span [s, e) of non-W chars at both ends lands at [off[s], off[e - 1] + 1).
+     */
+    fun canonicalOffsets(body: String): IntArray {
+        val off = IntArray(body.length + 1)
+        var n = 0
+        var pending = false
+        var i = 0
+        while (i < body.length) {
+            val cp = body.codePointAt(i)
+            val size = Character.charCount(cp)
+            if (RegexDialect.isW(cp)) {
+                pending = true
+                for (k in 0 until size) off[i + k] = n
+            } else {
+                if (pending && n > 0) n++
+                pending = false
+                for (k in 0 until size) off[i + k] = n + k
+                n += size
+            }
+            i += size
+        }
+        off[body.length] = n
+        return off
+    }
 }

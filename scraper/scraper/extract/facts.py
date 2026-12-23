@@ -227,9 +227,8 @@ def _rule(v: Any) -> dict:
             raise InvalidFact("lounge benefits need a quota")
         if v["earn"] is not None:
             raise InvalidFact("lounge benefits have no earn")
-    if bt in EARN_TYPES:
-        if v["earn"] is None:
-            raise InvalidFact(f"{bt} needs earn")
+    if bt in EARN_TYPES and v["earn"] is None:
+        raise InvalidFact(f"{bt} needs earn")
     if bt in GATED_TYPES:
         if v["spend_gate"] is None:
             raise InvalidFact(f"{bt} needs a spend_gate")

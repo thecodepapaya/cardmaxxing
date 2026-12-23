@@ -24,7 +24,13 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 
-/** Synthetic, anonymised test data only. Instruments, amounts and merchants are invented. */
+/**
+ * Synthetic, anonymised test data only. Instruments, amounts and merchants are invented.
+ *
+ * Events built without an explicit id get "<prefix>-<n>" from a counter that [ResetTestIds] sets back to zero before
+ * each test instance is constructed, so generated ids (and the (occurredAt, id) tie-break order they imply) do not
+ * depend on which tests ran earlier. Tests that assert on tie-breaking still pass explicit ids.
+ */
 object TestData {
     val CARD = InstrumentId("card-cc-1")
     val CARD2 = InstrumentId("card-cc-2")
@@ -32,6 +38,11 @@ object TestData {
     val DEBIT = InstrumentId("card-dc-1")
 
     private var seq = 0
+
+    internal fun resetIds() {
+        seq = 0
+    }
+
     private fun nextId(prefix: String) = EventId("%s-%05d".format(prefix, seq++))
 
     fun rupees(r: Long) = Paise(r * 100)

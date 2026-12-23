@@ -89,7 +89,7 @@ class FakeEngine(
     override fun canonicalText(body: String): String = body.replace(Regex("\\s+"), " ").trim()
 }
 
-class FakeTemplateStore(initial: List<StoredTemplate> = emptyList(), var setVersion: Long = 1042) : TemplateStore {
+class FakeTemplateRepository(initial: List<StoredTemplate> = emptyList(), var setVersion: Long = 1042) : TemplateRepository {
     val stored = initial.associateBy { it.template.id }.toMutableMap()
     val direct = mutableListOf<SmsTemplate>()
 

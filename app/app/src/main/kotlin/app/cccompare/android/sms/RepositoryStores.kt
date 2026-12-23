@@ -1,5 +1,6 @@
 package app.cccompare.android.sms
 
+import androidx.room3.withWriteTransaction
 import app.cccompare.android.data.DataModule
 import app.cccompare.core.model.BalanceAnchor
 import app.cccompare.core.model.Event
@@ -11,63 +12,78 @@ import app.cccompare.core.model.RawSms
 import app.cccompare.core.model.RawSmsId
 import app.cccompare.core.model.ReviewItem
 import app.cccompare.core.model.ReviewReason
-import app.cccompare.core.model.ReviewResolution
+import app.cccompare.core.model.TemplateLocalState
 import app.cccompare.core.model.template.SmsTemplate
 import app.cccompare.core.model.template.TemplateStatus
+import app.cccompare.core.parsing.pipeline.RawSmsStore
+import app.cccompare.core.parsing.pipeline.TemplateStore
 import app.cccompare.core.ports.StoredTemplate
-import java.time.Instant
 
 /*
- * The sms package's stores over the data package repositories. Everything here lands in the SQLCipher database
- * (D33); raw SMS keep their parser version (D21).
+ * The parse pipeline's stores (core-parsing PipelineStores.kt) and the sms package's own, over the data package
+ * repositories. Everything lands in the SQLCipher database (D33); raw SMS keep their parser version (D21).
  */
 
-class RepositorySmsStore(private val data: DataModule) : SmsStore {
-    override suspend fun raw(id: RawSmsId): RawSms? = data.rawSms.get(id)
+/** RawSmsStore: each write for one message runs in one transaction. */
+class RepositoryRawSmsStore(private val data: DataModule) : RawSmsStore {
+    override suspend fun find(id: RawSmsId): RawSms? = data.rawSms.get(id)
 
-    override suspend fun rawMany(ids: List<RawSmsId>): List<RawSms> = data.rawSms.getMany(ids)
-
-    override suspend fun insertRawIfAbsent(sms: RawSms): Boolean = data.rawSms.insertIfAbsent(sms)
-
-    override suspend fun updateRaw(sms: RawSms) {
-        data.rawSms.update(sms)
+    override suspend fun insertPending(sms: RawSms) {
+        data.rawSms.insertIfAbsent(sms)
     }
 
+    override suspend fun reviewItem(id: RawSmsId): ReviewItem? = data.reviewQueue.get(id)
+
+    override suspend fun saveParsed(sms: RawSms, events: List<Event>, resolvedReview: ReviewItem?) {
+        data.database.withWriteTransaction {
+            data.rawSms.update(sms)
+            data.events.replaceForRawSms(sms.id, events)
+            val resolution = resolvedReview?.resolution
+            val at = resolvedReview?.resolvedAt
+            if (resolution != null && at != null) data.reviewQueue.resolve(sms.id, resolution, at)
+        }
+    }
+
+    override suspend fun saveQueued(sms: RawSms, item: ReviewItem) {
+        data.database.withWriteTransaction {
+            data.rawSms.update(sms)
+            data.events.replaceForRawSms(sms.id, emptyList())
+            data.reviewQueue.enqueue(item)
+        }
+    }
+}
+
+/** Template set and local state for the pipeline. */
+class RepositoryPipelineTemplateStore(private val data: DataModule) : TemplateStore {
+    override suspend fun templates(): List<StoredTemplate> = data.templates.all()
+
+    override suspend fun templateSetVersion(): Long = data.syncState.templateSetVersion()
+
+    override suspend fun saveState(state: TemplateLocalState) {
+        // The pipeline only ever moves lastMatchedAt forward (TemplateLocalState.matched); recordMatch does the same.
+        state.lastMatchedAt?.let { data.templates.recordMatch(state.templateId, it) }
+    }
+
+    override suspend fun saveDirect(template: SmsTemplate, state: TemplateLocalState) {
+        data.database.withWriteTransaction {
+            data.templates.upsert(listOf(template), state.firstSeenAt)
+            state.lastMatchedAt?.let { data.templates.recordMatch(template.id, it) }
+        }
+    }
+}
+
+class RepositoryBacklogQueries(private val data: DataModule) : BacklogQueries {
     override suspend fun rawWithStatus(vararg statuses: ParseStatus): List<RawSms> = data.rawSms.withStatus(*statuses)
 
     override suspend fun rawParsedByTemplates(templateIds: Collection<String>): List<RawSms> =
         data.rawSms.parsedByTemplates(templateIds)
 
-    override suspend fun replaceEvents(id: RawSmsId, events: List<Event>) {
-        data.events.replaceForRawSms(id, events)
-    }
-
-    override suspend fun reviewItem(id: RawSmsId): ReviewItem? = data.reviewQueue.get(id)
-
     override suspend fun openReviewItems(vararg reasons: ReviewReason): List<ReviewItem> =
         if (reasons.isEmpty()) data.reviewQueue.open() else data.reviewQueue.openWithReasons(*reasons)
 
-    override suspend fun enqueueReview(item: ReviewItem): ReviewItem = data.reviewQueue.enqueue(item)
+    override suspend fun withdrawnTemplateIds(): List<String> = data.templates.idsWithStatus(TemplateStatus.WITHDRAWN)
 
-    override suspend fun resolveReview(id: RawSmsId, resolution: ReviewResolution, at: Instant) {
-        data.reviewQueue.resolve(id, resolution, at)
-    }
-}
-
-class RepositoryTemplateStore(private val data: DataModule) : SmsTemplateStore {
-    override suspend fun forSender(senderKey: String): List<StoredTemplate> = data.templates.forSender(senderKey)
-
-    override suspend fun storeCandidate(template: SmsTemplate, now: Instant) {
-        data.templates.upsert(listOf(template), now)
-    }
-
-    override suspend fun recordMatch(templateId: String, receivedAt: Instant) {
-        data.templates.recordMatch(templateId, receivedAt)
-    }
-
-    override suspend fun templateSetVersion(): Long = data.syncState.templateSetVersion()
-
-    override suspend fun withdrawnIds(): List<String> = data.templates.idsWithStatus(TemplateStatus.WITHDRAWN)
+    override suspend fun raw(id: RawSmsId): RawSms? = data.rawSms.get(id)
 }
 
 class RepositoryInstrumentStore(private val data: DataModule) : InstrumentStore {

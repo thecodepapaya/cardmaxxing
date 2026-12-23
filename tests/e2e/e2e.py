@@ -103,6 +103,15 @@ SCRUBBED_INVALID = (
 SCRUBBED_UNAVAILABLE = (
     "E2E Bank: Rs.{AMT} refunded to Orbit Card XX{CARD4}. FAKE-OPENROUTER-MODE:unavailable"
 )
+LOUNGE_SERIES = f"{PRODUCT_ID}.dom-lounge"
+WELCOME_SERIES = f"{PRODUCT_ID}.welcome"
+LOUNGE_RULE = {
+    "product_id": PRODUCT_ID, "benefit_type": "domestic_airport_lounge",
+    "title": "Domestic airport lounge access", "period": "calendar_quarter", "quota": 2,
+    "spend_gate": None, "earn": None, "cap": None, "eligible_categories": [],
+    "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": False,
+    "delivery": "swipe", "reward_description": None,
+}
 REVIEW_PATHS = ["/", "/conflicts", "/ledger", "/runs", "/signals", "/snapshots",
                 "/templates?status=candidate"]
 
@@ -180,7 +189,7 @@ def free_port() -> int:
 
 def clean_env(**extra: str) -> dict[str, str]:
     """os.environ without anything that could point a component at real services."""
-    drop = ("OPENROUTER_", "SNAPSHOT_", "DATABASE_URL", "APP_TOKEN", "PUBLIC_ADDR",
+    drop = ("OPENROUTER_", "SNAPSHOT_", "DATABASE_URL", "APP_TOKEN", "PUBLIC_ADDR", "VIRTUAL_ENV",
             "INTERNAL_ADDR", "MIGRATIONS_DIR", "SEEDS_DIR", "TEMPLATE_", "PG")
     env = {k: v for k, v in os.environ.items() if not k.startswith(drop)}
     env.update(extra)
@@ -642,9 +651,8 @@ def phase_nightly(ctx: Ctx) -> None:
 
     def published() -> None:
         facts = facts_for(terms)
-        by_field = {(f["entity_type"], f["field"]): f for f in facts}
-        want = {("issuer", "typical_grace_days"): 20, ("card_product", "kind"): "credit",
-                ("card_product", "network"): "rupay"}
+        by_field = {(f["entity_type"], f["entity_id"]): f for f in facts}
+        want = {("issuer", ISSUER_ID): 20, ("benefit_rule", LOUNGE_SERIES): LOUNGE_RULE}
         for key, value in want.items():
             f = by_field.get(key)
             check(f is not None, f"no fact {key} from {terms}; facts: "
@@ -655,9 +663,9 @@ def phase_nightly(ctx: Ctx) -> None:
             check(f["status"] == "published",
                   f"{key}: status {f['status']} ({f['status_reason']}), want published")
             check(f["published_at"] is not None, f"{key}: published_at not set")
-        grace = by_field[("issuer", "typical_grace_days")]
-        check(grace["entity_id"] == ISSUER_ID and grace["citation_page"] == 2,
-              f"grace fact entity/page {grace['entity_id']}/{grace['citation_page']}")
+        grace = by_field[("issuer", ISSUER_ID)]
+        check(grace["field"] == "typical_grace_days" and grace["citation_page"] == 2,
+              f"grace fact field/page {grace['field']}/{grace['citation_page']}")
         ctx.run1["published"] = [by_field[k] for k in want]
     r.run("N3", "tier-1 facts with literal citations are auto-published", published, needs=["N2"])
 
@@ -714,6 +722,7 @@ def phase_nightly(ctx: Ctx) -> None:
         check(len(facts) == 1, f"want 1 fact from {product}, got {len(facts)}")
         f = facts[0]
         check(f["tier"] == 2 and f["citation_verified"], "tier/citation of product-page fact")
+        check(f["entity_id"] == WELCOME_SERIES, f"product-page fact is about {f['entity_id']}")
         check(f["status"] == "conflict", f"tier-2 fact status {f['status']}, want conflict")
         conf = q(ctx.dsn, "SELECT kind FROM conflicts WHERE fact_id = %s AND status = 'open'",
                  (f["id"],))
@@ -861,12 +870,21 @@ def phase_api(ctx: Ctx) -> None:
         check(FABRICATED_QUOTE not in raw, "the fabricated quote reached the snapshot")
         product = next((p for p in doc.get("products", []) if p["id"] == PRODUCT_ID), None)
         check(product is not None, f"product {PRODUCT_ID} missing")
-        check(product["digital_only"] is not True, "unreviewed tier-2 value reached the snapshot")
-        check(product.get("fees", {}).get("annual_paise") != 49900,
-              "fee with a fabricated citation reached the snapshot")
-        entries = [e for e in doc.get("changelog", []) if e["id"] == ISSUER_ID]
-        check(entries and entries[0]["reason"] in ("new_source", "source_changed"),
-              f"snapshot changelog for {ISSUER_ID}: {entries}")
+        check("fees" not in product, "fees with a fabricated citation reached the snapshot")
+        rules = [b for b in doc.get("benefit_rules", []) if b["series"] == LOUNGE_SERIES]
+        check(len(rules) == 1, f"want 1 rule of {LOUNGE_SERIES}, got {len(rules)}")
+        rule = rules[0]
+        for k, v in LOUNGE_RULE.items():
+            check(rule[k] == v, f"rule {k}: {rule[k]!r} != {v!r}")
+        check(any(c["quote"] == make_docs.TERMS_LOUNGE_QUOTE for c in rule["citations"]),
+              "lounge rule lacks its citation")
+        check(not [b for b in doc.get("benefit_rules", []) if b["series"] == WELCOME_SERIES],
+              "an unreviewed tier-2 rule reached the snapshot")
+        log = doc.get("changelog", [])
+        for entity, eid in (("issuer", ISSUER_ID), ("benefit_rule", rule["id"])):
+            entries = [e for e in log if e["entity"] == entity and e["id"] == eid]
+            check(entries and entries[0]["reason"] in ("new_source", "source_changed"),
+                  f"snapshot changelog for {entity} {eid}: {entries}")
     r.run("A4", "snapshot content: published facts with citations in, fabricated and "
           "unreviewed facts out, changelog explains why", snapshot_content, needs=["A2", "N3"])
 

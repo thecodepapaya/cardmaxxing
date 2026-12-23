@@ -8,6 +8,7 @@ import pytest
 
 from scraper.core.fakes import FakeLLMClient
 from scraper.core.llm import LLMError
+from scraper.core.models import summarise_result
 from scraper.extract import extract_documents
 from scraper.extract.prompt import REPLY_SCHEMA, SCHEMA_NAME
 
@@ -134,6 +135,9 @@ def test_extracts_verifies_and_stages_facts(catalog, make_pdf):
 
     assert result.dropped_uncited == 1
     assert result.unverified == 2
+    assert result.invalid == 1  # UNKNOWN_ENTITY
+    assert result.skipped_documents == 0 and result.bad_replies == 0
+    assert '"id": "fuel"' in call.user  # spend categories are offered to the model
     assert len(result.fact_ids) == 4
 
     rows = facts_rows(catalog.conn, catalog.run.id)
@@ -218,6 +222,11 @@ def test_scanned_pdf_is_skipped_and_others_continue(catalog, make_pdf, pdf_page)
     result = extract_documents(catalog.conn, catalog.run, [scanned, good], llm=llm)
     assert len(llm.calls) == 1  # the scanned document never reaches the model
     assert len(result.fact_ids) == 1
+    # Visible in the run stats, not only in a log line.
+    assert result.skipped_documents == 1
+    assert result.unreadable_sources == (scanned.source_id,)
+    stats = summarise_result(result)
+    assert stats["skipped_documents"] == 1 and stats["unreadable_sources"] == 1
     n = catalog.conn.execute(
         "SELECT count(*) AS n FROM raw_document_pages WHERE document_sha256 = %s", (scanned.sha256,)
     ).fetchone()["n"]
@@ -331,3 +340,25 @@ def test_malformed_reply_is_ignored(catalog, make_pdf):
         catalog.conn, catalog.run, [doc], llm=FakeLLMClient(replies=[{"answer": "no facts here"}])
     )
     assert result.fact_ids == [] and result.dropped_uncited == 0
+    assert result.bad_replies == 1
+
+
+def test_rule_with_unknown_category_is_invalid_and_counted(catalog, make_pdf):
+    doc = catalog.add_document(make_pdf(*MITC_PAGES))
+    value = json.loads(LOUNGE_RULE["value_json"])
+    known_cat = {
+        **LOUNGE_RULE,
+        "value_json": json.dumps({**value, "excluded_categories": ["fuel"]}),
+    }
+    unknown_cat = {
+        **LOUNGE_RULE,
+        "entity_id": f"{PRODUCT}.dom-lounge-2",
+        "value_json": json.dumps({**value, "excluded_categories": ["casino"]}),
+    }
+    result = extract_documents(
+        catalog.conn,
+        catalog.run,
+        [doc],
+        llm=FakeLLMClient(replies=[{"facts": [known_cat, unknown_cat]}]),
+    )
+    assert len(result.fact_ids) == 1 and result.invalid == 1

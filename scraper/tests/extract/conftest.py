@@ -304,6 +304,10 @@ def catalog(conn: psycopg.Connection) -> Catalog:
         " (%s, 'Visa Domestic Lounges', 'visa'), (%s, 'RailRest', 'aggregator')",
         (PROGRAMME, RAIL_PROGRAMME),
     )
+    conn.execute(
+        "INSERT INTO spend_categories (id, name) VALUES ('fuel', 'Fuel'), ('rent', 'Rent'),"
+        " ('dining', 'Dining')"
+    )
     run_id = conn.execute(
         "INSERT INTO pipeline_runs (run_date) VALUES (%s) RETURNING id", (date(2026, 12, 23),)
     ).fetchone()["id"]

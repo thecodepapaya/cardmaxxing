@@ -16,7 +16,9 @@ import app.cccompare.core.model.Rail
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
 
+@ExtendWith(ResetTestIds::class)
 class UpiDeduplicatorTest {
     private val dedupe = DefaultUpiDeduplicator()
     private val instruments = listOf(

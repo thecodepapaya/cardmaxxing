@@ -1,0 +1,44 @@
+[
+  {
+    "template_id": "boi-acct-upi-debit-v1",
+    "sender": "JM-BOIIND-S",
+    "received_at": "2026-12-23T09:00:00+05:30",
+    "sms": "Rs.200.00 debited A/cXX5468 and credited to TEST USER via UPI Ref No 600112343001 on 23Dec26. Call 1800000000, if not done by you. -BOI",
+    "expected_fields": {
+      "amount": 20000,
+      "account_suffix": "5468",
+      "merchant": "TEST USER",
+      "upi_ref": "600112343001",
+      "txn_date": "2026-12-23"
+    },
+    "description": "UPI debit with compact date."
+  },
+  {
+    "template_id": "boi-acct-neft-credit-v1",
+    "sender": "JX-BOIIND-S",
+    "received_at": "2026-12-04T12:00:00+05:30",
+    "sms": "BOI - Rs 15,000.00 Credited in your Ac XX5468 on 04-12-2026 By NEFTINWARD TEST00000000001/ACME MUTUAL F .Avl Bal 18679.91",
+    "expected_fields": {
+      "amount": 1500000,
+      "account_suffix": "5468",
+      "txn_date": "2026-12-04",
+      "txn_ref": "TEST00000000001",
+      "merchant": "ACME MUTUAL F",
+      "available_balance": 1867991
+    },
+    "description": "Inward NEFT credit."
+  },
+  {
+    "template_id": "boi-acct-cash-deposit-v1",
+    "sender": "JM-BOIIND-S",
+    "received_at": "2026-12-14T12:00:00+05:30",
+    "sms": "BOI -  Cash Rs. 500 deposited in your account XX5468 from Cash Acceptor Machine T0000001 at  SAMPLE MAIN ROAD ON 14-12-2026. Available balance Rs. 20100.81",
+    "expected_fields": {
+      "amount": 50000,
+      "account_suffix": "5468",
+      "txn_date": "2026-12-14",
+      "available_balance": 2010081
+    },
+    "description": "Cash deposit; double spaces collapse."
+  }
+]

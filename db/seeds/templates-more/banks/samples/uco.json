@@ -1,0 +1,48 @@
+[
+  {
+    "template_id": "uco-acct-upi-debit-v1",
+    "sender": "VM-UCOBNK-S",
+    "received_at": "2026-12-21T12:00:00+05:30",
+    "sms": "A/c XX1234 Debited with Rs.2000.00 on 21-12-2026 by UCO-UPI.Avl Bal Rs.11111.11. Report Dispute https://example.com/a1",
+    "expected_fields": {
+      "account_suffix": "1234",
+      "amount": 200000,
+      "txn_date": "2026-12-21",
+      "available_balance": 1111111
+    },
+    "description": "UPI debit."
+  },
+  {
+    "template_id": "uco-acct-upi-debit-v1",
+    "sender": "VM-UCOBNK-S",
+    "received_at": "2026-12-21T12:00:00+05:30",
+    "sms": "A/c XX1234 Debited with Rs.200.00 on 21-12-2026 by UCO-UPI.Avl Bal unavailable. Service charge Rs.10.00",
+    "expected_fields": {
+      "account_suffix": "1234",
+      "amount": 20000,
+      "txn_date": "2026-12-21"
+    },
+    "description": "UPI debit with balance unavailable."
+  },
+  {
+    "template_id": "uco-acct-upi-credit-v1",
+    "sender": "VM-UCOBNK-S",
+    "received_at": "2026-12-21T12:00:00+05:30",
+    "sms": "A/c XX1234 Credited with Rs.2,000.00 on 21-12-2026 by UCO-UPI.Avl Bal Rs.13,111.11. Report Dispute https://example.com/a1 -UCO Bank",
+    "expected_fields": {
+      "account_suffix": "1234",
+      "amount": 200000,
+      "txn_date": "2026-12-21",
+      "available_balance": 1311111
+    },
+    "description": "UPI credit."
+  },
+  {
+    "template_id": null,
+    "sender": "VM-UCOBNK-S",
+    "received_at": "2026-12-21T12:00:00+05:30",
+    "sms": "Your UCO Bank A/c XX1234 has been Debited with Rs..50 by Transfer.Avl Bal in your A/c is Rs.2,992.54.",
+    "expected_fields": null,
+    "description": "Sub-rupee transfer format has no template."
+  }
+]

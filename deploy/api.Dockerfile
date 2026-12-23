@@ -13,6 +13,7 @@ FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 COPY --from=build /out/server /app/server
 COPY db/migrations /app/db/migrations
+COPY db/seeds /app/db/seeds
 ENV MIGRATIONS_DIR=/app/db/migrations \
     SEEDS_DIR=/app/db/seeds
 EXPOSE 8080 8081
