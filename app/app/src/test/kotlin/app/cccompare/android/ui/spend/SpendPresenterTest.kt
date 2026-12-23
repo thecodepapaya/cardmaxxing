@@ -77,7 +77,7 @@ class SpendPresenterTest {
         // With one card selected the card name gives way to the rail.
         val aurora = build(SpendFilters(instrumentId = f.AURORA)).transactions.first { it.id == "sms:a1:0" }
         assertEquals("Dining", aurora.subtitle)
-        assertEquals("Card · 6:42 PM", aurora.caption)
+        assertEquals("Card · 6:42\u00A0PM", aurora.caption)
     }
 
     @Test fun merchantNamesReadAsWordsButAcronymsStay() {
