@@ -24,8 +24,6 @@ import app.cccompare.core.model.EventType
 import app.cccompare.core.model.RawSmsId
 import app.cccompare.core.model.catalog.CatalogSnapshot
 import app.cccompare.core.model.serialization.CoreJson
-import app.cccompare.core.parsing.scrub.RuleScrubber
-import app.cccompare.core.parsing.template.DefaultTemplateEngine
 import app.cccompare.core.ports.LlmAvailability
 import app.cccompare.core.ports.LlmExtraction
 import app.cccompare.core.ports.OnDeviceLlm
@@ -164,7 +162,7 @@ private object NoOnDeviceLlm : OnDeviceLlm {
 private val uiEnvs = java.util.WeakHashMap<AppContainer, UiEnv>()
 
 /** The process's [UiEnv], built on first use, so an activity re-created on rotation reuses the same source. */
-fun AppContainer.uiEnv(): UiEnv = synchronized(uiEnvs) { uiEnvs.getOrPut(this) { buildUiEnv(this) } }
+fun AppContainer.uiEnv(): UiEnv = synchronized(uiEnvs) { uiEnvs.getOrPut(this) { buildUiEnv(this, geminiNano) } }
 
 /**
  * Builds the screens' [UiEnv] from the app container. MainActivity uses [uiEnv]; call this directly only to pass the
@@ -179,8 +177,8 @@ fun buildUiEnv(container: AppContainer, onDeviceLlm: OnDeviceLlm? = null): UiEnv
         balanceTracker = DefaultBalanceTracker(),
         cycleEstimator = DefaultBillingCycleEstimator(),
         benefitsEngine = DefaultBenefitsEngine(),
-        templateEngine = DefaultTemplateEngine(),
-        scrubber = RuleScrubber(),
+        templateEngine = container.templateEngine,
+        scrubber = container.scrubber,
         onDeviceLlm = onDeviceLlm ?: NoOnDeviceLlm,
         scope = container.appScope,
     )

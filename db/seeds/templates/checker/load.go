@@ -10,16 +10,16 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Load applies each pre file and then seed.sql, each in its own transaction,
-// and verifies that every registry sender and every library template is in
+// Load applies each pre file and then each seed file (TopLevelSeeds), each in
+// its own transaction, and verifies that every registry sender and every library template is in
 // the database with the same content.
-func Load(ctx context.Context, url string, pre []string, seedPath string, lib *Library) error {
+func Load(ctx context.Context, url string, pre []string, seeds []string, lib *Library) error {
 	conn, err := pgx.Connect(ctx, url)
 	if err != nil {
 		return err
 	}
 	defer conn.Close(ctx)
-	for _, p := range append(append([]string(nil), pre...), seedPath) {
+	for _, p := range append(append([]string(nil), pre...), seeds...) {
 		sql, err := os.ReadFile(p)
 		if err != nil {
 			return err

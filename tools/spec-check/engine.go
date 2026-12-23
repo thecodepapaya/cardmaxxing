@@ -272,48 +272,129 @@ func renderTime(format string, h, m, s int) (string, error) {
 	return sb.String(), nil
 }
 
-// Rehydrate replaces every placeholder with the sample value of set 0 (A) or 1 (B).
-// It also returns the rendered value of each placeholder instance.
-func Rehydrate(scrubbed string, set int) (string, []string, error) {
-	var rendered []string
-	var rerr error
-	out := placeholderRe.ReplaceAllStringFunc(scrubbed, func(m string) string {
-		sm := placeholderRe.FindStringSubmatch(m)
+// rhSpan is where one placeholder's sample value landed in a rehydrated text (byte offsets).
+type rhSpan struct {
+	start, end  int
+	name, value string
+}
+
+// Rehydrate replaces every placeholder with the sample value of set 0 (A) or 1 (B)
+// and returns where each value landed. Names outside the 9.1 vocabulary are not
+// placeholders and stay as they are. A DATE or TIME without a valid format, or
+// another name with a format, is malformed.
+func Rehydrate(scrubbed string, set int) (string, []rhSpan, error) {
+	var b strings.Builder
+	var spans []rhSpan
+	last := 0
+	for _, loc := range placeholderRe.FindAllStringSubmatchIndex(scrubbed, -1) {
+		m := scrubbed[loc[0]:loc[1]]
+		name := scrubbed[loc[2]:loc[3]]
+		hasFmt := loc[4] >= 0
+		format := ""
+		if hasFmt {
+			format = scrubbed[loc[4]:loc[5]]
+		}
 		var v string
 		var err error
-		switch sm[1] {
+		switch name {
 		case "DATE":
-			if set == 0 {
-				v, err = renderDate(sm[2], 2026, 11, 5)
-			} else {
-				v, err = renderDate(sm[2], 2027, 1, 28)
+			if err = checkDateFormat(format); err == nil {
+				if set == 0 {
+					v, err = renderDate(format, 2026, 11, 5)
+				} else {
+					v, err = renderDate(format, 2027, 1, 28)
+				}
 			}
 		case "TIME":
-			if set == 0 {
-				v, err = renderTime(sm[2], 9, 5, 7)
-			} else {
-				v, err = renderTime(sm[2], 21, 47, 30)
+			if err = checkTimeFormat(format); err == nil {
+				if set == 0 {
+					v, err = renderTime(format, 9, 5, 7)
+				} else {
+					v, err = renderTime(format, 21, 47, 30)
+				}
 			}
 		default:
-			sv, ok := sampleValues[sm[1]]
+			sv, ok := sampleValues[name]
 			if !ok {
-				err = fmt.Errorf("unknown placeholder %s", m)
+				continue // not a placeholder; copied with the text around it
+			}
+			if hasFmt {
+				err = fmt.Errorf("placeholder %s: only DATE and TIME take a format", m)
 			}
 			v = sv[set]
 		}
-		if err != nil && rerr == nil {
-			rerr = err
+		if err != nil {
+			return "", nil, fmt.Errorf("malformed placeholder %s: %v", m, err)
 		}
-		rendered = append(rendered, v)
-		return v
-	})
-	return out, rendered, rerr
+		b.WriteString(scrubbed[last:loc[0]])
+		spans = append(spans, rhSpan{start: b.Len(), end: b.Len() + len(v), name: name, value: v})
+		b.WriteString(v)
+		last = loc[1]
+	}
+	b.WriteString(scrubbed[last:])
+	return b.String(), spans, nil
+}
+
+// canonOffsets maps each byte index of body to its byte offset in CanonicalText(body).
+func canonOffsets(body string) []int {
+	off := make([]int, len(body)+1)
+	n, pending := 0, false
+	for i, r := range body {
+		size := len(string(r))
+		if isW(r) {
+			pending = true
+			for k := 0; k < size; k++ {
+				off[i+k] = n
+			}
+			continue
+		}
+		if pending && n > 0 {
+			n++
+		}
+		pending = false
+		for k := 0; k < size; k++ {
+			off[i+k] = n + k
+		}
+		n += size
+	}
+	off[len(body)] = n
+	return off
+}
+
+// placeholderFits: which placeholder a field may be captured from in the 9.3 value check.
+func placeholderFits(field, ph string) bool {
+	switch field {
+	case "amount":
+		return ph == "AMT"
+	case "available_balance", "available_limit", "total_outstanding":
+		return ph == "BAL"
+	}
+	switch fieldType(field) {
+	case "amount", "integer":
+		return ph == "AMT" || ph == "BAL" || ph == "NUM"
+	case "last4":
+		return ph == "CARD4"
+	case "account_suffix":
+		return ph == "ACCT"
+	case "ref":
+		return ph == "REF"
+	case "vpa":
+		return ph == "VPA"
+	case "date":
+		return ph == "DATE"
+	case "time":
+		return ph == "TIME"
+	}
+	return true
 }
 
 // rehydrate runs one sample set through a single template (9.3 settings). It returns
-// the canonical text, the extracted fields, and an error when the outcome is not matched.
+// the canonical text, the extracted fields, and an error when the outcome is not matched
+// or the value check fails: every captured field other than text and currency must span
+// exactly one placeholder's value, a placeholder that fits the field, and convert to what
+// that value converts to on its own.
 func rehydrate(t Template, set int) (string, map[string]any, error) {
-	text, rendered, err := Rehydrate(t.ScrubbedSample, set)
+	text, spans, err := Rehydrate(t.ScrubbedSample, set)
 	if err != nil {
 		return "", nil, err
 	}
@@ -334,19 +415,33 @@ func rehydrate(t Template, set int) (string, map[string]any, error) {
 	}
 	re, _ := regexpCompile(t.Pattern)
 	loc := re.FindStringSubmatchIndex(o.Canon)
-	_, raws, _ := extract(t, re, loc, o.Canon, rehydrationReceived)
-	for f, raw := range raws {
-		if fieldType(f) == "currency" {
+	offs := canonOffsets(text)
+	for f, fld := range t.Fields {
+		typ := fieldType(f)
+		if typ == "text" || typ == "currency" {
 			continue
 		}
-		found := false
-		for _, r := range rendered {
-			if strings.TrimSpace(r) == raw {
-				found = true
+		gi := re.SubexpIndex(fld.Group)
+		if gi < 0 || loc[2*gi] < 0 || loc[2*gi] == loc[2*gi+1] {
+			continue
+		}
+		var hit *rhSpan
+		for k := range spans {
+			sp := &spans[k]
+			if sp.end > sp.start && offs[sp.start] == loc[2*gi] && offs[sp.end-1]+1 == loc[2*gi+1] {
+				hit = sp
+				break
 			}
 		}
-		if !found {
-			return o.Canon, nil, fmt.Errorf("sample set %s: field %s captured %q, which is not a sample value (a copied literal?)", name, f, raw)
+		if hit == nil {
+			return o.Canon, nil, fmt.Errorf("sample set %s: field %s does not capture exactly one placeholder value (a copied literal?)", name, f)
+		}
+		if !placeholderFits(f, hit.name) {
+			return o.Canon, nil, fmt.Errorf("sample set %s: field %s captured {%s}, which does not fit it", name, f, hit.name)
+		}
+		want, skip, cerr := Convert(f, fld, hit.value, 0, len(hit.value), rehydrationReceived)
+		if got, ok := o.Fields[f]; cerr != nil || skip || !ok || !reflect.DeepEqual(want, got) {
+			return o.Canon, nil, fmt.Errorf("sample set %s: field %s gave %v, want %v", name, f, o.Fields[f], want)
 		}
 	}
 	return o.Canon, o.Fields, nil

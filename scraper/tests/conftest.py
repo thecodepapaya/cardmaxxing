@@ -159,11 +159,14 @@ def _admin_exec(server: str, statement: sql.Composable) -> None:
 
 @pytest.fixture(scope="session")
 def pg_template(pg_server: str) -> Iterator[str]:
-    """Name of a migrated template database, created once per session."""
+    """Name of a migrated template database, created once per session.
+
+    Migrations only, no seeds (spec 4.1): tests insert the synthetic rows they need,
+    and the real catalog seeds now live at the top of db/seeds."""
     name = f"scraper_tmpl_{uuid.uuid4().hex[:10]}"
     _admin_exec(pg_server, sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
     try:
-        apply_migrations(make_conninfo(pg_server, dbname=name))
+        apply_migrations(make_conninfo(pg_server, dbname=name), seeds_dir=REPO_ROOT / "no-seeds")
         yield name
     finally:
         _admin_exec(

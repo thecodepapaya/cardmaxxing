@@ -194,7 +194,7 @@ class RepositoryUiSource(
         fun indiaDates(clock: Clock): Flow<LocalDate> = flow {
             while (true) {
                 val now = clock.instant()
-                val today = LocalDate.ofInstant(now, INDIA)
+                val today = now.atZone(INDIA).toLocalDate()
                 emit(today)
                 val nextMidnight = today.plusDays(1).atStartOfDay(INDIA).toInstant()
                 delay(Duration.between(now, nextMidnight).toMillis().coerceAtLeast(0) + 1_000)

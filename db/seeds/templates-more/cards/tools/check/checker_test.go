@@ -142,7 +142,7 @@ func TestLibrary(t *testing.T) {
 	}
 }
 
-// TestGeneratedFilesUpToDate fails when fixtures/ or the SQL seed differ from
+// TestGeneratedFilesUpToDate fails when fixtures/ differ from
 // what `go run . -write` would produce.
 func TestGeneratedFilesUpToDate(t *testing.T) {
 	lib, err := LoadLibrary(libRoot)
@@ -173,14 +173,6 @@ func TestGeneratedFilesUpToDate(t *testing.T) {
 	sort.Strings(want)
 	if !reflect.DeepEqual(onDisk, want) {
 		t.Errorf("fixture set differs; run: go run . -write")
-	}
-	sql, err := lib.SQL()
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, _ := os.ReadFile(filepath.Join(libRoot, SQLFile))
-	if string(got) != sql {
-		t.Errorf("%s is stale; run: go run . -write", SQLFile)
 	}
 }
 

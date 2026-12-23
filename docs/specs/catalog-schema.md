@@ -72,11 +72,11 @@ The `lounges` dataset is `lounge_programmes`, `lounges` and `card_programmes`. E
 
 ### Lounge programme, lounge, card programme
 
-- **Lounge programme:** `id`, `name`, `operator` (`visa` | `mastercard` | `rupay` | `amex` | `diners` | `aggregator` | `issuer`).
-- **Lounge:** `id`, `kind` (`airport` | `railway`), `name`, `normalised_name`, `location_code` (IATA code for airports, station code for railway), `city`, `terminal`, `zone` (`domestic` | `international` for airports, `null` for railway), `programme_ids`.
+- **Lounge programme:** `id`, `name`, `operator` (`visa` | `mastercard` | `rupay` | `amex` | `diners` | `aggregator` | `issuer`), `citations`.
+- **Lounge:** `id`, `kind` (`airport` | `railway`), `name`, `normalised_name`, `location_code` (IATA code for airports, station code for railway), `city`, `terminal`, `zone` (`domestic` | `international` for airports, `null` for railway), `programme_ids`, `citations`.
   - The scraper merges the same lounge across provider lists by `location_code`, `terminal` and `normalised_name`, and unions the programme ids and citations.
   - `normalised_name`: lower case, every run of non-alphanumeric characters replaced by one space, trimmed. The scraper computes it with `normalise_lounge_name` ([server-interfaces.md](server-interfaces.md) 4.4), which also folds accents and writes `&` as `and`.
-- **Card programme:** `product_id`, `programme_id`, `rule_series`, `effective_from`, `effective_to`. It says that the quota of rule series `rule_series` can be spent at the lounges of `programme_id`. To answer "which of my cards gets me into lounge L on date D": find card programmes effective on D whose programme is in L's `programme_ids`, then the effective rule of `rule_series` for availability.
+- **Card programme:** `product_id`, `programme_id`, `rule_series`, `effective_from`, `effective_to`, `citations`. It says that the quota of rule series `rule_series` can be spent at the lounges of `programme_id`. To answer "which of my cards gets me into lounge L on date D": find card programmes effective on D whose programme is in L's `programme_ids`, then the effective rule of `rule_series` for availability.
 
 ### Sender
 
@@ -217,7 +217,7 @@ Building blocks:
 - `pts(n)`: `n` with Indian grouping, then ` point` if n is 1, else ` points`.
 - `unit(v)`: `money(v)` for cashback, `pts(v)` for points.
 - `card`: product `short_name`, a space, `x`, the instrument's `last4`. Example: `Northwind Aurora Credit x4401`.
-- `noun(type, n)`: `domestic airport lounge visit`, `international airport lounge visit`, `railway lounge visit`, with `s` appended unless n is 1.
+- `noun(type, n)`: `domestic airport lounge visit`, `international airport lounge visit`, `railway lounge visit`, and `use` for any other benefit type that carries a quota, with `s` appended unless n is 1.
 - `this`: `this month`, `this quarter`, `this year`, `this statement cycle`, `this card year`.
 - `last`: `last month`, `last quarter`, `last year`, `last statement cycle`, `last card year`.
 - `gate`: `last` for a `previous_period` gate, `this` for `current_period`.

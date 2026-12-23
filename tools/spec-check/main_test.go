@@ -626,3 +626,49 @@ func TestSeedJSONKind(t *testing.T) {
 		}
 	}
 }
+
+// Contract review: behaviours aligned with the Go validator and the Kotlin engine.
+func TestContractReviewAlignment(t *testing.T) {
+	if err := CheckDialect(`^a(?:[0-9]+){2}b`); err != nil {
+		t.Errorf("fixed count {n} does not make a group repeated: %v", err)
+	}
+	if err := CheckDialect(`^a(?:[0-9]+){2,2}b`); err == nil {
+		t.Errorf("{2,2} makes a group repeated")
+	}
+	if err := CheckDialect(`^a(?:(?:b{100}){0}){20}`); err == nil {
+		t.Errorf("an upper bound of 0 counts as 1 in the product")
+	}
+	for _, in := range []string{"AD-hdfcbk\u0131-S", "hdfcb\u017f"} {
+		if got := NormalizeSender(in); got != "" {
+			t.Errorf("sender %q: only ASCII letters are upper-cased, got %q", in, got)
+		}
+	}
+	schema, err := LoadSchema(filepath.Join(findRoot(), templateSchemaPath))
+	if err != nil {
+		t.Skip("template schema not found")
+	}
+	mk := func(pattern, fields, sample string) []byte {
+		return []byte(`{"format_version":1,"id":"gen-v1","version":1,"senders":["DEMOBK"],"event_type":"spend","rail":"card","funding_source":"credit_card",
+"pattern":"` + pattern + `","fields":` + fields + `,"priority":100,"status":"candidate","origin":"generated","scrubbed_sample":"` + sample + `"}`)
+	}
+	pat := `^Spent Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) on card XX(?<card>[0-9]{4}) at (?<m>.+?)\\.`
+	fl := `{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"m"}}`
+	cases := map[string]string{
+		"Spent Rs.{AMT} on card XX{CARD4} at {MERCHANT}. {FOO}":  "",
+		"Spent Rs.{AMT} on card XX{CARD4} at AMAZON.":             "",
+		"Spent Rs.{AMT} on card XX{CARD4} at {MERCHANT}. {NUM:x}": "T10",
+		"Spent Rs.{AMT} on card XX{CARD4} at {MERCHANT}. {DATE}":  "T10",
+		"Spent Rs.{NUM} on card XX{CARD4} at {MERCHANT}.":         "T10",
+		"Spent Rs.{BAL} on card XX{CARD4} at {MERCHANT}.":         "T10",
+	}
+	for sample, want := range cases {
+		vs := ValidateTemplate(schema, mk(pat, fl, sample))
+		got := ""
+		if len(vs) > 0 {
+			got = vs[0].Rule
+		}
+		if got != want {
+			t.Errorf("%q: got %q %v, want %q", sample, got, vs, want)
+		}
+	}
+}

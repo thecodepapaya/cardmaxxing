@@ -50,6 +50,7 @@ type phSpan struct {
 
 // Rehydrate replaces every placeholder of a scrubbed text with the value of
 // sample set 0 (A) or 1 (B). Unknown names are left as they are. ok is false
+// when a known name other than DATE or TIME carries a format, or
 // when a DATE or TIME placeholder carries an invalid format.
 func Rehydrate(scrubbed string, set int) (string, bool) {
 	text, _, ok := rehydrateSpans(scrubbed, set)
@@ -88,8 +89,10 @@ func rehydrateSpans(scrubbed string, set int) (string, []phSpan, bool) {
 				v, known = r, true
 			}
 		default:
-			if format == "" {
-				v, known = s.simple[name]
+			v, known = s.simple[name]
+			if known && loc[4] >= 0 {
+				// Only DATE and TIME take a format (9.1); {AMT:x} is malformed.
+				ok, known = false, false
 			}
 		}
 		if !known {
@@ -175,7 +178,7 @@ func checkRehydration(t Template) error {
 	for i, name := range []string{"A", "B"} {
 		text, spans, ok := rehydrateSpans(t.ScrubbedSample, i)
 		if !ok {
-			return fail("T10", "sample set %s: a DATE or TIME placeholder has a bad format", name)
+			return fail("T10", "sample set %s: a placeholder is malformed (DATE or TIME with a bad format, or a format on another name)", name)
 		}
 		probe := t
 		probe.Status = "active"

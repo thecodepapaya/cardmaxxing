@@ -253,7 +253,8 @@ func parseDate(format, raw string, receivedAt time.Time) (string, bool) {
 }
 
 func dateExists(y, m, d int) bool {
-	if y < 1 || m < 1 || m > 12 || d < 1 {
+	// Year 0000 is a valid proleptic Gregorian (ISO 8601) year, as in Java's LocalDate.
+	if y < 0 || m < 1 || m > 12 || d < 1 {
 		return false
 	}
 	t := time.Date(y, time.Month(m), d, 0, 0, 0, 0, time.UTC)

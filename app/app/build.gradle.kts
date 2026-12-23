@@ -52,6 +52,11 @@ android {
         named("main") { kotlin.srcDir("src/mlkit/kotlin") }
     }
 
+    lint {
+        // Also lint the pure-JVM core modules the app ships, so an API newer than minSdk is caught there too.
+        checkDependencies = true
+    }
+
     testOptions {
         unitTests.isReturnDefaultValues = true
     }

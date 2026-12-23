@@ -161,17 +161,3 @@ func TestDetectsTemplateWithoutSample(t *testing.T) {
 	_ = os.WriteFile(path, b, 0o644)
 	wantProblem(t, problemsFor(t, dir), "au-cc-spend-v1: no positive sample")
 }
-
-func TestSQLQuotesPatterns(t *testing.T) {
-	lib, errs := LoadLibrary(root, validator(t))
-	if len(errs) > 0 {
-		t.Fatal(errs)
-	}
-	sql := string(BuildSQL(lib))
-	if !strings.Contains(sql, `'^Spent Rs\.(?<amt>`) {
-		t.Error("pattern not written verbatim with standard_conforming_strings")
-	}
-	if strings.Count(sql, "INSERT INTO sms_templates") != len(lib.Templates) {
-		t.Error("one insert per template expected")
-	}
-}

@@ -344,6 +344,16 @@ func ValidateJSON(raw []byte) error {
 			return fail("T01", "required property %q is missing", k)
 		}
 	}
+	// Only rail may be null (template.schema.json); Go would decode any other
+	// null as the zero value and let it through.
+	for k, v := range keys {
+		if k != "rail" && bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
+			return fail("T01", "property %q must not be null", k)
+		}
+	}
+	if v, ok := keys["scrubbed_sample"]; ok && bytes.Equal(bytes.TrimSpace(v), []byte(`""`)) {
+		return fail("T01", "scrubbed_sample must not be empty")
+	}
 	var t Template
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()

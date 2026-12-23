@@ -408,3 +408,39 @@ func TestValidateJSONMissingRequiredProperty(t *testing.T) {
 		t.Errorf("version 0: got %q", got)
 	}
 }
+
+// Contract review: nulls other than rail, an empty scrubbed_sample, malformed
+// placeholders and year 0000 behave as in the schema and the Kotlin engine.
+func TestContractReviewAlignment(t *testing.T) {
+	good, _ := json.Marshal(spend())
+	var m map[string]json.RawMessage
+	_ = json.Unmarshal(good, &m)
+	m["version"] = json.RawMessage("3")
+	for k, v := range map[string]string{"priority": "null", "description": "null", "scrubbed_sample": `""`} {
+		c := map[string]json.RawMessage{}
+		for kk, vv := range m {
+			c[kk] = vv
+		}
+		c[k] = json.RawMessage(v)
+		raw, _ := json.Marshal(c)
+		if got := ruleOf(ValidateJSON(raw)); got != "T01" {
+			t.Errorf("%s = %s: got %q, want T01", k, v, got)
+		}
+	}
+	tpl := spend()
+	tpl.Origin = "generated"
+	tpl.ScrubbedSample = "Spent Rs.{AMT} on card XX{CARD4} {FOO}"
+	if err := Validate(tpl); err != nil {
+		t.Errorf("unknown name is plain text: %v", err)
+	}
+	for _, s := range []string{"Spent Rs.{AMT} on card XX{CARD4} {NUM:x}", "Spent Rs.{AMT} on card XX{CARD4} {NUM:}",
+		"Spent Rs.{AMT} on card XX{CARD4} {DATE}"} {
+		tpl.ScrubbedSample = s
+		if got := ruleOf(Validate(tpl)); got != "T10" {
+			t.Errorf("%q: got %q, want T10", s, got)
+		}
+	}
+	if d, ok := parseDate("dd-MM-yyyy", "01-12-0000", time.Now()); !ok || d != "0000-12-01" {
+		t.Errorf("year 0000: %q %v", d, ok)
+	}
+}

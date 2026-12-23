@@ -15,7 +15,7 @@ class UiEnv(val source: UiSource, val clock: Clock = Clock.system(INDIA)) {
     fun now(): Instant = clock.instant()
 
     /** Today's India date. */
-    fun today(): LocalDate = LocalDate.ofInstant(clock.instant(), INDIA)
+    fun today(): LocalDate = clock.instant().atZone(INDIA).toLocalDate()
 }
 
 /** Provided once by the navigation shell; screens read it to build their ViewModels. */

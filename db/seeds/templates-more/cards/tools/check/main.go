@@ -10,12 +10,9 @@ import (
 
 var reIssuerID = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,79}$`)
 
-// SQLFile is the generated seed, relative to the library root.
-const SQLFile = "cards.sql"
-
 func main() {
 	root := flag.String("root", "../..", "library root (db/seeds/templates-more/cards)")
-	write := flag.Bool("write", false, "regenerate fixtures/ and "+SQLFile)
+	write := flag.Bool("write", false, "regenerate fixtures/ (then run python3 db/seeds/build.py for the SQL)")
 	flag.Parse()
 
 	lib, err := LoadLibrary(*root)
@@ -56,14 +53,5 @@ func main() {
 			os.Exit(2)
 		}
 	}
-	sql, err := lib.SQL()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
-	}
-	if err := os.WriteFile(filepath.Join(*root, SQLFile), []byte(sql), 0o644); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
-	}
-	fmt.Printf("wrote %d fixtures and %s\n", len(fx), SQLFile)
+	fmt.Printf("wrote %d fixtures; now run: python3 db/seeds/build.py\n", len(fx))
 }

@@ -35,7 +35,13 @@ var (
 
 // NormalizeSender returns "" for an invalid sender.
 func NormalizeSender(raw string) string {
-	s := strings.ToUpper(strings.Trim(raw, " \t"))
+	// ASCII letters only (5.1): strings.ToUpper would also map 'ı' to 'I' and 'ſ' to 'S'.
+	s := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' {
+			return r - ('a' - 'A')
+		}
+		return r
+	}, strings.Trim(raw, " \t"))
 	if m := senderPrefixRe.FindStringSubmatch(s); m != nil {
 		s = m[1]
 	}

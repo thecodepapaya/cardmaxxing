@@ -130,29 +130,32 @@ def merge(libraries=LIBRARIES, catalog_seed: Path = CATALOG_SEED) -> dict[str, A
                 errors.append(f"{label}: sender {sid} names unknown issuer {s['issuer_id']}")
             senders[sid] = (label, s)
 
-        for f in sorted(template_dir.glob("*.json")):
-            for t in _templates_in(f):
-                tid = t["id"]
-                key = (t["event_type"], t["pattern"])
-                where = f"{label}/{f.name}"
-                for snd in t["senders"]:
-                    if snd not in senders:
-                        errors.append(f"{where}: template {tid} names unknown sender {snd}")
-                other = templates.get(tid) or (templates[by_pattern[key]] if key in by_pattern else None)
-                if other is not None:
-                    first, prev = other
-                    a = {k: v for k, v in prev.items() if k not in ("senders", "version")}
-                    b = {k: v for k, v in t.items() if k not in ("senders", "version")}
-                    if a != b:
-                        errors.append(f"{where}: template {tid} clashes with {prev['id']} from {first} "
-                                      "(same id, or same event type and pattern)")
-                        continue
-                    merged = prev["senders"] + [x for x in t["senders"] if x not in prev["senders"]]
-                    templates[prev["id"]] = (first, {**prev, "senders": merged})
-                    dupes.append(("template", tid, first, where))
+        # Within a library, templates load in the order of their `version` key (the order the
+        # library's own checker used), so the trigger assigns database versions in that order.
+        lib_templates = [(f, t) for f in sorted(template_dir.glob("*.json")) for t in _templates_in(f)]
+        lib_templates.sort(key=lambda ft: ft[1].get("version", 0))
+        for f, t in lib_templates:
+            tid = t["id"]
+            key = (t["event_type"], t["pattern"])
+            where = f"{label}/{f.name}"
+            for snd in t["senders"]:
+                if snd not in senders:
+                    errors.append(f"{where}: template {tid} names unknown sender {snd}")
+            other = templates.get(tid) or (templates[by_pattern[key]] if key in by_pattern else None)
+            if other is not None:
+                first, prev = other
+                a = {k: v for k, v in prev.items() if k not in ("senders", "version")}
+                b = {k: v for k, v in t.items() if k not in ("senders", "version")}
+                if a != b:
+                    errors.append(f"{where}: template {tid} clashes with {prev['id']} from {first} "
+                                  "(same id, or same event type and pattern)")
                     continue
-                templates[tid] = (where, t)
-                by_pattern[key] = tid
+                merged = prev["senders"] + [x for x in t["senders"] if x not in prev["senders"]]
+                templates[prev["id"]] = (first, {**prev, "senders": merged})
+                dupes.append(("template", tid, first, where))
+                continue
+            templates[tid] = (where, t)
+            by_pattern[key] = tid
     if errors:
         raise BuildError(errors)
     return {
@@ -161,6 +164,8 @@ def merge(libraries=LIBRARIES, catalog_seed: Path = CATALOG_SEED) -> dict[str, A
         "templates": [(src, t) for src, t in templates.values()],
         "issuer_names": {**{k: v["name"] for k, v in catalog_issuers.items()},
                          **{k: v["name"] for k, (_, v) in issuers.items()}},
+        "catalog_issuers_used": sorted({s["issuer_id"] for _, s in senders.values()
+                                        if s["issuer_id"] in catalog_issuers}),
         "duplicates": dupes,
     }
 
@@ -181,6 +186,13 @@ def render_sms_sql(m: dict[str, Any]) -> str:
     w("-- Patterns below are standard strings (backslashes literal). On is the server default;\n")
     w("-- set it so the file also holds under a client that changed it.\n")
     w("SET standard_conforming_strings = on;\n\n")
+    if m["catalog_issuers_used"]:
+        ids = ", ".join(q(i) for i in m["catalog_issuers_used"])
+        w("-- Needs the catalog seed (0110_catalog_issuers.sql) first: senders below use its issuers.\n")
+        w("DO $$\nBEGIN\n")
+        w(f"    IF (SELECT count(*) FROM issuers WHERE id IN ({ids})) <> {len(m['catalog_issuers_used'])} THEN\n")
+        w("        RAISE EXCEPTION 'sms seed: apply the catalog seed (0110_catalog_issuers.sql) first';\n")
+        w("    END IF;\nEND\n$$;\n\n")
 
     w("-- Issuers not in the catalog seed. Skipped when an issuer with the same id, or with this\n")
     w("-- name as its name or short name, already exists (an earlier seed under another id wins).\n")

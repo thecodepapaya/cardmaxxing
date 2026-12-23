@@ -443,5 +443,10 @@ def build_fact(
 
 
 def db_effective_to(inclusive_end: date | None) -> date | None:
-    """Catalog ranges are inclusive; extracted_facts uses daterange '[)'."""
-    return None if inclusive_end is None else inclusive_end + timedelta(days=1)
+    """Catalog ranges are inclusive; extracted_facts uses daterange '[)'.
+
+    The last representable day (9999-12-31, "until further notice") has no
+    following day, so it means open-ended."""
+    if inclusive_end is None or inclusive_end == date.max:
+        return None
+    return inclusive_end + timedelta(days=1)

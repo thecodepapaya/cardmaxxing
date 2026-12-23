@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 // Dialect checker for docs/specs/template-format.md section 6 (rule T02).
@@ -155,21 +156,25 @@ func (p *dparser) piece(depth int) nodeInfo {
 	case '?':
 		p.i++
 	case '{':
-		n, m, open := p.counted()
+		qstart := p.i
+		_, m, open := p.counted()
 		if p.err != nil {
 			return info
 		}
+		ranged := strings.ContainsRune(string(p.r[qstart:p.i]), ',')
 		counted = true
 		switch {
 		case open:
 			repeats, unb = true, true
-		case m > 1:
+		case m > 1 && ranged:
+			// {n,m} with m > 1. A fixed count {n} does not make a group
+			// "repeated" (6.2 rule 2), as in the Go validator and the Kotlin engine.
 			repeats = true
 			upper = m
 		default:
-			upper = m
+			// An upper bound below 1 ({0}, {0,0}) counts as 1 in the product (rule 3).
+			upper = max(m, 1)
 		}
-		_ = n
 	default:
 		return info
 	}

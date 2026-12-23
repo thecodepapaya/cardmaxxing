@@ -46,7 +46,8 @@ data class MerchantRules(
 
     companion object {
         const val RESOURCE = "merchant-rules.json"
-        private val KEY = Regex("^[a-z0-9][a-z0-9._-]{0,79}$")
+        /** catalog.schema.json `$defs/key`, the pattern of spend category ids. */
+        private val KEY = Regex("^[a-z][a-z0-9_]{0,63}$")
         private val json = Json { ignoreUnknownKeys = false }
 
         fun parse(text: String): MerchantRules = json.decodeFromString(serializer(), text).also { it.validate() }
