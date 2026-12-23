@@ -7,6 +7,7 @@ import app.cccompare.core.model.ParsedBy
 import app.cccompare.core.model.RawSmsId
 import app.cccompare.core.model.ReviewReason
 import app.cccompare.core.ports.ParseMode
+import app.cccompare.core.ports.ParseOutcome
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -100,5 +101,78 @@ class SmsBacklogProcessorTest {
         pipeline.onRetry = { _, _ -> null }
         SmsBacklogProcessor(pipeline, MemoryBacklogQueries(), null, derived).run(reparse = true, canReadInbox = false)
         assertEquals(0, derivedStore.refreshes)
+    }
+
+    @Test
+    fun `deferred consent items get maxAttempts real retries after the deferral`() = runTest {
+        val q = MemoryBacklogQueries(
+            raws = mutableListOf(rawSms("c3", ParseStatus.IN_REVIEW), rawSms("c4", ParseStatus.IN_REVIEW)),
+            reviews = mutableListOf(
+                reviewItem("c3", ReviewReason.AWAITING_UPLOAD_CONSENT, attempts = 3),
+                reviewItem("c4", ReviewReason.AWAITING_UPLOAD_CONSENT, attempts = 4),
+            ),
+        )
+        SmsBacklogProcessor(pipeline, q, null, derived).run(reparse = false, canReadInbox = false)
+        assertEquals(ids("c3"), pipeline.retried.map { it.first })
+    }
+
+    @Test
+    fun `a retry that throws is counted and the others still run`() = runTest {
+        pipeline.onRetry = { id, _ -> if (id == RawSmsId("review-consent")) error("db error") else FakePipeline.parsed(id) }
+        val report = SmsBacklogProcessor(pipeline, queries, null, derived).run(reparse = false, canReadInbox = false)
+        assertEquals(1, report.failed)
+        assertEquals(4, pipeline.retried.size)
+        assertEquals(3, report.parsed)
+    }
+
+    @Test
+    fun `a re-parse chunk that throws is retried one message at a time`() = runTest {
+        val bad = RawSmsId("review-backend")
+        val throwing = object : SmsPipeline by pipeline {
+            override suspend fun reparse(ids: List<RawSmsId>): List<ParseOutcome> {
+                if (bad in ids) error("event factory failed")
+                return pipeline.reparse(ids)
+            }
+        }
+        val report = SmsBacklogProcessor(throwing, queries, null, derived).run(reparse = true, canReadInbox = false)
+        assertEquals(6, report.reparsed)
+        assertEquals(1, report.failed)
+        assertEquals(
+            ids("pending", "review-consent", "review-tired", "review-test-failed", "parsed-withdrawn"),
+            pipeline.reparsed.flatten(),
+        )
+    }
+
+    @Test
+    fun `a backfill that throws on one row does not stop the batch`() = runTest {
+        val cursor = MemoryCursor()
+        val failing = FakePipeline { _, _ -> error("insert failed") }
+        val backfill = InboxBackfill(FakeInbox(listOf(InboxMessage(1, incoming(MATCHING_BODY)))), senderFilter(), failing, cursor, derived, { ACCEPTED_KEYS })
+        val report = SmsBacklogProcessor(pipeline, queries, backfill, derived).run(reparse = true, canReadInbox = true)
+        assertEquals(1, report.catchUp?.failed)
+        assertEquals(1L, cursor.row)
+        assertEquals(6, report.reparsed)
+        assertEquals(4, report.retried)
+    }
+
+    @Test
+    fun `no catch-up while no sender registry is loaded`() = runTest {
+        val cursor = MemoryCursor()
+        val backfill = InboxBackfill(FakeInbox(listOf(InboxMessage(1, incoming(MATCHING_BODY)))), senderFilter(), pipeline, cursor, derived, { null })
+        val report = SmsBacklogProcessor(pipeline, queries, backfill, derived).run(reparse = false, canReadInbox = true)
+        assertNull(report.catchUp)
+        assertEquals(0L, cursor.row)
+        assertEquals(4, report.retried)
+    }
+
+    @Test
+    fun `messages in flight on the live path are not retried`() = runTest {
+        val inFlight = InFlightIds()
+        assertTrue(inFlight.tryAcquire(RawSmsId("pending")))
+        val report = SmsBacklogProcessor(pipeline, queries, null, derived, inFlight = inFlight).run(reparse = false, canReadInbox = false)
+        assertEquals(ids("review-consent", "review-backend", "review-tired"), pipeline.retried.map { it.first })
+        assertEquals(1, report.skippedInFlight)
+        assertTrue(RawSmsId("pending") in inFlight)
+        assertFalse(RawSmsId("review-consent") in inFlight)
     }
 }

@@ -4,7 +4,9 @@ import app.cccompare.core.model.catalog.SenderKind
 import app.cccompare.core.parsing.detect.SenderLookup
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SenderRegistryTest {
@@ -25,6 +27,25 @@ class SenderRegistryTest {
         registry.refresh()
         assertNull(registry.filter.accept(SENDER_HEADER))
         assertEquals(0, loads)
+        assertFalse(registry.isLoaded)
+        assertNull(registry.acceptedSenderKeys())
+    }
+
+    @Test
+    fun `accepted keys leave out promotional senders`() = runTest {
+        version = 1
+        registry.refresh()
+        assertTrue(registry.isLoaded)
+        assertEquals(setOf(SENDER_KEY), registry.acceptedSenderKeys())
+    }
+
+    @Test
+    fun `a failed first load leaves the registry unloaded`() = runTest {
+        version = 1
+        fail = true
+        registry.refresh()
+        assertFalse(registry.isLoaded)
+        assertNull(registry.acceptedSenderKeys())
     }
 
     @Test

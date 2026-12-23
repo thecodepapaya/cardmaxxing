@@ -51,13 +51,16 @@ import kotlinx.serialization.Serializable
 /** Card or account detail, opened from Home and Cards (ui package). */
 @Serializable data class CardDetailRoute(val instrumentId: String)
 
-/** The bottom-bar destinations, in display order. */
-enum class TopLevelDestination(val route: Any, val label: String, val icon: ImageVector, val summary: String) {
+/**
+ * The top-level destinations, in display order. Those with [inBottomBar] false are opened from other screens
+ * (Review: from Home and Settings), keeping the bar within Material 3's three to five destinations.
+ */
+enum class TopLevelDestination(val route: Any, val label: String, val icon: ImageVector, val summary: String, val inBottomBar: Boolean = true) {
     HOME(HomeRoute, "Home", Icons.Filled.Home, "Benefits available, upcoming dues and balances."),
     BENEFITS(BenefitsRoute, "Benefits", Icons.Filled.Star, "Lounge visits, milestones and rewards available across your cards."),
     SPEND(SpendRoute, "Spend", Icons.Filled.ShoppingCart, "Spend by card, rail and category, built from your bank SMS."),
     CARDS(CardsRoute, "Cards", Icons.Filled.AccountBox, "Cards and accounts found in SMS, and the catalog products they map to."),
-    REVIEW(ReviewRoute, "Review", Icons.Filled.Notifications, "Messages the app could not read on its own."),
+    REVIEW(ReviewRoute, "Review", Icons.Filled.Notifications, "Messages the app could not read on its own.", inBottomBar = false),
     SETTINGS(SettingsRoute, "Settings", Icons.Filled.Settings, "Sync, privacy and billing-cycle overrides."),
 }
 
@@ -111,7 +114,7 @@ fun AppShell(screens: ScreenProvider = DefaultScreens) {
     Scaffold(
         bottomBar = {
             NavigationBar {
-                TopLevelDestination.entries.forEach { dest ->
+                TopLevelDestination.entries.filter { it.inBottomBar }.forEach { dest ->
                     val selected = current?.hierarchy?.any { it.hasRoute(dest.route::class) } == true
                     NavigationBarItem(
                         selected = selected,

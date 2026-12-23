@@ -161,9 +161,14 @@ private object NoOnDeviceLlm : OnDeviceLlm {
     override suspend fun extract(canonicalText: String, hint: EventType?): LlmExtraction? = null
 }
 
+private val uiEnvs = java.util.WeakHashMap<AppContainer, UiEnv>()
+
+/** The process's [UiEnv], built on first use, so an activity re-created on rotation reuses the same source. */
+fun AppContainer.uiEnv(): UiEnv = synchronized(uiEnvs) { uiEnvs.getOrPut(this) { buildUiEnv(this) } }
+
 /**
- * Builds the screens' [UiEnv] from the app container. The app wiring calls this once and passes the result to
- * `AppUi(env)` in MainActivity, with the same [OnDeviceLlm] it gave the sms package.
+ * Builds the screens' [UiEnv] from the app container. MainActivity uses [uiEnv]; call this directly only to pass the
+ * same [OnDeviceLlm] the sms package was given (otherwise settings report the on-device model as unavailable).
  */
 fun buildUiEnv(container: AppContainer, onDeviceLlm: OnDeviceLlm? = null): UiEnv {
     val hooks = AndroidUiHooks(container.appContext, container.data, { container.sms }, container.appScope)

@@ -1,16 +1,267 @@
 package app.cccompare.android.ui
 
 import app.cccompare.android.ui.preview.FakeData
+import app.cccompare.android.ui.source.BackfillProgress
 import app.cccompare.android.ui.source.RepositoryUiSource
+import app.cccompare.android.ui.source.SetupProgress
+import app.cccompare.android.ui.source.UiHooks
+import app.cccompare.android.ui.source.UiStore
+import app.cccompare.android.ui.source.UploadResult
+import app.cccompare.core.benefits.DefaultBenefitsEngine
+import app.cccompare.core.domain.DefaultBalanceTracker
+import app.cccompare.core.domain.DefaultBillingCycleEstimator
+import app.cccompare.core.domain.DefaultUpiDeduplicator
+import app.cccompare.core.model.BalanceKind
+import app.cccompare.core.model.BalanceReading
 import app.cccompare.core.model.BenefitType
 import app.cccompare.core.model.BenefitUsageLogged
 import app.cccompare.core.model.BillingCycleEstimate
 import app.cccompare.core.model.BillingCycleMethod
+import app.cccompare.core.model.EntitlementState
+import app.cccompare.core.model.Event
+import app.cccompare.core.model.EventId
 import app.cccompare.core.model.EventSource
+import app.cccompare.core.model.EventType
+import app.cccompare.core.model.Instrument
+import app.cccompare.core.model.InstrumentId
+import app.cccompare.core.model.ManualEntry
+import app.cccompare.core.model.Paise
+import app.cccompare.core.model.ParseStatus
+import app.cccompare.core.model.ParsedBy
+import app.cccompare.core.model.ParserVersion
+import app.cccompare.core.model.Rail
+import app.cccompare.core.model.RawSms
+import app.cccompare.core.model.RawSmsId
+import app.cccompare.core.model.ReviewItem
+import app.cccompare.core.model.ReviewReason
+import app.cccompare.core.model.Spend
+import app.cccompare.core.model.StatementGenerated
+import app.cccompare.core.model.catalog.CatalogSnapshot
+import app.cccompare.core.parsing.scrub.RuleScrubber
+import app.cccompare.core.parsing.template.DefaultTemplateEngine
+import app.cccompare.core.ports.BenefitsEngine
+import app.cccompare.core.ports.IgnoreReason
+import app.cccompare.core.ports.LlmAvailability
+import app.cccompare.core.ports.LlmExtraction
+import app.cccompare.core.ports.OnDeviceLlm
+import app.cccompare.core.ports.ParseOutcome
+import app.cccompare.core.ports.UpiDeduplicator
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** In-memory [UiStore]; writes update the flows and are recorded. */
+private class FakeUiStore(
+    instruments: List<Instrument>,
+    events: List<Event>,
+    review: List<ReviewItem> = emptyList(),
+    private val sms: List<RawSms> = emptyList(),
+) : UiStore {
+    val instruments = MutableStateFlow(instruments)
+    val events = MutableStateFlow(events)
+    val review = MutableStateFlow(review)
+    val writes = mutableListOf<String>()
+
+    override fun observeInstruments(): Flow<List<Instrument>> = instruments
+    override suspend fun instrument(id: InstrumentId) = instruments.value.firstOrNull { it.id == id }
+    override suspend fun saveInstrument(instrument: Instrument) {
+        instruments.update { l -> l.map { if (it.id == instrument.id) instrument else it } }
+    }
+    override suspend fun setProduct(id: InstrumentId, productId: String?) {
+        instruments.update { l -> l.map { if (it.id == id) it.copy(productId = productId) else it } }
+    }
+    override suspend fun setArchived(id: InstrumentId, archived: Boolean) {
+        instruments.update { l -> l.map { if (it.id == id) it.copy(archived = archived) else it } }
+    }
+    override fun observeEvents(): Flow<List<Event>> = events
+    override suspend fun saveManual(entry: ManualEntry) { writes += "manual ${entry.id.value}"; events.update { it + entry.event } }
+    override fun observeOpenReview(): Flow<List<ReviewItem>> = review
+    override suspend fun reviewItem(id: RawSmsId) = review.value.firstOrNull { it.rawSmsId == id }
+    override suspend fun rawSms(id: RawSmsId) = sms.firstOrNull { it.id == id }
+    override suspend fun rawSms(ids: List<RawSmsId>) = sms.filter { it.id in ids }
+    override suspend fun setReviewReason(id: RawSmsId, reason: ReviewReason) { writes += "reason ${id.value} $reason" }
+    override suspend fun dismiss(id: RawSmsId, at: Instant) { writes += "dismiss ${id.value} $at" }
+    override fun observeLastDailySyncAt(): Flow<Instant?> = flowOf(null)
+    override suspend fun templateSetVersion() = 7L
+    override suspend fun templateCount() = 3
+    override suspend fun catalogVersion() = 42L
+}
+
+private class FakeHooks(var outcome: ParseOutcome? = null) : UiHooks {
+    override val catalog = MutableStateFlow<CatalogSnapshot?>(FakeData.catalog)
+    override val setupProgress = flowOf(SetupProgress(true, true, BackfillProgress.NotStarted))
+    override val onboardingDone = flowOf(true)
+    override fun startFirstLaunchSync() = Unit
+    override fun startBackfill() = Unit
+    override fun syncNow() = Unit
+    override suspend fun completeOnboarding() = Unit
+    override suspend fun retryWithConsent(id: RawSmsId): ParseOutcome? = outcome
+}
+
+private object NoLlm : OnDeviceLlm {
+    override suspend fun availability() = LlmAvailability.UNAVAILABLE
+    override suspend fun extract(canonicalText: String, hint: EventType?): LlmExtraction? = null
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
 class RepositoryUiSourceTest {
+    private val pv = ParserVersion(1, 120)
+    private fun src(n: Int) = EventSource.Sms(RawSmsId("%064x".format(n)), pv)
+    private fun at(s: String) = Instant.parse(s)
+    private val clock = Clock.fixed(FakeData.NOW, ZoneOffset.UTC)
+
+    private var dedupeCalls = 0
+    private val countingDedup = UpiDeduplicator { e, i -> dedupeCalls++; DefaultUpiDeduplicator().dedupe(e, i) }
+    private var lastStatementDays: Map<InstrumentId, Int>? = null
+    private var lastAsOf: LocalDate? = null
+    private var evaluations = 0
+    private val recordingEngine = BenefitsEngine { c, i, days, e, asOf ->
+        evaluations++; lastStatementDays = days; lastAsOf = asOf
+        DefaultBenefitsEngine().evaluate(c, i, days, e, asOf)
+    }
+
+    private fun source(store: UiStore, hooks: UiHooks, scope: CoroutineScope, today: Flow<LocalDate> = flowOf(FakeData.TODAY)) = RepositoryUiSource(
+        store = store, hooks = hooks, deduplicator = countingDedup, balanceTracker = DefaultBalanceTracker(),
+        cycleEstimator = DefaultBillingCycleEstimator(), benefitsEngine = recordingEngine, templateEngine = DefaultTemplateEngine(),
+        scrubber = RuleScrubber(), onDeviceLlm = NoLlm, scope = scope, clock = clock, today = today,
+    )
+
+    /** Three synthetic statement SMS on the 5th: the estimator must find statement day 5. */
+    private val statements = listOf(
+        StatementGenerated(EventId("sms:st10:0"), FakeData.AURORA, at("2026-10-05T05:00:00Z"), src(21), LocalDate.of(2026, 10, 5), Paise(500_000), Paise(25_000), LocalDate.of(2026, 10, 23)),
+        StatementGenerated(EventId("sms:st11:0"), FakeData.AURORA, at("2026-11-05T05:00:00Z"), src(22), LocalDate.of(2026, 11, 5), Paise(600_000), Paise(30_000), LocalDate.of(2026, 11, 23)),
+    )
+
+    @Test fun statementSmsProduceABillingCycleThatReachesTheBenefitsEngine() = runTest(UnconfinedTestDispatcher()) {
+        val store = FakeUiStore(FakeData.instruments, FakeData.events + statements)
+        val s = source(store, FakeHooks(), backgroundScope)
+        val cycles = s.billingCycles.first()
+        val aurora = cycles.first { it.instrumentId == FakeData.AURORA }
+        assertEquals(5, aurora.statementDay)
+        assertEquals(BillingCycleMethod.STATEMENT_HISTORY, aurora.method)
+        assertEquals(18, aurora.graceDays)
+        // Debit cards and accounts get an estimate with method NONE, and are not given a statement day.
+        assertEquals(BillingCycleMethod.NONE, cycles.first { it.instrumentId == FakeData.COMPASS }.method)
+        assertNotNull(s.entitlements.first())
+        assertEquals(5, lastStatementDays!![FakeData.AURORA])
+        assertNull(lastStatementDays!![FakeData.COMPASS])
+    }
+
+    @Test fun overrideChangesTheCycleWithoutAnyCacheWrite() = runTest(UnconfinedTestDispatcher()) {
+        val store = FakeUiStore(FakeData.instruments, FakeData.events)
+        val s = source(store, FakeHooks(), backgroundScope)
+        val seen = mutableListOf<List<BillingCycleEstimate>>()
+        backgroundScope.launch { s.billingCycles.collect { seen += it } }
+        assertNull(seen.last().first { it.instrumentId == FakeData.NEW_CARD }.statementDay)
+        s.setStatementDayOverride(FakeData.NEW_CARD, 20)
+        val c = seen.last().first { it.instrumentId == FakeData.NEW_CARD }
+        assertEquals(20, c.statementDay)
+        assertEquals(BillingCycleMethod.USER_OVERRIDE, c.method)
+    }
+
+    @Test fun derivedFlowsShareOneDedupPerLedgerChange() = runTest(UnconfinedTestDispatcher()) {
+        val store = FakeUiStore(FakeData.instruments, FakeData.events)
+        val s = source(store, FakeHooks(), backgroundScope)
+        backgroundScope.launch { s.events.collect {} }
+        backgroundScope.launch { s.balances.collect {} }
+        backgroundScope.launch { s.entitlements.collect {} }
+        backgroundScope.launch { s.billingCycles.collect {} }
+        assertEquals(1, dedupeCalls)
+        val evalsBefore = evaluations
+        s.logBenefitUse(FakeData.AURORA, BenefitType.DOMESTIC_AIRPORT_LOUNGE, FakeData.NOW)
+        assertEquals(2, dedupeCalls)
+        assertTrue(evaluations > evalsBefore)
+    }
+
+    @Test fun entitlementsMoveToTheNewDateAtMidnight() = runTest(UnconfinedTestDispatcher()) {
+        val today = MutableStateFlow(FakeData.TODAY)
+        val s = source(FakeUiStore(FakeData.instruments, FakeData.events), FakeHooks(), backgroundScope, today)
+        val seen = mutableListOf<EntitlementState?>()
+        backgroundScope.launch { s.entitlements.collect { seen += it } }
+        assertEquals(FakeData.TODAY, seen.last()!!.asOf)
+        today.value = LocalDate.of(2027, 1, 1)
+        assertEquals(LocalDate.of(2027, 1, 1), seen.last()!!.asOf)
+        assertEquals(LocalDate.of(2027, 1, 1), lastAsOf)
+    }
+
+    @Test fun indiaDatesStartWithTodayInIndia() = runTest {
+        // 2026-12-23T20:00Z is already 24 Dec in India.
+        val d = RepositoryUiSource.indiaDates(Clock.fixed(at("2026-12-23T20:00:00Z"), ZoneOffset.UTC)).first()
+        assertEquals(LocalDate.of(2026, 12, 24), d)
+    }
+
+    @Test fun removedUpiDuplicatesStillCarryTheirBalanceReading() = runTest(UnconfinedTestDispatcher()) {
+        // One synthetic UPI payment from a savings account seen on the card and on the account, same ref and amount.
+        val onCard = Spend(EventId("sms:x1:0"), FakeData.HARBOR, at("2026-12-22T10:00:00Z"), src(31), Paise(77_700), Rail.UPI,
+            "TEST MERCHANT", "test merchant", null, "611100000001", null)
+        val onAccount = Spend(EventId("sms:x2:0"), FakeData.SAVINGS, at("2026-12-22T10:00:05Z"), src(32), Paise(77_700), Rail.UPI,
+            "TEST MERCHANT", "test merchant", null, "611100000001", BalanceReading(BalanceKind.AVAILABLE_BALANCE, Paise(1_234_500)))
+        val s = source(FakeUiStore(FakeData.instruments, listOf(onCard, onAccount)), FakeHooks(), backgroundScope)
+        assertEquals(listOf(onCard.id), s.events.first().map { it.id })
+        val savings = s.balances.first().single { it.anchor.instrumentId == FakeData.SAVINGS }
+        assertEquals(Paise(1_234_500), savings.amount)
+    }
+
+    @Test fun reviewQueueJoinsOpenItemsWithTheirMessages() = runTest(UnconfinedTestDispatcher()) {
+        val a = RawSmsId("r-a")
+        val gone = RawSmsId("r-gone")
+        val sms = RawSms(a, "AD-NWBANK-S", "NWBANK", at("2026-12-22T08:00:00Z"), "Txn of INR 10.00 on NWB card XX0000 at TEST SHOP",
+            ParseStatus.IN_REVIEW, null, null, null, null)
+        val items = listOf(
+            ReviewItem(a, ReviewReason.AWAITING_UPLOAD_CONSENT, EventType.SPEND, at("2026-12-22T08:00:00Z"), 0, null, null),
+            ReviewItem(gone, ReviewReason.INSTRUMENT_UNKNOWN, null, at("2026-12-21T08:00:00Z"), 1, null, null),
+        )
+        val s = source(FakeUiStore(FakeData.instruments, emptyList(), items, listOf(sms)), FakeHooks(), backgroundScope)
+        val q = s.reviewQueue.first()
+        assertEquals(listOf(a), q.map { it.item.rawSmsId })
+        assertEquals(sms, q.single().sms)
+        // The preview is the scrubbed canonical text: the card digits do not survive.
+        val preview = s.scrubPreview(a)!!
+        assertTrue(!preview.scrubbedText.contains("0000"))
+        assertNull(s.scrubPreview(gone))
+    }
+
+    @Test fun declineChangesOnlyTheReasonAndDismissUsesTheClock() = runTest(UnconfinedTestDispatcher()) {
+        val store = FakeUiStore(FakeData.instruments, emptyList())
+        val s = source(store, FakeHooks(), backgroundScope)
+        s.declineUpload(RawSmsId("r1"))
+        s.dismissReview(RawSmsId("r2"))
+        assertEquals(listOf("reason r1 UPLOAD_DECLINED", "dismiss r2 ${FakeData.NOW}"), store.writes)
+    }
+
+    @Test fun approveReportsWhatThePipelineDid() = runTest(UnconfinedTestDispatcher()) {
+        val hooks = FakeHooks()
+        val s = source(FakeUiStore(FakeData.instruments, emptyList()), hooks, backgroundScope)
+        val id = RawSmsId("r1")
+        fun queued(r: ReviewReason) = ParseOutcome.Queued(id, ReviewItem(id, r, null, FakeData.NOW, 1, null, null))
+        hooks.outcome = ParseOutcome.Parsed(id, ParsedBy.BACKEND_TEMPLATE, "t1", emptyList())
+        assertEquals(UploadResult.PARSED, s.approveUpload(id))
+        hooks.outcome = queued(ReviewReason.TEMPLATE_TEST_FAILED)
+        assertEquals(UploadResult.STILL_QUEUED, s.approveUpload(id))
+        hooks.outcome = queued(ReviewReason.BACKEND_UNAVAILABLE)
+        assertEquals(UploadResult.BACKEND_UNAVAILABLE, s.approveUpload(id))
+        hooks.outcome = ParseOutcome.Ignored(IgnoreReason.entries.first())
+        assertEquals(UploadResult.NOT_PROCESSED, s.approveUpload(id))
+        hooks.outcome = null
+        assertEquals(UploadResult.NOT_PROCESSED, s.approveUpload(id))
+    }
+
     @Test fun statementDaysPreferOverrideAndSkipMethodNone() {
         val cycles = FakeData.cycles + BillingCycleEstimate(FakeData.COMPASS, null, BillingCycleMethod.NONE, 0.0, 0, 0, null, null, null)
         val instruments = FakeData.instruments.map { if (it.id == FakeData.HARBOR) it.copy(statementDayOverride = 28) else it }

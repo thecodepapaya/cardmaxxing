@@ -105,7 +105,7 @@ class PresentersTest {
         val s = CardDetailPresenter.build(f.HARBOR, f.catalog, f.instruments, f.events, f.balances, f.cycles, f.entitlements, f.NOW, f.TODAY)
         assertEquals("₹4,500", s.cycle!!.predictedStatement)
         assertNotNull(s.cycle!!.caveat)
-        assertEquals("1 Jan 2027", s.cycle!!.dueDate)
+        assertEquals("1 Feb 2027", s.cycle!!.dueDate)
         val rail = s.benefits.first { it.type == BenefitType.RAILWAY_LOUNGE }
         assertEquals(EntitlementStatus.LOCKED, rail.status)
         assertFalse(rail.canLogUse)

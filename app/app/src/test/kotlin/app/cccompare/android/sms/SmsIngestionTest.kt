@@ -3,6 +3,7 @@ package app.cccompare.android.sms
 import app.cccompare.core.domain.DefaultBalanceTracker
 import app.cccompare.core.domain.DefaultUpiDeduplicator
 import app.cccompare.core.model.RawSmsId
+import app.cccompare.core.parsing.pipeline.RawSmsIds
 import app.cccompare.core.ports.ConsentDecision
 import app.cccompare.core.ports.IgnoreReason
 import app.cccompare.core.ports.ParseMode
@@ -10,6 +11,7 @@ import app.cccompare.core.ports.ParseOutcome
 import app.cccompare.core.ports.ScrubResult
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,7 +34,7 @@ class SmsIngestionTest {
                 incoming("Big sale today", header = "VM-NWBOFR-P"),
                 incoming(MATCHING_BODY),
             ),
-        )
+        ).outcomes
         assertEquals(listOf(MATCHING_BODY), pipeline.processed.map { it.first.body })
         assertTrue(pipeline.processed.all { it.second == ParseMode.ON_ARRIVAL && !it.third })
         assertEquals(ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), out[0])
@@ -43,8 +45,28 @@ class SmsIngestionTest {
     @Test
     fun `a failing message does not stop the others`() = runTest {
         val out = ingestion.onArrival(listOf(incoming("boom"), incoming(MATCHING_BODY)))
-        assertEquals(1, out.size)
+        assertEquals(1, out.outcomes.size)
+        assertEquals(1, out.failed)
         assertEquals(2, pipeline.processed.size)
+    }
+
+    @Test
+    fun `no failure is reported when every message went through`() = runTest {
+        assertEquals(0, ingestion.onArrival(listOf(incoming(MATCHING_BODY))).failed)
+    }
+
+    @Test
+    fun `a message is marked in flight while it is processed and released afterwards`() = runTest {
+        val inFlight = InFlightIds()
+        val id = RawSmsIds.of(SENDER_KEY, T0, MATCHING_BODY)
+        val seen = mutableListOf<Boolean>()
+        pipeline.onProcess = { _, _ ->
+            seen += id in inFlight
+            FakePipeline.parsed(id)
+        }
+        SmsIngestion(senderFilter(), pipeline, derived, consent, { null }, inFlight).onArrival(listOf(incoming(MATCHING_BODY)))
+        assertEquals(listOf(true), seen)
+        assertFalse(id in inFlight)
     }
 
     @Test

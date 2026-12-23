@@ -5,11 +5,15 @@ import app.cccompare.core.domain.DefaultUpiDeduplicator
 import app.cccompare.core.model.ParsedBy
 import app.cccompare.core.model.RawSmsId
 import app.cccompare.core.model.ReviewReason
+import app.cccompare.core.parsing.detect.RegistrySenderFilter
 import app.cccompare.core.ports.IgnoreReason
 import app.cccompare.core.ports.ParseMode
 import app.cccompare.core.ports.ParseOutcome
+import app.cccompare.core.ports.SenderFilter
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -33,11 +37,14 @@ class InboxBackfillTest {
         }
     }
 
-    private fun backfill(batch: Int = 2) = InboxBackfill(inbox, senderFilter(), pipeline, cursor, derived, batch)
+    private var keys: Set<String>? = ACCEPTED_KEYS
+
+    private fun backfill(batch: Int = 2, filter: SenderFilter = senderFilter()) =
+        InboxBackfill(inbox, filter, pipeline, cursor, derived, { keys }, batch)
 
     @Test
     fun `only registered senders reach the pipeline, in backfill mode with slow stages deferred`() = runTest {
-        val run = backfill().run()
+        val run = backfill().run()!!
 
         assertEquals(listOf(MATCHING_BODY, UNMATCHED_BODY, "Rs 10.00 balance note"), pipeline.processed.map { it.first.body })
         assertTrue(pipeline.processed.all { it.second == ParseMode.BACKFILL })
@@ -72,9 +79,70 @@ class InboxBackfillTest {
 
     @Test
     fun `an empty inbox finishes at once`() = runTest {
-        val run = InboxBackfill(FakeInbox(emptyList()), senderFilter(), pipeline, cursor, derived).run()
+        val run = InboxBackfill(FakeInbox(emptyList()), senderFilter(), pipeline, cursor, derived, { keys }).run()!!
         assertTrue(run.finished)
         assertTrue(pipeline.processed.isEmpty())
         assertEquals(0, derivedStore.refreshes)
+    }
+
+    @Test
+    fun `nothing is read or skipped while no sender registry is loaded`() = runTest {
+        keys = null
+        assertNull(backfill().run())
+        assertTrue(inbox.calls.isEmpty())
+        assertTrue(pipeline.processed.isEmpty())
+        assertEquals(0L, cursor.row)
+        assertFalse(cursor.saved.finished)
+
+        keys = ACCEPTED_KEYS
+        backfill().run()
+        assertEquals(3, pipeline.processed.size)
+    }
+
+    @Test
+    fun `a message that throws is counted and skipped and the cursor moves past it`() = runTest {
+        pipeline.onProcess = { sms, _ ->
+            if (sms.body == UNMATCHED_BODY) error("store failed") else ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT)
+        }
+        val run = backfill(batch = 2).run()!!
+        assertEquals(1, run.failed)
+        assertTrue(run.finished)
+        assertEquals(12L, cursor.row)
+        assertEquals(1, cursor.saved.failed)
+        assertEquals(listOf(MATCHING_BODY, UNMATCHED_BODY, "Rs 10.00 balance note"), pipeline.processed.map { it.first.body })
+    }
+
+    @Test
+    fun `a catalog that adds a sender rescans the inbox from the start`() = runTest {
+        // An earlier catalog without this bank's sender: every row is passed over.
+        keys = emptySet()
+        backfill(filter = RegistrySenderFilter(emptyList())).run()
+        assertEquals(12L, cursor.row)
+        assertTrue(pipeline.processed.isEmpty())
+
+        keys = ACCEPTED_KEYS
+        val run = backfill().run()!!
+        assertEquals(3, pipeline.processed.size)
+        assertEquals(5, run.read)
+        assertEquals(5, cursor.saved.read)
+        assertEquals(ACCEPTED_KEYS, cursor.keys)
+    }
+
+    @Test
+    fun `the same or a smaller registry does not rescan`() = runTest {
+        backfill().run()
+        backfill().run()
+        keys = emptySet()
+        backfill(filter = RegistrySenderFilter(emptyList())).run()
+        assertEquals(3, pipeline.processed.size)
+    }
+
+    @Test
+    fun `a cursor saved without sender keys is rescanned once`() = runTest {
+        cursor.row = 12L
+        backfill().run()
+        assertEquals(3, pipeline.processed.size)
+        backfill().run()
+        assertEquals(3, pipeline.processed.size)
     }
 }

@@ -40,7 +40,7 @@ object UiScreens : ScreenProvider {
                 TopLevelDestination.SPEND -> SpendRoute()
                 TopLevelDestination.CARDS -> CardsRoute(onOpenCard = { nav.openCard(it.value) })
                 TopLevelDestination.REVIEW -> ReviewRoute()
-                TopLevelDestination.SETTINGS -> SettingsRoute()
+                TopLevelDestination.SETTINGS -> SettingsRoute(onOpenReview = { nav.openTab(TopLevelDestination.REVIEW) })
             }
         }
     }

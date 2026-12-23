@@ -1,5 +1,6 @@
 package app.cccompare.android.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,11 +41,11 @@ import app.cccompare.android.theme.CcCompareTheme
 import app.cccompare.core.model.InstrumentId
 
 @Composable
-fun SettingsRoute() {
+fun SettingsRoute(onOpenReview: () -> Unit = {}) {
     val env = LocalUiEnv.current
     val vm: SettingsViewModel = viewModel(factory = envFactory(env) { SettingsViewModel(it) })
     val state by vm.state.collectAsStateWithLifecycle()
-    SettingsScreen(state, vm::setAdvanced, vm::setOverride, vm::syncNow, vm::refreshLlm)
+    SettingsScreen(state, vm::setAdvanced, vm::setOverride, vm::syncNow, vm::refreshLlm, onOpenReview)
 }
 
 /** Parses the override field: a day 1..31, or blank for "use the estimate". Anything else is invalid (Result.failure). */
@@ -62,6 +63,7 @@ fun SettingsScreen(
     onOverride: (InstrumentId, Int?) -> Unit = { _, _ -> },
     onSyncNow: () -> Unit = {},
     onRefreshLlm: () -> Unit = {},
+    onOpenReview: () -> Unit = {},
 ) {
     if (state.loading) return Loading()
     var editing by remember { mutableStateOf<CycleRow?>(null) }
@@ -80,6 +82,13 @@ fun SettingsScreen(
             }
         }
         item { SectionHeader("Privacy") }
+        item {
+            ListItem(
+                headlineContent = { Text("Messages to review") },
+                supportingContent = { Text("Messages the app could not read on its own, and what would be sent for each") },
+                modifier = Modifier.clickable(onClick = onOpenReview),
+            )
+        }
         item {
             SectionCard {
                 Text("SMS are read and stored on this phone only, in an encrypted database. Only the scrubbed text of a message the app cannot read is ever sent, and only after you see it.",

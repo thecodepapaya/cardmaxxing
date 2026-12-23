@@ -1,9 +1,13 @@
 package app.cccompare.android.ui
 
+import app.cccompare.android.ui.common.Bills
 import app.cccompare.android.ui.common.Ledger
 import app.cccompare.android.ui.preview.FakeData
+import app.cccompare.core.domain.DueStatus
+import app.cccompare.core.model.BillingCycleMethod
 import app.cccompare.core.model.DateWindow
 import app.cccompare.core.model.Paise
+import app.cccompare.core.model.PaymentReceived
 import app.cccompare.core.model.Rail
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -36,28 +40,53 @@ class LedgerTest {
         assertEquals(Paise(124_900), early.gross)
     }
 
-    @Test fun openDueIsStatedDueLessPaymentsSince() {
-        val due = Ledger.openDue(FakeData.events, FakeData.AURORA, FakeData.TODAY)!!
+    private fun inst(id: app.cccompare.core.model.InstrumentId) = FakeData.instruments.first { it.id == id }
+    private fun est(id: app.cccompare.core.model.InstrumentId) = FakeData.cycles.first { it.instrumentId == id }
+
+    @Test fun currentDueIsTheLatestStatedBillLessPayments() {
+        val due = Bills.currentDue(inst(FakeData.AURORA), FakeData.events, est(FakeData.AURORA), FakeData.TODAY)!!
         assertEquals(d("2026-12-23"), due.dueDate)
-        assertEquals(Paise(1_845_000 - 1_000_000), due.remaining)
+        assertEquals(DueStatus.MINIMUM_PAID, due.status)
+        assertEquals(Paise(1_845_000 - 1_000_000), Bills.remaining(due))
         assertEquals(Paise(92_300), due.minimumDue)
-        assertTrue(due.stated)
-        // After the due date passes nothing is open.
-        assertNull(Ledger.openDue(FakeData.events, FakeData.AURORA, d("2026-12-24")))
-        // No statements: nothing stated.
-        assertNull(Ledger.openDue(FakeData.events, FakeData.HARBOR, FakeData.TODAY))
+        // Minimum paid by the due date: the next day the predicted bill is shown instead.
+        val next = Bills.currentDue(inst(FakeData.AURORA), FakeData.events, est(FakeData.AURORA), d("2026-12-24"))!!
+        assertEquals(DueStatus.PREDICTED, next.status)
+        assertEquals(d("2027-01-23"), next.dueDate)
+        // No statements: only the prediction.
+        val h = Bills.currentDue(inst(FakeData.HARBOR), FakeData.events, est(FakeData.HARBOR), FakeData.TODAY)!!
+        assertEquals(DueStatus.PREDICTED, h.status)
+        assertEquals(Paise(450_000), h.totalDue)
     }
 
-    @Test fun cyclePredictsStatementFromUnbilledPlusCarryOver() {
-        val c = Ledger.cycle(FakeData.events, FakeData.AURORA, 5, FakeData.TODAY)
-        assertEquals(DateWindow(d("2026-12-06"), d("2027-01-05")), c.window)
-        assertEquals(Paise(480_900), c.spend)
-        assertEquals(Paise(424_900), c.unbilled)
-        assertEquals(Paise(424_900 + 845_000), c.predictedStatement)
-        assertTrue(c.carryOverKnown)
+    @Test fun anUnpaidOverdueBillStaysVisible() {
+        val unpaid = FakeData.events.filterNot { it is PaymentReceived }
+        val due = Bills.currentDue(inst(FakeData.AURORA), unpaid, est(FakeData.AURORA), d("2026-12-30"))!!
+        assertEquals(DueStatus.OVERDUE, due.status)
+        assertEquals(d("2026-12-23"), due.dueDate)
+        assertEquals(Paise(1_845_000), Bills.remaining(due))
+    }
 
-        val h = Ledger.cycle(FakeData.events, FakeData.HARBOR, 12, FakeData.TODAY)
-        assertEquals(Paise(450_000), h.predictedStatement)
-        assertFalse(h.carryOverKnown)
+    @Test fun overrideWinsOverTheEstimateAndKeepsGraceDays() {
+        val withOverride = inst(FakeData.AURORA).copy(statementDayOverride = 9)
+        val e = Bills.effectiveEstimate(withOverride, est(FakeData.AURORA), 20)!!
+        assertEquals(9, e.statementDay)
+        assertEquals(BillingCycleMethod.USER_OVERRIDE, e.method)
+        assertEquals(18, e.graceDays)
+        assertEquals(20, Bills.effectiveEstimate(inst(FakeData.NEW_CARD).copy(statementDayOverride = 1), null, 20)!!.graceDays)
+        assertNull(Bills.effectiveEstimate(inst(FakeData.NEW_CARD), null, 20))
+    }
+
+    @Test fun forecastPredictsStatementFromUnbilledPlusCarryOver() {
+        val f = Bills.forecast(inst(FakeData.AURORA), FakeData.events, est(FakeData.AURORA), FakeData.TODAY)!!
+        assertEquals(DateWindow(d("2026-12-06"), d("2027-01-05")), f.cycle)
+        assertEquals(Paise(480_900), f.unbilledActivity.spend)
+        assertEquals(Paise(424_900), f.unbilledActivity.net)
+        assertEquals(Paise(424_900 + 845_000), f.predictedAmount)
+        assertTrue(f.hasBaseline)
+
+        val h = Bills.forecast(inst(FakeData.HARBOR), FakeData.events, est(FakeData.HARBOR), FakeData.TODAY)!!
+        assertEquals(Paise(450_000), h.predictedAmount)
+        assertFalse(h.hasBaseline)
     }
 }

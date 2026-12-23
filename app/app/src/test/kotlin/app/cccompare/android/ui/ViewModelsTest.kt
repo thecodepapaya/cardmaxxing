@@ -11,6 +11,7 @@ import app.cccompare.android.ui.preview.FakeUiSource
 import app.cccompare.android.ui.review.ReviewViewModel
 import app.cccompare.android.ui.settings.SettingsViewModel
 import app.cccompare.android.ui.source.UiEnv
+import app.cccompare.android.ui.source.UploadResult
 import app.cccompare.android.ui.spend.SpendPeriod
 import app.cccompare.android.ui.spend.SpendViewModel
 import app.cccompare.core.model.BenefitType
@@ -123,6 +124,41 @@ class ViewModelsTest {
         vm.approve()
         assertEquals("approve r1", source.actions.last())
         assertNull(vm.state.value.preview)
+        assertEquals("Sent the scrubbed text; the message is now read", vm.state.value.message)
+    }
+
+    @Test fun reviewApproveReportsWhatActuallyHappened() = runTest(dispatcher) {
+        val vm = ReviewViewModel(env)
+        collect(vm.state)
+        source.approveResult = UploadResult.BACKEND_UNAVAILABLE
+        vm.openPreview(RawSmsId("r1"))
+        vm.approve()
+        assertEquals("Could not reach the server; the message stays in review and is retried later", vm.state.value.message)
+        // A failure in the pipeline or network is reported, not thrown into viewModelScope.
+        source.approveError = IllegalStateException("boom")
+        vm.openPreview(RawSmsId("r1"))
+        vm.approve()
+        assertEquals("Could not send the scrubbed text; the message stays in review", vm.state.value.message)
+        assertNull(vm.state.value.preview)
+    }
+
+    @Test fun failedWritesShowAMessageInsteadOfCrashing() = runTest(dispatcher) {
+        source.writeError = IllegalStateException("disk full")
+        val benefits = BenefitsViewModel(env)
+        collect(benefits.state)
+        benefits.logVisit(FakeData.HARBOR, BenefitType.DOMESTIC_AIRPORT_LOUNGE, "Lakeshore Harbor Credit x7720")
+        assertEquals("Could not log the visit; try again", benefits.state.value.message)
+        val detail = CardDetailViewModel(env, FakeData.AURORA)
+        collect(detail.state)
+        detail.logUse(BenefitType.DOMESTIC_AIRPORT_LOUNGE)
+        assertEquals("Could not log the visit; try again", detail.state.value.message)
+        val review = ReviewViewModel(env)
+        collect(review.state)
+        review.dismiss(RawSmsId("r2"))
+        assertEquals("Could not dismiss the message; try again", review.state.value.message)
+        review.openPreview(RawSmsId("r1"))
+        review.decline()
+        assertEquals("Could not update the message; try again", review.state.value.message)
     }
 
     @Test fun reviewRefusesToSendTextWithLongDigitRuns() = runTest(dispatcher) {

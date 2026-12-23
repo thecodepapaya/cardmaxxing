@@ -78,7 +78,11 @@ class FakeUiSource(
         actions += "archive ${id.value} $archived"; updateInstrument(id) { it.copy(archived = archived) }
     }
 
+    /** When set, logBenefitUse, declineUpload and dismissReview throw it (tests of failure handling). */
+    var writeError: Exception? = null
+
     override suspend fun logBenefitUse(id: InstrumentId, type: BenefitType, at: Instant) {
+        writeError?.let { throw it }
         actions += "log ${id.value} ${type.name} $at"
     }
 
@@ -97,8 +101,11 @@ class FakeUiSource(
         approveError?.let { throw it }
         return approveResult
     }
-    override suspend fun declineUpload(id: RawSmsId) { actions += "decline ${id.value}" }
-    override suspend fun dismissReview(id: RawSmsId) { actions += "dismiss ${id.value}"; resolve(id, ReviewResolution.DISMISSED) }
+    override suspend fun declineUpload(id: RawSmsId) { writeError?.let { throw it }; actions += "decline ${id.value}" }
+    override suspend fun dismissReview(id: RawSmsId) {
+        writeError?.let { throw it }
+        actions += "dismiss ${id.value}"; resolve(id, ReviewResolution.DISMISSED)
+    }
 
     override fun startFirstLaunchSync() { actions += "firstSync" }
     override fun startBackfill() { actions += "backfill" }
