@@ -95,7 +95,14 @@ D38 to D40 were accepted on trust ("haven't checked but assuming correct"), so t
 
 ## Proposed, not confirmed
 
-None at present.
+Added by the main session on 2026-12-23 to use spare build capacity when the user asked for more parallel work. Built, but the user has not reviewed the scope.
+
+| # | Proposal | Reason |
+|---|---|---|
+| P1 | A merchant normaliser and spend categoriser on the phone (`app/core-merchant`), with a bundled dictionary of Indian merchants and user corrections that stick. | SMS has no merchant category code, and reward exclusions depend on the category. No other component covered it. |
+| P2 | SMS templates for more banks and card issuers than the user holds (`db/seeds/templates-more`). | D37 asks for balances on as many accounts as can be detected. |
+| P3 | Seed data for the lounge database (`db/seeds/lounges`). | D8 needs a merged lounge database; this gives it a starting point before the scraper has run. |
+| P4 | An end-to-end test harness with a fake OpenRouter server (`tests/e2e`, `tools/fake-openrouter`) and a contract checker (`tools/spec-check`). | Part of D57, started early. |
 
 ## Open questions
 

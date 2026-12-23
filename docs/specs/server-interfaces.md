@@ -431,7 +431,17 @@ def verify_citation(quote: str, pages: Mapping[int, str], page: int | None) -> b
 
 Undated facts get `effective_from = NULL` here.
 
-Entity ids for facts: `issuer` → `issuers.id`; `card_product` → `card_products.id`; `lounge_programme` → `lounge_programmes.id`; `lounge_listing` → `<programme_id>:<location_code>:<normalised name>` with value `{name, location_code, terminal, kind, zone, city}`; `card_programme` → `<card_product_id>:<programme_id>` with value `{rule_series}`. `field` is a dotted snake_case path; the set of fields and their value shapes follow catalog-schema.md.
+Entity ids for facts: `issuer` → `issuers.id`; `card_product` → `card_products.id`; `lounge_programme` → `lounge_programmes.id`; `lounge_listing` → `<programme_id>:<location_code>:<normalised name>` with value `{name, location_code, terminal, kind, zone, city}`; `card_programme` → `<card_product_id>:<programme_id>` with value `{rule_series}`. `field` is a dotted snake_case path. The complete set for v1 (extract drops any other entity type or field):
+
+| `entity_type` | `entity_id` | `field` | `value` (JSON) | Becomes in the snapshot |
+|---|---|---|---|---|
+| `issuer` | `issuers.id` | `typical_grace_days` | integer 0..60, or `null` | `issuer.typical_grace_days` (`null` when no fact) |
+| `card_product` | `card_products.id` | `fees` | `{joining_paise, annual_paise}` | `product.fees` (left out when no fact) |
+| `benefit_rule` | the rule `series` (catalog id, at most 60 characters, conventionally `<product_id>.<slug>`) | `rule` | a catalog `benefit_rule` object without `id`, `series`, `effective_from`, `effective_to` and `citations` (so it includes `product_id`) | one `benefit_rule` per published fact: `id` = `<series>.v<fact id>`, `series` = entity id, dates from the fact |
+| `lounge_listing` | as above | `listing` | `{name, location_code, terminal, kind, zone, city}`; `terminal` and `zone` may be `null` | `lounges` and `programme_lounges` through the lounges stage |
+| `card_programme` | as above | `rule_series` | string, a `benefit_rule` series of that product | `card_programmes` through the lounges stage |
+
+`lounge_programme` has no fact fields in v1; programme rows come from seeds.
 
 **reconcile.** For each `staging` fact of this run, in order:
 
@@ -452,7 +462,7 @@ Every `conflict` gets one `conflicts` row (`status = 'open'`). After reconcile, 
 
 Ledger rows carry the night, run, old and new value, both fact ids, source, tier, citation and `reason` = `auto_publish_tier1` or `review_approved`.
 
-**lounges.** For each `lounge_listing` fact published tonight: compute `normalise_lounge_name(name)` (NFKD, drop non-ASCII marks, lowercase, `&` → `and`, every non-alphanumeric run → one space, strip); look up `lounge_aliases` by (programme, location code, terminal, normalised name); else match `lounges` by (kind, location code, terminal, normalised name); one match → add alias (`normalised`); no match → create the lounge (id `<location_code lower>-<terminal lower or "x">-<normalised name with "-">`, cut to 80 characters, with `-2`, `-3`… appended on collision) and an `exact` alias; several matches → `conflicts` row `lounge_match_ambiguous`. Then upsert `programme_lounges` with the fact's dates. `card_programme` facts published tonight upsert `card_programmes`.
+**lounges.** For each `lounge_listing` fact published tonight: compute `normalise_lounge_name(name)` (NFKD, drop non-ASCII marks, lowercase, `&` → `and`, every non-alphanumeric run → one space, strip); look up `lounge_aliases` by (programme, location code, terminal, normalised name); else match `lounges` by (kind, location code, terminal, normalised name); one match → add alias (`normalised`); no match → if the listing has no `city`, or is an airport listing with no `zone`, open a `needs_review` conflict with detail `incomplete_listing` and skip it (the `lounges` table requires both, catalog rule 8); otherwise create the lounge (`location_name` = `city`, id `<location_code lower>-<terminal lower or "x">-<normalised name with "-">`, cut to 80 characters, with `-2`, `-3`… appended on collision) and an `exact` alias; several matches → `conflicts` row `lounge_match_ambiguous`. Then upsert `programme_lounges` with the fact's dates. `card_programme` facts published tonight upsert `card_programmes`.
 
 **snapshot.** Builds the document per catalog-schema.md from published facts and the entity tables, as of tonight, including future-dated facts with their dates. Skips (returns None) when a snapshot exists and no `change_ledger` row has `snapshot_version IS NULL`. New `version` = latest + 1. Serialises once to UTF-8 bytes, signs `sha256(bytes)` (catalog-schema.md section 6), stores `content`, `size_bytes`, `sha256`, `signature`, `key_id` (`SNAPSHOT_KEY_ID`), `schema_version`, `changelog` (the snapshot's own changelog array), `rollback_of` and `run_id`, then stamps the included ledger rows with the version. Ledger reasons map to changelog reasons: `auto_publish_tier1` → `source_changed` (or `new_source` for a source's first document), `review_approved` → `review_approved`, `corrected` rows → `correction`, `snapshot_rollback` → `rollback`.
 

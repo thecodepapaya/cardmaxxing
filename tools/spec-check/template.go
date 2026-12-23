@@ -44,22 +44,22 @@ var instrument = []string{"card_last4", "account_suffix"}
 var spendOpt = []string{"currency", "merchant", "vpa", "upi_ref", "txn_ref", "txn_date", "txn_time", "available_balance", "available_limit", "total_outstanding"}
 
 var eventSpecs = map[string]eventSpec{
-	"spend":                 {[]string{"amount"}, [][]string{instrument}, spendOpt},
-	"refund":                {[]string{"amount"}, [][]string{instrument}, spendOpt},
-	"payment_received":      {[]string{"amount"}, [][]string{instrument}, spendOpt},
-	"statement_generated":   {[]string{"total_due"}, nil, []string{"card_last4", "account_suffix", "currency", "minimum_due", "due_date", "statement_date", "available_limit"}},
-	"due_reminder":          {[]string{"due_date"}, nil, []string{"card_last4", "account_suffix", "currency", "total_due", "minimum_due"}},
-	"balance_update":        {nil, [][]string{instrument, {"available_balance", "available_limit", "total_outstanding"}}, []string{"currency", "txn_date", "txn_time"}},
-	"fee_charged":           {[]string{"amount"}, [][]string{instrument}, []string{"currency", "fee_description", "txn_ref", "txn_date", "txn_time", "available_balance", "available_limit"}},
-	"emi_conversion":        {[]string{"amount"}, [][]string{instrument}, []string{"currency", "merchant", "emi_tenure_months", "emi_amount", "txn_ref", "txn_date"}},
+	"spend":                  {[]string{"amount"}, [][]string{instrument}, spendOpt},
+	"refund":                 {[]string{"amount"}, [][]string{instrument}, spendOpt},
+	"payment_received":       {[]string{"amount"}, [][]string{instrument}, spendOpt},
+	"statement_generated":    {[]string{"total_due"}, nil, []string{"card_last4", "account_suffix", "currency", "minimum_due", "due_date", "statement_date", "available_limit"}},
+	"due_reminder":           {[]string{"due_date"}, nil, []string{"card_last4", "account_suffix", "currency", "total_due", "minimum_due"}},
+	"balance_update":         {nil, [][]string{instrument, {"available_balance", "available_limit", "total_outstanding"}}, []string{"currency", "txn_date", "txn_time"}},
+	"fee_charged":            {[]string{"amount"}, [][]string{instrument}, []string{"currency", "fee_description", "txn_ref", "txn_date", "txn_time", "available_balance", "available_limit"}},
+	"emi_conversion":         {[]string{"amount"}, [][]string{instrument}, []string{"currency", "merchant", "emi_tenure_months", "emi_amount", "txn_ref", "txn_date"}},
 	"reward_points_credited": {[]string{"points"}, nil, []string{"card_last4", "account_suffix", "points_balance", "txn_date"}},
-	"lounge_voucher_issued": {nil, nil, []string{"card_last4", "account_suffix", "voucher_code", "voucher_count", "valid_until", "txn_date"}},
-	"terms_change":          {nil, nil, []string{"card_last4", "account_suffix", "effective_date", "product_name"}},
+	"lounge_voucher_issued":  {nil, nil, []string{"card_last4", "account_suffix", "voucher_code", "voucher_count", "valid_until", "txn_date"}},
+	"terms_change":           {nil, nil, []string{"card_last4", "account_suffix", "effective_date", "product_name"}},
 }
 
 var namedGroupRe = regexp.MustCompile(`\(\?<([a-z][A-Za-z0-9]*)>`)
 
-var placeholderNames = []string{"AMT", "BAL", "LIMIT", "OUTSTANDING", "CARD4", "ACCT", "REF", "UPIREF", "VPA", "MERCHANT", "NAME", "DATE", "TIME", "PHONE", "EMAIL", "URL", "OTP", "POINTS", "COUNT", "CODE"}
+var placeholderNames = []string{"AMT", "BAL", "CARD4", "ACCT", "REF", "DATE", "TIME", "NAME", "VPA", "MERCHANT", "NUM", "PHONE", "EMAIL", "URL"}
 
 // ValidateTemplate applies rules T01..T09 and T11 to one template object.
 // T10 (rehydration) needs the full engine and is not checked here.
