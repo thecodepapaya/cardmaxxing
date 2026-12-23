@@ -43,7 +43,7 @@ export JAVA_HOME=/Users/ashutosh/cc_compare/.tools/jdk/Contents/Home \
 - Build: `make app-build`, or `cd app && ./gradlew :app:assembleDebug`.
 - Lint: `./gradlew :app:lintDebug`.
 - Test: `make app-test` (`./gradlew test`, every JVM unit test). One test: `./gradlew :core-parsing:test --tests 'app.cccompare.core.parsing.detect.SenderKeysTest'`; app module: `./gradlew :app:testDebugUnitTest --tests '<class>'`.
-- Screenshots: `./gradlew :app:recordRoborazziDebug`.
+- Screenshots: `./gradlew :app:recordRoborazziDebug` (PNGs in `app/app/build/outputs/roborazzi/`; a blank image fails the test). Test classes extend `ScreenshotTest`, see docs/specs/ui-design.md section 10.
 - Release: `./gradlew :app:assembleRelease -PccApiBaseUrl=https://... -PccAppToken=... -PccCatalogKeys='<keyId>=<base64 public key>'`. `ccCatalogKeys` (env fallback `CC_CATALOG_KEYS`) is required: a release without a real key, or with the test key, fails. Debug builds default to the test key. Details: [app/README.md](app/README.md).
 - Instrumented tests on the emulator (`./gradlew :app:connectedDebugAndroidTest`): follow [app/app/src/androidTest/README.md](app/app/src/androidTest/README.md). It keeps the emulator, AVD and adb state inside `.tools/`.
 

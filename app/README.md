@@ -30,7 +30,7 @@ cd app
 ./gradlew :app:assembleDebug     # debug APK: app/build/outputs/apk/debug/
 ./gradlew test                   # every JVM unit test (core modules and the app)
 ./gradlew :app:lintDebug         # Android lint, core modules included
-./gradlew :app:recordRoborazziDebug   # JVM screenshots of the Compose UI (app/build/outputs/roborazzi)
+./gradlew :app:recordRoborazziDebug   # JVM screenshots of the Compose UI (app/build/outputs/roborazzi); fails on a blank image
 ./gradlew :app:connectedDebugAndroidTest  # instrumented tests, on a running emulator or device
 ```
 
@@ -81,3 +81,6 @@ secrets.
   release build also refuses the test key.
 - A malformed value (not `keyId=base64`, a key that is not 32 bytes, a key id listed twice) fails every build at
   once.
+- **A local release build** (to check R8 and the release APK, not to ship) can use a throwaway key that is not the
+  test key: `-PccCatalogKeys="local-$(date +%s)=$(head -c 32 /dev/urandom | base64)" -PccApiBaseUrl=https://api.example.invalid`.
+  That APK rejects every real snapshot, which is the point.

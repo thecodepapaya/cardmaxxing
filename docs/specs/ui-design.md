@@ -98,7 +98,10 @@ whole rupees read first; `≈` is muted; minus is a true minus sign `−`. Amoun
 - Inside a card: 16dp padding, 12dp between elements.
 - Between cards in one section: 12dp. Section header: 12dp above its 40dp row (24dp+ visual gap), 8dp below.
 - List rows: 16dp sides, 12dp top and bottom, min height 56dp (one line) or 64dp (two lines).
-- `Sizes`: touch target 48, top bar 56, navigation bar 64 (+ gesture inset), leading tile 40, icon 22, progress 6.
+- `Sizes`: touch target 48, top bar 56, navigation bar 64 (+ gesture inset), leading tile 40, card glyph 44 wide,
+  chip 36, icon 22, progress 6.
+- Divider insets in a `CardGroup`: `TileRowInset` (rows led by a 40dp tile) and `GlyphRowInset` (rows led by a
+  `CardGlyph`), so dividers start under the text on every screen.
 
 ## 5. Shape
 
@@ -116,6 +119,11 @@ corners). Chips, buttons and progress bars are full pills. Icon tiles use 30% of
   All are vectors built in code. Size 22dp in bars, 20dp in banners, 18dp in buttons, half the tile in icon tiles.
   Decorative icons have `contentDescription = null`; icon-only buttons always have one (`IconAction`).
 - No logos, photos or illustrations. Merchants and cards are identified by `Monogram` and `CardGlyph`.
+- `CardGlyph(last4, instrumentId)`: a 44x30dp card face in one flat series colour (no gradient) with the last four
+  digits. The colour comes from the instrument id only (`cardColor(id)`, seed `Format.cardSeries`), and the same seed
+  colours that card's Spend breakdown bar and Benefits lounge swatch, so a card has one colour everywhere. `blank =
+  true` (uncoloured outline) is only for hidden cards, which are out of the totals. The digits keep their size at
+  large font scales; TalkBack hears "ending 4 4 0 1".
 
 ## 7. Motion
 
@@ -171,9 +179,19 @@ Two per row on a phone, never three. Equal heights.
 `MoneyText` with `CcTheme.numbers.row`, right-aligned. Credits: `AmountTone.Credit` (green, `+`). Estimates:
 `estimated = true` (muted `≈`) plus "Estimated"/"Predicted" in words nearby.
 
-**Balance** (`BalanceLine`, D46/D47). Label, amount, and a provenance caption ("Observed 2 h ago" or "Estimated · last
-observed yesterday, 3 transactions since"). Estimated adds `≈` and an "Estimated" status chip. Never alert colours,
-never a "corrected" or "changed" marker.
+**Balance** (`BalanceLine`, D46/D47), the one balance row on Home, Cards and Card detail. Label, amount, and a
+provenance caption ("Observed 2 h ago" or "Last observed yesterday, 3 transactions since"). Estimated adds `≈` and an
+"Estimated" status chip under the amount; the caption does not repeat the word. In lists, pass `name` and `leading`
+(`CardGlyph` or bank tile): the name spans the full width above the label and amount, and the glyph top-aligns with
+it. Never alert colours, never a "corrected" or "changed" marker.
+
+**Card names** (`Names` in `ui.common`, one rule for every screen). Full name: nickname, else the catalog product
+name ("Northwind Aurora Credit"), else issuer and kind ("Northwind credit card"); used on Card detail, Cards, sheets,
+Settings and Benefits. Short name: the full name without the issuer prefix ("Aurora Credit"), for rows that share their
+width with an amount (Home, Spend). Next to a `CardGlyph` a name never repeats the digits; text with no glyph beside
+it appends them as `x4401` (`Format.last4`), the form the engine's explanation strings use. No other spelling (`··4401`,
+`•• 4401`, `XX4401`). Merchant names go through `Format.merchant` (SMS capitals to title case, acronyms kept) in the
+presenter, on every screen. Times are `Format.time` ("3:10 PM" with a no-break space, so AM/PM never wraps alone).
 
 **Due** (`DueLine`). Date badge, card name, "Due in 3 days" (amber at 0 to 3 days, red when overdue), amount, "Min
 ₹1,210" or "Predicted".
@@ -204,7 +222,8 @@ down chevron (role dropdown; "on" means a non-default value, such as one card in
 Put either in a `ChipRow`: horizontally scrolling, aligned to the gutter, edges fading where more chips hide. Spend's
 three filters are `PickerChip`s. Do not use Material `AssistChip` or `FilterChip`.
 
-**Banner** (`Banner`). Tinted container, glyph, optional title, body, one text action. For queue counts, new cards,
+**Banner** (`Banner`). Tinted container, glyph (top-aligned with the first line of text, not centred on the block),
+optional title, body, one text action (centred). For queue counts, new cards,
 sync failures. Not dismissible by swipe; never for balance re-anchoring.
 
 **Bottom sheet** (`CcBottomSheet`). Replaces dialogs for choices and confirmations; opens fully, no half state. Its
@@ -254,10 +273,15 @@ running `StepRow`.
 
 JVM rendering with Roborazzi 1.82 on Robolectric 4.18 native graphics (SDK 37), no device needed.
 
-- Helper: `captureVariants(name, heightDp = 800) { ... }` in `app/src/test/.../ui/design/Screenshots.kt` renders at
-  360x800dp (2x) in light, dark, and light at font scale 1.3.
-- Test classes need `@RunWith(RobolectricTestRunner::class)`, `@GraphicsMode(GraphicsMode.Mode.NATIVE)`,
-  `@Config(qualifiers = PHONE_QUALIFIERS, application = Application::class)`. See `DesignGalleryScreenshotTest`.
+- Harness: extend `ScreenshotTest` (`app/src/test/.../ui/design/Screenshots.kt`; it carries the Robolectric
+  annotations and a Compose test rule) and call `captureVariants(name, heightDp = null) { ... }`. It renders 360dp
+  wide at 2x in light, dark, and light at font scale 1.3, each in a fresh composition, after Compose is idle and
+  enter animations have settled. The window is 360x800dp (`PHONE_QUALIFIERS`); a taller capture needs a taller window
+  on the test method, `@Config(qualifiers = "w360dp-h<height>dp-xhdpi")`, and fails with that hint otherwise.
+- Blank guard: every image is checked (the written PNG when recording, an in-memory capture otherwise). A fully
+  transparent or single-colour image is rendered again from scratch, up to 3 times, then fails the test, so nobody
+  reviews a blank render. (Roborazzi's composable overload, used before, came out transparent for about a sixth of the
+  images when many tests shared a JVM.)
 - A modal sheet opens in its own window, which a JVM capture misses: render sheets with `SheetPreview` (see
   "Bottom sheet").
 - Render: `cd app && ./gradlew :app:recordRoborazziDebug` (narrow with `--tests '*YourScreenshotTest*'`).
