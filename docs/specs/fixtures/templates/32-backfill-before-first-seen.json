@@ -1,0 +1,83 @@
+{
+  "fixture_format": 1,
+  "name": "32-backfill-before-first-seen",
+  "description": "Inbox backfill (mode new) of a message older than the template's first_seen_at: never-matched templates are not retired for it. last_matched_at becomes the message's received_at.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "hdfc-cc-card-spend-v1",
+      "version": 1001,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Spent Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) On HDFC Bank Card (?<card>[0-9]{4}) At (?<merchant>.+?) On (?<date>[0-9]{4}-[0-9]{2}-[0-9]{2}):(?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "yyyy-MM-dd"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm:ss"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "HDFC credit card swipe or online spend."
+    }
+  ],
+  "template_state": {
+    "hdfc-cc-card-spend-v1": {
+      "first_seen_at": "2026-12-20T09:00:00+05:30",
+      "last_matched_at": null
+    }
+  },
+  "mode": "new",
+  "sender": "AD-HDFCBK-S",
+  "received_at": "2025-11-03T14:32:30+05:30",
+  "sms": "Spent Rs.1,23,456.78 On HDFC Bank Card 4821 At ACME ELECTRONICS On 2025-11-03:14:32:05 Not You? Call 18000000000/SMS BLOCK CC 4821 to 9000000000",
+  "expected": {
+    "canonical_text": "Spent Rs.1,23,456.78 On HDFC Bank Card 4821 At ACME ELECTRONICS On 2025-11-03:14:32:05 Not You? Call 18000000000/SMS BLOCK CC 4821 to 9000000000",
+    "normalized_sender": "HDFCBK",
+    "attempts": [
+      {
+        "template_id": "hdfc-cc-card-spend-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "hdfc-cc-card-spend-v1",
+      "template_version": 1001,
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 12345678,
+        "card_last4": "4821",
+        "merchant": "ACME ELECTRONICS",
+        "txn_date": "2025-11-03",
+        "txn_time": "14:32:05"
+      }
+    },
+    "template_state_after": {
+      "hdfc-cc-card-spend-v1": {
+        "first_seen_at": "2026-12-20T09:00:00+05:30",
+        "last_matched_at": "2025-11-03T14:32:30+05:30"
+      }
+    }
+  }
+}

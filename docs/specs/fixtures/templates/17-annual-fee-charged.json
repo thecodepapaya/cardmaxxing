@@ -1,0 +1,64 @@
+{
+  "fixture_format": 1,
+  "name": "17-annual-fee-charged",
+  "description": "Annual fee SMS; anchors the card anniversary.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "hdfc-cc-fee-v1",
+      "version": 1017,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "fee_charged",
+      "rail": null,
+      "funding_source": "credit_card",
+      "pattern": "^An? (?<desc>[A-Za-z ]+? fee) of Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) plus GST has been charged to your HDFC Bank Credit Card ending (?<card>[0-9]{4}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\\.",
+      "fields": {
+        "fee_description": {
+          "group": "desc"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated"
+    }
+  ],
+  "sender": "AD-HDFCBK-T",
+  "received_at": "2026-12-01T07:00:00+05:30",
+  "sms": "An annual fee of Rs.1,000.00 plus GST has been charged to your HDFC Bank Credit Card ending 4821 on 01-12-2026.",
+  "expected": {
+    "canonical_text": "An annual fee of Rs.1,000.00 plus GST has been charged to your HDFC Bank Credit Card ending 4821 on 01-12-2026.",
+    "normalized_sender": "HDFCBK",
+    "attempts": [
+      {
+        "template_id": "hdfc-cc-fee-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "hdfc-cc-fee-v1",
+      "template_version": 1017,
+      "event_type": "fee_charged",
+      "rail": null,
+      "funding_source": "credit_card",
+      "fields": {
+        "fee_description": "annual fee",
+        "amount": 100000,
+        "card_last4": "4821",
+        "txn_date": "2026-12-01"
+      }
+    }
+  }
+}

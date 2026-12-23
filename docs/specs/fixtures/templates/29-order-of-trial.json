@@ -1,0 +1,194 @@
+{
+  "fixture_format": 1,
+  "name": "29-order-of-trial",
+  "description": "Several live templates for one sender. Order is priority descending then id ascending; withdrawn is skipped; a template for another sender is not a candidate; the first full match wins.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "hdfc-upi-cc-generic-v1",
+      "version": 1027,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "pattern": "^Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) debited from HDFC Bank .+?XX(?<card>[0-9]{4})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated"
+    },
+    {
+      "format_version": 1,
+      "id": "hdfc-upi-cc-zz-v1",
+      "version": 1026,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "pattern": "^Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) debited from HDFC Bank RuPay Credit Card XX(?<card>[0-9]{4})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        }
+      },
+      "priority": 200,
+      "status": "active",
+      "origin": "curated"
+    },
+    {
+      "format_version": 1,
+      "id": "icici-upi-cc-generic-v1",
+      "version": 1102,
+      "senders": [
+        "ICICIT"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "pattern": "^Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) debited from HDFC Bank .+?XX(?<card>[0-9]{4})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        }
+      },
+      "priority": 999,
+      "status": "active",
+      "origin": "curated"
+    },
+    {
+      "format_version": 1,
+      "id": "hdfc-upi-cc-detailed-v1",
+      "version": 1101,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "pattern": "^Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) debited from HDFC Bank RuPay Credit Card XX(?<card>[0-9]{4}) to VPA (?<vpa>[A-Za-z0-9._\\-]+@[A-Za-z0-9.]+) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2})\\. UPI Ref No (?<ref>[0-9]{12})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "vpa": {
+          "group": "vpa"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yy"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 200,
+      "status": "active",
+      "origin": "curated",
+      "description": "UPI payment from a RuPay credit card: rail upi, funding credit_card."
+    },
+    {
+      "format_version": 1,
+      "id": "hdfc-upi-cc-a-variant-v1",
+      "version": 1025,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "pattern": "^Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) paid via UPI from HDFC Bank Credit Card XX(?<card>[0-9]{4})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        }
+      },
+      "priority": 200,
+      "status": "active",
+      "origin": "curated",
+      "description": "Another wording live for the same sender."
+    },
+    {
+      "format_version": 1,
+      "id": "hdfc-upi-cc-bad-v1",
+      "version": 1024,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "pattern": "^Rs\\.(?<amt>[0-9]+)(?:\\.[0-9]{2})? debited from HDFC Bank RuPay Credit Card XX(?<card>[0-9]{4})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        }
+      },
+      "priority": 900,
+      "status": "withdrawn",
+      "origin": "curated",
+      "description": "Withdrawn: dropped the paise. Never used."
+    }
+  ],
+  "sender": "VM-HDFCBK-T",
+  "received_at": "2026-12-21T11:05:00+05:30",
+  "sms": "Rs.250.00 debited from HDFC Bank RuPay Credit Card XX7712 to VPA Sample.Shop@okicici on 21-12-26. UPI Ref No 600112340001. Not you? Call 18000000000",
+  "expected": {
+    "canonical_text": "Rs.250.00 debited from HDFC Bank RuPay Credit Card XX7712 to VPA Sample.Shop@okicici on 21-12-26. UPI Ref No 600112340001. Not you? Call 18000000000",
+    "normalized_sender": "HDFCBK",
+    "attempts": [
+      {
+        "template_id": "hdfc-upi-cc-bad-v1",
+        "outcome": "skipped_withdrawn"
+      },
+      {
+        "template_id": "hdfc-upi-cc-a-variant-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "hdfc-upi-cc-detailed-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "hdfc-upi-cc-detailed-v1",
+      "template_version": 1101,
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 25000,
+        "card_last4": "7712",
+        "vpa": "sample.shop@okicici",
+        "txn_date": "2026-12-21",
+        "upi_ref": "600112340001"
+      }
+    }
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "fixture_format": 1,
+  "name": "22-negative-otp",
+  "description": "OTP message quoting an amount and card digits. The anchored spend and statement templates must not match.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "hdfc-cc-card-spend-v1",
+      "version": 1001,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Spent Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) On HDFC Bank Card (?<card>[0-9]{4}) At (?<merchant>.+?) On (?<date>[0-9]{4}-[0-9]{2}-[0-9]{2}):(?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "yyyy-MM-dd"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm:ss"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "HDFC credit card swipe or online spend."
+    },
+    {
+      "format_version": 1,
+      "id": "hdfc-cc-statement-v1",
+      "version": 1012,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "statement_generated",
+      "rail": null,
+      "funding_source": "credit_card",
+      "pattern": "^Statement for HDFC Bank Credit Card ending (?<card>[0-9]{4}) generated on (?<stmt>[0-9]{2}-[0-9]{2}-[0-9]{4})\\. Total due: Rs\\.(?<total>[0-9,]+(?:\\.[0-9]{1,2})?), Min due: Rs\\.(?<min>[0-9,]+(?:\\.[0-9]{1,2})?), payable by (?<due>[0-9]{2}-[0-9]{2}-[0-9]{4})\\.",
+      "fields": {
+        "card_last4": {
+          "group": "card"
+        },
+        "statement_date": {
+          "group": "stmt",
+          "format": "dd-MM-yyyy"
+        },
+        "total_due": {
+          "group": "total"
+        },
+        "minimum_due": {
+          "group": "min"
+        },
+        "due_date": {
+          "group": "due",
+          "format": "dd-MM-yyyy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated"
+    }
+  ],
+  "sender": "AD-HDFCBK-S",
+  "received_at": "2026-12-21T14:00:00+05:30",
+  "sms": "123456 is the OTP for txn of Rs.2,500.00 on HDFC Bank Card 4821 at SAMPLE SHOP. Valid for 5 mins. Do not share with anyone.",
+  "expected": {
+    "canonical_text": "123456 is the OTP for txn of Rs.2,500.00 on HDFC Bank Card 4821 at SAMPLE SHOP. Valid for 5 mins. Do not share with anyone.",
+    "normalized_sender": "HDFCBK",
+    "attempts": [
+      {
+        "template_id": "hdfc-cc-card-spend-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "hdfc-cc-statement-v1",
+        "outcome": "no_pattern_match"
+      }
+    ],
+    "match": false
+  }
+}

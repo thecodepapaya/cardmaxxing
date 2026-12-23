@@ -1,0 +1,60 @@
+{
+  "fixture_format": 1,
+  "name": "20-lounge-voucher-debit-card",
+  "description": "Lounge voucher issued on a debit card (funding bank_account).",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "hdfc-dc-lounge-voucher-v1",
+      "version": 1020,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "lounge_voucher_issued",
+      "rail": null,
+      "funding_source": "bank_account",
+      "pattern": "^Congratulations! Your complimentary airport lounge voucher (?<code>[A-Z0-9]{6,20}) for HDFC Bank Debit Card XX(?<card>[0-9]{4}) is valid till (?<till>[0-9]{2}-[A-Za-z]{3}-[0-9]{4})\\.",
+      "fields": {
+        "voucher_code": {
+          "group": "code"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "valid_until": {
+          "group": "till",
+          "format": "dd-MMM-yyyy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated"
+    }
+  ],
+  "sender": "AD-HDFCBK-S",
+  "received_at": "2026-12-02T11:00:00+05:30",
+  "sms": "Congratulations! Your complimentary airport lounge voucher LNG8K2Q7ZX for HDFC Bank Debit Card XX9031 is valid till 31-Mar-2027. T&C apply.",
+  "expected": {
+    "canonical_text": "Congratulations! Your complimentary airport lounge voucher LNG8K2Q7ZX for HDFC Bank Debit Card XX9031 is valid till 31-Mar-2027. T&C apply.",
+    "normalized_sender": "HDFCBK",
+    "attempts": [
+      {
+        "template_id": "hdfc-dc-lounge-voucher-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "hdfc-dc-lounge-voucher-v1",
+      "template_version": 1020,
+      "event_type": "lounge_voucher_issued",
+      "rail": null,
+      "funding_source": "bank_account",
+      "fields": {
+        "voucher_code": "LNG8K2Q7ZX",
+        "card_last4": "9031",
+        "valid_until": "2027-03-31"
+      }
+    }
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "fixture_format": 1,
+  "name": "06-foreign-currency-spend",
+  "description": "Card spend in USD: currency captured, amount in hundredths of a dollar.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "icici-cc-spend-currency-v1",
+      "version": 1006,
+      "senders": [
+        "ICICIT"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^(?<cur>[A-Z]{3}) (?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) spent on ICICI Bank Card XX(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) on (?<merchant>.+?)\\. Avl Limit: INR (?<lim>[0-9,]+(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "currency": {
+          "group": "cur"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MMM-yy"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "available_limit": {
+          "group": "lim"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated"
+    }
+  ],
+  "sender": "VK-ICICIT-T",
+  "received_at": "2026-12-20T23:10:00+05:30",
+  "sms": "USD 12.99 spent on ICICI Bank Card XX3005 on 20-Dec-26 on SAMPLE STREAMING. Avl Limit: INR 1,50,000.00. If not you, call 18000000000.",
+  "expected": {
+    "canonical_text": "USD 12.99 spent on ICICI Bank Card XX3005 on 20-Dec-26 on SAMPLE STREAMING. Avl Limit: INR 1,50,000.00. If not you, call 18000000000.",
+    "normalized_sender": "ICICIT",
+    "attempts": [
+      {
+        "template_id": "icici-cc-spend-currency-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "icici-cc-spend-currency-v1",
+      "template_version": 1006,
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "fields": {
+        "currency": "USD",
+        "amount": 1299,
+        "card_last4": "3005",
+        "txn_date": "2026-12-20",
+        "merchant": "SAMPLE STREAMING",
+        "available_limit": 15000000
+      }
+    }
+  }
+}

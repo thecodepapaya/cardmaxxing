@@ -1,0 +1,779 @@
+{
+  "name": "14-combined-across-cards",
+  "description": "Domestic lounge entitlements from four cards: one monthly with no gate, one quarterly unlocked by last quarter's spend, a debit card unlocked by last month's spend, and one exhausted. Totals add the available visits. A bank account and an unmapped card are ignored.",
+  "as_of": "2026-12-23",
+  "catalog": {
+    "schema_version": 1,
+    "snapshot_version": 1,
+    "generated_at": "2026-12-21T02:00:00Z",
+    "datasets": {
+      "card_rules": {
+        "version": 1,
+        "updated_at": "2026-12-21T02:00:00Z"
+      },
+      "lounges": {
+        "version": 1,
+        "updated_at": "2026-12-21T02:00:00Z"
+      }
+    },
+    "issuers": [
+      {
+        "id": "nwb",
+        "name": "Northwind Bank Ltd",
+        "short_name": "Northwind",
+        "typical_grace_days": 18,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "payment due date is 18 days from the statement date",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      },
+      {
+        "id": "lsb",
+        "name": "Lakeshore Bank Ltd",
+        "short_name": "Lakeshore",
+        "typical_grace_days": 20,
+        "citations": [
+          {
+            "source_id": "lsb-mitc-pdf",
+            "tier": 1,
+            "url": "https://example.com/lakeshore/mitc.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "20 days after the statement date",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      },
+      {
+        "id": "mrb",
+        "name": "Meridian Bank Ltd",
+        "short_name": "Meridian",
+        "typical_grace_days": null,
+        "citations": [
+          {
+            "source_id": "mrb-soc-pdf",
+            "tier": 1,
+            "url": "https://example.com/meridian/soc.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Meridian Bank debit card schedule of charges",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "products": [
+      {
+        "id": "nwb-aurora-credit",
+        "issuer_id": "nwb",
+        "name": "Northwind Aurora Credit Card",
+        "short_name": "Northwind Aurora Credit",
+        "kind": "credit",
+        "network": "visa",
+        "digital_only": false,
+        "upi_capable": false,
+        "co_brand": null,
+        "fees": {
+          "joining_paise": 50000,
+          "annual_paise": 50000
+        },
+        "status": "active",
+        "aliases": [],
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Northwind Aurora Credit Card key features",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      },
+      {
+        "id": "lsb-harbor-credit",
+        "issuer_id": "lsb",
+        "name": "Lakeshore Harbor Credit Card",
+        "short_name": "Lakeshore Harbor Credit",
+        "kind": "credit",
+        "network": "mastercard",
+        "digital_only": false,
+        "upi_capable": false,
+        "co_brand": null,
+        "fees": {
+          "joining_paise": 50000,
+          "annual_paise": 50000
+        },
+        "status": "active",
+        "aliases": [],
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Lakeshore Harbor Credit Card key features",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      },
+      {
+        "id": "mrb-compass-debit",
+        "issuer_id": "mrb",
+        "name": "Meridian Compass Debit Card",
+        "short_name": "Meridian Compass Debit",
+        "kind": "debit",
+        "network": "visa",
+        "digital_only": false,
+        "upi_capable": false,
+        "co_brand": null,
+        "fees": {
+          "joining_paise": 0,
+          "annual_paise": 0
+        },
+        "status": "active",
+        "aliases": [],
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Meridian Compass Debit Card key features",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      },
+      {
+        "id": "nwb-pulse-upi-credit",
+        "issuer_id": "nwb",
+        "name": "Northwind Pulse UPI Credit Card",
+        "short_name": "Northwind Pulse UPI",
+        "kind": "credit",
+        "network": "rupay",
+        "digital_only": true,
+        "upi_capable": true,
+        "co_brand": null,
+        "fees": {
+          "joining_paise": 50000,
+          "annual_paise": 50000
+        },
+        "status": "active",
+        "aliases": [],
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Northwind Pulse UPI Credit Card key features",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "spend_categories": [
+      {
+        "id": "fuel",
+        "name": "Fuel"
+      },
+      {
+        "id": "rent",
+        "name": "Rent"
+      },
+      {
+        "id": "wallet_load",
+        "name": "Wallet load"
+      },
+      {
+        "id": "utilities",
+        "name": "Utilities"
+      },
+      {
+        "id": "groceries",
+        "name": "Groceries"
+      },
+      {
+        "id": "dining",
+        "name": "Dining"
+      },
+      {
+        "id": "online_shopping",
+        "name": "Online shopping"
+      },
+      {
+        "id": "travel",
+        "name": "Travel"
+      }
+    ],
+    "benefit_rules": [
+      {
+        "id": "nwb-aurora-credit.dom-lounge.v1",
+        "series": "nwb-aurora-credit.dom-lounge",
+        "product_id": "nwb-aurora-credit",
+        "benefit_type": "domestic_airport_lounge",
+        "title": "Domestic airport lounge access",
+        "period": "calendar_month",
+        "quota": 2,
+        "spend_gate": null,
+        "earn": null,
+        "cap": null,
+        "eligible_categories": [],
+        "eligible_merchants": [],
+        "excluded_categories": [
+          "fuel",
+          "rent",
+          "wallet_load"
+        ],
+        "upi_spend_counts": true,
+        "delivery": "swipe",
+        "reward_description": null,
+        "effective_from": "2025-01-01",
+        "effective_to": null,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Domestic airport lounge access: see clause 4",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      },
+      {
+        "id": "lsb-harbor-credit.dom-lounge.v1",
+        "series": "lsb-harbor-credit.dom-lounge",
+        "product_id": "lsb-harbor-credit",
+        "benefit_type": "domestic_airport_lounge",
+        "title": "Domestic airport lounge access",
+        "period": "calendar_quarter",
+        "quota": 2,
+        "spend_gate": {
+          "threshold_paise": 5000000,
+          "measured_over": "previous_period"
+        },
+        "earn": null,
+        "cap": null,
+        "eligible_categories": [],
+        "eligible_merchants": [],
+        "excluded_categories": [
+          "fuel",
+          "rent",
+          "wallet_load"
+        ],
+        "upi_spend_counts": true,
+        "delivery": "swipe",
+        "reward_description": null,
+        "effective_from": "2025-01-01",
+        "effective_to": null,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Domestic airport lounge access: see clause 4",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      },
+      {
+        "id": "lsb-harbor-credit.rail-lounge.v1",
+        "series": "lsb-harbor-credit.rail-lounge",
+        "product_id": "lsb-harbor-credit",
+        "benefit_type": "railway_lounge",
+        "title": "Railway lounge access",
+        "period": "calendar_quarter",
+        "quota": 1,
+        "spend_gate": {
+          "threshold_paise": 7500000,
+          "measured_over": "previous_period"
+        },
+        "earn": null,
+        "cap": null,
+        "eligible_categories": [],
+        "eligible_merchants": [],
+        "excluded_categories": [
+          "fuel",
+          "rent",
+          "wallet_load"
+        ],
+        "upi_spend_counts": true,
+        "delivery": "swipe",
+        "reward_description": null,
+        "effective_from": "2025-01-01",
+        "effective_to": null,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Railway lounge access: see clause 4",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      },
+      {
+        "id": "mrb-compass-debit.dom-lounge.v1",
+        "series": "mrb-compass-debit.dom-lounge",
+        "product_id": "mrb-compass-debit",
+        "benefit_type": "domestic_airport_lounge",
+        "title": "Domestic airport lounge access",
+        "period": "calendar_month",
+        "quota": 1,
+        "spend_gate": {
+          "threshold_paise": 1000000,
+          "measured_over": "previous_period"
+        },
+        "earn": null,
+        "cap": null,
+        "eligible_categories": [],
+        "eligible_merchants": [],
+        "excluded_categories": [
+          "fuel",
+          "rent",
+          "wallet_load"
+        ],
+        "upi_spend_counts": true,
+        "delivery": "voucher",
+        "reward_description": null,
+        "effective_from": "2025-01-01",
+        "effective_to": null,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Domestic airport lounge access: see clause 4",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      },
+      {
+        "id": "nwb-pulse-upi-credit.dom-lounge.v1",
+        "series": "nwb-pulse-upi-credit.dom-lounge",
+        "product_id": "nwb-pulse-upi-credit",
+        "benefit_type": "domestic_airport_lounge",
+        "title": "Domestic airport lounge access",
+        "period": "calendar_quarter",
+        "quota": 1,
+        "spend_gate": null,
+        "earn": null,
+        "cap": null,
+        "eligible_categories": [],
+        "eligible_merchants": [],
+        "excluded_categories": [
+          "fuel",
+          "rent",
+          "wallet_load"
+        ],
+        "upi_spend_counts": true,
+        "delivery": "app",
+        "reward_description": null,
+        "effective_from": "2025-01-01",
+        "effective_to": null,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Domestic airport lounge access: see clause 4",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "lounge_programmes": [],
+    "lounges": [],
+    "card_programmes": [],
+    "senders": [],
+    "changelog": []
+  },
+  "instruments": [
+    {
+      "id": "card-a",
+      "kind": "credit_card",
+      "issuer_id": "nwb",
+      "last4": "4401",
+      "product_id": "nwb-aurora-credit",
+      "nickname": null,
+      "discovered_at": "2025-06-01T04:30:00Z",
+      "discovered_from": null,
+      "card_since": null,
+      "statement_day_override": null,
+      "archived": false
+    },
+    {
+      "id": "card-d",
+      "kind": "debit_card",
+      "issuer_id": "mrb",
+      "last4": "5566",
+      "product_id": "mrb-compass-debit",
+      "nickname": null,
+      "discovered_at": "2025-06-01T04:30:00Z",
+      "discovered_from": null,
+      "card_since": null,
+      "statement_day_override": null,
+      "archived": false
+    },
+    {
+      "id": "card-h",
+      "kind": "credit_card",
+      "issuer_id": "lsb",
+      "last4": "7720",
+      "product_id": "lsb-harbor-credit",
+      "nickname": null,
+      "discovered_at": "2025-06-01T04:30:00Z",
+      "discovered_from": null,
+      "card_since": null,
+      "statement_day_override": null,
+      "archived": false
+    },
+    {
+      "id": "card-p",
+      "kind": "credit_card",
+      "issuer_id": "nwb",
+      "last4": "9013",
+      "product_id": "nwb-pulse-upi-credit",
+      "nickname": null,
+      "discovered_at": "2025-06-01T04:30:00Z",
+      "discovered_from": null,
+      "card_since": null,
+      "statement_day_override": null,
+      "archived": false
+    },
+    {
+      "id": "card-x",
+      "kind": "credit_card",
+      "issuer_id": "nwb",
+      "last4": "0007",
+      "product_id": null,
+      "nickname": null,
+      "discovered_at": "2025-06-01T04:30:00Z",
+      "discovered_from": null,
+      "card_since": null,
+      "statement_day_override": null,
+      "archived": false
+    },
+    {
+      "id": "acct-m",
+      "kind": "bank_account",
+      "issuer_id": "mrb",
+      "last4": "3321",
+      "product_id": null,
+      "nickname": null,
+      "discovered_at": "2025-06-01T04:30:00Z",
+      "discovered_from": null,
+      "card_since": null,
+      "statement_day_override": null,
+      "archived": false
+    }
+  ],
+  "statement_days": {},
+  "events": [
+    {
+      "type": "lounge_voucher_issued",
+      "id": "u1",
+      "instrument_id": "card-a",
+      "occurred_at": "2026-12-12T06:30:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0001",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "benefit_type": "domestic_airport_lounge",
+      "count": 1
+    },
+    {
+      "type": "spend",
+      "id": "s1",
+      "instrument_id": "card-h",
+      "occurred_at": "2026-08-08T06:30:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0002",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "amount": 6100000,
+      "rail": "card",
+      "merchant_raw": "SKYLINE TRAVELS",
+      "merchant_key": "skyline travels",
+      "category": "travel",
+      "upi_ref": null,
+      "balance_after": null
+    },
+    {
+      "type": "spend",
+      "id": "s2",
+      "instrument_id": "card-d",
+      "occurred_at": "2026-11-14T06:30:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0003",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "amount": 1250000,
+      "rail": "card",
+      "merchant_raw": "DAILY BASKET",
+      "merchant_key": "daily basket",
+      "category": "groceries",
+      "upi_ref": null,
+      "balance_after": null
+    },
+    {
+      "type": "spend",
+      "id": "s3",
+      "instrument_id": "acct-m",
+      "occurred_at": "2026-11-20T06:30:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0004",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "amount": 5000000,
+      "rail": "upi",
+      "merchant_raw": "DAILY BASKET",
+      "merchant_key": "daily basket",
+      "category": "groceries",
+      "upi_ref": "632400000021",
+      "balance_after": null
+    },
+    {
+      "type": "benefit_usage_logged",
+      "id": "u2",
+      "instrument_id": "card-p",
+      "occurred_at": "2026-10-18T06:30:00Z",
+      "source": {
+        "type": "manual"
+      },
+      "benefit_type": "domestic_airport_lounge",
+      "count": 1
+    },
+    {
+      "type": "spend",
+      "id": "s4",
+      "instrument_id": "card-x",
+      "occurred_at": "2026-11-02T06:30:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0005",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "amount": 9900000,
+      "rail": "card",
+      "merchant_raw": "SKYLINE TRAVELS",
+      "merchant_key": "skyline travels",
+      "category": "travel",
+      "upi_ref": null,
+      "balance_after": null
+    }
+  ],
+  "expected": {
+    "as_of": "2026-12-23",
+    "entitlements": [
+      {
+        "instrument_id": "card-a",
+        "product_id": "nwb-aurora-credit",
+        "rule_id": "nwb-aurora-credit.dom-lounge.v1",
+        "rule_series": "nwb-aurora-credit.dom-lounge",
+        "benefit_type": "domestic_airport_lounge",
+        "shape": "quota",
+        "status": "unlocked",
+        "period": {
+          "type": "calendar_month",
+          "start": "2026-12-01",
+          "end": "2026-12-31"
+        },
+        "quota": 2,
+        "used": 1,
+        "available": 1,
+        "gate": null,
+        "earn": null,
+        "delivery": "swipe",
+        "explanation": "1 domestic airport lounge visit this month on Northwind Aurora Credit x4401: included with the card (1 of 2 used)"
+      },
+      {
+        "instrument_id": "card-d",
+        "product_id": "mrb-compass-debit",
+        "rule_id": "mrb-compass-debit.dom-lounge.v1",
+        "rule_series": "mrb-compass-debit.dom-lounge",
+        "benefit_type": "domestic_airport_lounge",
+        "shape": "quota",
+        "status": "unlocked",
+        "period": {
+          "type": "calendar_month",
+          "start": "2026-12-01",
+          "end": "2026-12-31"
+        },
+        "quota": 1,
+        "used": 0,
+        "available": 1,
+        "gate": {
+          "threshold_paise": 1000000,
+          "measured_over": "previous_period",
+          "window": {
+            "start": "2026-11-01",
+            "end": "2026-11-30"
+          },
+          "eligible_spend_paise": 1250000,
+          "remaining_paise": 0,
+          "met": true
+        },
+        "earn": null,
+        "delivery": "voucher",
+        "explanation": "1 domestic airport lounge visit this month on Meridian Compass Debit x5566: unlocked by ₹12,500 spend last month"
+      },
+      {
+        "instrument_id": "card-h",
+        "product_id": "lsb-harbor-credit",
+        "rule_id": "lsb-harbor-credit.dom-lounge.v1",
+        "rule_series": "lsb-harbor-credit.dom-lounge",
+        "benefit_type": "domestic_airport_lounge",
+        "shape": "quota",
+        "status": "unlocked",
+        "period": {
+          "type": "calendar_quarter",
+          "start": "2026-10-01",
+          "end": "2026-12-31"
+        },
+        "quota": 2,
+        "used": 0,
+        "available": 2,
+        "gate": {
+          "threshold_paise": 5000000,
+          "measured_over": "previous_period",
+          "window": {
+            "start": "2026-07-01",
+            "end": "2026-09-30"
+          },
+          "eligible_spend_paise": 6100000,
+          "remaining_paise": 0,
+          "met": true
+        },
+        "earn": null,
+        "delivery": "swipe",
+        "explanation": "2 domestic airport lounge visits this quarter on Lakeshore Harbor Credit x7720: unlocked by ₹61,000 spend last quarter"
+      },
+      {
+        "instrument_id": "card-h",
+        "product_id": "lsb-harbor-credit",
+        "rule_id": "lsb-harbor-credit.rail-lounge.v1",
+        "rule_series": "lsb-harbor-credit.rail-lounge",
+        "benefit_type": "railway_lounge",
+        "shape": "quota",
+        "status": "locked",
+        "period": {
+          "type": "calendar_quarter",
+          "start": "2026-10-01",
+          "end": "2026-12-31"
+        },
+        "quota": 1,
+        "used": 0,
+        "available": 0,
+        "gate": {
+          "threshold_paise": 7500000,
+          "measured_over": "previous_period",
+          "window": {
+            "start": "2026-07-01",
+            "end": "2026-09-30"
+          },
+          "eligible_spend_paise": 6100000,
+          "remaining_paise": 1400000,
+          "met": false
+        },
+        "earn": null,
+        "delivery": "swipe",
+        "explanation": "0 railway lounge visits this quarter on Lakeshore Harbor Credit x7720: ₹61,000 spent last quarter, ₹75,000 needed"
+      },
+      {
+        "instrument_id": "card-p",
+        "product_id": "nwb-pulse-upi-credit",
+        "rule_id": "nwb-pulse-upi-credit.dom-lounge.v1",
+        "rule_series": "nwb-pulse-upi-credit.dom-lounge",
+        "benefit_type": "domestic_airport_lounge",
+        "shape": "quota",
+        "status": "exhausted",
+        "period": {
+          "type": "calendar_quarter",
+          "start": "2026-10-01",
+          "end": "2026-12-31"
+        },
+        "quota": 1,
+        "used": 1,
+        "available": 0,
+        "gate": null,
+        "earn": null,
+        "delivery": "app",
+        "explanation": "0 domestic airport lounge visits left this quarter on Northwind Pulse UPI x9013: all 1 used"
+      }
+    ],
+    "totals": [
+      {
+        "benefit_type": "domestic_airport_lounge",
+        "available": 4,
+        "contributions": [
+          {
+            "instrument_id": "card-a",
+            "rule_id": "nwb-aurora-credit.dom-lounge.v1",
+            "available": 1,
+            "period_end": "2026-12-31"
+          },
+          {
+            "instrument_id": "card-d",
+            "rule_id": "mrb-compass-debit.dom-lounge.v1",
+            "available": 1,
+            "period_end": "2026-12-31"
+          },
+          {
+            "instrument_id": "card-h",
+            "rule_id": "lsb-harbor-credit.dom-lounge.v1",
+            "available": 2,
+            "period_end": "2026-12-31"
+          }
+        ],
+        "explanation": "4 domestic airport lounge visits available: 1 on Northwind Aurora Credit x4401 this month, 1 on Meridian Compass Debit x5566 this month, 2 on Lakeshore Harbor Credit x7720 this quarter"
+      },
+      {
+        "benefit_type": "railway_lounge",
+        "available": 0,
+        "contributions": [],
+        "explanation": "0 railway lounge visits available"
+      }
+    ]
+  }
+}

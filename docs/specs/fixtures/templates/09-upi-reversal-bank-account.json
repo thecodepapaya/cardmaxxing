@@ -1,0 +1,68 @@
+{
+  "fixture_format": 1,
+  "name": "09-upi-reversal-bank-account",
+  "description": "UPI reversal to a bank account with balance; sender without category suffix.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "kotak-upi-reversal-v1",
+      "version": 1009,
+      "senders": [
+        "KOTAKB"
+      ],
+      "event_type": "refund",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) reversed to your A/c XX(?<acct>[0-9]{3,6}) for failed UPI txn Ref (?<ref>[0-9]{12}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2})\\. Avl Bal Rs\\.(?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "account_suffix": {
+          "group": "acct"
+        },
+        "upi_ref": {
+          "group": "ref"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yy"
+        },
+        "available_balance": {
+          "group": "bal"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated"
+    }
+  ],
+  "sender": "BZ-KOTAKB",
+  "received_at": "2026-12-16T12:00:00+05:30",
+  "sms": "Rs.300.00 reversed to your A/c XX1180 for failed UPI txn Ref 600387650003 on 16-12-26. Avl Bal Rs.9,870.55 -Kotak Bank",
+  "expected": {
+    "canonical_text": "Rs.300.00 reversed to your A/c XX1180 for failed UPI txn Ref 600387650003 on 16-12-26. Avl Bal Rs.9,870.55 -Kotak Bank",
+    "normalized_sender": "KOTAKB",
+    "attempts": [
+      {
+        "template_id": "kotak-upi-reversal-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "kotak-upi-reversal-v1",
+      "template_version": 1009,
+      "event_type": "refund",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "fields": {
+        "amount": 30000,
+        "account_suffix": "1180",
+        "upi_ref": "600387650003",
+        "txn_date": "2026-12-16",
+        "available_balance": 987055
+      }
+    }
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "fixture_format": 1,
+  "name": "19-reward-points-credited",
+  "description": "Reward points credited, integers with digit grouping.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "axis-cc-points-credited-v1",
+      "version": 1019,
+      "senders": [
+        "AXISBK"
+      ],
+      "event_type": "reward_points_credited",
+      "rail": null,
+      "funding_source": "credit_card",
+      "pattern": "^(?<pts>[0-9,]+) reward points have been credited to your Axis Bank Card XX(?<card>[0-9]{4})\\. Total points balance: (?<bal>[0-9,]+)\\.",
+      "fields": {
+        "points": {
+          "group": "pts"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "points_balance": {
+          "group": "bal"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated"
+    }
+  ],
+  "sender": "AX-AXISBK-S",
+  "received_at": "2026-12-05T12:00:00+05:30",
+  "sms": "1,250 reward points have been credited to your Axis Bank Card XX5521. Total points balance: 18,400. Redeem on the app.",
+  "expected": {
+    "canonical_text": "1,250 reward points have been credited to your Axis Bank Card XX5521. Total points balance: 18,400. Redeem on the app.",
+    "normalized_sender": "AXISBK",
+    "attempts": [
+      {
+        "template_id": "axis-cc-points-credited-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "axis-cc-points-credited-v1",
+      "template_version": 1019,
+      "event_type": "reward_points_credited",
+      "rail": null,
+      "funding_source": "credit_card",
+      "fields": {
+        "points": 1250,
+        "card_last4": "5521",
+        "points_balance": 18400
+      }
+    }
+  }
+}

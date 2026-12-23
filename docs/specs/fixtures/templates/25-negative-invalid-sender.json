@@ -1,0 +1,51 @@
+{
+  "fixture_format": 1,
+  "name": "25-negative-invalid-sender",
+  "description": "A phone-number sender is not a valid header; nothing is tried.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "hdfc-cc-card-spend-v1",
+      "version": 1001,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Spent Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) On HDFC Bank Card (?<card>[0-9]{4}) At (?<merchant>.+?) On (?<date>[0-9]{4}-[0-9]{2}-[0-9]{2}):(?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "yyyy-MM-dd"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm:ss"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "HDFC credit card swipe or online spend."
+    }
+  ],
+  "sender": "+919000000001",
+  "received_at": "2026-12-21T14:32:30+05:30",
+  "sms": "Spent Rs.1,23,456.78 On HDFC Bank Card 4821 At ACME ELECTRONICS On 2026-12-21:14:32:05 Not You? Call 18000000000/SMS BLOCK CC 4821 to 9000000000",
+  "expected": {
+    "canonical_text": "Spent Rs.1,23,456.78 On HDFC Bank Card 4821 At ACME ELECTRONICS On 2026-12-21:14:32:05 Not You? Call 18000000000/SMS BLOCK CC 4821 to 9000000000",
+    "normalized_sender": null,
+    "attempts": [],
+    "match": false
+  }
+}

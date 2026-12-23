@@ -1,0 +1,294 @@
+{
+  "name": "10-exclusions-and-upi-not-counted",
+  "description": "One domestic lounge visit per calendar month for ₹20,000 spend last month on a UPI credit card. UPI spend does not count for this rule, and rent is excluded; only card-rail spend counts.",
+  "as_of": "2026-12-02",
+  "catalog": {
+    "schema_version": 1,
+    "snapshot_version": 1,
+    "generated_at": "2026-12-21T02:00:00Z",
+    "datasets": {
+      "card_rules": {
+        "version": 1,
+        "updated_at": "2026-12-21T02:00:00Z"
+      },
+      "lounges": {
+        "version": 1,
+        "updated_at": "2026-12-21T02:00:00Z"
+      }
+    },
+    "issuers": [
+      {
+        "id": "nwb",
+        "name": "Northwind Bank Ltd",
+        "short_name": "Northwind",
+        "typical_grace_days": 18,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "payment due date is 18 days from the statement date",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "products": [
+      {
+        "id": "nwb-pulse-upi-credit",
+        "issuer_id": "nwb",
+        "name": "Northwind Pulse UPI Credit Card",
+        "short_name": "Northwind Pulse UPI",
+        "kind": "credit",
+        "network": "rupay",
+        "digital_only": true,
+        "upi_capable": true,
+        "co_brand": null,
+        "fees": {
+          "joining_paise": 50000,
+          "annual_paise": 50000
+        },
+        "status": "active",
+        "aliases": [],
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Northwind Pulse UPI Credit Card key features",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "spend_categories": [
+      {
+        "id": "fuel",
+        "name": "Fuel"
+      },
+      {
+        "id": "rent",
+        "name": "Rent"
+      },
+      {
+        "id": "wallet_load",
+        "name": "Wallet load"
+      },
+      {
+        "id": "utilities",
+        "name": "Utilities"
+      },
+      {
+        "id": "groceries",
+        "name": "Groceries"
+      },
+      {
+        "id": "dining",
+        "name": "Dining"
+      },
+      {
+        "id": "online_shopping",
+        "name": "Online shopping"
+      },
+      {
+        "id": "travel",
+        "name": "Travel"
+      }
+    ],
+    "benefit_rules": [
+      {
+        "id": "nwb-pulse-upi-credit.dom-lounge.v1",
+        "series": "nwb-pulse-upi-credit.dom-lounge",
+        "product_id": "nwb-pulse-upi-credit",
+        "benefit_type": "domestic_airport_lounge",
+        "title": "Domestic airport lounge access",
+        "period": "calendar_month",
+        "quota": 1,
+        "spend_gate": {
+          "threshold_paise": 2000000,
+          "measured_over": "previous_period"
+        },
+        "earn": null,
+        "cap": null,
+        "eligible_categories": [],
+        "eligible_merchants": [],
+        "excluded_categories": [
+          "fuel",
+          "rent",
+          "wallet_load"
+        ],
+        "upi_spend_counts": false,
+        "delivery": "app",
+        "reward_description": null,
+        "effective_from": "2025-01-01",
+        "effective_to": null,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Domestic airport lounge access: see clause 4",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "lounge_programmes": [],
+    "lounges": [],
+    "card_programmes": [],
+    "senders": [],
+    "changelog": []
+  },
+  "instruments": [
+    {
+      "id": "card-p",
+      "kind": "credit_card",
+      "issuer_id": "nwb",
+      "last4": "9013",
+      "product_id": "nwb-pulse-upi-credit",
+      "nickname": null,
+      "discovered_at": "2025-06-01T04:30:00Z",
+      "discovered_from": null,
+      "card_since": null,
+      "statement_day_override": null,
+      "archived": false
+    }
+  ],
+  "statement_days": {},
+  "events": [
+    {
+      "type": "spend",
+      "id": "s1",
+      "instrument_id": "card-p",
+      "occurred_at": "2026-11-03T06:30:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0001",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "amount": 1500000,
+      "rail": "upi",
+      "merchant_raw": "DAILY BASKET",
+      "merchant_key": "daily basket",
+      "category": "groceries",
+      "upi_ref": "631200000001",
+      "balance_after": null
+    },
+    {
+      "type": "spend",
+      "id": "s2",
+      "instrument_id": "card-p",
+      "occurred_at": "2026-11-09T06:30:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0002",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "amount": 900000,
+      "rail": "card",
+      "merchant_raw": "ZENTRO MART",
+      "merchant_key": "zentro mart",
+      "category": "online_shopping",
+      "upi_ref": null,
+      "balance_after": null
+    },
+    {
+      "type": "spend",
+      "id": "s3",
+      "instrument_id": "card-p",
+      "occurred_at": "2026-11-15T06:30:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0003",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "amount": 2500000,
+      "rail": "card",
+      "merchant_raw": "HOMELEDGER RENT",
+      "merchant_key": "homeledger rent",
+      "category": "rent",
+      "upi_ref": null,
+      "balance_after": null
+    },
+    {
+      "type": "spend",
+      "id": "s4",
+      "instrument_id": "card-p",
+      "occurred_at": "2026-11-27T06:30:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0004",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "amount": 850000,
+      "rail": "card",
+      "merchant_raw": "BLUE FERN CAFE",
+      "merchant_key": "blue fern cafe",
+      "category": "dining",
+      "upi_ref": null,
+      "balance_after": null
+    }
+  ],
+  "expected": {
+    "as_of": "2026-12-02",
+    "entitlements": [
+      {
+        "instrument_id": "card-p",
+        "product_id": "nwb-pulse-upi-credit",
+        "rule_id": "nwb-pulse-upi-credit.dom-lounge.v1",
+        "rule_series": "nwb-pulse-upi-credit.dom-lounge",
+        "benefit_type": "domestic_airport_lounge",
+        "shape": "quota",
+        "status": "locked",
+        "period": {
+          "type": "calendar_month",
+          "start": "2026-12-01",
+          "end": "2026-12-31"
+        },
+        "quota": 1,
+        "used": 0,
+        "available": 0,
+        "gate": {
+          "threshold_paise": 2000000,
+          "measured_over": "previous_period",
+          "window": {
+            "start": "2026-11-01",
+            "end": "2026-11-30"
+          },
+          "eligible_spend_paise": 1750000,
+          "remaining_paise": 250000,
+          "met": false
+        },
+        "earn": null,
+        "delivery": "app",
+        "explanation": "0 domestic airport lounge visits this month on Northwind Pulse UPI x9013: ₹17,500 spent last month, ₹20,000 needed"
+      }
+    ],
+    "totals": [
+      {
+        "benefit_type": "domestic_airport_lounge",
+        "available": 0,
+        "contributions": [],
+        "explanation": "0 domestic airport lounge visits available"
+      }
+    ]
+  }
+}

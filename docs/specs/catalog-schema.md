@@ -1,0 +1,310 @@
+# Catalog snapshot
+
+Last updated: 2026-12-23
+
+Binding contract between the scraper (writes snapshots), the Go API (stores and serves them) and the phone (verifies and reads them). The machine-readable schema is [catalog.schema.json](catalog.schema.json) (JSON Schema 2020-12). This file holds the semantics and the cross-reference rules the schema cannot express. Where the two disagree, fix whichever is wrong; do not leave the mismatch.
+
+Related specs:
+
+- [phone-data-model.md](phone-data-model.md): the Kotlin types that mirror this file, and the benefits engine interface.
+- [template-format.md](template-format.md): SMS templates. Templates are **not** part of the catalog snapshot; they are a separate versioned dataset (D52).
+- [fixtures/catalog/](fixtures/catalog/): a signed sample snapshot and a test key.
+- [fixtures/benefits/](fixtures/benefits/): benefits engine test vectors.
+
+## 1. What a snapshot holds
+
+One JSON file per published version. Top-level fields:
+
+| Field | Meaning |
+|---|---|
+| `schema_version` | Always `1` for this spec. A reader rejects a schema version it does not know. |
+| `snapshot_version` | Integer, strictly increasing across publishes. |
+| `previous_version` | The version this one replaces. Absent only on the first snapshot. |
+| `rollback_of` | Present when this snapshot re-publishes an older version's content. |
+| `generated_at` | UTC timestamp, `Z` suffix. |
+| `datasets` | Separate versions for `card_rules` and `lounges` (D14). Each has `version` and `updated_at`. |
+| `issuers` | Banks, with facts the phone needs. |
+| `products` | Card products, credit and debit. |
+| `spend_categories` | The closed list of category keys used by rules and by the phone's merchant categoriser. |
+| `benefit_rules` | Benefits, built from the primitives in section 3. |
+| `lounge_programmes` | Programmes that admit cardholders: network, aggregator or issuer. |
+| `lounges` | The merged lounge database (D8). |
+| `card_programmes` | Which programme a product's lounge rule is spent at. |
+| `senders` | The sender registry (D18). |
+| `changelog` | What changed since `previous_version`. |
+
+The `lounges` dataset is `lounge_programmes`, `lounges` and `card_programmes`. Everything else is the `card_rules` dataset. A publish that changes only one dataset bumps only that dataset's version, but always bumps `snapshot_version`.
+
+### Conventions
+
+- **Money** is an integer number of paise (`*_paise`). Never a float.
+- **Dates** are ISO `YYYY-MM-DD` and mean India dates (Asia/Kolkata, UTC+05:30, no daylight saving).
+- **Date ranges** (`effective_from`, `effective_to`) are inclusive at both ends. `effective_to: null` means open-ended.
+- **Ids** match `^[a-z0-9][a-z0-9._-]{0,79}$` and are stable forever. Recommended forms: issuer `nwb`; product `<issuer>-<name>-<credit|debit>`; rule `<product>.<slug>.v<n>`; series `<product>.<slug>`.
+- **Category keys** are snake_case and must be listed in `spend_categories`.
+- **Every fact carries at least one citation** (D10). Tier 4 sources never appear as citations.
+- **Nullable fields are always present** (written as `null`), so readers never have to tell "missing" from "null". The only optional fields, which are left out rather than written as null, are `previous_version`, `rollback_of`, issuer `website`, product `fees`, citation `page`, and changelog `fields` and `citation`.
+- No personal data ever appears in a snapshot.
+
+## 2. Entities
+
+### Issuer
+
+`id`, `name`, `short_name`, `typical_grace_days`, `website`, `citations`.
+
+`typical_grace_days` is the number of days from statement date to payment due date on the issuer's credit cards. The billing cycle estimator uses it as a fallback (statement date = due date minus grace days). `null` for an issuer with no credit cards.
+
+### Product
+
+`id`, `issuer_id`, `name`, `short_name`, `kind` (`credit` | `debit`), `network` (`visa` | `mastercard` | `rupay` | `amex` | `diners`), `digital_only`, `upi_capable`, `co_brand`, `fees`, `status` (`active` | `discontinued`), `aliases`, `citations`.
+
+- `short_name` is what explanations print, for example `Northwind Aurora Credit`.
+- `digital_only` is true when no physical card exists.
+- `upi_capable` is true only for RuPay credit cards that can be linked to UPI.
+
+### Citation
+
+`source_id` (the scraper's source registry id), `tier` (1 to 3), `url`, `document_sha256` (hash of the raw document the scraper stored), `page` (optional), `quote` (must appear literally in that document, D38), `retrieved_at`.
+
+### Spend category
+
+`id`, `name`. The phone infers a category from the normalised merchant name; SMS carries no merchant category code. An event with no inferred category has category `null`.
+
+### Lounge programme, lounge, card programme
+
+- **Lounge programme:** `id`, `name`, `operator` (`visa` | `mastercard` | `rupay` | `amex` | `diners` | `aggregator` | `issuer`).
+- **Lounge:** `id`, `kind` (`airport` | `railway`), `name`, `normalised_name`, `location_code` (IATA code for airports, station code for railway), `city`, `terminal`, `zone` (`domestic` | `international` for airports, `null` for railway), `programme_ids`.
+  - The scraper merges the same lounge across provider lists by `location_code`, `terminal` and `normalised_name`, and unions the programme ids and citations.
+  - `normalised_name`: lower case, every run of non-alphanumeric characters replaced by one space, trimmed.
+- **Card programme:** `product_id`, `programme_id`, `rule_series`, `effective_from`, `effective_to`. It says that the quota of rule series `rule_series` can be spent at the lounges of `programme_id`. To answer "which of my cards gets me into lounge L on date D": find card programmes effective on D whose programme is in L's `programme_ids`, then the effective rule of `rule_series` for availability.
+
+### Sender
+
+`key`, `issuer_id`, `kind` (`transactional` | `service` | `promotional`).
+
+`key` is the normalised sender id defined in [template-format.md](template-format.md) section 5.1 (`AD-NWBANK-S` → `NWBANK`). The same normalisation is used for templates' `senders`, so a sender key and a template sender are directly comparable.
+
+Only `transactional` and `service` keys are processed. Messages whose key is `promotional` or not in the registry are ignored and never stored (D18). Because the `-P` suffix is dropped by normalisation, `kind` is a property of the key, not of the suffix: a bank that sends offers from the same header as alerts keeps that key `transactional`, and templates reject promotional text by pattern (template-format.md 5.1).
+
+### Changelog entry
+
+`op` (`add` | `update` | `remove`), `entity`, `id`, `summary` (one human sentence), `fields` (for updates: `path`, `before`, `after`), `reason` (`source_changed` | `new_source` | `review_approved` | `correction` | `rollback` | `expired`), `citation`.
+
+- For a `card_programme` the `id` is `<product_id>/<programme_id>`. For a sender it is the key.
+- The snapshot carries only the entries since `previous_version`. The API serves the full history. The ledger in Postgres is the source of truth; the changelog is its public, per-version projection.
+
+## 3. Benefit rules
+
+A rule is one dated version of one benefit on one product.
+
+| Field | Meaning |
+|---|---|
+| `id` | Unique per version. |
+| `series` | Stable across versions of the same benefit. All versions in a series share `product_id` and `benefit_type`. |
+| `product_id` | The product. |
+| `benefit_type` | `domestic_airport_lounge`, `international_airport_lounge`, `railway_lounge`, `milestone_reward`, `fee_waiver`, `reward_rate`, `cashback`, `fuel_surcharge_waiver`, `welcome_benefit`, `other`. The order here is the order of totals. |
+| `title` | Short display title, used in explanations. |
+| `period` | `calendar_month`, `calendar_quarter`, `calendar_year`, `statement_cycle`, `card_anniversary_year`. |
+| `quota` | Uses per period, or `null`. |
+| `spend_gate` | `{threshold_paise, measured_over}` or `null`. `measured_over` is `previous_period` or `current_period`. |
+| `earn` | `{unit: "paise", rate_bp}` (cashback in basis points) or `{unit: "points", points, per_spend_paise}`, or `null`. |
+| `cap` | `{amount}` in the earn unit, per period, or `null`. Only with `earn`. |
+| `eligible_categories` | Empty means all. Otherwise spend counts only if its category is listed or its merchant is in `eligible_merchants`. |
+| `eligible_merchants` | Normalised merchant keys. Empty means no merchant restriction. |
+| `excluded_categories` | Spend in these categories never counts. |
+| `upi_spend_counts` | Whether spend on the UPI rail counts. |
+| `delivery` | How the entitlement reaches the user: `swipe`, `voucher`, `app`, `statement_credit`, `reward_points`, `on_request`. |
+| `reward_description` | What a milestone, waiver or welcome benefit gives, for display. |
+| `effective_from`, `effective_to` | Inclusive dates. |
+| `citations` | At least one. |
+
+### Shapes
+
+The engine's behaviour follows from which primitives are present, checked in this order:
+
+1. **earn**: `earn` is not null. Reward rates, cashback, fuel surcharge waivers. No quota, no gate.
+2. **quota**: `quota` is not null. Lounge visits. Optional gate.
+3. **threshold**: `spend_gate` is not null. Milestones and fee waivers.
+4. **info**: none of the above. Shown, not computed (welcome benefits, insurance).
+
+The schema enforces that lounge types have a quota, earn types have `earn`, and milestones and fee waivers have a gate.
+
+### Cross-reference rules (checked by the scraper before publish and by the phone on load)
+
+The phone rejects a snapshot that breaks any of these, exactly as it rejects one with a bad signature.
+
+1. Ids are unique within their collection (sender `key` likewise).
+2. Every `issuer_id`, `product_id`, `programme_id` and category key refers to an entity in the same snapshot.
+3. Versions of one series do not overlap in effective dates, and share product and benefit type.
+4. For one product and one benefit type, at most one quota series is effective on any date. (Usage events name a benefit type, not a series.)
+5. No rule on a `debit` product uses `statement_cycle`.
+6. A category is not both eligible and excluded on the same rule.
+7. `upi_capable` is true only on RuPay credit products.
+8. A lounge's `zone` is null exactly when it is a railway lounge.
+9. A card programme's `rule_series` exists and belongs to its `product_id`.
+10. `previous_version`, when present, is lower than `snapshot_version`.
+
+## 4. Benefits engine semantics
+
+The engine is a pure function (D24): catalog, instruments, statement days, events and an as-of date in; entitlement state out. No LLM, no clock, no I/O. The Kotlin signature is in [phone-data-model.md](phone-data-model.md#benefitsengine). The fixtures in [fixtures/benefits/](fixtures/benefits/) are the acceptance tests; an implementation must reproduce `expected` exactly, explanations included.
+
+### 4.1 Inputs
+
+- **Instruments:** only `credit_card` and `debit_card` instruments with a `product_id` that exists in the catalog are evaluated. Bank accounts, unmapped cards and archived instruments are skipped.
+- **Statement days:** a map from instrument id to statement day (1 to 31), produced by the billing cycle estimator or the user's override.
+- **Card since:** the instrument's `card_since` date anchors the card anniversary year.
+- **Events:** already deduplicated by the UPI deduplicator. An event's date is its `occurred_at` converted to an India date. Events dated after as-of are ignored.
+
+### 4.2 Which rule version applies
+
+For each instrument, take the rules of its product with `effective_from <= as_of <= effective_to` (open end if null). If more than one version of a series qualifies (a broken catalog), take the one with the latest `effective_from`. The version effective on as-of governs everything, including a gate measured over a previous period that fell under an older version.
+
+### 4.3 Periods
+
+The current period is the one containing as-of. The previous period is the one containing the day before the current period starts. `clamp(y, m, day)` is `day` or the last day of that month, whichever is smaller.
+
+| Period | Current period containing date x |
+|---|---|
+| `calendar_month` | First to last day of x's month. |
+| `calendar_quarter` | Jan to Mar, Apr to Jun, Jul to Sep, Oct to Dec. |
+| `calendar_year` | 1 Jan to 31 Dec. |
+| `statement_cycle` | With statement day D: let `s = clamp(x.year, x.month, D)`. If `x <= s` the cycle ends on `s` and starts the day after `clamp(previous month, D)`. Otherwise it starts on `s + 1` and ends on `clamp(next month, D)`. |
+| `card_anniversary_year` | With card since C: let `a = clamp(x.year, C.month, C.day)`. The year starts on `a` if `x >= a`, otherwise on `clamp(x.year - 1, C.month, C.day)`. It ends the day before the next anniversary. |
+
+A statement-cycle rule with no statement day, or an anniversary rule with no card-since date, returns status `needs_setup`.
+
+### 4.4 Eligible spend
+
+A `spend` or `refund` event counts for a rule on an instrument when all of these hold:
+
+1. Its `instrument_id` is that instrument.
+2. Its India date is inside the window and not after as-of.
+3. Not (`upi_spend_counts` is false and its rail is `upi`).
+4. Its category is not in `excluded_categories`. A null category is never excluded.
+5. If `eligible_categories` or `eligible_merchants` is non-empty: its category is in `eligible_categories` or its `merchant_key` is in `eligible_merchants`.
+
+Net eligible spend = sum of eligible spend amounts minus sum of eligible refund amounts, floored at 0. Payments, fees, EMI conversions and every other event type are never spend.
+
+### 4.5 Gates
+
+The gate window is the current period for `current_period` and the previous period for `previous_period`. The gate is met when net eligible spend in the window is at least `threshold_paise`.
+
+### 4.6 Usage
+
+Usage of a quota rule = sum of `count` over `lounge_voucher_issued` and `benefit_usage_logged` events on that instrument, with the rule's `benefit_type`, dated inside the current period and not after as-of.
+
+### 4.7 Earn
+
+Per eligible transaction: cashback earns `floor(amount × rate_bp / 10000)` paise; points earn `floor(amount / per_spend_paise) × points`. A refund subtracts what the same amount would have earned. Uncapped = max(0, sum). Earned = min(uncapped, cap) when there is a cap.
+
+### 4.8 Status
+
+| Shape | Status |
+|---|---|
+| quota | `locked` if the gate is not met (available 0). Otherwise `available = max(0, quota − used)`: `unlocked` if above 0, `exhausted` if 0. |
+| threshold | `achieved` if met. Not met: `in_progress` for `current_period`, `missed` for `previous_period`. |
+| earn | `capped` if there is a cap and uncapped ≥ cap, otherwise `earning`. |
+| info | `info`. |
+| any | `needs_setup` as in 4.3. Quota rules then report quota and available 0, used null. |
+
+### 4.9 Explanations
+
+Every entitlement and every total has a human-readable explanation, built exactly from these templates (D24). Fixtures compare them character for character.
+
+Building blocks:
+
+- `money(p)`: `₹`, then the rupees with Indian digit grouping (last three digits, then groups of two: `₹1,02,000`), then `.` and two paise digits only if paise is not zero (`₹324.99`).
+- `pts(n)`: `n` with Indian grouping, then ` point` if n is 1, else ` points`.
+- `unit(v)`: `money(v)` for cashback, `pts(v)` for points.
+- `card`: product `short_name`, a space, `x`, the instrument's `last4`. Example: `Northwind Aurora Credit x4401`.
+- `noun(type, n)`: `domestic airport lounge visit`, `international airport lounge visit`, `railway lounge visit`, with `s` appended unless n is 1.
+- `this`: `this month`, `this quarter`, `this year`, `this statement cycle`, `this card year`.
+- `last`: `last month`, `last quarter`, `last year`, `last statement cycle`, `last card year`.
+- `gate`: `last` for a `previous_period` gate, `this` for `current_period`.
+- S = net eligible spend in the gate window, T = threshold, R = max(0, T − S), A = available, U = used, Q = quota, E = earned, C = cap.
+
+Quota shape:
+
+| Case | Template |
+|---|---|
+| unlocked, no gate | `{A} {noun(A)} {this} on {card}: included with the card` |
+| unlocked, gate | `{A} {noun(A)} {this} on {card}: unlocked by {money(S)} spend {gate}` |
+| either of the above with U > 0 | append ` ({U} of {Q} used)` |
+| exhausted | `0 {noun(0)} left {this} on {card}: all {Q} used` |
+| locked, current gate | `0 {noun(0)} {this} on {card}: spend {money(R)} more {this} to unlock {Q}` |
+| locked, previous gate | `0 {noun(0)} {this} on {card}: {money(S)} spent {last}, {money(T)} needed` |
+
+Threshold shape:
+
+| Case | Template |
+|---|---|
+| achieved | `{title} on {card}: unlocked by {money(S)} spend {gate}` |
+| in_progress | `{title} on {card}: {money(S)} of {money(T)} spent {this}, {money(R)} to go` |
+| missed | `{title} on {card}: {money(S)} spent {last}, {money(T)} needed` |
+
+Earn shape:
+
+| Case | Template |
+|---|---|
+| earning, no cap | `{title} on {card}: {unit(E)} earned {this} on {money(S)} eligible spend` |
+| earning, cap | the above, then `, {unit(C − E)} left before the cap` |
+| capped | `{title} on {card}: {unit(C)} earned {this}, cap reached` |
+
+Here S is net eligible spend in the current period.
+
+Other:
+
+| Case | Template |
+|---|---|
+| info | `{title} on {card}` |
+| needs_setup, statement cycle | `{title} on {card}: needs the statement day` |
+| needs_setup, anniversary | `{title} on {card}: needs the card anniversary date` |
+
+### 4.10 Output
+
+- `entitlements`: one per (instrument, effective series), ordered by instrument id, then series (plain string order).
+- `totals`: one per benefit type that has at least one quota-shape entitlement, in benefit type order. `available` is the sum of `available` over those entitlements. `contributions` lists the ones with available above 0, in entitlement order. Explanation: `{N} {noun(N)} available`, then, if any contribute, `: ` and the parts `{A} on {card} {this}` joined by `, `.
+
+Example from fixture 14: `4 domestic airport lounge visits available: 1 on Northwind Aurora Credit x4401 this month, 1 on Meridian Compass Debit x5566 this month, 2 on Lakeshore Harbor Credit x7720 this quarter`.
+
+## 5. Versioning
+
+- `snapshot_version` only ever increases. A rollback is a new publish with a higher version, `rollback_of` set to the version whose content it restores, and changelog entries with reason `rollback`. The phone therefore needs one rule: accept a snapshot only if its version is higher than the installed one.
+- `datasets.*.version` increases only when that dataset's content changes.
+- `schema_version` changes only on a breaking change to this spec. Additive changes (a new optional field) keep it, so readers must ignore unknown fields **only** where the schema allows them. The current schema allows none, so any additive change also ships a schema update before the scraper writes it.
+
+## 6. Signing
+
+The scraper signs every snapshot (D14). The app holds the public keys.
+
+1. The scraper serialises the snapshot to bytes once (UTF-8 JSON). Those exact bytes are what is stored, served and hashed. Nobody re-serialises them; there is no canonical form.
+2. `digest = SHA-256(bytes)`, the 32 raw bytes.
+3. `signature = Ed25519_sign(private_key, digest)`: Ed25519 (RFC 8032, pure, not Ed25519ph) over the 32-byte digest.
+4. The signature travels in a detached envelope, served next to the snapshot:
+
+```json
+{
+  "format": 1,
+  "algorithm": "ed25519-sha256",
+  "key_id": "test-2026-01",
+  "snapshot_version": 128,
+  "size_bytes": 33704,
+  "sha256": "<64 lower-case hex chars of digest>",
+  "signature": "<standard base64 of the 64-byte signature>"
+}
+```
+
+Phone verification, in this order, rejecting at the first failure:
+
+1. `format` is 1 and `algorithm` is `ed25519-sha256`.
+2. `key_id` is one the app ships. The app may ship more than one key to allow rotation.
+3. The downloaded byte count equals `size_bytes`.
+4. SHA-256 of the downloaded bytes equals `sha256`.
+5. The signature verifies over the digest with that key.
+6. Only now parse the JSON. `snapshot_version` must equal the envelope's and be higher than the installed version.
+7. Validate against the schema and the cross-reference rules in section 3.
+8. Swap it in atomically. Keep the previous snapshot until the new one is in use.
+
+The private key lives only with the scraper (an environment secret on the VM). How the API exposes snapshot, envelope and changelog over HTTP is the API spec's business; it must serve the snapshot bytes unchanged.
+
+A test key pair, a signed sample and a tampered copy are in [fixtures/catalog/](fixtures/catalog/). The test key must never be accepted by a release build.

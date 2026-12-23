@@ -1,0 +1,47 @@
+{
+  "fixture_format": 1,
+  "name": "27-negative-required-missing",
+  "description": "The pattern matches but the optional card group did not take part, so the spend has no instrument.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "hdfc-spend-optional-card-v1",
+      "version": 1023,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) spent(?: on Card XX(?<card>[0-9]{4}))? at (?<merchant>.+?)\\.",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated"
+    }
+  ],
+  "sender": "AD-HDFCBK-S",
+  "received_at": "2026-12-21T10:00:00+05:30",
+  "sms": "Rs.99.00 spent at SAMPLE KIOSK. Not you? Call 18000000000",
+  "expected": {
+    "canonical_text": "Rs.99.00 spent at SAMPLE KIOSK. Not you? Call 18000000000",
+    "normalized_sender": "HDFCBK",
+    "attempts": [
+      {
+        "template_id": "hdfc-spend-optional-card-v1",
+        "outcome": "required_missing"
+      }
+    ],
+    "match": false
+  }
+}

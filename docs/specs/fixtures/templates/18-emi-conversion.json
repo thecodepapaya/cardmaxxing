@@ -1,0 +1,67 @@
+{
+  "fixture_format": 1,
+  "name": "18-emi-conversion",
+  "description": "Purchase converted to EMIs.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "icici-cc-emi-conversion-v1",
+      "version": 1018,
+      "senders": [
+        "ICICIT"
+      ],
+      "event_type": "emi_conversion",
+      "rail": null,
+      "funding_source": "credit_card",
+      "pattern": "^Your purchase of Rs (?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) at (?<merchant>.+?) on ICICI Bank Card XX(?<card>[0-9]{4}) has been converted to (?<tenure>[0-9]{1,2}) EMIs of Rs (?<emi>[0-9,]+(?:\\.[0-9]{1,2})?) each\\.",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "emi_tenure_months": {
+          "group": "tenure"
+        },
+        "emi_amount": {
+          "group": "emi"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated"
+    }
+  ],
+  "sender": "VK-ICICIT-T",
+  "received_at": "2026-12-10T15:00:00+05:30",
+  "sms": "Your purchase of Rs 59,999.00 at SAMPLE ELECTRONICS on ICICI Bank Card XX3005 has been converted to 6 EMIs of Rs 10,333.17 each.",
+  "expected": {
+    "canonical_text": "Your purchase of Rs 59,999.00 at SAMPLE ELECTRONICS on ICICI Bank Card XX3005 has been converted to 6 EMIs of Rs 10,333.17 each.",
+    "normalized_sender": "ICICIT",
+    "attempts": [
+      {
+        "template_id": "icici-cc-emi-conversion-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "icici-cc-emi-conversion-v1",
+      "template_version": 1018,
+      "event_type": "emi_conversion",
+      "rail": null,
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 5999900,
+        "merchant": "SAMPLE ELECTRONICS",
+        "card_last4": "3005",
+        "emi_tenure_months": 6,
+        "emi_amount": 1033317
+      }
+    }
+  }
+}

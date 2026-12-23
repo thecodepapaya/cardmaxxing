@@ -1,0 +1,273 @@
+{
+  "name": "03-calendar-quarter-previous-gate-missed",
+  "description": "Same rule as case 02. Q3 spend is ₹74,000; a ₹5,000 spend at 00:20 IST on 1 Oct is 30 Sep in UTC but counts in Q4 because periods use India dates.",
+  "as_of": "2026-11-10",
+  "catalog": {
+    "schema_version": 1,
+    "snapshot_version": 1,
+    "generated_at": "2026-12-21T02:00:00Z",
+    "datasets": {
+      "card_rules": {
+        "version": 1,
+        "updated_at": "2026-12-21T02:00:00Z"
+      },
+      "lounges": {
+        "version": 1,
+        "updated_at": "2026-12-21T02:00:00Z"
+      }
+    },
+    "issuers": [
+      {
+        "id": "lsb",
+        "name": "Lakeshore Bank Ltd",
+        "short_name": "Lakeshore",
+        "typical_grace_days": 20,
+        "citations": [
+          {
+            "source_id": "lsb-mitc-pdf",
+            "tier": 1,
+            "url": "https://example.com/lakeshore/mitc.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "20 days after the statement date",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "products": [
+      {
+        "id": "lsb-harbor-credit",
+        "issuer_id": "lsb",
+        "name": "Lakeshore Harbor Credit Card",
+        "short_name": "Lakeshore Harbor Credit",
+        "kind": "credit",
+        "network": "mastercard",
+        "digital_only": false,
+        "upi_capable": false,
+        "co_brand": null,
+        "fees": {
+          "joining_paise": 50000,
+          "annual_paise": 50000
+        },
+        "status": "active",
+        "aliases": [],
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Lakeshore Harbor Credit Card key features",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "spend_categories": [
+      {
+        "id": "fuel",
+        "name": "Fuel"
+      },
+      {
+        "id": "rent",
+        "name": "Rent"
+      },
+      {
+        "id": "wallet_load",
+        "name": "Wallet load"
+      },
+      {
+        "id": "utilities",
+        "name": "Utilities"
+      },
+      {
+        "id": "groceries",
+        "name": "Groceries"
+      },
+      {
+        "id": "dining",
+        "name": "Dining"
+      },
+      {
+        "id": "online_shopping",
+        "name": "Online shopping"
+      },
+      {
+        "id": "travel",
+        "name": "Travel"
+      }
+    ],
+    "benefit_rules": [
+      {
+        "id": "lsb-harbor-credit.rail-lounge.v1",
+        "series": "lsb-harbor-credit.rail-lounge",
+        "product_id": "lsb-harbor-credit",
+        "benefit_type": "railway_lounge",
+        "title": "Railway lounge access",
+        "period": "calendar_quarter",
+        "quota": 1,
+        "spend_gate": {
+          "threshold_paise": 7500000,
+          "measured_over": "previous_period"
+        },
+        "earn": null,
+        "cap": null,
+        "eligible_categories": [],
+        "eligible_merchants": [],
+        "excluded_categories": [
+          "fuel",
+          "rent",
+          "wallet_load"
+        ],
+        "upi_spend_counts": true,
+        "delivery": "swipe",
+        "reward_description": null,
+        "effective_from": "2025-01-01",
+        "effective_to": null,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Railway lounge access: see clause 4",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "lounge_programmes": [],
+    "lounges": [],
+    "card_programmes": [],
+    "senders": [],
+    "changelog": []
+  },
+  "instruments": [
+    {
+      "id": "card-h",
+      "kind": "credit_card",
+      "issuer_id": "lsb",
+      "last4": "7720",
+      "product_id": "lsb-harbor-credit",
+      "nickname": null,
+      "discovered_at": "2025-06-01T04:30:00Z",
+      "discovered_from": null,
+      "card_since": null,
+      "statement_day_override": null,
+      "archived": false
+    }
+  ],
+  "statement_days": {},
+  "events": [
+    {
+      "type": "spend",
+      "id": "s1",
+      "instrument_id": "card-h",
+      "occurred_at": "2026-07-14T06:30:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0001",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "amount": 4000000,
+      "rail": "card",
+      "merchant_raw": "SKYLINE TRAVELS",
+      "merchant_key": "skyline travels",
+      "category": "travel",
+      "upi_ref": null,
+      "balance_after": null
+    },
+    {
+      "type": "spend",
+      "id": "s2",
+      "instrument_id": "card-h",
+      "occurred_at": "2026-09-12T06:30:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0002",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "amount": 3400000,
+      "rail": "card",
+      "merchant_raw": "ZENTRO MART",
+      "merchant_key": "zentro mart",
+      "category": "online_shopping",
+      "upi_ref": null,
+      "balance_after": null
+    },
+    {
+      "type": "spend",
+      "id": "s3",
+      "instrument_id": "card-h",
+      "occurred_at": "2026-09-30T18:50:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0003",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "amount": 500000,
+      "rail": "card",
+      "merchant_raw": "BLUE FERN CAFE",
+      "merchant_key": "blue fern cafe",
+      "category": "dining",
+      "upi_ref": null,
+      "balance_after": null
+    }
+  ],
+  "expected": {
+    "as_of": "2026-11-10",
+    "entitlements": [
+      {
+        "instrument_id": "card-h",
+        "product_id": "lsb-harbor-credit",
+        "rule_id": "lsb-harbor-credit.rail-lounge.v1",
+        "rule_series": "lsb-harbor-credit.rail-lounge",
+        "benefit_type": "railway_lounge",
+        "shape": "quota",
+        "status": "locked",
+        "period": {
+          "type": "calendar_quarter",
+          "start": "2026-10-01",
+          "end": "2026-12-31"
+        },
+        "quota": 1,
+        "used": 0,
+        "available": 0,
+        "gate": {
+          "threshold_paise": 7500000,
+          "measured_over": "previous_period",
+          "window": {
+            "start": "2026-07-01",
+            "end": "2026-09-30"
+          },
+          "eligible_spend_paise": 7400000,
+          "remaining_paise": 100000,
+          "met": false
+        },
+        "earn": null,
+        "delivery": "swipe",
+        "explanation": "0 railway lounge visits this quarter on Lakeshore Harbor Credit x7720: ₹74,000 spent last quarter, ₹75,000 needed"
+      }
+    ],
+    "totals": [
+      {
+        "benefit_type": "railway_lounge",
+        "available": 0,
+        "contributions": [],
+        "explanation": "0 railway lounge visits available"
+      }
+    ]
+  }
+}

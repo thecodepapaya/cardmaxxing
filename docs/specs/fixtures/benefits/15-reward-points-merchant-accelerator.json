@@ -1,0 +1,376 @@
+{
+  "name": "15-reward-points-merchant-accelerator",
+  "description": "Two reward rules: 2 points per ₹100 on all eligible spend (no cap), and 10 points per ₹100 at two partner merchants capped at 1,000 points per calendar month. Points are floored per transaction.",
+  "as_of": "2026-12-23",
+  "catalog": {
+    "schema_version": 1,
+    "snapshot_version": 1,
+    "generated_at": "2026-12-21T02:00:00Z",
+    "datasets": {
+      "card_rules": {
+        "version": 1,
+        "updated_at": "2026-12-21T02:00:00Z"
+      },
+      "lounges": {
+        "version": 1,
+        "updated_at": "2026-12-21T02:00:00Z"
+      }
+    },
+    "issuers": [
+      {
+        "id": "nwb",
+        "name": "Northwind Bank Ltd",
+        "short_name": "Northwind",
+        "typical_grace_days": 18,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "payment due date is 18 days from the statement date",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "products": [
+      {
+        "id": "nwb-aurora-credit",
+        "issuer_id": "nwb",
+        "name": "Northwind Aurora Credit Card",
+        "short_name": "Northwind Aurora Credit",
+        "kind": "credit",
+        "network": "visa",
+        "digital_only": false,
+        "upi_capable": false,
+        "co_brand": null,
+        "fees": {
+          "joining_paise": 50000,
+          "annual_paise": 50000
+        },
+        "status": "active",
+        "aliases": [],
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Northwind Aurora Credit Card key features",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "spend_categories": [
+      {
+        "id": "fuel",
+        "name": "Fuel"
+      },
+      {
+        "id": "rent",
+        "name": "Rent"
+      },
+      {
+        "id": "wallet_load",
+        "name": "Wallet load"
+      },
+      {
+        "id": "utilities",
+        "name": "Utilities"
+      },
+      {
+        "id": "groceries",
+        "name": "Groceries"
+      },
+      {
+        "id": "dining",
+        "name": "Dining"
+      },
+      {
+        "id": "online_shopping",
+        "name": "Online shopping"
+      },
+      {
+        "id": "travel",
+        "name": "Travel"
+      }
+    ],
+    "benefit_rules": [
+      {
+        "id": "nwb-aurora-credit.base-points.v1",
+        "series": "nwb-aurora-credit.base-points",
+        "product_id": "nwb-aurora-credit",
+        "benefit_type": "reward_rate",
+        "title": "2 points per ₹100",
+        "period": "calendar_month",
+        "quota": null,
+        "spend_gate": null,
+        "earn": {
+          "unit": "points",
+          "points": 2,
+          "per_spend_paise": 10000
+        },
+        "cap": null,
+        "eligible_categories": [],
+        "eligible_merchants": [],
+        "excluded_categories": [
+          "fuel",
+          "rent",
+          "wallet_load"
+        ],
+        "upi_spend_counts": true,
+        "delivery": "reward_points",
+        "reward_description": null,
+        "effective_from": "2025-01-01",
+        "effective_to": null,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "2 points per ₹100: see clause 4",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      },
+      {
+        "id": "nwb-aurora-credit.partner-points.v1",
+        "series": "nwb-aurora-credit.partner-points",
+        "product_id": "nwb-aurora-credit",
+        "benefit_type": "reward_rate",
+        "title": "10 points per ₹100 at partner merchants",
+        "period": "calendar_month",
+        "quota": null,
+        "spend_gate": null,
+        "earn": {
+          "unit": "points",
+          "points": 10,
+          "per_spend_paise": 10000
+        },
+        "cap": {
+          "amount": 1000
+        },
+        "eligible_categories": [],
+        "eligible_merchants": [
+          "zentro mart",
+          "parcelpoint"
+        ],
+        "excluded_categories": [
+          "fuel",
+          "rent",
+          "wallet_load"
+        ],
+        "upi_spend_counts": true,
+        "delivery": "reward_points",
+        "reward_description": null,
+        "effective_from": "2025-01-01",
+        "effective_to": null,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "10 points per ₹100 at partner merchants: see clause 4",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "lounge_programmes": [],
+    "lounges": [],
+    "card_programmes": [],
+    "senders": [],
+    "changelog": []
+  },
+  "instruments": [
+    {
+      "id": "card-a",
+      "kind": "credit_card",
+      "issuer_id": "nwb",
+      "last4": "4401",
+      "product_id": "nwb-aurora-credit",
+      "nickname": null,
+      "discovered_at": "2025-06-01T04:30:00Z",
+      "discovered_from": null,
+      "card_since": null,
+      "statement_day_override": null,
+      "archived": false
+    }
+  ],
+  "statement_days": {},
+  "events": [
+    {
+      "type": "spend",
+      "id": "s1",
+      "instrument_id": "card-a",
+      "occurred_at": "2026-12-02T06:30:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0001",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "amount": 1999,
+      "rail": "card",
+      "merchant_raw": "ZENTRO MART",
+      "merchant_key": "zentro mart",
+      "category": "online_shopping",
+      "upi_ref": null,
+      "balance_after": null
+    },
+    {
+      "type": "spend",
+      "id": "s2",
+      "instrument_id": "card-a",
+      "occurred_at": "2026-12-05T06:30:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0002",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "amount": 451050,
+      "rail": "card",
+      "merchant_raw": "ZENTRO MART",
+      "merchant_key": "zentro mart",
+      "category": "online_shopping",
+      "upi_ref": null,
+      "balance_after": null
+    },
+    {
+      "type": "spend",
+      "id": "s3",
+      "instrument_id": "card-a",
+      "occurred_at": "2026-12-09T06:30:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0003",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "amount": 789900,
+      "rail": "card",
+      "merchant_raw": "PARCELPOINT",
+      "merchant_key": "parcelpoint",
+      "category": "online_shopping",
+      "upi_ref": null,
+      "balance_after": null
+    },
+    {
+      "type": "spend",
+      "id": "s4",
+      "instrument_id": "card-a",
+      "occurred_at": "2026-12-14T06:30:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0004",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "amount": 1234500,
+      "rail": "card",
+      "merchant_raw": "BLUE FERN CAFE",
+      "merchant_key": "blue fern cafe",
+      "category": "dining",
+      "upi_ref": null,
+      "balance_after": null
+    },
+    {
+      "type": "spend",
+      "id": "s5",
+      "instrument_id": "card-a",
+      "occurred_at": "2026-12-16T06:30:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0005",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "amount": 600000,
+      "rail": "card",
+      "merchant_raw": "ROADSTAR FUELS",
+      "merchant_key": "roadstar fuels",
+      "category": "fuel",
+      "upi_ref": null,
+      "balance_after": null
+    }
+  ],
+  "expected": {
+    "as_of": "2026-12-23",
+    "entitlements": [
+      {
+        "instrument_id": "card-a",
+        "product_id": "nwb-aurora-credit",
+        "rule_id": "nwb-aurora-credit.base-points.v1",
+        "rule_series": "nwb-aurora-credit.base-points",
+        "benefit_type": "reward_rate",
+        "shape": "earn",
+        "status": "earning",
+        "period": {
+          "type": "calendar_month",
+          "start": "2026-12-01",
+          "end": "2026-12-31"
+        },
+        "quota": null,
+        "used": null,
+        "available": null,
+        "gate": null,
+        "earn": {
+          "unit": "points",
+          "eligible_spend_paise": 2477449,
+          "earned": 492,
+          "uncapped": 492,
+          "cap": null
+        },
+        "delivery": "reward_points",
+        "explanation": "2 points per ₹100 on Northwind Aurora Credit x4401: 492 points earned this month on ₹24,774.49 eligible spend"
+      },
+      {
+        "instrument_id": "card-a",
+        "product_id": "nwb-aurora-credit",
+        "rule_id": "nwb-aurora-credit.partner-points.v1",
+        "rule_series": "nwb-aurora-credit.partner-points",
+        "benefit_type": "reward_rate",
+        "shape": "earn",
+        "status": "capped",
+        "period": {
+          "type": "calendar_month",
+          "start": "2026-12-01",
+          "end": "2026-12-31"
+        },
+        "quota": null,
+        "used": null,
+        "available": null,
+        "gate": null,
+        "earn": {
+          "unit": "points",
+          "eligible_spend_paise": 1242949,
+          "earned": 1000,
+          "uncapped": 1230,
+          "cap": 1000
+        },
+        "delivery": "reward_points",
+        "explanation": "10 points per ₹100 at partner merchants on Northwind Aurora Credit x4401: 1,000 points earned this month, cap reached"
+      }
+    ],
+    "totals": []
+  }
+}

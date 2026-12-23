@@ -1,0 +1,64 @@
+{
+  "fixture_format": 1,
+  "name": "14-due-reminder-yearless-date",
+  "description": "Due reminder whose date has no year. Received 2026-12-28, so 05-Jan resolves to 2027-01-05.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "icici-cc-due-reminder-v1",
+      "version": 1014,
+      "senders": [
+        "ICICIT"
+      ],
+      "event_type": "due_reminder",
+      "rail": null,
+      "funding_source": "credit_card",
+      "pattern": "^Reminder: Payment of Rs\\.(?<total>[0-9,]+(?:\\.[0-9]{1,2})?) on your ICICI Bank Credit Card XX(?<card>[0-9]{4}) is due on (?<due>[0-9]{2}-[A-Za-z]{3})\\. Min amt due Rs\\.(?<min>[0-9,]+(?:\\.[0-9]{1,2})?)\\.",
+      "fields": {
+        "total_due": {
+          "group": "total"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "due_date": {
+          "group": "due",
+          "format": "dd-MMM"
+        },
+        "minimum_due": {
+          "group": "min"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated"
+    }
+  ],
+  "sender": "VK-ICICIT-S",
+  "received_at": "2026-12-28T10:00:00+05:30",
+  "sms": "Reminder: Payment of Rs.34,567.80 on your ICICI Bank Credit Card XX3005 is due on 05-Jan. Min amt due Rs.1,729.00. Ignore if paid.",
+  "expected": {
+    "canonical_text": "Reminder: Payment of Rs.34,567.80 on your ICICI Bank Credit Card XX3005 is due on 05-Jan. Min amt due Rs.1,729.00. Ignore if paid.",
+    "normalized_sender": "ICICIT",
+    "attempts": [
+      {
+        "template_id": "icici-cc-due-reminder-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "icici-cc-due-reminder-v1",
+      "template_version": 1014,
+      "event_type": "due_reminder",
+      "rail": null,
+      "funding_source": "credit_card",
+      "fields": {
+        "total_due": 3456780,
+        "card_last4": "3005",
+        "due_date": "2027-01-05",
+        "minimum_due": 172900
+      }
+    }
+  }
+}

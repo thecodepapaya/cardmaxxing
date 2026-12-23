@@ -1,0 +1,100 @@
+{
+  "fixture_format": 1,
+  "name": "36-generated-upi-yearless-12h",
+  "description": "Generated template with a yearless upper-case month and a 12-hour time. Rehydration renders the placeholder formats (dd-MON, hh:mm a) and infers the year from 2026-12-15.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "gen-sbi-upi-sent-2c91",
+      "version": 5002,
+      "senders": [
+        "SBIUPI"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^Sent Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) from A/c XX(?<acct>[0-9]{3,6}) to (?<vpa>[A-Za-z0-9._\\-]+@[A-Za-z0-9.]+) on (?<date>[0-9]{2}-[A-Z]{3}) (?<time>[0-9]{2}:[0-9]{2} [AP]M)\\. UPI Ref (?<ref>[A-Za-z0-9]+)\\.",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "account_suffix": {
+          "group": "acct"
+        },
+        "vpa": {
+          "group": "vpa"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MON"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "hh:mm a"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "candidate",
+      "origin": "generated",
+      "scrubbed_sample": "Sent Rs.{AMT} from A/c XX{ACCT} to {VPA} on {DATE:dd-MON} {TIME:hh:mm a}. UPI Ref {REF}. Not you? Call {PHONE}"
+    }
+  ],
+  "sender": "JM-SBIUPI-T",
+  "received_at": "2026-12-22T20:42:00+05:30",
+  "sms": "Sent Rs.410.00 from A/c XX2208 to sample.vendor@okhdfcbank on 22-DEC 08:41 PM. UPI Ref 600555550005. Not you? Call 18000000000",
+  "expected": {
+    "canonical_text": "Sent Rs.410.00 from A/c XX2208 to sample.vendor@okhdfcbank on 22-DEC 08:41 PM. UPI Ref 600555550005. Not you? Call 18000000000",
+    "normalized_sender": "SBIUPI",
+    "attempts": [
+      {
+        "template_id": "gen-sbi-upi-sent-2c91",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "gen-sbi-upi-sent-2c91",
+      "template_version": 5002,
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "fields": {
+        "amount": 41000,
+        "account_suffix": "2208",
+        "vpa": "sample.vendor@okhdfcbank",
+        "txn_date": "2026-12-22",
+        "txn_time": "20:41:00",
+        "upi_ref": "600555550005"
+      }
+    }
+  },
+  "rehydration": [
+    {
+      "sample_set": "A",
+      "text": "Sent Rs.1,234.56 from A/c XX5566 to merchant01@ybl on 05-NOV 09:05 AM. UPI Ref 600112345678. Not you? Call 9000000001",
+      "expected_fields": {
+        "amount": 123456,
+        "account_suffix": "5566",
+        "vpa": "merchant01@ybl",
+        "txn_date": "2026-11-05",
+        "txn_time": "09:05:00",
+        "upi_ref": "600112345678"
+      }
+    },
+    {
+      "sample_set": "B",
+      "text": "Sent Rs.50 from A/c XX778 to sample.payee-2@oksbi on 28-JAN 09:47 PM. UPI Ref 700298765431. Not you? Call 18000000002",
+      "expected_fields": {
+        "amount": 5000,
+        "account_suffix": "778",
+        "vpa": "sample.payee-2@oksbi",
+        "txn_date": "2027-01-28",
+        "txn_time": "21:47:00",
+        "upi_ref": "700298765431"
+      }
+    }
+  ]
+}

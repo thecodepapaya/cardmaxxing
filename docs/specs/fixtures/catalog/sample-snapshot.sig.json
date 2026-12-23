@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "algorithm": "ed25519-sha256",
+  "key_id": "test-2026-01",
+  "snapshot_version": 128,
+  "size_bytes": 33704,
+  "sha256": "23729d6836b36f6710f1745bb1e6ad8033ecd592976c6013109729295c132085",
+  "signature": "VKpaESeS0IKbDAvakYw3LcI0oaNNe+AbUOUb5CFVtr2VjW/uubslCbnzNW94T9xFypx3PNgFcspq81kZKotoBw=="
+}

@@ -1,0 +1,9 @@
+{
+  "warning": "TEST KEY ONLY. Published on purpose so tests can sign and verify. Never ship it in a release build or use it to sign a real snapshot.",
+  "key_id": "test-2026-01",
+  "algorithm": "ed25519",
+  "public_key_base64": "rfL/sxersEFvXr6Kdoo4YglODHBHcsRXqV9ZWrHLEbE=",
+  "public_key_hex": "adf2ffb317abb0416f5ebe8a768a3862094e0c704772c457a95f595ab1cb11b1",
+  "private_seed_base64": "6znYwnJCF3qOklbfqgPPRZ3tb8Lf2c1OZuTWEHaHj0c=",
+  "private_seed_derivation": "sha256(\"cccompare catalog TEST signing key - never use in production\")"
+}

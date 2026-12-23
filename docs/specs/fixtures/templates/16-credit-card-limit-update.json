@@ -1,0 +1,64 @@
+{
+  "fixture_format": 1,
+  "name": "16-credit-card-limit-update",
+  "description": "Balance SMS for a credit card with available limit and outstanding.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "hdfc-cc-limit-update-v1",
+      "version": 1016,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "balance_update",
+      "rail": null,
+      "funding_source": "credit_card",
+      "pattern": "^Available limit on your HDFC Bank Credit Card XX(?<card>[0-9]{4}) is Rs (?<lim>[0-9,]+(?:\\.[0-9]{1,2})?) and outstanding is Rs (?<out>[0-9,]+(?:\\.[0-9]{1,2})?) as of (?<date>[0-9]{2}/[0-9]{2}/[0-9]{2})\\.",
+      "fields": {
+        "card_last4": {
+          "group": "card"
+        },
+        "available_limit": {
+          "group": "lim"
+        },
+        "total_outstanding": {
+          "group": "out"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd/MM/yy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated"
+    }
+  ],
+  "sender": "AD-HDFCBK-S",
+  "received_at": "2026-12-12T09:00:00+05:30",
+  "sms": "Available limit on your HDFC Bank Credit Card XX4821 is Rs 65,432.10 and outstanding is Rs 34,567.90 as of 12/12/26.",
+  "expected": {
+    "canonical_text": "Available limit on your HDFC Bank Credit Card XX4821 is Rs 65,432.10 and outstanding is Rs 34,567.90 as of 12/12/26.",
+    "normalized_sender": "HDFCBK",
+    "attempts": [
+      {
+        "template_id": "hdfc-cc-limit-update-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "hdfc-cc-limit-update-v1",
+      "template_version": 1016,
+      "event_type": "balance_update",
+      "rail": null,
+      "funding_source": "credit_card",
+      "fields": {
+        "card_last4": "4821",
+        "available_limit": 6543210,
+        "total_outstanding": 3456790,
+        "txn_date": "2026-12-12"
+      }
+    }
+  }
+}

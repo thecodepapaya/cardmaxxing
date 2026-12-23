@@ -1,0 +1,117 @@
+{
+  "fixture_format": 1,
+  "name": "30-retired-template-skipped-for-new",
+  "description": "Mode new: the higher-priority template last matched 2026-05-01, more than 183 days before the message, so it is retired and skipped. The other template matches and its last_matched_at moves forward.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "hdfc-upi-cc-2025-v1",
+      "version": 1201,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "pattern": "^Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) debited from HDFC Bank RuPay Credit Card XX(?<card>[0-9]{4})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        }
+      },
+      "priority": 300,
+      "status": "active",
+      "origin": "curated"
+    },
+    {
+      "format_version": 1,
+      "id": "hdfc-upi-cc-2026-v1",
+      "version": 1202,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "pattern": "^Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) debited from HDFC Bank RuPay Credit Card XX(?<card>[0-9]{4}) to VPA (?<vpa>[A-Za-z0-9._\\-]+@[A-Za-z0-9.]+) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2})\\. UPI Ref No (?<ref>[0-9]{12})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "vpa": {
+          "group": "vpa"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yy"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "UPI payment from a RuPay credit card: rail upi, funding credit_card."
+    }
+  ],
+  "template_state": {
+    "hdfc-upi-cc-2025-v1": {
+      "first_seen_at": "2025-01-10T09:00:00+05:30",
+      "last_matched_at": "2026-05-01T08:00:00+05:30"
+    },
+    "hdfc-upi-cc-2026-v1": {
+      "first_seen_at": "2026-06-01T09:00:00+05:30",
+      "last_matched_at": "2026-12-01T08:00:00+05:30"
+    }
+  },
+  "mode": "new",
+  "sender": "VM-HDFCBK-T",
+  "received_at": "2026-12-21T11:05:00+05:30",
+  "sms": "Rs.250.00 debited from HDFC Bank RuPay Credit Card XX7712 to VPA Sample.Shop@okicici on 21-12-26. UPI Ref No 600112340001. Not you? Call 18000000000",
+  "expected": {
+    "canonical_text": "Rs.250.00 debited from HDFC Bank RuPay Credit Card XX7712 to VPA Sample.Shop@okicici on 21-12-26. UPI Ref No 600112340001. Not you? Call 18000000000",
+    "normalized_sender": "HDFCBK",
+    "attempts": [
+      {
+        "template_id": "hdfc-upi-cc-2025-v1",
+        "outcome": "skipped_retired"
+      },
+      {
+        "template_id": "hdfc-upi-cc-2026-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "hdfc-upi-cc-2026-v1",
+      "template_version": 1202,
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 25000,
+        "card_last4": "7712",
+        "vpa": "sample.shop@okicici",
+        "txn_date": "2026-12-21",
+        "upi_ref": "600112340001"
+      }
+    },
+    "template_state_after": {
+      "hdfc-upi-cc-2025-v1": {
+        "first_seen_at": "2025-01-10T09:00:00+05:30",
+        "last_matched_at": "2026-05-01T08:00:00+05:30"
+      },
+      "hdfc-upi-cc-2026-v1": {
+        "first_seen_at": "2026-06-01T09:00:00+05:30",
+        "last_matched_at": "2026-12-21T11:05:00+05:30"
+      }
+    }
+  }
+}

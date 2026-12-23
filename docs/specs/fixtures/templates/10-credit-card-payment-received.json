@@ -1,0 +1,64 @@
+{
+  "fixture_format": 1,
+  "name": "10-credit-card-payment-received",
+  "description": "Credit card bill payment received, with available limit.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "au-cc-payment-received-v1",
+      "version": 1010,
+      "senders": [
+        "AUBANK"
+      ],
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "credit_card",
+      "pattern": "^Payment of Rs (?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) received on your AU Bank Credit Card XX(?<card>[0-9]{4}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\\. Avl limit Rs (?<lim>[0-9,]+(?:\\.[0-9]{1,2})?)\\.",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        },
+        "available_limit": {
+          "group": "lim"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated"
+    }
+  ],
+  "sender": "AD-AUBANK-T",
+  "received_at": "2026-12-15T10:30:00+05:30",
+  "sms": "Payment of Rs 25,000.00 received on your AU Bank Credit Card XX6610 on 15-12-2026. Avl limit Rs 1,10,000.00. Thank you.",
+  "expected": {
+    "canonical_text": "Payment of Rs 25,000.00 received on your AU Bank Credit Card XX6610 on 15-12-2026. Avl limit Rs 1,10,000.00. Thank you.",
+    "normalized_sender": "AUBANK",
+    "attempts": [
+      {
+        "template_id": "au-cc-payment-received-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "au-cc-payment-received-v1",
+      "template_version": 1010,
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 2500000,
+        "card_last4": "6610",
+        "txn_date": "2026-12-15",
+        "available_limit": 11000000
+      }
+    }
+  }
+}

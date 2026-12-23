@@ -1,0 +1,35 @@
+{
+  "fixture_format": 1,
+  "name": "i14-field-not-allowed",
+  "description": "points is not a spend field.",
+  "template": {
+    "format_version": 1,
+    "id": "invalid-example-v1",
+    "version": 9001,
+    "senders": [
+      "HDFCBK"
+    ],
+    "event_type": "spend",
+    "rail": "card",
+    "funding_source": "credit_card",
+    "pattern": "^Rs\\.(?<amt>[0-9]+) earning (?<pts>[0-9]+) on Card XX(?<card>[0-9]{4})",
+    "fields": {
+      "amount": {
+        "group": "amt"
+      },
+      "card_last4": {
+        "group": "card"
+      },
+      "points": {
+        "group": "pts"
+      }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated"
+  },
+  "expected": {
+    "valid": false,
+    "rule": "T06"
+  }
+}

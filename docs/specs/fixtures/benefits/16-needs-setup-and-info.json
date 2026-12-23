@@ -1,0 +1,325 @@
+{
+  "name": "16-needs-setup-and-info",
+  "description": "A statement-cycle rule with no known statement day and an anniversary rule with no card-since date both report needs_setup. A welcome benefit with no quota, gate or earn is info.",
+  "as_of": "2026-12-23",
+  "catalog": {
+    "schema_version": 1,
+    "snapshot_version": 1,
+    "generated_at": "2026-12-21T02:00:00Z",
+    "datasets": {
+      "card_rules": {
+        "version": 1,
+        "updated_at": "2026-12-21T02:00:00Z"
+      },
+      "lounges": {
+        "version": 1,
+        "updated_at": "2026-12-21T02:00:00Z"
+      }
+    },
+    "issuers": [
+      {
+        "id": "lsb",
+        "name": "Lakeshore Bank Ltd",
+        "short_name": "Lakeshore",
+        "typical_grace_days": 20,
+        "citations": [
+          {
+            "source_id": "lsb-mitc-pdf",
+            "tier": 1,
+            "url": "https://example.com/lakeshore/mitc.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "20 days after the statement date",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "products": [
+      {
+        "id": "lsb-harbor-credit",
+        "issuer_id": "lsb",
+        "name": "Lakeshore Harbor Credit Card",
+        "short_name": "Lakeshore Harbor Credit",
+        "kind": "credit",
+        "network": "mastercard",
+        "digital_only": false,
+        "upi_capable": false,
+        "co_brand": null,
+        "fees": {
+          "joining_paise": 50000,
+          "annual_paise": 50000
+        },
+        "status": "active",
+        "aliases": [],
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Lakeshore Harbor Credit Card key features",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "spend_categories": [
+      {
+        "id": "fuel",
+        "name": "Fuel"
+      },
+      {
+        "id": "rent",
+        "name": "Rent"
+      },
+      {
+        "id": "wallet_load",
+        "name": "Wallet load"
+      },
+      {
+        "id": "utilities",
+        "name": "Utilities"
+      },
+      {
+        "id": "groceries",
+        "name": "Groceries"
+      },
+      {
+        "id": "dining",
+        "name": "Dining"
+      },
+      {
+        "id": "online_shopping",
+        "name": "Online shopping"
+      },
+      {
+        "id": "travel",
+        "name": "Travel"
+      }
+    ],
+    "benefit_rules": [
+      {
+        "id": "lsb-harbor-credit.dom-lounge-cycle.v1",
+        "series": "lsb-harbor-credit.dom-lounge-cycle",
+        "product_id": "lsb-harbor-credit",
+        "benefit_type": "domestic_airport_lounge",
+        "title": "Domestic airport lounge access",
+        "period": "statement_cycle",
+        "quota": 1,
+        "spend_gate": null,
+        "earn": null,
+        "cap": null,
+        "eligible_categories": [],
+        "eligible_merchants": [],
+        "excluded_categories": [
+          "fuel",
+          "rent",
+          "wallet_load"
+        ],
+        "upi_spend_counts": true,
+        "delivery": "swipe",
+        "reward_description": null,
+        "effective_from": "2025-01-01",
+        "effective_to": null,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Domestic airport lounge access: see clause 4",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      },
+      {
+        "id": "lsb-harbor-credit.fee-waiver.v1",
+        "series": "lsb-harbor-credit.fee-waiver",
+        "product_id": "lsb-harbor-credit",
+        "benefit_type": "fee_waiver",
+        "title": "Annual fee waiver",
+        "period": "card_anniversary_year",
+        "quota": null,
+        "spend_gate": {
+          "threshold_paise": 15000000,
+          "measured_over": "current_period"
+        },
+        "earn": null,
+        "cap": null,
+        "eligible_categories": [],
+        "eligible_merchants": [],
+        "excluded_categories": [
+          "fuel",
+          "rent",
+          "wallet_load"
+        ],
+        "upi_spend_counts": true,
+        "delivery": "statement_credit",
+        "reward_description": "₹500 annual fee reversed",
+        "effective_from": "2025-01-01",
+        "effective_to": null,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Annual fee waiver: see clause 4",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      },
+      {
+        "id": "lsb-harbor-credit.welcome.v1",
+        "series": "lsb-harbor-credit.welcome",
+        "product_id": "lsb-harbor-credit",
+        "benefit_type": "welcome_benefit",
+        "title": "Welcome voucher on first spend",
+        "period": "calendar_year",
+        "quota": null,
+        "spend_gate": null,
+        "earn": null,
+        "cap": null,
+        "eligible_categories": [],
+        "eligible_merchants": [],
+        "excluded_categories": [
+          "fuel",
+          "rent",
+          "wallet_load"
+        ],
+        "upi_spend_counts": true,
+        "delivery": "voucher",
+        "reward_description": "₹500 travel voucher within 30 days of first spend",
+        "effective_from": "2025-01-01",
+        "effective_to": null,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Welcome voucher on first spend: see clause 4",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "lounge_programmes": [],
+    "lounges": [],
+    "card_programmes": [],
+    "senders": [],
+    "changelog": []
+  },
+  "instruments": [
+    {
+      "id": "card-h",
+      "kind": "credit_card",
+      "issuer_id": "lsb",
+      "last4": "7720",
+      "product_id": "lsb-harbor-credit",
+      "nickname": null,
+      "discovered_at": "2025-06-01T04:30:00Z",
+      "discovered_from": null,
+      "card_since": null,
+      "statement_day_override": null,
+      "archived": false
+    }
+  ],
+  "statement_days": {},
+  "events": [
+    {
+      "type": "spend",
+      "id": "s1",
+      "instrument_id": "card-h",
+      "occurred_at": "2026-12-01T06:30:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0001",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "amount": 500000,
+      "rail": "card",
+      "merchant_raw": "SKYLINE TRAVELS",
+      "merchant_key": "skyline travels",
+      "category": "travel",
+      "upi_ref": null,
+      "balance_after": null
+    }
+  ],
+  "expected": {
+    "as_of": "2026-12-23",
+    "entitlements": [
+      {
+        "instrument_id": "card-h",
+        "product_id": "lsb-harbor-credit",
+        "rule_id": "lsb-harbor-credit.dom-lounge-cycle.v1",
+        "rule_series": "lsb-harbor-credit.dom-lounge-cycle",
+        "benefit_type": "domestic_airport_lounge",
+        "shape": "quota",
+        "status": "needs_setup",
+        "period": null,
+        "quota": 1,
+        "used": null,
+        "available": 0,
+        "gate": null,
+        "earn": null,
+        "delivery": "swipe",
+        "explanation": "Domestic airport lounge access on Lakeshore Harbor Credit x7720: needs the statement day"
+      },
+      {
+        "instrument_id": "card-h",
+        "product_id": "lsb-harbor-credit",
+        "rule_id": "lsb-harbor-credit.fee-waiver.v1",
+        "rule_series": "lsb-harbor-credit.fee-waiver",
+        "benefit_type": "fee_waiver",
+        "shape": "threshold",
+        "status": "needs_setup",
+        "period": null,
+        "quota": null,
+        "used": null,
+        "available": null,
+        "gate": null,
+        "earn": null,
+        "delivery": "statement_credit",
+        "explanation": "Annual fee waiver on Lakeshore Harbor Credit x7720: needs the card anniversary date"
+      },
+      {
+        "instrument_id": "card-h",
+        "product_id": "lsb-harbor-credit",
+        "rule_id": "lsb-harbor-credit.welcome.v1",
+        "rule_series": "lsb-harbor-credit.welcome",
+        "benefit_type": "welcome_benefit",
+        "shape": "info",
+        "status": "info",
+        "period": {
+          "type": "calendar_year",
+          "start": "2026-01-01",
+          "end": "2026-12-31"
+        },
+        "quota": null,
+        "used": null,
+        "available": null,
+        "gate": null,
+        "earn": null,
+        "delivery": "voucher",
+        "explanation": "Welcome voucher on first spend on Lakeshore Harbor Credit x7720"
+      }
+    ],
+    "totals": [
+      {
+        "benefit_type": "domestic_airport_lounge",
+        "available": 0,
+        "contributions": [],
+        "explanation": "0 domestic airport lounge visits available"
+      }
+    ]
+  }
+}

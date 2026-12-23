@@ -1,0 +1,486 @@
+# Server interfaces
+
+Last updated: 2026-12-23
+
+Binding contract for the Go API (`api/`), the Python scraper (`scraper/`), and the Postgres schema they share (`db/migrations/0001_init.sql`). The public HTTP API is specified in [api/openapi.yaml](../../api/openapi.yaml). Shapes owned by other specs:
+
+- Catalog snapshot body, signature envelope and changelog entries: [catalog-schema.md](catalog-schema.md) and [catalog.schema.json](catalog.schema.json).
+- The template object (one `sms_templates` column per property), event types, sender normalisation, validator rules T01 to T11 and the placeholder vocabulary of scrubbed text: [template-format.md](template-format.md) and [template.schema.json](template.schema.json).
+
+Where this file and one of those specs disagree about a shape they own, that spec wins. Where they disagree about a table, column, route or env var, this file wins.
+
+## 1. Product rules the server enforces
+
+1. The server stores no personal data. No accounts, no device ids. Request bodies, scrubbed text, client addresses and the app token are never logged.
+2. The only SMS-derived input is scrubbed text on `POST /v1/templates/generate`. Text with any run of 4 or more ASCII digits is rejected (HTTP 422) and never sent to the model; the database repeats the check as a CHECK constraint.
+3. Tier 4 (community) sources are a "something changed" signal only. They never produce facts (enforced by CHECK and trigger).
+4. A fact publishes automatically only when it is tier 1, its citation is verified, and reconcile found no conflict. Everything else waits for review.
+5. Snapshots are signed by the scraper at build time. The API serves the stored bytes and signature envelope unchanged.
+6. No LLM is involved in anything the phone treats as a rule. The LLM fills facts (which must cite literal text) and writes SMS templates (which the phone tests locally).
+
+## 2. Environment variables
+
+| Name | Used by | Required | Default | Meaning |
+|---|---|---|---|---|
+| `DATABASE_URL` | api, scraper | yes | | Postgres URL, e.g. `postgres://app:pw@db:5432/catalog?sslmode=disable` |
+| `PUBLIC_ADDR` | api | no | `:8080` | Public listener |
+| `INTERNAL_ADDR` | api | no | `127.0.0.1:8081` | Review page listener. See section 3.6 for Docker |
+| `APP_TOKEN` | api | yes | | Shared token the app sends as `X-App-Token` on `POST /v1/templates/generate`. At least 32 characters; the API refuses to start otherwise |
+| `OPENROUTER_API_KEY` | api, scraper | api: no; scraper: yes | | Empty on the API disables generation (503 `llm_unavailable`) |
+| `OPENROUTER_BASE_URL` | api, scraper | no | `https://openrouter.ai/api/v1` | Tests point this at a fake server |
+| `OPENROUTER_MODEL` | api, scraper | no | `openai/gpt-6-luna` | |
+| `SNAPSHOT_SIGNING_KEY` | scraper | yes for `snapshot`, `rollback` | | Base64 (standard, padded) of the 32-byte Ed25519 seed (private key). Never given to the API container |
+| `SNAPSHOT_KEY_ID` | scraper, api | yes | | Label of the key pair, `^[A-Za-z0-9._-]{1,64}$`, e.g. `prod-2027-01`. Written into each snapshot's envelope; the app ships the public key under this label |
+| `SNAPSHOT_PUBLIC_KEY` | api | yes | | Base64 of the raw 32-byte Ed25519 public key. The same key is built into the app |
+| `MIGRATIONS_DIR` | api | no | `db/migrations` | Directory of `NNNN_name.sql` files. The Docker image copies `db/migrations` to `/app/db/migrations` and sets this |
+| `SEEDS_DIR` | api | no | `db/seeds` | Directory of seed `.sql` files; may be absent |
+| `TEMPLATE_RATE_PER_MINUTE` | api | no | `6` | Per-client token bucket refill for generation |
+| `TEMPLATE_RATE_BURST` | api | no | `3` | Per-client bucket size |
+| `TEMPLATE_DAILY_CAP` | api | no | `200` | Model calls per India-time day, across all clients |
+| `LOG_LEVEL` | api, scraper | no | `info` | `debug`, `info`, `warn`, `error` |
+| `SCRAPER_USER_AGENT` | scraper | no | `cardcatalog-scraper/1.0` | Generic; never contains personal contact details |
+
+Signing follows catalog-schema.md section 6: algorithm `ed25519-sha256`, i.e. Ed25519 (RFC 8032, pure) over the 32-byte SHA-256 digest of the exact snapshot bytes, signature encoded base64 standard padded (88 chars). `scraper keygen --key-id LABEL` prints a fresh pair in these formats. The test key in `fixtures/catalog/test-signing-key.json` is for tests only.
+
+"Night" and "today" always mean the calendar date in `Asia/Kolkata`.
+
+## 3. Go API
+
+### 3.1 Module and layout
+
+- Module path `cccompare.app/api`, `go 1.27`, in `api/go.mod`.
+- Dependencies: standard library (`net/http` with method-and-wildcard `ServeMux` patterns, `log/slog`, `crypto/ed25519`), `github.com/jackc/pgx/v5` (`pgxpool`). No router or ORM.
+
+```
+api/
+  openapi.yaml
+  cmd/server/main.go           config, pool, migrations, Deps, Register calls, two http.Servers, graceful shutdown
+  internal/platform/           config, db pool, migration runner, http helpers, LLM interface, health
+  internal/catalog/            GET /v1/catalog/* incl. signature envelope (public)
+  internal/templates/          GET /v1/templates, template Store         (public)
+  internal/templating/         POST /v1/templates/generate               (public)
+  internal/openrouter/         OpenRouter client implementing platform.LLM (library, no routes)
+  internal/ratelimit/          in-memory token buckets                   (library, no routes)
+  internal/review/             review page                               (internal listener only)
+```
+
+Import rule: `platform` imports no other internal package. Feature packages import `platform`; `templating` and `review` also import `templates`; `templating` imports `ratelimit`. `cmd/server` imports everything. No cycles.
+
+### 3.2 package platform
+
+```go
+package platform
+
+type Config struct {
+    DatabaseURL           string
+    PublicAddr            string            // default ":8080"
+    InternalAddr          string            // default "127.0.0.1:8081"
+    AppToken              string            // required, len >= 32
+    OpenRouterAPIKey      string            // may be empty
+    OpenRouterBaseURL     string            // default "https://openrouter.ai/api/v1"
+    OpenRouterModel       string            // default "openai/gpt-6-luna"
+    SnapshotPublicKey     ed25519.PublicKey // decoded from SNAPSHOT_PUBLIC_KEY, required
+    SnapshotKeyID         string            // SNAPSHOT_KEY_ID, required
+    MigrationsDir         string            // default "db/migrations"
+    SeedsDir              string            // default "db/seeds"
+    TemplateRatePerMinute int               // default 6
+    TemplateRateBurst     int               // default 3
+    TemplateDailyCap      int               // default 200
+    LogLevel              slog.Level        // default info
+}
+
+// LoadConfig reads the variables in section 2 through getenv (os.Getenv in main,
+// a map lookup in tests) and validates them.
+func LoadConfig(getenv func(string) string) (Config, error)
+
+// Deps is the single dependency bundle every feature package receives.
+type Deps struct {
+    Config Config
+    DB     *pgxpool.Pool
+    Logger *slog.Logger
+    Now    func() time.Time // time.Now in main; fixed clocks in tests
+    LLM    LLM              // nil when OPENROUTER_API_KEY is empty
+}
+
+// Muxes are the two listeners' routers.
+type Muxes struct {
+    Public   *http.ServeMux // PUBLIC_ADDR
+    Internal *http.ServeMux // INTERNAL_ADDR, review page only
+}
+
+// LLM is the only way server code talks to a model.
+type ChatMessage struct {
+    Role    string // "system" | "user" | "assistant"
+    Content string
+}
+type ChatRequest struct {
+    Messages    []ChatMessage
+    SchemaName  string          // name for response_format json_schema; empty = free text
+    JSONSchema  json.RawMessage // strict JSON schema the reply must satisfy; nil = free text
+    MaxTokens   int
+    Temperature float64
+}
+type ChatResponse struct {
+    Content          string // the assistant message text (JSON when JSONSchema was set)
+    Model            string // model id reported by the provider
+    PromptTokens     int
+    CompletionTokens int
+}
+type LLM interface {
+    Chat(ctx context.Context, req ChatRequest) (ChatResponse, error)
+}
+var ErrLLMUnavailable = errors.New("llm unavailable") // transport failure, 5xx, 429 from provider
+
+// Database and migrations.
+func OpenPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error)
+func Migrate(ctx context.Context, db *pgxpool.Pool, migrationsDir, seedsDir string, log *slog.Logger) error
+
+// HTTP helpers. Every JSON error body is {"error":{"code":..., "message":...}}
+// with codes from openapi.yaml components.schemas.Error.
+func WriteJSON(w http.ResponseWriter, status int, v any)
+func WriteError(w http.ResponseWriter, status int, code, message string)
+func RequireAppToken(token string, next http.Handler) http.Handler // constant-time; 401 "unauthorized"
+func LimitBody(maxBytes int64, next http.Handler) http.Handler     // 413 "body_too_large"
+func Recover(log *slog.Logger, next http.Handler) http.Handler      // panic -> 500 "internal"
+func AccessLog(log *slog.Logger, next http.Handler) http.Handler    // method, route pattern, status, duration; no IP, no body, no query values
+func HealthHandler(db *pgxpool.Pool) http.Handler                   // GET /healthz per openapi Health
+```
+
+Migration runner (`Migrate`):
+
+1. Takes `pg_advisory_lock(hashtext('schema_migrations'))` for the duration.
+2. Creates `schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())` if missing. This table is the runner's, not part of `0001_init.sql`.
+3. Applies each `MIGRATIONS_DIR/*.sql` not yet recorded, in lexical filename order, each file plus its `schema_migrations` row in one transaction. `name` is the filename without `.sql` (e.g. `0001_init`).
+4. Then applies each `SEEDS_DIR/*.sql` not yet recorded, the same way, recorded as `seed:<filename without .sql>`. A missing seeds directory is not an error. Seeds run once; later edits need a new seed file.
+5. Never edits an applied migration. A checksum mismatch is not checked in v1.
+
+### 3.3 Feature package contract
+
+Every feature package (`catalog`, `templates`, `templating`, `review`) exports exactly this entry point, called once by `cmd/server`:
+
+```go
+func Register(m platform.Muxes, d platform.Deps) error
+```
+
+- Routes use Go `ServeMux` patterns with method and wildcards, e.g. `m.Public.Handle("GET /v1/catalog/{version}", h)`.
+- A package registers only the routes listed for it below. Public packages never touch `m.Internal`; `review` never touches `m.Public`.
+- A package wraps its own handlers with the middleware it needs (`RequireAppToken`, `LimitBody`, rate limiting). `cmd/server` wraps each whole mux with `Recover` and `AccessLog`, and registers `GET /healthz` on both muxes with `platform.HealthHandler`.
+- `Register` returns an error for bad configuration; it does no I/O beyond preparing handlers.
+
+`cmd/server` order: `LoadConfig` → `OpenPool` → `Migrate` → build `Deps` (`LLM = openrouter.New(...)` when the key is set, else nil) → `catalog.Register`, `templates.Register`, `templating.Register`, `review.Register` → serve both listeners → on SIGINT/SIGTERM shut down with a 10 s timeout. Server timeouts: ReadHeader 5 s, Read 15 s, Write 60 s (generation waits on the model), Idle 60 s.
+
+### 3.4 Public packages
+
+**catalog** — `GET /v1/catalog/latest`, `GET /v1/catalog/changelog`, `GET /v1/catalog/{version}`, `GET /v1/catalog/{version}/signature`.
+- Reads `catalog_snapshots` only. Latest = highest `version`.
+- Before serving bytes or metadata for a version, checks `key_id = Config.SnapshotKeyID` and verifies `signature` over `sha256(content)` with `Config.SnapshotPublicKey`; a failure logs an error and returns 500 `internal`. Results may be cached per version (rows are immutable).
+- Envelope = `{format: 1, algorithm, key_id, snapshot_version: version, size_bytes, sha256, signature}` from the row's columns. `/latest` adds `schema_version`, `published_at` (= `created_at`), `rollback_of`, `url` = `/v1/catalog/<version>`.
+- Body of `/{version}` is `content` verbatim, `Content-Type: application/json`, envelope in `X-Catalog-*` headers, `ETag: "<sha256>"`.
+- Changelog: rows with `version > since` ascending, `changes` = the stored `changelog` array as is.
+
+**templates** — `GET /v1/templates`, plus the Store used by `templating` and `review`:
+
+```go
+package templates
+
+// Template is the template object of template-format.md section 2; JSON tags
+// are its property names. Absent optional properties are omitted.
+type Template struct {
+    FormatVersion  int             `json:"format_version"`
+    ID             string          `json:"id"`
+    Version        int64           `json:"version"`
+    Senders        []string        `json:"senders"`
+    EventType      string          `json:"event_type"`
+    Rail           *string         `json:"rail"`            // null allowed, always present
+    FundingSource  string          `json:"funding_source"`
+    Pattern        string          `json:"pattern"`
+    Fields         json.RawMessage `json:"fields"`
+    Priority       int             `json:"priority"`
+    Status         string          `json:"status"`          // candidate | active | withdrawn
+    Origin         string          `json:"origin"`          // curated | generated
+    Description    string          `json:"description,omitempty"`
+    ScrubbedSample string          `json:"scrubbed_sample,omitempty"`
+}
+
+type SyncPage struct {
+    MaxVersion       int64      `json:"max_version"`
+    NextSinceVersion int64      `json:"next_since_version"`
+    HasMore          bool       `json:"has_more"`
+    Templates        []Template `json:"templates"`
+}
+
+type Store struct{ /* *pgxpool.Pool */ }
+func NewStore(db *pgxpool.Pool) *Store
+func (s *Store) Sync(ctx context.Context, sinceVersion int64, limit int) (SyncPage, error)
+// InsertCandidate inserts t (Version and Status ignored; status 'candidate').
+// If a row with the same event_type and pattern exists it returns that row and existed=true.
+func (s *Store) InsertCandidate(ctx context.Context, t Template) (tpl Template, existed bool, err error)
+func (s *Store) Get(ctx context.Context, id string) (Template, error)
+func (s *Store) ListByStatus(ctx context.Context, status string, limit int) ([]Template, error)
+// SetStatus moves a template to active or withdrawn; the DB trigger assigns a new version.
+func (s *Store) SetStatus(ctx context.Context, id, status, note string) (Template, error)
+
+// Validate applies template-format.md rules T01..T11 (T10 only when
+// ScrubbedSample is set) and returns the lowest failing rule.
+type RuleError struct{ Code, Detail string } // Code "T01".."T11"; implements error
+func Validate(t Template) error
+
+var ErrNotFound = errors.New("template not found")
+```
+
+`Sync` semantics (openapi `TemplateSync`): `templates` = rows with `status IN ('active','withdrawn') AND version > since`, ascending, at most `limit`; `max_version` = `max(version)` over active and withdrawn rows (0 if none); `next_since_version` = last returned version when `has_more`, else `max_version`. The versioning trigger serialises version assignment with an advisory lock so versions become visible in commit order; readers need no extra locking. Validation is shared with the conformance fixtures in `fixtures/templates/`; the Go tests run them.
+
+**templating** — `POST /v1/templates/generate`. Handler order:
+
+1. `RequireAppToken` (401) → rate limit by client key (429 `rate_limited`, `Retry-After`) → `LimitBody(8 KiB)` (413) → decode JSON, unknown fields rejected (400).
+2. `sender_id` must be an `active` row in `senders` (422 `unknown_sender`). Text longer than 2000 code points → 422 `text_too_long`. Any `[0-9]{4,}` → 422 `unscrubbed_text`.
+3. Cache: if an earlier `succeeded` request has the same `sender_id` and `scrubbed_sha256` (sha256 of the UTF-8 text) and its template is not `withdrawn`, insert a request row with `served_from_cache = true`, `status = 'succeeded'`, and return that template with `cached: true`.
+4. Daily cap: count of rows today (Asia/Kolkata) with `served_from_cache = false` ≥ `TemplateDailyCap` → 429 `daily_cap_reached`.
+5. `Deps.LLM == nil` → 503 `llm_unavailable`.
+6. Insert request row `pending`; call `LLM.Chat` with temperature 0 and a JSON schema asking only for `event_type`, `rail`, `funding_source`, `pattern`, `fields` and `description`. Never send anything but the scrubbed text, sender id, event type hint and fixed instructions (the template-format rules, the placeholder vocabulary and sub-patterns of 9.2).
+7. The server fills the rest: `format_version = 1`, `id = "gen-" + first 16 hex of sha256(event_type + "\n" + pattern)`, `senders = [sender_id]`, `priority = 90` (below the usual 100 of curated templates, so a curated template wins when both match), `status = 'candidate'`, `origin = 'generated'`, `scrubbed_sample` = the request text.
+8. `templates.Validate` fails → mark request `failed` with the rule code, 502 `invalid_model_output`. `ErrLLMUnavailable` → `failed`, 503.
+9. `Store.InsertCandidate`; mark request `succeeded` with `template_id`, token counts, latency; return 200 `cached: false` with the stored row (an existing row if the same pattern was already stored).
+
+Rate limiting (`internal/ratelimit`):
+
+```go
+package ratelimit
+type Limiter struct{ /* token buckets keyed by string, in memory */ }
+func New(perMinute, burst int, now func() time.Time) *Limiter
+func (l *Limiter) Allow(key string) (ok bool, retryAfter time.Duration)
+func (l *Limiter) Middleware(key func(*http.Request) string, next http.Handler) http.Handler
+func ClientKey(r *http.Request) string // host part of r.RemoteAddr
+```
+
+Keys live only in memory, idle buckets are evicted after 10 minutes, and keys are never logged or stored. If a reverse proxy is added later, `ClientKey` must change to read the proxy's header; that is a deploy decision.
+
+**openrouter** — library:
+
+```go
+package openrouter
+type Client struct{ /* … */ }
+func New(apiKey, baseURL, model string, hc *http.Client) *Client // hc nil -> 60 s timeout client
+func (c *Client) Chat(ctx context.Context, req platform.ChatRequest) (platform.ChatResponse, error)
+```
+
+`POST {baseURL}/chat/completions`, `Authorization: Bearer <key>`, body `{model, messages, temperature, max_tokens, response_format: {type: "json_schema", json_schema: {name, strict: true, schema}}}` when a schema is set. Transport errors, 429 and 5xx map to `platform.ErrLLMUnavailable`. No identifying headers beyond the key. Tests use `httptest.Server`; nothing calls the real service.
+
+### 3.5 Internal review package
+
+`review.Register` mounts server-rendered HTML (`html/template`, no JavaScript needed) on `m.Internal` only:
+
+| Route | Does | Reads | Writes |
+|---|---|---|---|
+| `GET /` | Counts: open conflicts, staging facts awaiting review, candidate templates, latest snapshot, last run | all below | — |
+| `GET /conflicts` | Open conflicts, newest first | `conflicts`, `extracted_facts`, `sources` | — |
+| `GET /conflicts/{id}` | Both facts side by side with citations and document page text | `conflicts`, `extracted_facts`, `raw_document_pages`, `sources` | — |
+| `POST /conflicts/{id}/resolve` | Form `resolution=accept_new\|keep_existing`, `note`. Sets the conflict resolved and the new fact's `review_decision` (`approved` / `rejected`), `reviewed_at`, `review_note` | | `conflicts`, `extracted_facts` |
+| `POST /conflicts/{id}/map-lounge` | For `lounge_match_ambiguous`: form `lounge_id`. Inserts a `manual` alias and resolves the conflict | `lounges` | `lounge_aliases`, `conflicts` |
+| `GET /templates?status=candidate` | Templates by status with their scrubbed samples and request counts | `sms_templates`, `template_generation_requests` | — |
+| `POST /templates/{id}/activate`, `POST /templates/{id}/withdraw` | `templates.Store.SetStatus` to `active` / `withdrawn`, form `note` | | `sms_templates` |
+| `POST /templates/{id}/senders` | Form `senders` (comma separated, each in the registry): extends or edits the senders list, which bumps the version | `senders` | `sms_templates` |
+| `GET /ledger?night=YYYY-MM-DD` | Change ledger for a night (default latest) | `change_ledger`, `sources` | — |
+| `GET /runs` | Recent pipeline runs and their fetch outcomes | `pipeline_runs`, `source_fetches` | — |
+| `GET /signals` | Tier 4 sources whose content changed recently | `source_fetches`, `sources` | — |
+| `GET /snapshots` | Snapshot list, rollback lineage | `catalog_snapshots` (not `content`) | — |
+| `GET /healthz` | Registered by main | | |
+
+Review decisions on facts take effect at the next nightly `publish` stage; the review page never publishes facts or writes the ledger itself, so publishing logic lives in one place. Template activation and withdrawal are immediate (the version bump makes them reach phones on their next daily sync). Withdrawing a candidate puts it in the shared feed as `withdrawn`, which phones store and never use.
+
+POST handlers reject requests whose `Origin` header is present and does not match the request host, or whose `Sec-Fetch-Site` is present and not `same-origin` (403), as CSRF protection for a page with no login.
+
+### 3.6 Listeners and Docker
+
+- Bare process: `INTERNAL_ADDR=127.0.0.1:8081` keeps the review page on the machine.
+- In Compose, a container's loopback is not the VM's, so set `INTERNAL_ADDR=:8081` and publish it only on the VM's loopback: `ports: ["127.0.0.1:8081:8081"]`. The public port is published normally. The deploy component owns this.
+
+## 4. Python scraper
+
+### 4.1 Project and layout
+
+One uv project at `scraper/`, Python 3.12, package `scraper`, console script `scraper = scraper.core.cli:main`. Libraries: `psycopg[binary]` 3, `httpx`, `cryptography` (Ed25519), `pypdf` or `pdfplumber` for PDF text, `selectolax` or `beautifulsoup4` for HTML. Tests with `pytest` under `scraper/tests/<area>/`; database tests use a throwaway Postgres with `db/migrations/*.sql` applied; LLM and HTTP are always fakes.
+
+```
+scraper/
+  pyproject.toml
+  scraper/core/config.py     Settings, load_settings
+  scraper/core/db.py         connect, require_schema, transaction helpers
+  scraper/core/runs.py       start_run, finish_run
+  scraper/core/models.py     dataclasses below
+  scraper/core/llm.py        LLMClient protocol, OpenRouterClient
+  scraper/core/cli.py        main(), subcommands
+  scraper/fetch/             fetch_sources
+  scraper/extract/           extract_documents, verify_citation
+  scraper/reconcile/         reconcile
+  scraper/publish/           publish, build_snapshot, rollback_snapshot, signing
+  scraper/lounges/           merge_lounges, normalise_lounge_name
+  scraper/tests/<area>/
+```
+
+### 4.2 Core types and signatures
+
+```python
+# scraper/core/config.py
+@dataclass(frozen=True)
+class Settings:
+    database_url: str
+    openrouter_api_key: str
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    openrouter_model: str = "openai/gpt-6-luna"
+    snapshot_signing_key: str | None = None  # base64 32-byte seed
+    snapshot_key_id: str | None = None       # SNAPSHOT_KEY_ID
+    user_agent: str = "cardcatalog-scraper/1.0"
+    log_level: str = "info"
+
+def load_settings(env: Mapping[str, str] = os.environ) -> Settings: ...
+
+# scraper/core/db.py
+def connect(settings: Settings) -> psycopg.Connection: ...           # autocommit off, dict rows
+def require_schema(conn: psycopg.Connection, migration: str = "0001_init") -> None:
+    """Raise unless schema_migrations contains `migration` (the API applies migrations)."""
+
+# scraper/core/runs.py
+def start_run(conn, run_date: date) -> Run: ...   # upsert pipeline_runs row for the night; status 'running'
+def finish_run(conn, run: Run, *, status: Literal["succeeded", "failed"], stats: dict, error: str | None = None) -> None: ...
+
+# scraper/core/models.py
+@dataclass(frozen=True)
+class Run:
+    id: int
+    run_date: date            # the night, Asia/Kolkata
+
+@dataclass(frozen=True)
+class ChangedDocument:
+    source_id: int
+    sha256: str
+    tier: int
+
+@dataclass(frozen=True)
+class Citation:
+    document_sha256: str
+    page: int | None
+    quote: str
+
+@dataclass(frozen=True)
+class ExtractedFact:
+    entity_type: str
+    entity_id: str
+    field: str
+    value: Any                 # JSON-serialisable; shape per catalog-schema.md
+    effective_from: date | None
+    effective_to: date | None
+    citation: Citation
+
+# Stage results are frozen dataclasses of counts plus the ids later stages need:
+# FetchResult(changed: list[ChangedDocument], unchanged: int, errors: int, skipped: int, signals: int)
+# ExtractResult(fact_ids: list[int], dropped_uncited: int, unverified: int)
+# ReconcileResult(auto_publishable: int, conflicts: int, unchanged: int)
+# PublishResult(published: int, superseded: int, rejected: int, ledger_ids: list[int])
+# LoungeMergeResult(lounges_added: int, aliases_added: int, ambiguous: int)
+# SnapshotResult(version: int, sha256: str, key_id: str)
+
+# scraper/core/llm.py
+@dataclass(frozen=True)
+class LLMResult:
+    content: dict              # parsed JSON reply
+    model: str
+    prompt_tokens: int
+    completion_tokens: int
+
+class LLMClient(Protocol):
+    def complete_json(self, *, system: str, user: str, schema: dict, schema_name: str) -> LLMResult: ...
+
+class OpenRouterClient:        # implements LLMClient against Settings.openrouter_*
+    def __init__(self, settings: Settings, http: httpx.Client | None = None) -> None: ...
+```
+
+### 4.3 Pipeline stages
+
+Every stage takes an open connection and commits its own work in one transaction, so a failed stage leaves the database as it was before that stage. All stages are idempotent for a given run.
+
+| Stage | Signature | Reads | Writes |
+|---|---|---|---|
+| fetch | `fetch_sources(conn, run: Run, *, http: httpx.Client, now: datetime) -> FetchResult` | `sources`, `raw_documents` | `raw_documents`, `source_fetches`, `sources.last_fetched_at / last_changed_at / last_sha256` |
+| extract | `extract_documents(conn, run: Run, changed: Sequence[ChangedDocument], *, llm: LLMClient) -> ExtractResult` | `raw_documents`, `raw_document_pages`, `sources`, `issuers`, `card_products`, `lounge_programmes`, `lounges` | `raw_document_pages`, `extracted_facts` (status `staging`) |
+| reconcile | `reconcile(conn, run: Run) -> ReconcileResult` | `extracted_facts`, `sources` | `extracted_facts.status / status_reason`, `conflicts` |
+| publish | `publish(conn, run: Run, *, now: datetime) -> PublishResult` | `extracted_facts`, `conflicts` | `extracted_facts` (status, dates, `published_at`, `superseded_by`), `change_ledger` |
+| lounges | `merge_lounges(conn, run: Run) -> LoungeMergeResult` | `change_ledger` (this night), `extracted_facts` (published), `lounges`, `lounge_aliases`, `lounge_programmes`, `card_products` | `lounges`, `lounge_aliases`, `programme_lounges`, `card_programmes`, `conflicts` |
+| snapshot | `build_snapshot(conn, run: Run, *, signing_key: Ed25519PrivateKey, now: datetime) -> SnapshotResult \| None` | `issuers`, `card_products`, `lounge_programmes`, `lounges`, `programme_lounges`, `card_programmes`, `senders`, `extracted_facts` (published), `sources`, `source_fetches`, `change_ledger`, `catalog_snapshots` | `catalog_snapshots`, `change_ledger.snapshot_version` |
+| rollback (manual) | `rollback_snapshot(conn, *, to_version: int, reason: str, signing_key: Ed25519PrivateKey, now: datetime) -> int` | `catalog_snapshots` | `catalog_snapshots`, `change_ledger` (`snapshot_rollback`) |
+
+`scraper run` = `start_run` → fetch → extract → reconcile → publish → lounges → snapshot → `finish_run`. Cron runs it nightly (deploy owns the schedule). Other subcommands: `fetch`, `extract`, `reconcile`, `publish`, `lounges`, `snapshot` (single stages against today's run), `rollback --to N --reason TEXT`, `keygen`.
+
+No stage writes `issuers`, `card_products`, `lounge_programmes`, `sources` rows or `senders` (except `sources.last_*`); those come from `db/seeds` and later migrations or seeds. No stage writes `sms_templates` or `template_generation_requests`; those belong to the API.
+
+### 4.4 Stage rules
+
+**fetch.** A source is due if `active` and `last_fetched_at` is null or older than its cadence (1, 7 or 30 days); others get `outcome = 'skipped'`. Store bytes under `sha256(bytes)`; `new` if it differs from `sources.last_sha256`, else `unchanged`. Only `new` documents of tier 1–3 go into `FetchResult.changed`; `new` tier 4 documents count as `signals` and stop there.
+
+**extract.** Writes per-page text to `raw_document_pages` (HTML is page 1). Prompts the LLM with the page text and the known entity ids; asks for facts with a quote and page. Drops a fact with no quote. Sets `tier` from the source and `citation_verified = verify_citation(...)`:
+
+```python
+def verify_citation(quote: str, pages: Mapping[int, str], page: int | None) -> bool:
+    """True if normalise(quote) is a substring of normalise(page text), on the cited page,
+    or on any page when page is None. normalise = Unicode NFC, then every run of
+    whitespace (including non-breaking space) becomes one space, then strip.
+    No case folding, no punctuation changes: the quote must be literal."""
+```
+
+Undated facts get `effective_from = NULL` here.
+
+Entity ids for facts: `issuer` → `issuers.id`; `card_product` → `card_products.id`; `lounge_programme` → `lounge_programmes.id`; `lounge_listing` → `<programme_id>:<location_code>:<normalised name>` with value `{name, location_code, terminal, kind, zone, city}`; `card_programme` → `<card_product_id>:<programme_id>` with value `{rule_series}`. `field` is a dotted snake_case path; the set of fields and their value shapes follow catalog-schema.md.
+
+**reconcile.** For each `staging` fact of this run, in order:
+
+1. `citation_verified = false` → `conflict`, kind `citation_not_found`.
+2. Equal value (jsonb `=`) and equal dates to the published fact covering that period → `rejected`, `status_reason = 'unchanged'`.
+3. Another staging fact of this run for the same entity, field and overlapping period with a different value: same tier → both `conflict` (`same_tier_disagrees`); different tiers → the lower-authority one (higher tier number) becomes `conflict` (`lower_tier_disagrees`, `existing_fact_id` = the other).
+4. Tier 1 → stays `staging` (auto-publishable, even when it changes a published value).
+5. Tier 2 or 3 → `conflict`, kind by comparison with the published fact P for that period: P has lower tier number → `lower_tier_disagrees`; higher → `higher_tier_disagrees`; same → `same_tier_disagrees`; no P → `needs_review`.
+
+Every `conflict` gets one `conflicts` row (`status = 'open'`). After reconcile, `staging` means "publish tonight".
+
+**publish.** Publishes (a) `staging` facts of this run and (b) any `staging`/`conflict` fact with `review_decision = 'approved'`; sets facts with `review_decision = 'rejected'` to `rejected`. For each fact F against the published fact P for the same entity and field that overlaps F's period:
+
+- No P → publish F; ledger `added`.
+- P starts on the same date as F (both null counts) → P becomes `superseded` (`superseded_by = F`); ledger `corrected`.
+- Otherwise, if F has no `effective_from`, set it to the run's night. If P starts before F, set `P.effective_to = F.effective_from`; if P starts after F and F is open-ended, set `F.effective_to = P.effective_from`. Ledger `changed`.
+- If F would leave P split in two (F bounded inside P) → do not publish; open a `needs_review` conflict with detail `would_split_period`.
+
+Ledger rows carry the night, run, old and new value, both fact ids, source, tier, citation and `reason` = `auto_publish_tier1` or `review_approved`.
+
+**lounges.** For each `lounge_listing` fact published tonight: compute `normalise_lounge_name(name)` (NFKD, drop non-ASCII marks, lowercase, `&` → `and`, every non-alphanumeric run → one space, strip); look up `lounge_aliases` by (programme, location code, terminal, normalised name); else match `lounges` by (kind, location code, terminal, normalised name); one match → add alias (`normalised`); no match → create the lounge (id `<location_code lower>-<terminal lower or "x">-<normalised name with "-">`, cut to 80 characters, with `-2`, `-3`… appended on collision) and an `exact` alias; several matches → `conflicts` row `lounge_match_ambiguous`. Then upsert `programme_lounges` with the fact's dates. `card_programme` facts published tonight upsert `card_programmes`.
+
+**snapshot.** Builds the document per catalog-schema.md from published facts and the entity tables, as of tonight, including future-dated facts with their dates. Skips (returns None) when a snapshot exists and no `change_ledger` row has `snapshot_version IS NULL`. New `version` = latest + 1. Serialises once to UTF-8 bytes, signs `sha256(bytes)` (catalog-schema.md section 6), stores `content`, `size_bytes`, `sha256`, `signature`, `key_id` (`SNAPSHOT_KEY_ID`), `schema_version`, `changelog` (the snapshot's own changelog array), `rollback_of` and `run_id`, then stamps the included ledger rows with the version. Ledger reasons map to changelog reasons: `auto_publish_tier1` → `source_changed` (or `new_source` for a source's first document), `review_approved` → `review_approved`, `corrected` rows → `correction`, `snapshot_rollback` → `rollback`.
+
+**rollback.** Reads version `to_version`, re-emits its data as version latest + 1 with `rollback_of = to_version` (header fields such as version and changelog rewritten per catalog-schema.md), signs, stores, and writes a `snapshot_rollback` ledger row stamped with the new version. The next nightly build only runs when new ledger rows exist, so the rollback holds until facts change; fix or reject the bad facts in review before then.
+
+### 4.5 Who signs
+
+The scraper signs at build time with `SNAPSHOT_SIGNING_KEY`; only the scraper container receives that key. The API holds only `SNAPSHOT_PUBLIC_KEY` and `SNAPSHOT_KEY_ID`, verifies before serving, and serves `content` and the stored envelope byte for byte. The app verifies with the public key it ships for that `key_id`.
+
+## 5. Table ownership summary
+
+| Table | Written by | Read by |
+|---|---|---|
+| `issuers`, `card_products`, `lounge_programmes`, `sources`, `senders` | seeds (and `sources.last_*` by fetch) | scraper, api review |
+| `raw_documents`, `source_fetches` | fetch | extract, snapshot, review |
+| `raw_document_pages` | extract | review |
+| `pipeline_runs` | core.runs | all stages, review |
+| `extracted_facts` | extract, reconcile, publish; review sets `review_*` only | reconcile, publish, lounges, snapshot, review |
+| `conflicts` | reconcile, publish, lounges; review resolves | review, publish |
+| `change_ledger` | publish, rollback; snapshot stamps `snapshot_version` | lounges, snapshot, review |
+| `lounges`, `lounge_aliases`, `programme_lounges`, `card_programmes` | lounges stage; review adds manual aliases | snapshot, review |
+| `catalog_snapshots` | snapshot, rollback (insert only; rows immutable) | api catalog, review |
+| `sms_templates` | seeds (`origin = 'curated'`), api templating (insert), api review (status, senders) | api templates |
+| `template_generation_requests` | api templating | api templating, review |
+| `schema_migrations` | api platform migration runner | scraper `require_schema` |
+
+## 6. Database invariants worth knowing
+
+- Catalog ids match `^[a-z0-9][a-z0-9._-]{0,79}$` (catalog.schema.json `id`). Sources have bigint ids; the snapshot renders them as decimal strings.
+- `extracted_facts`: at most one `published` fact per (entity_type, entity_id, field) on any day (exclusion constraint over `daterange(effective_from, effective_to, '[)')`). Published requires `citation_verified` or a review approval. Facts, raw documents, templates and snapshots are never deleted; the ledger is append-only apart from stamping `snapshot_version` once.
+- `sms_templates.version` is assigned by trigger on insert and on any change to `senders`, `priority`, `status` or `description`; callers never set it. Versions strictly increase and may have gaps. Immutable template properties cannot be updated (trigger), and every entry of `senders` must exist in `senders` (trigger).
+- `catalog_snapshots` rows are immutable and each insert must have a higher version than every existing row; `size_bytes` and `sha256` are checked against `content`.
+- `template_generation_requests.scrubbed_text` cannot contain a run of 4+ digits, and `scrubbed_sha256` must equal its hash.

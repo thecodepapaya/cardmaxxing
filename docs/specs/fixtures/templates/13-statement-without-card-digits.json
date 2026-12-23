@@ -1,0 +1,60 @@
+{
+  "fixture_format": 1,
+  "name": "13-statement-without-card-digits",
+  "description": "Statement SMS with no card digits: the instrument is optional for statement_generated.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "uni-cc-statement-v1",
+      "version": 1013,
+      "senders": [
+        "UNICRD"
+      ],
+      "event_type": "statement_generated",
+      "rail": null,
+      "funding_source": "credit_card",
+      "pattern": "^Your Uni Card statement is ready\\. Total amount due INR (?<total>[0-9,]+(?:\\.[0-9]{1,2})?) and minimum due INR (?<min>[0-9,]+(?:\\.[0-9]{1,2})?) by (?<due>[0-9]{1,2} [A-Za-z]{3} [0-9]{4})\\.",
+      "fields": {
+        "total_due": {
+          "group": "total"
+        },
+        "minimum_due": {
+          "group": "min"
+        },
+        "due_date": {
+          "group": "due",
+          "format": "d MMM yyyy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated"
+    }
+  ],
+  "sender": "VM-UNICRD-S",
+  "received_at": "2026-12-18T09:00:00+05:30",
+  "sms": "Your Uni Card statement is ready. Total amount due INR 8,250 and minimum due INR 413 by 7 Jan 2027. Pay via the app.",
+  "expected": {
+    "canonical_text": "Your Uni Card statement is ready. Total amount due INR 8,250 and minimum due INR 413 by 7 Jan 2027. Pay via the app.",
+    "normalized_sender": "UNICRD",
+    "attempts": [
+      {
+        "template_id": "uni-cc-statement-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "uni-cc-statement-v1",
+      "template_version": 1013,
+      "event_type": "statement_generated",
+      "rail": null,
+      "funding_source": "credit_card",
+      "fields": {
+        "total_due": 825000,
+        "minimum_due": 41300,
+        "due_date": "2027-01-07"
+      }
+    }
+  }
+}

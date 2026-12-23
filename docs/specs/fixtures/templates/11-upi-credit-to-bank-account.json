@@ -1,0 +1,72 @@
+{
+  "fixture_format": 1,
+  "name": "11-upi-credit-to-bank-account",
+  "description": "Money received into a bank account over UPI, with balance.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "axis-acct-upi-credit-v1",
+      "version": 1011,
+      "senders": [
+        "AXISBK"
+      ],
+      "event_type": "payment_received",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) credited to A/c XX(?<acct>[0-9]{3,6}) from VPA (?<vpa>[A-Za-z0-9._\\-]+@[A-Za-z0-9.]+) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2})\\. UPI Ref:(?<ref>[0-9]{12})\\. Avl Bal: Rs\\.(?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "account_suffix": {
+          "group": "acct"
+        },
+        "vpa": {
+          "group": "vpa"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yy"
+        },
+        "upi_ref": {
+          "group": "ref"
+        },
+        "available_balance": {
+          "group": "bal"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated"
+    }
+  ],
+  "sender": "AX-AXISBK-S",
+  "received_at": "2026-12-14T18:20:00+05:30",
+  "sms": "Rs.1,000.00 credited to A/c XX4417 from VPA sample.payer@oksbi on 14-12-26. UPI Ref:600412340004. Avl Bal: Rs.19,442.10 -Axis Bank",
+  "expected": {
+    "canonical_text": "Rs.1,000.00 credited to A/c XX4417 from VPA sample.payer@oksbi on 14-12-26. UPI Ref:600412340004. Avl Bal: Rs.19,442.10 -Axis Bank",
+    "normalized_sender": "AXISBK",
+    "attempts": [
+      {
+        "template_id": "axis-acct-upi-credit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "axis-acct-upi-credit-v1",
+      "template_version": 1011,
+      "event_type": "payment_received",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "fields": {
+        "amount": 100000,
+        "account_suffix": "4417",
+        "vpa": "sample.payer@oksbi",
+        "txn_date": "2026-12-14",
+        "upi_ref": "600412340004",
+        "available_balance": 1944210
+      }
+    }
+  }
+}

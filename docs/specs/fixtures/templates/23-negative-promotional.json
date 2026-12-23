@@ -1,0 +1,91 @@
+{
+  "fixture_format": 1,
+  "name": "23-negative-promotional",
+  "description": "Promotional SMS from the bank's -P header; it normalises to the same sender but matches no template.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "hdfc-cc-card-spend-v1",
+      "version": 1001,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Spent Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) On HDFC Bank Card (?<card>[0-9]{4}) At (?<merchant>.+?) On (?<date>[0-9]{4}-[0-9]{2}-[0-9]{2}):(?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "yyyy-MM-dd"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm:ss"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "HDFC credit card swipe or online spend."
+    },
+    {
+      "format_version": 1,
+      "id": "hdfc-cc-refund-v1",
+      "version": 1008,
+      "senders": [
+        "HDFCBK"
+      ],
+      "event_type": "refund",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "refund of Rs (?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) from (?<merchant>.+?) has been credited to your HDFC Bank Credit Card ending (?<card>[0-9]{4}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4})\\.",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd/MM/yyyy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Unanchored pattern: the search finds the match after the greeting."
+    }
+  ],
+  "sender": "VM-HDFCBK-P",
+  "received_at": "2026-12-21T12:00:00+05:30",
+  "sms": "Get a pre-approved loan of up to Rs.5,00,000 on your HDFC Bank Credit Card 4821 at attractive rates! Apply now: https://example.com/x T&C apply",
+  "expected": {
+    "canonical_text": "Get a pre-approved loan of up to Rs.5,00,000 on your HDFC Bank Credit Card 4821 at attractive rates! Apply now: https://example.com/x T&C apply",
+    "normalized_sender": "HDFCBK",
+    "attempts": [
+      {
+        "template_id": "hdfc-cc-card-spend-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "hdfc-cc-refund-v1",
+        "outcome": "no_pattern_match"
+      }
+    ],
+    "match": false
+  }
+}

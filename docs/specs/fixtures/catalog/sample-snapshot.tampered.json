@@ -1,0 +1,1079 @@
+{
+  "schema_version": 1,
+  "snapshot_version": 128,
+  "previous_version": 127,
+  "generated_at": "2026-12-22T21:30:00Z",
+  "datasets": {
+    "card_rules": {
+      "version": 96,
+      "updated_at": "2026-12-22T21:20:00Z"
+    },
+    "lounges": {
+      "version": 41,
+      "updated_at": "2026-12-15T21:20:00Z"
+    }
+  },
+  "issuers": [
+    {
+      "id": "nwb",
+      "name": "Northwind Bank Ltd",
+      "short_name": "Northwind",
+      "typical_grace_days": 18,
+      "website": "https://example.com/northwind",
+      "citations": [
+        {
+          "source_id": "nwb-aurora-mitc",
+          "tier": 1,
+          "url": "https://example.com/northwind/cards/aurora-mitc-2026.pdf",
+          "document_sha256": "c9d123596de60a90b6386b20b6e7e765e7ec07ed9fb3b070dd6dc7bcdcc463c6",
+          "quote": "The Payment Due Date is 18 days from the Statement Date.",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 2
+        }
+      ]
+    },
+    {
+      "id": "lsb",
+      "name": "Lakeshore Bank Ltd",
+      "short_name": "Lakeshore",
+      "typical_grace_days": 20,
+      "website": "https://example.com/lakeshore",
+      "citations": [
+        {
+          "source_id": "lsb-harbor-kfs",
+          "tier": 1,
+          "url": "https://example.com/lakeshore/harbor-key-fact-statement.pdf",
+          "document_sha256": "dcac6da6ec0658dba5a7d986aa17bac361f2ead480524d9aab47d0e414d2d870",
+          "quote": "Interest free period: up to 50 days, payment due 20 days after statement date",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 1
+        }
+      ]
+    },
+    {
+      "id": "mrb",
+      "name": "Meridian Bank Ltd",
+      "short_name": "Meridian",
+      "typical_grace_days": null,
+      "website": "https://example.com/meridian",
+      "citations": [
+        {
+          "source_id": "mrb-compass-benefits",
+          "tier": 1,
+          "url": "https://example.com/meridian/compass-debit-benefits.pdf",
+          "document_sha256": "813339efb36a757a09039d19f5631d23dc89cc79eacd95b0601d73c43b915c4a",
+          "quote": "Meridian Compass Debit Card benefits",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 1
+        }
+      ]
+    }
+  ],
+  "products": [
+    {
+      "id": "nwb-aurora-credit",
+      "issuer_id": "nwb",
+      "name": "Northwind Aurora Credit Card",
+      "short_name": "Northwind Aurora Credit",
+      "kind": "credit",
+      "network": "visa",
+      "digital_only": false,
+      "upi_capable": false,
+      "co_brand": null,
+      "fees": {
+        "joining_paise": 100000,
+        "annual_paise": 100000
+      },
+      "status": "active",
+      "aliases": [
+        "Aurora",
+        "NWB Aurora"
+      ],
+      "citations": [
+        {
+          "source_id": "nwb-aurora-mitc",
+          "tier": 1,
+          "url": "https://example.com/northwind/cards/aurora-mitc-2026.pdf",
+          "document_sha256": "c9d123596de60a90b6386b20b6e7e765e7ec07ed9fb3b070dd6dc7bcdcc463c6",
+          "quote": "Annual fee: Rs. 1,000 plus applicable taxes",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 4
+        }
+      ]
+    },
+    {
+      "id": "nwb-pulse-upi-credit",
+      "issuer_id": "nwb",
+      "name": "Northwind Pulse UPI Credit Card",
+      "short_name": "Northwind Pulse UPI",
+      "kind": "credit",
+      "network": "rupay",
+      "digital_only": true,
+      "upi_capable": true,
+      "co_brand": null,
+      "fees": {
+        "joining_paise": 0,
+        "annual_paise": 0
+      },
+      "status": "active",
+      "aliases": [
+        "Pulse UPI"
+      ],
+      "citations": [
+        {
+          "source_id": "nwb-pulse-page",
+          "tier": 2,
+          "url": "https://example.com/northwind/cards/pulse-upi-credit",
+          "document_sha256": "1d92b07ce0d8cd896673a5453ca0d5eb7239be46b5dadd2a77abf9b8226beaf6",
+          "quote": "A digital RuPay credit card that lives in the Northwind app",
+          "retrieved_at": "2026-12-22T21:05:00Z"
+        }
+      ]
+    },
+    {
+      "id": "lsb-harbor-credit",
+      "issuer_id": "lsb",
+      "name": "Lakeshore Harbor Credit Card",
+      "short_name": "Lakeshore Harbor Credit",
+      "kind": "credit",
+      "network": "mastercard",
+      "digital_only": false,
+      "upi_capable": false,
+      "co_brand": "Harbor Travel",
+      "fees": {
+        "joining_paise": 50000,
+        "annual_paise": 50000
+      },
+      "status": "active",
+      "aliases": [
+        "Harbor"
+      ],
+      "citations": [
+        {
+          "source_id": "lsb-harbor-kfs",
+          "tier": 1,
+          "url": "https://example.com/lakeshore/harbor-key-fact-statement.pdf",
+          "document_sha256": "dcac6da6ec0658dba5a7d986aa17bac361f2ead480524d9aab47d0e414d2d870",
+          "quote": "Joining fee Rs. 500, annual fee Rs. 500",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 1
+        }
+      ]
+    },
+    {
+      "id": "mrb-compass-debit",
+      "issuer_id": "mrb",
+      "name": "Meridian Compass Debit Card",
+      "short_name": "Meridian Compass Debit",
+      "kind": "debit",
+      "network": "visa",
+      "digital_only": false,
+      "upi_capable": false,
+      "co_brand": null,
+      "fees": {
+        "joining_paise": 0,
+        "annual_paise": 29900
+      },
+      "status": "active",
+      "aliases": [],
+      "citations": [
+        {
+          "source_id": "mrb-compass-benefits",
+          "tier": 1,
+          "url": "https://example.com/meridian/compass-debit-benefits.pdf",
+          "document_sha256": "813339efb36a757a09039d19f5631d23dc89cc79eacd95b0601d73c43b915c4a",
+          "quote": "Annual fee Rs. 299",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 2
+        }
+      ]
+    }
+  ],
+  "spend_categories": [
+    {
+      "id": "dining",
+      "name": "Dining"
+    },
+    {
+      "id": "education",
+      "name": "Education"
+    },
+    {
+      "id": "fuel",
+      "name": "Fuel"
+    },
+    {
+      "id": "government",
+      "name": "Government payments"
+    },
+    {
+      "id": "groceries",
+      "name": "Groceries"
+    },
+    {
+      "id": "insurance",
+      "name": "Insurance"
+    },
+    {
+      "id": "online_shopping",
+      "name": "Online shopping"
+    },
+    {
+      "id": "rent",
+      "name": "Rent"
+    },
+    {
+      "id": "travel",
+      "name": "Travel"
+    },
+    {
+      "id": "utilities",
+      "name": "Utilities"
+    },
+    {
+      "id": "wallet_load",
+      "name": "Wallet load"
+    }
+  ],
+  "benefit_rules": [
+    {
+      "id": "nwb-aurora-credit.dom-lounge.v1",
+      "series": "nwb-aurora-credit.dom-lounge",
+      "product_id": "nwb-aurora-credit",
+      "benefit_type": "domestic_airport_lounge",
+      "title": "Domestic airport lounge access",
+      "period": "calendar_quarter",
+      "quota": 2,
+      "spend_gate": {
+        "threshold_paise": 3000000,
+        "measured_over": "previous_period"
+      },
+      "earn": null,
+      "cap": null,
+      "eligible_categories": [],
+      "eligible_merchants": [],
+      "excluded_categories": [
+        "fuel",
+        "rent",
+        "wallet_load",
+        "government",
+        "education",
+        "insurance"
+      ],
+      "upi_spend_counts": true,
+      "delivery": "swipe",
+      "reward_description": null,
+      "effective_from": "2025-04-01",
+      "effective_to": "2026-12-31",
+      "citations": [
+        {
+          "source_id": "nwb-aurora-mitc",
+          "tier": 1,
+          "url": "https://example.com/northwind/cards/aurora-mitc-2026.pdf",
+          "document_sha256": "c9d123596de60a90b6386b20b6e7e765e7ec07ed9fb3b070dd6dc7bcdcc463c6",
+          "quote": "2 complimentary domestic lounge visits per calendar quarter on spends of Rs. 35,000 in the previous calendar quarter",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 6
+        }
+      ]
+    },
+    {
+      "id": "nwb-aurora-credit.dom-lounge.v2",
+      "series": "nwb-aurora-credit.dom-lounge",
+      "product_id": "nwb-aurora-credit",
+      "benefit_type": "domestic_airport_lounge",
+      "title": "Domestic airport lounge access",
+      "period": "calendar_quarter",
+      "quota": 1,
+      "spend_gate": {
+        "threshold_paise": 5000000,
+        "measured_over": "previous_period"
+      },
+      "earn": null,
+      "cap": null,
+      "eligible_categories": [],
+      "eligible_merchants": [],
+      "excluded_categories": [
+        "fuel",
+        "rent",
+        "wallet_load",
+        "government",
+        "education",
+        "insurance"
+      ],
+      "upi_spend_counts": true,
+      "delivery": "voucher",
+      "reward_description": null,
+      "effective_from": "2027-01-01",
+      "effective_to": null,
+      "citations": [
+        {
+          "source_id": "nwb-aurora-mitc",
+          "tier": 1,
+          "url": "https://example.com/northwind/cards/aurora-mitc-2026.pdf",
+          "document_sha256": "c9d123596de60a90b6386b20b6e7e765e7ec07ed9fb3b070dd6dc7bcdcc463c6",
+          "quote": "With effect from 1 January 2027, 1 complimentary domestic lounge visit per calendar quarter on spends of Rs. 50,000 in the previous calendar quarter",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 6
+        }
+      ]
+    },
+    {
+      "id": "nwb-aurora-credit.base-points.v1",
+      "series": "nwb-aurora-credit.base-points",
+      "product_id": "nwb-aurora-credit",
+      "benefit_type": "reward_rate",
+      "title": "2 points per ₹100",
+      "period": "statement_cycle",
+      "quota": null,
+      "spend_gate": null,
+      "earn": {
+        "unit": "points",
+        "points": 2,
+        "per_spend_paise": 10000
+      },
+      "cap": null,
+      "eligible_categories": [],
+      "eligible_merchants": [],
+      "excluded_categories": [
+        "fuel",
+        "rent",
+        "wallet_load",
+        "government",
+        "education",
+        "insurance"
+      ],
+      "upi_spend_counts": true,
+      "delivery": "reward_points",
+      "reward_description": null,
+      "effective_from": "2025-04-01",
+      "effective_to": null,
+      "citations": [
+        {
+          "source_id": "nwb-aurora-mitc",
+          "tier": 1,
+          "url": "https://example.com/northwind/cards/aurora-mitc-2026.pdf",
+          "document_sha256": "c9d123596de60a90b6386b20b6e7e765e7ec07ed9fb3b070dd6dc7bcdcc463c6",
+          "quote": "2 Reward Points for every Rs. 100 spent",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 5
+        }
+      ]
+    },
+    {
+      "id": "nwb-aurora-credit.fee-waiver.v1",
+      "series": "nwb-aurora-credit.fee-waiver",
+      "product_id": "nwb-aurora-credit",
+      "benefit_type": "fee_waiver",
+      "title": "Annual fee waiver",
+      "period": "card_anniversary_year",
+      "quota": null,
+      "spend_gate": {
+        "threshold_paise": 20000000,
+        "measured_over": "current_period"
+      },
+      "earn": null,
+      "cap": null,
+      "eligible_categories": [],
+      "eligible_merchants": [],
+      "excluded_categories": [
+        "fuel",
+        "rent",
+        "wallet_load",
+        "government",
+        "education",
+        "insurance"
+      ],
+      "upi_spend_counts": true,
+      "delivery": "statement_credit",
+      "reward_description": "₹1,000 annual fee reversed",
+      "effective_from": "2025-04-01",
+      "effective_to": null,
+      "citations": [
+        {
+          "source_id": "nwb-aurora-mitc",
+          "tier": 1,
+          "url": "https://example.com/northwind/cards/aurora-mitc-2026.pdf",
+          "document_sha256": "c9d123596de60a90b6386b20b6e7e765e7ec07ed9fb3b070dd6dc7bcdcc463c6",
+          "quote": "Annual fee reversed on annual spends of Rs. 2,00,000 or more",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 4
+        }
+      ]
+    },
+    {
+      "id": "nwb-pulse-upi-credit.cashback.v1",
+      "series": "nwb-pulse-upi-credit.cashback",
+      "product_id": "nwb-pulse-upi-credit",
+      "benefit_type": "cashback",
+      "title": "1% cashback on UPI spend",
+      "period": "statement_cycle",
+      "quota": null,
+      "spend_gate": null,
+      "earn": {
+        "unit": "paise",
+        "rate_bp": 100
+      },
+      "cap": {
+        "amount": 50000
+      },
+      "eligible_categories": [],
+      "eligible_merchants": [],
+      "excluded_categories": [
+        "fuel",
+        "rent",
+        "wallet_load",
+        "government",
+        "education",
+        "insurance"
+      ],
+      "upi_spend_counts": true,
+      "delivery": "statement_credit",
+      "reward_description": null,
+      "effective_from": "2026-01-01",
+      "effective_to": null,
+      "citations": [
+        {
+          "source_id": "nwb-pulse-page",
+          "tier": 2,
+          "url": "https://example.com/northwind/cards/pulse-upi-credit",
+          "document_sha256": "1d92b07ce0d8cd896673a5453ca0d5eb7239be46b5dadd2a77abf9b8226beaf6",
+          "quote": "1% cashback on UPI spends, up to Rs. 500 per statement cycle",
+          "retrieved_at": "2026-12-22T21:05:00Z"
+        }
+      ]
+    },
+    {
+      "id": "lsb-harbor-credit.rail-lounge.v1",
+      "series": "lsb-harbor-credit.rail-lounge",
+      "product_id": "lsb-harbor-credit",
+      "benefit_type": "railway_lounge",
+      "title": "Railway lounge access",
+      "period": "calendar_quarter",
+      "quota": 1,
+      "spend_gate": {
+        "threshold_paise": 7500000,
+        "measured_over": "previous_period"
+      },
+      "earn": null,
+      "cap": null,
+      "eligible_categories": [],
+      "eligible_merchants": [],
+      "excluded_categories": [
+        "fuel",
+        "rent",
+        "wallet_load",
+        "government",
+        "education",
+        "insurance"
+      ],
+      "upi_spend_counts": false,
+      "delivery": "swipe",
+      "reward_description": null,
+      "effective_from": "2026-01-01",
+      "effective_to": null,
+      "citations": [
+        {
+          "source_id": "lsb-harbor-kfs",
+          "tier": 1,
+          "url": "https://example.com/lakeshore/harbor-key-fact-statement.pdf",
+          "document_sha256": "dcac6da6ec0658dba5a7d986aa17bac361f2ead480524d9aab47d0e414d2d870",
+          "quote": "1 complimentary railway lounge visit per quarter on spends of Rs. 75,000 in the previous quarter, excluding UPI transactions",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 3
+        }
+      ]
+    },
+    {
+      "id": "lsb-harbor-credit.intl-lounge.v1",
+      "series": "lsb-harbor-credit.intl-lounge",
+      "product_id": "lsb-harbor-credit",
+      "benefit_type": "international_airport_lounge",
+      "title": "International airport lounge access",
+      "period": "calendar_year",
+      "quota": 2,
+      "spend_gate": null,
+      "earn": null,
+      "cap": null,
+      "eligible_categories": [],
+      "eligible_merchants": [],
+      "excluded_categories": [],
+      "upi_spend_counts": true,
+      "delivery": "swipe",
+      "reward_description": null,
+      "effective_from": "2026-01-01",
+      "effective_to": null,
+      "citations": [
+        {
+          "source_id": "lsb-harbor-kfs",
+          "tier": 1,
+          "url": "https://example.com/lakeshore/harbor-key-fact-statement.pdf",
+          "document_sha256": "dcac6da6ec0658dba5a7d986aa17bac361f2ead480524d9aab47d0e414d2d870",
+          "quote": "2 complimentary international lounge visits per calendar year",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 3
+        }
+      ]
+    },
+    {
+      "id": "lsb-harbor-credit.travel-cashback.v1",
+      "series": "lsb-harbor-credit.travel-cashback",
+      "product_id": "lsb-harbor-credit",
+      "benefit_type": "cashback",
+      "title": "5% cashback on Harbor Travel bookings",
+      "period": "calendar_month",
+      "quota": null,
+      "spend_gate": null,
+      "earn": {
+        "unit": "paise",
+        "rate_bp": 500
+      },
+      "cap": {
+        "amount": 150000
+      },
+      "eligible_categories": [],
+      "eligible_merchants": [
+        "harbor travel"
+      ],
+      "excluded_categories": [
+        "fuel",
+        "rent",
+        "wallet_load",
+        "government",
+        "education",
+        "insurance"
+      ],
+      "upi_spend_counts": true,
+      "delivery": "statement_credit",
+      "reward_description": null,
+      "effective_from": "2026-01-01",
+      "effective_to": null,
+      "citations": [
+        {
+          "source_id": "lsb-harbor-kfs",
+          "tier": 1,
+          "url": "https://example.com/lakeshore/harbor-key-fact-statement.pdf",
+          "document_sha256": "dcac6da6ec0658dba5a7d986aa17bac361f2ead480524d9aab47d0e414d2d870",
+          "quote": "5% cashback on bookings with Harbor Travel, capped at Rs. 1,500 per month",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 2
+        }
+      ]
+    },
+    {
+      "id": "lsb-harbor-credit.milestone-quarter.v1",
+      "series": "lsb-harbor-credit.milestone-quarter",
+      "product_id": "lsb-harbor-credit",
+      "benefit_type": "milestone_reward",
+      "title": "Quarterly ₹1,00,000 milestone",
+      "period": "calendar_quarter",
+      "quota": null,
+      "spend_gate": {
+        "threshold_paise": 10000000,
+        "measured_over": "current_period"
+      },
+      "earn": null,
+      "cap": null,
+      "eligible_categories": [],
+      "eligible_merchants": [],
+      "excluded_categories": [
+        "fuel",
+        "rent",
+        "wallet_load",
+        "government",
+        "education",
+        "insurance"
+      ],
+      "upi_spend_counts": true,
+      "delivery": "voucher",
+      "reward_description": "₹1,000 Harbor Travel voucher",
+      "effective_from": "2026-01-01",
+      "effective_to": null,
+      "citations": [
+        {
+          "source_id": "lsb-harbor-kfs",
+          "tier": 1,
+          "url": "https://example.com/lakeshore/harbor-key-fact-statement.pdf",
+          "document_sha256": "dcac6da6ec0658dba5a7d986aa17bac361f2ead480524d9aab47d0e414d2d870",
+          "quote": "Rs. 1,000 travel voucher on quarterly spends of Rs. 1,00,000",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 2
+        }
+      ]
+    },
+    {
+      "id": "lsb-harbor-credit.fuel-surcharge.v1",
+      "series": "lsb-harbor-credit.fuel-surcharge",
+      "product_id": "lsb-harbor-credit",
+      "benefit_type": "fuel_surcharge_waiver",
+      "title": "1% fuel surcharge waiver",
+      "period": "statement_cycle",
+      "quota": null,
+      "spend_gate": null,
+      "earn": {
+        "unit": "paise",
+        "rate_bp": 100
+      },
+      "cap": {
+        "amount": 25000
+      },
+      "eligible_categories": [
+        "fuel"
+      ],
+      "eligible_merchants": [],
+      "excluded_categories": [],
+      "upi_spend_counts": true,
+      "delivery": "statement_credit",
+      "reward_description": null,
+      "effective_from": "2026-01-01",
+      "effective_to": null,
+      "citations": [
+        {
+          "source_id": "lsb-harbor-kfs",
+          "tier": 1,
+          "url": "https://example.com/lakeshore/harbor-key-fact-statement.pdf",
+          "document_sha256": "dcac6da6ec0658dba5a7d986aa17bac361f2ead480524d9aab47d0e414d2d870",
+          "quote": "1% fuel surcharge waiver, maximum Rs. 250 per statement cycle",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 2
+        }
+      ]
+    },
+    {
+      "id": "lsb-harbor-credit.welcome.v1",
+      "series": "lsb-harbor-credit.welcome",
+      "product_id": "lsb-harbor-credit",
+      "benefit_type": "welcome_benefit",
+      "title": "Welcome travel voucher",
+      "period": "calendar_year",
+      "quota": null,
+      "spend_gate": null,
+      "earn": null,
+      "cap": null,
+      "eligible_categories": [],
+      "eligible_merchants": [],
+      "excluded_categories": [],
+      "upi_spend_counts": true,
+      "delivery": "voucher",
+      "reward_description": "₹500 Harbor Travel voucher on first spend within 30 days",
+      "effective_from": "2026-01-01",
+      "effective_to": null,
+      "citations": [
+        {
+          "source_id": "lsb-harbor-kfs",
+          "tier": 1,
+          "url": "https://example.com/lakeshore/harbor-key-fact-statement.pdf",
+          "document_sha256": "dcac6da6ec0658dba5a7d986aa17bac361f2ead480524d9aab47d0e414d2d870",
+          "quote": "Welcome benefit: Harbor Travel voucher worth Rs. 500 on first spend within 30 days",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 2
+        }
+      ]
+    },
+    {
+      "id": "mrb-compass-debit.dom-lounge.v1",
+      "series": "mrb-compass-debit.dom-lounge",
+      "product_id": "mrb-compass-debit",
+      "benefit_type": "domestic_airport_lounge",
+      "title": "Domestic airport lounge access",
+      "period": "calendar_month",
+      "quota": 1,
+      "spend_gate": {
+        "threshold_paise": 1000000,
+        "measured_over": "previous_period"
+      },
+      "earn": null,
+      "cap": null,
+      "eligible_categories": [],
+      "eligible_merchants": [],
+      "excluded_categories": [
+        "wallet_load"
+      ],
+      "upi_spend_counts": true,
+      "delivery": "voucher",
+      "reward_description": null,
+      "effective_from": "2026-04-01",
+      "effective_to": null,
+      "citations": [
+        {
+          "source_id": "mrb-compass-benefits",
+          "tier": 1,
+          "url": "https://example.com/meridian/compass-debit-benefits.pdf",
+          "document_sha256": "813339efb36a757a09039d19f5631d23dc89cc79eacd95b0601d73c43b915c4a",
+          "quote": "1 domestic lounge visit per month on spends of Rs. 10,000 in the previous month",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 1
+        }
+      ]
+    }
+  ],
+  "lounge_programmes": [
+    {
+      "id": "visa-domestic-lounges",
+      "name": "Visa domestic lounge programme",
+      "operator": "visa",
+      "citations": [
+        {
+          "source_id": "network-lounge-list",
+          "tier": 3,
+          "url": "https://example.com/networks/lounge-programme-list",
+          "document_sha256": "dec2fafafd8b7eaaf2db7d5b948a641ce82811313c61150fcfa3ac19a5fba7dd",
+          "quote": "Visa domestic lounge programme participating lounges",
+          "retrieved_at": "2026-12-22T21:05:00Z"
+        }
+      ]
+    },
+    {
+      "id": "mastercard-lounges",
+      "name": "Mastercard lounge programme",
+      "operator": "mastercard",
+      "citations": [
+        {
+          "source_id": "network-lounge-list",
+          "tier": 3,
+          "url": "https://example.com/networks/lounge-programme-list",
+          "document_sha256": "dec2fafafd8b7eaaf2db7d5b948a641ce82811313c61150fcfa3ac19a5fba7dd",
+          "quote": "Mastercard lounge programme participating lounges",
+          "retrieved_at": "2026-12-22T21:05:00Z"
+        }
+      ]
+    },
+    {
+      "id": "loungeclub",
+      "name": "LoungeClub (sample aggregator)",
+      "operator": "aggregator",
+      "citations": [
+        {
+          "source_id": "loungeclub-list",
+          "tier": 3,
+          "url": "https://example.com/loungeclub/participating-lounges-2026.pdf",
+          "document_sha256": "7a4783475bb5f115fc6f8fb33d76d535fa96729dc72427d6553654c0105c0074",
+          "quote": "LoungeClub participating lounges 2026",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 1
+        }
+      ]
+    },
+    {
+      "id": "railrest",
+      "name": "RailRest railway lounges (sample)",
+      "operator": "aggregator",
+      "citations": [
+        {
+          "source_id": "loungeclub-list",
+          "tier": 3,
+          "url": "https://example.com/loungeclub/participating-lounges-2026.pdf",
+          "document_sha256": "7a4783475bb5f115fc6f8fb33d76d535fa96729dc72427d6553654c0105c0074",
+          "quote": "RailRest executive lounges",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 9
+        }
+      ]
+    }
+  ],
+  "lounges": [
+    {
+      "id": "blr-t1-sky-lounge",
+      "kind": "airport",
+      "name": "Sky Lounge (Domestic)",
+      "normalised_name": "sky lounge",
+      "location_code": "BLR",
+      "city": "Bengaluru",
+      "terminal": "T1",
+      "zone": "domestic",
+      "programme_ids": [
+        "visa-domestic-lounges",
+        "loungeclub"
+      ],
+      "citations": [
+        {
+          "source_id": "loungeclub-list",
+          "tier": 3,
+          "url": "https://example.com/loungeclub/participating-lounges-2026.pdf",
+          "document_sha256": "7a4783475bb5f115fc6f8fb33d76d535fa96729dc72427d6553654c0105c0074",
+          "quote": "Bengaluru T1 Domestic - Sky Lounge",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 2
+        },
+        {
+          "source_id": "network-lounge-list",
+          "tier": 3,
+          "url": "https://example.com/networks/lounge-programme-list",
+          "document_sha256": "dec2fafafd8b7eaaf2db7d5b948a641ce82811313c61150fcfa3ac19a5fba7dd",
+          "quote": "BLR Terminal 1 Sky Lounge",
+          "retrieved_at": "2026-12-22T21:05:00Z"
+        }
+      ]
+    },
+    {
+      "id": "blr-t2-intl-horizon",
+      "kind": "airport",
+      "name": "Horizon International Lounge",
+      "normalised_name": "horizon international lounge",
+      "location_code": "BLR",
+      "city": "Bengaluru",
+      "terminal": "T2",
+      "zone": "international",
+      "programme_ids": [
+        "mastercard-lounges",
+        "loungeclub"
+      ],
+      "citations": [
+        {
+          "source_id": "loungeclub-list",
+          "tier": 3,
+          "url": "https://example.com/loungeclub/participating-lounges-2026.pdf",
+          "document_sha256": "7a4783475bb5f115fc6f8fb33d76d535fa96729dc72427d6553654c0105c0074",
+          "quote": "Bengaluru T2 International - Horizon International Lounge",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 2
+        }
+      ]
+    },
+    {
+      "id": "del-t3-cedar-lounge",
+      "kind": "airport",
+      "name": "Cedar Lounge",
+      "normalised_name": "cedar lounge",
+      "location_code": "DEL",
+      "city": "New Delhi",
+      "terminal": "T3",
+      "zone": "domestic",
+      "programme_ids": [
+        "visa-domestic-lounges",
+        "mastercard-lounges",
+        "loungeclub"
+      ],
+      "citations": [
+        {
+          "source_id": "loungeclub-list",
+          "tier": 3,
+          "url": "https://example.com/loungeclub/participating-lounges-2026.pdf",
+          "document_sha256": "7a4783475bb5f115fc6f8fb33d76d535fa96729dc72427d6553654c0105c0074",
+          "quote": "Delhi T3 Domestic - Cedar Lounge",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 3
+        }
+      ]
+    },
+    {
+      "id": "ndls-railrest",
+      "kind": "railway",
+      "name": "RailRest Executive Lounge",
+      "normalised_name": "railrest executive lounge",
+      "location_code": "NDLS",
+      "city": "New Delhi",
+      "terminal": null,
+      "zone": null,
+      "programme_ids": [
+        "railrest"
+      ],
+      "citations": [
+        {
+          "source_id": "loungeclub-list",
+          "tier": 3,
+          "url": "https://example.com/loungeclub/participating-lounges-2026.pdf",
+          "document_sha256": "7a4783475bb5f115fc6f8fb33d76d535fa96729dc72427d6553654c0105c0074",
+          "quote": "New Delhi (NDLS) Platform 16 - RailRest Executive Lounge",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 9
+        }
+      ]
+    }
+  ],
+  "card_programmes": [
+    {
+      "product_id": "nwb-aurora-credit",
+      "programme_id": "visa-domestic-lounges",
+      "rule_series": "nwb-aurora-credit.dom-lounge",
+      "effective_from": "2025-04-01",
+      "effective_to": "2026-12-31",
+      "citations": [
+        {
+          "source_id": "nwb-aurora-mitc",
+          "tier": 1,
+          "url": "https://example.com/northwind/cards/aurora-mitc-2026.pdf",
+          "document_sha256": "c9d123596de60a90b6386b20b6e7e765e7ec07ed9fb3b070dd6dc7bcdcc463c6",
+          "quote": "accessible through the Visa domestic lounge programme",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 6
+        }
+      ]
+    },
+    {
+      "product_id": "nwb-aurora-credit",
+      "programme_id": "loungeclub",
+      "rule_series": "nwb-aurora-credit.dom-lounge",
+      "effective_from": "2027-01-01",
+      "effective_to": null,
+      "citations": [
+        {
+          "source_id": "nwb-aurora-mitc",
+          "tier": 1,
+          "url": "https://example.com/northwind/cards/aurora-mitc-2026.pdf",
+          "document_sha256": "c9d123596de60a90b6386b20b6e7e765e7ec07ed9fb3b070dd6dc7bcdcc463c6",
+          "quote": "With effect from 1 January 2027, lounge access is through LoungeClub vouchers",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 6
+        }
+      ]
+    },
+    {
+      "product_id": "lsb-harbor-credit",
+      "programme_id": "mastercard-lounges",
+      "rule_series": "lsb-harbor-credit.intl-lounge",
+      "effective_from": "2026-01-01",
+      "effective_to": null,
+      "citations": [
+        {
+          "source_id": "lsb-harbor-kfs",
+          "tier": 1,
+          "url": "https://example.com/lakeshore/harbor-key-fact-statement.pdf",
+          "document_sha256": "dcac6da6ec0658dba5a7d986aa17bac361f2ead480524d9aab47d0e414d2d870",
+          "quote": "International lounges under the Mastercard lounge programme",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 3
+        }
+      ]
+    },
+    {
+      "product_id": "lsb-harbor-credit",
+      "programme_id": "railrest",
+      "rule_series": "lsb-harbor-credit.rail-lounge",
+      "effective_from": "2026-01-01",
+      "effective_to": null,
+      "citations": [
+        {
+          "source_id": "lsb-harbor-kfs",
+          "tier": 1,
+          "url": "https://example.com/lakeshore/harbor-key-fact-statement.pdf",
+          "document_sha256": "dcac6da6ec0658dba5a7d986aa17bac361f2ead480524d9aab47d0e414d2d870",
+          "quote": "Railway lounges operated by RailRest",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 3
+        }
+      ]
+    },
+    {
+      "product_id": "mrb-compass-debit",
+      "programme_id": "loungeclub",
+      "rule_series": "mrb-compass-debit.dom-lounge",
+      "effective_from": "2026-04-01",
+      "effective_to": null,
+      "citations": [
+        {
+          "source_id": "mrb-compass-benefits",
+          "tier": 1,
+          "url": "https://example.com/meridian/compass-debit-benefits.pdf",
+          "document_sha256": "813339efb36a757a09039d19f5631d23dc89cc79eacd95b0601d73c43b915c4a",
+          "quote": "Voucher redeemable at LoungeClub lounges",
+          "retrieved_at": "2026-12-22T21:05:00Z",
+          "page": 1
+        }
+      ]
+    }
+  ],
+  "senders": [
+    {
+      "key": "NWBANK",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBCRD",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBOFR",
+      "issuer_id": "nwb",
+      "kind": "promotional"
+    },
+    {
+      "key": "LKSBNK",
+      "issuer_id": "lsb",
+      "kind": "transactional"
+    },
+    {
+      "key": "LKSCRD",
+      "issuer_id": "lsb",
+      "kind": "service"
+    },
+    {
+      "key": "MRDBNK",
+      "issuer_id": "mrb",
+      "kind": "transactional"
+    }
+  ],
+  "changelog": [
+    {
+      "op": "add",
+      "entity": "benefit_rule",
+      "id": "nwb-aurora-credit.dom-lounge.v2",
+      "summary": "Northwind Aurora Credit: from 1 Jan 2027, 1 domestic lounge visit per quarter (was 2) and the previous-quarter spend gate rises to ₹50,000 (was ₹35,000).",
+      "reason": "source_changed",
+      "citation": {
+        "source_id": "nwb-aurora-mitc",
+        "tier": 1,
+        "url": "https://example.com/northwind/cards/aurora-mitc-2026.pdf",
+        "document_sha256": "c9d123596de60a90b6386b20b6e7e765e7ec07ed9fb3b070dd6dc7bcdcc463c6",
+        "quote": "With effect from 1 January 2027, 1 complimentary domestic lounge visit per calendar quarter on spends of Rs. 50,000 in the previous calendar quarter",
+        "retrieved_at": "2026-12-22T21:05:00Z",
+        "page": 6
+      }
+    },
+    {
+      "op": "update",
+      "entity": "benefit_rule",
+      "id": "nwb-aurora-credit.dom-lounge.v1",
+      "summary": "Northwind Aurora Credit: the current lounge rule now ends on 31 Dec 2026.",
+      "fields": [
+        {
+          "path": "effective_to",
+          "before": null,
+          "after": "2026-12-31"
+        }
+      ],
+      "reason": "source_changed",
+      "citation": {
+        "source_id": "nwb-aurora-mitc",
+        "tier": 1,
+        "url": "https://example.com/northwind/cards/aurora-mitc-2026.pdf",
+        "document_sha256": "c9d123596de60a90b6386b20b6e7e765e7ec07ed9fb3b070dd6dc7bcdcc463c6",
+        "quote": "With effect from 1 January 2027, 1 complimentary domestic lounge visit per calendar quarter on spends of Rs. 50,000 in the previous calendar quarter",
+        "retrieved_at": "2026-12-22T21:05:00Z",
+        "page": 6
+      }
+    },
+    {
+      "op": "add",
+      "entity": "card_programme",
+      "id": "nwb-aurora-credit/loungeclub",
+      "summary": "Northwind Aurora Credit: lounge access moves to LoungeClub vouchers from 1 Jan 2027.",
+      "reason": "source_changed",
+      "citation": {
+        "source_id": "nwb-aurora-mitc",
+        "tier": 1,
+        "url": "https://example.com/northwind/cards/aurora-mitc-2026.pdf",
+        "document_sha256": "c9d123596de60a90b6386b20b6e7e765e7ec07ed9fb3b070dd6dc7bcdcc463c6",
+        "quote": "With effect from 1 January 2027, lounge access is through LoungeClub vouchers",
+        "retrieved_at": "2026-12-22T21:05:00Z",
+        "page": 6
+      }
+    },
+    {
+      "op": "update",
+      "entity": "card_programme",
+      "id": "nwb-aurora-credit/visa-domestic-lounges",
+      "summary": "Northwind Aurora Credit: Visa domestic lounge access ends on 31 Dec 2026.",
+      "fields": [
+        {
+          "path": "effective_to",
+          "before": null,
+          "after": "2026-12-31"
+        }
+      ],
+      "reason": "source_changed"
+    }
+  ]
+}

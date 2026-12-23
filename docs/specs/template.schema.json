@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cc-compare.invalid/specs/template.schema.json",
+  "title": "SMS parsing template, format version 1",
+  "description": "Structural rules only (validator rule T01). Dialect, field-to-event, rail, format and placeholder rules are in template-format.md, rules T02 to T11.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format_version",
+    "id",
+    "version",
+    "senders",
+    "event_type",
+    "rail",
+    "funding_source",
+    "pattern",
+    "fields",
+    "priority",
+    "status",
+    "origin"
+  ],
+  "properties": {
+    "format_version": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{2,63}$" },
+    "version": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "senders": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[A-Z0-9]{2,20}$" }
+    },
+    "event_type": {
+      "enum": [
+        "spend",
+        "refund",
+        "payment_received",
+        "statement_generated",
+        "due_reminder",
+        "balance_update",
+        "fee_charged",
+        "emi_conversion",
+        "reward_points_credited",
+        "lounge_voucher_issued",
+        "terms_change"
+      ]
+    },
+    "rail": { "enum": ["card", "upi", "bank_transfer", "atm", "other", null] },
+    "funding_source": { "enum": ["credit_card", "bank_account"] },
+    "pattern": { "type": "string", "minLength": 1, "maxLength": 1000 },
+    "fields": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "amount": { "$ref": "#/$defs/plainField" },
+        "currency": { "$ref": "#/$defs/plainField" },
+        "card_last4": { "$ref": "#/$defs/plainField" },
+        "account_suffix": { "$ref": "#/$defs/plainField" },
+        "upi_ref": { "$ref": "#/$defs/plainField" },
+        "txn_ref": { "$ref": "#/$defs/plainField" },
+        "vpa": { "$ref": "#/$defs/plainField" },
+        "merchant": { "$ref": "#/$defs/plainField" },
+        "txn_date": { "$ref": "#/$defs/dateField" },
+        "txn_time": { "$ref": "#/$defs/timeField" },
+        "available_balance": { "$ref": "#/$defs/plainField" },
+        "available_limit": { "$ref": "#/$defs/plainField" },
+        "total_outstanding": { "$ref": "#/$defs/plainField" },
+        "total_due": { "$ref": "#/$defs/plainField" },
+        "minimum_due": { "$ref": "#/$defs/plainField" },
+        "due_date": { "$ref": "#/$defs/dateField" },
+        "statement_date": { "$ref": "#/$defs/dateField" },
+        "fee_description": { "$ref": "#/$defs/plainField" },
+        "emi_tenure_months": { "$ref": "#/$defs/plainField" },
+        "emi_amount": { "$ref": "#/$defs/plainField" },
+        "points": { "$ref": "#/$defs/plainField" },
+        "points_balance": { "$ref": "#/$defs/plainField" },
+        "voucher_code": { "$ref": "#/$defs/plainField" },
+        "voucher_count": { "$ref": "#/$defs/plainField" },
+        "valid_until": { "$ref": "#/$defs/dateField" },
+        "effective_date": { "$ref": "#/$defs/dateField" },
+        "product_name": { "$ref": "#/$defs/plainField" }
+      }
+    },
+    "priority": { "type": "integer", "minimum": 0, "maximum": 1000 },
+    "status": { "enum": ["candidate", "active", "withdrawn"] },
+    "origin": { "enum": ["curated", "generated"] },
+    "description": { "type": "string", "maxLength": 500 },
+    "scrubbed_sample": { "type": "string", "minLength": 1, "maxLength": 2000 }
+  },
+  "$defs": {
+    "groupName": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]{0,31}$" },
+    "plainField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["group"],
+      "properties": { "group": { "$ref": "#/$defs/groupName" } }
+    },
+    "dateField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["group", "format"],
+      "properties": {
+        "group": { "$ref": "#/$defs/groupName" },
+        "format": { "type": "string", "pattern": "^[dMyONTHmon \\-/.,']{1,24}$" }
+      }
+    },
+    "timeField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["group", "format"],
+      "properties": {
+        "group": { "$ref": "#/$defs/groupName" },
+        "format": { "type": "string", "pattern": "^[Hhmsa:. ]{1,16}$" }
+      }
+    }
+  }
+}
