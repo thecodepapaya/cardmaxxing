@@ -8,7 +8,7 @@ No code exists yet. The project is in the architecture phase, so there are no bu
 
 ## Temporary build tools (remove at closure)
 
-`.tools/` holds a project-local JDK, Gradle, Gradle cache and Android SDK, installed only so the app can be built here. The user wants all of it deleted once the work is coming to a close: remove the whole `.tools/` directory and tell the user it is gone. Nothing Android-related was installed outside it.
+`.tools/` holds a project-local JDK, Gradle, Gradle cache and Android SDK, installed only so the app can be built here. The user wants all of it deleted once the work is coming to a close: remove the whole `.tools/` directory and tell the user it is gone. One thing landed outside it: the SDK and Gradle tools created `~/.android` (about 7 MB: SDK metadata cache, analytics settings, debug signing key) on 2026-12-23. It did not exist before, so delete it at closure too.
 
 - `JAVA_HOME=/Users/ashutosh/cc_compare/.tools/jdk/Contents/Home`
 - `ANDROID_HOME=/Users/ashutosh/cc_compare/.tools/android-sdk`
