@@ -1,0 +1,20 @@
+# Project notes
+
+Conclusions from idea, context and brainstorming sessions. Skim these to get up to speed, or hand them to an agent as context.
+
+## Index
+
+| Note | What it holds |
+|---|---|
+| [product-scope.md](product-scope.md) | What the app does, and the backlog of feature ideas |
+| [architecture.md](architecture.md) | How the system is put together, and why |
+| [decisions.md](decisions.md) | What is decided, what is only proposed, what is still open |
+| [existing-apps.md](existing-apps.md) | Apps that already cover parts of this, and the gap |
+
+## Conventions
+
+- One note per topic, not per session. Update the existing note when a conclusion changes.
+- Record conclusions and the reasons for them, not the discussion that led there.
+- Every note starts with a "Last updated" date.
+- A choice is only "decided" when the user has said so. Recommendations go under "proposed" in [decisions.md](decisions.md).
+- Add a new note to the index above.
