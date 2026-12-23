@@ -4,10 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -20,10 +18,10 @@ import (
 // in its own transaction, applied here to an empty scratch schema of the given database
 // that is dropped again afterwards.
 //
-// The API applies SEEDS_DIR/*.sql only, while db/seeds keeps its SQL in per-topic
-// subdirectories that the API image flattens (deploy/api.Dockerfile, seeds stage).
-// The seed files are taken in that same flattened order, read from the Dockerfile,
-// and a seed file the flattening would leave out is a failure.
+// The API applies SEEDS_DIR/*.sql only, and the API image bakes in the top-level
+// db/seeds/*.sql unchanged (deploy/api.Dockerfile, seeds stage); the subdirectories
+// of db/seeds hold only inputs. So the seed files are the top-level ones, and a .sql
+// file below the top level is a failure: it would never be applied.
 func CheckDatabase(rep *Report, root, url string) {
 	migs := topLevelSQL(filepath.Join(root, migrationsDir))
 	if len(migs) == 0 {
@@ -33,10 +31,10 @@ func CheckDatabase(rep *Report, root, url string) {
 	if !dirExists(filepath.Join(root, seedsDir)) {
 		rep.Note("%s not found, no seeds loaded", seedsDir)
 	}
-	seeds, missed, how := flattenedSeeds(root)
-	rep.Note("seed files taken %s: %d file(s)", how, len(seeds))
-	for _, f := range missed {
-		rep.Fail("database", rel(root, f), "seed file is below the top level of %s and not in a directory the API image flattens (%s), so it is never applied", seedsDir, apiDockerfile)
+	seeds := topLevelSQL(filepath.Join(root, seedsDir))
+	rep.Note("seed files taken from the top level of %s: %d file(s)", seedsDir, len(seeds))
+	for _, f := range subdirSQL(filepath.Join(root, seedsDir)) {
+		rep.Fail("database", rel(root, f), "seed file is below the top level of %s, which is all the API (and its image) applies, so it is never applied", seedsDir)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -85,52 +83,6 @@ func CheckDatabase(rep *Report, root, url string) {
 	if apply("migration", migs) {
 		apply("seed", seeds)
 	}
-}
-
-const apiDockerfile = "deploy/api.Dockerfile"
-
-// seedDirsRe reads the subdirectory list of the seeds stage:
-//
-//	for d in catalog lounges templates ...; do
-var seedDirsRe = regexp.MustCompile(`(?m)for d in ([A-Za-z0-9_./ \-]+); do`)
-
-// flattenedSeeds returns the seed files in the order the API image applies them:
-// for each subdirectory listed in deploy/api.Dockerfile, its own *.sql files (not
-// recursive), named <10*(i+1)>_<dir with / as ->_<file>, then the top-level files;
-// all sorted by that flattened name as the runner does. missed lists subdirectory
-// seed files that list does not cover. Without the Dockerfile only top-level files
-// are taken, as the bare runner would.
-func flattenedSeeds(root string) (files, missed []string, how string) {
-	sd := filepath.Join(root, seedsDir)
-	type item struct{ name, path string }
-	var items []item
-	covered := map[string]bool{}
-	how = "from the top level of " + seedsDir + " only (" + apiDockerfile + " not found or has no seeds stage)"
-	if b, err := os.ReadFile(filepath.Join(root, apiDockerfile)); err == nil {
-		if m := seedDirsRe.FindSubmatch(b); m != nil {
-			how = "in the order " + apiDockerfile + " flattens them"
-			for i, d := range strings.Fields(string(m[1])) {
-				for _, f := range topLevelSQL(filepath.Join(sd, filepath.FromSlash(d))) {
-					covered[f] = true
-					items = append(items, item{fmt.Sprintf("%d_%s_%s", 10*(i+1), strings.ReplaceAll(d, "/", "-"), filepath.Base(f)), f})
-				}
-			}
-		}
-	}
-	for _, f := range topLevelSQL(sd) {
-		covered[f] = true
-		items = append(items, item{filepath.Base(f), f})
-	}
-	sort.SliceStable(items, func(i, j int) bool { return items[i].name < items[j].name })
-	for _, it := range items {
-		files = append(files, it.path)
-	}
-	for _, f := range subdirSQL(sd) {
-		if !covered[f] {
-			missed = append(missed, f)
-		}
-	}
-	return files, missed, how
 }
 
 func applyInTx(ctx context.Context, conn *pgx.Conn, sqlText string) error {

@@ -23,8 +23,8 @@ api-build:                                ## build api/bin/server
 	cd api && go build -o bin/server ./cmd/server
 api-test:
 	cd api && go test ./...
-api-run: seeds                            ## run API locally; needs env (see deploy/.env.example) e.g. `set -a; . deploy/.env; set +a`
-	cd api && MIGRATIONS_DIR=$(CURDIR)/db/migrations SEEDS_DIR=$(SEEDS_FLAT) go run ./cmd/server
+api-run:                                  ## run API locally; needs env (see deploy/.env.example) e.g. `set -a; . deploy/.env; set +a`
+	cd api && MIGRATIONS_DIR=$(CURDIR)/db/migrations SEEDS_DIR=$(CURDIR)/db/seeds go run ./cmd/server
 
 # ---- Python scraper ----
 scraper-build:
@@ -46,10 +46,11 @@ db-up:                                    ## throwaway Postgres on localhost:543
 db-down:
 	-docker rm -f cardcatalog-dev-db
 
-# The API applies SEEDS_DIR/*.sql only (no subdirectories); db/seeds keeps SQL in
-# per-topic subdirectories. This writes the same flattened set the API image uses.
+# The API applies SEEDS_DIR/*.sql only (no subdirectories). The seed SQL is generated
+# at the top level of db/seeds (db/seeds/README.md); this exports exactly the files the
+# API image bakes in, through the image's own seeds-export stage.
 SEEDS_FLAT     ?= $(CURDIR)/deploy/build/seeds
-seeds:                                    ## flatten db/seeds/**.sql into deploy/build/seeds (what the API image bakes in)
+seeds:                                    ## export the seed files the API image bakes in (db/seeds/*.sql) to deploy/build/seeds
 	rm -rf $(SEEDS_FLAT)
 	docker build -q -f deploy/api.Dockerfile --target seeds-export --output type=local,dest=$(SEEDS_FLAT) . >/dev/null
 	@ls -1 $(SEEDS_FLAT)

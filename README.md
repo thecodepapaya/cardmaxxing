@@ -40,7 +40,7 @@ make api-run      # public :8080, review page 127.0.0.1:8081
 make api-test
 ```
 
-The API's runner applies `SEEDS_DIR/*.sql` only, but `db/seeds/` keeps its SQL in subdirectories (`catalog/`, `lounges/`, `templates/`, `templates-more/banks/`, `templates-more/cards/`). The `seeds` stage of `deploy/api.Dockerfile` flattens them, in that order, into the image's `/app/db/seeds` as `<10..50>_<dir>_<file>.sql`; `make seeds` writes the same set to `deploy/build/seeds`, and `make api-run` points `SEEDS_DIR` there. A new seed file in one of those directories is picked up on the next image build; a new seed directory must be added to the list in `deploy/api.Dockerfile`.
+The API's runner applies `SEEDS_DIR/*.sql` only. The seed SQL is generated at the top level of `db/seeds/` (`0100`–`0140_catalog_*.sql`, `0200_lounges.sql`, `0300_sms_senders_templates.sql`; see `db/seeds/README.md`), and its subdirectories hold only inputs. The `seeds` stage of `deploy/api.Dockerfile` copies those top-level files unchanged into the image's `/app/db/seeds`; `make seeds` exports the same files to `deploy/build/seeds`, and `make api-run` points `SEEDS_DIR` at `db/seeds` directly.
 
 Scraper (needs `OPENROUTER_API_KEY`, `SNAPSHOT_SIGNING_KEY`, `SNAPSHOT_KEY_ID`; run the API once first so migrations exist):
 

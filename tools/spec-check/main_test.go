@@ -585,31 +585,6 @@ func TestInvalidFixtureMustSayInvalid(t *testing.T) {
 	expectFail(t, Run(root, ""), "template-invalid", "expected.valid")
 }
 
-func TestFlattenedSeedsFollowDockerfile(t *testing.T) {
-	root := tempRoot(t)
-	write(t, root, apiDockerfile, "RUN for d in catalog lounges templates-more/banks; do \\\n echo; done\n")
-	write(t, root, seedsDir+"/zz_top.sql", "select 1;")
-	write(t, root, seedsDir+"/lounges/l.sql", "select 1;")
-	write(t, root, seedsDir+"/catalog/b.sql", "select 1;")
-	write(t, root, seedsDir+"/catalog/a.sql", "select 1;")
-	write(t, root, seedsDir+"/templates-more/banks/banks.sql", "select 1;")
-	write(t, root, seedsDir+"/templates-more/cards/cards.sql", "select 1;")
-	write(t, root, seedsDir+"/catalog/deeper/x.sql", "select 1;")
-	files, missed, _ := flattenedSeeds(root)
-	var got []string
-	for _, f := range files {
-		got = append(got, rel(root, f))
-	}
-	want := []string{seedsDir + "/catalog/a.sql", seedsDir + "/catalog/b.sql", seedsDir + "/lounges/l.sql",
-		seedsDir + "/templates-more/banks/banks.sql", seedsDir + "/zz_top.sql"}
-	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Errorf("order: got %v want %v", got, want)
-	}
-	if len(missed) != 2 {
-		t.Errorf("missed: got %v, want cards.sql and deeper/x.sql", missed)
-	}
-}
-
 func TestSeedJSONKind(t *testing.T) {
 	cases := map[string]string{
 		`{"samples_format":1,"samples":[]}`:                   "sample messages",
@@ -654,7 +629,7 @@ func TestContractReviewAlignment(t *testing.T) {
 	pat := `^Spent Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) on card XX(?<card>[0-9]{4}) at (?<m>.+?)\\.`
 	fl := `{"amount":{"group":"amt"},"card_last4":{"group":"card"},"merchant":{"group":"m"}}`
 	cases := map[string]string{
-		"Spent Rs.{AMT} on card XX{CARD4} at {MERCHANT}. {FOO}":  "",
+		"Spent Rs.{AMT} on card XX{CARD4} at {MERCHANT}. {FOO}":   "",
 		"Spent Rs.{AMT} on card XX{CARD4} at AMAZON.":             "",
 		"Spent Rs.{AMT} on card XX{CARD4} at {MERCHANT}. {NUM:x}": "T10",
 		"Spent Rs.{AMT} on card XX{CARD4} at {MERCHANT}. {DATE}":  "T10",

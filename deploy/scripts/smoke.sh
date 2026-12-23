@@ -108,7 +108,7 @@ for f in db/migrations/*.sql; do
   n="$(basename "$f" .sql)"
   printf '%s\n' "$APPLIED" | grep -qx "$n" && pass "migration $n applied" || fail "migration $n not applied"
 done
-# The seed files baked into the API image (flattened by the seeds stage of api.Dockerfile).
+# The seed files baked into the API image (db/seeds/*.sql, the seeds stage of api.Dockerfile).
 SEEDS="$(ls -1 "$WORK/seeds")"
 [ -n "$SEEDS" ] || fail "no seed files in the image"
 for f in $SEEDS; do
