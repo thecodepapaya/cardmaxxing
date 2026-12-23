@@ -22,7 +22,9 @@ class Renderer(Protocol):
 
 
 class PlaywrightRenderer:
-    def __init__(self, user_agent: str = "cardcatalog-scraper/1.0", timeout_ms: int = 45_000) -> None:
+    def __init__(
+        self, user_agent: str = "cardcatalog-scraper/1.0", timeout_ms: int = 45_000
+    ) -> None:
         self.user_agent = user_agent
         self.timeout_ms = timeout_ms
 
@@ -49,7 +51,9 @@ def playwright_available() -> bool:
     return importlib.util.find_spec("playwright") is not None
 
 
-def default_renderer(env: Mapping[str, str] = os.environ, user_agent: str = "cardcatalog-scraper/1.0") -> Renderer | None:
+def default_renderer(
+    env: Mapping[str, str] = os.environ, user_agent: str = "cardcatalog-scraper/1.0"
+) -> Renderer | None:
     if env.get("SCRAPER_ENABLE_PLAYWRIGHT", "") not in {"1", "true", "yes"}:
         return None
     if not playwright_available():

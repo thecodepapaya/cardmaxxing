@@ -224,7 +224,7 @@ class RealDataTest(unittest.TestCase):
         cls.ds = bs.build(HERE)
 
     def test_outputs_are_up_to_date(self):
-        self.assertEqual((HERE / "lounges_seed.sql").read_text(encoding="utf-8"), bs.render_sql(self.ds))
+        self.assertEqual(bs.SQL_OUT.read_text(encoding="utf-8"), bs.render_sql(self.ds))
         self.assertEqual((HERE / "merged-lounges.csv").read_text(encoding="utf-8"), bs.render_csv(self.ds))
 
     def test_every_list_has_provenance(self):

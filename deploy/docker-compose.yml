@@ -86,6 +86,7 @@ services:
       SNAPSHOT_SIGNING_KEY: ${SNAPSHOT_SIGNING_KEY:-}   # presence is checked by nightly.sh before the run
       SNAPSHOT_KEY_ID: ${SNAPSHOT_KEY_ID:?set SNAPSHOT_KEY_ID}
       SCRAPER_USER_AGENT: ${SCRAPER_USER_AGENT:-cardcatalog-scraper/1.0}
+      SCRAPER_ENABLE_PLAYWRIGHT: ${SCRAPER_ENABLE_PLAYWRIGHT:-}   # no effect unless playwright is added to the image
       LOG_LEVEL: ${LOG_LEVEL:-info}
     command: ["run"]
 

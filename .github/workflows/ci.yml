@@ -180,7 +180,8 @@ jobs:
           --health-cmd "pg_isready -U app -d spec_check"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      DATABASE_URL: postgres://app:ci-only-password@localhost:5432/spec_check?sslmode=disable
+      # tools/spec-check reads this name (or -db); without it the migration and seed checks are skipped.
+      SPEC_CHECK_DATABASE_URL: postgres://app:ci-only-password@localhost:5432/spec_check?sslmode=disable
     steps:
       - uses: actions/checkout@v7.0.1
         with:

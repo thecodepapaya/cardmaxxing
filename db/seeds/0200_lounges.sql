@@ -3,7 +3,7 @@
 -- Do not edit by hand; edit the inputs and re-run the script.
 --
 -- Safe to apply more than once: every insert skips rows that already exist.
--- Contains no BEGIN/COMMIT; the API's migration runner and load.sh each wrap it
+-- Contains no BEGIN/COMMIT; the API's migration runner and db/seeds/load.sh each wrap it
 -- in one transaction. No personal data.
 --
 -- Seeded lounges are a matching baseline, not catalog content: the snapshot leaves

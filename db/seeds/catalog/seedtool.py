@@ -47,8 +47,9 @@ TIER_BY_TYPE = {
 URL_STATUSES = {"ok", "blocked", "linked"}
 QUOTA_TYPES = {"domestic_airport_lounge", "international_airport_lounge", "railway_lounge"}
 
-# Generated SQL files, in apply order. Names sort after any shared seed that a
-# future top-level db/seeds/*.sql might need first.
+# Generated SQL files, in apply order. They are written to the top level of db/seeds
+# (SEEDS_DIR), where every loader applies them in lexical order: 01xx catalog, 02xx
+# lounges, 03xx SMS senders and templates (db/seeds/README.md).
 SQL_FILES = [
     "0100_catalog_spend_categories.sql",
     "0110_catalog_issuers.sql",
@@ -57,7 +58,7 @@ SQL_FILES = [
     "0140_catalog_sources.sql",
 ]
 
-SEEDS_ROOT = REPO / "db" / "seeds"  # SEEDS_DIR default (server-interfaces.md 3.2)
+SEEDS_ROOT = REPO / "db" / "seeds"  # SEEDS_DIR default (server-interfaces.md 3.2); the SQL lives here
 
 SNAPSHOT_OPEN_START = "2000-01-01"  # how the snapshot renders a NULL effective_from
 
@@ -575,7 +576,7 @@ def _half_open(inclusive_to: str | None) -> str | None:
 
 
 def expected_outputs(seed: dict[str, Any], rules: list[dict[str, Any]]) -> dict[Path, str]:
-    out = {HERE / name: text for name, text in generate_sql(seed).items()}
+    out = {SEEDS_ROOT / name: text for name, text in generate_sql(seed).items()}
     out[FACTS_FILE] = generate_facts(seed, rules)
     return out
 
@@ -585,12 +586,9 @@ def expected_outputs(seed: dict[str, Any], rules: list[dict[str, Any]]) -> dict[
 # ---------------------------------------------------------------------------
 
 def record_name(sql_file: str) -> str:
-    """schema_migrations name: 'seed:' + the path relative to SEEDS_DIR without '.sql'.
-
-    For a top-level file this is exactly the runner's 'seed:<filename>' (server-interfaces.md 3.2 step 4);
-    for these files it is 'seed:catalog/<name>', which is what a runner that walks subdirectories by
-    relative path would record. See README.md for the open question of how the runner reaches them."""
-    return "seed:" + (HERE / sql_file).relative_to(SEEDS_ROOT).with_suffix("").as_posix()
+    """schema_migrations name: 'seed:' + the file name without '.sql', exactly as the API runner
+    records a top-level SEEDS_DIR file (server-interfaces.md 3.2 step 4)."""
+    return "seed:" + (SEEDS_ROOT / sql_file).relative_to(SEEDS_ROOT).with_suffix("").as_posix()
 
 
 MIGRATIONS_TABLE = """CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -614,7 +612,7 @@ def load(database_url: str, seed: dict[str, Any]) -> dict[str, int]:
                     if done:
                         applied[name] = 0
                         continue
-                    conn.execute((HERE / name).read_text(encoding="utf-8"))
+                    conn.execute((SEEDS_ROOT / name).read_text(encoding="utf-8"))
                     conn.execute("INSERT INTO schema_migrations (name) VALUES (%s)", (record,))
                     applied[name] = 1
         finally:

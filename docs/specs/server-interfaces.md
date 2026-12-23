@@ -39,6 +39,7 @@ Where this file and one of those specs disagree about a shape they own, that spe
 | `TEMPLATE_DAILY_CAP` | api | no | `200` | Model calls per India-time day, across all clients |
 | `LOG_LEVEL` | api, scraper | no | `info` | `debug`, `info`, `warn`, `error` |
 | `SCRAPER_USER_AGENT` | scraper | no | `cardcatalog-scraper/1.0` | Generic; never contains personal contact details |
+| `SCRAPER_ENABLE_PLAYWRIGHT` | scraper | no | empty (off) | `1`, `true` or `yes` lets fetch render HTML through Playwright when that optional package is installed (it is not a declared dependency); otherwise fetch uses plain HTTP |
 
 Signing follows catalog-schema.md section 6: algorithm `ed25519-sha256`, i.e. Ed25519 (RFC 8032, pure) over the 32-byte SHA-256 digest of the exact snapshot bytes, signature encoded base64 standard padded (88 chars). `scraper keygen --key-id LABEL` prints a fresh pair in these formats. The test key in `fixtures/catalog/test-signing-key.json` is for tests only.
 
@@ -403,12 +404,12 @@ Every stage takes an open connection and commits its own work in one transaction
 
 | Stage | Signature | Reads | Writes |
 |---|---|---|---|
-| fetch | `fetch_sources(conn, run: Run, *, http: httpx.Client, now: datetime) -> FetchResult` | `sources`, `raw_documents` | `raw_documents`, `source_fetches`, `sources.last_fetched_at / last_changed_at / last_sha256` |
-| extract | `extract_documents(conn, run: Run, changed: Sequence[ChangedDocument], *, llm: LLMClient) -> ExtractResult` | `raw_documents`, `raw_document_pages`, `sources`, `issuers`, `card_products`, `lounge_programmes`, `lounges` | `raw_document_pages`, `extracted_facts` (status `staging`) |
+| fetch | `fetch_sources(conn, run: Run, *, http: httpx.Client, now: datetime) -> FetchResult` | `sources`, `raw_documents`, `source_fetches` (this run) | `raw_documents`, `source_fetches`, `sources.last_fetched_at / last_changed_at / last_sha256 / last_text_sha256` (0002) |
+| extract | `extract_documents(conn, run: Run, changed: Sequence[ChangedDocument], *, llm: LLMClient) -> ExtractResult` | `raw_documents`, `raw_document_pages`, `sources`, `issuers`, `card_products`, `lounge_programmes`, `lounges`, `spend_categories` | `raw_document_pages`, `extracted_facts` (status `staging`) |
 | reconcile | `reconcile(conn, run: Run) -> ReconcileResult` | `extracted_facts`, `sources` | `extracted_facts.status / status_reason`, `conflicts` |
-| publish | `publish(conn, run: Run, *, now: datetime) -> PublishResult` | `extracted_facts`, `conflicts` | `extracted_facts` (status, dates, `published_at`, `superseded_by`), `change_ledger` |
+| publish | `publish(conn, run: Run, *, now: datetime) -> PublishResult` | `extracted_facts`, `conflicts` | `extracted_facts` (status, `status_reason`, dates, `published_at`, `superseded_by`; a fact held back for review gets `review_decision`/`reviewed_at` cleared), `change_ledger`, `conflicts` (`needs_review`, see below) |
 | lounges | `merge_lounges(conn, run: Run) -> LoungeMergeResult` | `change_ledger` (this night), `extracted_facts` (published), `lounges`, `lounge_aliases`, `lounge_programmes`, `card_products` | `lounges`, `lounge_aliases`, `programme_lounges`, `card_programmes`, `conflicts` |
-| snapshot | `build_snapshot(conn, run: Run, *, signing_key: Ed25519PrivateKey, now: datetime) -> SnapshotResult \| None` | `issuers`, `card_products`, `lounge_programmes`, `lounges`, `programme_lounges`, `card_programmes`, `senders`, `spend_categories`, `extracted_facts` (published), `sources`, `source_fetches`, `change_ledger`, `catalog_snapshots` | `catalog_snapshots`, `change_ledger.snapshot_version` |
+| snapshot | `build_snapshot(conn, run: Run, *, signing_key: Ed25519PrivateKey, now: datetime) -> SnapshotResult \| None` | `issuers`, `card_products`, `lounge_programmes`, `lounges`, `programme_lounges`, `card_programmes`, `senders`, `spend_categories`, `extracted_facts` (published), `sources`, `source_fetches`, `raw_documents` (`first_seen_at`), `change_ledger`, `catalog_snapshots` | `catalog_snapshots`, `change_ledger.snapshot_version` |
 | rollback (manual) | `rollback_snapshot(conn, *, to_version: int, reason: str, signing_key: Ed25519PrivateKey, now: datetime) -> int` | `catalog_snapshots` | `catalog_snapshots`, `change_ledger` (`snapshot_rollback`) |
 
 `scraper run` = `start_run` → fetch → extract → reconcile → publish → lounges → snapshot → `finish_run`. Cron runs it nightly (deploy owns the schedule). Other subcommands: `fetch`, `extract`, `reconcile`, `publish`, `lounges`, `snapshot` (single stages against today's run), `rollback --to N --reason TEXT`, `keygen`.

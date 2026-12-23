@@ -169,9 +169,10 @@ def test_every_verified_figure_appears_in_a_quote(seed):
 
 
 def test_record_names_match_the_runner_convention():
-    assert seedtool.record_name("0100_catalog_spend_categories.sql") == "seed:catalog/0100_catalog_spend_categories"
-    # Catalog records must sort before the lounge seed, which relies on rupay-lounge and priority-pass.
-    assert seedtool.record_name(seedtool.SQL_FILES[-1]) < "seed:lounges/"
+    assert seedtool.record_name("0100_catalog_spend_categories.sql") == "seed:0100_catalog_spend_categories"
+    # Catalog files must sort before the lounge seed (0200_lounges), which relies on rupay-lounge and priority-pass.
+    assert seedtool.SQL_FILES == sorted(seedtool.SQL_FILES)
+    assert seedtool.SQL_FILES[-1] < "0200_lounges.sql"
 
 
 def test_sql_literals_escape_quotes():
@@ -243,7 +244,7 @@ def test_sql_files_apply_cleanly_a_second_time(seed):
 
     with psycopg.connect(DB_URL) as conn:
         for name in seedtool.SQL_FILES:
-            conn.execute((HERE / name).read_text(encoding="utf-8"))
+            conn.execute((seedtool.SEEDS_ROOT / name).read_text(encoding="utf-8"))
         conn.commit()
         assert conn.execute("SELECT count(*) FROM issuers WHERE id = ANY(%s)",
                             ([i["id"] for i in seed["issuers"]],)).fetchone()[0] == len(seed["issuers"])

@@ -102,16 +102,35 @@ def fetch_pg_url() -> Iterator[str]:
         pytest.skip("docker is not available")
     name = f"fetchtest-{uuid.uuid4().hex[:8]}"
     run = subprocess.run(
-        ["docker", "run", "-d", "--rm", "--name", name, "-e", "POSTGRES_PASSWORD=pw",
-         "-e", "POSTGRES_DB=t", "-p", "127.0.0.1::5432", "postgres:18-alpine"],
-        capture_output=True, text=True,
+        [
+            "docker",
+            "run",
+            "-d",
+            "--rm",
+            "--name",
+            name,
+            "-e",
+            "POSTGRES_PASSWORD=pw",
+            "-e",
+            "POSTGRES_DB=t",
+            "-p",
+            "127.0.0.1::5432",
+            "postgres:18-alpine",
+        ],
+        capture_output=True,
+        text=True,
     )
     if run.returncode != 0:
         pytest.skip(f"cannot start postgres: {run.stderr.strip()}")
     try:
-        port = subprocess.run(
-            ["docker", "port", name, "5432/tcp"], capture_output=True, text=True, check=True
-        ).stdout.strip().splitlines()[0].rsplit(":", 1)[1]
+        port = (
+            subprocess.run(
+                ["docker", "port", name, "5432/tcp"], capture_output=True, text=True, check=True
+            )
+            .stdout.strip()
+            .splitlines()[0]
+            .rsplit(":", 1)[1]
+        )
         url = f"postgresql://postgres:pw@127.0.0.1:{port}/t"
         deadline = time.time() + 60
         while True:

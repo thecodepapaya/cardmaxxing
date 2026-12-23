@@ -16,29 +16,101 @@ from html.parser import HTMLParser
 # Elements whose whole subtree is dropped. Deliberately conservative: header, footer,
 # aside, form and button can carry real fee and benefit text, so they are not here.
 _SKIP = {
-    "script", "style", "noscript", "template", "svg", "canvas", "iframe",
-    "nav", "select", "head", "title", "meta", "link",
+    "script",
+    "style",
+    "noscript",
+    "template",
+    "svg",
+    "canvas",
+    "iframe",
+    "nav",
+    "select",
+    "head",
+    "title",
+    "meta",
+    "link",
 }
 # header/footer are page chrome only as direct children of body (or the document root).
 _PAGE_LEVEL_CHROME = {"header", "footer"}
 _ROOTS = {"body", "html"}
 _CHROME_ROLES = {"navigation", "banner", "contentinfo"}
-_VOID = {"br", "hr", "img", "input", "meta", "link", "area", "base", "col", "embed",
-         "source", "track", "wbr", "param"}
+_VOID = {
+    "br",
+    "hr",
+    "img",
+    "input",
+    "meta",
+    "link",
+    "area",
+    "base",
+    "col",
+    "embed",
+    "source",
+    "track",
+    "wbr",
+    "param",
+}
 # Elements that start and end a line of text.
 _BLOCK = {
-    "p", "div", "section", "article", "main", "ul", "ol", "li", "table", "tr",
-    "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "dl", "dt", "dd",
-    "figure", "figcaption", "caption", "thead", "tbody", "tfoot", "br", "hr", "details", "summary",
+    "p",
+    "div",
+    "section",
+    "article",
+    "main",
+    "ul",
+    "ol",
+    "li",
+    "table",
+    "tr",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "blockquote",
+    "pre",
+    "dl",
+    "dt",
+    "dd",
+    "figure",
+    "figcaption",
+    "caption",
+    "thead",
+    "tbody",
+    "tfoot",
+    "br",
+    "hr",
+    "details",
+    "summary",
 }
 _CELL = {"td", "th"}
 # Whole class/id tokens that mark page chrome. Compound names such as card-header or
 # table-header are content and must not match, so tokens are compared exactly.
-_CHROME_TOKENS = frozenset({
-    "nav", "navbar", "navigation", "main-nav", "global-nav", "site-nav", "breadcrumb",
-    "breadcrumbs", "cookie", "cookies", "cookie-banner", "cookie-consent", "cookie-notice",
-    "consent", "popup", "modal", "newsletter", "skip-link", "site-header", "site-footer",
-})
+_CHROME_TOKENS = frozenset(
+    {
+        "nav",
+        "navbar",
+        "navigation",
+        "main-nav",
+        "global-nav",
+        "site-nav",
+        "breadcrumb",
+        "breadcrumbs",
+        "cookie",
+        "cookies",
+        "cookie-banner",
+        "cookie-consent",
+        "cookie-notice",
+        "consent",
+        "popup",
+        "modal",
+        "newsletter",
+        "skip-link",
+        "site-header",
+        "site-footer",
+    }
+)
 # Short lines that are only a "last updated"-style stamp. The remainder must be a bare
 # date or time (checked in _is_volatile), so real sentences that begin the same way stay.
 _STAMP_PREFIX = re.compile(

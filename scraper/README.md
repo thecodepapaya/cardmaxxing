@@ -45,6 +45,7 @@ uv run python -m scraper --help   # same CLI
 | `SNAPSHOT_SIGNING_KEY` | `run`, `snapshot`, `rollback` | base64 of the 32-byte Ed25519 seed |
 | `SNAPSHOT_KEY_ID` | `run`, `snapshot`, `rollback` | |
 | `SCRAPER_USER_AGENT` | | `cardcatalog-scraper/1.0` |
+| `SCRAPER_ENABLE_PLAYWRIGHT` | `1` renders HTML through Playwright, if installed | off |
 | `LOG_LEVEL` | | `info` |
 
 ## Tests and lint

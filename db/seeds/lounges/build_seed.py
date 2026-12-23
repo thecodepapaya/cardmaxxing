@@ -6,7 +6,7 @@ Inputs:  sources.json (programmes and list metadata) and lists/*.csv (one file p
          Lists may belong to programmes and documents that db/seeds/catalog registers
          (sources.json external_programmes, list source_owner "catalog"); the SQL then
          checks that the catalog seed ran first and inserts no sources row for them.
-Outputs: lounges_seed.sql   rows for lounge_programmes, sources, lounges,
+Outputs: ../0200_lounges.sql  rows for lounge_programmes, sources, lounges,
                             lounge_aliases and programme_lounges (db/migrations/0001_init.sql)
          merged-lounges.csv the merged lounge database, for review
 
@@ -35,6 +35,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+# The SQL is written to the top level of db/seeds, where every loader applies it after
+# the catalog seed (01xx) and before the SMS seed (03xx); see db/seeds/README.md.
+SQL_OUT = HERE.parent / "0200_lounges.sql"
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
 LOCATION_RE = re.compile(r"^[A-Z]{2,5}$")
@@ -381,7 +384,7 @@ def render_sql(ds: Dataset) -> str:
     w("-- Do not edit by hand; edit the inputs and re-run the script.\n")
     w("--\n")
     w("-- Safe to apply more than once: every insert skips rows that already exist.\n")
-    w("-- Contains no BEGIN/COMMIT; the API's migration runner and load.sh each wrap it\n")
+    w("-- Contains no BEGIN/COMMIT; the API's migration runner and db/seeds/load.sh each wrap it\n")
     w("-- in one transaction. No personal data.\n")
     w("--\n")
     w("-- Seeded lounges are a matching baseline, not catalog content: the snapshot leaves\n")
@@ -483,7 +486,7 @@ def main(argv: list[str]) -> int:
         print(f"build_seed: {e}", file=sys.stderr)
         return 2
     outputs = {
-        HERE / "lounges_seed.sql": render_sql(ds),
+        SQL_OUT: render_sql(ds),
         HERE / "merged-lounges.csv": render_csv(ds),
     }
     stale = [p.name for p, text in outputs.items()

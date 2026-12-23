@@ -32,25 +32,50 @@ def new_run(conn, day: date = date(2026, 12, 24)) -> Run:
 
 
 TYPE_TIER = {
-    "issuer_document": 1, "issuer_page": 2, "network_page": 3,
-    "lounge_programme_page": 3, "community": 4,
+    "issuer_document": 1,
+    "issuer_page": 2,
+    "network_page": 3,
+    "lounge_programme_page": 3,
+    "community": 4,
 }
 
 
-def add_source(conn, url, *, source_type="issuer_page", fmt="html", cadence="daily",
-               active=True, last_fetched_at=None, last_sha256=None) -> int:
+def add_source(
+    conn,
+    url,
+    *,
+    source_type="issuer_page",
+    fmt="html",
+    cadence="daily",
+    active=True,
+    last_fetched_at=None,
+    last_sha256=None,
+) -> int:
     row = conn.execute(
         """INSERT INTO sources (url, tier, source_type, format, cadence, active, last_fetched_at, last_sha256)
            VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
-        (url, TYPE_TIER[source_type], source_type, fmt, cadence, active, last_fetched_at, last_sha256),
+        (
+            url,
+            TYPE_TIER[source_type],
+            source_type,
+            fmt,
+            cadence,
+            active,
+            last_fetched_at,
+            last_sha256,
+        ),
     ).fetchone()
     conn.commit()
     return row["id"]
 
 
 def fetches(conn, run: Run):
-    return {r["source_id"]: r for r in conn.execute(
-        "SELECT * FROM source_fetches WHERE run_id = %s", (run.id,)).fetchall()}
+    return {
+        r["source_id"]: r
+        for r in conn.execute(
+            "SELECT * FROM source_fetches WHERE run_id = %s", (run.id,)
+        ).fetchall()
+    }
 
 
 def source(conn, sid):
@@ -78,7 +103,11 @@ def test_html_new_then_unchanged_despite_timestamp(conn, site, client):
     assert doc["content_type"] == "text/html; charset=utf-8"
     assert fetches(conn, run)[sid]["outcome"] == "new"
     s = source(conn, sid)
-    assert s["last_sha256"] == ch.sha256 and s["last_fetched_at"] == NOW and s["last_changed_at"] == NOW
+    assert (
+        s["last_sha256"] == ch.sha256
+        and s["last_fetched_at"] == NOW
+        and s["last_changed_at"] == NOW
+    )
     text1 = s["last_text_sha256"]
     assert text1 is not None and text1 != ch.sha256
 
@@ -109,8 +138,12 @@ def test_html_source_without_text_hash_falls_back_to_bytes(conn, site, client):
     """A source whose last fetch predates text hashes compares exact bytes once."""
     body = BODY.format(stamp="1 Dec 2026").encode()
     site.serve("/card", body)
-    sid = add_source(conn, site.url("/card"), last_sha256=hashlib.sha256(body).hexdigest(),
-                     last_fetched_at=NOW - timedelta(days=2))
+    sid = add_source(
+        conn,
+        site.url("/card"),
+        last_sha256=hashlib.sha256(body).hexdigest(),
+        last_fetched_at=NOW - timedelta(days=2),
+    )
     run = new_run(conn)
     r = go(conn, run, client)
     assert (len(r.changed), r.unchanged) == (0, 1)
@@ -189,9 +222,13 @@ def test_cadence_and_inactive(conn, site, client):
     for p in ("/d", "/w", "/m", "/off", "/never"):
         site.serve(p, BODY)
     recent = NOW - timedelta(hours=20)
-    d = add_source(conn, site.url("/d"), cadence="daily", last_fetched_at=NOW - timedelta(days=1, minutes=-5))
+    d = add_source(
+        conn, site.url("/d"), cadence="daily", last_fetched_at=NOW - timedelta(days=1, minutes=-5)
+    )
     w = add_source(conn, site.url("/w"), cadence="weekly", last_fetched_at=NOW - timedelta(days=3))
-    m = add_source(conn, site.url("/m"), cadence="monthly", last_fetched_at=NOW - timedelta(days=31))
+    m = add_source(
+        conn, site.url("/m"), cadence="monthly", last_fetched_at=NOW - timedelta(days=31)
+    )
     off = add_source(conn, site.url("/off"), active=False)
     never = add_source(conn, site.url("/never"), cadence="monthly")
     recent_d = add_source(conn, site.url("/d") + "?x=1", cadence="daily", last_fetched_at=recent)

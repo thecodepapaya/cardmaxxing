@@ -159,18 +159,24 @@ jobs:
         run: |
           set -euo pipefail
           tag="sha-${GITHUB_SHA::7}"
+          repo="${GITHUB_REPOSITORY,,}"   # metadata-action pushed under the lower-cased name
           # Values are shell-quoted for the remote shell; the token travels on stdin only.
-          remote_env="GHCR_USER=$(printf %q "$GHCR_USER") DEPLOY_PATH=$(printf %q "$DEPLOY_PATH") IMAGE_TAG=$(printf %q "$tag")"
+          remote_env="GHCR_USER=$(printf %q "$GHCR_USER") DEPLOY_PATH=$(printf %q "$DEPLOY_PATH") IMAGE_TAG=$(printf %q "$tag") IMAGE_REPO=$(printf %q "$repo")"
           {
             printf '%s\n' "$GHCR_TOKEN"
             cat <<'REMOTE'
           set -euo pipefail
           read -r GHCR_TOKEN
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-          export IMAGE_TAG
+          # DEPLOY_PATH is the repo checkout of README "Deploy" (deploy/docker-compose.yml,
+          # deploy/.env, deploy/Caddyfile). The Compose file names the images
+          # cardcatalog-{api,scraper}:latest, so retag the pushed images to those names.
           cd "$DEPLOY_PATH"
-          docker compose pull
-          docker compose up -d --remove-orphans
+          for c in api scraper; do
+            docker pull "ghcr.io/$IMAGE_REPO/$c:$IMAGE_TAG"
+            docker tag "ghcr.io/$IMAGE_REPO/$c:$IMAGE_TAG" "cardcatalog-$c:latest"
+          done
+          docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --no-build --remove-orphans db api caddy
           docker image prune -f
           docker logout ghcr.io
           REMOTE

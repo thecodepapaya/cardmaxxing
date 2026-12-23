@@ -24,7 +24,7 @@ api-build:                                ## build api/bin/server
 api-test:
 	cd api && go test ./...
 api-run: seeds                            ## run API locally; needs env (see deploy/.env.example) e.g. `set -a; . deploy/.env; set +a`
-	cd api && SEEDS_DIR=$(SEEDS_FLAT) go run ./cmd/server
+	cd api && MIGRATIONS_DIR=$(CURDIR)/db/migrations SEEDS_DIR=$(SEEDS_FLAT) go run ./cmd/server
 
 # ---- Python scraper ----
 scraper-build:

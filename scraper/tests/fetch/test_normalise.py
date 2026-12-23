@@ -37,8 +37,12 @@ def test_real_content_change_changes_the_text():
 
 
 def test_whitespace_and_markup_noise_is_irrelevant():
-    a = html_main_text("<main><p>Hello   world,\n this is   a long enough sentence for the main block to count as real content here.</p></main>")
-    b = html_main_text("<main><p>Hello world, this is a long enough sentence for the main block to count as real content here.</p>\n\n</main>")
+    a = html_main_text(
+        "<main><p>Hello   world,\n this is   a long enough sentence for the main block to count as real content here.</p></main>"
+    )
+    b = html_main_text(
+        "<main><p>Hello world, this is a long enough sentence for the main block to count as real content here.</p>\n\n</main>"
+    )
     assert a == b
 
 

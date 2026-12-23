@@ -71,7 +71,9 @@ def fetch_document(
             raise FetchError("served as application/pdf but is not a PDF", resp.status)
         return FetchedDocument(resp.body, PDF_CONTENT_TYPE, sha256_hex(resp.body), resp.status)
     if fmt == "pdf":
-        raise FetchError(f"expected a PDF, got {resp.content_type or 'unknown content type'}", resp.status)
+        raise FetchError(
+            f"expected a PDF, got {resp.content_type or 'unknown content type'}", resp.status
+        )
 
     body = resp.body
     content_type = resp.content_type or HTML_CONTENT_TYPE
@@ -93,7 +95,11 @@ def fetch_document(
     if not text:
         raise FetchError("page has no extractable text", resp.status)
     return FetchedDocument(
-        body, content_type, sha256_hex(body), resp.status, text_sha256=sha256_hex(text.encode("utf-8"))
+        body,
+        content_type,
+        sha256_hex(body),
+        resp.status,
+        text_sha256=sha256_hex(text.encode("utf-8")),
     )
 
 
@@ -131,7 +137,9 @@ def fetch_sources(
     reuses its earlier rows and retries only the errors.
     """
     if renderer is None:
-        renderer = default_renderer(user_agent=http.headers.get("User-Agent", "cardcatalog-scraper/1.0"))
+        renderer = default_renderer(
+            user_agent=http.headers.get("User-Agent", "cardcatalog-scraper/1.0")
+        )
     fetcher = PoliteFetcher(http, delay=delay, sleep=sleep)
 
     try:
@@ -244,7 +252,9 @@ def fetch_sources(
     except BaseException:
         conn.rollback()
         raise
-    return FetchResult(changed=changed, unchanged=unchanged, errors=errors, skipped=skipped, signals=signals)
+    return FetchResult(
+        changed=changed, unchanged=unchanged, errors=errors, skipped=skipped, signals=signals
+    )
 
 
 def _is_new(doc: FetchedDocument, src: Any) -> bool:

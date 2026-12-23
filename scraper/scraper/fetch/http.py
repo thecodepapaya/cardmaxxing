@@ -108,7 +108,9 @@ class PoliteFetcher:
                         for chunk in resp.iter_bytes():
                             size += len(chunk)
                             if size > MAX_BYTES:
-                                raise FetchError(f"response larger than {MAX_BYTES} bytes", resp.status_code)
+                                raise FetchError(
+                                    f"response larger than {MAX_BYTES} bytes", resp.status_code
+                                )
                             chunks.append(chunk)
                         return HttpResponse(
                             status=resp.status_code,

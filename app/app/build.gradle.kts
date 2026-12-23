@@ -21,6 +21,13 @@ android {
         targetSdk = libs.versions.target.sdk.get().toInt()
         versionCode = 1
         versionName = "0.1.0"
+
+        // Net package settings (NetBuildConfig). Override with -PccApiBaseUrl=... etc. or in ~/.gradle/gradle.properties;
+        // never commit a real token or key. Debug builds talk to a local API on the emulator host by default.
+        buildConfigField("String", "API_BASE_URL", quoted(prop("ccApiBaseUrl", "http://10.0.2.2:8080")))
+        buildConfigField("String", "APP_TOKEN", quoted(prop("ccAppToken", "")))
+        buildConfigField("String", "CATALOG_KEY_ID", quoted(prop("ccCatalogKeyId", "")))
+        buildConfigField("String", "CATALOG_PUBLIC_KEY", quoted(prop("ccCatalogPublicKey", "")))
     }
 
     buildTypes {
@@ -40,6 +47,11 @@ android {
         buildConfig = true
     }
 
+    // ML Kit GenAI Prompt adapter (Gemini Nano through AICore) for the llm package.
+    sourceSets {
+        named("main") { kotlin.srcDir("src/mlkit/kotlin") }
+    }
+
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
@@ -50,6 +62,7 @@ dependencies {
     implementation(project(":core-parsing"))
     implementation(project(":core-domain"))
     implementation(project(":core-benefits"))
+    implementation(project(":core-merchant"))
 
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
@@ -76,6 +89,13 @@ dependencies {
 
     implementation(libs.work.runtime.ktx)
 
+    // On-device LLM (D15): Gemini Nano through ML Kit GenAI Prompt. Inference stays on the phone.
+    implementation(libs.mlkit.genai.prompt)
+
     testImplementation(libs.junit4)
     testImplementation(libs.kotlinx.coroutines.test)
 }
+
+fun prop(name: String, default: String): String = (findProperty(name) as String?) ?: default
+
+fun quoted(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
