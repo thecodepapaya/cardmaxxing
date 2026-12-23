@@ -1,0 +1,70 @@
+package dev.thecodepapaya.cardmaxxing.ui.settings
+
+import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
+import dev.thecodepapaya.cardmaxxing.ui.source.SyncStatus
+import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
+
+/**
+ * Every state of the settings screen, built from [FakeData] through the real presenters, for previews and the
+ * screenshot test. All synthetic.
+ */
+object SettingsPreviewStates {
+    private val f = FakeData
+    private val synced = SyncStatus(120, 36, 42, f.NOW.minusSeconds(4 * 3600), null, false)
+
+    private fun sync(s: SyncStatus) = SettingsPresenter.syncRow(s, f.NOW, f.TODAY)
+
+    private val cycles = SettingsPresenter.cycleRows(
+        f.catalog,
+        // One card with a manual override, one estimated well, one with no data: every confidence look at once.
+        f.instruments.map { if (it.id == f.HARBOR) it.copy(statementDayOverride = 14) else it },
+        f.cycles,
+        f.TODAY,
+    )
+
+    /** Every card estimated: shows the low-confidence look. */
+    private val estimatedCycles = SettingsPresenter.cycleRows(f.catalog, f.instruments, f.cycles, f.TODAY)
+
+    val loading = SettingsUiState()
+
+    val basic = SettingsUiState(
+        loading = false,
+        cycles = cycles,
+        sync = sync(synced),
+        llmAvailability = LlmAvailability.AVAILABLE,
+        llmRow = SettingsPresenter.llmRow(LlmAvailability.AVAILABLE),
+        reviewCount = 2,
+    )
+
+    val advanced = basic.copy(showAdvanced = true)
+
+    /** First run: catalog not downloaded yet, nothing synced, no cards, model downloadable, review queue empty. */
+    val firstRun = SettingsUiState(
+        loading = false,
+        showAdvanced = true,
+        cycles = emptyList(),
+        sync = sync(SyncStatus(120, 36, null, null, null, false)),
+        llmAvailability = LlmAvailability.DOWNLOADABLE,
+        llmRow = SettingsPresenter.llmRow(LlmAvailability.DOWNLOADABLE),
+        reviewCount = 0,
+    )
+
+    val failed = basic.copy(sync = sync(synced.copy(lastError = "The server couldn't be reached")), reviewCount = 0)
+
+    val checking = basic.copy(
+        sync = sync(synced.copy(running = true)),
+        showAdvanced = true,
+        cycles = estimatedCycles,
+        llmAvailability = null,
+        llmRow = SettingsPresenter.llmRow(null),
+    )
+
+    val unavailableModel = advanced.copy(
+        llmAvailability = LlmAvailability.UNAVAILABLE,
+        llmRow = SettingsPresenter.llmRow(LlmAvailability.UNAVAILABLE),
+    )
+
+    /** The estimated card, for the override sheet. */
+    val estimatedCycle: CycleRow = cycles.first { it.instrumentId == f.AURORA }
+    val overriddenCycle: CycleRow = cycles.first { it.instrumentId == f.HARBOR }
+}

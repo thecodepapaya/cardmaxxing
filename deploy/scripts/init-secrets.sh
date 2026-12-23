@@ -16,7 +16,7 @@
 #
 # Usage: deploy/scripts/init-secrets.sh [KEY_ID]     (KEY_ID default prod-YYYY-MM)
 set -euo pipefail
-LOG_TAG=init-secrets
+export LOG_TAG=init-secrets
 . "$(dirname "$0")/lib.sh"
 
 [ -f "$ENV_FILE" ] || { cp "$DEPLOY/.env.example" "$ENV_FILE"; chmod 600 "$ENV_FILE"; log "created $ENV_FILE from .env.example"; }

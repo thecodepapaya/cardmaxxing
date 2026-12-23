@@ -16,7 +16,8 @@ CANVAS = "#060708"
 INK = "#F3F4F6"
 MUTED = "#A3A6AE"
 OUTLINE = "#5E616A"
-S4 = "#3A3C44"
+S4 = "#4A4D55"
+GREY = "#8B8E96"
 IRIS = "#A39DFF"
 IRIS_DEEP = "#120D5C"
 MONO = "#FFFFFF"
@@ -110,18 +111,18 @@ def c2_fg(c):
 
 
 def c3_fg(c):
-    """Breakout: a card frame with a rising line that breaks out through its corner."""
-    sw = 5.6
-    x0, y0, x1, y1, r = 28, 45, 74, 75, 6.5
-    # open card outline: starts on the top edge, goes anticlockwise, ends on the right edge (gap at top-right corner)
-    card = ("M%s,%s L%s,%s C%s,%s %s,%s %s,%s L%s,%s C%s,%s %s,%s %s,%s L%s,%s C%s,%s %s,%s %s,%s L%s,%s" % tuple(map(f, (
-        58, y0, x0 + r, y0, x0 + r - r * K, y0, x0, y0 + r - r * K, x0, y0 + r,
-        x0, y1 - r, x0, y1 - r + r * K, x0 + r - r * K, y1, x0 + r, y1,
-        x1 - r, y1, x1 - r + r * K, y1, x1, y1 - r + r * K, x1, y1 - r,
-        x1, 61))))
-    line = poly([(37, 66), (47, 56.5), (55, 62), (78, 39)])
-    head = poly([(66.5, 36), (80.5, 36), (80.5, 50)])
-    return stroke(card, c["ink"], sw) + stroke(line, c["hi"], sw + 0.6) + stroke(head, c["hi"], sw + 0.6)
+    """Card M: a solid card with a bold M cut clean through it."""
+    card = rrect(26.5, 36.5, 55, 35, 6.5)
+    t, w, hgt = 6.2, 30, 20
+    x0, x1, y0 = 54 - w / 2, 54 + w / 2, 54 - hgt / 2
+    y1 = y0 + hgt
+    dv = 10.6   # depth of the middle vertex below the top
+    din = t / math.cos(math.atan2(dv, w / 2 - t)) # vertical thickness of the diagonals
+    m = [(x0, y1), (x0, y0), (x0 + t, y0), (54, y0 + dv), (x1 - t, y0), (x1, y0), (x1, y1), (x1 - t, y1),
+         (x1 - t, y0 + din), (54, y0 + dv + din), (x0 + t, y0 + din), (x0 + t, y1)]
+    m = list(reversed(m))
+    d = card + " " + rpoly(m, [0.8] * 12)
+    return '<path d="%s" fill="%s" fill-rule="evenodd"/>' % (d, c["hi"])
 
 
 def c4_fg(c):
@@ -155,18 +156,21 @@ def c5_fg(c):
 
 def c6_fg(c):
     """Lift: a solid card whose top-right corner lifts off as an arrow tip."""
-    x0, y0, x1, y1, cut = 27.5, 45, 75.5, 75, 17
-    off = 4.6
-    card = rpoly([(x0, y0), (x1 - cut, y0), (x1, y0 + cut), (x1, y1), (x0, y1)], [4.5, 2, 2, 4.5, 4.5])
+    x0, y0, x1, y1, cut = 26, 40.5, 77, 73.5, 21
+    off = 5.2
+    card = rpoly([(x0, y0), (x1 - cut, y0), (x1, y0 + cut), (x1, y1), (x0, y1)], [5, 2, 2, 5, 5])
+    # a chip cut-out so the slab reads as a card, not a folder
+    chip = list(reversed([(x0 + 7, y0 + 9.5), (x0 + 18, y0 + 9.5), (x0 + 18, y0 + 17.5), (x0 + 7, y0 + 17.5)]))
+    card += " " + rpoly(chip, 2)
     # the corner triangle, shrunk slightly along the cut so the gap reads, then lifted up-right
-    s = 2.0
+    s = 1.6
     tri = [(x1 - cut + s + off, y0 - off), (x1 + off, y0 - off), (x1 + off, y0 + cut - s - off)]
-    return path(card, c["ink"]) + path(rpoly(tri, [1.6, 2.6, 1.6]), c["hi"])
+    return ('<path d="%s" fill="%s" fill-rule="evenodd"/>' % (card, c["ink"])) + path(rpoly(tri, [1.6, 3, 1.6]), c["hi"])
 
 
 CONCEPTS = [
     dict(n=1, name="Step Stack", fg=c1_fg, bg=BG_DARK,
-         cols=dict(low=S4, mid=OUTLINE, hi=IRIS, ink=INK),
+         cols=dict(low=S4, mid=GREY, hi=IRIS, ink=INK),
          bbox=(19, 17.5, 70, 73),
          idea="Three cards stacked like a staircase, rising up and to the right; the top card is lit.",
          why=("Says 'cards' and 'climbing' in one shape: your wallet, levelled up. The lit top card is the one "
@@ -177,31 +181,41 @@ CONCEPTS = [
          idea="A bold monogram M whose last stroke breaks out as an up-right arrow.",
          why=("A letter mark owns the name; the arrow turns the M into 'max'. Strokes are round-capped to feel "
               "friendly rather than corporate.")),
-    dict(n=3, name="Breakout", fg=c3_fg, bg=BG_DARK,
+    dict(n=3, name="Card M", fg=c3_fg, bg=BG_DARK,
          cols=dict(ink=INK, hi=IRIS, low=S4, mid=OUTLINE),
-         bbox=(24, 32, 84, 79),
-         idea="A card outline with a rising spend/benefit line that bursts out through its corner.",
-         why=("Card + growth chart + 'more than the card gives you'. The open corner is the story: "
-              "you get out more than the card's face value.")),
+         bbox=(26.5, 36.5, 81.5, 71.5), lock_scale=0.8,
+         idea="A solid iris card with a bold M cut clean through it.",
+         why=("The most literal brand mark: it is a card, and it is yours (M for Maxxing). One shape, one colour, "
+              "so it is the calmest on a home screen and the easiest to turn into a VectorDrawable.")),
     dict(n=4, name="Slant Meter", fg=c4_fg, bg=BG_DARK,
-         cols=dict(low=S4, mid=OUTLINE, ink=INK, hi=IRIS),
+         cols=dict(low=S4, mid=GREY, ink=INK, hi=IRIS),
          bbox=(28, 33, 80, 75),
          idea="A level meter at max: four italic bars stepping up, the last one lit.",
          why=("'Maxxing' as a meter pinned at full. The italic slant adds speed and keeps it from reading as "
               "a phone signal icon.")),
     dict(n=5, name="Rank", fg=c5_fg, bg=BG_IRIS,
          cols=dict(hi=IRIS_DEEP, mid="#3A3399", low="#5F58C9", ink=IRIS_DEEP),
+         lock_cols=dict(hi=IRIS, mid="#7A73E6", low="#4E47B0", ink=IRIS),
          bbox=(33, 33, 75, 76),
          idea="Three stacked chevrons, like rank stripes: levelling up your benefits tier.",
          why=("The plainest, most legible shape of the six, so it reads at any size. The iris tile makes it "
               "pop on a busy home screen, and the app inside stays dark.")),
     dict(n=6, name="Lift", fg=c6_fg, bg=BG_DARK,
          cols=dict(ink=INK, hi=IRIS, low=S4, mid=OUTLINE),
-         bbox=(23.5, 36, 84, 79),
+         bbox=(26, 35.3, 82.2, 73.5), lock_scale=0.82,
          idea="A solid card whose top-right corner has lifted off to become an arrow tip.",
          why=("One move, no extra parts: the card itself points up-right. Reads as a card at 24 px and "
               "carries the 'more out of your card' idea without a chart.")),
 ]
+
+
+SCALE = 0.88  # marks are drawn in a ~48 dp box; this sets the final optical size (VectorDrawable: group scale, pivot 54)
+
+
+def FG(cn, cols=None):
+    cols = cols or cn["cols"]
+    s = cn.get("scale", SCALE)
+    return '<g transform="translate(54 54) scale(%s) translate(-54 -54)">%s</g>' % (f(s), cn["fg"](cols))
 
 
 def svg(inner, vb="0 0 108 108", size=108):
@@ -216,19 +230,22 @@ def mono_cols(cols):
 def write_layers(cn):
     d = os.path.join(HERE, "concept-%d" % cn["n"])
     os.makedirs(d, exist_ok=True)
-    fg = cn["fg"](cn["cols"])
+    fg = FG(cn)
     files = {
         "foreground.svg": svg(fg),
         "background.svg": svg(cn["bg"]),
-        "monochrome.svg": svg(cn["fg"](mono_cols(cn["cols"]))),
+        "monochrome.svg": svg(FG(cn, mono_cols(cn["cols"]))),
         "full.svg": svg(cn["bg"] + fg),
     }
     for name, s in files.items():
         with open(os.path.join(d, name), "w") as fh:
             fh.write(s + "\n")
+    with open(os.path.join(d, "rationale.txt"), "w") as fh:
+        fh.write("%d. %s: %s\n%s\n" % (cn["n"], cn["name"], cn["idea"], cn["why"]))
     x0, y0, x1, y1 = cn["bbox"]
     with open(os.path.join(d, "lockup.svg"), "w") as fh:
         h = y1 - y0
+        fg = cn["fg"](cn.get("lock_cols", cn["cols"]))
         fh.write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %s %s">' % (f(h * 7.6), f(h * 1.4)) +
                  '<rect width="100%%" height="100%%" fill="%s"/>' % CANVAS +
                  '<g transform="translate(%s %s)">%s</g>' % (f(h * 0.2 - x0), f(h * 0.2 - y0), fg) +
@@ -258,7 +275,7 @@ MASKS = {
 
 
 def masked(cn, mask, fg=None, bg=None):
-    fg = fg if fg is not None else cn["fg"](cn["cols"])
+    fg = fg if fg is not None else FG(cn)
     bg = bg if bg is not None else cn["bg"]
     inner = ('<defs><clipPath id="m"><path d="%s"/></clipPath></defs><g clip-path="url(#m)">%s%s</g>'
              % (MASKS[mask], bg, fg))
@@ -266,7 +283,7 @@ def masked(cn, mask, fg=None, bg=None):
 
 
 def themed(cn, bgc, fgc):
-    fg = cn["fg"]({k: fgc for k in cn["cols"]})
+    fg = FG(cn, {k: fgc for k in cn["cols"]})
     return masked(cn, "circle", fg, '<rect width="108" height="108" fill="%s"/>' % bgc)
 
 
@@ -277,7 +294,7 @@ def uri(s):
 def mark_only(cn):
     x0, y0, x1, y1 = cn["bbox"]
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="%s %s %s %s">%s</svg>'
-            % (f(x0), f(y0), f(x1 - x0), f(y1 - y0), cn["fg"](cn["cols"])))
+            % (f(x0), f(y0), f(x1 - x0), f(y1 - y0), cn["fg"](cn.get("lock_cols", cn["cols"]))))
 
 
 # ---------------------------------------------------------------- HTML
@@ -322,9 +339,11 @@ def pix(src, size, zoom=1):
 
 def lockup_html(cn, height):
     x0, y0, x1, y1 = cn["bbox"]
+    th = height
+    height = round(height * cn.get("lock_scale", 1))
     mw = height * (x1 - x0) / (y1 - y0)
     return ('<div class="lock"><img src="%s" style="height:%dpx;width:%dpx"><span style="font-size:%dpx;margin-left:%dpx">'
-            'CardMaxxing</span></div>' % (uri(mark_only(cn)), height, round(mw), round(height * 0.74), round(height * 0.36)))
+            'CardMaxxing</span></div>' % (uri(mark_only(cn)), height, round(mw), round(th * 0.74), round(th * 0.36)))
 
 
 def cell(inner, cap, w):
@@ -414,14 +433,14 @@ def board_html(cn):
     masks = "".join(cell('<img src="%s" width="150" height="150">' % uri(masked(cn, m)), m.replace("rounded", "rounded square"), 170)
                     for m in ("circle", "squircle", "rounded"))
     layers = (cell('<img src="%s" width="150" height="150" style="border-radius:8px;outline:1px dashed #3A3C44">'
-                   % uri(svg(cn["bg"] + cn["fg"](cn["cols"]) +
+                   % uri(svg(cn["bg"] + FG(cn) +
                              '<circle cx="54" cy="54" r="33" fill="none" stroke="#FF7A70" stroke-width="0.6" stroke-dasharray="2 2"/>'
                              '<rect x="18" y="18" width="72" height="72" fill="none" stroke="#FFB84D" stroke-width="0.5" stroke-dasharray="2 2"/>')),
                    "108 dp canvas, safe zone", 170) +
               cell('<div style="background:repeating-conic-gradient(#202127 0 25%%,#15161A 0 50%%) 0 0/16px 16px;border-radius:8px">'
-                   '<img src="%s" width="150" height="150"></div>' % uri(svg(cn["fg"](cn["cols"]), "18 18 72 72")), "foreground layer", 170) +
+                   '<img src="%s" width="150" height="150"></div>' % uri(svg(FG(cn), "18 18 72 72")), "foreground layer", 170) +
               cell('<div style="background:repeating-conic-gradient(#202127 0 25%%,#15161A 0 50%%) 0 0/16px 16px;border-radius:8px">'
-                   '<img src="%s" width="150" height="150"></div>' % uri(svg(cn["fg"](mono_cols(cn["cols"])), "18 18 72 72")), "monochrome layer", 170))
+                   '<img src="%s" width="150" height="150"></div>' % uri(svg(FG(cn, mono_cols(cn["cols"])), "18 18 72 72")), "monochrome layer", 170))
     smalls = ('<div style="display:flex;align-items:flex-end;gap:26px">%s%s%s%s</div>' % (
         cell(pix(circ, 48), "48", 60), cell(pix(circ, 24), "24", 40),
         cell(pix(circ, 48, 3), "48 @3x", 150), cell(pix(circ, 24, 3), "24 @3x", 80)))
@@ -459,7 +478,7 @@ if __name__ == "__main__":
     for cn in CONCEPTS:
         write_layers(cn)
     if not only or "sheet" in only:
-        shoot(sheet_html(), os.path.join(HERE, "options.png"), 2400, 1640)
+        shoot(sheet_html(), os.path.join(HERE, "options.png"), 2400, 1860)
     for cn in CONCEPTS:
         if not only or str(cn["n"]) in only:
             shoot(board_html(cn), os.path.join(HERE, "concept-%d.png" % cn["n"]), 1700, 1180)

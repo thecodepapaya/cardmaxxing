@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared helpers for the host scripts in deploy/scripts. Source it; do not run it.
 # Works with bash 3.2 (macOS) and later.
 
@@ -97,4 +98,13 @@ write_status() {
 # status_get FILE KEY: print KEY's value from a key=value file.
 status_get() {
   [ -f "$1" ] && sed -n "s/^$2=//p" "$1" | tail -n 1
+}
+
+# list_dumps DIR: backup file names (catalog-<UTC stamp>.dump), oldest first.
+list_dumps() {
+  local f
+  for f in "$1"/catalog-[0-9]*T[0-9]*Z.dump; do
+    [ -e "$f" ] && basename "$f"
+  done
+  return 0
 }

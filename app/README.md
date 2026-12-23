@@ -1,4 +1,4 @@
-# cc_compare Android app
+# CardMaxxing Android app
 
 Kotlin and Jetpack Compose. Gradle modules:
 

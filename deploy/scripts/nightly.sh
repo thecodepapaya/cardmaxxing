@@ -14,7 +14,7 @@
 # Uses the cardcatalog-scraper:latest image already on the host (no --build):
 # CD pulls and retags it; before the first deploy Compose builds it if missing.
 set -uo pipefail
-LOG_TAG=nightly
+export LOG_TAG=nightly
 . "$(dirname "$0")/lib.sh"
 load_env
 

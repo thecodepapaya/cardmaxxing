@@ -1,0 +1,93 @@
+package dev.thecodepapaya.cardmaxxing.core.parsing.pipeline
+
+import dev.thecodepapaya.cardmaxxing.core.model.BalanceKind
+import dev.thecodepapaya.cardmaxxing.core.model.BalanceReading
+import dev.thecodepapaya.cardmaxxing.core.model.BalanceUpdate
+import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
+import dev.thecodepapaya.cardmaxxing.core.model.EventId
+import dev.thecodepapaya.cardmaxxing.core.model.EventType
+import dev.thecodepapaya.cardmaxxing.core.model.FeeCharged
+import dev.thecodepapaya.cardmaxxing.core.model.FeeKind
+import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
+import dev.thecodepapaya.cardmaxxing.core.model.Instrument
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.LoungeVoucherIssued
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
+import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
+import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
+import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.RawSms
+import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.Spend
+import dev.thecodepapaya.cardmaxxing.core.ports.FieldExtraction
+import dev.thecodepapaya.cardmaxxing.core.ports.MerchantNormaliser
+import dev.thecodepapaya.cardmaxxing.core.ports.ParsedFields
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+/** Synthetic data only. */
+class DefaultEventFactoryTest {
+    private val merchants = object : MerchantNormaliser {
+        override fun key(merchant: String?): String? = merchant?.lowercase()?.trim()
+        override fun category(merchantKey: String?, vpa: String?): String? = if (merchantKey == "blue kettle cafe") "dining" else null
+    }
+    private val factory = DefaultEventFactory(merchants)
+    private val received = Instant.parse("2026-12-15T06:30:00Z")
+    private val version = ParserVersion(1, 42)
+    private val card = Instrument(
+        id = InstrumentId("card-1"), kind = InstrumentKind.CREDIT_CARD, issuerId = "sample", last4 = "4321", productId = null,
+        nickname = null, discoveredAt = received, discoveredFrom = null, cardSince = null, statementDayOverride = null, archived = false,
+    )
+
+    private fun sms(body: String = "synthetic") =
+        RawSms(RawSmsId("abc"), "AD-SMPLBK-S", "SMPLBK", received, body, ParseStatus.PENDING, null, null, null, null)
+
+    private fun ext(type: EventType, fields: ParsedFields, rail: Rail? = Rail.CARD) =
+        FieldExtraction("t1", 1, type, rail, FundingSource.CREDIT_CARD, fields)
+
+    @Test
+    fun `spend carries merchant key, category from the normaliser and the balance`() {
+        val f = ParsedFields(
+            amount = Paise(150075), cardLast4 = "4321", merchant = "Blue Kettle Cafe", currency = "INR",
+            txnDate = LocalDate.of(2026, 12, 14), txnTime = LocalTime.of(9, 5, 7), availableLimit = Paise(2500000),
+        )
+        val e = factory.build(sms(), ext(EventType.SPEND, f), card, version).single() as Spend
+        assertEquals(EventId("sms:abc:0"), e.id)
+        assertEquals("blue kettle cafe", e.merchantKey)
+        assertEquals("dining", e.category)
+        assertEquals(Instant.parse("2026-12-14T03:35:07Z"), e.occurredAt)
+        assertEquals(BalanceReading(BalanceKind.AVAILABLE_CREDIT_LIMIT, Paise(2500000)), e.balanceAfter)
+    }
+
+    @Test
+    fun `date without time is noon India time, no date is receivedAt`() {
+        val noon = factory.build(sms(), ext(EventType.SPEND, ParsedFields(amount = Paise(1), txnDate = LocalDate.of(2026, 12, 14))), card, version)
+        assertEquals(Instant.parse("2026-12-14T06:30:00Z"), noon.single().occurredAt)
+        val none = factory.build(sms(), ext(EventType.SPEND, ParsedFields(amount = Paise(1))), card, version)
+        assertEquals(received, none.single().occurredAt)
+    }
+
+    @Test
+    fun `a foreign currency gives no event`() {
+        assertTrue(factory.build(sms(), ext(EventType.SPEND, ParsedFields(amount = Paise(1000), currency = "USD")), card, version).isEmpty())
+    }
+
+    @Test
+    fun `balance update, fee and lounge voucher`() {
+        val b = factory.build(sms(), ext(EventType.BALANCE_UPDATE, ParsedFields(totalOutstanding = Paise(500)), rail = null), card, version)
+        assertEquals(BalanceReading(BalanceKind.OUTSTANDING, Paise(500)), (b.single() as BalanceUpdate).reading)
+        val fee = factory.build(sms(), ext(EventType.FEE_CHARGED, ParsedFields(amount = Paise(50000), feeDescription = "Annual Fee"), rail = null), card, version)
+        assertEquals(FeeKind.ANNUAL, (fee.single() as FeeCharged).feeKind)
+        val v = factory.build(
+            sms("Your international lounge voucher is ready"),
+            ext(EventType.LOUNGE_VOUCHER_ISSUED, ParsedFields(voucherCount = 2), rail = null), card, version,
+        ).single() as LoungeVoucherIssued
+        assertEquals(BenefitType.INTERNATIONAL_AIRPORT_LOUNGE, v.benefitType)
+        assertEquals(2, v.count)
+    }
+}

@@ -8,7 +8,7 @@
 #   nightly      deploy/state/nightly.status written by nightly.sh
 #   backups      newest dump in BACKUP_DIR and its age
 set -uo pipefail
-LOG_TAG=status
+export LOG_TAG=status
 . "$(dirname "$0")/lib.sh"
 load_env
 rc=0
@@ -47,11 +47,11 @@ fi
 
 echo "== backups"
 DIR="$(deploy_path "${BACKUP_DIR:-./backups}")"
-newest="$(ls -1 "$DIR" 2>/dev/null | grep -E '^catalog-[0-9]{8}T[0-9]{6}Z\.dump$' | sort | tail -n 1)"
+newest="$(list_dumps "$DIR" | tail -n 1)"
 if [ -n "$newest" ]; then
   s="$(printf '%s' "$newest" | sed -E 's/catalog-([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z.dump/\1-\2-\3T\4:\5:\6Z/')"
   a="$(age_of "$s")"
-  echo "  newest $newest (${a}h old), $(ls -1 "$DIR" | grep -c '\.dump$') kept in $DIR"
+  echo "  newest $newest (${a}h old), $(list_dumps "$DIR" | wc -l | tr -d ' ') kept in $DIR"
   [ "$a" != "?" ] && [ "$a" -gt 36 ] && { echo "  STALE (> 36h)"; rc=1; }
 else
   echo "  no dumps in $DIR"; rc=1

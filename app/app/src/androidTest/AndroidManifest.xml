@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Manifest of the test APK only (app.cccompare.android.test), not of the app under test. -->
+<!-- Manifest of the test APK only (dev.thecodepapaya.cardmaxxing.test), not of the app under test. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application>

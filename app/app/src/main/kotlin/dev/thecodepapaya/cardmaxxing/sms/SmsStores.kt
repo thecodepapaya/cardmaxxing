@@ -1,0 +1,123 @@
+package dev.thecodepapaya.cardmaxxing.sms
+
+import dev.thecodepapaya.cardmaxxing.core.model.Instrument
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
+import dev.thecodepapaya.cardmaxxing.core.model.RawSms
+import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
+import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultParsePipeline
+import dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms
+import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
+import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
+
+/*
+ * Small interfaces the sms package codes against. RepositoryStores.kt implements the storage ones over the data
+ * package repositories (SQLCipher database, D33); unit tests use in-memory fakes.
+ */
+
+/** The parse pipeline as the sms package uses it. [CoreSmsPipeline] adapts core-parsing's [DefaultParsePipeline]. */
+interface SmsPipeline {
+    suspend fun process(sms: IncomingSms, mode: ParseMode): ParseOutcome
+
+    /** D54 re-parse of stored messages (mode REPARSE, backend never called). */
+    suspend fun reparse(ids: List<RawSmsId>): List<ParseOutcome>
+
+    /** Runs a stored, unparsed message through the whole order again. Null when unknown, PARSED or DISMISSED. */
+    suspend fun retry(id: RawSmsId, mode: ParseMode): ParseOutcome?
+}
+
+class CoreSmsPipeline(private val pipeline: DefaultParsePipeline) : SmsPipeline {
+    override suspend fun process(sms: IncomingSms, mode: ParseMode): ParseOutcome = pipeline.process(sms, mode)
+
+    override suspend fun reparse(ids: List<RawSmsId>): List<ParseOutcome> = pipeline.reparse(ids)
+
+    override suspend fun retry(id: RawSmsId, mode: ParseMode): ParseOutcome? = pipeline.retry(id, mode)
+}
+
+/** Read-only queries the batch worker needs to pick its backlog. */
+interface BacklogQueries {
+    suspend fun rawWithStatus(vararg statuses: ParseStatus): List<RawSms>
+
+    suspend fun rawParsedByTemplates(templateIds: Collection<String>): List<RawSms>
+
+    /** Open (unresolved) review items with one of [reasons]. */
+    suspend fun openReviewItems(vararg reasons: ReviewReason): List<ReviewItem>
+
+    suspend fun withdrawnTemplateIds(): List<String>
+
+    suspend fun raw(id: RawSmsId): RawSms?
+}
+
+interface InstrumentStore {
+    suspend fun all(): List<Instrument>
+
+    suspend fun find(issuerId: String, kind: InstrumentKind, last4: String): Instrument?
+
+    /** Throws when an instrument with the same identity (issuer, kind, last4) exists. */
+    suspend fun insert(instrument: Instrument)
+
+    suspend fun save(instrument: Instrument)
+}
+
+/** Shown when SMS reveal a card or account the phone did not know: the user maps it to a catalog product. */
+fun interface NewInstrumentNotifier {
+    fun onDiscovered(instrument: Instrument)
+}
+
+/** Where the inbox backfill has got to: the largest inbox `_id` handed to the pipeline. */
+interface BackfillCursorStore {
+    fun lastRowId(): Long
+
+    fun setLastRowId(rowId: Long)
+
+    /** Running totals of the backfill, for the setup screen. Counts only, nothing from any message. */
+    fun stats(): BackfillStats
+
+    fun setStats(stats: BackfillStats)
+
+    /**
+     * Sender keys of the registry the cursor was last advanced under, or null before the first batch. Sender keys
+     * are public catalog data. When a newer catalog adds a key, rows already passed over may now be accepted, so
+     * [InboxBackfill] rescans from the start (RawSmsId dedup makes that safe).
+     */
+    fun senderKeys(): Set<String>?
+
+    fun setSenderKeys(keys: Set<String>)
+}
+
+/** Counts of what the backfill did so far. */
+data class BackfillStats(
+    /** Inbox rows read. */
+    val read: Int = 0,
+    /** Rows from registered, non-promotional senders. */
+    val accepted: Int = 0,
+    val parsed: Int = 0,
+    /** Stored and queued: no template matched; the slow stages run later in the charging batch. */
+    val queued: Int = 0,
+    val finished: Boolean = false,
+    /** Messages the pipeline threw on. They were skipped so one bad row cannot stall the import. */
+    val failed: Int = 0,
+) {
+    /** Adds the counts; [finished] comes from [o]. */
+    operator fun plus(o: BackfillStats) =
+        BackfillStats(read + o.read, accepted + o.accepted, parsed + o.parsed, queued + o.queued, o.finished, failed + o.failed)
+}
+
+/**
+ * RawSmsIds being worked on right now by the receiver or a consent retry. The charging batch skips these, so the
+ * same message is not run through the slow stages (and uploaded) twice at once.
+ */
+class InFlightIds {
+    private val ids: MutableSet<RawSmsId> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** True when [id] was not in flight and now is; the caller must [release] it. */
+    fun tryAcquire(id: RawSmsId): Boolean = ids.add(id)
+
+    fun release(id: RawSmsId) {
+        ids.remove(id)
+    }
+
+    operator fun contains(id: RawSmsId): Boolean = id in ids
+}

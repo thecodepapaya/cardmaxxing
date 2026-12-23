@@ -1,0 +1,101 @@
+package dev.thecodepapaya.cardmaxxing.sms
+
+import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBalanceTracker
+import dev.thecodepapaya.cardmaxxing.core.domain.DefaultUpiDeduplicator
+import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsIds
+import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
+import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
+import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
+import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
+import dev.thecodepapaya.cardmaxxing.core.ports.ScrubResult
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SmsIngestionTest {
+    private val derivedStore = MemoryDerivedStore()
+    private val derived = DerivedViewsRefresher(derivedStore, DefaultUpiDeduplicator(), DefaultBalanceTracker())
+    private val consent = GatedConsent { _, _, _ -> ConsentDecision.ASK_LATER }
+    private val pipeline = FakePipeline { sms, _ ->
+        if (sms.body == "boom") error("parser crashed") else FakePipeline.parsed(RawSmsId(sms.body))
+    }
+    private val previews = mapOf(RawSmsId("q1") to "Rs {AMT} debited from Newbank Card ending {CARD4}")
+    private val ingestion = SmsIngestion(senderFilter(), pipeline, derived, consent) { previews[it] }
+
+    @Test
+    fun `unregistered and promotional senders never reach the pipeline`() = runTest {
+        val out = ingestion.onArrival(
+            listOf(
+                incoming("hello", header = "+919000000001"),
+                incoming("Big sale today", header = "VM-NWBOFR-P"),
+                incoming(MATCHING_BODY),
+            ),
+        ).outcomes
+        assertEquals(listOf(MATCHING_BODY), pipeline.processed.map { it.first.body })
+        assertTrue(pipeline.processed.all { it.second == ParseMode.ON_ARRIVAL && !it.third })
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), out[0])
+        assertTrue(out[2] is ParseOutcome.Parsed)
+        assertEquals(1, derivedStore.refreshes)
+    }
+
+    @Test
+    fun `a failing message does not stop the others`() = runTest {
+        val out = ingestion.onArrival(listOf(incoming("boom"), incoming(MATCHING_BODY)))
+        assertEquals(1, out.outcomes.size)
+        assertEquals(1, out.failed)
+        assertEquals(2, pipeline.processed.size)
+    }
+
+    @Test
+    fun `no failure is reported when every message went through`() = runTest {
+        assertEquals(0, ingestion.onArrival(listOf(incoming(MATCHING_BODY))).failed)
+    }
+
+    @Test
+    fun `a message is marked in flight while it is processed and released afterwards`() = runTest {
+        val inFlight = InFlightIds()
+        val id = RawSmsIds.of(SENDER_KEY, T0, MATCHING_BODY)
+        val seen = mutableListOf<Boolean>()
+        pipeline.onProcess = { _, _ ->
+            seen += id in inFlight
+            FakePipeline.parsed(id)
+        }
+        SmsIngestion(senderFilter(), pipeline, derived, consent, inFlight) { null }.onArrival(listOf(incoming(MATCHING_BODY)))
+        assertEquals(listOf(true), seen)
+        assertFalse(id in inFlight)
+    }
+
+    @Test
+    fun `ignored outcomes do not refresh derived views`() = runTest {
+        ingestion.onArrival(listOf(incoming("hello", header = "+919000000001")))
+        assertEquals(0, derivedStore.refreshes)
+    }
+
+    @Test
+    fun `retry with consent allows exactly the previewed text during the retry only`() = runTest {
+        val seen = mutableListOf<ConsentDecision>()
+        pipeline.onRetry = { id, _ ->
+            seen += consent.decide(ScrubResult(previews.getValue(id), emptyList()), SENDER_KEY, ParseMode.ON_ARRIVAL)
+            FakePipeline.parsed(id)
+        }
+        val outcome = ingestion.retryWithConsent(RawSmsId("q1"))
+        assertTrue(outcome is ParseOutcome.Parsed)
+        assertEquals(listOf(ConsentDecision.ALLOW), seen)
+        assertEquals(listOf(RawSmsId("q1") to ParseMode.ON_ARRIVAL), pipeline.retried)
+        // The approval was consumed or revoked: a later decision falls back to the user's setting.
+        assertEquals(
+            ConsentDecision.ASK_LATER,
+            consent.decide(ScrubResult(previews.getValue(RawSmsId("q1")), emptyList()), SENDER_KEY, ParseMode.ON_ARRIVAL),
+        )
+    }
+
+    @Test
+    fun `retry with consent of an unknown message does nothing`() = runTest {
+        assertNull(ingestion.retryWithConsent(RawSmsId("missing")))
+        assertTrue(pipeline.retried.isEmpty())
+    }
+}

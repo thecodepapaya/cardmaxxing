@@ -1,0 +1,2 @@
+4. Slant Meter: A level meter at max: four italic bars stepping up, the last one lit.
+'Maxxing' as a meter pinned at full. The italic slant adds speed and keeps it from reading as a phone signal icon.

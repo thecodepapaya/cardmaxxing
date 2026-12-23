@@ -20,12 +20,12 @@ Implementations of the pure interfaces (`TemplateEngine`, `Scrubber`, `EventDete
 
 | Package | Contents |
 |---|---|
-| `app.cccompare.core.model` | Ids, money, instruments, events, raw SMS, template state, review queue, balances, billing cycle, entitlements |
-| `app.cccompare.core.model.catalog` | Catalog snapshot types, signature envelope |
-| `app.cccompare.core.model.template` | `SmsTemplate`, mirror of template.schema.json |
-| `app.cccompare.core.model.serialization` | Date and instant serializers, `CoreJson`, India time zone |
-| `app.cccompare.core.ports` | Interfaces between modules |
-| `app.cccompare.android.data` | Room entities (in `:app`) |
+| `dev.thecodepapaya.cardmaxxing.core.model` | Ids, money, instruments, events, raw SMS, template state, review queue, balances, billing cycle, entitlements |
+| `dev.thecodepapaya.cardmaxxing.core.model.catalog` | Catalog snapshot types, signature envelope |
+| `dev.thecodepapaya.cardmaxxing.core.model.template` | `SmsTemplate`, mirror of template.schema.json |
+| `dev.thecodepapaya.cardmaxxing.core.model.serialization` | Date and instant serializers, `CoreJson`, India time zone |
+| `dev.thecodepapaya.cardmaxxing.core.ports` | Interfaces between modules |
+| `dev.thecodepapaya.cardmaxxing.data` | Room entities (in `:app`) |
 
 `:core-model` dependencies: Kotlin 2.5.0 with the `plugin.serialization` compiler plugin, `org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0`. Dates use `java.time` (Android API 26 and up). Coroutines appear only as `suspend` in signatures; `:core-model` needs no coroutines dependency.
 
@@ -43,10 +43,10 @@ Conventions:
 ```kotlin
 @file:UseSerializers(InstantIso::class, LocalDateIso::class)
 
-package app.cccompare.core.model
+package dev.thecodepapaya.cardmaxxing.core.model
 
-import app.cccompare.core.model.serialization.InstantIso
-import app.cccompare.core.model.serialization.LocalDateIso
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.InstantIso
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.LocalDateIso
 import java.time.LocalDate
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -118,7 +118,7 @@ enum class BenefitType {
 `Serializers.kt`:
 
 ```kotlin
-package app.cccompare.core.model.serialization
+package dev.thecodepapaya.cardmaxxing.core.model.serialization
 
 import java.time.Instant
 import java.time.LocalDate
@@ -138,14 +138,14 @@ val INDIA: ZoneId = ZoneId.of("Asia/Kolkata")
 
 /** Encodes as UTC with a Z suffix; decodes any RFC 3339 offset. */
 object InstantIso : KSerializer<Instant> {
-    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("app.cccompare.Instant", PrimitiveKind.STRING)
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("dev.thecodepapaya.cardmaxxing.Instant", PrimitiveKind.STRING)
     override fun serialize(encoder: Encoder, value: Instant) = encoder.encodeString(value.toString())
     override fun deserialize(decoder: Decoder): Instant = OffsetDateTime.parse(decoder.decodeString()).toInstant()
 }
 
 /** ISO YYYY-MM-DD. */
 object LocalDateIso : KSerializer<LocalDate> {
-    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("app.cccompare.LocalDate", PrimitiveKind.STRING)
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("dev.thecodepapaya.cardmaxxing.LocalDate", PrimitiveKind.STRING)
     override fun serialize(encoder: Encoder, value: LocalDate) = encoder.encodeString(value.toString())
     override fun deserialize(decoder: Decoder): LocalDate = LocalDate.parse(decoder.decodeString())
 }
@@ -175,10 +175,10 @@ Cards and bank accounts discovered from SMS (D37) and mapped by the user to cata
 ```kotlin
 @file:UseSerializers(InstantIso::class, LocalDateIso::class)
 
-package app.cccompare.core.model
+package dev.thecodepapaya.cardmaxxing.core.model
 
-import app.cccompare.core.model.serialization.InstantIso
-import app.cccompare.core.model.serialization.LocalDateIso
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.InstantIso
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.LocalDateIso
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.serialization.SerialName
@@ -251,10 +251,10 @@ Template field to event property, for the `EventFactory`: `amount` → `amount`;
 ```kotlin
 @file:UseSerializers(InstantIso::class, LocalDateIso::class)
 
-package app.cccompare.core.model
+package dev.thecodepapaya.cardmaxxing.core.model
 
-import app.cccompare.core.model.serialization.InstantIso
-import app.cccompare.core.model.serialization.LocalDateIso
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.InstantIso
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.LocalDateIso
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.serialization.SerialName
@@ -527,10 +527,10 @@ data class BenefitUsageLogged(
 ```kotlin
 @file:UseSerializers(InstantIso::class, LocalDateIso::class)
 
-package app.cccompare.core.model
+package dev.thecodepapaya.cardmaxxing.core.model
 
-import app.cccompare.core.model.serialization.InstantIso
-import app.cccompare.core.model.serialization.LocalDateIso
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.InstantIso
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.LocalDateIso
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -722,14 +722,14 @@ The benefits engine's output. The JSON form of `EntitlementState` is exactly the
 ```kotlin
 @file:UseSerializers(InstantIso::class, LocalDateIso::class)
 
-package app.cccompare.core.model
+package dev.thecodepapaya.cardmaxxing.core.model
 
-import app.cccompare.core.model.catalog.Delivery
-import app.cccompare.core.model.catalog.EarnUnit
-import app.cccompare.core.model.catalog.GateMeasuredOver
-import app.cccompare.core.model.catalog.PeriodType
-import app.cccompare.core.model.serialization.InstantIso
-import app.cccompare.core.model.serialization.LocalDateIso
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Delivery
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.EarnUnit
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.InstantIso
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.LocalDateIso
 import java.time.LocalDate
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -843,12 +843,12 @@ One-to-one with [catalog.schema.json](catalog.schema.json). The app decodes a sn
 @file:UseSerializers(InstantIso::class, LocalDateIso::class)
 @file:OptIn(ExperimentalSerializationApi::class)
 
-package app.cccompare.core.model.catalog
+package dev.thecodepapaya.cardmaxxing.core.model.catalog
 
-import app.cccompare.core.model.BenefitType
-import app.cccompare.core.model.Paise
-import app.cccompare.core.model.serialization.InstantIso
-import app.cccompare.core.model.serialization.LocalDateIso
+import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.InstantIso
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.LocalDateIso
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.serialization.EncodeDefault
@@ -1167,11 +1167,11 @@ data class SignatureEnvelope(
 ```kotlin
 @file:OptIn(ExperimentalSerializationApi::class)
 
-package app.cccompare.core.model.template
+package dev.thecodepapaya.cardmaxxing.core.model.template
 
-import app.cccompare.core.model.EventType
-import app.cccompare.core.model.FundingSource
-import app.cccompare.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.EventType
+import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
+import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
@@ -1226,33 +1226,33 @@ enum class TemplateOriginKind {
 `Ports.kt`:
 
 ```kotlin
-package app.cccompare.core.ports
+package dev.thecodepapaya.cardmaxxing.core.ports
 
-import app.cccompare.core.model.BalanceEstimate
-import app.cccompare.core.model.BalanceKind
-import app.cccompare.core.model.BillingCycleEstimate
-import app.cccompare.core.model.DateWindow
-import app.cccompare.core.model.EntitlementState
-import app.cccompare.core.model.Event
-import app.cccompare.core.model.EventId
-import app.cccompare.core.model.EventType
-import app.cccompare.core.model.FundingSource
-import app.cccompare.core.model.Instrument
-import app.cccompare.core.model.InstrumentId
-import app.cccompare.core.model.InstrumentKind
-import app.cccompare.core.model.Paise
-import app.cccompare.core.model.ParsedBy
-import app.cccompare.core.model.ParserVersion
-import app.cccompare.core.model.Rail
-import app.cccompare.core.model.RawSms
-import app.cccompare.core.model.RawSmsId
-import app.cccompare.core.model.ReviewItem
-import app.cccompare.core.model.TemplateLocalState
-import app.cccompare.core.model.catalog.CatalogSnapshot
-import app.cccompare.core.model.catalog.Issuer
-import app.cccompare.core.model.catalog.Sender
-import app.cccompare.core.model.catalog.SignatureEnvelope
-import app.cccompare.core.model.template.SmsTemplate
+import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
+import dev.thecodepapaya.cardmaxxing.core.model.BalanceKind
+import dev.thecodepapaya.cardmaxxing.core.model.BillingCycleEstimate
+import dev.thecodepapaya.cardmaxxing.core.model.DateWindow
+import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
+import dev.thecodepapaya.cardmaxxing.core.model.Event
+import dev.thecodepapaya.cardmaxxing.core.model.EventId
+import dev.thecodepapaya.cardmaxxing.core.model.EventType
+import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
+import dev.thecodepapaya.cardmaxxing.core.model.Instrument
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
+import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
+import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
+import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.RawSms
+import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
+import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Issuer
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope
+import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -1748,7 +1748,7 @@ Entitlement state is not stored: it is cheap to compute and depends on today's d
 `RoomEntities.kt`:
 
 ```kotlin
-package app.cccompare.android.data
+package dev.thecodepapaya.cardmaxxing.data
 
 import androidx.room3.ColumnInfo
 import androidx.room3.Entity

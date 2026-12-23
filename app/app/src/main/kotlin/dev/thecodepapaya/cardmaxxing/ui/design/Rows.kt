@@ -1,0 +1,343 @@
+package dev.thecodepapaya.cardmaxxing.ui.design
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import dev.thecodepapaya.cardmaxxing.theme.CardFace
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.ui.format.Format
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.thecodepapaya.cardmaxxing.theme.CcTheme
+import dev.thecodepapaya.cardmaxxing.theme.Sizes
+import dev.thecodepapaya.cardmaxxing.theme.Spacing
+
+/** Default padding of every row: 16dp sides, 12dp top and bottom. */
+val RowPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md)
+
+/**
+ * The list row (ui-design.md "List row"). Optional leading tile, a headline, up to two supporting lines, and a
+ * trailing slot (amount, chip, switch) or a chevron when it navigates. 56dp minimum (64dp with supporting text),
+ * 16dp side padding. Inside a [CardGroup] or [CcCard] it adds no outer margin.
+ */
+@Composable
+fun ListRow(
+    headline: String,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    caption: String? = null,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
+    showChevron: Boolean = onClick != null && trailing == null,
+    supportingColor: Color = Color.Unspecified,
+    contentPadding: PaddingValues = RowPadding,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .rowClick(onClick, onClickLabel)
+            .semantics(mergeDescendants = true) {}
+            .heightIn(min = if (supporting == null) Sizes.rowMin else Sizes.rowTwoLine)
+            .padding(contentPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(Spacing.md))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(headline, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            supporting?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (supportingColor != Color.Unspecified) supportingColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(Spacing.md))
+            trailing()
+        }
+        if (showChevron) {
+            Spacer(Modifier.width(Spacing.sm))
+            Icon(CcIcons.ChevronRight, contentDescription = null, Modifier.size(18.dp), tint = CcTheme.colors.inkFaint)
+        }
+    }
+}
+
+/** Label on the left, value on the right, inside a card (ui-design.md "Key-value row"). Money values align right. */
+@Composable
+fun KeyValueRow(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    emphasise: Boolean = false,
+    estimated: Boolean = false,
+) {
+    Row(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            label,
+            Modifier.weight(1f).padding(end = Spacing.md),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val style = if (emphasise) CcTheme.numbers.row else CcTheme.numbers.small.copy(fontSize = MaterialTheme.typography.bodyMedium.fontSize)
+        MoneyText(value, style = style, estimated = estimated, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/**
+ * A transaction (ui-design.md "Transaction row"): merchant, a supporting line (card · date), amount on the right.
+ * Credits (refunds, payments) are green with `+`; spends stay ink.
+ */
+@Composable
+fun TransactionRow(
+    title: String,
+    subtitle: String,
+    amount: String,
+    modifier: Modifier = Modifier,
+    credit: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    ListRow(
+        headline = title,
+        supporting = subtitle,
+        modifier = modifier,
+        leading = { Monogram(title) },
+        trailing = { MoneyText(amount, tone = if (credit) AmountTone.Credit else AmountTone.Default) },
+        onClick = onClick,
+        showChevron = false,
+    )
+}
+
+/**
+ * A balance with its provenance (ui-design.md "Balance", D46, D47), the one balance row of the app (Home, Cards, Card
+ * detail). Kind and provenance on the left, the amount in the trailing column; an estimate carries `≈` and the
+ * "Estimated" chip under the amount, and its provenance line ("Last observed yesterday, 3 transactions since") never
+ * repeats the word. Never alert-coloured: a re-anchored balance looks exactly like any other.
+ *
+ * With a [name] (lists), the name spans the full width above that pair and [leading] (a `CardGlyph` or bank tile)
+ * top-aligns beside the name: a glyph leaves too little room to share a line with the amount, and at font scale 1.3
+ * the name would break mid-word. Without a name (card detail), the kind is the headline.
+ */
+@Composable
+fun BalanceLine(
+    label: String,
+    amount: String,
+    provenance: String,
+    estimated: Boolean,
+    modifier: Modifier = Modifier,
+    name: String? = null,
+    leading: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
+    contentPadding: PaddingValues = RowPadding,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .rowClick(onClick, onClickLabel)
+            .semantics(mergeDescendants = true) {}
+            .heightIn(min = Sizes.rowTwoLine)
+            .padding(contentPadding),
+        verticalAlignment = if (name != null) Alignment.Top else Alignment.CenterVertically,
+    ) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(Spacing.md))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (name != null) Text(name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f).padding(end = Spacing.md), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        label,
+                        style = if (name == null) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
+                        color = if (name == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(provenance, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+                }
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    MoneyText(amount, estimated = estimated)
+                    if (estimated) StatusChip("Estimated")
+                }
+            }
+        }
+    }
+}
+
+/**
+ * An upcoming payment (ui-design.md "Due row"): a date badge, the card, how soon, and the amount. Due within three
+ * days is amber, overdue is red; a predicted amount carries `≈` and "Predicted".
+ */
+@Composable
+fun DueLine(
+    name: String,
+    day: String,
+    month: String,
+    whenText: String,
+    amount: String?,
+    modifier: Modifier = Modifier,
+    minimumDue: String? = null,
+    predicted: Boolean = false,
+    urgency: Tone = Tone.Neutral,
+    onClick: (() -> Unit)? = null,
+    contentPadding: PaddingValues = RowPadding,
+) {
+    val whenColor = when (urgency) {
+        Tone.Warning, Tone.Negative -> urgency.colors().content
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    ListRow(
+        headline = name,
+        supporting = whenText.replaceFirstChar { it.uppercase() },
+        supportingColor = whenColor,
+        modifier = modifier,
+        leading = { DateBadge(day, month, urgency) },
+        trailing = {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (amount != null) MoneyText(amount, estimated = predicted)
+                else Text("Not stated", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                when {
+                    predicted -> Text("Predicted", style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+                    minimumDue != null -> Text("Min $minimumDue", style = CcTheme.numbers.small.copy(fontWeight = null), color = CcTheme.colors.inkFaint)
+                }
+            }
+        },
+        onClick = onClick,
+        showChevron = false,
+        contentPadding = contentPadding,
+    )
+}
+
+/** Day-of-month badge: big day number over a short month, tinted by urgency. */
+@Composable
+fun DateBadge(day: String, month: String, tone: Tone = Tone.Neutral, modifier: Modifier = Modifier) {
+    val c = tone.colors()
+    val fg = if (tone == Tone.Neutral) MaterialTheme.colorScheme.onSurface else c.onContainer
+    Column(
+        modifier.size(Sizes.leading + 4.dp).clip(RoundedCornerShape(14.dp)).background(c.container),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(day, style = CcTheme.numbers.row.copy(lineHeight = CcTheme.numbers.row.fontSize), color = fg)
+        Spacer(Modifier.height(1.dp))
+        Text(month.uppercase(), style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 10.sp, letterSpacing = 0.08.em), color = fg.copy(alpha = 0.7f))
+    }
+}
+
+/**
+ * Initials in a tile, coloured from the series palette by name, so a merchant or card is recognisable at a glance
+ * without logos (the app ships none).
+ */
+@Composable
+fun Monogram(name: String, modifier: Modifier = Modifier) {
+    val series = CcTheme.colors.series
+    val color = series[Math.floorMod(name.hashCode(), series.size)]
+    // Monograms lead every transaction row; split and join once per name, not on every recomposition.
+    val initials = remember(name) {
+        name.split(' ', '-', '.').filter { it.isNotBlank() && it.first().isLetterOrDigit() }.take(2)
+            .joinToString("") { it.first().uppercase() }.ifEmpty { "•" }
+    }
+    Box(
+        modifier.size(Sizes.leading).clip(RoundedCornerShape(13.dp)).background(color.copy(alpha = if (CcTheme.colors.isDark) 0.16f else 0.12f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(initials, style = MaterialTheme.typography.titleSmall.copy(fontFamily = dev.thecodepapaya.cardmaxxing.theme.DisplayFace, fontWeight = FontWeight.Bold), color = if (CcTheme.colors.isDark) color else color.darken())
+    }
+}
+
+private fun Color.darken(): Color = Color(red * 0.8f, green * 0.8f, blue * 0.8f, alpha)
+
+/** The series colour of a card: one seed (the instrument id) for its glyph, breakdown bar and lounge swatch. */
+@Composable
+@ReadOnlyComposable
+fun cardColor(id: InstrumentId): Color = CcTheme.colors.series[Math.floorMod(Format.cardSeries(id), CcTheme.colors.series.size)]
+
+/** The face of a card: [cardFace] by the same seed as [cardColor], so glyph, bar and swatch share one hue. */
+@Composable
+@ReadOnlyComposable
+fun cardFace(id: InstrumentId): CardFace = CcTheme.colors.cardFaces[Math.floorMod(Format.cardSeries(id), CcTheme.colors.cardFaces.size)]
+
+/**
+ * A small card face (44x30dp) with the last four digits, coloured by the instrument id ([cardFace]) so a card has the
+ * same colour on every screen. The face is a jewel tone lit from the top-left (the one gradient a card surface may
+ * have, ui-design.md section 6) with a faint light-catching top edge, so it reads as a physical card on black.
+ * [blank] draws the uncoloured outline used for a hidden card. The digits are part of the picture: they keep their
+ * size at large font scales (the name beside them carries the number for people who need larger text). TalkBack
+ * hears "ending 4 4 0 1".
+ */
+@Composable
+fun CardGlyph(last4: String, id: InstrumentId, modifier: Modifier = Modifier, blank: Boolean = false) {
+    val shape = RoundedCornerShape(7.dp)
+    val digits = last4.ifEmpty { "••••" }
+    val face = cardFace(id)
+    val brush = remember(face) { Brush.linearGradient(listOf(face.light, face.deep), start = Offset.Zero, end = Offset.Infinite) }
+    val surface = if (blank) {
+        Modifier.background(MaterialTheme.colorScheme.surfaceContainer).border(Sizes.hairline, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), shape)
+    } else {
+        Modifier.background(brush).border(Sizes.hairline, GlyphEdge, shape)
+    }
+    val density = LocalDensity.current
+    Box(
+        modifier
+            .clearAndSetSemantics { if (last4.isNotEmpty()) contentDescription = "ending " + last4.toCharArray().joinToString(" ") }
+            .size(width = Sizes.cardGlyph, height = 30.dp)
+            .clip(shape)
+            .then(surface),
+        contentAlignment = Alignment.BottomEnd,
+    ) {
+        CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+            Text(
+                digits,
+                Modifier.padding(end = 5.dp, bottom = 4.dp),
+                style = CcTheme.numbers.small.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize, lineHeight = MaterialTheme.typography.labelSmall.fontSize, letterSpacing = 0.02.em),
+                color = if (blank) MaterialTheme.colorScheme.onSurfaceVariant else Color.White.copy(alpha = 0.92f),
+                maxLines = 1,
+                overflow = TextOverflow.Clip,
+            )
+        }
+    }
+}
+
+/** The light catch along a card face's edge. */
+private val GlyphEdge = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.04f)))

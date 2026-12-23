@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-        Window themes only; Compose draws everything with app.cccompare.android.theme. Dark is the default (ui-design.md
+        Window themes only; Compose draws everything with dev.thecodepapaya.cardmaxxing.theme. Dark is the default (ui-design.md
         section 2), so the manifest theme is dark: window background, splash and system bars are dark from the first
-        pixel. MainActivity switches to Theme.CcCompare.Light before super.onCreate when the stored choice is light.
+        pixel. MainActivity switches to Theme.CardMaxxing.Light before super.onCreate when the stored choice is light.
     -->
-    <style name="Theme.CcCompare" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.CardMaxxing" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/canvas_dark</item>
         <item name="android:colorBackground">@color/canvas_dark</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
@@ -13,7 +13,7 @@
         <item name="android:windowLightStatusBar">false</item>
     </style>
 
-    <style name="Theme.CcCompare.Light" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.CardMaxxing.Light" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/canvas_light</item>
         <item name="android:colorBackground">@color/canvas_light</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

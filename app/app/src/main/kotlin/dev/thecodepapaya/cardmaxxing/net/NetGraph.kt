@@ -1,0 +1,53 @@
+package dev.thecodepapaya.cardmaxxing.net
+
+import dev.thecodepapaya.cardmaxxing.core.ports.SnapshotVerifier
+import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackend
+import java.time.Clock
+
+/**
+ * Build-time settings for the net package. The app wiring fills it from BuildConfig:
+ * `NetBuildConfig(BuildConfig.API_BASE_URL, BuildConfig.APP_TOKEN, BuildConfig.CATALOG_KEYS, debug = BuildConfig.DEBUG)`.
+ */
+data class NetBuildConfig(
+    val apiBaseUrl: String,
+    val appToken: String,
+    /**
+     * The Ed25519 public keys catalog snapshots are verified against, as `keyId=base64` pairs ([CatalogKeys.parseSpec]):
+     * the SNAPSHOT_KEY_ID and SNAPSHOT_PUBLIC_KEY of each accepted key pair (server-interfaces.md). Two while a new
+     * signing key is rolled out. Gradle property ccCatalogKeys; debug builds default to the published test key.
+     */
+    val catalogKeys: String,
+    /** Debug builds may use plain http to a local server and accept the published test key; release builds never. */
+    val debug: Boolean,
+) {
+    init {
+        // Fail fast on a misconfigured build instead of crashing later or silently rejecting every snapshot.
+        require(apiBaseUrl.isNotBlank()) { "BuildConfig.API_BASE_URL is blank" }
+        if (!debug) {
+            require(appToken.isNotBlank()) { "BuildConfig.APP_TOKEN is blank in a release build" }
+            require(catalogKeys.isNotBlank()) { "BuildConfig.CATALOG_KEYS is blank in a release build" }
+        }
+    }
+}
+
+/** Wires the net package. Stores come from the data package. */
+class NetGraph(
+    config: NetBuildConfig,
+    catalogStore: CatalogStore,
+    templateStore: TemplateStore,
+    syncState: SyncStateStore,
+    onTemplatesChanged: suspend (TemplateSyncResult.Applied) -> Unit,
+    clock: Clock = Clock.systemUTC(),
+) {
+    val client: ApiClient = ApiClient(ApiConfig(config.apiBaseUrl, config.appToken, allowCleartext = config.debug))
+    val keys: CatalogKeys = CatalogKeys.forBuild(config.catalogKeys, allowTestKey = config.debug)
+    val verifier: SnapshotVerifier = SignedSnapshotVerifier(keys)
+    val templateBackend: TemplateBackend = HttpTemplateBackend(client)
+    val coordinator: SyncCoordinator = SyncCoordinator(
+        templates = TemplateSyncer(templateBackend, templateStore, clock),
+        catalog = CatalogSync(client, verifier, catalogStore, clock),
+        state = syncState,
+        onTemplatesChanged = onTemplatesChanged,
+        clock = clock,
+    )
+}

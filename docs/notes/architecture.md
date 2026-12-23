@@ -4,6 +4,8 @@ Last updated: 2026-12-23
 
 This is decided unless marked "(proposed)". See [decisions.md](decisions.md) for status.
 
+The Android app is CardMaxxing (`dev.thecodepapaya.cardmaxxing`, D73); the repo folder, Go module and server-side names keep the old working names.
+
 ## Constraints
 
 - **SMS processing is local first.** SMS text leaves the phone in one case only: a message no template matched is scrubbed and sent to our backend, which returns a template.

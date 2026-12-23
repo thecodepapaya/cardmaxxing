@@ -7,23 +7,23 @@
 # note in build.gradle.kts.
 
 # Launch: application, container, activity.
-HSPLapp/cccompare/android/CcCompareApplication;->**(**)**
-HSPLapp/cccompare/android/AppContainer;->**(**)**
-HSPLapp/cccompare/android/MainActivity;->**(**)**
-Lapp/cccompare/android/CcCompareApplication;
-Lapp/cccompare/android/AppContainer;
-Lapp/cccompare/android/MainActivity;
+HSPLdev/thecodepapaya/cardmaxxing/CardMaxxingApplication;->**(**)**
+HSPLdev/thecodepapaya/cardmaxxing/AppContainer;->**(**)**
+HSPLdev/thecodepapaya/cardmaxxing/MainActivity;->**(**)**
+Ldev/thecodepapaya/cardmaxxing/CardMaxxingApplication;
+Ldev/thecodepapaya/cardmaxxing/AppContainer;
+Ldev/thecodepapaya/cardmaxxing/MainActivity;
 
 # Theme, navigation shell and every screen, view model and design component.
-HSPLapp/cccompare/android/theme/**;->**(**)**
-HSPLapp/cccompare/android/shell/**;->**(**)**
-HSPLapp/cccompare/android/ui/**;->**(**)**
-Lapp/cccompare/android/theme/**;
-Lapp/cccompare/android/shell/**;
-Lapp/cccompare/android/ui/**;
+HSPLdev/thecodepapaya/cardmaxxing/theme/**;->**(**)**
+HSPLdev/thecodepapaya/cardmaxxing/shell/**;->**(**)**
+HSPLdev/thecodepapaya/cardmaxxing/ui/**;->**(**)**
+Ldev/thecodepapaya/cardmaxxing/theme/**;
+Ldev/thecodepapaya/cardmaxxing/shell/**;
+Ldev/thecodepapaya/cardmaxxing/ui/**;
 
 # Derived views the first screen waits for: deduplication, balances, cycles, benefits (pure core modules).
-HSPLapp/cccompare/core/domain/**;->**(**)**
-HSPLapp/cccompare/core/benefits/**;->**(**)**
-Lapp/cccompare/core/domain/**;
-Lapp/cccompare/core/benefits/**;
+HSPLdev/thecodepapaya/cardmaxxing/core/domain/**;->**(**)**
+HSPLdev/thecodepapaya/cardmaxxing/core/benefits/**;->**(**)**
+Ldev/thecodepapaya/cardmaxxing/core/domain/**;
+Ldev/thecodepapaya/cardmaxxing/core/benefits/**;

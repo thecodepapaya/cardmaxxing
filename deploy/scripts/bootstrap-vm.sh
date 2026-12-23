@@ -14,7 +14,7 @@
 #   6. installs and enables the systemd timer for nightly.sh.
 # Firewall / Cloudflare-only ingress is a manual step: deploy/README.md "Origin lock-down".
 set -euo pipefail
-LOG_TAG=bootstrap
+export LOG_TAG=bootstrap
 . "$(dirname "$0")/lib.sh"
 load_env
 SUDO=sudo; [ "$(id -u)" -eq 0 ] && SUDO=

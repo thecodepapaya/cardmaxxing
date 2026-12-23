@@ -1,8 +1,10 @@
 # UI design system
 
-Last updated: 2026-12-23 (dark-first redesign). Binding for every screen in `app/` (D58). Code: `app.cccompare.android.theme` (tokens) and
-`app.cccompare.android.ui.design` (components). If a screen needs something this document does not cover, add it to
+Last updated: 2026-12-23 (dark-first redesign). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
+`dev.thecodepapaya.cardmaxxing.ui.design` (components). If a screen needs something this document does not cover, add it to
 the design package first, then use it; do not hand-roll a one-off.
+
+The `Cc` prefix on design-system names (`CcCard`, `CcTheme`, `CcIcons`, ...) is an internal prefix kept from the working name; it is not renamed with the app (CardMaxxing, D73).
 
 ## 1. Principles
 
@@ -28,7 +30,7 @@ quality reference, not copied; no CRED name, artwork, palette or NeoPOP buttons)
 
 ## 2. Colour
 
-Fixed palette; dynamic colour is off (`CcCompareTheme(dynamicColor = false)`). Wallpaper colours would break the
+Fixed palette; dynamic colour is off (`CardMaxxingTheme(dynamicColor = false)`). Wallpaper colours would break the
 meaning of green and amber. **Dark is the primary theme**; light is derived from the same roles. Read Material roles
 from `MaterialTheme.colorScheme` and app roles from `CcTheme.colors`. Code: `theme/Color.kt`.
 
@@ -38,8 +40,8 @@ Settings → Appearance → Theme: a `SegmentedControl` with **Dark** (default),
 system setting). Stored as `theme_mode` (a `ThemeMode` name) in the `ui` SharedPreferences file
 (`ThemePreference`; phone-data-model.md "Preferences"). `MainActivity` reads it synchronously before `super.onCreate`:
 
-- The manifest theme `Theme.CcCompare` is dark (window background `#060708`, dark API 31+ splash, light system-bar
-  icons), so a dark launch has no light flash. If the choice resolves to light, `Theme.CcCompare.Light` is set before
+- The manifest theme `Theme.CardMaxxing` is dark (window background `#060708`, dark API 31+ splash, light system-bar
+  icons), so a dark launch has no light flash. If the choice resolves to light, `Theme.CardMaxxing.Light` is set before
   any view exists.
 - `enableEdgeToEdge` with transparent bars (`SystemBarStyle.dark` / `.light`) and the window background are re-applied
   whenever the resolved theme changes; the change is live, no restart.

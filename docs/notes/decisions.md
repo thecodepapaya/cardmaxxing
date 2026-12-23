@@ -18,6 +18,7 @@ All dated 2026-12-23.
 | D4 | UPI spend is tracked through the same SMS pipeline and templates. |
 | D29 | Balances are tracked locally for cards and bank accounts, from balance SMS and the transaction ledger, using templates. |
 | D37 | Balances cover as many accounts as can be detected from SMS. Accounts are discovered the same way cards are. |
+| D73 | The app is called CardMaxxing, package `dev.thecodepapaya.cardmaxxing` (2026-12-23). Server-side names (Go module, Docker images, deploy paths) are unchanged for now. |
 
 ### Server side
 

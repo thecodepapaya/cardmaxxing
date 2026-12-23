@@ -23,7 +23,6 @@
 # Usage: deploy/scripts/smoke.sh [--keep]     (--keep leaves the stack running)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-ROOT="$(pwd)"
 
 KEEP=0
 [ "${1:-}" = "--keep" ] && KEEP=1
@@ -237,7 +236,7 @@ PY
 then pass "served snapshot verifies against SNAPSHOT_PUBLIC_KEY"; else fail "snapshot signature check"; fi
 
 step "backup and restore"
-ndump="$(ls -1 "$BACKUP_DIR" | grep -c '\.dump$' || true)"
+ndump="$(find "$BACKUP_DIR" -name 'catalog-*.dump' | wc -l | tr -d ' ')"
 [ "$ndump" -ge 1 ] && pass "nightly wrote $ndump dump(s): $(ls -1 "$BACKUP_DIR" | tr '\n' ' ')" || fail "no dump in $BACKUP_DIR"
 if deploy/scripts/restore.sh verify >"$WORK/restore.log" 2>&1; then
   pass "restore.sh verify: $(grep 'restore verify OK' "$WORK/restore.log" | sed 's/^.*restore //')"

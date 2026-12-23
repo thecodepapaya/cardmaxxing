@@ -1,0 +1,343 @@
+package dev.thecodepapaya.cardmaxxing.data.repository
+
+import androidx.room3.withWriteTransaction
+import dev.thecodepapaya.cardmaxxing.data.AppDatabase
+import dev.thecodepapaya.cardmaxxing.data.CatalogSnapshotEntity
+import dev.thecodepapaya.cardmaxxing.data.EventSourceColumn
+import dev.thecodepapaya.cardmaxxing.data.SyncStateEntity
+import dev.thecodepapaya.cardmaxxing.data.dbName
+import dev.thecodepapaya.cardmaxxing.data.senderEntities
+import dev.thecodepapaya.cardmaxxing.data.signatureEnvelopeFromJson
+import dev.thecodepapaya.cardmaxxing.data.toEntity
+import dev.thecodepapaya.cardmaxxing.data.toJson
+import dev.thecodepapaya.cardmaxxing.data.toModel
+import dev.thecodepapaya.cardmaxxing.core.model.BalanceAnchor
+import dev.thecodepapaya.cardmaxxing.core.model.BillingCycleEstimate
+import dev.thecodepapaya.cardmaxxing.core.model.DateWindow
+import dev.thecodepapaya.cardmaxxing.core.model.Event
+import dev.thecodepapaya.cardmaxxing.core.model.EventId
+import dev.thecodepapaya.cardmaxxing.core.model.EventSource
+import dev.thecodepapaya.cardmaxxing.core.model.Instrument
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.ManualEntry
+import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
+import dev.thecodepapaya.cardmaxxing.core.model.RawSms
+import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
+import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope
+import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
+import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
+import dev.thecodepapaya.cardmaxxing.core.ports.StoredTemplate
+import java.time.Instant
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+/** Cards and bank accounts (user data, never rebuilt). */
+class InstrumentRepository(private val db: AppDatabase) {
+    private val dao = db.instrumentDao()
+
+    fun observeAll(): Flow<List<Instrument>> = dao.observeAll().map { rows -> rows.map { it.toModel() } }
+
+    suspend fun getAll(): List<Instrument> = dao.getAll().map { it.toModel() }
+
+    suspend fun get(id: InstrumentId): Instrument? = dao.get(id.value)?.toModel()
+
+    /** Identity lookup (issuerId, kind, last4) of the Instrument KDoc. */
+    suspend fun find(issuerId: String?, kind: InstrumentKind, last4: String): Instrument? =
+        dao.findByIdentity(issuerId, InstrumentKind.serializer().dbName(kind), last4)?.toModel()
+
+    /** Inserts a newly discovered instrument; throws if one with the same identity exists. */
+    suspend fun insert(instrument: Instrument) = dao.insert(instrument.toEntity())
+
+    suspend fun save(instrument: Instrument) = dao.upsert(instrument.toEntity())
+
+    /** Maps a card to a catalog product (null to unmap). Returns false when no such instrument exists. */
+    suspend fun setProduct(id: InstrumentId, productId: String?): Boolean {
+        val current = get(id) ?: return false
+        require(current.kind != InstrumentKind.BANK_ACCOUNT || productId == null) { "bank accounts map to no product" }
+        return dao.setProduct(id.value, productId) == 1
+    }
+
+    suspend fun setArchived(id: InstrumentId, archived: Boolean): Boolean = dao.setArchived(id.value, archived) == 1
+}
+
+/** Raw SMS, the source of truth (D21). */
+class RawSmsRepository(private val db: AppDatabase) {
+    private val dao = db.rawSmsDao()
+
+    suspend fun get(id: RawSmsId): RawSms? = dao.get(id.value)?.toModel()
+
+    suspend fun getMany(ids: List<RawSmsId>): List<RawSms> =
+        ids.chunked(SQL_BATCH).flatMap { chunk -> dao.getMany(chunk.map { it.value }) }
+            .map { it.toModel() }.sortedWith(compareBy({ it.receivedAt }, { it.id.value }))
+
+    suspend fun exists(id: RawSmsId): Boolean = dao.exists(id.value)
+
+    /** Stores a new message. False when the same id is already stored (re-import of the same SMS). */
+    suspend fun insertIfAbsent(sms: RawSms): Boolean = dao.insertIfAbsent(sms.toEntity()) != -1L
+
+    suspend fun update(sms: RawSms) = dao.upsert(sms.toEntity())
+
+    suspend fun withStatus(vararg statuses: ParseStatus): List<RawSms> =
+        dao.withStatus(statuses.map { ParseStatus.serializer().dbName(it) }).map { it.toModel() }
+
+    suspend fun parsedByTemplates(templateIds: Collection<String>): List<RawSms> =
+        templateIds.toList().chunked(SQL_BATCH).flatMap { dao.parsedByTemplates(it) }.map { it.toModel() }
+
+    suspend fun getAll(): List<RawSms> = dao.getAll().map { it.toModel() }
+
+    fun observeCount(): Flow<Int> = dao.observeCount()
+}
+
+/**
+ * The events table (derived) plus manual entries (user data). SMS-derived events are replaced per raw SMS;
+ * manual events are written to both manual_entries and events.
+ */
+class EventRepository(private val db: AppDatabase) {
+    private val events = db.eventDao()
+    private val manual = db.manualEntryDao()
+
+    fun observeAll(): Flow<List<Event>> = events.observeAll().map { rows -> rows.map { it.toModel() } }
+
+    suspend fun getAll(): List<Event> = events.getAll().map { it.toModel() }
+
+    /** Events not marked as UPI duplicates: what the derived views consume. */
+    suspend fun getCounted(): List<Event> = events.getAllNotDuplicate().map { it.toModel() }
+
+    /** Events on one instrument whose India date is inside [window]. */
+    suspend fun forInstrument(id: InstrumentId, window: DateWindow): List<Event> =
+        events.forInstrumentBetween(id.value, window.start.toString(), window.end.toString()).map { it.toModel() }
+
+    suspend fun forRawSms(id: RawSmsId): List<Event> = events.forRawSms(id.value).map { it.toModel() }
+
+    /** Replaces every event derived from [rawSmsId] with [derived] in one transaction (parse or re-parse). */
+    suspend fun replaceForRawSms(rawSmsId: RawSmsId, derived: List<Event>) {
+        derived.forEach { e ->
+            val src = e.source
+            require(src is EventSource.Sms && src.rawSmsId == rawSmsId) { "event ${e.id.value} is not from $rawSmsId" }
+        }
+        db.withWriteTransaction {
+            events.deleteForRawSms(rawSmsId.value)
+            if (derived.isNotEmpty()) events.upsertAll(derived.map { it.toEntity() })
+        }
+    }
+
+    suspend fun manualEntries(): List<ManualEntry> = manual.getAll().map { it.toModel() }
+
+    /** Saves a manual entry and its event. The event's source must be Manual and its id the entry id. */
+    suspend fun saveManual(entry: ManualEntry) {
+        require(entry.event.source == EventSource.Manual) { "manual entries hold Manual events" }
+        require(entry.event.id == entry.id) { "entry id and event id differ" }
+        db.withWriteTransaction {
+            manual.upsert(entry.toEntity())
+            events.upsertAll(listOf(entry.event.toEntity()))
+        }
+    }
+
+    suspend fun deleteManual(id: EventId): Boolean = db.withWriteTransaction {
+        events.delete(id.value)
+        manual.delete(id.value) == 1
+    }
+
+    /**
+     * First half of a rebuild (phone-data-model.md section 10): drop every SMS-derived event and re-insert the
+     * manual ones from manual_entries. The caller then re-parses raw_sms.
+     */
+    suspend fun resetDerived() {
+        db.withWriteTransaction {
+            events.deleteBySource(EventSourceColumn.SMS)
+            events.deleteBySource(EventSourceColumn.MANUAL)
+            val entries = manual.getAll().map { it.toModel() }
+            if (entries.isNotEmpty()) events.upsertAll(entries.map { it.event.toEntity() })
+        }
+    }
+
+    /** Stores UpiDeduplicator's result: removed id to the kept id it duplicates. Replaces earlier marks. */
+    suspend fun markDuplicates(duplicateOf: Map<EventId, EventId>) {
+        db.withWriteTransaction {
+            events.clearDuplicates()
+            duplicateOf.forEach { (removed, kept) -> events.markDuplicate(removed.value, kept.value) }
+        }
+    }
+}
+
+/** Synced template records plus the phone-only template_state (template-format.md section 10). */
+class TemplateRepository(private val db: AppDatabase) {
+    private val dao = db.templateDao()
+
+    /**
+     * Upserts templates by id. Sender rows are replaced; template_state gets a row with firstSeenAt = [now] only if
+     * none exists, so lastMatchedAt and firstSeenAt survive upserts.
+     */
+    suspend fun upsert(templates: List<SmsTemplate>, now: Instant) {
+        if (templates.isEmpty()) return
+        db.withWriteTransaction {
+            templates.forEach { t ->
+                dao.upsert(t.toEntity())
+                dao.deleteSenders(t.id)
+                dao.insertSenders(t.senderEntities())
+                dao.insertStateIfAbsent(TemplateLocalState(t.id, now, null).toEntity())
+            }
+        }
+    }
+
+    suspend fun get(id: String): StoredTemplate? {
+        val t = dao.get(id) ?: return null
+        val state = dao.getState(id) ?: return null
+        return StoredTemplate(t.toModel(), state.toModel())
+    }
+
+    suspend fun all(): List<StoredTemplate> = withStates(dao.getAll().map { it.toModel() })
+
+    /** Candidates for one sender key, ordered by priority descending then id. */
+    suspend fun forSender(senderKey: String): List<StoredTemplate> = withStates(dao.forSender(senderKey).map { it.toModel() })
+
+    suspend fun idsWithStatus(status: TemplateStatus): List<String> =
+        dao.idsWithStatus(TemplateStatus.serializer().dbName(status))
+
+    /** After a matched outcome: lastMatchedAt never moves backwards. */
+    suspend fun recordMatch(templateId: String, receivedAt: Instant) {
+        db.withWriteTransaction {
+            val current = dao.getState(templateId)?.toModel() ?: TemplateLocalState(templateId, receivedAt, null)
+            dao.upsertState(current.matched(receivedAt).toEntity())
+        }
+    }
+
+    private suspend fun withStates(templates: List<SmsTemplate>): List<StoredTemplate> {
+        if (templates.isEmpty()) return emptyList()
+        val states = templates.map { it.id }.chunked(SQL_BATCH)
+            .flatMap { dao.getStates(it) }
+            .associate { it.templateId to it.toModel() }
+        return templates.mapNotNull { t -> states[t.id]?.let { StoredTemplate(t, it) } }
+    }
+}
+
+/** The manual review queue (D19). One item per raw SMS. */
+class ReviewQueueRepository(private val db: AppDatabase) {
+    private val dao = db.reviewQueueDao()
+
+    fun observeOpen(): Flow<List<ReviewItem>> = dao.observeOpen().map { rows -> rows.map { it.toModel() } }
+
+    suspend fun open(): List<ReviewItem> = dao.getOpen().map { it.toModel() }
+
+    suspend fun openWithReasons(vararg reasons: ReviewReason): List<ReviewItem> =
+        dao.getOpenWithReasons(reasons.map { ReviewReason.serializer().dbName(it) }).map { it.toModel() }
+
+    suspend fun get(id: RawSmsId): ReviewItem? = dao.get(id.value)?.toModel()
+
+    /**
+     * Queues a message, or updates its open item: the reason changes, attempts goes up by one and createdAt is kept.
+     * A previously resolved item is reopened.
+     */
+    suspend fun enqueue(item: ReviewItem): ReviewItem = db.withWriteTransaction {
+        val existing = dao.get(item.rawSmsId.value)?.toModel()
+        val merged = if (existing == null) {
+            item
+        } else {
+            item.copy(createdAt = existing.createdAt, attempts = maxOf(item.attempts, existing.attempts + 1), resolvedAt = null, resolution = null)
+        }
+        dao.upsert(merged.toEntity())
+        merged
+    }
+
+    suspend fun resolve(id: RawSmsId, resolution: ReviewResolution, at: Instant): Boolean =
+        dao.resolve(id.value, at.toEpochMilli(), ReviewResolution.serializer().dbName(resolution)) == 1
+
+    suspend fun remove(id: RawSmsId): Boolean = dao.delete(id.value) == 1
+}
+
+/** Derived caches: balance anchors and billing cycle estimates. Recomputable from events at any time. */
+class DerivedCacheRepository(private val db: AppDatabase) {
+    private val anchors = db.balanceAnchorDao()
+    private val cycles = db.billingCycleEstimateDao()
+
+    fun observeAnchors(): Flow<List<BalanceAnchor>> = anchors.observeAll().map { rows -> rows.map { it.toModel() } }
+
+    suspend fun anchors(): List<BalanceAnchor> = anchors.getAll().map { it.toModel() }
+
+    suspend fun replaceAnchors(all: List<BalanceAnchor>) {
+        db.withWriteTransaction {
+            anchors.deleteAll()
+            if (all.isNotEmpty()) anchors.upsertAll(all.map { it.toEntity() })
+        }
+    }
+
+    fun observeBillingCycles(): Flow<List<BillingCycleEstimate>> = cycles.observeAll().map { rows -> rows.map { it.toModel() } }
+
+    suspend fun billingCycle(id: InstrumentId): BillingCycleEstimate? = cycles.get(id.value)?.toModel()
+
+    suspend fun billingCycles(): List<BillingCycleEstimate> = cycles.getAll().map { it.toModel() }
+
+    suspend fun replaceBillingCycles(all: List<BillingCycleEstimate>, computedAt: Instant) {
+        db.withWriteTransaction {
+            cycles.deleteAll()
+            if (all.isNotEmpty()) cycles.upsertAll(all.map { it.toEntity(computedAt) })
+        }
+    }
+}
+
+/** Verified snapshot bytes and envelope as stored. The caller re-verifies them before decoding (catalog-schema.md 6). */
+class StoredCatalogSnapshot(val version: Long, val bytes: ByteArray, val envelope: SignatureEnvelope, val installedAt: Instant)
+
+/** Keeps the active catalog snapshot and the one before it (catalog-schema.md section 6, step 8). */
+class CatalogRepository(private val db: AppDatabase) {
+    private val dao = db.catalogSnapshotDao()
+
+    suspend fun active(): StoredCatalogSnapshot? = dao.active()?.toStored()
+
+    suspend fun all(): List<StoredCatalogSnapshot> = dao.getAll().map { it.toStored() }
+
+    /** Installs an already verified snapshot as active; keeps only it and the previously active one. */
+    suspend fun install(bytes: ByteArray, envelope: SignatureEnvelope, now: Instant) {
+        val version = envelope.snapshotVersion
+        db.withWriteTransaction {
+            val previous = dao.active()
+            dao.upsert(CatalogSnapshotEntity(version, bytes, envelope.toJson(), now.toEpochMilli(), active = false))
+            dao.deactivateAllExcept(version)
+            dao.activate(version)
+            dao.deleteAllExcept(listOfNotNull(version, previous?.version?.takeIf { it != version }))
+        }
+    }
+
+    /** Makes an older stored snapshot active again (rollback). False when that version is not stored. */
+    suspend fun activate(version: Long): Boolean = db.withWriteTransaction {
+        if (dao.getAll().none { it.version == version }) return@withWriteTransaction false
+        dao.deactivateAllExcept(version)
+        dao.activate(version) == 1
+    }
+
+    private fun CatalogSnapshotEntity.toStored() =
+        StoredCatalogSnapshot(version, content, signatureEnvelopeFromJson(envelopeJson), Instant.ofEpochMilli(installedAt))
+}
+
+/** Small phone state: template dataset version, catalog version, last daily sync. */
+class SyncStateRepository(private val db: AppDatabase) {
+    private val dao = db.syncStateDao()
+
+    suspend fun templateSetVersion(): Long = dao.get(KEY_TEMPLATE_SET)?.toLong() ?: 0L
+
+    suspend fun setTemplateSetVersion(version: Long) = dao.put(SyncStateEntity(KEY_TEMPLATE_SET, version.toString()))
+
+    suspend fun catalogVersion(): Long? = dao.get(KEY_CATALOG)?.toLong()
+
+    suspend fun setCatalogVersion(version: Long) = dao.put(SyncStateEntity(KEY_CATALOG, version.toString()))
+
+    suspend fun lastDailySyncAt(): Instant? = dao.get(KEY_LAST_SYNC)?.toLong()?.let(Instant::ofEpochMilli)
+
+    suspend fun setLastDailySyncAt(at: Instant) = dao.put(SyncStateEntity(KEY_LAST_SYNC, at.toEpochMilli().toString()))
+
+    fun observeLastDailySyncAt(): Flow<Instant?> = dao.observe(KEY_LAST_SYNC).map { v -> v?.toLong()?.let(Instant::ofEpochMilli) }
+
+    companion object {
+        const val KEY_TEMPLATE_SET = "template_set_version"
+        const val KEY_CATALOG = "catalog_version"
+        const val KEY_LAST_SYNC = "last_daily_sync_at"
+    }
+}
+
+/** SQLite's default bound-parameter limit is high on modern Android, but IN lists are still chunked to be safe. */
+private const val SQL_BATCH = 500

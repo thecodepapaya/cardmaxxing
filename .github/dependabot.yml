@@ -18,6 +18,10 @@ updates:
   - package-ecosystem: docker
     directory: /deploy
     schedule: { interval: weekly }
+  # Image pins (tag@digest) inside deploy/docker-compose.yml and deploy/compose.smoke.yml.
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule: { interval: weekly }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }

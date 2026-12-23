@@ -14,7 +14,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "cc-compare"
+rootProject.name = "cardmaxxing"
 
 include(":core-model")
 include(":core-parsing")

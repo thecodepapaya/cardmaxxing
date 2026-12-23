@@ -11,7 +11,7 @@
 
     <!-- D33: no auto-backup, no device-to-device transfer of the encrypted database or its wrapped key. -->
     <application
-        android:name=".CcCompareApplication"
+        android:name=".CardMaxxingApplication"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -19,7 +19,7 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
-        android:theme="@style/Theme.CcCompare"
+        android:theme="@style/Theme.CardMaxxing"
         tools:targetApi="37">
 
         <activity

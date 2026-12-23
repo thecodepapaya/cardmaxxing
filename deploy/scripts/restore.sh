@@ -12,7 +12,7 @@
 # The dump is streamed into the db container over stdin; nothing else is needed on the host.
 # A DUMP downloaded from Object Storage works the same way (oci os object get ... --file f.dump).
 set -euo pipefail
-LOG_TAG=restore
+export LOG_TAG=restore
 . "$(dirname "$0")/lib.sh"
 load_env
 
@@ -27,7 +27,7 @@ psql_db() { local db="$1"; shift; compose exec -T db psql -U "$PGUSER_" -d "$db"
 COUNTS_SQL="SELECT table_name || '=' || (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM %I.%I', table_schema, table_name), false, true, '')))[1]::text
 FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name"
 
-newest() { ls -1 "$DIR" 2>/dev/null | grep -E '^catalog-[0-9]{8}T[0-9]{6}Z\.dump$' | sort | tail -n 1; }
+newest() { list_dumps "$DIR" | tail -n 1; }
 
 check_sum() {
   local f="$1"

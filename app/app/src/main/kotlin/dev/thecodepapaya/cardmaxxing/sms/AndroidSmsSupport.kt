@@ -1,0 +1,127 @@
+package dev.thecodepapaya.cardmaxxing.sms
+
+import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import dev.thecodepapaya.cardmaxxing.core.model.Instrument
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+
+/**
+ * Backfill cursor in SharedPreferences. Holds an inbox row id and counts only, nothing from any message, so it does
+ * not need the encrypted database.
+ */
+class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
+    private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    override fun lastRowId(): Long = prefs.getLong(K_ROW, 0L)
+
+    override fun setLastRowId(rowId: Long) {
+        prefs.edit().putLong(K_ROW, rowId).apply()
+    }
+
+    override fun stats(): BackfillStats = BackfillStats(
+        read = prefs.getInt(K_READ, 0),
+        accepted = prefs.getInt(K_ACCEPTED, 0),
+        parsed = prefs.getInt(K_PARSED, 0),
+        queued = prefs.getInt(K_QUEUED, 0),
+        finished = prefs.getBoolean(K_FINISHED, false),
+        failed = prefs.getInt(K_FAILED, 0),
+    )
+
+    override fun setStats(stats: BackfillStats) {
+        prefs.edit()
+            .putInt(K_READ, stats.read)
+            .putInt(K_ACCEPTED, stats.accepted)
+            .putInt(K_PARSED, stats.parsed)
+            .putInt(K_QUEUED, stats.queued)
+            .putBoolean(K_FINISHED, stats.finished)
+            .putInt(K_FAILED, stats.failed)
+            .apply()
+    }
+
+    override fun senderKeys(): Set<String>? = prefs.getStringSet(K_KEYS, null)?.toSet()
+
+    override fun setSenderKeys(keys: Set<String>) {
+        prefs.edit().putStringSet(K_KEYS, HashSet(keys)).apply()
+    }
+
+    /** True once a backfill has been started at least once (row cursor moved or a run finished). */
+    fun everStarted(): Boolean = prefs.contains(K_ROW) || prefs.contains(K_FINISHED)
+
+    private companion object {
+        const val FILE = "sms_backfill"
+        const val K_ROW = "last_row_id"
+        const val K_READ = "read"
+        const val K_ACCEPTED = "accepted"
+        const val K_PARSED = "parsed"
+        const val K_QUEUED = "queued"
+        const val K_FINISHED = "finished"
+        const val K_FAILED = "failed"
+        const val K_KEYS = "sender_keys"
+    }
+}
+
+/**
+ * Posts one notification asking the user to map a newly discovered card to a catalog product (D37). Bank accounts
+ * need no mapping, so they are not announced. Without POST_NOTIFICATIONS nothing is shown; the cards screen still
+ * lists unmapped cards.
+ */
+class NotificationInstrumentNotifier(context: Context) : NewInstrumentNotifier {
+    private val context = context.applicationContext
+
+    @SuppressLint("MissingPermission") // checked through SmsPermissions.canNotify
+    override fun onDiscovered(instrument: Instrument) {
+        if (!instrument.isCard || instrument.productId != null) return
+        if (!SmsPermissions.canNotify(context)) return
+        ensureChannel()
+        val kind = if (instrument.kind == InstrumentKind.CREDIT_CARD) "credit card" else "debit card"
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra(EXTRA_OPEN, OPEN_CARDS)
+        }
+        val pending = launch?.let {
+            PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        }
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("New $kind found")
+            .setContentText("A $kind ending ${instrument.last4} appeared in your SMS. Tap to choose which card it is.")
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .apply { if (pending != null) setContentIntent(pending) }
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(instrument.id.value, NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // Permission revoked between the check and the call.
+        }
+    }
+
+    private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "New cards and accounts", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Asks you to map a card found in your SMS to its product"
+            },
+        )
+    }
+
+    companion object {
+        const val CHANNEL_ID = "sms.new_instruments"
+        private const val NOTIFICATION_ID = 1001
+
+        /** Intent extra the main activity can read to open the cards screen. */
+        const val EXTRA_OPEN = "dev.thecodepapaya.cardmaxxing.open"
+        const val OPEN_CARDS = "cards"
+    }
+}

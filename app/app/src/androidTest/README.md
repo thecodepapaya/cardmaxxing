@@ -45,17 +45,17 @@ chmod +x $T/bin/adb
 
 ```sh
 $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install emulator "system-images;android-37.0;google_apis;arm64-v8a"
-echo no | $ANDROID_HOME/cmdline-tools/latest/bin/avdmanager create avd -n cccompare_api37 \
+echo no | $ANDROID_HOME/cmdline-tools/latest/bin/avdmanager create avd -n cardmaxxing_api37 \
   -k "system-images;android-37.0;google_apis;arm64-v8a" -d pixel_8 --force
 cd $ANDROID_AVD_HOME
 # cmdline-tools 19 do not understand the API 37.0 image metadata and write target=android-0. The emulator then
 # treats the AVD as API 0 and falls back to software CPU emulation ("hvf is not enabled on this aarch64 host",
 # "mprotect failed: Permission denied", hung threads). Fix the target and state the API level:
-sed -i '' 's/^target=android-0/target=android-37/' cccompare_api37.ini
-printf 'image.androidVersion.api=37\nimage.androidVersion.minor=0\n' >> cccompare_api37.avd/config.ini
+sed -i '' 's/^target=android-0/target=android-37/' cardmaxxing_api37.ini
+printf 'image.androidVersion.api=37\nimage.androidVersion.minor=0\n' >> cardmaxxing_api37.avd/config.ini
 # Keep userdata inside the AVD folder (not a temp path), with room for the tests.
 sed -i '' -e '/^disk.dataPartition.path=/d' -e 's/^disk.dataPartition.size=.*/disk.dataPartition.size=6G/' \
-  -e 's/^hw.ramSize=.*/hw.ramSize=4096/' cccompare_api37.avd/config.ini
+  -e 's/^hw.ramSize=.*/hw.ramSize=4096/' cardmaxxing_api37.avd/config.ini
 # An empty console token file turns off console auth (the console listens on the host's loopback only).
 # T3 talks to the console from inside the guest (10.0.2.2:5554) to deliver SMS through the emulated modem.
 : > $T/home/.emulator_console_auth_token
@@ -66,7 +66,7 @@ sed -i '' -e '/^disk.dataPartition.path=/d' -e 's/^disk.dataPartition.size=.*/di
 Hypervisor.framework is needed (Apple Silicon). From a sandboxed shell the emulator must run outside the sandbox.
 
 ```sh
-HOME=$T/home TMPDIR=$T/tmp/ ANDROID_TMP=$T/tmp $ANDROID_HOME/emulator/emulator -avd cccompare_api37 \
+HOME=$T/home TMPDIR=$T/tmp/ ANDROID_TMP=$T/tmp $ANDROID_HOME/emulator/emulator -avd cardmaxxing_api37 \
   -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-metrics -port 5554 \
   > $T/tmp/emulator.log 2>&1 &
 until [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do sleep 2; done
@@ -80,7 +80,7 @@ Boot takes about 15 s with hardware acceleration (check the log for `-enable-hvf
 cd /Users/ashutosh/cc_compare/app
 ./gradlew :app:connectedDebugAndroidTest
 # one class:
-./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.cccompare.android.it.T3SmsReceiverTest
+./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.thecodepapaya.cardmaxxing.it.T3SmsReceiverTest
 ```
 
 Reports: `app/app/build/reports/androidTests/connected/debug/index.html`; logcat tag `CcIt` has extra detail.
@@ -91,8 +91,8 @@ If console auth is left on, pass the token instead:
 
 ```sh
 cd /Users/ashutosh/cc_compare/app && ./gradlew :app:assembleDebug
-adb uninstall app.cccompare.android; adb install app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -W -n app.cccompare.android/.MainActivity     # LaunchState: COLD, TotalTime in ms
+adb uninstall dev.thecodepapaya.cardmaxxing; adb install app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -W -n dev.thecodepapaya.cardmaxxing/.MainActivity     # LaunchState: COLD, TotalTime in ms
 adb exec-out screencap -p > app/build/outputs/emulator-screens/01-first-screen.png
 ```
 

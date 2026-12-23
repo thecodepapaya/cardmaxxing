@@ -1,0 +1,2 @@
+6. Lift: A solid card whose top-right corner has lifted off to become an arrow tip.
+One move, no extra parts: the card itself points up-right. Reads as a card at 24 px and carries the 'more out of your card' idea without a chart.

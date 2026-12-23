@@ -55,7 +55,7 @@ val catalogKeys: CatalogKeysConfig = run {
 }
 
 android {
-    namespace = "app.cccompare.android"
+    namespace = "dev.thecodepapaya.cardmaxxing"
     compileSdk {
         version = release(libs.versions.compile.sdk.get().toInt()) {
             minorApiLevel = libs.versions.compile.api.minor.get().toInt()
@@ -64,7 +64,7 @@ android {
     buildToolsVersion = libs.versions.build.tools.get()
 
     defaultConfig {
-        applicationId = "app.cccompare.android"
+        applicationId = "dev.thecodepapaya.cardmaxxing"
         minSdk = libs.versions.min.sdk.get().toInt()
         targetSdk = libs.versions.target.sdk.get().toInt()
         versionCode = 1

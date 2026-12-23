@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- As values-v27/themes.xml, plus a dark system splash screen (API 31+), so launch never flashes white. -->
-    <style name="Theme.CcCompare" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.CardMaxxing" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/canvas_dark</item>
         <item name="android:colorBackground">@color/canvas_dark</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
@@ -11,7 +11,7 @@
         <item name="android:windowSplashScreenBackground">@color/canvas_dark</item>
     </style>
 
-    <style name="Theme.CcCompare.Light" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.CardMaxxing.Light" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/canvas_light</item>
         <item name="android:colorBackground">@color/canvas_light</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

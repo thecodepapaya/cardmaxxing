@@ -7,14 +7,15 @@
 #   catalog-<UTC stamp>.dump.sha256
 #
 # Steps: dump to a .partial file -> refuse an empty file -> `pg_restore --list`
-# must read the whole archive (integrity) -> sha256 -> rename into place ->
+# must parse the archive's table of contents and find table data (a quick check;
+# `restore.sh verify` is the full restore test) -> sha256 -> rename into place ->
 # delete all but the newest BACKUP_KEEP_DAILY (default 14) -> optional upload
 # when OCI_BUCKET is set (same retention by name date there).
 # Restore or test a restore: deploy/scripts/restore.sh.
 # Env (deploy/.env): BACKUP_DIR, BACKUP_KEEP_DAILY, OCI_BUCKET, OCI_NAMESPACE,
 # OCI_BACKUP_PREFIX, OCI_CLI_PROFILE, OCI_BIN, POSTGRES_USER, POSTGRES_DB.
 set -euo pipefail
-LOG_TAG=backup
+export LOG_TAG=backup
 . "$(dirname "$0")/lib.sh"
 load_env
 
@@ -55,7 +56,7 @@ size="$(wc -c <"$DIR/$NAME" | tr -d ' ')"
 log "backup OK: $NAME ($size bytes, $entries tables with data)"
 
 # Rotation: keep the newest $KEEP dumps (names sort by time).
-ls -1 "$DIR" | grep -E '^catalog-[0-9]{8}T[0-9]{6}Z\.dump$' | sort -r | tail -n +"$((KEEP + 1))" | while read -r old; do
+list_dumps "$DIR" | sort -r | tail -n +"$((KEEP + 1))" | while read -r old; do
   rm -f "$DIR/$old" "$DIR/$old.sha256"
   log "rotated out $old"
 done

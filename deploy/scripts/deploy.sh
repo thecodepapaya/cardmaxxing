@@ -14,7 +14,7 @@
 # image that applied a migration and then failed leaves the schema migrated; old images
 # must tolerate that (migrations are additive by convention).
 set -euo pipefail
-LOG_TAG=deploy
+export LOG_TAG=deploy
 . "$(dirname "$0")/lib.sh"
 WAIT="${DEPLOY_WAIT:-180}"
 COMPONENTS="api scraper"
