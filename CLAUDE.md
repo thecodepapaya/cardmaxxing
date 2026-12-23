@@ -8,7 +8,7 @@ Every component is built and tested: the Go API, the Python scraper, Postgres mi
 
 - The UI follows the design system in [docs/specs/ui-design.md](docs/specs/ui-design.md); change the spec first.
 - The launcher icon is Slant Meter (D79): vector layers in `app/app/src/main/res/drawable/ic_launcher_*.xml`, adaptive icons in `res/mipmap-anydpi/`; `ic_brand_mark.xml` is the bars alone as an asset (in the app, `BrandMark` draws the same bars from theme tokens; the slant motif is the UI signature, D84). Sources and the other concepts are in `design/icon-options/`.
-- Last full check, 2026-12-23: Go, scraper, Kotlin unit tests, lint, contract checker, end-to-end, Compose smoke and 12 emulator tests all passed. Nothing has run on a physical phone, and CI/CD has never run on GitHub (no remote yet).
+- Last full check, 2026-12-23: Go, scraper, Kotlin unit tests, lint, contract checker, end-to-end, Compose smoke and 12 emulator tests all passed. After that day's UI restyle (D80, D84) and server rename (D81), the server checks, Kotlin unit tests, lint, debug build and screenshots passed again; the release build and the emulator tests were not re-run. Nothing has run on a physical phone, and CI/CD has never run on GitHub (no remote yet).
 - Deployment to the Oracle VM is production-ready in the repo (runbook and checklist: [deploy/README.md](deploy/README.md)) but waits on the user's infrastructure: Cloudflare, Nginx Proxy Manager proxy hosts, VM secrets, GitHub deploy secrets.
 - Open questions and unconfirmed proposals are in [docs/notes/decisions.md](docs/notes/decisions.md).
 
