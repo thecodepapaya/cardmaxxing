@@ -510,9 +510,17 @@ fun IconTile(icon: ImageVector, modifier: Modifier = Modifier, tone: Tone = Tone
     }
 }
 
-/** Makes a row one touch target when [onClick] is set; [label] is what TalkBack announces as the action. */
-internal fun Modifier.rowClick(onClick: (() -> Unit)?, label: String?): Modifier =
-    if (onClick == null) this else clickable(onClickLabel = label, onClick = onClick)
+/**
+ * Makes a row one touch target when [onClick] is set; [label] is what TalkBack announces as the action. Inside a
+ * [GroupSlice] the presses are shared with the slice, so its fill sinks with the row.
+ */
+@Composable
+internal fun Modifier.rowClick(onClick: (() -> Unit)?, label: String?): Modifier {
+    if (onClick == null) return this
+    val slice = LocalSlicePress.current
+    return if (slice == null) clickable(onClickLabel = label, onClick = onClick)
+    else clickable(interactionSource = slice, indication = LocalIndication.current, onClickLabel = label, onClick = onClick)
+}
 
 /**
  * Small working indicator, only inside a button that is busy or a running step; never centred on a screen (use a

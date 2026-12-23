@@ -38,10 +38,17 @@ object CcPressIndication : IndicationNodeFactory {
 }
 
 /** How far a pressed surface sinks on its longer side. */
-private val PRESS_DEPTH = 5.dp
+internal val PRESS_DEPTH = 5.dp
 
 /** Upper bound of the shrink, as a fraction of size, for small targets. */
-private const val MAX_SHRINK = 0.04f
+internal const val MAX_SHRINK = 0.04f
+
+/** The scale a surface of [width] x [height] px draws at when pressed to [progress] (0 at rest, 1 fully pressed). */
+internal fun pressScale(width: Float, height: Float, depthPx: Float, progress: Float): Float {
+    if (progress == 0f) return 1f
+    val longest = max(width, height).coerceAtLeast(1f)
+    return 1f - min(MAX_SHRINK, depthPx / longest) * progress
+}
 
 private class PressNode(private val source: InteractionSource) :
     Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
@@ -83,9 +90,7 @@ private class PressNode(private val source: InteractionSource) :
             drawContent()
             return
         }
-        val longest = max(size.width, size.height).coerceAtLeast(1f)
-        val shrink = min(MAX_SHRINK, PRESS_DEPTH.toPx() / longest)
-        scale(1f - shrink * p) { this@draw.drawContent() }
+        scale(pressScale(size.width, size.height, PRESS_DEPTH.toPx(), p)) { this@draw.drawContent() }
         val overlay = currentValueOf(LocalCcColors).pressOverlay
         drawRect(overlay.copy(alpha = overlay.alpha * p.coerceIn(0f, 1f)))
     }
