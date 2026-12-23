@@ -122,10 +122,10 @@ class ReviewScreenLogicTest {
     @Test fun heroCountsWhatWaitsForTheOwner() {
         val full = ReviewUiState(loading = false, items = ReviewPresenter.build(ReviewFakeData.queue, FakeData.TODAY))
         assertEquals("3", full.heroCount)
-        assertEquals("waiting for your OK", full.heroLabel)
+        assertEquals("Waiting for your OK", full.heroLabel)
         val onlyOther = ReviewPresenter.build(FakeData.review.drop(1), FakeData.TODAY)
         assertEquals("1", ReviewPresenter.heroCount(onlyOther))
-        assertEquals("message kept on this phone", ReviewPresenter.heroLabel(onlyOther))
+        assertEquals("Message kept on this phone", ReviewPresenter.heroLabel(onlyOther))
         assertEquals("5 replaced", ScrubPreview(RawSmsId("r1"), "", "", 5, false).replacedChip)
         assertEquals("Blocked", ScrubPreview(RawSmsId("r1"), "", "", 5, true).replacedChip)
     }

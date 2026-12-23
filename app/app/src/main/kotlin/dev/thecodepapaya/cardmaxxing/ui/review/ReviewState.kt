@@ -175,9 +175,9 @@ object ReviewPresenter {
     }
 
     fun heroLabel(items: List<ReviewRow>): String = when {
-        items.any { it.canSend } -> "waiting for your OK"
-        items.size == 1 -> "message kept on this phone"
-        else -> "messages kept on this phone"
+        items.any { it.canSend } -> "Waiting for your OK"
+        items.size == 1 -> "Message kept on this phone"
+        else -> "Messages kept on this phone"
     }
 
     fun summary(items: List<ReviewRow>): String? {

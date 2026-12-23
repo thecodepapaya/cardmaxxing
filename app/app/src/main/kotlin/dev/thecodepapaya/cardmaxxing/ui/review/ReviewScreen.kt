@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.review
 
+import dev.thecodepapaya.cardmaxxing.ui.design.HeroLabel
 import dev.thecodepapaya.cardmaxxing.ui.design.MeterMood
 import dev.thecodepapaya.cardmaxxing.theme.TileShape
 import dev.thecodepapaya.cardmaxxing.theme.ControlShape
@@ -225,18 +226,13 @@ private fun LazyListScope.reviewSection(
 @Composable
 internal fun QueueHero(count: String, label: String, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(top = Spacing.xs, bottom = Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-        Row(
+        // Label with the brand tick over the figure: every screen's hero opens the same way (D84).
+        Column(
             Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-            verticalAlignment = Alignment.Bottom,
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {
+            HeroLabel(label)
             AnimatedCount(count, style = CcTheme.numbers.hero, color = MaterialTheme.colorScheme.onBackground)
-            Spacer(Modifier.width(Spacing.md))
-            Text(
-                label,
-                Modifier.weight(1f).padding(bottom = Spacing.sm),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
         Row(verticalAlignment = Alignment.Top) {
             Icon(CcIcons.Lock, contentDescription = null, Modifier.padding(top = Spacing.xxs).size(Sizes.iconSmall), tint = CcTheme.colors.inkFaint)

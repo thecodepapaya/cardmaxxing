@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -261,10 +262,15 @@ fun BrandMark(modifier: Modifier = Modifier, height: Dp = Sizes.icon) {
 @Composable
 fun SlantTick(modifier: Modifier = Modifier, height: Dp = Sizes.tick, color: Color = MaterialTheme.colorScheme.primary) {
     val path = remember { Path() }
-    Canvas(modifier.width(height * (BAR_W * 1.4f + SLANT)).height(height)) {
-        drawSlantBar(path, color, 0f, size.height * BAR_W * 1.4f, 0f, size.height, size.height * SLANT)
+    // Grows with the text it leads (up to font scale 1.3), so it never shrinks to a stray "I" beside large text.
+    val h = height * LocalDensity.current.fontScale.coerceIn(1f, 1.3f)
+    Canvas(modifier.width(h * (TICK_W + SLANT)).height(h)) {
+        drawSlantBar(path, color, 0f, size.height * TICK_W, 0f, size.height, size.height * SLANT)
     }
 }
+
+/** Width of a [SlantTick] as a fraction of its height: wide enough to read as a bar, not a letter. */
+private const val TICK_W = 0.36f
 
 /**
  * The label over a screen's hero figure, led by the [SlantTick] (ui-design.md "Amount display"): every hero on every

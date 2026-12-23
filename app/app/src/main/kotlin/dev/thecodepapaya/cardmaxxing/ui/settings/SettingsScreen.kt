@@ -390,7 +390,7 @@ private fun ConfidenceRow(c: CycleRow) {
             }
         }
         Column(Modifier.padding(start = Sizes.cardGlyph + Spacing.md, top = Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            if (showFigure) ProgressBar(c.confidenceFraction, tone = tone)
+            if (showFigure) ProgressBar(c.confidenceFraction, tone = tone, segmented = true)
             Text(c.evidenceLine, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
         }
     }

@@ -258,6 +258,32 @@ class MotionFilmstripTest : ScreenshotTest() {
             AppShell(screens)
         }
     }
+
+    /**
+     * The slant signature in motion (D84): a level meter lighting bar by bar on entrance, a segmented track filling,
+     * and the done glyph lighting up; then (the second strip) a meter stepping down one bar when a visit is used.
+     */
+    @Test fun meterFill() = captureFilmstrip("meter_fill", frames = listOf(0L, 100L, 160L, 220L, 280L, 340L, 500L, 900L), heightDp = 300) {
+        ScreenScaffold(title = "Meter") {
+            item(key = "meters", contentType = "meters") {
+                Column(Modifier.animateItem().gutter(), verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+                    HeroLabel("Lounge visits left")
+                    LevelMeter(4, 5, height = dev.thecodepapaya.cardmaxxing.theme.Sizes.meterHero)
+                    ProgressBar(0.62f, segmented = true)
+                    MeterGlyph(MeterMood.Done)
+                }
+            }
+        }
+    }
+
+    @Test fun meterStep() {
+        var left by mutableStateOf(3)
+        captureFilmstrip("meter_step", frames = listOf(0L, 30L, 60L, 90L, 120L, 200L), heightDp = 160, action = { left = 2 }) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(Spacing.gutter)) {
+                LevelMeter(left, 4, height = dev.thecodepapaya.cardmaxxing.theme.Sizes.meterHero)
+            }
+        }
+    }
 }
 
 /**
