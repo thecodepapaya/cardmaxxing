@@ -20,6 +20,7 @@ on:
       - "tools/**"
       - ".github/workflows/ci.yml"
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -27,9 +28,6 @@ permissions:
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
-
-env:
-  PG_IMAGE: postgres:17
 
 jobs:
   changes:
@@ -76,7 +74,7 @@ jobs:
         working-directory: api
     services:
       postgres:
-        image: postgres:17
+        image: postgres:18
         env:
           POSTGRES_USER: app
           POSTGRES_PASSWORD: ci-only-password
@@ -110,21 +108,7 @@ jobs:
     defaults:
       run:
         working-directory: scraper
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: app
-          POSTGRES_PASSWORD: ci-only-password
-          POSTGRES_DB: catalog_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U app -d catalog_test"
-          --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      DATABASE_URL: postgres://app:ci-only-password@localhost:5432/catalog_test?sslmode=disable
-      TEST_DATABASE_URL: postgres://app:ci-only-password@localhost:5432/catalog_test?sslmode=disable
+    # Tests start their own throwaway Postgres container via docker (see scraper/tests/conftest.py).
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -185,7 +169,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17
+        image: postgres:18
         env:
           POSTGRES_USER: app
           POSTGRES_PASSWORD: ci-only-password
@@ -203,19 +187,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7.1.0
         with:
-          go-version-file: api/go.mod
-          cache: false
+          go-version-file: tools/spec-check/go.mod
+          cache-dependency-path: tools/spec-check/go.sum
       - name: Run tools/spec-check
-        # The tool is owned by another component; support Go, Python or a script.
         working-directory: tools/spec-check
-        run: |
-          set -euo pipefail
-          if [ -f go.mod ]; then
-            go run .
-          elif [ -f pyproject.toml ]; then
-            python3 -m pip install --quiet uv && uv run --frozen python -m spec_check
-          elif [ -x run.sh ]; then
-            ./run.sh
-          else
-            echo "unrecognised tools/spec-check layout" >&2; exit 1
-          fi
+        run: go run .

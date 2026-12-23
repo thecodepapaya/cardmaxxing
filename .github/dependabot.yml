@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: gomod
-    directory: /api
+    directories: [/api, /tools/spec-check]
     schedule: { interval: weekly }
     groups:
       go-minor-patch: { update-types: [minor, patch] }

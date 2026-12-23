@@ -331,3 +331,18 @@ func Validate(t Template) error {
 
 // compilePattern compiles with Go's engine, no flags (section 6).
 func compilePattern(p string) (*regexp.Regexp, error) { return regexp.Compile(p) }
+
+// ValidateJSON decodes one template object strictly (unknown properties and
+// wrong types are rule T01) and then applies Validate.
+func ValidateJSON(raw []byte) error {
+	var t Template
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&t); err != nil {
+		return fail("T01", "%v", err)
+	}
+	if dec.More() {
+		return fail("T01", "trailing data after the template object")
+	}
+	return Validate(t)
+}

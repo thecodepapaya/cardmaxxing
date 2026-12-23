@@ -158,7 +158,7 @@ CADENCE_DAYS: dict[str, int] = {"daily": 1, "weekly": 7, "monthly": 30}
 class IssuerRow:
     id: str
     name: str
-    short_name: str | None
+    short_name: str
     country: str
     website: str | None
     created_at: datetime
@@ -176,6 +176,7 @@ class CardProductRow:
     digital_only: bool
     upi_capable: bool
     co_brand: str | None
+    aliases: list[str]
     status: Literal["active", "discontinued"]
     created_at: datetime
     updated_at: datetime

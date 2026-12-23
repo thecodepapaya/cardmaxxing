@@ -1522,7 +1522,7 @@ sealed interface ParseOutcome {
  * 4. Store RawSms (status PENDING).
  * 5. OnDeviceLlm when AVAILABLE, then ExtractionGuard -> Parsed(ON_DEVICE_LLM).
  * 6. Not in REPARSE mode: Scrubber, UploadConsent, TemplateBackend.requestTemplate, then TemplateEngine.test on the
- *    original -> Parsed(BACKEND_TEMPLATE), and the template is stored with status candidate (D55).
+ *    original -> Parsed(BACKEND_TEMPLATE), and the template is stored as returned, normally status candidate (D55).
  *    A failed test -> Queued(TEMPLATE_TEST_FAILED).
  * 7. Otherwise Queued with the matching ReviewReason.
  * Then InstrumentResolver and EventFactory. Every Parsed outcome stores ParserVersion on the RawSms and, for template
@@ -1655,7 +1655,7 @@ fun instrumentKindOf(fundingSource: FundingSource, fields: ParsedFields): Instru
 3. **Likely event?** `EventDetector`. Not an event (OTPs, offers): ignored, nothing stored.
 4. **Store** the `RawSms` (status `PENDING`).
 5. **On-device LLM** if `availability()` is `AVAILABLE`; `DOWNLOADABLE` counts as unavailable for this message. Output passes `ExtractionGuard` or is discarded.
-6. **Backend templating** (not in `REPARSE`): `Scrubber` on the canonical text; the pipeline refuses to upload if any run of 4 or more ASCII digits survives scrubbing; `UploadConsent` (`ASK_LATER` queues with `AWAITING_UPLOAD_CONSENT`); `TemplateBackend.requestTemplate`; `TemplateEngine.test` against the original. A pass stores the template (status `candidate`, D55) with fresh local state and parses; a fail queues with `TEMPLATE_TEST_FAILED`.
+6. **Backend templating** (not in `REPARSE`): `Scrubber` on the canonical text; the pipeline refuses to upload if any run of 4 or more ASCII digits survives scrubbing; `UploadConsent` (`ASK_LATER` queues with `AWAITING_UPLOAD_CONSENT`); `TemplateBackend.requestTemplate`; `TemplateEngine.test` against the original. A pass stores the template as returned (normally status `candidate`, D55) with fresh local state and parses; a fail queues with `TEMPLATE_TEST_FAILED`.
 7. **Review queue** otherwise, with the matching `ReviewReason`.
 
 After a parse: `InstrumentResolver` (null result queues with `INSTRUMENT_UNKNOWN`), then `EventFactory`. Every parsed `RawSms` records the `ParserVersion` (`pipeline` = the app's parser code version, `templateSet` = the template dataset version held at the time) and `parsedBy`, and template matches update `TemplateLocalState.matched(receivedAt)`.

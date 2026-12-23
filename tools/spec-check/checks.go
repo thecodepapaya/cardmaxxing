@@ -411,7 +411,10 @@ func CheckCatalog(rep *Report, root string, cs *Schema) {
 				continue
 			}
 			if _, ok := probe["snapshot_version"]; !ok {
-				continue // signature envelope, key file or other non-snapshot
+				continue // key file or other non-snapshot
+			}
+			if _, ok := probe["signature"]; ok {
+				continue // detached signature envelope
 			}
 			if cs == nil {
 				continue

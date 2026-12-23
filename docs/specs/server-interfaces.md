@@ -466,6 +466,15 @@ Ledger rows carry the night, run, old and new value, both fact ids, source, tier
 
 **snapshot.** Builds the document per catalog-schema.md from published facts and the entity tables, as of tonight, including future-dated facts with their dates. Skips (returns None) when a snapshot exists and no `change_ledger` row has `snapshot_version IS NULL`. New `version` = latest + 1. Serialises once to UTF-8 bytes, signs `sha256(bytes)` (catalog-schema.md section 6), stores `content`, `size_bytes`, `sha256`, `signature`, `key_id` (`SNAPSHOT_KEY_ID`), `schema_version`, `changelog` (the snapshot's own changelog array), `rollback_of` and `run_id`, then stamps the included ledger rows with the version. Ledger reasons map to changelog reasons: `auto_publish_tier1` → `source_changed` (or `new_source` for a source's first document), `review_approved` → `review_approved`, `corrected` rows → `correction`, `snapshot_rollback` → `rollback`.
 
+Database rows to snapshot fields (the snapshot must pass catalog.schema.json and the cross-reference rules, or the build fails and nothing is stored):
+
+- **Dates.** The database uses half-open ranges (`effective_to` = first day no longer covered); the snapshot uses inclusive ones. Render `effective_to − 1 day`, `null` stays `null`. A `NULL` `effective_from` renders as `2000-01-01` ("no known start"). This applies to rules, `programme_lounges` and `card_programmes`.
+- **Citations.** A fact's citation is `{source_id: sources.id as a decimal string, tier, url: sources.url, document_sha256, page (left out when null), quote, retrieved_at: the earliest source_fetches.fetched_at of that source and document}`. An issuer, product or lounge programme carries the deduplicated citations of the published facts about it and about what hangs off it (a product: its `fees` fact, its rules, its `card_programme` facts; an issuer: its facts and its products' citations; a programme: its listings and `card_programme` facts). A lounge carries those of its listings; a card programme, its own fact.
+- **What is left out.** An issuer, product or programme with no citation, and everything that refers to it; `senders` rows with `status = 'retired'`; `card_programmes` rows with a `NULL` `rule_series`; a `programme_lounges` or rule row whose rendered range is empty.
+- **Entity tables.** `issuers.short_name`, `card_products.short_name`, `.aliases`, `.co_brand`, `.digital_only`, `.upi_capable`, `.status` and `card_kind` (→ `kind`) map one to one; `lounges` gives `kind`, `name`, `normalised_name`, `location_code`, `city`, `terminal`, `zone`, and `programme_ids` from its `programme_lounges` rows; `senders.id` → `key`; `spend_categories` → `spend_categories`.
+- **Changelog entities.** Fact `issuer` → `issuer`, `card_product` → `product`, `benefit_rule` → `benefit_rule` (id = the rule id), `lounge_listing` → `lounge` (id = `lounges.id`), `card_programme` → `card_programme` (id `<product_id>/<programme_id>`).
+- **Seed-only changes.** A build also runs when a row of `issuers`, `card_products`, `lounge_programmes`, `senders` or `spend_categories` has `updated_at` or `created_at` later than the latest snapshot's `created_at`. Such changes get changelog entries with reason `source_changed` and no `citation`.
+
 **rollback.** Reads version `to_version`, re-emits its data as version latest + 1 with `rollback_of = to_version` (header fields such as version and changelog rewritten per catalog-schema.md), signs, stores, and writes a `snapshot_rollback` ledger row stamped with the new version. The next nightly build only runs when new ledger rows exist, so the rollback holds until facts change; fix or reject the bad facts in review before then.
 
 ### 4.5 Who signs
@@ -476,7 +485,7 @@ The scraper signs at build time with `SNAPSHOT_SIGNING_KEY`; only the scraper co
 
 | Table | Written by | Read by |
 |---|---|---|
-| `issuers`, `card_products`, `lounge_programmes`, `sources`, `senders` | seeds (and `sources.last_*` by fetch) | scraper, api review |
+| `issuers`, `card_products`, `lounge_programmes`, `sources`, `senders`, `spend_categories` | seeds (and `sources.last_*` by fetch) | scraper, api review |
 | `raw_documents`, `source_fetches` | fetch | extract, snapshot, review |
 | `raw_document_pages` | extract | review |
 | `pipeline_runs` | core.runs | all stages, review |
@@ -492,6 +501,8 @@ The scraper signs at build time with `SNAPSHOT_SIGNING_KEY`; only the scraper co
 ## 6. Database invariants worth knowing
 
 - Catalog ids match `^[a-z0-9][a-z0-9._-]{0,79}$` (catalog.schema.json `id`). Sources have bigint ids; the snapshot renders them as decimal strings.
+- Date ranges in the database are half-open (`effective_to` exclusive); the snapshot's are inclusive (section 4.4, snapshot).
+- Every issuer and card product has a `short_name`, every lounge a `city`, every airport lounge a `zone` and no railway lounge one (NOT NULL and CHECK constraints). Sender ids match `^[A-Z0-9]{2,20}$`, as in both JSON schemas.
 - `extracted_facts`: at most one `published` fact per (entity_type, entity_id, field) on any day (exclusion constraint over `daterange(effective_from, effective_to, '[)')`). Published requires `citation_verified` or a review approval. Facts, raw documents, templates and snapshots are never deleted; the ledger is append-only apart from stamping `snapshot_version` once.
 - `sms_templates.version` is assigned by trigger on insert and on any change to `senders`, `priority`, `status` or `description`; callers never set it. Versions strictly increase and may have gaps. Immutable template properties cannot be updated (trigger), and every entry of `senders` must exist in `senders` (trigger).
 - `catalog_snapshots` rows are immutable and each insert must have a higher version than every existing row; `size_bytes` and `sha256` are checked against `content`.

@@ -300,7 +300,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '502':
-          description: The model's answer failed template validation, T01 to T11 (code `invalid_model_output`; the message names the rule code).
+          description: The model's answer failed template validation, T01 to T11, or it equals a template that review has withdrawn (code `invalid_model_output`; the message names the rule code or says `withdrawn`).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }

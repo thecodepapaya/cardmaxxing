@@ -324,7 +324,9 @@ func TestChangelog(t *testing.T) {
 	if len(all.Entries[0].Changes) != 1 || len(all.Entries[1].Changes) != 0 || len(all.Entries[2].Changes) != 2 {
 		t.Errorf("changes not passed through: %+v", all.Entries)
 	}
-	if string(all.Entries[2].Changes[0]) != `{"n": 3, "kind": "changed"}` && string(all.Entries[2].Changes[0]) != `{"kind": "changed", "n": 3}` {
+	var first map[string]any
+	_ = json.Unmarshal(all.Entries[2].Changes[0], &first)
+	if first["kind"] != "changed" || first["n"] != float64(3) {
 		t.Errorf("change object: %s", all.Entries[2].Changes[0])
 	}
 	if all.Entries[2].RollbackOf == nil || *all.Entries[2].RollbackOf != 1 || all.Entries[0].RollbackOf != nil {

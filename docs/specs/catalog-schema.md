@@ -75,7 +75,7 @@ The `lounges` dataset is `lounge_programmes`, `lounges` and `card_programmes`. E
 - **Lounge programme:** `id`, `name`, `operator` (`visa` | `mastercard` | `rupay` | `amex` | `diners` | `aggregator` | `issuer`).
 - **Lounge:** `id`, `kind` (`airport` | `railway`), `name`, `normalised_name`, `location_code` (IATA code for airports, station code for railway), `city`, `terminal`, `zone` (`domestic` | `international` for airports, `null` for railway), `programme_ids`.
   - The scraper merges the same lounge across provider lists by `location_code`, `terminal` and `normalised_name`, and unions the programme ids and citations.
-  - `normalised_name`: lower case, every run of non-alphanumeric characters replaced by one space, trimmed.
+  - `normalised_name`: lower case, every run of non-alphanumeric characters replaced by one space, trimmed. The scraper computes it with `normalise_lounge_name` ([server-interfaces.md](server-interfaces.md) 4.4), which also folds accents and writes `&` as `and`.
 - **Card programme:** `product_id`, `programme_id`, `rule_series`, `effective_from`, `effective_to`. It says that the quota of rule series `rule_series` can be spent at the lounges of `programme_id`. To answer "which of my cards gets me into lounge L on date D": find card programmes effective on D whose programme is in L's `programme_ids`, then the effective rule of `rule_series` for availability.
 
 ### Sender

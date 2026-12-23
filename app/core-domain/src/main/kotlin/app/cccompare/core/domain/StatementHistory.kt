@@ -93,7 +93,8 @@ data class CardActivity(
                     is FeeCharged -> fees += e.amount.value
                     is EmiConversion -> {
                         // Remove the purchase only when the ledger counted it; otherwise there is nothing to remove.
-                        if (e.originalEventId != null && e.originalEventId in spendById) emi -= e.amount.value
+                        val original = e.originalEventId
+                        if (original != null && original in spendById) emi -= e.amount.value
                         val tenure = e.tenureMonths
                         if (tenure != null && tenure > 0) emi += ceilDiv(e.amount.value, tenure.toLong())
                     }

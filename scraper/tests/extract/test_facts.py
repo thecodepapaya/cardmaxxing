@@ -1,0 +1,162 @@
+import json
+from datetime import date
+
+import pytest
+
+from scraper.extract.facts import (
+    InvalidFact,
+    KnownEntities,
+    build_fact,
+    db_effective_to,
+    normalise_lounge_name,
+)
+
+KNOWN = KnownEntities(
+    issuers=frozenset({"nwb"}),
+    products=frozenset({"nwb-aurora-credit"}),
+    programmes=frozenset({"visa-domestic-lounges", "railrest"}),
+)
+SHA = "a" * 64
+
+
+def item(**kw):
+    base = {
+        "entity_type": "card_product",
+        "entity_id": "nwb-aurora-credit",
+        "field": "fees",
+        "value_json": json.dumps({"joining_paise": 100000, "annual_paise": 100000}),
+        "effective_from": None,
+        "effective_to": None,
+        "page": 2,
+        "quote": "Annual fee: Rs. 1,000 plus applicable taxes",
+    }
+    base.update(kw)
+    return base
+
+
+def build(**kw):
+    return build_fact(item(**kw), document_sha256=SHA, chunk_pages=(1, 2), known=KNOWN)
+
+
+def test_valid_product_fact():
+    f = build()
+    assert (f.entity_type, f.entity_id, f.field) == ("card_product", "nwb-aurora-credit", "fees")
+    assert f.value == {"joining_paise": 100000, "annual_paise": 100000}
+    assert f.citation.document_sha256 == SHA and f.citation.page == 2
+
+
+@pytest.mark.parametrize(
+    ("override", "message"),
+    [
+        ({"entity_type": "merchant"}, "entity_type"),
+        ({"field": "colour"}, "unknown field"),
+        ({"entity_id": "nwb-other-credit"}, "unknown card product"),
+        ({"value_json": "{not json"}, "not valid JSON"),
+        ({"value_json": json.dumps({"joining_paise": -1, "annual_paise": 0})}, "integer"),
+        ({"value_json": json.dumps({"annual_paise": 0})}, "missing"),
+        ({"effective_from": "2027-04-01", "effective_to": "2027-03-31"}, "before"),
+        ({"effective_from": "1 April 2027"}, "YYYY-MM-DD"),
+        ({"page": 0}, "page"),
+        ({"field": "digital_only", "value_json": "1"}, "true or false"),
+    ],
+)
+def test_invalid_facts(override, message):
+    with pytest.raises(InvalidFact, match=message):
+        build(**override)
+
+
+def test_issuer_grace_days():
+    f = build(entity_type="issuer", entity_id="nwb", field="typical_grace_days", value_json="20")
+    assert f.value == 20
+    with pytest.raises(InvalidFact):
+        build(entity_type="issuer", entity_id="nwb", field="typical_grace_days", value_json="90")
+
+
+def test_dates_are_kept_inclusive_and_converted_for_the_database():
+    f = build(effective_from="2027-01-01", effective_to="2027-03-31")
+    assert f.effective_from == date(2027, 1, 1)
+    assert f.effective_to == date(2027, 3, 31)
+    assert db_effective_to(f.effective_to) == date(2027, 4, 1)
+    assert db_effective_to(None) is None
+
+
+def test_missing_page_defaults_to_the_only_page_of_the_chunk():
+    f = build_fact(item(page=None), document_sha256=SHA, chunk_pages=(4,), known=KNOWN)
+    assert f.citation.page == 4
+    f = build_fact(item(page=None), document_sha256=SHA, chunk_pages=(4, 5), known=KNOWN)
+    assert f.citation.page is None
+
+
+def test_lounge_listing_id_is_rebuilt_from_the_value():
+    value = {"name": "Sky Lounge (Domestic)", "location_code": "blr", "terminal": "T1",
+             "kind": "airport", "zone": "domestic", "city": "Bengaluru"}
+    f = build(entity_type="lounge_listing", entity_id="visa-domestic-lounges", field="listing",
+              value_json=json.dumps(value))
+    assert f.entity_id == "visa-domestic-lounges:BLR:sky lounge domestic"
+    assert f.value["location_code"] == "BLR"
+    with pytest.raises(InvalidFact, match="railway"):
+        build(entity_type="lounge_listing", entity_id="railrest", field="listing",
+              value_json=json.dumps({**value, "kind": "railway"}))
+    with pytest.raises(InvalidFact, match="programme"):
+        build(entity_type="lounge_listing", entity_id="nope", field="listing",
+              value_json=json.dumps(value))
+
+
+def test_normalise_lounge_name():
+    assert normalise_lounge_name("  Caf\u00e9 & Rest -- Lounge (T2) ") == "cafe and rest lounge t2"
+
+
+def test_card_programme():
+    f = build(entity_type="card_programme", entity_id="nwb-aurora-credit:visa-domestic-lounges",
+              field="link", value_json=json.dumps({"rule_series": "nwb-aurora-credit.dom-lounge"}))
+    assert f.value == {"rule_series": "nwb-aurora-credit.dom-lounge"}
+    with pytest.raises(InvalidFact, match="belong"):
+        build(entity_type="card_programme", entity_id="nwb-aurora-credit:visa-domestic-lounges",
+              field="link", value_json=json.dumps({"rule_series": "other-card.dom-lounge"}))
+
+
+RULE = {
+    "benefit_type": "domestic_airport_lounge",
+    "title": "Domestic airport lounge access",
+    "period": "calendar_quarter",
+    "quota": 2,
+    "spend_gate": {"threshold_paise": 3500000, "measured_over": "previous_period"},
+    "earn": None,
+    "cap": None,
+    "eligible_categories": [],
+    "eligible_merchants": [],
+    "excluded_categories": ["fuel", "rent"],
+    "upi_spend_counts": True,
+    "delivery": "swipe",
+    "reward_description": None,
+}
+
+
+def test_benefit_rule():
+    f = build(entity_type="benefit_rule", entity_id="nwb-aurora-credit.dom-lounge", field="rule",
+              value_json=json.dumps(RULE))
+    assert f.value == RULE
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"quota": None}, "quota"),
+        ({"benefit_type": "cashback"}, "earn"),
+        ({"benefit_type": "milestone_reward", "spend_gate": None}, "spend_gate"),
+        ({"cap": {"amount": 10}}, "cap needs earn"),
+        ({"eligible_categories": ["fuel"]}, "both eligible and excluded"),
+        ({"period": "fortnight"}, "one of"),
+        ({"extra": 1}, "unknown keys"),
+    ],
+)
+def test_benefit_rule_invalid(change, message):
+    with pytest.raises(InvalidFact, match=message):
+        build(entity_type="benefit_rule", entity_id="nwb-aurora-credit.dom-lounge", field="rule",
+              value_json=json.dumps({**RULE, **change}))
+
+
+def test_benefit_rule_series_must_name_a_known_product():
+    with pytest.raises(InvalidFact, match="series"):
+        build(entity_type="benefit_rule", entity_id="other-card.dom-lounge", field="rule",
+              value_json=json.dumps(RULE))
