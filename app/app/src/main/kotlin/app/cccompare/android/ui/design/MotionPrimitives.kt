@@ -1,5 +1,7 @@
 package app.cccompare.android.ui.design
 
+import android.annotation.SuppressLint
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
@@ -127,6 +129,8 @@ private data class EntranceElement(val state: EntranceState?) : ModifierNodeElem
 private class EntranceNode(var explicit: EntranceState?) : Modifier.Node(), LayoutModifierNode, CompositionLocalConsumerModifierNode {
     private val progress = Animatable(1f)
 
+    // Read once on purpose: the decision to animate is made when the node attaches and must not change mid-flight.
+    @SuppressLint("SuspiciousCompositionLocalModifierRead")
     override fun onAttach() {
         val state = explicit ?: currentValueOf(LocalEntrance) ?: return
         if (currentValueOf(LocalReduceMotion)) return
@@ -245,6 +249,8 @@ private class PopInNode : Modifier.Node(), LayoutModifierNode, CompositionLocalC
     private val scale = Animatable(1f)
     private val fade = Animatable(1f)
 
+    // Read once on purpose: the decision to animate is made when the node attaches and must not change mid-flight.
+    @SuppressLint("SuspiciousCompositionLocalModifierRead")
     override fun onAttach() {
         if (currentValueOf(LocalReduceMotion)) return
         val entrance = currentValueOf(LocalEntrance)

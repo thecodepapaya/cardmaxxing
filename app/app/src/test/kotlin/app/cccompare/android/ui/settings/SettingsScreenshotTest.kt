@@ -11,7 +11,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Renders the settings screen in each state, in light, dark and at font scale 1.3.
+ * Renders the settings screen in each state, in dark, light and at font scale 1.3 (both themes).
  * Record: `./gradlew :app:recordRoborazziDebug --tests '*SettingsScreenshotTest*'`;
  * PNGs: app/build/outputs/roborazzi/settings_<state>_<variant>.png.
  */

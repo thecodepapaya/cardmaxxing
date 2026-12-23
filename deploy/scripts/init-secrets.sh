@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Create the production secret files in deploy/secrets (or SECRETS_DIR) and fill
+# the non-secret companions in deploy/.env. Idempotent: an existing non-empty
+# file is never overwritten (delete it first to rotate; see deploy/README.md).
+#
+#   postgres_password      random, 48 hex chars
+#   app_token              random, 48 hex chars (also built into the app: ccAppToken)
+#   review_password        random, 32 hex chars (HTTP Basic, user REVIEW_USER)
+#   openrouter_api_key     from $OPENROUTER_API_KEY, or typed in (not echoed)
+#   snapshot_signing_key   Ed25519 seed from gen-signing-key.sh; its public half and
+#                          key id go into deploy/.env (SNAPSHOT_PUBLIC_KEY, SNAPSHOT_KEY_ID)
+#
+# Directory 0700, files 0640 with the group SECRETS_GID (default: your primary group),
+# which the containers get as a supplementary group so their non-root users can read them.
+# Values are never printed, except the public key.
+#
+# Usage: deploy/scripts/init-secrets.sh [KEY_ID]     (KEY_ID default prod-YYYY-MM)
+set -euo pipefail
+LOG_TAG=init-secrets
+. "$(dirname "$0")/lib.sh"
+
+[ -f "$ENV_FILE" ] || { cp "$DEPLOY/.env.example" "$ENV_FILE"; chmod 600 "$ENV_FILE"; log "created $ENV_FILE from .env.example"; }
+load_env
+DIR="$(deploy_path "${SECRETS_DIR:-./secrets}")"
+GID="${SECRETS_GID_OVERRIDE:-$(id -g)}"
+umask 027
+mkdir -p "$DIR"; chmod 700 "$DIR"
+
+set_env() { # set_env KEY VALUE: replace or append KEY=VALUE in deploy/.env
+  local tmp="$ENV_FILE.tmp.$$"
+  if grep -q "^$1=" "$ENV_FILE"; then
+    awk -v k="$1" -v v="$2" 'BEGIN{FS=OFS="="} $1==k {print k "=" v; next} {print}' "$ENV_FILE" >"$tmp"
+  else
+    cat "$ENV_FILE" >"$tmp"; printf '%s=%s\n' "$1" "$2" >>"$tmp"
+  fi
+  chmod 600 "$tmp"; mv -f "$tmp" "$ENV_FILE"
+}
+
+put() { # put NAME VALUE
+  local f="$DIR/$1"
+  printf '%s\n' "$2" >"$f.tmp" && chmod 640 "$f.tmp" && chgrp "$GID" "$f.tmp" && mv -f "$f.tmp" "$f"
+  log "wrote $f"
+}
+
+have() { [ -s "$DIR/$1" ]; }
+
+have postgres_password || put postgres_password "$(openssl rand -hex 24)"
+have app_token || put app_token "$(openssl rand -hex 24)"
+have review_password || put review_password "$(openssl rand -hex 16)"
+
+if ! have openrouter_api_key; then
+  key="${OPENROUTER_API_KEY:-}"
+  if [ -z "$key" ] && [ -t 0 ]; then
+    printf 'OpenRouter API key (input hidden): ' >&2; read -rs key; echo >&2
+  fi
+  if [ -n "$key" ]; then put openrouter_api_key "$key"; else err "openrouter_api_key not created: set OPENROUTER_API_KEY or run interactively"; fi
+  unset key
+fi
+
+if ! have snapshot_signing_key; then
+  KEY_ID="${1:-${SNAPSHOT_KEY_ID:-prod-$(date +%Y-%m)}}"
+  out="$("$DEPLOY/scripts/gen-signing-key.sh" "$KEY_ID" 2>/dev/null)"
+  put snapshot_signing_key "$(printf '%s\n' "$out" | sed -n 's/^SNAPSHOT_SIGNING_KEY=//p')"
+  pub="$(printf '%s\n' "$out" | sed -n 's/^SNAPSHOT_PUBLIC_KEY=//p')"
+  unset out
+  set_env SNAPSHOT_KEY_ID "$KEY_ID"
+  set_env SNAPSHOT_PUBLIC_KEY "$pub"
+  log "signing key $KEY_ID created; public key (build it into the app as ccCatalogKeys='$KEY_ID=<key>'):"
+  echo "$pub"
+fi
+
+set_env SECRETS_GID "$GID"
+chmod 640 "$DIR"/* 2>/dev/null || true
+chgrp "$GID" "$DIR"/* 2>/dev/null || true
+log "secrets in $DIR (dir 0700, files 0640 group $GID); SECRETS_GID=$GID set in $ENV_FILE"
+missing=""
+for n in postgres_password app_token review_password openrouter_api_key snapshot_signing_key; do have "$n" || missing="$missing $n"; done
+if [ -n "$missing" ]; then err "still missing:$missing"; exit 1; fi

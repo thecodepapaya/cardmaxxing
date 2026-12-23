@@ -1,13 +1,32 @@
 # Local smoke-test overlay. Never use on the VM.
 # Used by deploy/scripts/smoke.sh together with docker-compose.yml:
 #   docker compose -p cardcatalog-smoke -f deploy/docker-compose.yml -f deploy/compose.smoke.yml --env-file <tmp env> ...
-# Adds a fake OpenRouter (tools/fake-openrouter, canned replies from
-# tests/e2e/fixtures/model/scraper) and a static server for the synthetic
-# issuer documents in tests/e2e/fixtures/docs, so a full nightly run touches
-# no real model and no real issuer.
+# Adds:
+#   npm-standin      nginx on the "proxy" network acting as Nginx Proxy Manager behind
+#                    Cloudflare (deploy/smoke/npm-standin.conf); the only published port,
+#                    on 127.0.0.1 only
+#   fake-openrouter  canned model replies (tools/fake-openrouter, tests/e2e/fixtures/model/scraper)
+#   docs             static server for the synthetic issuer documents (tests/e2e/fixtures/docs)
+# so a full nightly run touches no real model and no real issuer.
 services:
+  npm-standin:
+    image: nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
+    volumes:
+      - ./smoke/npm-standin.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:${NPM_STANDIN_PORT:?}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [proxy]
+    healthcheck:
+      test: ["CMD", "nginx", "-t", "-q"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
   fake-openrouter:
-    image: golang:1.27
+    image: golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a
     working_dir: /src
     environment:
       GOFLAGS: -buildvcs=false
@@ -16,18 +35,19 @@ services:
       - ../tools/fake-openrouter:/src:ro
       - ../tests/e2e/fixtures/model/scraper:/responses:ro
     command: ["go", "run", ".", "-addr", "0.0.0.0:9000", "-responses", "/responses"]
+    networks: [egress]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/healthz"]
       interval: 2s
       timeout: 2s
       retries: 90
-    # No published port.
 
   docs:
-    image: python:3.12-slim
+    image: python:3.12.16-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
     volumes:
       - ../tests/e2e/fixtures/docs:/docs:ro
     command: ["python", "-m", "http.server", "8000", "--bind", "0.0.0.0", "--directory", "/docs"]
+    networks: [egress]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/orbit-product.html')"]
       interval: 2s

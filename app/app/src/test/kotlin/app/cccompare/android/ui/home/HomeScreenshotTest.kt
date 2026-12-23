@@ -11,7 +11,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Renders Home in each state, in light, dark and at font scale 1.3, from synthetic preview data.
+ * Renders Home in each state, in dark, light and at font scale 1.3 (both themes), from synthetic preview data.
  * Record with `./gradlew :app:recordRoborazziDebug --tests '*HomeScreenshotTest*'`;
  * PNGs: app/build/outputs/roborazzi/home_<state>_<variant>.png. A plain `testDebugUnitTest` runs the same
  * compositions without writing files, so this also guards every state against crashes.

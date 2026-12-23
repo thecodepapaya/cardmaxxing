@@ -8,7 +8,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Renders every page of the component gallery (ui/design/Gallery.kt) in light, dark and at font scale 1.3.
+ * Renders every page of the component gallery (ui/design/Gallery.kt) in dark, light and at font scale 1.3 (both themes).
  * Record with `./gradlew :app:recordRoborazziDebug --tests '*DesignGalleryScreenshotTest*'`;
  * PNGs: app/build/outputs/roborazzi/gallery_<page>_<variant>.png.
  *

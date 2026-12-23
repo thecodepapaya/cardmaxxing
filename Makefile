@@ -3,27 +3,29 @@ JAVA_HOME      ?= $(CURDIR)/.tools/jdk/Contents/Home
 ANDROID_HOME   ?= $(CURDIR)/.tools/android-sdk
 GRADLE_USER_HOME ?= $(CURDIR)/.tools/gradle-home
 GRADLE_ENV     = JAVA_HOME=$(JAVA_HOME) ANDROID_HOME=$(ANDROID_HOME) GRADLE_USER_HOME=$(GRADLE_USER_HOME) PATH=$(JAVA_HOME)/bin:$$PATH
-COMPOSE        = docker compose -f deploy/docker-compose.yml --env-file deploy/.env
+COMPOSE        = docker compose
+VCS_REF        ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+IMAGE_LABEL_ARGS = --build-arg VCS_REF=$(VCS_REF)
 PLATFORMS      ?= linux/arm64,linux/amd64
 
 .PHONY: help build test run api-build api-test api-run scraper-build scraper-test scraper-run \
-        app-build app-test db-up db-down seeds images images-multiarch up down down-volumes logs \
-        scraper-once nightly backup keygen compose-config smoke
+        app-build app-test db-up db-down seeds images images-multiarch secrets up rollback down down-volumes \
+        ps logs status scraper-once nightly backup restore-verify keygen compose-config smoke
 
 help:
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/' || true
-	@echo "Targets: build test run | api-{build,test,run} | scraper-{build,test,run} | app-{build,test} | db-up db-down seeds | images images-multiarch up down down-volumes logs scraper-once nightly backup keygen compose-config smoke"
+	@echo "Targets: build test run | api-{build,test,run} | scraper-{build,test,run} | app-{build,test} | db-up db-down seeds | images images-multiarch secrets up rollback down down-volumes ps logs status scraper-once nightly backup restore-verify keygen compose-config smoke"
 
 build: api-build scraper-build app-build  ## build every component
 test: api-test scraper-test app-test      ## run every component's tests
-run: up                                   ## run the server stack (db + api) with Compose
+run: up                                   ## run the production server stack (db + api) with Compose
 
 # ---- Go API ----
 api-build:                                ## build api/bin/server
 	cd api && go build -o bin/server ./cmd/server
 api-test:
 	cd api && go test ./...
-api-run:                                  ## run API locally; needs env (see deploy/.env.example) e.g. `set -a; . deploy/.env; set +a`
+api-run:                                  ## run API locally; needs env (docs/specs/server-interfaces.md section 2), e.g. DATABASE_URL, APP_TOKEN, SNAPSHOT_*
 	cd api && MIGRATIONS_DIR=$(CURDIR)/db/migrations SEEDS_DIR=$(CURDIR)/db/seeds go run ./cmd/server
 
 # ---- Python scraper ----
@@ -55,31 +57,42 @@ seeds:                                    ## export the seed files the API image
 	docker build -q -f deploy/api.Dockerfile --target seeds-export --output type=local,dest=$(SEEDS_FLAT) . >/dev/null
 	@ls -1 $(SEEDS_FLAT)
 
-# ---- Docker / deploy ----
-compose-config:                           ## validate the Compose file
+# ---- Docker / deploy (production: compose.yaml -> deploy/docker-compose.yml; guide: deploy/README.md) ----
+compose-config:                           ## validate the production Compose config (needs deploy/.env and deploy/secrets)
 	$(COMPOSE) --profile jobs config -q
 images:                                   ## build both images for this machine's architecture
-	docker build -f deploy/api.Dockerfile -t cardcatalog-api:latest .
-	docker build -f deploy/scraper.Dockerfile -t cardcatalog-scraper:latest .
+	docker build -f deploy/api.Dockerfile $(IMAGE_LABEL_ARGS) -t cardcatalog-api:latest .
+	docker build -f deploy/scraper.Dockerfile $(IMAGE_LABEL_ARGS) -t cardcatalog-scraper:latest .
 images-multiarch:                         ## build both for arm64+amd64 (needs a buildx builder with multi-platform support)
-	docker buildx build --platform $(PLATFORMS) -f deploy/api.Dockerfile -t cardcatalog-api:latest .
-	docker buildx build --platform $(PLATFORMS) -f deploy/scraper.Dockerfile -t cardcatalog-scraper:latest .
-up:
-	$(COMPOSE) --profile jobs build scraper
-	$(COMPOSE) up -d --build db api caddy
-down:
+	docker buildx build --platform $(PLATFORMS) -f deploy/api.Dockerfile $(IMAGE_LABEL_ARGS) -t cardcatalog-api:latest .
+	docker buildx build --platform $(PLATFORMS) -f deploy/scraper.Dockerfile $(IMAGE_LABEL_ARGS) -t cardcatalog-scraper:latest .
+secrets:                                  ## create deploy/secrets/* and fill SNAPSHOT_* / SECRETS_GID in deploy/.env (idempotent)
+	deploy/scripts/init-secrets.sh $(KEY_ID)
+up:                                       ## build images here, start db + api, roll back if the api never gets healthy
+	deploy/scripts/deploy.sh save-previous
+	$(MAKE) images
+	deploy/scripts/deploy.sh local
+rollback:                                 ## put back the images that ran before the last deploy
+	deploy/scripts/deploy.sh rollback
+down:                                     ## stop the stack (keeps the database volume)
 	$(COMPOSE) --profile jobs down
 down-volumes:                             ## stop the stack AND delete its database volume
 	$(COMPOSE) --profile jobs down -v
+ps:
+	$(COMPOSE) ps
 logs:
-	$(COMPOSE) logs -f api
-scraper-once:                             ## one nightly scraper run in its container, no backup
-	$(COMPOSE) --profile jobs run --build --rm scraper run
-smoke:                                    ## local end-to-end check of the Compose stack with a fake model; removes everything after
-	deploy/scripts/smoke.sh
-nightly:                                  ## scraper run + backup (what host cron calls)
+	$(COMPOSE) logs -f --tail 100 api
+status:                                   ## containers, catalog freshness (/status), last nightly run, newest backup
+	deploy/scripts/status.sh
+scraper-once:                             ## one scraper run in its container, no backup, no lock
+	$(COMPOSE) --profile jobs run --rm scraper run
+nightly:                                  ## what the systemd timer runs: locked scraper run + backup
 	deploy/scripts/nightly.sh
-backup:
+backup:                                   ## pg_dump to deploy/backups, checked and rotated
 	deploy/scripts/backup.sh
+restore-verify:                           ## restore the newest backup into a scratch db and compare row counts
+	deploy/scripts/restore.sh verify
 keygen:                                   ## print a new snapshot signing key pair
 	deploy/scripts/gen-signing-key.sh $(KEY_ID)
+smoke:                                    ## local end-to-end check of the production Compose stack; removes everything after
+	deploy/scripts/smoke.sh

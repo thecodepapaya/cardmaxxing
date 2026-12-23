@@ -2,6 +2,7 @@ package app.cccompare.android.theme
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,7 +59,7 @@ class ThemePreference private constructor(private val prefs: SharedPreferences) 
     fun set(mode: ThemeMode) {
         if (state.value == mode) return
         state.value = mode
-        prefs.edit().putString(KEY, mode.name).apply()
+        prefs.edit { putString(KEY, mode.name) }
     }
 
     companion object {

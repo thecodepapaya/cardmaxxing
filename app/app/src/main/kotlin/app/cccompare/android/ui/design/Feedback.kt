@@ -1,5 +1,7 @@
 package app.cccompare.android.ui.design
 
+import android.annotation.SuppressLint
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
@@ -192,6 +194,8 @@ private class SkeletonNode : Modifier.Node(), DrawModifierNode, GlobalPositionAw
     private var x = 0f
     private var rootWidth = 0f
 
+    // Read once on purpose: the decision to animate is made when the node attaches and must not change mid-flight.
+    @SuppressLint("SuspiciousCompositionLocalModifierRead")
     override fun onAttach() {
         if (currentValueOf(LocalReduceMotion)) return
         coroutineScope.launch {

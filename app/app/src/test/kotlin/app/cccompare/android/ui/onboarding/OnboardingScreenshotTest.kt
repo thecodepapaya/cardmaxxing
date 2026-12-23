@@ -10,7 +10,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Renders the onboarding screen in every state (OnboardingSamples) in light, dark and at font scale 1.3.
+ * Renders the onboarding screen in every state (OnboardingSamples) in dark, light and at font scale 1.3 (both themes).
  * Record with `./gradlew :app:recordRoborazziDebug --tests '*OnboardingScreenshotTest*'`;
  * PNGs: app/build/outputs/roborazzi/onboarding_<state>_<variant>.png.
  */

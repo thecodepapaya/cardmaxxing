@@ -11,7 +11,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Renders the Cards screen in each state, in light, dark and at font scale 1.3.
+ * Renders the Cards screen in each state, in dark, light and at font scale 1.3 (both themes).
  * Record with `./gradlew :app:recordRoborazziDebug --tests '*CardsScreenshotTest*'`;
  * PNGs: app/build/outputs/roborazzi/cards_<state>_<variant>.png.
  */

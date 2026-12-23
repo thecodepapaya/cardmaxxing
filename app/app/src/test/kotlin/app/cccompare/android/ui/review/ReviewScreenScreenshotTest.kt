@@ -15,7 +15,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The review screen in every state, in light, dark and at font scale 1.3.
+ * The review screen in every state, in dark, light and at font scale 1.3 (both themes).
  * Record with `./gradlew :app:recordRoborazziDebug --tests '*ReviewScreenScreenshotTest*'`;
  * PNGs: app/build/outputs/roborazzi/review_<state>_<variant>.png.
  */

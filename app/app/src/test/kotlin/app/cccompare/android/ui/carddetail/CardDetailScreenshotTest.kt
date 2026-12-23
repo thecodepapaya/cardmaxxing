@@ -10,7 +10,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Card detail in every state, light, dark and at font scale 1.3.
+ * Card detail in every state, dark, light and at font scale 1.3 (both themes).
  * Record with `./gradlew :app:recordRoborazziDebug --tests '*CardDetailScreenshotTest*'`;
  * PNGs: app/build/outputs/roborazzi/carddetail_<state>_<variant>.png.
  */

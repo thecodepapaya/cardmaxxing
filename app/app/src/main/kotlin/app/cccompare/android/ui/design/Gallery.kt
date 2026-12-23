@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -275,8 +276,8 @@ fun ControlsPage() = Page {
             else -> ListRow("Privacy", supporting = "What stays on this phone", leading = { IconTile(CcIcons.Shield, tone = Tone.Positive) }, onClick = {})
         }
     }
-    var seg by remember { mutableStateOf(0) }
-    var chip by remember { mutableStateOf(0) }
+    var seg by remember { mutableIntStateOf(0) }
+    var chip by remember { mutableIntStateOf(0) }
     ChipRow {
         listOf("Week", "Month", "Quarter").forEachIndexed { i, l -> SelectChip(l, chip == i, { chip = i }) }
     }

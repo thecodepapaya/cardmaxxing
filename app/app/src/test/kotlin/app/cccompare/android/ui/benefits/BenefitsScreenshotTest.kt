@@ -12,7 +12,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Renders the Benefits screen in every state, in light, dark and at font scale 1.3.
+ * Renders the Benefits screen in every state, in dark, light and at font scale 1.3 (both themes).
  * Record with `./gradlew :app:recordRoborazziDebug --tests '*BenefitsScreenshotTest*'`;
  * PNGs: app/build/outputs/roborazzi/benefits_<state>_<variant>.png.
  */
