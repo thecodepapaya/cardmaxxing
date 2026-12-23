@@ -12,6 +12,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.Dp
@@ -39,11 +41,18 @@ enum class GroupPosition {
 }
 
 /**
- * Draws one slice of a card (card colour, 20dp corners, hairline border) so that consecutive slices read as one
+ * Draws one slice of a card (surface 1, 24dp corners, the raised-surface edge) so that consecutive slices read as one
  * [CardGroup]. Rows after the first get an inset hairline on top, like [CardGroup]. Pass the theme's card and
  * hairline colours (`CcTheme.colors.card`, `CcTheme.colors.hairline`).
  */
-fun Modifier.groupSlice(position: GroupPosition, card: Color, line: Color, dividerInset: Dp = Spacing.lg): Modifier = this
+fun Modifier.groupSlice(
+    position: GroupPosition,
+    card: Color,
+    line: Color,
+    dividerInset: Dp = Spacing.lg,
+    edgeTop: Color = line,
+    edgeBottom: Color = line,
+): Modifier = this
     .drawWithCache {
         val r = Radii.lg.toPx()
         val stroke = Sizes.hairline.toPx()
@@ -55,8 +64,9 @@ fun Modifier.groupSlice(position: GroupPosition, card: Color, line: Color, divid
         onDrawBehind {
             clipRect {
                 drawRoundRect(card, topLeft = Offset(0f, top), size = Size(size.width, bottom - top), cornerRadius = CornerRadius(r, r))
+                // The raised-surface edge: light catches the first slice's top and fades out down the group.
                 drawRoundRect(
-                    line,
+                    if (position.isFirst && edgeTop != edgeBottom) Brush.verticalGradient(listOf(edgeTop, edgeBottom), startY = 0f, endY = size.height) else SolidColor(edgeBottom),
                     topLeft = Offset(stroke / 2, top + stroke / 2),
                     size = Size(size.width - stroke, bottom - top - stroke),
                     cornerRadius = CornerRadius(r - stroke / 2, r - stroke / 2),
@@ -82,6 +92,6 @@ fun <T> LazyListScope.groupedItems(
 ) {
     itemsIndexed(items, key = { _, it -> key(it) }, contentType = { _, _ -> contentType }) { i, item ->
         val colors = CcTheme.colors
-        Box(Modifier.animateItem().gutter().groupSlice(GroupPosition.of(i, items.size), colors.card, colors.hairline, dividerInset)) { row(item) }
+        Box(Modifier.animateItem().gutter().groupSlice(GroupPosition.of(i, items.size), colors.card, colors.hairline, dividerInset, colors.edgeTop, colors.edgeBottom)) { row(item) }
     }
 }

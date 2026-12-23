@@ -5,7 +5,24 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import app.cccompare.android.theme.CcTheme
+import app.cccompare.android.theme.LocalReduceMotion
+import app.cccompare.android.ui.design.rememberHaptics
+import kotlin.math.abs
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -154,20 +171,26 @@ private fun NavHostController.openTab(dest: TopLevelDestination) {
 }
 
 // ----- Transitions (ui-design.md section 7) --------------------------------------------------------------------------
-// Between bar destinations: fade-through (old fades out fast, new fades and scales in after it).
-// Into and out of detail screens: shared X axis (slide a short distance plus fade). Navigation Compose drives the
-// pop transitions from the predictive back gesture, so the same specs serve predictive back.
+// Between bar destinations: fade-through (the old screen fades out fast; the new one fades in and settles from 97%
+// scale after it, while its sections rise in through the scaffold's staggered entrance).
+// Into and out of detail screens: shared X axis (a short slide plus fade, the leaving screen recedes slightly).
+// Navigation Compose drives the pop transitions from the predictive back gesture, so the same specs serve predictive
+// back: dragging back shrinks the detail screen towards 94% while the screen below slides in from the left.
 
 private fun fadeThroughIn(): EnterTransition =
-    fadeIn(Motion.enter(210, delay = 90)) + scaleIn(Motion.enter(210, delay = 90), initialScale = 0.97f)
+    fadeIn(Motion.enter(Motion.MEDIUM, delay = 80)) + scaleIn(Motion.enter(Motion.LONG, delay = 80), initialScale = 0.97f)
 
-private fun fadeThroughOut(): ExitTransition = fadeOut(Motion.exit(90))
+private fun fadeThroughOut(): ExitTransition = fadeOut(Motion.exit(100))
 
 private fun axisIn(forward: Boolean): EnterTransition =
-    slideInHorizontally(Motion.enter(Motion.LONG)) { w -> (if (forward) 1 else -1) * w / 10 } + fadeIn(Motion.enter(210, delay = 90))
+    slideInHorizontally(Motion.enter(Motion.LONG)) { w -> (if (forward) 1 else -1) * w / 8 } + fadeIn(Motion.enter(Motion.MEDIUM, delay = 50))
 
 private fun axisOut(forward: Boolean): ExitTransition =
-    slideOutHorizontally(Motion.exit(Motion.LONG)) { w -> (if (forward) -1 else 1) * w / 10 } + fadeOut(Motion.exit(90))
+    slideOutHorizontally(Motion.exit(Motion.LONG)) { w -> (if (forward) -1 else 1) * w / 8 } + fadeOut(Motion.exit(120))
+
+/** Leaving a detail screen (back button or predictive back): recede and slide right while fading. */
+private fun detailPopOut(): ExitTransition =
+    scaleOut(Motion.exit(Motion.MEDIUM), targetScale = 0.94f) + slideOutHorizontally(Motion.exit(Motion.MEDIUM)) { w -> w / 8 } + fadeOut(Motion.exit(Motion.MEDIUM))
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.betweenTabs(): Boolean =
     initialState.isBarDestination() && targetState.isBarDestination()
@@ -198,7 +221,7 @@ fun AppShell(screens: ScreenProvider = DefaultScreens) {
         bottomBar = {
             AnimatedVisibility(
                 visible = showBar,
-                enter = slideInVertically(Motion.enter(Motion.LONG)) { it } + fadeIn(Motion.enter()),
+                enter = slideInVertically(Motion.gentle()) { it } + fadeIn(Motion.enter()),
                 exit = slideOutVertically(Motion.exit(Motion.MEDIUM)) { it } + fadeOut(Motion.exit()),
             ) {
                 AppNavigationBar(selectedTab, onSelect = navController::openTab)
@@ -213,7 +236,7 @@ fun AppShell(screens: ScreenProvider = DefaultScreens) {
                 enterTransition = { if (betweenTabs()) fadeThroughIn() else axisIn(forward = true) },
                 exitTransition = { if (betweenTabs()) fadeThroughOut() else axisOut(forward = true) },
                 popEnterTransition = { if (betweenTabs()) fadeThroughIn() else axisIn(forward = false) },
-                popExitTransition = { if (betweenTabs()) fadeThroughOut() else axisOut(forward = false) },
+                popExitTransition = { if (betweenTabs()) fadeThroughOut() else detailPopOut() },
             ) {
                 composable<HomeRoute> { Screen { screens.Content(TopLevelDestination.HOME, Modifier) } }
                 composable<BenefitsRoute> { Screen { screens.Content(TopLevelDestination.BENEFITS, Modifier) } }
@@ -234,58 +257,82 @@ private fun Screen(content: @Composable () -> Unit) {
 }
 
 /**
- * The app's navigation bar (ui-design.md "Navigation bar"): background colour with a hairline on top, 64dp plus the
- * gesture inset. The selected item gets a tinted pill behind a heavier glyph and an ink label; the others are muted.
+ * The app's navigation bar (ui-design.md "Navigation bar"): the canvas colour, 68dp plus the gesture inset, with a
+ * 16dp fade above it where scrolled content dissolves (no hard line). The selected tab sits on a surface-3 pill that
+ * slides to the new tab on a [Motion.snappy] spring and stretches a little with its speed; icon and label turn ink.
+ * Changing tab gives a haptic tick. All of the movement is drawn: the bar never recomposes per frame.
  */
 @Composable
 fun AppNavigationBar(selected: TopLevelDestination?, onSelect: (TopLevelDestination) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
-        Hairline()
+    val s = MaterialTheme.colorScheme
+    val bg = s.background
+    val pill = if (CcTheme.colors.isDark) s.surfaceContainerHigh else s.surfaceContainerHigh
+    val reduce = LocalReduceMotion.current
+    val haptics = rememberHaptics()
+    val index = barDestinations.indexOf(selected)
+    val position = remember { Animatable(index.coerceAtLeast(0).toFloat()) }
+    LaunchedEffect(index, reduce) {
+        if (index < 0) return@LaunchedEffect
+        if (reduce) position.snapTo(index.toFloat()) else position.animateTo(index.toFloat(), Motion.snappy())
+    }
+    Column(modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(NavFade).background(Brush.verticalGradient(listOf(bg.copy(alpha = 0f), bg))))
         Row(
-            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).height(Sizes.navBar).selectableGroup(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
+            Modifier
+                .fillMaxWidth()
+                .background(bg)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .height(Sizes.navBar)
+                .padding(horizontal = Spacing.sm)
+                .drawBehind {
+                    if (index < 0) return@drawBehind
+                    val itemW = size.width / barDestinations.size
+                    val stretch = 1f + (abs(position.velocity) * 0.06f).coerceAtMost(0.4f)
+                    val w = IndicatorWidth.toPx() * stretch
+                    val h = IndicatorHeight.toPx()
+                    val cx = itemW * (position.value + 0.5f)
+                    val top = IndicatorTop.toPx()
+                    drawRoundRect(pill, topLeft = Offset(cx - w / 2, top), size = Size(w, h), cornerRadius = CornerRadius(h / 2))
+                }
+                .selectableGroup(),
+            verticalAlignment = Alignment.Top,
         ) {
             barDestinations.forEach { dest ->
-                key(dest) { NavItem(dest, dest == selected, onClick = { onSelect(dest) }, modifier = Modifier.weight(1f)) }
+                key(dest) {
+                    NavItem(dest, dest == selected, onClick = { if (dest != selected) haptics.tick(); onSelect(dest) }, modifier = Modifier.weight(1f))
+                }
             }
         }
     }
 }
 
+private val NavFade = 16.dp
+private val IndicatorWidth = 60.dp
+private val IndicatorHeight = 34.dp
+private val IndicatorTop = 8.dp
+
 @Composable
 private fun NavItem(dest: TopLevelDestination, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val s = MaterialTheme.colorScheme
-    val pill by animateFloatAsState(if (selected) 1f else 0f, Motion.standard(Motion.MEDIUM), label = "navPill")
-    val tint by animateColorAsState(if (selected) s.onPrimaryContainer else s.onSurfaceVariant, Motion.standard(Motion.SHORT), label = "navTint")
-    val labelColor by animateColorAsState(if (selected) s.onSurface else s.onSurfaceVariant, Motion.standard(Motion.SHORT), label = "navLabel")
+    val reduce = LocalReduceMotion.current
+    val spec: androidx.compose.animation.core.AnimationSpec<Color> = if (reduce) snap() else Motion.standard(Motion.SHORT)
+    val tint = animateColorAsState(if (selected) s.onSurface else CcTheme.colors.inkFaint, spec, label = "navTint")
     Column(
         modifier
             .fillMaxHeight()
-            .selectable(
-                selected = selected,
-                onClick = onClick,
-                role = Role.Tab,
-                interactionSource = null,
-                indication = ripple(bounded = false, radius = 32.dp),
-            ),
+            .selectable(selected = selected, onClick = onClick, role = Role.Tab),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
     ) {
-        Box(Modifier.size(width = 56.dp, height = 30.dp), contentAlignment = Alignment.Center) {
-            Box(
-                Modifier.matchParentSize()
-                    .graphicsLayer { alpha = pill; scaleX = 0.6f + 0.4f * pill }
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(s.primaryContainer),
-            )
-            Icon(if (selected) dest.selectedIcon else dest.icon, contentDescription = null, Modifier.size(Sizes.icon), tint = tint)
+        Box(Modifier.padding(top = IndicatorTop).height(IndicatorHeight), contentAlignment = Alignment.Center) {
+            val painter = rememberVectorPainter(if (selected) dest.selectedIcon else dest.icon)
+            // Tinted in the draw phase, so the colour fade does not recompose the item.
+            Box(Modifier.size(Sizes.icon).drawBehind { with(painter) { draw(size, colorFilter = ColorFilter.tint(tint.value)) } })
         }
         Spacer(Modifier.height(Spacing.xs))
-        Text(
+        BasicText(
             dest.label,
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
-            color = labelColor,
+            color = { tint.value },
             maxLines = 1,
         )
     }

@@ -1,6 +1,9 @@
 package app.cccompare.android.ui.design
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -63,6 +66,7 @@ fun StatTile(
             style = CcTheme.numbers.large,
             estimated = estimated,
             tone = AmountTone.Default,
+            countUp = true,
         )
         supporting?.let {
             Text(
@@ -90,8 +94,9 @@ fun StatTileRow(modifier: Modifier = Modifier, content: @Composable androidx.com
 fun androidx.compose.foundation.layout.RowScope.tile(): Modifier = Modifier.weight(1f).fillMaxHeight()
 
 /**
- * Rounded progress bar (ui-design.md "Progress"). Animates fill changes over [Motion.EMPHASIS]; first composition
- * draws the final value so lists don't flicker. Optional [marker] fraction draws a thin tick (e.g. a cap).
+ * Rounded progress bar (ui-design.md "Progress"). Fills from empty when it first appears during the screen's
+ * entrance, then animates every change, over [Motion.EMPHASIS] on the emphasized-decelerate curve. Drawn in the draw
+ * phase (the animated fraction is read only inside the Canvas). Optional [marker] fraction draws a thin tick (a cap).
  */
 @Composable
 fun ProgressBar(
@@ -103,11 +108,13 @@ fun ProgressBar(
     marker: Float? = null,
 ) {
     val target = fraction.coerceIn(0f, 1f)
-    val animated by animateFloatAsState(
-        target,
-        animationSpec = if (LocalReduceMotion.current) androidx.compose.animation.core.snap() else Motion.standard(Motion.EMPHASIS),
-        label = "progress",
-    )
+    val reduce = LocalReduceMotion.current
+    val entrance = LocalEntrance.current
+    val animated = remember { Animatable(if (!reduce && entrance?.isOpen() == true) 0f else target) }
+    LaunchedEffect(target, reduce) {
+        if (reduce) animated.snapTo(target)
+        else animated.animateTo(target, tween(Motion.EMPHASIS, delayMillis = if (animated.value == 0f) Motion.STAGGER * 3 else 0, easing = Motion.EmphasizedDecelerate))
+    }
     val fill = if (color != Color.Unspecified) color else tone.colors().content
     val track = CcTheme.colors.track
     val tick = MaterialTheme.colorScheme.onSurfaceVariant
@@ -117,8 +124,9 @@ fun ProgressBar(
     ) {
         val r = CornerRadius(size.height / 2, size.height / 2)
         drawRoundRect(track, cornerRadius = r)
-        if (animated > 0f) {
-            val w = (size.width * animated).coerceAtLeast(size.height)
+        val v = animated.value
+        if (v > 0f) {
+            val w = (size.width * v).coerceAtLeast(size.height)
             drawRoundRect(fill, size = Size(w, size.height), cornerRadius = r)
         }
         marker?.let { m ->

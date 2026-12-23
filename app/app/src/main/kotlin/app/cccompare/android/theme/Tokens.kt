@@ -47,7 +47,9 @@ object Sizes {
     /** Pinned top bar, below the status bar. */
     val topBar: Dp = 56.dp
     /** Bottom navigation bar, above the gesture inset. */
-    val navBar: Dp = 64.dp
+    val navBar: Dp = 68.dp
+    /** The primary button: taller than the 48dp minimum, so the one main action has weight. */
+    val primaryButton: Dp = 52.dp
     val iconSmall: Dp = 16.dp
     val icon: Dp = 22.dp
     /** Leading tile of a list row (icon in a rounded square). */

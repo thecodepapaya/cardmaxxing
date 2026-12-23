@@ -30,6 +30,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import app.cccompare.android.theme.LocalReduceMotion
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,15 +56,15 @@ import kotlinx.coroutines.launch
 
 private val SheetShape = RoundedCornerShape(topStart = Radii.xl, topEnd = Radii.xl)
 private val HandleShape = RoundedCornerShape(percent = 50)
-private val HandleWidth = 36.dp
+private val HandleWidth = 40.dp
 private val HandleHeight = 4.dp
 
 /** Space a sheet drawn in place ([SheetPreview]) leaves above it, as a modal sheet stops below the status bar. */
 private val InPlaceTopGap = Spacing.xxxl
 
-/** The scrim behind every sheet (ui-design.md "Surfaces"): 32% in light, 60% in dark. */
+/** The scrim behind every sheet (ui-design.md "Surfaces"): 36% in light, 70% in dark. */
 @Composable
-private fun sheetScrim() = MaterialTheme.colorScheme.scrim.copy(alpha = if (CcTheme.colors.isDark) 0.6f else 0.32f)
+private fun sheetScrim() = MaterialTheme.colorScheme.scrim.copy(alpha = CcTheme.colors.scrimAlpha)
 
 /**
  * Modal bottom sheet (ui-design.md "Bottom sheet"): skips the half-expanded state; replaces dialogs for choices and
@@ -85,6 +87,8 @@ fun CcBottomSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> 
         scrimColor = sheetScrim(),
         dragHandle = null,
     ) {
+        val haptics = rememberHaptics()
+        LaunchedEffect(Unit) { haptics.tap() }
         SheetSurface(onClose = { scope.launch { state.hide() }.invokeOnCompletion { if (!state.isVisible) onDismiss() } }, content = content)
     }
 }
@@ -96,8 +100,11 @@ fun CcBottomSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> 
  */
 @Composable
 fun SheetSurface(modifier: Modifier = Modifier, onClose: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-        Column(modifier.fillMaxWidth().clip(SheetShape).background(CcTheme.colors.card)) {
+    val reduce = LocalReduceMotion.current
+    // Each opening is its own entrance burst: title, body and actions rise in, staggered, as the sheet arrives.
+    val entrance = remember(reduce) { EntranceState(enabled = !reduce) }
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, LocalEntrance provides entrance) {
+        Column(modifier.fillMaxWidth().raisedSurface(shape = SheetShape)) {
             SheetHandle(onClose, Modifier.align(Alignment.CenterHorizontally))
             content()
         }
@@ -117,7 +124,7 @@ private fun SheetHandle(onClose: (() -> Unit)?, modifier: Modifier = Modifier) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(width = HandleWidth, height = HandleHeight).clip(HandleShape).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)))
+        Box(Modifier.size(width = HandleWidth, height = HandleHeight).clip(HandleShape).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)))
     }
 }
 
@@ -153,14 +160,14 @@ fun SheetContent(
             Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(horizontal = Spacing.xl).padding(top = Spacing.xs, bottom = Spacing.md),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
-            SheetTitle(title, supporting)
+            Column(Modifier.entrance(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) { SheetTitle(title, supporting) }
             Spacer(Modifier.height(Spacing.xs))
-            body()
+            Column(Modifier.entrance(), verticalArrangement = Arrangement.spacedBy(Spacing.md)) { body() }
         }
         if (actions != null) {
             // Read in the draw phase only, so scrolling does not recompose the sheet.
             Hairline(Modifier.graphicsLayer { alpha = if (scroll.canScrollForward) 1f else 0f })
-            Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Column(Modifier.entrance().fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 actions()
             }
         } else {

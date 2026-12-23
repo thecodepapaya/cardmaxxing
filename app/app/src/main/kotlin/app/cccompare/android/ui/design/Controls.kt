@@ -1,7 +1,27 @@
 package app.cccompare.android.ui.design
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import app.cccompare.android.theme.LocalReduceMotion
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,17 +48,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -205,24 +220,27 @@ fun StatusChip(label: String, modifier: Modifier = Modifier, tone: Tone = Tone.N
 
 /**
  * A single choice among a few (ui-design.md "Chip"), such as a period. 36dp pill inside a 48dp touch target; selected
- * is solid ink with a check, unselected is outlined. Use inside [ChipRow].
+ * is solid ink, unselected is a quiet surface-2 pill. Colours cross-fade in the draw phase; the pill sinks when
+ * pressed and selecting gives a haptic tick. Use inside [ChipRow].
  */
 @Composable
 fun SelectChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val source = remember { MutableInteractionSource() }
+    val haptics = rememberHaptics()
     Box(
         modifier
             .heightIn(min = Sizes.touch)
-            .selectable(selected = selected, onClick = onClick, role = Role.Tab, indication = null, interactionSource = null),
+            .selectable(selected = selected, onClick = { if (!selected) haptics.tick(); onClick() }, role = Role.Tab, indication = null, interactionSource = source),
         contentAlignment = Alignment.Center,
     ) {
-        ChipPill(selected, end = ChipPadEnd) { fg -> Text(label, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1) }
+        ChipPill(selected, source, end = ChipPadEnd) { fg -> ChipLabel(label, fg) }
     }
 }
 
 /**
  * A filter that opens a choice sheet (ui-design.md "Chip", picker variant), such as Spend's card filter: the current
  * choice and a down chevron, in the same pill as [SelectChip]. [active] (a non-default choice, one card instead of
- * all) draws it solid ink with a check; otherwise it is outlined. Long labels ellipsize at [maxLabelWidth].
+ * all) draws it solid ink; otherwise it is the quiet pill. Long labels ellipsize at [maxLabelWidth].
  * [description] is what TalkBack reads before the value ("Card filter: Aurora Credit").
  */
 @Composable
@@ -234,48 +252,134 @@ fun PickerChip(
     active: Boolean = false,
     maxLabelWidth: Dp = 168.dp,
 ) {
+    val source = remember { MutableInteractionSource() }
+    val haptics = rememberHaptics()
     Box(
         modifier
             .heightIn(min = Sizes.touch)
-            .clickable(onClickLabel = "Change", role = Role.DropdownList, indication = null, interactionSource = null, onClick = onClick)
+            .clickable(onClickLabel = "Change", role = Role.DropdownList, indication = null, interactionSource = source) { haptics.tap(); onClick() }
             .semantics { stateDescription = if (active) "$description filter: $label" else "$description: $label" },
         contentAlignment = Alignment.Center,
     ) {
-        ChipPill(active, end = ChipPadEndIcon) { fg ->
-            Text(label, Modifier.widthIn(max = maxLabelWidth), style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        ChipPill(active, source, end = ChipPadEndIcon) { fg ->
+            ChipLabel(label, fg, Modifier.widthIn(max = maxLabelWidth))
             Spacer(Modifier.width(Spacing.xs))
-            Icon(CcIcons.ChevronDown, contentDescription = null, Modifier.size(Sizes.iconSmall), tint = fg.copy(alpha = 0.8f))
+            Icon(CcIcons.ChevronDown, contentDescription = null, Modifier.size(Sizes.iconSmall).drawWithContent { drawContent() }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-private val ChipPadStart = 14.dp
-private val ChipPadStartChecked = Spacing.md
-private val ChipPadEnd = 14.dp
-private val ChipPadEndIcon = 10.dp
-private val ChipCheck = 14.dp
-private val ChipCheckGap = 6.dp
+/** Chip text whose colour comes from an animated state, read in the draw phase. */
+@Composable
+private fun ChipLabel(label: String, fg: State<Color>, modifier: Modifier = Modifier) {
+    BasicText(
+        label,
+        modifier,
+        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+        color = { fg.value },
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+private val ChipPadStart = 16.dp
+private val ChipPadEnd = 16.dp
+private val ChipPadEndIcon = 12.dp
 
 /**
- * The pill shared by [SelectChip] and [PickerChip]: [Sizes.chip] tall, solid ink with a leading check when [on],
- * outlined card colour otherwise; colours cross-fade. [content] gets the text colour to use.
+ * The pill shared by [SelectChip] and [PickerChip]: [Sizes.chip] tall, solid ink when [on], a quiet surface-2 pill
+ * otherwise (with a hairline in light). Colours cross-fade in the draw phase; [source] drives the press feedback on
+ * the pill itself (not the larger touch target). [content] gets the animated text colour.
  */
 @Composable
-private fun ChipPill(on: Boolean, end: Dp, content: @Composable RowScope.(fg: Color) -> Unit) {
+private fun ChipPill(on: Boolean, source: MutableInteractionSource, end: Dp, content: @Composable RowScope.(fg: State<Color>) -> Unit) {
     val s = MaterialTheme.colorScheme
-    val bg by animateColorAsState(if (on) s.onSurface else CcTheme.colors.card, Motion.standard(Motion.SHORT), label = "chipBg")
-    val fg by animateColorAsState(if (on) s.surface else s.onSurface, Motion.standard(Motion.SHORT), label = "chipFg")
-    val border by animateColorAsState(if (on) s.onSurface else s.outline.copy(alpha = 0.45f), Motion.standard(Motion.SHORT), label = "chipBorder")
+    val dark = CcTheme.colors.isDark
+    val reduce = LocalReduceMotion.current
+    val spec: AnimationSpec<Color> = if (reduce) snap() else Motion.standard(Motion.SHORT)
+    val bg = animateColorAsState(if (on) s.onSurface else if (dark) s.surfaceContainer else CcTheme.colors.card, spec, label = "chipBg")
+    val fg = animateColorAsState(if (on) s.surface else s.onSurface, spec, label = "chipFg")
+    val border = animateColorAsState(if (on || dark) Color.Transparent else s.outline.copy(alpha = 0.35f), spec, label = "chipBorder")
     Row(
-        Modifier.height(Sizes.chip).clip(PillShape).background(bg).border(Sizes.hairline, border, PillShape)
-            .padding(start = if (on) ChipPadStartChecked else ChipPadStart, end = end),
+        Modifier.height(Sizes.chip).clip(PillShape).indication(source, LocalIndication.current)
+            .drawBehind {
+                val r = CornerRadius(size.height / 2)
+                drawRoundRect(bg.value, cornerRadius = r)
+                val b = border.value
+                if (b.alpha > 0f) {
+                    val w = Sizes.hairline.toPx()
+                    drawRoundRect(b, topLeft = Offset(w / 2, w / 2), size = Size(size.width - w, size.height - w), cornerRadius = CornerRadius(size.height / 2 - w / 2), style = Stroke(w))
+                }
+            }
+            .padding(start = ChipPadStart, end = end),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (on) {
-            Icon(CcIcons.Check, contentDescription = null, Modifier.size(ChipCheck), tint = fg)
-            Spacer(Modifier.width(ChipCheckGap))
-        }
         content(fg)
+    }
+}
+
+/**
+ * A segmented control (ui-design.md "Segmented control"): two to four mutually exclusive options in one surface-2
+ * track, the selected one marked by a raised pill that slides to it on a [Motion.snappy] spring (draw phase only),
+ * with a haptic tick. For a setting with a few named values (Settings → Theme). Each segment is a 48dp tab.
+ */
+@Composable
+fun SegmentedControl(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    description: String? = null,
+) {
+    val s = MaterialTheme.colorScheme
+    val c = CcTheme.colors
+    val reduce = LocalReduceMotion.current
+    val haptics = rememberHaptics()
+    val position = remember { Animatable(selectedIndex.toFloat()) }
+    LaunchedEffect(selectedIndex, reduce) {
+        if (reduce) position.snapTo(selectedIndex.toFloat()) else position.animateTo(selectedIndex.toFloat(), Motion.snappy())
+    }
+    val pill = if (c.isDark) s.surfaceContainerHighest else c.card
+    val edgeTop = c.edgeTop
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = Sizes.touch)
+            .clip(PillShape)
+            .background(s.surfaceContainer)
+            .drawBehind {
+                val inset = 4.dp.toPx()
+                val w = (size.width - inset * 2) / options.size
+                val x = inset + w * position.value
+                val r = CornerRadius((size.height - inset * 2) / 2)
+                drawRoundRect(pill, topLeft = Offset(x, inset), size = Size(w, size.height - inset * 2), cornerRadius = r)
+                drawRoundRect(edgeTop, topLeft = Offset(x, inset), size = Size(w, size.height - inset * 2), cornerRadius = r, style = Stroke(Sizes.hairline.toPx()))
+            }
+            .selectableGroup()
+            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        options.forEachIndexed { i, label ->
+            val selected = i == selectedIndex
+            val fg = animateColorAsState(if (selected) s.onSurface else s.onSurfaceVariant, if (reduce) snap() else Motion.standard(Motion.SHORT), label = "segFg")
+            Box(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = Sizes.touch)
+                    .clip(PillShape)
+                    .selectable(selected = selected, role = Role.Tab) { if (!selected) { haptics.tick(); onSelect(i) } },
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    label,
+                    Modifier.padding(horizontal = Spacing.sm),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
+                    color = { fg.value },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
@@ -366,11 +470,12 @@ fun SwitchRow(
     modifier: Modifier = Modifier,
     supporting: String? = null,
 ) {
+    val haptics = rememberHaptics()
     Row(
         modifier
             .fillMaxWidth()
             .heightIn(min = if (supporting == null) Sizes.rowMin else Sizes.rowTwoLine)
-            .toggleable(value = checked, onValueChange = onCheckedChange, role = Role.Switch)
+            .toggleable(value = checked, role = Role.Switch) { haptics.toggle(it); onCheckedChange(it) }
             .padding(horizontal = Spacing.lg, vertical = Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -383,9 +488,11 @@ fun SwitchRow(
             onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedTrackColor = MaterialTheme.colorScheme.primary,
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedBorderColor = Color.Transparent,
                 uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                uncheckedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+                uncheckedBorderColor = Color.Transparent,
+                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
         )
     }
@@ -396,7 +503,7 @@ fun SwitchRow(
 fun IconTile(icon: ImageVector, modifier: Modifier = Modifier, tone: Tone = Tone.Neutral, size: androidx.compose.ui.unit.Dp = Sizes.leading) {
     val c = tone.colors()
     Box(
-        modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(c.container),
+        modifier.size(size).clip(RoundedCornerShape(size * 0.32f)).background(c.container),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, Modifier.size(size * 0.5f), tint = if (tone == Tone.Neutral) MaterialTheme.colorScheme.onSurface else c.content)

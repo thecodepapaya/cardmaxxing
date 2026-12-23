@@ -51,6 +51,9 @@ func TestRequireAppTokenEdgeCases(t *testing.T) {
 				if e.Code != CodeUnauthorized {
 					t.Errorf("code = %q", e.Code)
 				}
+				if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+					t.Errorf("401 Cache-Control = %q", cc)
+				}
 				if c.configured != "" && strings.Contains(rec.Body.String(), c.configured) {
 					t.Error("401 body echoes the token")
 				}

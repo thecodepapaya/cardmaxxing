@@ -1,11 +1,22 @@
 package app.cccompare.android.ui.design
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
+import app.cccompare.android.theme.LocalCcColors
+import app.cccompare.android.theme.Motion
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,9 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
@@ -69,7 +78,7 @@ fun Banner(
     Row(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Radii.md + 4.dp))
+            .clip(RoundedCornerShape(Radii.md + 2.dp))
             .background(c.container)
             .rowClick(onClick, null)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
@@ -112,9 +121,9 @@ fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        IconTile(icon, size = 56.dp)
+        IconTile(icon, Modifier.popIn(), size = 64.dp)
         Spacer(Modifier.height(Spacing.sm))
-        Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center)
+        Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center)
         Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(Spacing.sm))
@@ -148,9 +157,9 @@ fun ErrorState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        IconTile(CcIcons.Alert, tone = Tone.Negative, size = 56.dp)
+        IconTile(CcIcons.Alert, Modifier.popIn(), tone = Tone.Negative, size = 64.dp)
         Spacer(Modifier.height(Spacing.sm))
-        Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center)
+        Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center)
         Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (onRetry != null) {
             Spacer(Modifier.height(Spacing.sm))
@@ -162,25 +171,57 @@ fun ErrorState(
 // ----- Skeletons ----------------------------------------------------------------------------------------------------
 
 /**
- * Skeleton fill with a slow, soft shimmer (1.2s sweep). Static when motion is reduced. Apply to placeholder boxes
- * shaped like the content they stand for.
+ * Skeleton fill (ui-design.md "Skeleton"): a surface-2 shape with one soft highlight band that sweeps across the whole
+ * screen, so every placeholder shimmers as part of a single wave (the band's position comes from where each shape
+ * sits on screen). 1.6s per sweep, eased, low contrast on dark. Draw-phase only; static when motion is reduced.
+ * Apply to placeholder boxes shaped like the content they stand for.
  */
-fun Modifier.skeleton(shape: Shape = RoundedCornerShape(6.dp)): Modifier = composed {
-    val base = CcTheme.colors.skeleton
-    val highlight = CcTheme.colors.skeletonHighlight
-    val reduce = LocalReduceMotion.current
-    val progress = if (reduce) null else {
-        val t = rememberInfiniteTransition(label = "skeleton")
-        t.animateFloat(0f, 1f, infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart), label = "sweep")
-    }
-    clip(shape).drawWithCache {
-        onDrawBehind {
-            drawRect(base)
-            val p = progress?.value ?: return@onDrawBehind
-            val w = size.width
-            val x = -w + p * 3 * w
-            drawRect(Brush.linearGradient(listOf(base, highlight, base), start = Offset(x, 0f), end = Offset(x + w, 0f)))
+fun Modifier.skeleton(shape: Shape = RoundedCornerShape(8.dp)): Modifier = clip(shape) then SkeletonElement
+
+private object SkeletonElement : ModifierNodeElement<SkeletonNode>() {
+    override fun create() = SkeletonNode()
+    override fun update(node: SkeletonNode) = Unit
+    override fun hashCode(): Int = 11
+    override fun equals(other: Any?): Boolean = other === this
+}
+
+private const val SHIMMER_PERIOD_MS = 1600L
+
+private class SkeletonNode : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode, CompositionLocalConsumerModifierNode {
+    private var phase by mutableFloatStateOf(-1f)
+    private var x = 0f
+    private var rootWidth = 0f
+
+    override fun onAttach() {
+        if (currentValueOf(LocalReduceMotion)) return
+        coroutineScope.launch {
+            while (true) {
+                withInfiniteAnimationFrameMillis { t -> phase = (t % SHIMMER_PERIOD_MS) / SHIMMER_PERIOD_MS.toFloat() }
+            }
         }
+    }
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        x = coordinates.positionInRoot().x
+        rootWidth = coordinates.findRootCoordinates().size.width.toFloat()
+    }
+
+    override fun ContentDrawScope.draw() {
+        val colors = currentValueOf(LocalCcColors)
+        drawRect(colors.skeleton)
+        val p = phase
+        if (p >= 0f && rootWidth > 0f) {
+            val band = rootWidth * 0.55f
+            val eased = Motion.Standard.transform(p)
+            val start = -band + eased * (rootWidth + band * 2) - x - band / 2
+            drawRect(
+                Brush.linearGradient(
+                    0f to Color.Transparent, 0.5f to colors.skeletonHighlight, 1f to Color.Transparent,
+                    start = Offset(start, 0f), end = Offset(start + band, size.height * 0.35f),
+                ),
+            )
+        }
+        drawContent()
     }
 }
 
@@ -195,7 +236,7 @@ fun SkeletonLine(widthFraction: Float, modifier: Modifier = Modifier, height: Dp
 fun SkeletonRow(modifier: Modifier = Modifier, seed: Int = 0) {
     val widths = floatArrayOf(0.62f, 0.48f, 0.7f, 0.55f)
     Row(modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(40.dp).skeleton(RoundedCornerShape(12.dp)))
+        Box(Modifier.size(40.dp).skeleton(RoundedCornerShape(13.dp)))
         Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             SkeletonLine(widths[seed % widths.size], height = 14.dp)
@@ -212,6 +253,7 @@ fun SkeletonRow(modifier: Modifier = Modifier, seed: Int = 0) {
  */
 @Composable
 fun ScreenSkeleton(modifier: Modifier = Modifier, rows: Int = 4, hero: Boolean = true) {
+    val group = Modifier.gutter().raisedSurface()
     Column(
         modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading" },
         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
@@ -219,16 +261,16 @@ fun ScreenSkeleton(modifier: Modifier = Modifier, rows: Int = 4, hero: Boolean =
         if (hero) {
             Column(Modifier.gutter().padding(top = Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                 SkeletonLine(0.3f, height = 12.dp)
-                SkeletonLine(0.55f, height = 36.dp)
+                SkeletonLine(0.6f, height = 44.dp)
                 SkeletonLine(0.4f, height = 10.dp)
             }
             Row(Modifier.gutter(), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                Box(Modifier.weight(1f).height(96.dp).skeleton(CardShape))
-                Box(Modifier.weight(1f).height(96.dp).skeleton(CardShape))
+                Box(Modifier.weight(1f).height(104.dp).skeleton(CardShape))
+                Box(Modifier.weight(1f).height(104.dp).skeleton(CardShape))
             }
         }
         SkeletonLine(0.35f, Modifier.gutter().padding(top = Spacing.sm), height = 14.dp)
-        CcCard(Modifier.gutter(), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
+        Column(group.padding(vertical = Spacing.xs)) {
             repeat(rows) { SkeletonRow(seed = it) }
         }
     }

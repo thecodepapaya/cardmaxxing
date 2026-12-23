@@ -239,6 +239,10 @@ func (e *env) post(t *testing.T, token, body string) reply {
 	if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
 		t.Fatalf("response is not JSON: %q", rec.Body.String())
 	}
+	// Every response, whatever its status, must be uncacheable (a CDN sits in front).
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("status %d: Cache-Control = %q, want no-store", rec.Code, cc)
+	}
 	return reply{code: rec.Code, body: m, retry: rec.Header().Get("Retry-After")}
 }
 

@@ -1,6 +1,13 @@
 package app.cccompare.android.ui.design
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import app.cccompare.android.theme.CardFace
 import app.cccompare.core.model.InstrumentId
 import app.cccompare.android.ui.format.Format
 import androidx.compose.ui.unit.Density
@@ -248,12 +255,13 @@ fun DateBadge(day: String, month: String, tone: Tone = Tone.Neutral, modifier: M
     val c = tone.colors()
     val fg = if (tone == Tone.Neutral) MaterialTheme.colorScheme.onSurface else c.onContainer
     Column(
-        modifier.size(Sizes.leading + 4.dp).clip(RoundedCornerShape(12.dp)).background(c.container),
+        modifier.size(Sizes.leading + 4.dp).clip(RoundedCornerShape(14.dp)).background(c.container),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Text(day, style = CcTheme.numbers.row.copy(lineHeight = CcTheme.numbers.row.fontSize), color = fg)
-        Text(month.uppercase(), style = MaterialTheme.typography.labelSmall.copy(lineHeight = MaterialTheme.typography.labelSmall.fontSize), color = fg.copy(alpha = 0.75f))
+        Spacer(Modifier.height(1.dp))
+        Text(month.uppercase(), style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 10.sp, letterSpacing = 0.08.em), color = fg.copy(alpha = 0.7f))
     }
 }
 
@@ -271,10 +279,10 @@ fun Monogram(name: String, modifier: Modifier = Modifier) {
             .joinToString("") { it.first().uppercase() }.ifEmpty { "•" }
     }
     Box(
-        modifier.size(Sizes.leading).clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = if (CcTheme.colors.isDark) 0.22f else 0.12f)),
+        modifier.size(Sizes.leading).clip(RoundedCornerShape(13.dp)).background(color.copy(alpha = if (CcTheme.colors.isDark) 0.16f else 0.12f)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(initials, style = MaterialTheme.typography.labelLarge, color = if (CcTheme.colors.isDark) color else color.darken())
+        Text(initials, style = MaterialTheme.typography.titleSmall.copy(fontFamily = app.cccompare.android.theme.DisplayFace, fontWeight = FontWeight.Bold), color = if (CcTheme.colors.isDark) color else color.darken())
     }
 }
 
@@ -285,20 +293,29 @@ private fun Color.darken(): Color = Color(red * 0.8f, green * 0.8f, blue * 0.8f,
 @ReadOnlyComposable
 fun cardColor(id: InstrumentId): Color = CcTheme.colors.series[Math.floorMod(Format.cardSeries(id), CcTheme.colors.series.size)]
 
+/** The face of a card: [cardFace] by the same seed as [cardColor], so glyph, bar and swatch share one hue. */
+@Composable
+@ReadOnlyComposable
+fun cardFace(id: InstrumentId): CardFace = CcTheme.colors.cardFaces[Math.floorMod(Format.cardSeries(id), CcTheme.colors.cardFaces.size)]
+
 /**
- * A small card face (44x30dp, flat colour, no gradient) with the last four digits, coloured by the instrument id
- * ([cardColor]) so a card has the same colour on every screen. [blank] draws the uncoloured outline used for a card
- * still waiting for its product, or hidden. The digits are part of the picture: they keep their size at large font
- * scales (the name beside them carries the number for people who need larger text). TalkBack hears "ending 4 4 0 1".
+ * A small card face (44x30dp) with the last four digits, coloured by the instrument id ([cardFace]) so a card has the
+ * same colour on every screen. The face is a jewel tone lit from the top-left (the one gradient a card surface may
+ * have, ui-design.md section 6) with a faint light-catching top edge, so it reads as a physical card on black.
+ * [blank] draws the uncoloured outline used for a hidden card. The digits are part of the picture: they keep their
+ * size at large font scales (the name beside them carries the number for people who need larger text). TalkBack
+ * hears "ending 4 4 0 1".
  */
 @Composable
 fun CardGlyph(last4: String, id: InstrumentId, modifier: Modifier = Modifier, blank: Boolean = false) {
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(7.dp)
     val digits = last4.ifEmpty { "••••" }
-    val face = if (blank) {
+    val face = cardFace(id)
+    val brush = remember(face) { Brush.linearGradient(listOf(face.light, face.deep), start = Offset.Zero, end = Offset.Infinite) }
+    val surface = if (blank) {
         Modifier.background(MaterialTheme.colorScheme.surfaceContainer).border(Sizes.hairline, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), shape)
     } else {
-        Modifier.background(cardColor(id))
+        Modifier.background(brush).border(Sizes.hairline, GlyphEdge, shape)
     }
     val density = LocalDensity.current
     Box(
@@ -306,22 +323,21 @@ fun CardGlyph(last4: String, id: InstrumentId, modifier: Modifier = Modifier, bl
             .clearAndSetSemantics { if (last4.isNotEmpty()) contentDescription = "ending " + last4.toCharArray().joinToString(" ") }
             .size(width = Sizes.cardGlyph, height = 30.dp)
             .clip(shape)
-            .then(face),
+            .then(surface),
         contentAlignment = Alignment.BottomEnd,
     ) {
         CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
             Text(
                 digits,
-                Modifier.padding(end = 5.dp, bottom = 3.dp),
-                style = CcTheme.numbers.small.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize, lineHeight = MaterialTheme.typography.labelSmall.fontSize),
-                color = when {
-                    blank -> MaterialTheme.colorScheme.onSurfaceVariant
-                    CcTheme.colors.isDark -> MaterialTheme.colorScheme.background
-                    else -> Color.White
-                },
+                Modifier.padding(end = 5.dp, bottom = 4.dp),
+                style = CcTheme.numbers.small.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize, lineHeight = MaterialTheme.typography.labelSmall.fontSize, letterSpacing = 0.02.em),
+                color = if (blank) MaterialTheme.colorScheme.onSurfaceVariant else Color.White.copy(alpha = 0.92f),
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
             )
         }
     }
 }
+
+/** The light catch along a card face's edge. */
+private val GlyphEdge = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.04f)))

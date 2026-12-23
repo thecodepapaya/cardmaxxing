@@ -33,11 +33,13 @@ import (
 var templateFS embed.FS
 
 type server struct {
-	db   *pgxpool.Pool
-	log  *slog.Logger
-	now  func() time.Time
-	tmpl *template.Template
-	ist  *time.Location
+	db    *pgxpool.Pool
+	hosts map[string]bool // REVIEW_ALLOWED_HOSTS, lower-cased
+	cfg   platform.Config
+	log   *slog.Logger
+	now   func() time.Time
+	tmpl  *template.Template
+	ist   *time.Location
 }
 
 // Register mounts the review routes on m.Internal only.
@@ -52,7 +54,10 @@ func Register(m platform.Muxes, d platform.Deps) error {
 	if err != nil {
 		return fmt.Errorf("review: load Asia/Kolkata: %w", err)
 	}
-	s := &server{db: d.DB, log: d.Logger, now: d.Now, ist: ist}
+	s := &server{db: d.DB, log: d.Logger, now: d.Now, ist: ist, cfg: d.Config, hosts: map[string]bool{}}
+	for _, h := range d.Config.ReviewAllowedHosts {
+		s.hosts[strings.ToLower(h)] = true
+	}
 	if s.log == nil {
 		s.log = slog.Default()
 	}
@@ -110,6 +115,7 @@ func Register(m platform.Muxes, d platform.Deps) error {
 	mux.Handle("GET /runs", s.page(s.runs))
 	mux.Handle("GET /signals", s.page(s.signals))
 	mux.Handle("GET /snapshots", s.page(s.snapshots))
+	mux.Handle("GET /status", http.HandlerFunc(s.status))
 	return nil
 }
 
@@ -134,7 +140,7 @@ type pageFunc func(r *http.Request) (name string, data any, err error)
 // page renders a GET page.
 func (s *server) page(f pageFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !localHost(r) {
+		if !s.allowedHost(r) {
 			s.fail(w, r, &httpError{http.StatusForbidden, "unexpected host name"})
 			return
 		}
@@ -152,7 +158,7 @@ type postFunc func(r *http.Request) (redirect string, err error)
 // post runs a form action behind the CSRF check, then redirects (303).
 func (s *server) post(f postFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !localHost(r) || !sameOrigin(r) {
+		if !s.allowedHost(r) || !sameOrigin(r) {
 			s.fail(w, r, &httpError{http.StatusForbidden, "cross-site request rejected"})
 			return
 		}
@@ -170,15 +176,26 @@ func (s *server) post(f postFunc) http.Handler {
 	})
 }
 
-// localHost rejects requests whose Host is not a loopback name or address, so a
-// DNS-rebinding page (attacker name resolving to 127.0.0.1) cannot reach the
-// unauthenticated listener even though its Origin and Host match.
-func localHost(r *http.Request) bool {
-	h := r.Host
-	if hh, _, err := net.SplitHostPort(h); err == nil {
-		h = hh
+// allowedHost rejects requests whose Host is neither a loopback name or
+// address nor one of REVIEW_ALLOWED_HOSTS (the name a reverse proxy serves the
+// page under), so a DNS-rebinding page (attacker name resolving to the
+// listener) cannot reach it even though its Origin and Host match.
+func (s *server) allowedHost(r *http.Request) bool {
+	h := hostName(r.Host)
+	return localName(h) || s.hosts[h]
+}
+
+// hostName is the lower-cased host part of a Host header, without port,
+// IPv6 brackets or a trailing dot.
+func hostName(host string) string {
+	if hh, _, err := net.SplitHostPort(host); err == nil {
+		host = hh
 	}
-	h = strings.Trim(strings.ToLower(h), "[]")
+	return strings.TrimSuffix(strings.Trim(strings.ToLower(host), "[]"), ".")
+}
+
+// localName reports whether h is "localhost" or a loopback IP.
+func localName(h string) bool {
 	if h == "localhost" {
 		return true
 	}
@@ -186,12 +203,15 @@ func localHost(r *http.Request) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// sameOrigin is the CSRF check for a page with no login: Origin, when present,
-// must match the request host, and Sec-Fetch-Site, when present, must be same-origin.
+// sameOrigin is the CSRF check: Origin, when present, must name the request
+// host (host and port only; the scheme is ignored because a TLS-terminating
+// proxy turns https into http), and Sec-Fetch-Site, when present, must be
+// same-origin. Basic auth credentials are sent by the browser on cross-site
+// requests too, so this check stays when a password is set.
 func sameOrigin(r *http.Request) bool {
 	if o := r.Header.Get("Origin"); o != "" {
 		u, err := url.Parse(o)
-		if err != nil || u.Host != r.Host {
+		if err != nil || u.Host == "" || !strings.EqualFold(u.Host, r.Host) {
 			return false
 		}
 	}

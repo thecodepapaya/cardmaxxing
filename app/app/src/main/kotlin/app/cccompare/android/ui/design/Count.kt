@@ -1,17 +1,11 @@
 package app.cccompare.android.ui.design
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.AnnotatedString
+import app.cccompare.android.ui.format.Format
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
@@ -20,13 +14,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import app.cccompare.android.theme.CcTheme
 import app.cccompare.android.theme.LocalReduceMotion
-import app.cccompare.android.theme.Motion
 
 /**
- * The app's one rolling count (ui-design.md 7, "number change"): a figure that is not money ("2" visits left, "1,240"
- * messages read) whose digits roll when it changes, the counterpart of [AnimatedMoneyText]. The presenter formats
- * [text]; pass an Int as `n.toString()`. Each digit rolls up when it grows and down when it shrinks, keyed from the
- * right so units stay units when the number gains a digit. Tabular, never wraps; snaps when motion is reduced.
+ * The app's one animated count (ui-design.md 7, "Count"): a figure that is not money ("2" visits left, "1,240"
+ * messages read), the counterpart of [AnimatedMoneyText]. The presenter formats [text]; pass an Int as
+ * `n.toString()`. When the number changes it counts from the old value to the new one, and it counts up from zero
+ * when it first appears during the screen's entrance. Drawn in the draw phase over one layout of the final text;
+ * tabular, never wraps; snaps when motion is reduced. Text that is not a plain number is shown as is.
  * [spoken] overrides what TalkBack reads (defaults to the text).
  */
 @Composable
@@ -38,27 +32,21 @@ fun AnimatedCount(
     spoken: String = text,
 ) {
     val c = if (color.isSpecified) color else LocalContentColor.current
-    if (LocalReduceMotion.current) {
+    val value = remember(text) { if (Plain.matches(text)) text.replace(",", "").toLongOrNull() else null }
+    if (LocalReduceMotion.current || value == null) {
         Text(text, modifier.clearAndSetSemantics { contentDescription = spoken }, style = style, color = c, maxLines = 1, softWrap = false)
         return
     }
-    Row(modifier.clearAndSetSemantics { contentDescription = spoken }) {
-        val n = text.length
-        for (i in 0 until n) {
-            key(n - i) {
-                AnimatedContent(
-                    targetState = text[i],
-                    transitionSpec = {
-                        val up = digitOf(targetState) >= digitOf(initialState)
-                        (slideInVertically(Motion.enter(Motion.EMPHASIS)) { if (up) it else -it } + fadeIn(Motion.enter(Motion.MEDIUM)))
-                            .togetherWith(slideOutVertically(Motion.exit(Motion.MEDIUM)) { if (up) -it else it } + fadeOut(Motion.exit()))
-                            .using(SizeTransform(clip = true))
-                    },
-                    label = "countDigit",
-                ) { ch -> Text(ch.toString(), style = style, color = c, maxLines = 1, softWrap = false) }
-            }
-        }
-    }
+    val grouped = text.contains(',')
+    CountingText(
+        target = value,
+        finalText = AnnotatedString(text),
+        format = { v -> AnnotatedString(if (grouped) Format.indianGrouping(v) else v.toString()) },
+        style = style,
+        color = c,
+        countUp = true,
+        modifier = modifier.clearAndSetSemantics { contentDescription = spoken },
+    )
 }
 
-private fun digitOf(c: Char): Int = if (c.isDigit()) c.digitToInt() else -1
+private val Plain = Regex("""^\d[\d,]*$""")

@@ -1,5 +1,9 @@
 // Command server runs the API: a public listener for the app and an internal
 // listener for the review page. See docs/specs/server-interfaces.md section 3.
+//
+//	server              run the API
+//	server healthcheck  exit 0 when GET /healthz on PUBLIC_ADDR answers 200
+//	server status       print GET /status of the internal listener; exit 0 when "ok"
 package main
 
 import (
@@ -22,9 +26,18 @@ import (
 	"cccompare.app/api/internal/templating"
 )
 
-const shutdownTimeout = 10 * time.Second
-
 func main() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "healthcheck":
+			os.Exit(healthcheck(os.Getenv, os.Stderr))
+		case "status":
+			os.Exit(status(os.Getenv, os.Stdout, os.Stderr))
+		default:
+			fmt.Fprintf(os.Stderr, "unknown command %q; usage: server [healthcheck|status]\n", os.Args[1])
+			os.Exit(2)
+		}
+	}
 	if err := run(context.Background(), os.Getenv); err != nil {
 		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("server stopped", "err", err)
 		os.Exit(1)
@@ -83,20 +96,25 @@ func run(ctx context.Context, getenv func(string) string) error {
 	muxes.Internal.Handle("GET /healthz", health)
 	// Unknown public routes get the openapi Error body instead of plain text.
 	muxes.Public.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		platform.WriteError(w, http.StatusNotFound, platform.CodeNotFound, "no such route")
 	}))
 
+	if cfg.ReviewPassword == "" {
+		logger.Warn("REVIEW_PASSWORD is empty; the review listener has no password (allowed only on loopback)",
+			"internal_addr", cfg.InternalAddr)
+	}
 	servers := []*http.Server{
 		newServer(cfg.PublicAddr, muxes.Public, logger),
-		newServer(cfg.InternalAddr, muxes.Internal, logger),
+		newServer(cfg.InternalAddr, review.Protect(cfg, time.Now, muxes.Internal), logger),
 	}
-	return serve(ctx, servers, logger)
+	return serve(ctx, servers, cfg.ShutdownTimeout, logger)
 }
 
-func newServer(addr string, mux *http.ServeMux, logger *slog.Logger) *http.Server {
+func newServer(addr string, h http.Handler, logger *slog.Logger) *http.Server {
 	return &http.Server{
 		Addr:              addr,
-		Handler:           platform.AccessLog(logger, platform.Recover(logger, mux)),
+		Handler:           platform.AccessLog(logger, platform.Recover(logger, h)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -106,8 +124,9 @@ func newServer(addr string, mux *http.ServeMux, logger *slog.Logger) *http.Serve
 }
 
 // serve listens on every server, then waits for ctx to end or a server to
-// fail, and shuts all of them down within shutdownTimeout.
-func serve(ctx context.Context, servers []*http.Server, logger *slog.Logger) error {
+// fail, and shuts all of them down within shutdownTimeout (SHUTDOWN_TIMEOUT),
+// letting in-flight requests finish.
+func serve(ctx context.Context, servers []*http.Server, shutdownTimeout time.Duration, logger *slog.Logger) error {
 	listeners := make([]net.Listener, 0, len(servers))
 	for _, s := range servers {
 		ln, err := net.Listen("tcp", s.Addr)
@@ -135,7 +154,7 @@ func serve(ctx context.Context, servers []*http.Server, logger *slog.Logger) err
 	var runErr error
 	select {
 	case <-ctx.Done():
-		logger.Info("shutting down")
+		logger.Info("shutting down", "timeout", shutdownTimeout.String())
 	case runErr = <-errc:
 		logger.Error("listener failed; shutting down", "err", runErr)
 	}
@@ -148,5 +167,6 @@ func serve(ctx context.Context, servers []*http.Server, logger *slog.Logger) err
 			_ = s.Close()
 		}
 	}
+	logger.Info("stopped")
 	return runErr
 }

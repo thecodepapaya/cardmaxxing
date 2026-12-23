@@ -1,12 +1,16 @@
 package app.cccompare.android.ui.design
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import app.cccompare.android.ui.format.Format
+import kotlin.math.roundToLong
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,7 +20,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -109,8 +112,12 @@ private fun spoken(text: String, tone: AmountTone): String {
 }
 
 /**
- * An amount whose digits roll when the value changes (ui-design.md motion: "number change"). Use for figures that
- * update while the user looks at them: hero totals, stat tiles. Snaps when motion is reduced.
+ * An amount that counts to its value (ui-design.md section 7, "Count"): when the value changes it counts from the old
+ * figure to the new one over [Motion.EMPHASIS] ms on the emphasized-decelerate curve, and with [countUp] it also
+ * counts up from zero when it first appears during a screen's entrance. Every intermediate figure keeps Indian
+ * grouping, the small `₹` and the paise format. The figures are drawn in the draw phase from one measured layout of
+ * the final text: no recomposition and no relayout per frame, and tabular figures keep the width steady. Snaps when
+ * motion is reduced. Use for figures that update while the user looks at them: hero totals, stat tiles.
  */
 @Composable
 fun AnimatedMoneyText(
@@ -119,45 +126,84 @@ fun AnimatedMoneyText(
     style: TextStyle = CcTheme.numbers.hero,
     tone: AmountTone = AmountTone.Default,
     estimated: Boolean = false,
+    countUp: Boolean = false,
 ) {
     val full = if (estimated && !text.startsWith("≈")) "≈ $text" else text
-    if (LocalReduceMotion.current || MoneyParts.parse(full) == null) {
+    val parts = MoneyParts.parse(full)
+    if (LocalReduceMotion.current || parts == null) {
         MoneyText(full, modifier, style, tone)
         return
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val annotated = remember(full, style, muted, tone) { moneyAnnotated(full, style, muted, addPlus = tone == AmountTone.Credit) }
-    val color = tone.color()
-    Row(modifier.clearAndSetSemantics { contentDescription = spoken(full, tone) }) {
-        // Keyed from the right so units stay units when the number grows a digit.
-        val n = annotated.length
-        for (i in 0 until n) {
-            key(n - i) {
-                val ch = annotated.text[i]
-                val span = annotated.spanStyles.firstOrNull { i >= it.start && i < it.end }?.item
-                AnimatedContent(
-                    targetState = ch,
-                    transitionSpec = {
-                        val up = digitValue(targetState) >= digitValue(initialState)
-                        (slideInVertically(Motion.enter(Motion.EMPHASIS)) { if (up) it else -it } + fadeIn(Motion.enter(Motion.MEDIUM)))
-                            .togetherWith(slideOutVertically(Motion.exit(Motion.MEDIUM)) { if (up) -it else it } + fadeOut(Motion.exit()))
-                            .using(SizeTransform(clip = true))
-                    },
-                    label = "digit",
-                ) { c ->
-                    Text(
-                        buildAnnotatedString { if (span != null) withStyle(span) { append(c) } else append(c) },
-                        style = style,
-                        color = color,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
+    val paise = remember(parts) { parts.whole.replace(",", "").toLong() * 100 + parts.fraction.drop(1).padEnd(2, '0').ifEmpty { "0" }.toLong() }
+    val showPaise = parts.fraction.isNotEmpty()
+    CountingText(
+        target = paise,
+        finalText = annotated,
+        format = { v ->
+            val rupees = v / 100
+            val frac = if (showPaise) "." + (v % 100).toString().padStart(2, '0') else ""
+            moneyAnnotated(parts.prefix + parts.sign + parts.symbol + Format.indianGrouping(rupees) + frac, style, muted, addPlus = tone == AmountTone.Credit)
+        },
+        style = style,
+        color = tone.color(),
+        countUp = countUp,
+        modifier = modifier.clearAndSetSemantics { contentDescription = spoken(full, tone) },
+    )
 }
 
-private fun digitValue(c: Char): Int = if (c.isDigit()) c.digitToInt() else -1
+/**
+ * The counting engine behind [AnimatedMoneyText] and [AnimatedCount]. Lays out [finalText] once (that is the size it
+ * takes), and while counting draws [format] of the current value over it instead, in the draw phase. Counting goes
+ * from the previously shown value to [target]; from zero first when [countUp] and the screen's entrance is running.
+ */
+@Composable
+internal fun CountingText(
+    target: Long,
+    finalText: AnnotatedString,
+    format: (Long) -> AnnotatedString,
+    style: TextStyle,
+    color: Color,
+    countUp: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val entrance = LocalEntrance.current
+    val start = remember { if (countUp && entrance?.isOpen() == true) 0L else target }
+    var from by remember { mutableLongStateOf(start) }
+    val progress = remember { Animatable(if (start == target) 1f else 0f) }
+    var shownTarget by remember { mutableLongStateOf(if (start == target) target else start) }
+    LaunchedEffect(target) {
+        if (shownTarget != target || progress.value < 1f) {
+            // Start from whatever is on screen now, so a change mid-count continues smoothly.
+            from = if (progress.value < 1f) lerp(from, shownTarget, progress.value) else shownTarget
+            shownTarget = target
+            progress.snapTo(0f)
+            progress.animateTo(1f, tween(Motion.EMPHASIS, delayMillis = if (from == 0L) Motion.STAGGER * 2 else 0, easing = Motion.EmphasizedDecelerate))
+        }
+    }
+    val measurer = rememberTextMeasurer(cacheSize = 4)
+    val resolved = style.copy(color = color)
+    Text(
+        finalText,
+        modifier.drawWithContent {
+            val p = progress.value
+            if (p >= 1f) {
+                drawContent()
+            } else {
+                val value = lerp(from, shownTarget, p)
+                drawText(measurer.measure(format(value), resolved, softWrap = false, maxLines = 1))
+            }
+        },
+        style = style,
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Visible,
+    )
+}
+
+private fun lerp(a: Long, b: Long, t: Float): Long = a + ((b - a) * t.toDouble()).roundToLong()
 
 /**
  * The hero figure of a screen: a label, the amount, and one supporting line (ui-design.md "Amount display").
@@ -174,7 +220,8 @@ fun MoneyHeadline(
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        AnimatedMoneyText(amount, style = CcTheme.numbers.hero, estimated = estimated)
+        Spacer(Modifier.height(Spacing.xxs))
+        AnimatedMoneyText(amount, style = CcTheme.numbers.hero, estimated = estimated, countUp = true)
         if (caption != null || tag != null) {
             Spacer(Modifier.height(Spacing.xxs))
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

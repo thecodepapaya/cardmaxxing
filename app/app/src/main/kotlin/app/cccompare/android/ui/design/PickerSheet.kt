@@ -77,14 +77,14 @@ fun PickerSheetContent(
             Modifier.fillMaxWidth().padding(horizontal = Spacing.xl).padding(top = Spacing.xs, bottom = Spacing.md),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
-            SheetTitle(title, supporting)
+            Column(Modifier.entrance(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) { SheetTitle(title, supporting) }
             if (header != null) {
                 Spacer(Modifier.size(Spacing.xs))
-                header()
+                Column(Modifier.entrance(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) { header() }
             }
         }
         LazyColumn(
-            Modifier.weight(1f, fill = holdHeight).fillMaxWidth().selectableGroup(),
+            Modifier.weight(1f, fill = holdHeight).fillMaxWidth().entrance().selectableGroup(),
             contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.xs),
             verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             content = content,
@@ -129,6 +129,7 @@ fun ChoiceRow(
     supporting: String? = null,
 ) {
     val s = MaterialTheme.colorScheme
+    val haptics = rememberHaptics()
     val shape = RoundedCornerShape(Radii.md + 2.dp)
     val bg by animateColorAsState(if (selected) s.primaryContainer.copy(alpha = if (CcTheme.colors.isDark) 0.55f else 0.7f) else Color.Transparent, Motion.standard(Motion.SHORT), label = "choiceBg")
     val border by animateColorAsState(if (selected) s.primary.copy(alpha = 0.55f) else Color.Transparent, Motion.standard(Motion.SHORT), label = "choiceBorder")
@@ -138,7 +139,7 @@ fun ChoiceRow(
             .clip(shape)
             .background(bg)
             .border(Sizes.hairline, border, shape)
-            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .selectable(selected = selected, role = Role.RadioButton) { if (!selected) haptics.tick(); onClick() }
             .heightIn(min = if (supporting == null) Sizes.rowMin else Sizes.rowTwoLine)
             .padding(horizontal = Spacing.md, vertical = Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
