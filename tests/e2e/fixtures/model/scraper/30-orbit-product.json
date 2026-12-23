@@ -1,0 +1,19 @@
+{
+  "name": "orbit-product",
+  "match": ["E2E-DOC-PRODUCT"],
+  "kind": "extraction",
+  "content": {
+    "facts": [
+      {
+        "entity_type": "card_product",
+        "entity_id": "e2e-test-bank-orbit-credit",
+        "field": "digital_only",
+        "value_json": "true",
+        "effective_from": null,
+        "effective_to": null,
+        "page": 1,
+        "quote": "The Orbit Credit Card is a digital-only card with no physical plastic."
+      }
+    ]
+  }
+}

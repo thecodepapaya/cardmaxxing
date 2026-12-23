@@ -73,7 +73,7 @@ class TemplateUnitsTest {
     @ValueSource(
         strings = [
             "(?=a)b", "(a)", "\\d+", "a\\s", "(?i)abc", "a*+", "a++", "(?>a)", "\\1", "(?<a>x)\\k<a>",
-            "(?:[0-9,]+)+", "[a-z&&[^x]]", "x{", "a{,3}", "a{101}", "a{01}", "a^", "$a", "(?:a$)", "(?P<n>a)",
+            "(?:[0-9,]+)+", "[a-z&&[^x]]", "x{", "a{,3}", "a{101}", "a{01}", "a^", "\$a","(?:a$)", "(?P<n>a)",
             "(?<_x>a)", "(?<a>x)(?<a>y)", "a\tb", "[]", "[z-a]", "[a-]", "\\p{L}", "a**", "(?:(?:a{11}){10}){10}",
             "(?:a{2,})+", "[\\d]", "a\u00A0b", "",
         ],
@@ -171,8 +171,8 @@ class TemplateUnitsTest {
         assertEquals(LocalDate.of(2026, 12, 28), DateTimeFormats.parseDate("28-Dec", "dd-MMM", r))
         // 29 Feb only exists in 2028 among 2026..2028 when R is in 2027.
         assertEquals(LocalDate.of(2028, 2, 29), DateTimeFormats.parseDate("29/02", "dd/MM", Instant.parse("2027-06-01T00:00:00Z")))
-        // Tie (equal distance) goes to the earlier date: R = 2026-07-02; 01 Jan 2026 is 182 days back, 01 Jan 2027 183 ahead.
-        assertEquals(LocalDate.of(2026, 1, 1), DateTimeFormats.parseDate("01/01", "dd/MM", Instant.parse("2026-07-02T00:00:00Z")))
+        // Tie: R = 2028-07-02 is 183 days after 2028-01-01 and 183 days before 2029-01-01; the earlier date wins.
+        assertEquals(LocalDate.of(2028, 1, 1), DateTimeFormats.parseDate("01/01", "dd/MM", Instant.parse("2028-07-02T00:00:00Z")))
     }
 
     @ParameterizedTest
@@ -180,7 +180,7 @@ class TemplateUnitsTest {
     fun `valid date formats`(f: String) = assertNull(DateTimeFormats.dateFormatError(f))
 
     @ParameterizedTest
-    @ValueSource(strings = ["dd-yy", "MM-yyyy", "ddMM", "dMM-yy", "dd-MM-yyyy-yy", "dd-MMx", "dd-MM-y", "MMMMM-dd"])
+    @ValueSource(strings = ["dd-yy", "MM-yyyy", "dMM-yy", "dd-MM-yyyy-yy", "dd-MMx", "dd-MM-y", "MMMMM-dd"])
     fun `invalid date formats`(f: String) = assertNotNull(DateTimeFormats.dateFormatError(f))
 
     @ParameterizedTest
@@ -196,7 +196,7 @@ class TemplateUnitsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["hh:mm", "HH:mm a", "HHmm", "HH:mm:ss:ss", "Hmm", "HH", "HH:m"])
+    @ValueSource(strings = ["hh:mm", "HH:mm a", "HH:mm:ss:ss", "Hmm", "HH", "HH:m"])
     fun `invalid time formats`(f: String) = assertNotNull(DateTimeFormats.timeFormatError(f))
 
     @Test

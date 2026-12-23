@@ -75,8 +75,9 @@ class TemplateStore(
     }
 
     /**
-     * Stores a template the backend wrote for this phone (D55). It arrives as a candidate; storing it does not
-     * advance [datasetVersion]. The caller has already run TemplateEngine.test against the original SMS (D43).
+     * Stores a template the backend returned directly to this phone (D55), with the status it arrived with
+     * (normally candidate, active when the same pattern was already reviewed; template-format.md 11). Storing it does
+     * not advance [datasetVersion]. The caller has already run TemplateEngine.test against the original SMS (D43).
      */
     fun storeCandidate(template: SmsTemplate, now: Instant): TemplateApplyResult = upsertAll(listOf(template), now)
 

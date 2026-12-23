@@ -1,0 +1,39 @@
+{
+  "name": "orbit-terms",
+  "match": ["E2E-DOC-TERMS"],
+  "kind": "extraction",
+  "content": {
+    "facts": [
+      {
+        "entity_type": "issuer",
+        "entity_id": "e2e-test-bank",
+        "field": "typical_grace_days",
+        "value_json": "20",
+        "effective_from": null,
+        "effective_to": null,
+        "page": 2,
+        "quote": "The payment due date is 20 days after the statement date."
+      },
+      {
+        "entity_type": "card_product",
+        "entity_id": "e2e-test-bank-orbit-credit",
+        "field": "kind",
+        "value_json": "\"credit\"",
+        "effective_from": null,
+        "effective_to": null,
+        "page": 1,
+        "quote": "The Orbit Credit Card is a credit card issued on the RuPay network."
+      },
+      {
+        "entity_type": "card_product",
+        "entity_id": "e2e-test-bank-orbit-credit",
+        "field": "network",
+        "value_json": "\"rupay\"",
+        "effective_from": null,
+        "effective_to": null,
+        "page": 1,
+        "quote": "The Orbit Credit Card is a credit card issued on the RuPay network."
+      }
+    ]
+  }
+}

@@ -1,0 +1,299 @@
+{
+  "version": 1,
+  "gateway_prefixes": [
+    "raz", "rzp", "razorpay", "payu", "pyu", "payumoney", "cca", "ccav", "ccavenue", "billdesk", "bd", "bdsk",
+    "paytm", "ptm", "pytm", "cf", "cashfree", "juspay", "jp", "easebuzz", "ebz", "instamojo", "imojo", "pg",
+    "sq", "pp", "paypal", "atom", "techprocess", "tp", "worldline", "ingenico", "phonepe", "php", "pinelabs",
+    "plural", "ezetap", "mswipe", "bharatpe", "airpay", "paykun", "zaakpay", "eb", "rp", "ippay", "bbps"
+  ],
+  "gateway_words": [
+    "billdesk", "razorpay", "ccavenue", "cashfree", "easebuzz", "instamojo", "juspay", "payu", "payumoney",
+    "techprocess", "worldline", "airpay", "zaakpay", "paykun"
+  ],
+  "leading_noise": [
+    "pos", "ecom", "ecomm", "upi", "vps", "pur", "purchase", "txn", "mps", "ach", "nach", "imps", "neft", "si",
+    "www"
+  ],
+  "legal_suffixes": [
+    "private limited", "pvt limited", "pvt ltd", "p ltd", "pvtltd", "pvt", "ltd", "limited", "llp", "inc",
+    "opc", "india pvt ltd", "india private limited", "india limited", "india ltd"
+  ],
+  "places": [
+    "in", "ind", "india", "mumbai", "bombay", "navi mumbai", "thane", "pune", "delhi", "new delhi", "newdelhi",
+    "ncr", "gurgaon", "gurugram", "noida", "greater noida", "ghaziabad", "faridabad", "bangalore", "bengaluru",
+    "blr", "bglr", "hyderabad", "hyd", "secunderabad", "chennai", "madras", "kolkata", "calcutta", "ahmedabad",
+    "surat", "vadodara", "baroda", "jaipur", "lucknow", "kanpur", "nagpur", "indore", "bhopal", "patna",
+    "chandigarh", "mohali", "ludhiana", "amritsar", "kochi", "cochin", "ernakulam", "trivandrum",
+    "thiruvananthapuram", "coimbatore", "madurai", "mysore", "mysuru", "mangalore", "mangaluru", "visakhapatnam",
+    "vizag", "vijayawada", "bhubaneswar", "guwahati", "dehradun", "goa", "panaji", "nashik", "aurangabad",
+    "rajkot", "raipur", "ranchi", "mum", "del", "mh", "ka", "dl", "tn", "ts", "tg", "ap", "hr", "gj", "wb", "rj",
+    "kl", "mp", "pb", "or", "od"
+  ],
+  "merchants": [
+    {
+      "category": "fuel",
+      "names": [
+        "indian oil", "indianoil", "iocl", "ioc", "indian oil corporation", "hpcl", "hindustan petroleum",
+        "bpcl", "bharat petroleum", "shell", "shell india", "nayara", "nayara energy", "essar oil", "jio bp",
+        "jiobp", "reliance bp", "reliance petroleum", "hp petrol pump", "hp petroleum", "bharat petrol",
+        "indian oil petrol pump", "iocl petrol pump", "coco petrol pump", "hp fuel", "bpcl fuel"
+      ]
+    },
+    {
+      "category": "rent",
+      "names": [
+        "cred rent", "credrent", "nobroker", "nobroker rent", "nobroker pay", "redgiraffe", "red giraffe",
+        "housing rent", "housing com rent", "magicbricks rent", "rentpay", "paytm rent", "rent payment",
+        "nestaway rent", "square yards rent", "mygate rent", "rentenna"
+      ]
+    },
+    {
+      "category": "wallet_load",
+      "names": [
+        "mobikwik", "mobikwik wallet", "freecharge", "freecharge wallet", "paytm wallet", "paytm add money",
+        "paytm wallet load", "paytm addmoney", "phonepe wallet", "phonepe wallet topup", "amazon pay balance",
+        "amazon pay wallet", "amazonpay balance", "amazon pay gift card", "ola money", "ola money wallet",
+        "airtel money", "jio money", "payzapp wallet", "payzapp", "yono cash wallet", "sodexo card load",
+        "pluxee card load", "wallet load", "wallet topup", "wallet top up", "add money to wallet"
+      ]
+    },
+    {
+      "category": "utilities",
+      "names": [
+        "bescom", "msedcl", "mahadiscom", "maharashtra state electricity", "tata power", "tatapower",
+        "tata power ddl", "adani electricity", "adani electricity mumbai", "bses", "bses rajdhani",
+        "bses yamuna", "tneb", "tangedco", "kseb", "uppcl", "pspcl", "cesc", "torrent power", "wbsedcl",
+        "apspdcl", "apepdcl", "tsspdcl", "tsnpdcl", "jvvnl", "avvnl", "jdvvnl", "dhbvn", "uhbvn", "mpez",
+        "mppkvvcl", "cspdcl", "nbpdcl", "sbpdcl", "tpddl", "best electricity", "hescom", "gescom", "mescom",
+        "cescom", "dgvcl", "mgvcl", "pgvcl", "ugvcl", "noida power", "indraprastha gas", "igl", "mahanagar gas",
+        "mgl", "adani gas", "adani total gas", "gujarat gas", "torrent gas", "indane", "indane gas", "hp gas",
+        "bharatgas", "bharat gas", "airtel", "bharti airtel", "airtel postpaid", "airtel prepaid",
+        "airtel broadband", "airtel xstream fiber", "airtel dth", "airtel digital tv", "jio", "reliance jio",
+        "jio prepaid", "jio postpaid", "jio fiber", "jiofiber", "jio recharge", "vodafone idea", "vodafone",
+        "vi postpaid", "vi prepaid", "vodafone idea postpaid", "bsnl", "bsnl mobile", "bsnl landline", "mtnl",
+        "act fibernet", "act broadband", "hathway", "hathway broadband", "excitel", "tata play", "tatasky",
+        "tata sky", "dish tv", "dishtv", "d2h", "videocon d2h", "sun direct", "delhi jal board", "bwssb",
+        "hmwssb", "mcgm water", "jal board", "you broadband", "spectranet", "tikona"
+      ]
+    },
+    {
+      "category": "insurance",
+      "names": [
+        "lic", "lic of india", "life insurance corporation", "licindia", "lic premium", "hdfc life",
+        "hdfc ergo", "icici prudential", "icici pru", "icici prulife", "icici lombard", "sbi life",
+        "sbi general", "sbi general insurance", "bajaj allianz", "bajaj allianz life", "bajaj general",
+        "max life", "axis max life", "tata aia", "tata aig", "star health", "star health insurance",
+        "care health", "care health insurance", "niva bupa", "max bupa", "go digit", "godigit",
+        "digit insurance", "acko", "acko general", "policybazaar", "policy bazaar", "new india assurance",
+        "united india insurance", "oriental insurance", "national insurance", "kotak life", "kotak mahindra life",
+        "aditya birla health", "aditya birla sun life insurance", "reliance general", "reliance nippon life",
+        "manipalcigna", "manipal cigna", "future generali", "pnb metlife", "aviva life", "edelweiss tokio",
+        "bharti axa", "canara hsbc life", "royal sundaram", "cholamandalam ms", "iffco tokio", "universal sompo",
+        "shriram general", "magma hdi", "liberty general", "zuno general", "navi general"
+      ]
+    },
+    {
+      "category": "education",
+      "names": [
+        "byjus", "byju s", "unacademy", "vedantu", "coursera", "udemy", "upgrad", "physics wallah",
+        "physicswallah", "pw live", "toppr", "whitehat jr", "great learning", "simplilearn", "extramarks",
+        "aakash institute", "aakash educational", "allen career institute", "fiitjee", "cbse",
+        "nta", "ignou", "nmims", "amity university", "manipal academy", "bits pilani", "scaler academy",
+        "masai school", "duolingo", "khan academy", "edx", "brilliant org", "testbook", "adda247", "gradeup",
+        "cuemath", "planet spark", "eduvanz", "leap scholar"
+      ]
+    },
+    {
+      "category": "government",
+      "names": [
+        "income tax", "income tax department", "incometax", "cbdt", "gst", "gstn", "gst portal", "passport seva",
+        "passportseva", "mca", "mca21", "parivahan", "vahan", "sarathi", "echallan", "e challan",
+        "traffic challan", "traffic police", "nsdl", "tin nsdl", "protean egov", "utiitsl", "uti itsl",
+        "egov", "e stamp", "estamp", "stamp duty", "shcil estamp", "govt", "government", "bbmp", "ghmc",
+        "mcgm", "pmc property tax", "property tax", "municipal corporation", "nagar nigam", "nagar palika",
+        "court fee", "ecourts", "rto", "uidai", "aadhaar", "digilocker", "epfo", "esic", "irdai", "sebi",
+        "cbic", "customs", "pfrda"
+      ]
+    },
+    {
+      "category": "dining",
+      "names": [
+        "swiggy", "zomato", "zomato ltd", "eatsure", "eat sure", "dominos", "domino s", "dominos pizza",
+        "jubilant foodworks", "pizza hut", "mcdonalds", "mcdonald s", "mc donalds", "kfc", "burger king",
+        "subway", "starbucks", "tata starbucks", "chaayos", "cafe coffee day", "ccd", "coffee day",
+        "haldirams", "haldiram s", "barbeque nation", "barbeque nation hospitality", "behrouz biryani",
+        "faasos", "box8", "wow momo", "taco bell", "dunkin", "dunkin donuts", "baskin robbins", "theobroma",
+        "chai point", "third wave coffee", "blue tokai", "smoke house deli", "social", "biryani blues",
+        "paradise biryani", "saravana bhavan", "a2b", "adyar ananda bhavan", "wendys", "wendy s",
+        "krispy kreme", "keventers", "naturals ice cream", "mainland china", "bikanervala", "rebel foods",
+        "magicpin", "dineout", "eazydiner", "swiggy dineout", "zomato district", "california burrito",
+        "la pinoz", "la pino z pizza", "burger singh", "chili s", "hard rock cafe", "mad over donuts",
+        "costa coffee", "tim hortons", "pizza express", "papa johns"
+      ]
+    },
+    {
+      "category": "groceries",
+      "names": [
+        "bigbasket", "big basket", "bb daily", "bbdaily", "blinkit", "grofers", "zepto", "zepto marketplace",
+        "kiranakart", "dmart", "d mart", "avenue supermarts", "dmart ready", "reliance fresh",
+        "reliance smart", "reliance smart bazaar", "smart bazaar", "reliance retail smart", "more retail",
+        "more supermarket", "more megastore", "spencers", "spencer s", "spencers retail", "star bazaar",
+        "natures basket", "nature s basket", "jiomart", "jio mart", "swiggy instamart", "instamart",
+        "amazon fresh", "flipkart minutes", "flipkart quick", "bigbasket now", "bb now", "country delight",
+        "milkbasket", "licious", "freshtohome", "ratnadeep", "ratnadeep supermarket", "nilgiris", "spar",
+        "spar hypermarket", "lulu hypermarket", "lulu", "big bazaar", "easyday", "foodhall", "heritage fresh",
+        "vijetha supermarket", "metro cash and carry", "walmart best price", "otipy", "dunzo daily",
+        "akshayakalpa"
+      ]
+    },
+    {
+      "category": "online_shopping",
+      "names": [
+        "amazon", "amazon in", "amazon india", "amazon seller services", "amzn", "amzn mktp", "amazon mktplace",
+        "flipkart", "flipkart internet", "myntra", "myntra designs", "ajio", "meesho", "nykaa", "nykaa fashion",
+        "tata cliq", "tatacliq", "snapdeal", "firstcry", "lenskart", "pepperfry", "urban ladder", "purplle",
+        "mamaearth", "boat lifestyle", "shopclues", "limeroad", "bewakoof", "the souled store", "tata neu",
+        "jiomart digital", "croma online", "reliance digital online", "decathlon online", "ikea online",
+        "fabindia online", "bluestone online", "caratlane online", "shopsy", "netmeds", "pharmeasy", "1mg",
+        "tata 1mg", "apollo 247"
+      ]
+    },
+    {
+      "category": "travel",
+      "names": [
+        "irctc", "irctc ticketing", "irctc e ticketing", "indian railways", "makemytrip", "make my trip", "mmt",
+        "goibibo", "cleartrip", "yatra", "yatra online", "easemytrip", "ease my trip", "ixigo", "redbus",
+        "abhibus", "confirmtkt", "indigo", "interglobe aviation", "goindigo", "air india", "air india express",
+        "airindia", "vistara", "spicejet", "akasa air", "akasa", "alliance air", "star air", "fly91",
+        "uber", "uber india", "uber trip", "ola", "ola cabs", "ani technologies", "rapido", "roppen transportation",
+        "blablacar", "blu smart", "blusmart", "meru cabs", "oyo", "oyo rooms", "oravel stays", "airbnb",
+        "booking com", "agoda", "expedia", "trivago", "taj hotels", "ihcl", "marriott", "itc hotels",
+        "lemon tree", "treebo", "fabhotels", "zoomcar", "revv", "delhi metro", "dmrc", "bmrcl", "namma metro",
+        "mumbai metro", "mmrda", "hyderabad metro", "chennai metro", "kochi metro", "fastag", "nhai fastag",
+        "ksrtc", "msrtc", "tsrtc", "apsrtc", "gsrtc", "upsrtc", "hrtc", "rsrtc", "emirates", "qatar airways",
+        "singapore airlines", "lufthansa", "british airways", "etihad", "thomas cook", "sotc", "veena world",
+        "hertz", "avis", "savaari", "goibibo hotels", "mmt hotels"
+      ]
+    },
+    {
+      "category": null,
+      "names": [
+        "paytm", "paytm payments", "one97 communications", "one 97 communications", "phonepe", "google pay",
+        "gpay", "bharatpe", "razorpay", "billdesk", "ccavenue", "payu", "cashfree", "amazon pay", "amazonpay",
+        "amazon web services", "amazonaws", "aws", "lic housing finance", "lic hfl", "hp", "bp", "cred",
+        "cred club", "dreamplug", "apple com bill", "google play", "google", "microsoft", "netflix",
+        "spotify", "bookmyshow", "jio cinema", "jiohotstar", "hotstar", "vi", "reliance retail",
+        "reliance digital", "croma", "tata", "ola electric", "uber eats", "rentomojo",
+        "furlenco", "social security", "credit card payment", "cc payment", "emi", "loan emi", "nach debit",
+        "tanishq", "caratlane", "kalyan jewellers", "malabar gold", "joyalukkas", "bluestone", "pc jeweller",
+        "senco gold", "titan", "sbi card", "hdfc bank", "icici bank", "axis bank"
+      ]
+    }
+  ],
+  "keywords": [
+    {
+      "category": "fuel",
+      "terms": [
+        "petrol", "petroleum", "petro", "fuel", "fuels", "filling station", "filling stn", "service station",
+        "service stn", "petrol pump", "petrol station", "diesel", "cng", "cng station", "auto fuel", "fuel station",
+        "petroleums", "fuel point", "fuel centre", "fuel center", "kisan seva kendra"
+      ]
+    },
+    {
+      "category": "rent",
+      "terms": [
+        "rent", "house rent", "home rent", "flat rent", "room rent", "pg rent", "rent pay", "rent payment",
+        "monthly rent", "office rent", "shop rent", "rental payment"
+      ]
+    },
+    {
+      "category": "wallet_load",
+      "terms": [
+        "wallet", "add money", "addmoney", "wallet load", "wallet topup", "wallet top up", "wallet recharge",
+        "load money", "money load", "prepaid card load", "gift card load", "forex card load"
+      ]
+    },
+    {
+      "category": "utilities",
+      "terms": [
+        "electricity", "electric supply", "electricity board", "electricity bill", "power distribution",
+        "power supply", "discom", "vidyut", "bijli", "broadband", "fibernet", "fiber net", "internet services",
+        "postpaid", "prepaid recharge", "mobile recharge", "dth", "dth recharge", "lpg", "gas bill",
+        "gas distribution", "piped gas", "cylinder", "water supply", "water bill", "water works", "sewerage",
+        "telecom", "telecommunications", "landline", "cable tv", "utility", "utilities", "bill payment",
+        "bbps electricity"
+      ]
+    },
+    {
+      "category": "insurance",
+      "terms": [
+        "insurance", "insurances", "assurance", "life insurance", "general insurance", "health insurance",
+        "insurance premium", "policy premium", "premium payment", "insurance co", "insurance company",
+        "insurance broker", "insurance brokers", "lic premium"
+      ]
+    },
+    {
+      "category": "education",
+      "terms": [
+        "school", "schools", "college", "colleges", "university", "univ", "academy", "institute",
+        "institution", "vidyalaya", "vidyapeeth", "vidya mandir", "vidyapith", "education", "educational",
+        "edu", "tuition", "tuitions", "coaching", "classes", "school fees", "college fees", "exam fee",
+        "examination", "learning", "edtech", "kindergarten", "preschool", "play school", "montessori",
+        "public school", "convent", "polytechnic"
+      ]
+    },
+    {
+      "category": "government",
+      "terms": [
+        "govt", "government", "tax payment", "income tax", "advance tax", "challan", "e challan",
+        "municipal", "municipality", "corporation tax", "property tax", "panchayat", "nagar nigam",
+        "collectorate", "treasury", "passport", "registration fee", "stamp duty", "court", "high court",
+        "district court", "tahsil", "tehsil", "mamlatdar", "e seva", "meeseva", "mee seva", "csc",
+        "common service centre", "regional transport", "transport department", "police", "ministry",
+        "department of"
+      ]
+    },
+    {
+      "category": "dining",
+      "terms": [
+        "restaurant", "restaurants", "restro", "resto", "restobar", "cafe", "caf", "coffee", "kitchen",
+        "kitchens", "dhaba", "bistro", "bar", "pub", "brewery", "brewing", "brewpub", "eatery", "eateries",
+        "food court", "foodcourt", "biryani", "pizza", "pizzeria", "burger", "burgers", "bakery", "bakers",
+        "cakes", "patisserie", "sweets", "sweet", "mithai", "canteen", "mess", "tiffin", "tiffins", "darshini",
+        "udupi", "bhavan", "bhojanalaya", "chai", "tea stall", "juice", "juice centre", "ice cream",
+        "icecream", "creamery", "gelato", "dosa", "idli", "momos", "momo", "shawarma", "chinese", "tandoor",
+        "grill", "grills", "barbeque", "bbq", "lounge bar", "food delivery", "foods and beverages", "f b",
+        "diner", "dine", "snacks", "chaat", "kulfi", "falooda", "donuts", "waffle", "waffles"
+      ]
+    },
+    {
+      "category": "groceries",
+      "terms": [
+        "grocery", "groceries", "grocer", "grocers", "kirana", "kirana store", "provision", "provisions",
+        "provision store", "general store", "general stores", "departmental store", "department store",
+        "supermarket", "super market", "supermart", "hypermarket", "hyper market", "mini mart", "minimart",
+        "fresh mart", "vegetables", "vegetable", "fruits", "fruit", "dairy", "milk", "milk booth", "doodh",
+        "meat shop", "chicken shop", "fish market", "organic store", "subzi", "sabzi",
+        "superstore", "daily needs", "cash and carry", "staples"
+      ]
+    },
+    {
+      "category": "online_shopping",
+      "terms": [
+        "online", "e commerce", "ecommerce", "marketplace", "mktplace", "mktp", "online store", "online shopping",
+        "eshop", "e shop", "webstore", "internet retail"
+      ]
+    },
+    {
+      "category": "travel",
+      "terms": [
+        "airlines", "airline", "airways", "aviation", "airport", "travels", "travel", "tours", "tour",
+        "tours and travels", "holidays", "holiday", "railway", "railways", "rail", "cab", "cabs", "taxi",
+        "taxis", "car rental", "car rentals", "bike rental", "bike rentals", "self drive", "resort", "resorts",
+        "hotel booking", "hotels and resorts", "stays", "homestay", "hostel", "metro rail", "metro card",
+        "toll", "toll plaza", "tollway", "expressway", "bus", "buses", "roadways", "transport", "transports",
+        "ferry", "cruise", "visa fee", "flight", "flights", "ticketing", "tickets", "trip", "trips"
+      ]
+    }
+  ]
+}

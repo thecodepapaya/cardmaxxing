@@ -51,7 +51,11 @@ object AnniversaryEstimator {
         // the year: the card is at least one year older than its first annual fee.
         val latest = fees.last().date
         val earliest = fees.first().date
-        val since = DomainDates.clamp(earliest.year - 1, latest.monthValue, latest.dayOfMonth)
+        // A 29 February anniversary needs a leap year to be kept; step back to the nearest one (the card is at least
+        // that old), otherwise it would collapse to 28 February in every later year.
+        var year = earliest.year - 1
+        if (latest.monthValue == 2 && latest.dayOfMonth == 29) while (!java.time.Year.isLeap(year.toLong())) year--
+        val since = DomainDates.clamp(year, latest.monthValue, latest.dayOfMonth)
         return of(instrument.id, since, AnniversaryMethod.ANNUAL_FEE, today, feeIds)
     }
 

@@ -58,6 +58,8 @@ class ApiClient(
 ) {
     private val base: URI = URI(config.baseUrl.trimEnd('/') + "/")
 
+    val maxSnapshotBytes: Long get() = config.maxSnapshotBytes
+
     /** GET /v1/catalog/latest. Null when the server has no snapshot yet (404). */
     suspend fun latestCatalog(): CatalogMeta? {
         val r = send("GET", "v1/catalog/latest", maxBytes = config.maxJsonBytes)

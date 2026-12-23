@@ -1,0 +1,141 @@
+package app.cccompare.core.domain
+
+import app.cccompare.core.domain.TestData.BANK
+import app.cccompare.core.domain.TestData.CARD
+import app.cccompare.core.domain.TestData.d
+import app.cccompare.core.domain.TestData.emi
+import app.cccompare.core.domain.TestData.fee
+import app.cccompare.core.domain.TestData.instrument
+import app.cccompare.core.domain.TestData.issuer
+import app.cccompare.core.domain.TestData.payment
+import app.cccompare.core.domain.TestData.refund
+import app.cccompare.core.domain.TestData.rupees
+import app.cccompare.core.domain.TestData.spend
+import app.cccompare.core.domain.TestData.statement
+import app.cccompare.core.model.DateWindow
+import app.cccompare.core.model.FeeKind
+import app.cccompare.core.model.InstrumentKind
+import app.cccompare.core.model.Paise
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class StatementForecasterTest {
+    private val estimator = DefaultBillingCycleEstimator()
+
+    @Test
+    fun `unbilled spend and predicted statement after a part payment`() {
+        val card = instrument(CARD)
+        val events = listOf(
+            spend(CARD, "2026-12-10", rupees(1000)),
+            statement(CARD, "2026-12-15", statementDate = "2026-12-15", due = "2027-01-04", total = rupees(10000), minimum = rupees(500)),
+            spend(CARD, "2026-12-17", rupees(2000)),
+            refund(CARD, "2026-12-18", rupees(500)),
+            fee(CARD, "2026-12-19", rupees(100), FeeKind.LATE_PAYMENT),
+            payment(CARD, "2026-12-20", rupees(4000)),
+            spend(CARD, "2026-12-20", rupees(12000), id = "tv"),
+            emi(CARD, "2026-12-21", rupees(12000), tenure = 6, original = "tv"),
+            spend(CARD, "2026-12-24", rupees(99999)), // after today
+        )
+        val today = d("2026-12-23")
+        val f = StatementForecaster.forecast(card, events, estimator.estimate(card, events, null, today), today)!!
+        assertEquals(DateWindow(d("2026-12-16"), d("2027-01-15")), f.cycle)
+        assertEquals(d("2027-01-15"), f.statementDate)
+        assertEquals(d("2027-02-04"), f.dueDate)
+        assertEquals(DateWindow(d("2026-12-16"), today), f.unbilledWindow)
+        assertEquals(rupees(13500), f.unbilledSpend)
+        assertEquals(rupees(100), f.unbilledActivity.fees)
+        assertEquals(rupees(-12000 + 2000), f.unbilledActivity.emiAdjustment)
+        assertEquals(rupees(6000), f.carriedOver)
+        assertTrue(f.hasBaseline)
+        assertEquals(rupees(6000 + 2000 - 500 + 100 + 12000 - 10000), f.predictedAmount)
+    }
+
+    @Test
+    fun `on statement day after the SMS the forecast moves to the next cycle`() {
+        val card = instrument(CARD)
+        val events = listOf(
+            statement(CARD, "2026-11-15", total = rupees(1)),
+            spend(CARD, "2027-01-14", rupees(700)),
+            statement(CARD, "2027-01-15", total = rupees(4200)),
+        )
+        val today = d("2027-01-15")
+        val f = StatementForecaster.forecast(card, events, estimator.estimate(card, events, issuer(20), today), today)!!
+        assertEquals(DateWindow(d("2027-01-16"), d("2027-02-15")), f.cycle)
+        assertNull(f.unbilledWindow)
+        assertEquals(Paise.ZERO, f.unbilledSpend)
+        assertEquals(rupees(4200), f.predictedAmount)
+        assertEquals(d("2027-03-07"), f.dueDate)
+    }
+
+    @Test
+    fun `a missed statement carries the activity between it and this cycle`() {
+        val card = instrument(CARD, override = 15)
+        val events = listOf(
+            statement(CARD, "2026-10-15", total = rupees(5000)),
+            payment(CARD, "2026-10-30", rupees(5000)),
+            spend(CARD, "2026-11-01", rupees(3000)),
+            spend(CARD, "2026-12-20", rupees(1000)),
+        )
+        val today = d("2026-12-23")
+        val f = StatementForecaster.forecast(card, events, estimator.estimate(card, events, null, today), today)!!
+        assertEquals(rupees(3000), f.carriedOver)
+        assertEquals(rupees(1000), f.unbilledSpend)
+        assertEquals(rupees(4000), f.predictedAmount)
+    }
+
+    @Test
+    fun `an overpayment is a credit that reduces the next bill`() {
+        val card = instrument(CARD, override = 15)
+        val events = listOf(
+            statement(CARD, "2026-12-15", total = rupees(1000)),
+            payment(CARD, "2026-12-16", rupees(1500)),
+            spend(CARD, "2026-12-17", rupees(200)),
+        )
+        val today = d("2026-12-23")
+        val f = StatementForecaster.forecast(card, events, estimator.estimate(card, events, null, today), today)!!
+        assertEquals(rupees(-500), f.carriedOver)
+        assertEquals(Paise.ZERO, f.predictedAmount)
+    }
+
+    @Test
+    fun `without a statement baseline only unbilled activity is predicted`() {
+        val card = instrument(CARD, override = 15)
+        val events = listOf(spend(CARD, "2026-12-10", rupees(50)), spend(CARD, "2026-12-20", rupees(300)), payment(CARD, "2026-12-21", rupees(900)))
+        val today = d("2026-12-23")
+        val f = StatementForecaster.forecast(card, events, estimator.estimate(card, events, null, today), today)!!
+        assertFalse(f.hasBaseline)
+        assertNull(f.dueDate)
+        assertEquals(rupees(300), f.predictedAmount)
+    }
+
+    @Test
+    fun `EMI conversion of an unseen purchase adds only the instalment`() {
+        val card = instrument(CARD, override = 15)
+        val events = listOf(emi(CARD, "2026-12-20", rupees(6001), tenure = 6, original = null))
+        val today = d("2026-12-23")
+        val f = StatementForecaster.forecast(card, events, estimator.estimate(card, events, null, today), today)!!
+        assertEquals(Paise(100_017), f.unbilledActivity.emiAdjustment) // ceil(600100 / 6)
+    }
+
+    @Test
+    fun `leap-year cycle with statement day 31`() {
+        val card = instrument(CARD, override = 31)
+        val events = listOf(statement(CARD, "2024-01-31", total = rupees(100)), spend(CARD, "2024-02-29", rupees(10)))
+        val today = d("2024-02-29")
+        val f = StatementForecaster.forecast(card, events, estimator.estimate(card, events, null, today), today)!!
+        assertEquals(DateWindow(d("2024-02-01"), d("2024-02-29")), f.cycle)
+        assertEquals(rupees(110), f.predictedAmount)
+    }
+
+    @Test
+    fun `no forecast for bank accounts or without a cycle`() {
+        val bank = instrument(BANK, InstrumentKind.BANK_ACCOUNT, last4 = "987")
+        val today = d("2026-12-23")
+        assertNull(StatementForecaster.forecast(bank, emptyList(), estimator.estimate(bank, emptyList(), null, today), today))
+        val card = instrument(CARD)
+        assertNull(StatementForecaster.forecast(card, emptyList(), estimator.estimate(card, emptyList(), null, today), today))
+    }
+}

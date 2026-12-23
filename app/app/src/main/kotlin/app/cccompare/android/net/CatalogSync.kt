@@ -36,6 +36,12 @@ class CatalogSync(
         return try {
             val meta = client.latestCatalog() ?: return CatalogSyncResult.NoneAvailable
             if (installed != null && meta.snapshotVersion <= installed) return CatalogSyncResult.UpToDate(installed)
+            if (!meta.url.startsWith("/") || meta.url.startsWith("//")) {
+                return CatalogSyncResult.Rejected(meta.snapshotVersion, "snapshot url is not a path on the API host")
+            }
+            if (meta.sizeBytes < 0 || meta.sizeBytes > client.maxSnapshotBytes) {
+                return CatalogSyncResult.Rejected(meta.snapshotVersion, "snapshot size ${meta.sizeBytes} out of range")
+            }
             val bytes = client.snapshotBytes(meta.url)
             val envelope = meta.envelope()
             when (val v = verifier.verify(bytes, envelope, installed)) {

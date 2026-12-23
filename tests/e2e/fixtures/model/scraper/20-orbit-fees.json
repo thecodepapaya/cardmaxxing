@@ -1,0 +1,19 @@
+{
+  "name": "orbit-fees",
+  "match": ["E2E-DOC-FEES"],
+  "kind": "extraction",
+  "content": {
+    "facts": [
+      {
+        "entity_type": "card_product",
+        "entity_id": "e2e-test-bank-orbit-credit",
+        "field": "fees",
+        "value_json": "{\"joining_paise\": 0, \"annual_paise\": 49900}",
+        "effective_from": null,
+        "effective_to": null,
+        "page": 1,
+        "quote": "Annual fee: Rs. 499 plus taxes."
+      }
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "orbit-spend",
+  "match": ["E2E Bank: Rs.{AMT} spent on Orbit Card XX{CARD4}"],
+  "kind": "template",
+  "content": {
+    "event_type": "spend",
+    "rail": "card",
+    "funding_source": "credit_card",
+    "pattern": "^E2E Bank: Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) spent on Orbit Card XX(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\\. Avl Lmt Rs\\.(?<lim>[0-9,]+(?:\\.[0-9]{1,2})?)$",
+    "fields": {
+      "amount": {"group": "amt"},
+      "card_last4": {"group": "card"},
+      "merchant": {"group": "merchant"},
+      "txn_date": {"group": "date", "format": "dd-MM-yyyy"},
+      "available_limit": {"group": "lim"}
+    },
+    "description": "E2E Test Bank Orbit credit card spend (synthetic)."
+  }
+}
