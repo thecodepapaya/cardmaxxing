@@ -48,6 +48,28 @@ func allowedEmailDomain(d string) bool {
 	return false
 }
 
+// UPI payment-app handles. In bank SMS a VPA is often glued to the next word
+// ("to VPA shop01@ybl.Ref No ..."), which reads like an email address whose domain
+// starts with the handle. Such a match is a VPA, not an email.
+var upiHandles = map[string]bool{
+	"ybl": true, "ibl": true, "axl": true, "okaxis": true, "okicici": true, "oksbi": true,
+	"okhdfcbank": true, "paytm": true, "ptyes": true, "ptaxis": true, "pthdfc": true,
+	"ptsbi": true, "upi": true, "apl": true, "yapl": true, "rapl": true, "icici": true,
+	"axisbank": true, "hdfcbank": true, "sbi": true, "kotak": true, "fam": true,
+	"jupiteraxis": true, "slc": true, "waicici": true, "wahdfcbank": true, "naviaxis": true,
+}
+
+func upiVPA(domain string) bool {
+	first, rest, _ := strings.Cut(domain, ".")
+	if !upiHandles[strings.ToLower(first)] {
+		return false
+	}
+	// A real email domain ends in a lower-case TLD; a VPA glued to a sentence
+	// word ("ybl.Ref", "ybl.Avl") does not.
+	tld := rest[strings.LastIndex(rest, ".")+1:]
+	return tld != strings.ToLower(tld)
+}
+
 // classifyDigits reports what a digit string (separators removed) looks like.
 func classifyDigits(d string, plus, sep bool) string {
 	switch {
@@ -99,6 +121,9 @@ func ScanPII(text string) []string {
 		}
 	}
 	for _, m := range emailRe.FindAllStringSubmatch(text, -1) {
+		if upiVPA(m[1]) {
+			continue
+		}
 		if !allowedEmailDomain(m[1]) {
 			out = append(out, "email address at non-reserved domain "+m[1])
 		}

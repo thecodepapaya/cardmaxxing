@@ -50,8 +50,8 @@ object RegexDialect {
 
     private data class Seq(val pieces: List<Piece>) : Node
 
-    /** max null = unbounded. counted = written as {..}. */
-    private data class Quant(val min: Int, val max: Int?, val counted: Boolean)
+    /** max null = unbounded. counted = written as {..}. ranged = written {n,m} (an explicit upper bound). */
+    private data class Quant(val min: Int, val max: Int?, val counted: Boolean, val ranged: Boolean = false)
 
     private data class Piece(val atom: Node, val quant: Quant?) : Node
 
@@ -243,14 +243,16 @@ object RegexDialect {
             pos++ // {
             val n = parseNumber() ?: fail("bad counted quantifier")
             var m: Int? = n
+            var ranged = false
             if (peek() == ','.code) {
                 pos++
                 m = if (peek() == '}'.code) null else (parseNumber() ?: fail("bad counted quantifier"))
+                ranged = m != null
             }
             if (peek() != '}'.code) fail("bad counted quantifier")
             pos++
             if (n > 100 || (m != null && (m > 100 || m < n))) fail("counted quantifier out of range")
-            return Quant(n, m, true)
+            return Quant(n, m, true, ranged)
         }
 
         private fun parseNumber(): Int? {
@@ -283,7 +285,9 @@ object RegexDialect {
             }
             val atom = piece.atom
             if (atom is Group) {
-                val repeats = q != null && (q.max == null || q.max > 1)
+                // As the Go validator (api/internal/templates): only *, +, {n,} and {n,m} with m > 1 make a group
+                // "repeated". A fixed count {n} does not, so (?:[0-9]+){3} is allowed (its bound still counts in rule 3).
+                val repeats = q != null && (q.max == null || (q.ranged && q.max > 1))
                 walkAlt(atom.body, insideRepeated || repeats, product)
             }
         }

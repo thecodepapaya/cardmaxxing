@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -95,14 +96,68 @@ func CheckTemplates(rep *Report, root string, ts *Schema) {
 			}
 		}
 	}
-	sd := filepath.Join(root, seedsDir, "templates")
-	if !dirExists(sd) {
-		rep.Note("%s/templates not found, skipped", seedsDir)
-		return
+	for _, sub := range []string{"templates", "templates-more"} {
+		sd := filepath.Join(root, seedsDir, sub)
+		if !dirExists(sd) {
+			rep.Note("%s/%s not found, skipped", seedsDir, sub)
+			continue
+		}
+		for _, f := range walkFiles(sd, ".json") {
+			checkSeedTemplates(rep, root, ts, f)
+		}
 	}
-	for _, f := range walkFiles(sd, ".json") {
-		checkSeedTemplates(rep, root, ts, f)
+}
+
+// seedJSONKind tells template files apart from the other JSON files that live next
+// to them in db/seeds (sample message sets and sender registries). It returns the
+// template items, or skip with a reason. Anything it cannot place is treated as
+// templates, so a malformed template file still fails instead of being skipped.
+func seedJSONKind(raw []byte) (items []json.RawMessage, skip string, err error) {
+	hasAny := func(m map[string]json.RawMessage, keys ...string) bool {
+		for _, k := range keys {
+			if _, ok := m[k]; ok {
+				return true
+			}
+		}
+		return false
 	}
+	var arr []json.RawMessage
+	if json.Unmarshal(raw, &arr) == nil {
+		templ, samples := 0, 0
+		for _, it := range arr {
+			var m map[string]json.RawMessage
+			if json.Unmarshal(it, &m) != nil {
+				continue
+			}
+			if hasAny(m, "pattern", "format_version") {
+				templ++
+			} else if hasAny(m, "sms") {
+				samples++
+			}
+		}
+		if templ == 0 && samples > 0 && samples == len(arr) {
+			return nil, "sample messages", nil
+		}
+		return arr, "", nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return nil, "", fmt.Errorf("not valid JSON")
+	}
+	switch {
+	case hasAny(obj, "templates"):
+		if err := json.Unmarshal(obj["templates"], &items); err != nil {
+			return nil, "", fmt.Errorf("\"templates\" is not an array: %v", err)
+		}
+		return items, "", nil
+	case hasAny(obj, "pattern", "format_version"):
+		return []json.RawMessage{raw}, "", nil
+	case hasAny(obj, "samples_format", "samples"):
+		return nil, "sample messages", nil
+	case hasAny(obj, "registry_format"):
+		return nil, "sender registry", nil
+	}
+	return []json.RawMessage{raw}, "", nil
 }
 
 var regexpCache = map[string]*regexpEntry{}
@@ -172,23 +227,13 @@ func checkSeedTemplates(rep *Report, root string, ts *Schema, path string) {
 		rep.Fail("seed-template", name, "%v", err)
 		return
 	}
-	var items []json.RawMessage
-	var arr []json.RawMessage
-	var obj map[string]json.RawMessage
-	switch {
-	case json.Unmarshal(raw, &arr) == nil:
-		items = arr
-	case json.Unmarshal(raw, &obj) == nil:
-		if t, ok := obj["templates"]; ok {
-			if err := json.Unmarshal(t, &items); err != nil {
-				rep.Fail("seed-template", name, "\"templates\" is not an array: %v", err)
-				return
-			}
-		} else {
-			items = []json.RawMessage{raw}
-		}
-	default:
-		rep.Fail("seed-template", name, "not valid JSON")
+	items, skip, err := seedJSONKind(raw)
+	if err != nil {
+		rep.Fail("seed-template", name, "%v", err)
+		return
+	}
+	if skip != "" {
+		rep.Note("%s: %s, not templates, skipped", name, skip)
 		return
 	}
 	good := true
@@ -244,6 +289,14 @@ func CheckCatalog(rep *Report, root string, cs *Schema) {
 			if _, hasSig := probe["signature"]; hasSig {
 				if _, hasSum := probe["sha256"]; hasSum {
 					rep.Note("%s: signature envelope, not a snapshot, skipped", rel(root, f))
+					continue
+				}
+			}
+			if d != catalogFixtures {
+				// db/seeds/catalog also keeps the seed tool's input data; only a
+				// file shaped like a snapshot is a snapshot seed.
+				if _, ok := probe["snapshot_version"]; !ok {
+					rep.Note("%s: not a catalog snapshot (no snapshot_version), skipped", rel(root, f))
 					continue
 				}
 			}

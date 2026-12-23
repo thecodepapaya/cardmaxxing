@@ -61,6 +61,8 @@ class TemplateUnitsTest {
             "x\\{y\\}",
             "a{0}b{1,}c{2,100}",
             "(?:(?:a{10}){10}){10}",
+            // A fixed repeat count does not make a group "repeated" (6.2 rule 2, as the Go validator).
+            "(?:[0-9]+){3}", "(?:a*b){100}",
         ],
     )
     fun `patterns inside the dialect`(p: String) {
@@ -76,6 +78,7 @@ class TemplateUnitsTest {
             "(?:[0-9,]+)+", "[a-z&&[^x]]", "x{", "a{,3}", "a{101}", "a{01}", "a^", "\$a","(?:a$)", "(?P<n>a)",
             "(?<_x>a)", "(?<a>x)(?<a>y)", "a\tb", "[]", "[z-a]", "[a-]", "\\p{L}", "a**", "(?:(?:a{11}){10}){10}",
             "(?:a{2,})+", "[\\d]", "a\u00A0b", "",
+            "(?:[0-9]+){1,3}", "(?:[0-9]+){3,3}", "(?:[0-9]+){2,}",
         ],
     )
     fun `patterns outside the dialect`(p: String) {

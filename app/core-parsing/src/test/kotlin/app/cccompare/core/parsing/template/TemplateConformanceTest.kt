@@ -135,6 +135,7 @@ class TemplateConformanceTest {
      * on load; the test gives them version 1. Every template must validate and load; every sample
      * ({"sender", "received_at", "sms", and optionally "template_id", "expected_fields" or "fields", "match"}; an
      * explicit "template_id": null means no match) must give that outcome against all seed templates together, in mode new.
+     * Seed files in the section 13 fixture format are run as self-contained conformance cases instead.
      */
     @TestFactory
     fun `every seed template and sample`(): List<DynamicTest> {
@@ -144,10 +145,18 @@ class TemplateConformanceTest {
             root.walkTopDown().filter { it.isFile && it.name.endsWith(".json") }.map { root to it }.toList()
         }.sortedBy { it.second.path }
         assumeTrue(files.isNotEmpty(), "no JSON seed files under $SEED_ROOTS")
-        val parsed = files.map { (root, f) -> Triple(root, f, seedItems(f)) }
+        // Files in the fixture format of template-format.md 13 ("fixture_format") are self-contained cases: they run
+        // with their own templates and their own "expected" block, exactly like docs/specs/fixtures/templates.
+        val (fixtureFiles, seedFiles) = files.partition { (_, f) -> isFixtureCase(f) }
+        val fixtureTests = fixtureFiles.map { (root, file) ->
+            DynamicTest.dynamicTest("${root.name}/${file.relativeTo(root).path}") {
+                runCase(TemplateFixtures.Case(file, TemplateFixtures.read(file)))
+            }
+        }
+        val parsed = seedFiles.map { (root, f) -> Triple(root, f, seedItems(f)) }
         val templateItems = parsed.flatMap { (_, _, items) -> items.filter { "pattern" in it } }
         val store by lazy { seedStore(templateItems) }
-        return parsed.mapNotNull { (root, file, items) ->
+        return fixtureTests + parsed.mapNotNull { (root, file, items) ->
             val templates = items.filter { "pattern" in it }
             val samples = items.filter { "sms" in it }
             if (templates.isEmpty() && samples.isEmpty()) return@mapNotNull null
@@ -160,6 +169,11 @@ class TemplateConformanceTest {
                 for (s in samples) runSeedSample(name, s, store)
             }
         }
+    }
+
+    private fun isFixtureCase(file: File): Boolean {
+        val root = app.cccompare.core.model.serialization.CoreJson.parseToJsonElement(file.readText())
+        return root is JsonObject && "fixture_format" in root && "expected" in root
     }
 
     private fun seedItems(file: File): List<JsonObject> {

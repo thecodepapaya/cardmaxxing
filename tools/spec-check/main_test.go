@@ -161,6 +161,7 @@ func TestPII(t *testing.T) {
 		"call 9876543210 now",
 		"call +91 9876543210",
 		"mail jane.doe@gmail.com",
+		"mail jane.doe@paytm.com",
 	}
 	for _, s := range pos {
 		if len(ScanPII(s)) == 0 {
@@ -174,6 +175,7 @@ func TestPII(t *testing.T) {
 		"sha c9d123596de60a90b6386b20b6e7e765e7ec07ed9fb3b070dd6dc7bcdcc463c6",
 		"Rs.12345678 on XX4821",
 		"ts 2026-12-21T14:32:30+05:30",
+		"debited via UPI to VPA merchant01@ybl.Ref No 600112347003",
 	}
 	for _, s := range neg {
 		if f := ScanPII(s); len(f) != 0 {
@@ -581,4 +583,46 @@ func TestInvalidFixtureMustSayInvalid(t *testing.T) {
 	root := tempRoot(t)
 	write(t, root, templateFixtures+"/invalid/i.json", `{"fixture_format":1,"name":"i","template":`+goodTemplate+`,"expected":{"valid":true,"rule":"T02"}}`)
 	expectFail(t, Run(root, ""), "template-invalid", "expected.valid")
+}
+
+func TestFlattenedSeedsFollowDockerfile(t *testing.T) {
+	root := tempRoot(t)
+	write(t, root, apiDockerfile, "RUN for d in catalog lounges templates-more/banks; do \\\n echo; done\n")
+	write(t, root, seedsDir+"/zz_top.sql", "select 1;")
+	write(t, root, seedsDir+"/lounges/l.sql", "select 1;")
+	write(t, root, seedsDir+"/catalog/b.sql", "select 1;")
+	write(t, root, seedsDir+"/catalog/a.sql", "select 1;")
+	write(t, root, seedsDir+"/templates-more/banks/banks.sql", "select 1;")
+	write(t, root, seedsDir+"/templates-more/cards/cards.sql", "select 1;")
+	write(t, root, seedsDir+"/catalog/deeper/x.sql", "select 1;")
+	files, missed, _ := flattenedSeeds(root)
+	var got []string
+	for _, f := range files {
+		got = append(got, rel(root, f))
+	}
+	want := []string{seedsDir + "/catalog/a.sql", seedsDir + "/catalog/b.sql", seedsDir + "/lounges/l.sql",
+		seedsDir + "/templates-more/banks/banks.sql", seedsDir + "/zz_top.sql"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("order: got %v want %v", got, want)
+	}
+	if len(missed) != 2 {
+		t.Errorf("missed: got %v, want cards.sql and deeper/x.sql", missed)
+	}
+}
+
+func TestSeedJSONKind(t *testing.T) {
+	cases := map[string]string{
+		`{"samples_format":1,"samples":[]}`:                   "sample messages",
+		`{"registry_format":1,"senders":[]}`:                  "sender registry",
+		`[{"template_id":"x","sms":"hi"}]`:                    "sample messages",
+		`[{"format_version":1,"pattern":"^x"}]`:               "",
+		`{"library_format":1,"templates":[{"pattern":"^x"}]}`: "",
+		`{"id":"broken-template-without-pattern"}`:            "",
+	}
+	for in, want := range cases {
+		_, skip, err := seedJSONKind([]byte(in))
+		if err != nil || skip != want {
+			t.Errorf("%s: skip %q err %v, want %q", in, skip, err, want)
+		}
+	}
 }

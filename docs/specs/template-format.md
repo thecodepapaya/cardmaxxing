@@ -227,7 +227,7 @@ Forbidden, and why:
 All checked by the validator, rule T02 unless stated:
 
 1. Counted quantifiers have `m <= 100` (and `n <= 100`).
-2. Inside a group quantified with `*`, `+`, `{n,}` or `{n,m}` (`m > 1`), there must be no `*`, `+` or `{n,}` quantifier at any depth. This rules out catastrophic backtracking such as `(?:[0-9,]+)+` in the Java engine. `(?:,[0-9]{2,3})*` is allowed.
+2. Inside a group quantified with `*`, `+`, `{n,}` or `{n,m}` (`m > 1`), there must be no `*`, `+` or `{n,}` quantifier at any depth. This rules out catastrophic backtracking such as `(?:[0-9,]+)+` in the Java engine. `(?:,[0-9]{2,3})*` is allowed. A fixed repeat count `{n}` (and `?`) does not make a group repeated, so `(?:[0-9]+){3}` is allowed, while `(?:[0-9]+){1,3}` and `(?:[0-9]+){3,3}` are not; the bound `n` still counts towards rule 3.
 3. When counted quantifiers nest, the product of their upper bounds must not exceed 1000.
 4. The pattern must not match the empty string (rule T11).
 5. The pattern must compile (rule T03). Each implementation checks with its own engine: the Go validator with `regexp.Compile`, the Kotlin engine with `Pattern.compile`. A grammar-conforming pattern always compiles in both; this rule guards against implementation slips.
