@@ -1,0 +1,39 @@
+{
+  "samples": [
+    {
+      "name": "scb-acct-upi-debit",
+      "description": "Standard Chartered account UPI debit; payee is a masked account.",
+      "template_id": "scb-acct-upi-debit-v1",
+      "sender": "VM-SCBANK-S",
+      "received_at": "2026-12-03T15:50:00+05:30",
+      "sms": "Your a/c XX7781 is debited for Rs. 302.00 on 03-12-2026 15:49 and credited to a/c XX2210 (UPI Ref no 600112345601).Plz call 18000000000 if not done by you.",
+      "expected_fields": { "account_suffix": "7781", "amount": 30200, "txn_date": "2026-12-03", "txn_time": "15:49:00", "upi_ref": "600112345601" }
+    },
+    {
+      "name": "scb-acct-neft-credit",
+      "description": "Standard Chartered NEFT credit with a single-digit day.",
+      "template_id": "scb-acct-transfer-credit-v1",
+      "sender": "JK-SCBANK-S",
+      "received_at": "2026-12-01T11:00:00+05:30",
+      "sms": "Dear Customer, there is an NEFT credit of INR 48,796.00 in your account 510xxxx2468 on 1/12/2026.Available Balance:INR 97,885.05 -StanChart",
+      "expected_fields": { "amount": 4879600, "account_suffix": "2468", "txn_date": "2026-12-01", "available_balance": 9788505 }
+    },
+    {
+      "name": "scb-acct-rtgs-credit",
+      "description": "Standard Chartered RTGS credit with Indian grouping.",
+      "template_id": "scb-acct-transfer-credit-v1",
+      "sender": "SCBANK",
+      "received_at": "2026-12-15T16:00:00+05:30",
+      "sms": "Dear Customer, there is an RTGS credit of INR 1,00,000.00 in your account 510xxxx2468 on 15/12/2026.Available Balance:INR 2,50,000.00 -StanChart",
+      "expected_fields": { "amount": 10000000, "account_suffix": "2468", "txn_date": "2026-12-15", "available_balance": 25000000 }
+    },
+    {
+      "name": "scb-negative-promotional",
+      "description": "Synthetic promotional text quoting an amount must not match.",
+      "template_id": null,
+      "sender": "VM-SCBANK-P",
+      "received_at": "2026-12-15T16:05:00+05:30",
+      "sms": "Get a personal loan of up to INR 5,00,000 in minutes. Apply now on the SC Mobile app. T&C apply."
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "samples": [
+    {
+      "name": "bobcard-cc-spend-with-time-and-limit",
+      "description": "BOBCARD spend with 'is spent', a time and available credit limit.",
+      "template_id": "bobcard-cc-spend-v1",
+      "sender": "VM-BOBCRD-S",
+      "received_at": "2026-11-25T10:31:00+05:30",
+      "sms": "ALERT: INR 1,500.00 is spent on your BOBCARD ending 3307 at ACME ELECTRONICS on 25-11-2026 10:30:00. Available credit limit is Rs 42,981.46 -Bank of Baroda",
+      "expected_fields": { "amount": 150000, "card_last4": "3307", "merchant": "ACME ELECTRONICS", "txn_date": "2026-11-25", "txn_time": "10:30:00", "available_limit": 4298146 }
+    },
+    {
+      "name": "bobcard-cc-spend-with-outstanding",
+      "description": "BOBCARD spend with limit and current outstanding; the double space before 'Call' is collapsed by canonicalisation.",
+      "template_id": "bobcard-cc-spend-v1",
+      "sender": "VM-BOBCRD-S",
+      "received_at": "2026-11-30T18:05:00+05:30",
+      "sms": "ALERT: INR 1,000.00 is spent on your BOBCARD ending 3307 at Samplestore on 30-11-2026. Available credit limit is Rs 99,000.00, Current outstanding is Rs 1,000.00. Not you?  Call 18000000000 (toll-free)",
+      "expected_fields": { "amount": 100000, "card_last4": "3307", "merchant": "Samplestore", "txn_date": "2026-11-30", "available_limit": 9900000, "total_outstanding": 100000 }
+    },
+    {
+      "name": "bobcard-cc-spend-short",
+      "description": "BOBCARD spend without 'is' and without limit.",
+      "template_id": "bobcard-cc-spend-v1",
+      "sender": "VM-BOBCRD-S",
+      "received_at": "2026-11-26T21:00:00+05:30",
+      "sms": "ALERT: INR 250.50 spent on your BOBCARD ending 3307 at SAMPLE FOODS on 26-11-2026. -Bank of Baroda",
+      "expected_fields": { "amount": 25050, "card_last4": "3307", "merchant": "SAMPLE FOODS", "txn_date": "2026-11-26" }
+    },
+    {
+      "name": "bobcard-cc-payment-received",
+      "description": "BOBCARD payment received.",
+      "template_id": "bobcard-cc-payment-received-v1",
+      "sender": "VM-BOBCRD-S",
+      "received_at": "2026-12-17T11:00:00+05:30",
+      "sms": "Payment of Rs 1317.80 received for your BOBCARD ending 3307 on 2026-12-17. Visit the bobcard app or your online card account for details.",
+      "expected_fields": { "amount": 131780, "card_last4": "3307", "txn_date": "2026-12-17" }
+    },
+    {
+      "name": "bobcard-cc-payment-received-update-prefix",
+      "description": "BOBCARD payment received with the 'Update: ' prefix.",
+      "template_id": "bobcard-cc-payment-received-v1",
+      "sender": "VM-BOBCRD-S",
+      "received_at": "2026-12-01T12:00:00+05:30",
+      "sms": "Update: Payment of Rs 1000.00 received for your BOBCARD ending 3307 on 2026-12-01. Visit the bobcard app or your online card account for details.",
+      "expected_fields": { "amount": 100000, "card_last4": "3307", "txn_date": "2026-12-01" }
+    },
+    {
+      "name": "bobcard-cc-statement",
+      "description": "BOBCARD statement generated with total, minimum and due date.",
+      "template_id": "bobcard-cc-statement-v1",
+      "sender": "VM-BOBCRD-S",
+      "received_at": "2026-11-12T09:00:00+05:30",
+      "sms": "Statement for BOBCARD **3307 for NOV26 is generated. Pay Total: Rs 4,520.00 or Min Due: Rs 226.00 by 02-12-26. View/Download Statement on Mobile App. Avoid 3rd-party apps for timely processing.",
+      "expected_fields": { "card_last4": "3307", "total_due": 452000, "minimum_due": 22600, "due_date": "2026-12-02" }
+    },
+    {
+      "name": "bobcard-negative-statement-link",
+      "description": "Statement download link notice carries no amounts and must not match.",
+      "template_id": null,
+      "sender": "VM-BOBCRD-S",
+      "received_at": "2026-11-12T09:05:00+05:30",
+      "sms": "Dear Customer, View your BOBCARD **3307 Nov26 bill at https://example.invalid/b . Enter first 4 letters of your name on card (in CAPS) & DOB (DDMM) as password."
+    }
+  ]
+}

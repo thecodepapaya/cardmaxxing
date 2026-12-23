@@ -1,0 +1,65 @@
+{
+  "samples": [
+    {
+      "name": "sbicard-cc-spend-at",
+      "description": "SBI Card spend with merchant, 'ending' without 'with'.",
+      "template_id": "sbicard-cc-spend-at-v1",
+      "sender": "JD-SBICRD-S",
+      "received_at": "2026-12-18T19:20:00+05:30",
+      "sms": "Rs.1,249.00 spent on your SBI Credit Card ending 4417 at ACME GROCERS on 18/12/26. Trxn. not done by you? Report at https://sbicard.com/Dispute",
+      "expected_fields": { "amount": 124900, "card_last4": "4417", "merchant": "ACME GROCERS", "txn_date": "2026-12-18" }
+    },
+    {
+      "name": "sbicard-cc-spend-at-ending-with",
+      "description": "SBI Card spend with merchant, 'ending with'.",
+      "template_id": "sbicard-cc-spend-at-v1",
+      "sender": "AD-SBICRD-S",
+      "received_at": "2026-11-15T09:02:00+05:30",
+      "sms": "Rs.499.00 spent on your SBI Credit Card ending with 4417 at SAMPLE TELECOM on 15/11/26. Trxn. not done by you? Report at https://sbicard.com/Dispute",
+      "expected_fields": { "amount": 49900, "card_last4": "4417", "merchant": "SAMPLE TELECOM", "txn_date": "2026-11-15" }
+    },
+    {
+      "name": "sbicard-cc-spend-limit",
+      "description": "SBI Card spend without merchant, with available limit and a ddMMMyy date.",
+      "template_id": "sbicard-cc-spend-limit-v1",
+      "sender": "SBICRD",
+      "received_at": "2026-01-15T10:00:00+05:30",
+      "sms": "Rs.259.00 spent on your SBI Credit Card ending with 6021 on 15Jan26. Your available limit is Rs.12,350.00. If not done by you, call 18000000000.",
+      "expected_fields": { "amount": 25900, "card_last4": "6021", "txn_date": "2026-01-15", "available_limit": 1235000 }
+    },
+    {
+      "name": "sbicard-cc-payment-received",
+      "description": "SBI Card bill payment credited, with available limit.",
+      "template_id": "sbicard-cc-payment-received-v1",
+      "sender": "VM-SBICRD-S",
+      "received_at": "2026-12-10T08:15:00+05:30",
+      "sms": "Your payment of Rs.1,644.55 has been credited to your SBI Credit Card ending with 6021. Your available limit is Rs.48,355.45.",
+      "expected_fields": { "amount": 164455, "card_last4": "6021", "available_limit": 4835545 }
+    },
+    {
+      "name": "sbicard-cc-reversal",
+      "description": "SBI Card reversal credited to the card; the original transaction date is not captured.",
+      "template_id": "sbicard-cc-reversal-v1",
+      "sender": "JD-SBICRD-S",
+      "received_at": "2026-12-05T13:40:00+05:30",
+      "sms": "Rs. 1200 has been credited to your SBI Credit Card xxxx4417, towards reversal/cashback from BLUE KETTLE CAFE for trxn. dated 01/12/2026",
+      "expected_fields": { "amount": 120000, "card_last4": "4417", "merchant": "BLUE KETTLE CAFE" }
+    },
+    {
+      "name": "sbicard-negative-bbps-payment-without-card",
+      "description": "BBPS payment confirmation prints no card digits, so no template may match (instrument is required).",
+      "template_id": null,
+      "sender": "JD-SBICRD-S",
+      "received_at": "2026-12-10T08:20:00+05:30",
+      "sms": "We have received payment of Rs.12,345.00 via BBPS & the same has been credited to your SBI Credit Card. Your available limit is Rs.99,999.99."
+    },
+    {
+      "name": "sbicard-negative-otp",
+      "description": "Synthetic OTP that quotes an amount and card digits must not match.",
+      "template_id": null,
+      "sender": "JD-SBICRD-S",
+      "received_at": "2026-12-10T08:25:00+05:30",
+      "sms": "OTP for txn of Rs.2,500.00 at SAMPLE SHOP on SBI Credit Card ending 4417 is 000000. Do not share it with anyone."
+    }
+  ]
+}

@@ -133,8 +133,8 @@ class TemplateConformanceTest {
      * {"samples": [...]}) is classified by shape: an object with "pattern" is a template, one with "sms" is a sample,
      * anything else (sender registries) is skipped. Seed templates may omit "version", which the server assigns
      * on load; the test gives them version 1. Every template must validate and load; every sample
-     * ({"sender", "received_at", "sms", and optionally "template_id", "expected_fields" or "fields", "match"}) must
-     * give that outcome against all seed templates together, in mode new.
+     * ({"sender", "received_at", "sms", and optionally "template_id", "expected_fields" or "fields", "match"}; an
+     * explicit "template_id": null means no match) must give that outcome against all seed templates together, in mode new.
      */
     @TestFactory
     fun `every seed template and sample`(): List<DynamicTest> {
@@ -188,7 +188,8 @@ class TemplateConformanceTest {
         val receivedAt = TemplateFixtures.instant(o["received_at"]!!.jsonPrimitive.content)
         val sms = o["sms"]!!.jsonPrimitive.content
         val report = engine.evaluate(o["sender"]!!.jsonPrimitive.content, sms, receivedAt, TemplateMode.NEW, store.all)
-        val shouldMatch = o["match"]?.jsonPrimitive?.boolean ?: true
+        // "match": false, or an explicit "template_id": null, means the message must match no template.
+        val shouldMatch = o["match"]?.jsonPrimitive?.boolean ?: (o["template_id"] !is JsonNull)
         if (!shouldMatch) {
             assertNull(report.match, "$name: unexpected match for '$sms': ${report.attempts}")
             return

@@ -1,0 +1,92 @@
+{
+  "samples": [
+    {
+      "name": "onecard-cc-spent-at",
+      "description": "OneCard spend with a catchphrase prefix and the xxXX mask.",
+      "template_id": "onecard-cc-spent-at-v1",
+      "sender": "CP-OneCrd-S",
+      "received_at": "2026-12-02T20:10:00+05:30",
+      "sms": "Tasty choice! Rs. 123.00 spent at SampleFoods on your BOBCARD One Credit Card xxXX5521. Reward points added. To dispute, click: https://example.invalid/x",
+      "expected_fields": { "amount": 12300, "merchant": "SampleFoods", "card_last4": "5521" }
+    },
+    {
+      "name": "onecard-cc-youve-spent",
+      "description": "OneCard 'You've spent' wording; 'Rs.' maps to INR.",
+      "template_id": "onecard-cc-youve-spent-v1",
+      "sender": "AX-OneCrd-S",
+      "received_at": "2026-12-03T11:00:00+05:30",
+      "sms": "Fresh picks! You've spent Rs. 1,234.00 at QuickGroceries Marketplace with your BOBCARD One Credit Card ending in XX5521. Reward points are now in your basket. To dispute this payment, click: https://example.invalid/y",
+      "expected_fields": { "currency": "INR", "amount": 123400, "merchant": "QuickGroceries Marketplace", "card_last4": "5521" }
+    },
+    {
+      "name": "onecard-cc-youve-paid-usd",
+      "description": "OneCard foreign currency spend on a different partner bank's card.",
+      "template_id": "onecard-cc-youve-spent-v1",
+      "sender": "CP-ONECRD-S",
+      "received_at": "2026-12-04T02:30:00+05:30",
+      "sms": "You've paid USD 42.50 at OffshoreVendor Pte. Ltd. with your Federal Bank One Credit Card ending in XX5521 and earned reward points! To dispute this payment, visit: https://example.invalid/z",
+      "expected_fields": { "currency": "USD", "amount": 4250, "merchant": "OffshoreVendor Pte. Ltd.", "card_last4": "5521" }
+    },
+    {
+      "name": "onecard-cc-bill-cleared",
+      "description": "OneCard biller charge.",
+      "template_id": "onecard-cc-bill-cleared-v1",
+      "sender": "CP-OneCrd-S",
+      "received_at": "2026-12-05T07:00:00+05:30",
+      "sms": "Your bill of Rs. 49.00 at SampleSubs Monthly has been cleared with your BOBCARD One Credit Card ending in XX5521. To dispute this payment, click: https://example.invalid/w",
+      "expected_fields": { "amount": 4900, "merchant": "SampleSubs Monthly", "card_last4": "5521" }
+    },
+    {
+      "name": "onecard-cc-transfer",
+      "description": "OneCard payment-gateway charge.",
+      "template_id": "onecard-cc-transfer-v1",
+      "sender": "CP-OneCrd-S",
+      "received_at": "2026-12-06T16:45:00+05:30",
+      "sms": "Transfer of Rs. 1,234.60 on Paypal *samplestore completed via your BOBCARD One Credit Card xxXX5521. To dispute, click: https://example.invalid/v",
+      "expected_fields": { "amount": 123460, "merchant": "Paypal *samplestore", "card_last4": "5521" }
+    },
+    {
+      "name": "onecard-cc-card-ending-booking",
+      "description": "Older OneCard wording: booking.",
+      "template_id": "onecard-cc-card-ending-v1",
+      "sender": "CP-ONECRD-S",
+      "received_at": "2026-12-07T10:00:00+05:30",
+      "sms": "You've made a booking of Rs. 1,250.00 on TEST TRAVELS on card ending XX5521",
+      "expected_fields": { "amount": 125000, "merchant": "TEST TRAVELS", "card_last4": "5521" }
+    },
+    {
+      "name": "onecard-cc-card-ending-fuel",
+      "description": "Older OneCard wording: fuel.",
+      "template_id": "onecard-cc-card-ending-v1",
+      "sender": "CP-ONECRD-S",
+      "received_at": "2026-12-07T18:00:00+05:30",
+      "sms": "You've fueled up for Rs. 500.00 at TEST FUEL STATION on card ending XX5521",
+      "expected_fields": { "amount": 50000, "merchant": "TEST FUEL STATION", "card_last4": "5521" }
+    },
+    {
+      "name": "onecard-cc-statement",
+      "description": "OneCard bill ready with due date in 'dd Mon, yyyy'.",
+      "template_id": "onecard-cc-statement-v1",
+      "sender": "CP-OneCrd-S",
+      "received_at": "2026-11-20T09:00:00+05:30",
+      "sms": "Hi, Hope you love using your BOBCARD One Credit Card! Your November-2026 bill of Rs.7,777.77 is ready. Please pay by 05 Dec, 2026 through the OneCard app.  View statement: https://example.invalid/bill",
+      "expected_fields": { "total_due": 777777, "due_date": "2026-12-05" }
+    },
+    {
+      "name": "onecard-negative-payment-received",
+      "description": "Payment confirmation prints no card digits; no template may match.",
+      "template_id": null,
+      "sender": "CP-OneCrd-S",
+      "received_at": "2026-11-28T10:00:00+05:30",
+      "sms": "Hola! that was sweet. We have received payment against your OneCard for Rs.1050.00 on 28 Nov 2026."
+    },
+    {
+      "name": "onecard-negative-reversal-without-card",
+      "description": "Reversal notice prints no card digits; no template may match.",
+      "template_id": null,
+      "sender": "CP-OneCrd-S",
+      "received_at": "2026-12-01T10:00:00+05:30",
+      "sms": "You've received a reversal of your transaction of Rs. 123.00 done at SampleShop In on 01 Dec 2026 with your BOBCARD One Credit Card."
+    }
+  ]
+}

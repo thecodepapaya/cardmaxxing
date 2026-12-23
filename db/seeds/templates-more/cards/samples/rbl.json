@@ -1,0 +1,30 @@
+{
+  "samples": [
+    {
+      "name": "rbl-cc-spend",
+      "description": "RBL credit card spend with the limit glued to the date's full stop.",
+      "template_id": "rbl-cc-spend-v1",
+      "sender": "BP-RBLCRD-S",
+      "received_at": "2026-11-02T14:10:00+05:30",
+      "sms": "INR1,470.08 spent at SAMPLE AGENCIES on RBL Bank credit card (2846) on 02-11-2026.AVL limit- INR38,529.92. Not you? Call 00000000000",
+      "expected_fields": { "amount": 147008, "merchant": "SAMPLE AGENCIES", "card_last4": "2846", "txn_date": "2026-11-02", "available_limit": 3852992 }
+    },
+    {
+      "name": "rbl-cc-spend-spaced-indian-grouping",
+      "description": "RBL credit card spend with spaces after INR and Indian digit grouping.",
+      "template_id": "rbl-cc-spend-v1",
+      "sender": "VK-RBLBNK-S",
+      "received_at": "2026-12-14T20:00:00+05:30",
+      "sms": "INR 350.00 spent at BLUE KETTLE CAFE on RBL Bank credit card (2846) on 14-12-2026.AVL limit- INR 1,20,000.00. Not you? Call 00000000000",
+      "expected_fields": { "amount": 35000, "merchant": "BLUE KETTLE CAFE", "card_last4": "2846", "txn_date": "2026-12-14", "available_limit": 12000000 }
+    },
+    {
+      "name": "rbl-negative-otp",
+      "description": "Synthetic OTP quoting an amount must not match.",
+      "template_id": null,
+      "sender": "VK-RBLBNK-S",
+      "received_at": "2026-12-14T20:05:00+05:30",
+      "sms": "000000 is the OTP for INR 350.00 at BLUE KETTLE CAFE on your RBL Bank credit card (2846). Do not share it with anyone."
+    }
+  ]
+}

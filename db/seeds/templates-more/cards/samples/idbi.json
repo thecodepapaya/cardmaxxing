@@ -1,0 +1,56 @@
+{
+  "samples": [
+    {
+      "name": "idbi-acct-upi-debit-balance-first",
+      "description": "IDBI UPI debit with the balance before the payee.",
+      "template_id": "idbi-acct-upi-debit-v1",
+      "sender": "BZ-IDBIBK-S",
+      "received_at": "2026-11-30T12:00:00+05:30",
+      "sms": "IDBI Bank Acct XX5832 debited for Rs 500.00 on 30-Nov-26; Bal Rs 50000.00 TEST MERCHANT credited. UPI:600112340077. To Block UPI send SMS UPIBLOCK <Mob. No> to 00000000000  or call 18000000000-IDBI Bank",
+      "expected_fields": { "account_suffix": "5832", "amount": 50000, "txn_date": "2026-11-30", "available_balance": 5000000, "merchant": "TEST MERCHANT", "upi_ref": "600112340077" }
+    },
+    {
+      "name": "idbi-acct-upi-debit-balance-last",
+      "description": "IDBI UPI debit with the balance after the reference (balance not captured).",
+      "template_id": "idbi-acct-upi-debit-v1",
+      "sender": "JD-IDBIBK-S",
+      "received_at": "2026-12-05T09:30:00+05:30",
+      "sms": "IDBI Bank Acct XX5832 debited for Rs 1040.00 on 05-Dec-26; SAMPLE STORE credited. UPI:600112340078. Bal Rs 3694.38. To block UPI send SMS BLOCKUPI to 9000000001 -IDBI Bank",
+      "expected_fields": { "account_suffix": "5832", "amount": 104000, "txn_date": "2026-12-05", "merchant": "SAMPLE STORE", "upi_ref": "600112340078" }
+    },
+    {
+      "name": "idbi-acct-upi-credit",
+      "description": "IDBI UPI credit with available balance.",
+      "template_id": "idbi-acct-upi-credit-v1",
+      "sender": "BZ-IDBIBK-S",
+      "received_at": "2026-11-24T17:00:00+05:30",
+      "sms": "Dear Customer, Acct XX5832 is credited with Rs 500.00 on 24-Nov-26 from TEST USER. UPI:600112340079 Avl Bal Rs 5000.00-IDBI Bank",
+      "expected_fields": { "account_suffix": "5832", "amount": 50000, "txn_date": "2026-11-24", "merchant": "TEST USER", "upi_ref": "600112340079", "available_balance": 500000 }
+    },
+    {
+      "name": "idbi-acct-credit",
+      "description": "IDBI account credit with balance and no channel.",
+      "template_id": "idbi-acct-credit-v1",
+      "sender": "VM-IDBIBK",
+      "received_at": "2026-12-06T10:00:00+05:30",
+      "sms": "IDBI Bank Acct XX5832 credited with Rs 500.00 on 06-Dec-26. Bal Rs 4194.38 -IDBI Bank",
+      "expected_fields": { "account_suffix": "5832", "amount": 50000, "txn_date": "2026-12-06", "available_balance": 419438 }
+    },
+    {
+      "name": "idbi-negative-otp",
+      "description": "OTP quoting an amount must not match.",
+      "template_id": null,
+      "sender": "AD-IDBIBK-S",
+      "received_at": "2026-12-06T10:05:00+05:30",
+      "sms": "123456 is the OTP for your transaction of Rs 1040.00 at TEST MERCHANT. Do not share it with anyone. -IDBI Bank"
+    },
+    {
+      "name": "idbi-negative-autopay-without-account",
+      "description": "AutoPay debit prints no account digits; no template may match.",
+      "template_id": null,
+      "sender": "AD-IDBIBK-S",
+      "received_at": "2026-12-12T08:00:00+05:30",
+      "sms": "Dear Customer, Your account has been successfully debited with Rs 59.00 on 12-Dec-26 towards TEST MERCHANT for AutoPay MANDATE, RRN 600112340080. -IDBI Bank"
+    }
+  ]
+}

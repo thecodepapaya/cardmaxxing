@@ -1,0 +1,48 @@
+{
+  "samples": [
+    {
+      "name": "federal-debitcard-spend",
+      "description": "Federal Bank debit card purchase with current balance.",
+      "template_id": "federal-debitcard-spend-v1",
+      "sender": "AD-FEDBNK",
+      "received_at": "2026-12-14T15:31:00+05:30",
+      "sms": "Rs 1500.00 debited via card XX**7703 at SAMPLE MART on 14-12-2026 15:30:45. Current Bal: Rs.250.75 -Federal Bank",
+      "expected_fields": { "amount": 150000, "card_last4": "7703", "merchant": "SAMPLE MART", "txn_date": "2026-12-14", "txn_time": "15:30:45", "available_balance": 25075 }
+    },
+    {
+      "name": "federal-acct-cdm-deposit",
+      "description": "Federal Bank cash deposit machine credit.",
+      "template_id": "federal-acct-cdm-deposit-v1",
+      "sender": "AD-FEDBNK",
+      "received_at": "2026-12-19T10:31:00+05:30",
+      "sms": "Rs 5000.00 deposited to your A/c XX4410 via CDM on 19DEC2026 10:30:15. Bal:Rs 25000.00 -Federal Bank",
+      "expected_fields": { "amount": 500000, "account_suffix": "4410", "txn_date": "2026-12-19", "txn_time": "10:30:15", "available_balance": 2500000 }
+    },
+    {
+      "name": "federal-acct-cdm-credit-compact",
+      "description": "Federal Bank cash deposit machine credit, compact wording with no space before 'credited'.",
+      "template_id": "federal-acct-cdm-credit-compact-v1",
+      "sender": "AX-FEDBNK-S",
+      "received_at": "2026-12-15T13:04:00+05:30",
+      "sms": "Hi,Rs.1100credited in your A/c XX4410 on 15DEC2026 13:03:07 using cash deposit machine at FBL-SAMPLETOWN. Current Bal: Rs.1181.90 - Federal Bank",
+      "expected_fields": { "amount": 110000, "account_suffix": "4410", "txn_date": "2026-12-15", "txn_time": "13:03:07", "available_balance": 118190 }
+    },
+    {
+      "name": "federal-acct-credit-fedsms",
+      "description": "Federal Bank account credit from FEDSMS.",
+      "template_id": "federal-acct-credit-fedsms-v1",
+      "sender": "AX-FEDSMS-S",
+      "received_at": "2026-12-01T12:01:00+05:30",
+      "sms": "Dear Customer, Rs.123 credited to your A/c XX4410 on 01DEC2026 12:00:00. BAL-Rs.1234.56-Federal Bank",
+      "expected_fields": { "amount": 12300, "account_suffix": "4410", "txn_date": "2026-12-01", "txn_time": "12:00:00", "available_balance": 123456 }
+    },
+    {
+      "name": "federal-negative-failed-card-txn",
+      "description": "Declined debit card transaction must not match.",
+      "template_id": null,
+      "sender": "AD-FEDBNK",
+      "received_at": "2026-12-14T15:40:00+05:30",
+      "sms": "Hi, txn of Rs. 1500.00 using card XX**7703 failed due to insufficient funds. Current Bal: Rs.250.75. Call 18000000000 if txn not initiated by you -Federal Bank"
+    }
+  ]
+}
