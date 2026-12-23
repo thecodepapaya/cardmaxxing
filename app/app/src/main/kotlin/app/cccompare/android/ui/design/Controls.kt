@@ -144,7 +144,7 @@ private fun PillButton(
             .heightIn(min = height)
             .clip(PillShape)
             .clickable(enabled = active, role = Role.Button) { haptics.tap(); onClick() }
-            .background(container.copy(alpha = container.alpha * alpha))
+            .background(container.copy(alpha = container.alpha * alpha), PillShape)
             .then(if (border != null) Modifier.border(Sizes.hairline, border, PillShape) else Modifier)
             .padding(ButtonPadding),
         horizontalArrangement = Arrangement.Center,

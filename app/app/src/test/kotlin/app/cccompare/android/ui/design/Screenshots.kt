@@ -37,11 +37,14 @@ import javax.imageio.ImageIO
 
 /**
  * Base class for the JVM screenshot tests (ui-design.md section 10). Renders content to PNGs the way a phone shows
- * it: 360dp wide at 2x density, in three variants:
+ * it: 360dp wide at 2x density, in four variants:
  *
+ * - `<name>_dark.png` (the default theme)
  * - `<name>_light.png`
- * - `<name>_dark.png`
- * - `<name>_light_font130.png` (font scale 1.3, the accessibility check)
+ * - `<name>_dark_font130.png` and `<name>_light_font130.png` (font scale 1.3, the accessibility check)
+ *
+ * [captureFilmstrip] renders motion: it stops Compose's clock, steps it through a list of times and lays the frames
+ * side by side in one `motion_<name>.png`, so easing and choreography can be judged without a device.
  *
  * Files land in `app/build/outputs/roborazzi/`. Only written when recording: `./gradlew :app:recordRoborazziDebug`
  * (or `--tests` to narrow it). A plain `testDebugUnitTest` runs the same code without writing files, so the tests
@@ -56,7 +59,7 @@ import javax.imageio.ImageIO
  *
  * Usage: extend this class, call [captureVariants] once or more per test. The Robolectric window is
  * [PHONE_QUALIFIERS] (360x800dp); a taller capture needs a taller window, set on the test method with
- * `@Config(qualifiers = "w360dp-h<height>dp-xhdpi")`. Motion is reduced so skeletons and number rolls are static.
+ * `@Config(qualifiers = "w360dp-h<height>dp-xhdpi")`. Motion is reduced so skeletons, entrances and counts are static.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -71,6 +74,11 @@ abstract class ScreenshotTest {
 
     /** Captures [content] in the three variants. [heightDp] defaults to the window height and must not exceed it. */
     fun captureVariants(name: String, heightDp: Int? = null, content: @Composable () -> Unit) {
+        ensureStarted()
+        captureAll(name, heightDp, content)
+    }
+
+    private fun ensureStarted() {
         if (!started) {
             started = true
             composeRule.setContent {
@@ -81,7 +89,7 @@ abstract class ScreenshotTest {
                     "${s.name}: a ${height}dp capture needs @Config(qualifiers = \"w360dp-h${height}dp-xhdpi\") on the test (window is ${windowHeight}dp)"
                 }
                 key(s.serial) {
-                    CcCompareTheme(darkTheme = s.variant.dark, reduceMotion = true) {
+                    CcCompareTheme(darkTheme = s.variant.dark, reduceMotion = s.reduceMotion) {
                         val density = LocalDensity.current
                         CompositionLocalProvider(LocalDensity provides Density(density.density, s.variant.fontScale)) {
                             Box(Modifier.testTag(ROOT_TAG).requiredSize(360.dp, height.dp).background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopStart) {
@@ -92,6 +100,9 @@ abstract class ScreenshotTest {
                 }
             }
         }
+    }
+
+    private fun captureAll(name: String, heightDp: Int?, content: @Composable () -> Unit) {
         variants.forEach { v ->
             val label = "${name}_${v.suffix}"
             val file = File("$OUTPUT_DIR/$label.png")
@@ -120,7 +131,112 @@ abstract class ScreenshotTest {
         composeRule.waitForIdle()
     }
 
-    private class Scene(val serial: Int, val name: String, val heightDp: Int?, val variant: Variant, val content: @Composable () -> Unit)
+    /**
+     * Renders [content] with motion on and the clock stopped, then captures it at each of [frames] (ms after the
+     * start) into one strip, `motion_<name>.png`, labelled with the times. Two ways to start:
+     *
+     * - No [action]: the frames show [content]'s first appearance (entrance, count-up); frame 0 is its first frame.
+     * - With [action]: [content] first settles with motion on, then [action] runs at 0 ms (change a state, press a
+     *   node with `composeRule.onNodeWithTag(…).performTouchInput { down(center) }`); [events] run later actions at
+     *   their times (release the press). The strip shows what follows.
+     *
+     * The strip is written only when recording; a plain test run still drives every frame (guarding against crashes).
+     */
+    fun captureFilmstrip(
+        name: String,
+        frames: List<Long> = FILMSTRIP_FRAMES,
+        heightDp: Int? = null,
+        dark: Boolean = true,
+        action: (() -> Unit)? = null,
+        events: Map<Long, () -> Unit> = emptyMap(),
+        content: @Composable () -> Unit,
+    ) {
+        ensureStarted()
+        val clock = composeRule.mainClock
+        val variant = Variant(if (dark) "dark" else "light", dark, 1f)
+        val images = ArrayList<java.awt.image.BufferedImage>()
+        try {
+            if (action != null) {
+                scene = Scene(serial++, name, heightDp, variant, content, reduceMotion = false)
+                composeRule.waitForIdle()
+                clock.advanceTimeBy(SETTLE_MS)
+                composeRule.waitForIdle()
+                clock.autoAdvance = false
+                action()
+            } else {
+                // An empty frame of the same size first, so the window has drawn once before the clock stops.
+                scene = Scene(serial++, name, heightDp, variant, {}, reduceMotion = false)
+                composeRule.waitForIdle()
+                clock.autoAdvance = false
+                scene = Scene(serial++, name, heightDp, variant, content, reduceMotion = false)
+            }
+            clock.advanceTimeByFrame()
+            var elapsed = 0L
+            val pending = events.toSortedMap()
+            frames.sorted().forEach { t ->
+                while (pending.isNotEmpty() && pending.firstKey() <= t) {
+                    val at = pending.firstKey()
+                    if (at > elapsed) { clock.advanceTimeBy(at - elapsed); elapsed = at }
+                    pending.remove(at)!!.invoke()
+                }
+                if (t > elapsed) { clock.advanceTimeBy(t - elapsed); elapsed = t }
+                images += composeRule.onNodeWithTag(ROOT_TAG).captureToImage().toBuffered()
+            }
+        } finally {
+            clock.autoAdvance = true
+        }
+        val strip = filmstrip(images, frames.sorted())
+        check(blankProblem(strip.argb()) == null) { "motion_$name: the strip came out blank" }
+        if (recording()) {
+            File(OUTPUT_DIR).mkdirs()
+            ImageIO.write(strip, "png", File("$OUTPUT_DIR/motion_$name.png"))
+        }
+    }
+
+    private class Scene(
+        val serial: Int,
+        val name: String,
+        val heightDp: Int?,
+        val variant: Variant,
+        val content: @Composable () -> Unit,
+        val reduceMotion: Boolean = true,
+    )
+}
+
+/** Default filmstrip times (ms): dense where most motion happens, then the landing. */
+val FILMSTRIP_FRAMES = listOf(0L, 50L, 100L, 150L, 250L, 400L, 700L)
+
+/** Whether Roborazzi is recording (`recordRoborazziDebug`), when PNGs are written. */
+private fun recording(): Boolean =
+    System.getProperty("roborazzi.test.record") == "true" || System.getProperty("roborazzi.record") == "true"
+
+private fun ImageBitmap.toBuffered(): java.awt.image.BufferedImage {
+    val px = argb()
+    return java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_ARGB).also { it.setRGB(0, 0, width, height, px, 0, width) }
+}
+
+private fun java.awt.image.BufferedImage.argb(): IntArray = IntArray(width * height).also { getRGB(0, 0, width, height, it, 0, width) }
+
+/** Lays [frames] side by side on a neutral grey, each labelled with its time. */
+private fun filmstrip(frames: List<java.awt.image.BufferedImage>, times: List<Long>): java.awt.image.BufferedImage {
+    val gap = 16
+    val label = 56
+    val w = frames.maxOf { it.width }
+    val h = frames.maxOf { it.height }
+    val out = java.awt.image.BufferedImage(frames.size * (w + gap) + gap, h + label + gap, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+    val g = out.createGraphics()
+    g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+    g.color = java.awt.Color(0x3A, 0x3B, 0x40)
+    g.fillRect(0, 0, out.width, out.height)
+    g.font = java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.BOLD, 30)
+    frames.forEachIndexed { i, img ->
+        val x = gap + i * (w + gap)
+        g.color = java.awt.Color(0xE8, 0xE8, 0xEC)
+        g.drawString("${times[i]} ms", x + 4, 40)
+        g.drawImage(img, x, label, null)
+    }
+    g.dispose()
+    return out
 }
 
 /** Why an image counts as blank (every pixel fully transparent, or one colour: only the background drew), or null. */
@@ -153,8 +269,9 @@ const val PHONE_QUALIFIERS = "w360dp-h800dp-xhdpi"
 private class Variant(val suffix: String, val dark: Boolean, val fontScale: Float)
 
 private val variants = listOf(
-    Variant("light", dark = false, fontScale = 1f),
     Variant("dark", dark = true, fontScale = 1f),
+    Variant("light", dark = false, fontScale = 1f),
+    Variant("dark_font130", dark = true, fontScale = 1.3f),
     Variant("light_font130", dark = false, fontScale = 1.3f),
 )
 

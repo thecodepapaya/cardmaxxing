@@ -22,9 +22,10 @@ Where this file and one of those specs disagree about a shape they own, that spe
 
 | Name | Used by | Required | Default | Meaning |
 |---|---|---|---|---|
-| `DATABASE_URL` | api, scraper | yes | | Postgres URL, e.g. `postgres://app:pw@db:5432/catalog?sslmode=disable` |
-| `PUBLIC_ADDR` | api | no | `:8080` | Public listener |
-| `INTERNAL_ADDR` | api | no | `127.0.0.1:8081` | Review page listener. See section 3.6 for Docker |
+| `DATABASE_URL` | api, scraper | yes | | Postgres URL, e.g. `postgres://app:pw@db:5432/catalog?sslmode=disable`. Never logged |
+| `DATABASE_PASSWORD` | api, scraper | no | | When set, replaces the password in `DATABASE_URL` (so Compose can pass a password-less URL plus a password file). `DATABASE_URL` must then be a `postgres://` or `postgresql://` URL naming a user; otherwise the API (and the scraper) refuses to start |
+| `PUBLIC_ADDR` | api | no | `:8080` | Public listener, `host:port` or `:port` |
+| `INTERNAL_ADDR` | api | no | `127.0.0.1:8081` | Review page listener, `host:port` or `:port`. A host other than a loopback address or `localhost` (`:8081` and `0.0.0.0:8081` included) requires `REVIEW_PASSWORD`. See section 3.6 for Docker |
 | `APP_TOKEN` | api | yes | | Shared token the app sends as `X-App-Token` on `POST /v1/templates/generate`. At least 32 characters; the API refuses to start otherwise |
 | `OPENROUTER_API_KEY` | api, scraper | api: no; scraper: yes | | Empty on the API disables generation (503 `llm_unavailable`) |
 | `OPENROUTER_BASE_URL` | api, scraper | no | `https://openrouter.ai/api/v1` | Tests point this at a fake server |
@@ -38,6 +39,13 @@ Where this file and one of those specs disagree about a shape they own, that spe
 | `TEMPLATE_RATE_BURST` | api | no | `3` | Per-client bucket size |
 | `TEMPLATE_DAILY_CAP` | api | no | `200` | Model calls per India-time day, across all clients |
 | `LOG_LEVEL` | api, scraper | no | `info` | `debug`, `info`, `warn`, `error` |
+| `REVIEW_USER` | api | no | `owner` | HTTP Basic user name of the review listener; no `:` |
+| `REVIEW_PASSWORD` | api | when `INTERNAL_ADDR` is not loopback | | HTTP Basic password of the review listener, at least 16 characters. Empty means no auth, which the API allows only on a loopback `INTERNAL_ADDR` (it refuses to start otherwise) |
+| `REVIEW_ALLOWED_HOSTS` | api | no | | Comma-separated host names (no scheme or port; case-insensitive) the review page answers to besides loopback names, e.g. the hostname a reverse proxy serves it under |
+| `CLIENT_IP_HEADER` | api | no | | Header holding the client address set by the edge, e.g. `CF-Connecting-IP`. Trusted only from a loopback or private peer and only when it holds exactly one valid IP; see `ClientKeyFunc` in 3.4 |
+| `STATUS_MAX_SNAPSHOT_AGE` | api | no | `36h` | Go duration; `GET /status` reports `stale` when the catalog was last proven current longer ago |
+| `SHUTDOWN_TIMEOUT` | api | no | `10s` | Go duration; how long SIGTERM/SIGINT waits for in-flight requests |
+| `<NAME>_FILE` | api, scraper | no | | API: `APP_TOKEN`, `OPENROUTER_API_KEY`, `DATABASE_URL`, `DATABASE_PASSWORD`, `REVIEW_PASSWORD`. Scraper: `DATABASE_URL`, `DATABASE_PASSWORD`, `OPENROUTER_API_KEY`, `SNAPSHOT_SIGNING_KEY`. Each one is read from this file (e.g. a Compose secret under `/run/secrets/`), trailing whitespace and newlines trimmed. Setting both `NAME` and `NAME_FILE`, an unreadable file or an empty file is a startup error naming the variable (and the path), never the value |
 | `SCRAPER_USER_AGENT` | scraper | no | `cardcatalog-scraper/1.0` | Generic; never contains personal contact details |
 | `SCRAPER_ENABLE_PLAYWRIGHT` | scraper | no | empty (off) | `1`, `true` or `yes` lets fetch render HTML through Playwright when that optional package is installed (it is not a declared dependency); otherwise fetch uses plain HTTP |
 
@@ -65,7 +73,7 @@ api/
   internal/review/             review page                               (internal listener only)
 ```
 
-Import rule: `platform` imports no other internal package. Feature packages import `platform`; `templating` and `review` also import `templates`; `templating` imports `ratelimit`. `cmd/server` imports everything. No cycles.
+Import rule: `platform` imports no other internal package. Feature packages import `platform`; `templating` and `review` also import `templates`; `templating` and `review` import `ratelimit`. `cmd/server` imports everything. No cycles.
 
 ### 3.2 package platform
 
@@ -88,11 +96,24 @@ type Config struct {
     TemplateRateBurst     int               // default 3
     TemplateDailyCap      int               // default 200
     LogLevel              slog.Level        // default info
+    ReviewUser            string            // default "owner"
+    ReviewPassword        string            // empty = no review auth (loopback INTERNAL_ADDR only)
+    ReviewAllowedHosts    []string          // lower-cased host names
+    ClientIPHeader        string            // canonical header name; empty = X-Forwarded-For rule only
+    StatusMaxSnapshotAge  time.Duration     // default 36h
+    ShutdownTimeout       time.Duration     // default 10s
 }
 
 // LoadConfig reads the variables in section 2 through getenv (os.Getenv in main,
-// a map lookup in tests) and validates them.
+// a map lookup in tests) and validates them. NAME_FILE variables are read
+// with os.ReadFile; DATABASE_PASSWORD is already merged into DatabaseURL.
 func LoadConfig(getenv func(string) string) (Config, error)
+
+// IsLoopbackAddr reports whether a listen address binds only to loopback.
+func IsLoopbackAddr(addr string) bool
+
+// NoStore sets Cache-Control: no-store before calling next.
+func NoStore(next http.Handler) http.Handler
 
 // Deps is the single dependency bundle every feature package receives.
 type Deps struct {
@@ -168,7 +189,7 @@ func Register(m platform.Muxes, d platform.Deps) error
 - A package wraps its own handlers with the middleware it needs (`RequireAppToken`, `LimitBody`, rate limiting). `cmd/server` wraps each whole mux with `Recover` and `AccessLog`, and registers `GET /healthz` on both muxes with `platform.HealthHandler`.
 - `Register` returns an error for bad configuration; it does no I/O beyond preparing handlers.
 
-`cmd/server` order: `LoadConfig` → `OpenPool` → `Migrate` → build `Deps` (`LLM = openrouter.New(...)` when the key is set, else nil) → `catalog.Register`, `templates.Register`, `templating.Register`, `review.Register` → serve both listeners → on SIGINT/SIGTERM shut down with a 10 s timeout. Server timeouts: ReadHeader 5 s, Read 15 s, Write 60 s (generation waits on the model), Idle 60 s.
+`cmd/server` order: `LoadConfig` → `OpenPool` → `Migrate` → build `Deps` (`LLM = openrouter.New(...)` when the key is set, else nil) → `catalog.Register`, `templates.Register`, `templating.Register`, `review.Register` → serve both listeners (the internal one wrapped in `review.Protect`) → on SIGINT/SIGTERM log `shutting down`, drain in-flight requests within `SHUTDOWN_TIMEOUT` (default 10 s), log `stopped`. Server timeouts: ReadHeader 5 s, Read 15 s, Write 60 s (generation waits on the model), Idle 60 s.
 
 ### 3.4 Public packages
 
@@ -235,7 +256,7 @@ var ErrNotFound = errors.New("template not found")
 
 **templating** — `POST /v1/templates/generate`. Handler order:
 
-1. `RequireAppToken` (401) → rate limit by client key (429 `rate_limited`, `Retry-After`) → `LimitBody(8 KiB)` (413) → decode JSON, unknown fields rejected (400).
+1. `NoStore` (every response, errors included, carries `Cache-Control: no-store` for the CDN) → `RequireAppToken` (401) → rate limit by `ClientKeyFunc(CLIENT_IP_HEADER)` (429 `rate_limited`, `Retry-After`) → `LimitBody(8 KiB)` (413) → decode JSON, unknown fields rejected (400).
 2. `sender_id` must be an `active` row in `senders` (422 `unknown_sender`). Then the shared scrubbed-text check of [scrub-check.md](scrub-check.md) (`internal/scrubcheck`): rule `too_long` (over 2000 code points) → 422 `text_too_long`; any other rule (empty, digit run, non-canonical space, amount, e-mail or UPI id, link) → 422 `unscrubbed_text`.
 3. Cache: if an earlier `succeeded` request has the same `sender_id` and `scrubbed_sha256` (sha256 of the UTF-8 text) and its template is not `withdrawn`, insert a request row with `served_from_cache = true`, `status = 'succeeded'`, and return that template with `cached: true`.
 4. Daily cap: count of rows today (Asia/Kolkata) with `served_from_cache = false` ≥ `TemplateDailyCap` → 429 `daily_cap_reached`.
@@ -251,12 +272,18 @@ Rate limiting (`internal/ratelimit`):
 package ratelimit
 type Limiter struct{ /* token buckets keyed by string, in memory */ }
 func New(perMinute, burst int, now func() time.Time) *Limiter
+func NewPer(n int, period time.Duration, burst int, now func() time.Time) *Limiter // n tokens per period
 func (l *Limiter) Allow(key string) (ok bool, retryAfter time.Duration)
-func (l *Limiter) Middleware(key func(*http.Request) string, next http.Handler) http.Handler
-func ClientKey(r *http.Request) string // host part of r.RemoteAddr; from a loopback or private peer (the deploy's Caddy proxy), the last X-Forwarded-For entry
+func (l *Limiter) Peek(key string) (ok bool, retryAfter time.Duration) // takes nothing, creates no bucket
+func (l *Limiter) Middleware(key func(*http.Request) string, next http.Handler) http.Handler // 429 + Retry-After + no-store
+func ClientKeyFunc(header string) func(*http.Request) string
+func ClientKey(r *http.Request) string // = ClientKeyFunc("")
+func RetryAfterSeconds(d time.Duration) string
 ```
 
-Keys live only in memory, idle buckets are evicted after 10 minutes, and keys are never logged or stored. The deploy puts Caddy in front of the public listener (deploy/Caddyfile), so `ClientKey` reads the address Caddy writes into `X-Forwarded-For`, trusting the header only from loopback or private peers.
+Keys live only in memory, idle buckets are evicted after 10 minutes, and keys are never logged or stored.
+
+`ClientKeyFunc(header)` picks the client address. A public direct peer (host part of `r.RemoteAddr`) is always the key and every header is ignored, so a client cannot choose its bucket. From a loopback or private peer (a reverse proxy on the host or the Docker network): the IP in `header` (`CLIENT_IP_HEADER`, e.g. `CF-Connecting-IP`) when the request carries that header once with exactly one valid IP; else the last `X-Forwarded-For` entry (the one the nearest proxy appends) when it is a valid IP; else the peer. Production is client → Cloudflare → Nginx Proxy Manager → API, where the last `X-Forwarded-For` entry is a Cloudflare edge address, so `CLIENT_IP_HEADER=CF-Connecting-IP` is what separates clients. The header is only as trustworthy as the proxy: it must accept traffic from Cloudflare only (or overwrite the header), or a client reaching it directly could pick its own key.
 
 **openrouter** — library:
 
@@ -293,18 +320,41 @@ func (c *Client) Chat(ctx context.Context, req platform.ChatRequest) (platform.C
 | `GET /runs` | Recent pipeline runs and their fetch outcomes | `pipeline_runs`, `source_fetches` | — |
 | `GET /signals` | Tier 4 sources whose content changed recently | `source_fetches`, `sources` | — |
 | `GET /snapshots` | Snapshot list, rollback lineage | `catalog_snapshots` (not `content`) | — |
-| `GET /healthz` | Registered by main | | |
+| `GET /status` | JSON freshness summary for monitors and `server status` (below) | `catalog_snapshots` (not `content`), `pipeline_runs` | — |
+| `GET /healthz` | Registered by main; the only route without review auth | | |
 
 Review decisions on facts take effect at the next nightly `publish` stage; the review page never publishes facts, so publishing logic lives in one place.
 
 **Owner review of seeded rows (D70).** Seeded `programme_lounges` rows, and card programme mappings no document states, have no fact to publish, so the owner decides on the row itself and the review page writes the change ledger for it: `reason = 'owner_review'`, `change_kind` `owner_confirmed` / `owner_rejected` / `owner_cleared`, `entity_type` `programme_lounge` (`entity_id` `<programme_id>:<lounge_id>`, `field` `membership`) or `card_programme` (`<product_id>:<programme_id>`, `rule_series`), `old_value` / `new_value` `{owner_decision, decided_by, effective_from, effective_to[, rule_series]}`, `night` = today in Asia/Kolkata, no run, fact, source or citation, `note` = the form note or a default. These rows are unsnapshotted, so the next nightly `snapshot` builds a new version (4.4). Only rows with `fact_id` NULL take a decision; a fact-backed row is governed by its citation. Template activation and withdrawal are immediate (the version bump makes them reach phones on their next daily sync). Withdrawing a candidate puts it in the shared feed as `withdrawn`, which phones store and never use.
 
-POST handlers reject requests whose `Origin` header is present and does not match the request host, or whose `Sec-Fetch-Site` is present and not `same-origin` (403), as CSRF protection for a page with no login.
+**Access (owner decision 2026-12-23).** The review page is no longer loopback-only by rule: it may be served through a reverse proxy on its own hostname, protected by a password.
+
+- `review.Protect(cfg, now, next)` wraps the whole internal listener. With `REVIEW_PASSWORD` set, every request except `GET`/`HEAD /healthz` needs HTTP Basic auth as `REVIEW_USER` / `REVIEW_PASSWORD`; user and password are compared in constant time over SHA-256 digests. Otherwise 401 with `WWW-Authenticate: Basic realm="review", charset="UTF-8"` and `Cache-Control: no-store`.
+- Failed logins are rate limited per client (key from `ClientKeyFunc(CLIENT_IP_HEADER)`): 10 failures, refilling 10 per 15 minutes (one every 90 s). A client with no budget left gets 429 with `Retry-After` and `Cache-Control: no-store` before its credentials are checked, so even the right password waits. Successful requests and requests without credentials (a browser's first visit) use no budget.
+- With `REVIEW_PASSWORD` empty, `Protect` does nothing; `LoadConfig` allows that only when `INTERNAL_ADDR` is loopback (local runs, tests, e2e).
+- Every page, POST and `/status` answers 403 unless the `Host` header's host name is `localhost`, a loopback IP or one of `REVIEW_ALLOWED_HOSTS` (against DNS rebinding). The proxy must pass the original `Host` through (Nginx Proxy Manager does).
+- POST handlers reject requests whose `Origin` header is present and does not name the request host (host and port compared case-insensitively; the scheme is ignored, since TLS ends at the proxy), or whose `Sec-Fetch-Site` is present and not `same-origin` (403). This CSRF check stays with auth on, because browsers send Basic credentials on cross-site requests too.
+- Every response is `Cache-Control: no-store`.
+
+**`GET /status`** answers 200 with `Cache-Control: no-store` whenever the database answers (500 `internal` otherwise); the verdict is in the body:
+
+```json
+{"status": "ok|stale|failed|empty", "now": "RFC 3339",
+ "snapshot": {"version": 12, "created_at": "RFC 3339", "age_seconds": 3600} | null,
+ "last_run": {"run_date": "YYYY-MM-DD", "status": "running|succeeded|failed", "started_at": "RFC 3339", "finished_at": "RFC 3339" | null} | null,
+ "fresh_as_of": "RFC 3339" | null, "fresh_age_seconds": 3600 | null,
+ "max_snapshot_age_seconds": 129600}
+```
+
+`last_run` is the latest run by `run_date`, whatever its status. `status` is `empty` when no snapshot exists; else `failed` when the latest finished run failed; else `stale` when `fresh_age_seconds` exceeds `STATUS_MAX_SNAPSHOT_AGE`; else `ok`. Freshness (`fresh_as_of`) is the later of the latest snapshot's `created_at` and the latest succeeded run's `finished_at`, because a night with no catalog change writes no snapshot (4.4, snapshot stage) and a succeeded run still proves the catalog current.
 
 ### 3.6 Listeners and Docker
 
-- Bare process: `INTERNAL_ADDR=127.0.0.1:8081` keeps the review page on the machine.
-- In Compose, a container's loopback is not the VM's, so set `INTERNAL_ADDR=:8081` and publish it only on the VM's loopback: `ports: ["127.0.0.1:8081:8081"]`. The public port is published normally. The deploy component owns this.
+- Bare process: `INTERNAL_ADDR=127.0.0.1:8081` keeps the review page on the machine; no password is required there.
+- In Compose, a container's loopback is not the VM's, so the API needs `INTERNAL_ADDR=:8081`, which is not loopback, so `REVIEW_PASSWORD` (or `REVIEW_PASSWORD_FILE`) is required or the API refuses to start. The reverse proxy (Nginx Proxy Manager on a shared Docker network) can then serve the review page on its own hostname; list that hostname in `REVIEW_ALLOWED_HOSTS`, and set `CLIENT_IP_HEADER=CF-Connecting-IP` when Cloudflare is in front. Secrets can be Compose secrets via the `_FILE` variables. The deploy component owns this.
+- The runtime image is distroless (no shell or curl), so the binary has probes:
+  - `/app/server healthcheck`: GET `http://127.0.0.1:<port of PUBLIC_ADDR>/healthz` (a specific non-wildcard host in `PUBLIC_ADDR` is used as is), 3 s timeout, exit 0 on 200 else 1. Reads only `PUBLIC_ADDR` (default `:8080`), so it needs no secrets; suitable for the Compose `healthcheck`.
+  - `/app/server status`: loads the full configuration (so `_FILE` secrets work), GETs `/status` on `INTERNAL_ADDR` the same way, with Basic auth when `REVIEW_PASSWORD` is set, 10 s timeout, prints the JSON body to stdout and exits 0 when `status` is `ok`, else 1 (also on any error, reported on stderr).
 
 ## 4. Python scraper
 

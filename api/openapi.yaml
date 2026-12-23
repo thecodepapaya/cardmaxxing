@@ -258,7 +258,13 @@ paths:
         calling the model (`cached: true`).
 
         Rate limited per client address (in memory only) and by a global daily
-        cap on model calls.
+        cap on model calls. Behind a reverse proxy or CDN the client address
+        comes from the header named by CLIENT_IP_HEADER (e.g.
+        `CF-Connecting-IP`) or X-Forwarded-For, trusted only from a loopback
+        or private peer (docs/specs/server-interfaces.md section 3.4).
+
+        Every response, whatever its status (401, 413 and 429 included),
+        carries `Cache-Control: no-store`.
       security:
         - AppToken: []
       requestBody:

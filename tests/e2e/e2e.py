@@ -115,6 +115,10 @@ LOUNGE_RULE = {
 }
 REVIEW_PATHS = ["/", "/conflicts", "/ledger", "/runs", "/signals", "/snapshots",
                 "/templates?status=candidate", "/seeded"]
+# The API runs with review auth on (REVIEW_PASSWORD), as in production; the
+# shared HTTP client sends these credentials on every request.
+REVIEW_USER = "owner"
+REVIEW_PASSWORD = secrets.token_urlsafe(24)
 
 
 # ---------------------------------------------------------------------------
@@ -190,8 +194,9 @@ def free_port() -> int:
 
 def clean_env(**extra: str) -> dict[str, str]:
     """os.environ without anything that could point a component at real services."""
-    drop = ("OPENROUTER_", "SNAPSHOT_", "DATABASE_URL", "APP_TOKEN", "PUBLIC_ADDR", "VIRTUAL_ENV",
-            "INTERNAL_ADDR", "MIGRATIONS_DIR", "SEEDS_DIR", "TEMPLATE_", "PG")
+    drop = ("OPENROUTER_", "SNAPSHOT_", "DATABASE_", "APP_TOKEN", "PUBLIC_ADDR", "VIRTUAL_ENV",
+            "INTERNAL_ADDR", "MIGRATIONS_DIR", "SEEDS_DIR", "TEMPLATE_", "PG", "REVIEW_",
+            "CLIENT_IP_HEADER", "STATUS_MAX_SNAPSHOT_AGE", "SHUTDOWN_TIMEOUT")
     env = {k: v for k, v in os.environ.items() if not k.startswith(drop)}
     env.update(extra)
     return env
@@ -509,6 +514,7 @@ class Ctx:
     public: str = ""
     internal: str = ""
     app_token: str = ""
+    api_env: dict[str, str] = field(default_factory=dict)
     key: dict = field(default_factory=dict)
     night: Any = None
     sources: dict[str, dict] = field(default_factory=dict)  # file name -> sources row
@@ -519,8 +525,9 @@ class Ctx:
     generated: dict = field(default_factory=dict)
 
 
-def http_client() -> httpx.Client:
-    return httpx.Client(timeout=30, trust_env=False, follow_redirects=False)
+def http_client(auth: bool = True) -> httpx.Client:
+    return httpx.Client(timeout=30, trust_env=False, follow_redirects=False,
+                        auth=(REVIEW_USER, REVIEW_PASSWORD) if auth else None)
 
 
 def run_scraper(ctx: Ctx, label: str) -> dict:
@@ -598,7 +605,9 @@ def phase_infrastructure(ctx: Ctx) -> None:
             TEMPLATE_RATE_BURST="100",
             TEMPLATE_DAILY_CAP="50",
             LOG_LEVEL="debug",
+            REVIEW_PASSWORD=REVIEW_PASSWORD,
         )
+        ctx.api_env = env
         ctx.api = ctx.stack.start("api", [str(ctx.api_bin)], env=env, cwd=REPO)
         ctx.public = f"http://127.0.0.1:{pub}"
         ctx.internal = f"http://127.0.0.1:{internal}"
@@ -1201,6 +1210,41 @@ def phase_api(ctx: Ctx) -> None:
     r.run("A16", "the review page is served only on the internal listener", internal_only,
           needs=api_needs)
 
+    def review_auth() -> None:
+        with http_client(auth=False) as c:
+            for path in ("/", "/status", "/templates?status=candidate"):
+                resp = c.get(ctx.internal + path)
+                check(resp.status_code == 401, f"no credentials {path} -> {resp.status_code}")
+                check(resp.headers.get("www-authenticate", "").startswith('Basic realm="review"'),
+                      f"{path} WWW-Authenticate {resp.headers.get('www-authenticate')!r}")
+                check(resp.headers.get("cache-control") == "no-store", f"{path} 401 not no-store")
+            resp = c.get(ctx.internal + "/", auth=(REVIEW_USER, REVIEW_PASSWORD + "x"))
+            check(resp.status_code == 401, f"wrong password -> {resp.status_code}")
+            check(REVIEW_PASSWORD not in resp.text, "401 body echoes the password")
+            resp = c.get(ctx.internal + "/healthz")
+            check(resp.status_code == 200, f"internal /healthz without credentials -> {resp.status_code}")
+        with http_client() as c:
+            resp = c.get(ctx.internal + "/status")
+            check(resp.status_code == 200 and resp.headers.get("cache-control") == "no-store",
+                  f"/status -> {resp.status_code} {resp.headers.get('cache-control')}")
+            st = resp.json()
+            check(st["status"] in ("ok", "stale", "failed", "empty"), f"/status body {st}")
+            check(set(st) >= {"status", "now", "snapshot", "last_run", "max_snapshot_age_seconds"},
+                  f"/status keys {sorted(st)}")
+        assert ctx.api_bin is not None
+        hc = subprocess.run([str(ctx.api_bin), "healthcheck"], capture_output=True, text=True, timeout=30,
+                            env=clean_env(PUBLIC_ADDR=ctx.api_env["PUBLIC_ADDR"]))
+        check(hc.returncode == 0, f"server healthcheck exit {hc.returncode}: {hc.stderr}")
+        sc = subprocess.run([str(ctx.api_bin), "status"], capture_output=True, text=True, timeout=30,
+                            env=ctx.api_env)
+        body = json.loads(sc.stdout)
+        check(body["status"] == st["status"], f"server status printed {body}")
+        check(sc.returncode == (0 if body["status"] == "ok" else 1),
+              f"server status exit {sc.returncode} for {body['status']}")
+        check(REVIEW_PASSWORD not in sc.stdout + sc.stderr, "server status printed the password")
+    r.run("A16b", "review listener needs Basic auth except /healthz; /status, `server healthcheck` "
+          "and `server status` work", review_auth, needs=["I4", "I5"])
+
     def review_flow() -> None:
         t = ctx.generated["template"]
         with http_client() as c:
@@ -1227,6 +1271,7 @@ def phase_api(ctx: Ctx) -> None:
         assert ctx.api is not None
         log = ctx.api.log_path.read_text(errors="replace")
         check(ctx.app_token not in log, "the app token appears in the API log")
+        check(REVIEW_PASSWORD not in log, "the review password appears in the API log")
         check(SCRUBBED_SPEND not in log and "Orbit Card XX" not in log,
               "scrubbed text appears in the API log")
         check(UNSCRUBBED_SPEND not in log, "request body appears in the API log")

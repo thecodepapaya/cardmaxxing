@@ -1,6 +1,14 @@
 package app.cccompare.android.ui.design
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import app.cccompare.android.theme.Radii
+import app.cccompare.android.theme.Sizes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +37,7 @@ import app.cccompare.core.model.EntitlementStatus
  */
 object DesignGallery {
     val pages: List<Pair<String, @Composable () -> Unit>> = listOf(
+        "0_tokens" to { TokensPage() },
         "1_money" to { MoneyPage() },
         "2_rows" to { RowsPage() },
         "3_benefits" to { BenefitsPage() },
@@ -43,6 +52,71 @@ object DesignGallery {
 @Composable
 private fun Page(content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.md)) { content() }
+}
+
+/**
+ * Every token on one page: the surface ladder, text levels, accent and semantic tones, the series and card faces,
+ * the type scale and the radii. Rendered in both themes, so the dark-first palette and its light derivation sit side
+ * by side.
+ */
+@Composable
+fun TokensPage() = Page {
+    val s = MaterialTheme.colorScheme
+    val c = CcTheme.colors
+    SectionTitle("Surfaces")
+    Row(Modifier.gutter(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        listOf("Canvas" to s.background, "S1" to c.card, "S2" to s.surfaceContainer, "S3" to s.surfaceContainerHigh, "S4" to s.surfaceContainerHighest)
+            .forEach { (n, col) -> Swatch(n, col, Modifier.weight(1f)) }
+    }
+    SectionTitle("Ink and tones")
+    Row(Modifier.gutter(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        listOf("Ink" to s.onSurface, "Muted" to s.onSurfaceVariant, "Faint" to c.inkFaint, "Accent" to s.primary, "Up" to c.positive, "Soon" to c.warning, "Wrong" to s.error)
+            .forEach { (n, col) -> Swatch(n, col, Modifier.weight(1f), small = true) }
+    }
+    SectionTitle("Series and card faces")
+    Row(Modifier.gutter(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+        c.series.forEach { col -> Box(Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(col)) }
+    }
+    Row(Modifier.gutter(), horizontalArrangement = Arrangement.SpaceBetween) {
+        listOf("a1", "b22", "c333", "d4", "e5555", "f6").forEachIndexed { i, id -> CardGlyph("44${i}1", glyphIdFor(i)) }
+    }
+    SectionTitle("Type")
+    CcCard(Modifier.gutter(), spacing = Spacing.sm) {
+        MoneyText("₹1,02,450", style = CcTheme.numbers.hero)
+        Text("Display · Manrope", style = MaterialTheme.typography.headlineLarge)
+        Text("Section title and card title", style = MaterialTheme.typography.titleMedium)
+        Text("Body copy in Inter reads well at small sizes, with tabular ₹12,480.50 figures.", style = MaterialTheme.typography.bodyMedium, color = s.onSurfaceVariant)
+        Text("Caption · provenance · 2 h ago", style = MaterialTheme.typography.bodySmall, color = c.inkFaint)
+    }
+    SectionTitle("Radii and edge")
+    Row(Modifier.gutter(), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        listOf(Radii.sm, Radii.md, Radii.lg, Radii.xl).forEach { r ->
+            Box(Modifier.weight(1f).height(56.dp).raisedSurface(shape = RoundedCornerShape(r)), contentAlignment = Alignment.Center) {
+                Text("${r.value.toInt()}", style = CcTheme.numbers.small, color = s.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Swatch(name: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier, small: Boolean = false) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.xs), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.fillMaxWidth().height(if (small) 28.dp else 44.dp).clip(RoundedCornerShape(10.dp)).background(color)
+                .border(Sizes.hairline, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(10.dp)),
+        )
+        Text(name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+/** An instrument id whose card face is series [index], for the gallery. */
+private fun glyphIdFor(index: Int): app.cccompare.core.model.InstrumentId {
+    var n = 0
+    while (true) {
+        val id = app.cccompare.core.model.InstrumentId("gallery-$n")
+        if (Math.floorMod(app.cccompare.android.ui.format.Format.cardSeries(id), 6) == index) return id
+        n++
+    }
 }
 
 @Composable
@@ -201,6 +275,15 @@ fun ControlsPage() = Page {
             else -> ListRow("Privacy", supporting = "What stays on this phone", leading = { IconTile(CcIcons.Shield, tone = Tone.Positive) }, onClick = {})
         }
     }
+    var seg by remember { mutableStateOf(0) }
+    var chip by remember { mutableStateOf(0) }
+    ChipRow {
+        listOf("Week", "Month", "Quarter").forEachIndexed { i, l -> SelectChip(l, chip == i, { chip = i }) }
+    }
+    CcCard(Modifier.gutter()) {
+        Text("Theme", style = MaterialTheme.typography.bodyLarge)
+        SegmentedControl(listOf("Dark", "Light", "System"), seg, { seg = it })
+    }
     CcCard(Modifier.gutter()) {
         KeyValueRow("Spent this cycle", "₹18,240")
         KeyValueRow("Unbilled", "₹6,105.50")
@@ -275,6 +358,10 @@ fun SampleScreen() {
         }
     }
 }
+
+@CcPreviews
+@Composable
+private fun TokensPagePreview() = PreviewSurface { TokensPage() }
 
 @CcPreviews
 @Composable

@@ -1,5 +1,10 @@
 package app.cccompare.android.ui.settings
 
+import app.cccompare.android.theme.LocalThemeController
+import app.cccompare.android.theme.ThemeController
+import app.cccompare.android.theme.ThemeMode
+import app.cccompare.android.ui.design.SegmentedControl
+
 import androidx.compose.animation.core.animateFloatAsState
 import app.cccompare.android.ui.design.TileRowInset
 import androidx.compose.animation.core.snap
@@ -123,6 +128,7 @@ fun SettingsScreen(
     onRefreshLlm: () -> Unit = {},
     onOpenReview: () -> Unit = {},
     modifier: Modifier = Modifier,
+    theme: ThemeController = LocalThemeController.current,
 ) {
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -142,6 +148,9 @@ fun SettingsScreen(
             sectionHeader("updates", "Updates")
             item(key = "updates", contentType = "card") { UpdatesCard(sync, onSyncNow, Modifier.animateItem().gutter()) }
         }
+
+        sectionHeader("appearance", "Appearance")
+        item(key = "appearance", contentType = "card") { AppearanceCard(theme, Modifier.animateItem().gutter()) }
 
         item(key = "advanced-toggle", contentType = "card") {
             CcCard(
@@ -220,6 +229,21 @@ private fun LazyListScope.advancedItems(
 }
 
 // ----- Sections --------------------------------------------------------------------------------------------------------
+
+/** The theme choice (Dark, Light, Follow system), applied at once and kept on the phone. Dark is the default. */
+@Composable
+private fun AppearanceCard(theme: ThemeController, modifier: Modifier = Modifier) {
+    val modes = ThemeMode.entries
+    CcCard(modifier) {
+        Text("Theme", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        SegmentedControl(
+            options = modes.map { if (it == ThemeMode.System) "System" else it.label },
+            selectedIndex = modes.indexOf(theme.mode),
+            onSelect = { theme.setMode(modes[it]) },
+            description = "Theme",
+        )
+    }
+}
 
 /** Inset that lines a divider up with the text column of rows that have a 40dp leading tile. */
 private val TileInset = TileRowInset

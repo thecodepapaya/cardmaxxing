@@ -62,7 +62,7 @@ fun Modifier.raisedSurface(
     return this
         .clip(shape)
         .then(if (onClick != null) Modifier.clickable(onClickLabel = onClickLabel, role = role) { haptics.tap(); onClick() } else Modifier)
-        .background(color)
+        .background(color, shape)
         .border(Sizes.hairline, edge, shape)
 }
 
