@@ -1,0 +1,242 @@
+// Package review serves the internal review page: server-rendered HTML on the
+// internal listener only. It never publishes facts and never writes the change
+// ledger; decisions on facts are recorded here and applied by the nightly
+// publish stage (docs/specs/server-interfaces.md section 3.5).
+package review
+
+import (
+	"bytes"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+	_ "time/tzdata" // Asia/Kolkata must resolve on minimal images
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"cccompare.app/api/internal/platform"
+)
+
+//go:embed templates/*.html
+var templateFS embed.FS
+
+type server struct {
+	db   *pgxpool.Pool
+	log  *slog.Logger
+	now  func() time.Time
+	tmpl *template.Template
+	ist  *time.Location
+}
+
+// Register mounts the review routes on m.Internal only.
+func Register(m platform.Muxes, d platform.Deps) error {
+	if m.Internal == nil {
+		return errors.New("review: internal mux is nil")
+	}
+	if d.DB == nil {
+		return errors.New("review: database pool is nil")
+	}
+	ist, err := time.LoadLocation("Asia/Kolkata")
+	if err != nil {
+		return fmt.Errorf("review: load Asia/Kolkata: %w", err)
+	}
+	s := &server{db: d.DB, log: d.Logger, now: d.Now, ist: ist}
+	if s.log == nil {
+		s.log = slog.Default()
+	}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	funcs := template.FuncMap{
+		"ts": func(t time.Time) string {
+			if t.IsZero() {
+				return ""
+			}
+			return t.In(ist).Format("2006-01-02 15:04 IST")
+		},
+		"tsp": func(t *time.Time) string {
+			if t == nil {
+				return ""
+			}
+			return t.In(ist).Format("2006-01-02 15:04 IST")
+		},
+		"date": func(t *time.Time) string {
+			if t == nil {
+				return ""
+			}
+			return t.Format("2006-01-02")
+		},
+		"deref": func(p *string) string {
+			if p == nil {
+				return ""
+			}
+			return *p
+		},
+		"msg": messageText,
+	}
+	s.tmpl, err = template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html")
+	if err != nil {
+		return fmt.Errorf("review: parse templates: %w", err)
+	}
+
+	mux := m.Internal
+	mux.Handle("GET /{$}", s.page(s.index))
+	mux.Handle("GET /conflicts", s.page(s.conflicts))
+	mux.Handle("GET /conflicts/{id}", s.page(s.conflict))
+	mux.Handle("POST /conflicts/{id}/resolve", s.post(s.resolveConflict))
+	mux.Handle("POST /conflicts/{id}/map-lounge", s.post(s.mapLounge))
+	mux.Handle("GET /templates", s.page(s.templates))
+	mux.Handle("POST /templates/{id}/activate", s.post(s.setTemplateStatus("active")))
+	mux.Handle("POST /templates/{id}/withdraw", s.post(s.setTemplateStatus("withdrawn")))
+	mux.Handle("POST /templates/{id}/senders", s.post(s.setSenders))
+	mux.Handle("GET /ledger", s.page(s.ledger))
+	mux.Handle("GET /runs", s.page(s.runs))
+	mux.Handle("GET /signals", s.page(s.signals))
+	mux.Handle("GET /snapshots", s.page(s.snapshots))
+	return nil
+}
+
+// httpError is a handler failure that is the caller's fault or a known state.
+type httpError struct {
+	status int
+	text   string
+}
+
+func (e *httpError) Error() string { return e.text }
+
+func badRequest(format string, a ...any) error {
+	return &httpError{http.StatusBadRequest, fmt.Sprintf(format, a...)}
+}
+func notFound(what string) error { return &httpError{http.StatusNotFound, what + " not found"} }
+func conflictErr(format string, a ...any) error {
+	return &httpError{http.StatusConflict, fmt.Sprintf(format, a...)}
+}
+
+type pageFunc func(r *http.Request) (name string, data any, err error)
+
+// page renders a GET page.
+func (s *server) page(f pageFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name, data, err := f(r)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		s.render(w, r, http.StatusOK, name, data)
+	})
+}
+
+type postFunc func(r *http.Request) (redirect string, err error)
+
+// post runs a form action behind the CSRF check, then redirects (303).
+func (s *server) post(f postFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !sameOrigin(r) {
+			s.fail(w, r, &httpError{http.StatusForbidden, "cross-site request rejected"})
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		if err := r.ParseForm(); err != nil {
+			s.fail(w, r, badRequest("unreadable form"))
+			return
+		}
+		to, err := f(r)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
+	})
+}
+
+// sameOrigin is the CSRF check for a page with no login: Origin, when present,
+// must match the request host, and Sec-Fetch-Site, when present, must be same-origin.
+func sameOrigin(r *http.Request) bool {
+	if o := r.Header.Get("Origin"); o != "" {
+		u, err := url.Parse(o)
+		if err != nil || u.Host != r.Host {
+			return false
+		}
+	}
+	if sfs := r.Header.Get("Sec-Fetch-Site"); sfs != "" && sfs != "same-origin" {
+		return false
+	}
+	return true
+}
+
+func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
+	var he *httpError
+	status, text := http.StatusInternalServerError, "internal error"
+	if errors.As(err, &he) {
+		status, text = he.status, he.text
+	} else {
+		s.log.Error("review handler failed", "route", r.Pattern, "err", err)
+	}
+	s.render(w, r, status, "error", map[string]any{"Status": status, "Text": text})
+}
+
+func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name string, data any) {
+	var buf bytes.Buffer
+	if err := s.tmpl.ExecuteTemplate(&buf, name, data); err != nil {
+		s.log.Error("review render failed", "template", name, "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'")
+	w.WriteHeader(status)
+	_, _ = w.Write(buf.Bytes())
+}
+
+// Flash messages travel as short codes in the query string, never as free text.
+var messages = map[string]string{
+	"resolved":  "Conflict resolved. The decision takes effect at the next nightly publish.",
+	"mapped":    "Lounge alias added and conflict resolved.",
+	"activated": "Template activated.",
+	"withdrawn": "Template withdrawn.",
+	"senders":   "Senders updated.",
+}
+
+func messageText(code string) string { return messages[code] }
+
+func pathID(r *http.Request) (int64, error) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id < 1 {
+		return 0, notFound("record")
+	}
+	return id, nil
+}
+
+// compactJSON renders a jsonb value on one line.
+func compactJSON(raw []byte) string {
+	var b bytes.Buffer
+	if err := json.Compact(&b, raw); err != nil {
+		return string(raw)
+	}
+	return b.String()
+}
+
+func clip(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "..."
+}
+
+func trimNote(s string) *string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	return &s
+}

@@ -1,0 +1,185 @@
+"""Turn an HTML page into stable main text.
+
+The content hash of an HTML source is the sha256 of this text, so navigation,
+scripts, footers, cookie banners and "last updated" stamps must not leak into
+it. Uses only the standard library parser.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import unicodedata
+from html.parser import HTMLParser
+
+# Elements whose whole subtree is dropped.
+_SKIP = {
+    "script", "style", "noscript", "template", "svg", "canvas", "iframe",
+    "nav", "header", "footer", "aside", "form", "button", "select", "dialog",
+    "head", "title", "meta", "link",
+}
+_VOID = {"br", "hr", "img", "input", "meta", "link", "area", "base", "col", "embed",
+         "source", "track", "wbr", "param"}
+# Elements that start and end a line of text.
+_BLOCK = {
+    "p", "div", "section", "article", "main", "ul", "ol", "li", "table", "tr",
+    "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "dl", "dt", "dd",
+    "figure", "figcaption", "caption", "thead", "tbody", "tfoot", "br", "hr", "details", "summary",
+}
+_CELL = {"td", "th"}
+# Attribute fragments that mark page chrome rather than content.
+_CHROME = re.compile(
+    r"(^|[\s_-])(nav|navbar|menu|breadcrumb|breadcrumbs|footer|header|cookie|cookies|"
+    r"consent|banner|sidebar|social|share|popup|modal|newsletter|skip-link)($|[\s_-])",
+    re.I,
+)
+# Lines that change on every request without the content changing.
+_VOLATILE = re.compile(
+    r"^\s*(last\s+(updated|modified|reviewed)|page\s+(generated|last\s+updated)|"
+    r"updated\s+on|current\s+(date|time)|generated\s+(on|at)|"
+    r"(copyright|©)\s*(\(c\)\s*)?\d{4}|all rights reserved|"
+    r"you are visiting|visitor\s+(count|number)s?|cache\s+(key|id))\b.*$",
+    re.I,
+)
+_WS = re.compile(r"[^\S\n]+")
+
+
+class _Extractor(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._skip_depth = 0
+        self._skip_stack: list[str] = []
+        self._main_depth = 0
+        self._main_parts: list[str] = []
+        self._main_stack: list[str] = []
+        self.has_main = False
+
+    # -- helpers -----------------------------------------------------------
+    def _emit(self, text: str) -> None:
+        self.parts.append(text)
+        if self._main_depth:
+            self._main_parts.append(text)
+
+    def _is_chrome(self, tag: str, attrs: list[tuple[str, str | None]]) -> bool:
+        if tag in _SKIP:
+            return True
+        d = dict(attrs)
+        if d.get("hidden") is not None or d.get("aria-hidden") == "true":
+            return True
+        if (d.get("role") or "") in {"navigation", "banner", "contentinfo", "complementary", "dialog"}:
+            return True
+        ident = f"{d.get('class') or ''} {d.get('id') or ''}"
+        return bool(ident.strip() and _CHROME.search(ident))
+
+    # -- parser hooks ------------------------------------------------------
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self._skip_depth:
+            if tag not in _VOID:
+                self._skip_stack.append(tag)
+                self._skip_depth += 1
+            return
+        if tag in _VOID and tag not in _SKIP:
+            if tag in _BLOCK:
+                self._emit("\n")
+            return
+        if self._is_chrome(tag, attrs):
+            if tag not in _VOID:
+                self._skip_depth = 1
+                self._skip_stack = [tag]
+            return
+        if tag == "main" or dict(attrs).get("role") == "main":
+            self.has_main = True
+            if not self._main_depth:
+                self._main_depth = 1
+                self._main_stack = [tag]
+            else:
+                self._main_depth += 1
+                self._main_stack.append(tag)
+        elif self._main_depth:
+            self._main_stack.append(tag)
+        if tag in _BLOCK:
+            self._emit("\n")
+        elif tag in _CELL:
+            self._emit(" | ")
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if not self._skip_depth and tag in _BLOCK:
+            self._emit("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._skip_depth:
+            if tag in _VOID:
+                return
+            # pop to the matching open tag, tolerating sloppy markup
+            if tag in self._skip_stack:
+                while self._skip_stack:
+                    top = self._skip_stack.pop()
+                    self._skip_depth -= 1
+                    if top == tag:
+                        break
+            return
+        if self._main_depth and tag in self._main_stack:
+            while self._main_stack:
+                top = self._main_stack.pop()
+                if top == tag:
+                    break
+            if not self._main_stack:
+                self._main_depth = 0
+            else:
+                self._main_depth = len(self._main_stack)
+        if tag in _BLOCK:
+            self._emit("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self._skip_depth:
+            self._emit(data)
+
+    def text(self, prefer_main: bool = True) -> str:
+        use_main = prefer_main and self.has_main and len("".join(self._main_parts).strip()) >= 80
+        return "".join(self._main_parts if use_main else self.parts)
+
+
+def normalise_text(text: str) -> str:
+    """Canonical text: NFC, one space per whitespace run, no blank lines, no volatile lines."""
+    text = unicodedata.normalize("NFC", text).replace("\r\n", "\n").replace("\r", "\n")
+    text = text.replace("\u00a0", " ").replace("\u200b", "").replace("\ufeff", "")
+    lines: list[str] = []
+    for raw in text.split("\n"):
+        line = _WS.sub(" ", raw).strip()
+        line = re.sub(r"^(\| )+|( \|)+$", "", line).strip()
+        line = re.sub(r"( \| ){2,}", " | ", line)
+        if not line or _VOLATILE.match(line):
+            continue
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def decode_html(body: bytes, content_type: str | None = None) -> str:
+    """Decode with the charset from the header, then a meta tag, then utf-8, then latin-1."""
+    candidates: list[str] = []
+    if content_type:
+        m = re.search(r"charset\s*=\s*[\"']?([\w.-]+)", content_type, re.I)
+        if m:
+            candidates.append(m.group(1))
+    m = re.search(rb"<meta[^>]+charset\s*=\s*[\"']?([\w.-]+)", body[:4096], re.I)
+    if m:
+        candidates.append(m.group(1).decode("ascii", "ignore"))
+    candidates += ["utf-8", "cp1252"]
+    for enc in candidates:
+        try:
+            return body.decode(enc)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return body.decode("latin-1")
+
+
+def html_main_text(html: str) -> str:
+    parser = _Extractor()
+    parser.feed(html)
+    parser.close()
+    return normalise_text(parser.text())
+
+
+def sha256_hex(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
