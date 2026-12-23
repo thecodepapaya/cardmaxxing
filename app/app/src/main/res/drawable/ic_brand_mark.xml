@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Slant Meter brand mark (D79): the four bars only, no tile. Cropped to the bars. -->
+<!-- Slant Meter brand mark (D79): the four bars only, no tile. Cropped to the bars. Kept as the fixed-colour asset;
+     in the app, BrandMark draws the same bars from theme tokens (D84). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="UnusedResources"
     android:width="52dp"
     android:height="42dp"
     android:viewportWidth="52"
