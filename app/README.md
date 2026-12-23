@@ -24,7 +24,7 @@ export JAVA_HOME=$PWD/.tools/jdk/Contents/Home ANDROID_HOME=$PWD/.tools/android-
 cd app
 ```
 
-The launcher icon is the Slant Meter adaptive icon (D79): vector layers in `app/src/main/res/drawable/ic_launcher_*.xml`, wired in `res/mipmap-anydpi/`; `ic_brand_mark.xml` is the bars alone for in-app use.
+The launcher icon is the Slant Meter adaptive icon (D79): vector layers in `app/src/main/res/drawable/ic_launcher_*.xml`, wired in `res/mipmap-anydpi/`; `ic_brand_mark.xml` is the bars alone as an asset (in the app, `BrandMark` draws the same bars from theme tokens, D84).
 
 ## Build, test, lint
 

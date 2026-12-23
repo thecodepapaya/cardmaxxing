@@ -318,27 +318,28 @@ private fun HeadlineCard(
                 .fillMaxWidth()
                 .clearAndSetSemantics { contentDescription = "${total.available} ${total.unit} available. ${total.summary}" }
                 .padding(Spacing.lg),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
         ) {
             IconTile(total.type.icon(), tone = if (available) Tone.Accent else Tone.Neutral)
             Spacer(Modifier.width(Spacing.md))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+                // The figure leads: the count with its level meter on the same baseline, available of the period's
+                // quota (D84); then what it counts and across which cards, on the full width.
+                Row {
+                    AnimatedCount(
+                        total.available.toString(),
+                        Modifier.alignByBaseline(),
+                        style = CcTheme.numbers.large,
+                        color = if (available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (total.quota > 0) {
+                        Spacer(Modifier.width(Spacing.sm + Spacing.xxs))
+                        LevelMeter(total.available, total.quota, Modifier.alignBy { it.measuredHeight })
+                    }
+                }
+                Spacer(Modifier.height(Spacing.xxs))
                 Text(total.label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(total.summary, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
-            }
-            Spacer(Modifier.width(Spacing.md))
-            // The count with its level meter on the same baseline: available of the period's quota (D84).
-            Row {
-                AnimatedCount(
-                    total.available.toString(),
-                    Modifier.alignByBaseline(),
-                    style = CcTheme.numbers.large,
-                    color = if (available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (total.quota > 0) {
-                    Spacer(Modifier.width(Spacing.sm + Spacing.xxs))
-                    LevelMeter(total.available, total.quota, Modifier.alignBy { it.measuredHeight })
-                }
             }
         }
         when {

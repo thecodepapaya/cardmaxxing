@@ -1,6 +1,6 @@
 # UI design system
 
-Last updated: 2026-12-23 (dark-first redesign, sharpened to match the Slant Meter icon, D80). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
+Last updated: 2026-12-23 (dark-first redesign, sharpened to match the Slant Meter icon, D80; the slant as the app's signature, D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
 `dev.thecodepapaya.cardmaxxing.ui.design` (components). If a screen needs something this document does not cover, add it to
 the design package first, then use it; do not hand-roll a one-off.
 
@@ -11,7 +11,10 @@ The `Cc` prefix on design-system names (`CcCard`, `CcTheme`, `CcIcons`, ...) is 
 Dark-first, premium and calm (user decision of 2026-12-23: dark by default, a slick and smooth UI with CRED as the
 quality reference, not copied; no CRED name, artwork, palette or NeoPOP buttons). Sharp and precise rather than
 bubbly (D80): tight corners, no pills, heavy display type, and one motif borrowed from the app's mark, the slanted
-level-meter bar, used with restraint.
+level-meter bar. That motif is the app's signature (D84), recognisable from a cropped screenshot: an iris slant tick
+leads every section header and hero label, "x of y" counts are drawn as stepped meters, progress is a row of slanted
+segments, card faces carry the bars, and empty, error and done states are the bars themselves. Always the same few
+forms (section 6, "Slant"), never decoration for its own sake.
 
 1. **Money is the content.** The figure the user came for is the largest thing on the screen: display type, tight
    tracking, tabular figures, Indian grouping (`₹1,02,000`). Everything else supports it.
@@ -116,7 +119,7 @@ while counting.
 
 | Token | Face | Size / line | Weight | Tracking | Use |
 |---|---|---|---|---|---|
-| `CcTheme.numbers.hero` | Manrope | 44/48 | ExtraBold | −0.05em | The one hero amount of a screen |
+| `CcTheme.numbers.hero` | Manrope | 52/56 | ExtraBold | −0.055em | The one hero figure of a screen |
 | `CcTheme.numbers.large` | Manrope | 28/32 | ExtraBold | −0.04em | Stat tile value, benefit counts |
 | `CcTheme.numbers.row` | Manrope | 16/22 | Bold | −0.02em | Trailing amount in a row, date badge day |
 | `CcTheme.numbers.small` | Manrope | 13/18 | SemiBold | 0 | Amounts in secondary positions |
@@ -148,7 +151,9 @@ themes (section 10).
 - Between cards in one section: 12dp. Section header: 20dp above its 40dp row (28dp+ visual gap), so sections breathe.
 - List rows: 16dp sides, 12dp top and bottom, min height 56dp (one line) or 64dp (two lines).
 - `Sizes`: touch target 48, primary button 52, top bar 56, navigation bar 68 (+ gesture inset), leading tile 40, card
-  glyph 44 wide, chip 36, icon 22, progress 6.
+  glyph 44 wide, chip 36, icon 22, progress 6; the slant motif: tick 12 (header and hero-label tick), meter 28 (a
+  level meter beside a count in a card), meterHero 44 (beside a hero count), meterGlyph 56 (empty, error, done),
+  segmentTrack 12 (segmented progress).
 - Divider insets in a `CardGroup`: `TileRowInset` (rows led by a 40dp tile) and `GlyphRowInset` (rows led by a
   `CardGlyph`), so dividers start under the text on every screen.
 
@@ -178,7 +183,7 @@ their corners at 6% of their width (ID-1 cards are nearly square-cornered). Neve
   inside a group.
 - **No shadows, no tonal elevation.**
 - **Gradients: only these, nowhere else.** (1) the raised-surface edge stroke above; (2) `CardGlyph` faces, lit from
-  the top-left (light → deep of the series hue), with their own edge catch; (3) the skeleton shimmer band; (4) scroll
+  the top-left (light → deep of the series hue), with their own edge catch and slant bands; (3) the skeleton shimmer band; (4) scroll
   fades: 16dp canvas-to-transparent fades under the top bar and above the navigation bar, and the `ChipRow` edge fade.
   Never a gradient fill on a screen, card, button, chip or behind text.
 - The top bar and navigation bar use the canvas colour. Content scrolls under both and dissolves through their fades;
@@ -189,18 +194,34 @@ their corners at 6% of their width (ID-1 cards are nearly square-cornered). Neve
   Decorative icons have `contentDescription = null`; icon-only buttons always have one (`IconAction`).
 - No logos, photos or illustrations. Merchants and cards are identified by `Monogram` and `CardGlyph`.
 - `CardPlate(last4, instrumentId, icon = null)`: the large face (132x84dp, card proportions) for a detail screen's
-  identity, the same face and edge catch as `CardGlyph` (gradient rule 2), a quiet contact pad top-left (or `icon`,
-  the bank glyph for an account) and the digits bottom-right. Fixed size at any font scale; TalkBack "ending 4 4 0 1".
+  identity, the same face, slant bands and edge catch as `CardGlyph` (gradient rule 2), a quiet contact pad top-left
+  (or `icon`, the bank glyph for an account), the mark printed top-right and the pressed-in digits bottom-right. Fixed size at any font scale; TalkBack "ending 4 4 0 1".
   Enters with `Modifier.dealIn()`.
-- **Slant** (`ui/design/Slant.kt`, D80). The app's mark is four italic bars stepping up like a level meter at max, the
-  last one lit in iris. Its lean (13°, `SLANT`) is the one decorative motif, used with restraint and always the same
-  way: the `LevelMeter`; progress and split bars as parallelograms with slanted ends (`FLAT_SLANT`, steeper so it
-  reads on a 6dp bar) and 3dp gaps (`BAR_GAP`) between fill and track or between segments, never round caps; the
-  navigation bar's selection indicator as a slanted block. Drawn with `drawSlantBar` in the draw phase.
-- **Brand mark** (`BrandMark`, `res/drawable/ic_brand_mark.xml`, D79): the Slant Meter bars, four slanted bars stepping
-  up, the last one lit in iris. The launcher icon is the same mark on the dark gradient tile. In the app it appears
-  twice: above the title of the first onboarding page (with the name CardMaxxing, through `ScreenScaffold`'s
-  `eyebrow`) and as the leading mark of Settings → About. Decorative (`contentDescription = null`).
+- **Slant** (`ui/design/Slant.kt`, D80, D84). The app's mark is four italic bars stepping up like a level meter at
+  max, the last one lit in iris. Its lean (13°, `SLANT`) and its colour steps (grey → ink → iris on the top lit bar)
+  are the app's signature. It appears in exactly these forms, always drawn with `drawSlantBar` in the draw phase from
+  theme tokens:
+  1. `SlantTick`: a small iris bar (36% as wide as tall, the brand lean) that leads every section header and every
+     hero label (`HeroLabel`). It grows with the text up to font scale 1.3, so it never reads as a stray "I".
+  2. `LevelMeter`: "x of y" counts as stepped bars (section 8, "Level meter").
+  3. Segmented progress (`ProgressBar(segmented = true)`): a row of slanted segments, 12dp tall, 3dp apart, ending
+     flush with the bar; accent progress lights them like the mark (grey stepping up to ink, the leading segment
+     iris), another tone fills them in that tone (green when met, amber when capped). Used for spend to unlock
+     (`ThresholdProgress`), earn caps, the billing cycle on Card detail, the onboarding import and Settings'
+     cycle confidence. Thin data bars (breakdown, split, a running step) stay continuous parallelograms with slanted
+     ends (`FLAT_SLANT`, steeper so it reads on a 4 to 6dp bar) and 3dp gaps (`BAR_GAP`), never round caps.
+  4. `MeterGlyph(mood)`: empty (four dim bars), error (dim bars, the top one red), done (the full mark, lit bar by
+     bar) states (section 8, "Empty state").
+  5. Card faces: two bands of light at the brand lean across the right half (`Modifier.faceBands()`), the mark printed
+     in the face's white on large faces (`FaceMark`), and pressed-in digits (`EmbossShadow`).
+  6. The navigation bar's selection indicator as a slanted block.
+  Nothing else gets a slant: no slanted buttons, cards or corner cuts (tried and rejected, D84).
+- **Brand mark** (`BrandMark`, D79): the Slant Meter bars, four slanted bars stepping up, drawn in Compose from theme
+  tokens (outline, `inkFaint`, ink, iris), so the two short bars stay visible on the light canvas too
+  (`res/drawable/ic_brand_mark.xml` keeps the fixed-colour bars as an asset). The launcher icon is the same mark on
+  the dark gradient tile. In the app it appears twice: above the title of the first onboarding page (with the name
+  CardMaxxing, through `ScreenScaffold`'s `eyebrow`) and as the leading mark of Settings → About. Decorative
+  (`contentDescription = null`).
 - `CardGlyph(last4, instrumentId)`: a 44x30dp card face (`cardFace(id)`) with the last four digits in white. The colour
   comes from the instrument id only (seed `Format.cardSeries`); the same index colours that card's Spend breakdown bar
   and Benefits swatch (`cardColor(id)`), so a card has one hue everywhere. `blank = true` (uncoloured outline) is only
@@ -249,17 +270,17 @@ progress fills ~135ms after, so the eye lands on the figure as it settles. Leavi
 | Number count | `AnimatedMoneyText(text, countUp)`, `AnimatedCount(text)` | Counts from the old value to the new one on change; `countUp = true` (MoneyHeadline, StatTile, AnimatedCount) also counts up from zero during an entrance burst. Drawn over one layout of the final text |
 | Rolling count | `RollingCount(text)` (`ui/design/RollingCount.kt`) | For small quotas that change one step at a time (visits left), where counting 2 → 1 would just switch: the old figure slides out and fades, the new one drops in from above going down (rises from below going up) on `snappy`, clipped to its line like an odometer. One text node, both figures drawn from cached layouts in the draw phase. Counts up on entrance exactly like `AnimatedCount`. Used by the Benefits hero and `BenefitItem` |
 | Progress | `ProgressBar` (and `ThresholdProgress`, `EarnCapProgress`) | Fills from empty during an entrance burst, then animates changes over `EMPHASIS` |
-| Shimmer | `Modifier.skeleton()` | One soft band sweeps the whole screen every 1.6s (position-aware), static when reduced |
+| Shimmer | `Modifier.skeleton()` | One soft band, its edges at the brand's 13° lean, sweeps the whole screen every 1.6s (position-aware), static when reduced |
 | Expand / collapse | `AnimatedReveal(visible, joinEntrance = false)` | Height springs open (`gentle`), content fades in after; collapse fades first. Holds the list's `ListFold` (below). Content inside does not join the entrance burst (counts do not count up from zero when opened early) unless `joinEntrance` (Settings → Advanced reopens the burst on purpose) |
 | In-place swap | `ContentSwap(targetState)` | Strictly in turn, never overlapping: the old fades out (90ms), the box then changes size (150ms standard curve, from 60ms), and the new fades in with a 2% scale-up from 170ms. Holds the list's `ListFold`. Filmstrip `content_swap` |
 | Height change inside a list | `ListFold`, `LocalListFold`, `FollowHeight(key)` | `ScreenScaffold` owns a `ListFold`. While it is held, every scaffold item's `animateItem()` drops its placement spring, so the items below an item that grows or shrinks follow its edge exactly instead of sliding over it; it ends 900ms (`FOLD_SETTLE_MS`) after the last change. `AnimatedReveal`, `ContentSwap` and Cards' form swap hold it themselves; `FollowHeight(key)` holds it for any other height change. Filmstrip `reveal_in_list` |
 | Fresh moment | `rememberReopenedEntrance(key)` | Reopens the entrance burst once per key while composing, so content that replaces other content (an emptied queue, a sheet's result) rises and pops in |
 | List reflow | `reflowItem()` (`ui/design/ListMotion.kt`) | Instead of a bare `animateItem()` on items a filter, a search or a switch rearranges in place (Spend, every picker sheet, the Cards mapping search): strictly in turn, leavers fade out in 90ms, then survivors slide (320ms standard curve, from 90ms) through empty space, then arrivals fade in from 160ms. Keeps the staggered entrance. Keep the `"loading"` item on plain `animateItem()` (its slower fade is the cross-fade) |
 | Grouped rows | `groupedItems`, `GroupSlice`, `Modifier.groupSlice` | A slice's corners round or square off over `MEDIUM` when its place in the group changes (a row above or below arrived or left), and its divider fades; a row clicked through the design system's row click (`LocalSlicePress`) sinks the slice's fill with it, on the press springs. Filmstrip `press_grouped_row` |
-| Level meter | `LevelMeter(level, of)` | The lit edge travels bar by bar (60ms a bar, linear); counts up from empty during an entrance burst |
+| Level meter | `LevelMeter(level, of)`, segmented `ProgressBar`, `MeterGlyph` | The lit edge travels bar by bar (60ms a bar, linear) with the iris head riding it (the bar lighting or going out is the iris one); counts up from empty during an entrance burst, ~105ms after its card. No haptic of its own: the action that changed it already gives `confirm()`. Filmstrips `meter_fill`, `meter_step` |
 | Deal-in | `Modifier.dealIn()` (`CardPlate.kt`) | Once on attach during a burst: a card plate rises from 28dp below and 16dp left, turned −7° at 90% scale, and settles flat on `gentle` after 60ms. Against the shell's slide from the right it reads as the card being placed, and never crosses the text beside it. Card detail's header |
 | Disclosure | `DisclosureRow` (`Disclosure.kt`) + `AnimatedReveal` | Chevron turns over on `snappy`, toggle haptic; detail springs open below while the items below follow through the `ListFold` |
-| Pop-in | `Modifier.popIn()` | Once on attach during a burst: scale 0.6 → 1 on `bouncy`. Used by empty and error state glyphs |
+| Pop-in | `Modifier.popIn()` | Once on attach during a burst: scale 0.6 → 1 on `bouncy`. Used by the empty and error state meters |
 | Chip selection | `SelectChip`, `PickerChip` | Colours cross-fade in the draw phase; the chip sinks; tick haptic |
 | Segmented control | `SegmentedControl` | Raised block slides to the choice on `snappy` |
 | Sheets | `CcBottomSheet` / `SheetSurface` | Material's modal sheet motion, then title, body and actions enter in turn; tap haptic on open |
@@ -296,9 +317,10 @@ they sit above the navigation bar. Never nest a vertically scrolling container i
 fade above it instead of a line. Selected: a slanted surface-3 block (60x34dp, the brand lean) behind the bold glyph that slides between tabs,
 ink icon and label; others faint. Review and card detail hide the bar.
 
-**Section header** (`SectionTitle`, or `sectionHeader(key, title)` in a list). The `Overline` style: 11sp tracked
-capitals in the muted ink at the gutter, a heading for TalkBack, optional trailing text action ("See all"). Pass the
-title in sentence case; it is uppercased only when drawn (semantics keep the sentence-case text).
+**Section header** (`SectionTitle`, or `sectionHeader(key, title)` in a list). An iris `SlantTick` (10dp), then the
+`Overline` style: 11sp tracked capitals in ink at the gutter, a heading for TalkBack, optional trailing text action
+("See all"). Pass the title in sentence case; it is uppercased only when drawn (semantics keep the sentence-case
+text). The tick is decorative.
 
 **Card** (`CcCard`). Surface 1, 12dp corners, the raised-surface edge, 16dp padding. With `onClick` the whole card
 is one target that sinks when pressed (with a tap haptic). One idea per card. Any custom raised surface uses
@@ -314,8 +336,10 @@ see "Grouped rows" in 7.2). Specialised rows: `TransactionRow`, `BalanceLine`, `
 **Stat tile** (`StatTile` in a `StatTileRow`, modifier `tile()`). Label, large tabular value, one supporting line.
 Two per row on a phone, never three. Equal heights.
 
-**Amount display.** One `MoneyHeadline` (hero) per screen at most: label, hero figure that counts up on entrance,
-caption. Rows use
+**Amount display.** One hero per screen at most, and every hero opens the same way: a `HeroLabel` (the iris
+`SlantTick`, then the label in muted `labelLarge`) over the figure in `numbers.hero`. `MoneyHeadline` is that for an
+amount: label, hero figure that counts up on entrance, caption. Count heroes (Benefits' visits left, Review's queue,
+the onboarding import) use `HeroLabel` over `RollingCount` / `AnimatedCount`. Rows use
 `MoneyText` with `CcTheme.numbers.row`, right-aligned. Credits: `AmountTone.Credit` (green, `+`). Estimates:
 `estimated = true` (muted `≈`) plus "Estimated"/"Predicted" in words nearby.
 
@@ -326,8 +350,8 @@ provenance caption ("Observed 2 h ago" or "Last observed yesterday, 3 transactio
 it. Never alert colours, never a "corrected" or "changed" marker.
 
 **Card face and card balance row** (`ui.design/CardFaces.kt`). `CardFace(last4, id, width)` is `CardGlyph` at any
-size: same seed, jewel gradient and edge catch, ID-1 proportions, a faint contact-chip mark from 56dp, `••••` before the
-digits from 88dp; `sheen = true` sweeps one band of light across it once as it appears during an entrance burst (new
+size: same seed, jewel gradient and edge catch, the slant bands (section 6), ID-1 proportions, a faint contact-chip
+mark from 56dp, `••••` before the digits and the printed mark top-right from 88dp, pressed-in digits; `sheen = true` sweeps one band of light across it once as it appears during an entrance burst (new
 cards only). `CardBalanceRow` is the Cards list row that makes a card read as an object: a 56dp face (`CardFaceRow`;
 divider inset `CardFaceRowInset`) or bank tile, the name as the headline (titleMedium), then the balance as secondary
 lines: kind left, amount right (`AnimatedMoneyText`, counts on change; drops under the kind when both do not fit), the
@@ -342,7 +366,9 @@ width with an amount (Home, Spend). Next to a `CardGlyph` a name never repeats t
 it appends them as `x4401` (`Format.last4`), the form the engine's explanation strings use. Where a name shares one line
 with other text and may run short of room (Spend's transaction line, a breakdown row), the presenter supplies the name
 and the digits separately and the row draws them with `NameWithDigits` (`ui/design/NameDigits.kt`): the name
-ellipsizes, `x4401` never does. No other spelling (`··4401`,
+ellipsizes, `x4401` never does. Spend's transaction line ("Travel · Harbor Credit x7720") uses `LeadNameDigits`: one
+line while it fits, else the category keeps the first line and the card moves whole to a second, so the name gets
+the full width at font scale 1.3 (it ellipsizes only if even that line is short, the digits never). No other spelling (`··4401`,
 `•• 4401`, `XX4401`). Merchant names go through `Format.merchant` (SMS capitals to title case, acronyms kept) in the
 presenter, on every screen. Times are `Format.time` ("3:10 PM" with a no-break space, so AM/PM never wraps alone).
 
@@ -359,11 +385,16 @@ TalkBack stop. Earn caps use `EarnCapProgress` ("₹320 of ₹500 cap" over a ba
 parallelogram fill, a 3dp gap, then the rest of the track; no round caps. `SplitBar` (Spend's card vs UPI) is the
 same: one parallelogram per part, 3dp apart.
 
-**Level meter** (`LevelMeter(level, of)`, `ui/design/Slant.kt`). The brand mark as a component, for "x of y" counts:
-`of` slanted bars stepping up in height (at most 8; longer scales are lit in proportion), lit up to `level`; lit bars
-step from grey to ink and the top lit bar is iris, unlit bars are the track. The lit edge travels bar by bar (60ms a
-bar) and counts up from empty during an entrance; one TalkBack stop with the range. Used beside the count of a benefit
-card (visits left of the quota, `BenefitRow.countTotal`).
+**Level meter** (`LevelMeter(level, of, height)`, `ui/design/Slant.kt`). The brand mark as a component, for "x of y"
+counts: `of` slanted bars stepping up in height (in the mark's steps, each bar 23% of the height taller than the
+one before, so two bars read as the mark's top two; from five bars on they start at 30%; at most 8, longer scales
+lit in proportion), lit up to `level`; lit bars step from grey to ink and the top lit bar is iris, unlit bars are
+the track. Bar width (20% of the height) and gap (11%) follow the mark at any height. The meter stands on the
+baseline of the figure it belongs to (`Modifier.alignBy { it.measuredHeight }`), right beside it, as the figure's
+picture. One TalkBack stop with the range. Used by: each benefit card's count (visits left of the quota,
+`BenefitRow.countTotal`, 28dp), Home's "Available now" headline (available of the contributing cards' quota,
+`BenefitTotalRow.quota`), the Benefits hero (visits left per kind of the period's visits, `LoungeSummary.quota`,
+44dp) and the onboarding page meter ("1 of 3" in each page's eyebrow).
 
 **Breakdown** (`BreakdownRow` in a `CardGroup`). Series mark (an 8dp square), label, optional share, amount, 4dp
 slanted bar in the series colour. Same category keeps the same colour across filters. A card's row passes the name as
@@ -376,8 +407,8 @@ is formatted or parsed while drawing. Top to bottom:
 1. Header: glyph tile (`BenefitType.icon()`, tinted by `EntitlementStatus.tone()`), `headline` (titleMedium, two lines
    at most) over the `supporting` line (bodySmall muted, two lines at most); on the item, a chevron that turns on
    `gentle`. No chip in the header, so the headline gets the full width.
-2. The figure: a `RollingCount` with its caption ("of 4 visits left this quarter"; a used-up 0 is drawn muted) and,
-   when the quota is known, a `LevelMeter` at the end of the line; else the progress slot (`ThresholdProgress` for a
+2. The figure: a `RollingCount`, then (when the quota is known) its `LevelMeter` right beside it on the same
+   baseline, then the caption ("of 4 visits left this quarter"; a used-up 0 is drawn muted); else the progress slot (`ThresholdProgress` for a
    gate not yet met, else `EarnCapProgress`); else the status chip.
 3. Status line: the status chip (when a figure took its place) with the caption beside it, then the engine's
    explanation.
@@ -401,8 +432,9 @@ headline on its folded "By card" row.
 **Home layout** (`ui/home/HomeScreen.kt`). The first screenful is the hero, the bills and the benefit headline. The
 hero is the dues `MoneyHeadline` straight on the canvas (no card); with no bills the same spot says "Nothing due" in
 `headlineSmall`. Bills follow as `groupedItems` (each bill its own item, so add and remove animate). "Available now"
-(section header with "See all" to Benefits) holds one headline card: benefit tile, label (`titleMedium`), summary, the
-count on the right in `numbers.large`; with more than one contributing card the per-card rows (glyph, name, reason,
+(section header with "See all" to Benefits) holds one headline card: benefit tile, then in one column the count in
+`numbers.large` with its level meter, the label (`titleMedium`) and the summary, so the label keeps the full width at
+font scale 1.3; with more than one contributing card the per-card rows (glyph, name, reason,
 count over its unit) fold under a "By card" row with a `CardGlyphRow`, opening through `AnimatedReveal`, the chevron
 turning on `gentle` and the faces fading (draw phase), with a toggle haptic. While it folds, the items below follow its
 height through the scaffold's `ListFold`, so they never slide over it. Then "Needs your attention",
@@ -482,13 +514,15 @@ add a tap haptic.
 **Inputs.** `SearchField` (48dp, 4dp corners, container colour, clear button). Other text fields: Material
 `OutlinedTextField` with `shape = MaterialTheme.shapes.medium`.
 
-**Empty state** (`EmptyState` for a whole screen or section, `InlineEmpty` for one sentence in a section). 64dp glyph
-tile that pops in, `titleLarge` title, one short sentence that says what will appear, at most one secondary action.
+**Empty state** (`EmptyState` for a whole screen or section, `InlineEmpty` for one sentence in a section). A 56dp
+`MeterGlyph` that pops in (`MeterMood.Empty`: four dim bars; `MeterMood.Done` for "All caught up": the full mark,
+lit bar by bar), `titleLarge` title, one short sentence that says what will appear, at most one secondary action.
 
 **Copy.** Short, not verbose (owner, 2026-12-23): the fewest words that stay clear; no explanatory second sentence
 unless it prevents a mistake. Error states say "Nothing was lost." rather than explaining storage.
 
-**Error state** (`ErrorState`). Red 64dp glyph tile (pops in), plain title, what happened and that nothing was lost, "Try again".
+**Error state** (`ErrorState`). A 56dp `MeterGlyph(MeterMood.Error)` that pops in (dim bars, the top one red: the
+meter that stopped short), plain title, what happened and that nothing was lost, "Try again".
 
 **Skeleton** (`ScreenSkeleton`, `SkeletonRow`, `SkeletonLine`, `Modifier.skeleton()`). Every loading state. Shapes
 match the content they replace. No centred spinners; a spinner appears only inside a button that is working or a
@@ -536,7 +570,8 @@ first appearance (entrance, count-up). With `action`, the content first settles,
 state, or press: `composeRule.onNodeWithTag("x").performTouchInput { down(center) }`) and `events` run later actions
 at their times (`120L to { …performTouchInput { up() } }`). The design system's strips are in `MotionFilmstripTest`
 (`home_entrance`, `money_count_up`, `skeleton_to_content`, `press_button`, `press_row`, `content_swap`,
-`reveal_in_list`, `press_grouped_row`, `sheet_open`, `nav_indicator`, `nav_detail`, `nav_tabs`). A screen agent adding motion of its own adds a test to its screen's screenshot class that
+`reveal_in_list`, `press_grouped_row`, `sheet_open`, `nav_indicator`, `nav_detail`, `nav_tabs`, `meter_fill`,
+`meter_step`). A screen agent adding motion of its own adds a test to its screen's screenshot class that
 calls `captureFilmstrip`, opens the strip and checks: nothing appears or vanishes between two frames (no pop), most of
 the travel happens early (decelerating), leaving is faster than entering, and the last frame equals the static render.
 Settings adds `settings_advanced_reveal`, `settings_sync_result` and `settings_theme_crossfade` in

@@ -157,8 +157,9 @@ fun LevelMeter(
             progressBarRangeInfo = ProgressBarRangeInfo(level.toFloat().coerceIn(0f, of.toFloat()), 0f..of.toFloat().coerceAtLeast(1f), steps = (of - 1).coerceAtLeast(0))
         },
     ) {
-        val litBars = ceil(lit).toInt().coerceAtLeast(1)
-        drawMeter(path, colors, bars, shown.value, litBars, size.height * BAR_W, size.height * BAR_GAP_F)
+        // The iris head travels with the lit edge: whichever bar is lighting (or going out) is the top one.
+        val v = shown.value
+        drawMeter(path, colors, bars, v, ceil(v - EDGE_EPS).toInt().coerceAtLeast(1), size.height * BAR_W, size.height * BAR_GAP_F)
     }
 }
 
@@ -184,6 +185,9 @@ internal fun rememberLitEdge(lit: Float): Animatable<Float, *> {
 
 /** The most bars a [LevelMeter] draws; longer scales are shown in proportion. */
 const val MAX_BARS = 8
+
+/** Float slack when deciding which bar the lit edge is on (2.0000001 is still on bar 2). */
+internal const val EDGE_EPS = 0.001f
 
 /** How long the lit edge of a meter takes per bar. */
 internal const val BAR_MS = 60f
@@ -224,7 +228,8 @@ fun MeterGlyph(mood: MeterMood, modifier: Modifier = Modifier, height: Dp = Size
             val left = i * (w + g)
             drawSlantBar(path, danger, left, left + w, 0f, size.height, size.height * SLANT, alpha = shown.value.coerceIn(0f, 1f))
         } else {
-            drawMeter(path, colors, GLYPH_BARS, shown.value, GLYPH_BARS, w, g)
+            val v = shown.value
+            drawMeter(path, colors, GLYPH_BARS, v, ceil(v - EDGE_EPS).toInt().coerceAtLeast(1), w, g)
         }
     }
 }

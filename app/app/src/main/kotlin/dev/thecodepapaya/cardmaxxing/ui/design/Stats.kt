@@ -139,9 +139,9 @@ fun ProgressBar(
             // Spread the leftover so the last segment ends flush with the bar's end.
             val pitch = if (count > 1) (size.width - lean - w) / (count - 1) else 0f
             val v = animated.value
-            val litTarget = target * count
-            val litBars = kotlin.math.ceil(litTarget).toInt().coerceAtLeast(1)
             val shown = v * count
+            // The iris head rides the lit edge as it fills.
+            val litBars = kotlin.math.ceil(shown - EDGE_EPS).toInt().coerceAtLeast(1)
             for (i in 0 until count) {
                 val left = i * pitch
                 drawSlantBar(path, track, left, left + w, 0f, h, lean)
