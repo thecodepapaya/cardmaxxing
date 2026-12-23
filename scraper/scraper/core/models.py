@@ -338,6 +338,9 @@ class ProgrammeLoungeRow:
     effective_to: date | None
     fact_id: int | None
     created_at: datetime
+    owner_decision: str | None  # 'confirmed' | 'rejected' (0003, owner review)
+    owner_decided_at: datetime | None
+    owner_decided_by: str | None  # 'owner-review'
 
 
 @dataclass(frozen=True)
@@ -350,6 +353,9 @@ class CardProgrammeRow:
     effective_to: date | None
     fact_id: int | None
     created_at: datetime
+    owner_decision: str | None  # 'confirmed' | 'rejected' (0003, owner review)
+    owner_decided_at: datetime | None
+    owner_decided_by: str | None  # 'owner-review'
 
 
 @dataclass(frozen=True)

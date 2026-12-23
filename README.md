@@ -44,7 +44,7 @@ make api-run      # public :8080, review page 127.0.0.1:8081
 make api-test
 ```
 
-The API's runner applies `SEEDS_DIR/*.sql` only. The seed SQL is generated at the top level of `db/seeds/` (`0100`–`0140_catalog_*.sql`, `0200_lounges.sql`, `0300_sms_senders_templates.sql`; see `db/seeds/README.md`), and its subdirectories hold only inputs. The `seeds` stage of `deploy/api.Dockerfile` copies those top-level files unchanged into the image's `/app/db/seeds`; `make seeds` exports the same files to `deploy/build/seeds`, and `make api-run` points `SEEDS_DIR` at `db/seeds` directly.
+The API's runner applies `SEEDS_DIR/*.sql` only. The seed SQL is generated at the top level of `db/seeds/` (`0100`–`0140_catalog_*.sql`, `0200_lounges.sql`, `0210_lounge_seed_documents.sql`, `0300_sms_senders_templates.sql`; see `db/seeds/README.md`), and its subdirectories hold only inputs. The `seeds` stage of `deploy/api.Dockerfile` copies those top-level files unchanged into the image's `/app/db/seeds`; `make seeds` exports the same files to `deploy/build/seeds`, and `make api-run` points `SEEDS_DIR` at `db/seeds` directly.
 
 Scraper (needs `OPENROUTER_API_KEY`, `SNAPSHOT_SIGNING_KEY`, `SNAPSHOT_KEY_ID`; run the API once first so migrations exist):
 
@@ -95,6 +95,7 @@ Everything runs from `deploy/docker-compose.yml`: Postgres (named volume `pgdata
 
    `nightly.sh` runs `scraper run` and then `deploy/scripts/backup.sh`, which `pg_dump`s the database (custom format), uploads it to Object Storage as `pgdump/catalog-<UTC timestamp>.dump`, and deletes dumps older than `BACKUP_RETENTION_DAYS` (default 14). The backup runs even if the scraper failed. `nightly.sh` refuses to run the scraper if `SNAPSHOT_SIGNING_KEY` is empty. The nightly run uses the `cardcatalog-scraper:latest` image already on the VM (no rebuild); see Update below.
 8. Review page: it is published on the VM's loopback only. From your machine: `ssh -L 8081:127.0.0.1:8081 vm` then open http://localhost:8081.
+9. Confirm seeded lounges: seeded lounges stay off phones until you confirm them. On the review page open **Seeded** (http://localhost:8081/seeded), expand a programme, check each lounge against the quoted seed list, then use **Confirm** per row or **Confirm all N** per programme (**Reject** keeps a row out, **Undo** withdraws a decision). Below that, set which programme each card's lounge rule uses. The next nightly run publishes a new snapshot version with the confirmed items; the Ledger page shows each decision as `owner_review`.
 
 Restore: download a dump with `oci os object get`, then `docker compose -f deploy/docker-compose.yml --env-file deploy/.env exec -T db pg_restore -U app -d catalog --clean --if-exists < file.dump`.
 

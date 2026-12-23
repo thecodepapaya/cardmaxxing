@@ -45,6 +45,7 @@ flowchart LR
     SEED -- "applied by the API at start-up" --> PG
     PG --> API
     API --> REV
+    REV -- "owner confirms seeded lounges<br/>and card programmes (ledger rows)" --> PG
     API --- CAD
     PG -. "nightly dump" .-> OBJ
 

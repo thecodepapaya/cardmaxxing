@@ -6,7 +6,7 @@ All lists were read on **2026-12-23**. Gaps and open questions are in [db/seeds/
 
 ## What this seed is, and what it is not
 
-**Seeded lounges do not reach the phone by themselves.** The snapshot builder leaves out every lounge programme with no citation, and every lounge with no cited `programme_lounges` row (server-interfaces.md 4.4, "What is left out"). Citations come only from published facts. Every `programme_lounges` row here has `fact_id` NULL. So until the scraper has run, the catalog the phone receives has none of these lounges.
+**Seeded lounges do not reach the phone by themselves.** The snapshot builder leaves out every lounge programme with no citation, and every lounge with no cited `programme_lounges` row (server-interfaces.md 4.4). Every `programme_lounges` row here has `fact_id` NULL, so a row is cited only once the owner confirms it on the internal review page (`/seeded`, decisions.md D68) or a published fact backs it. A confirmed row is cited from `../0210_lounge_seed_documents.sql`, which this script also writes: the list's URL, the sha256 of the bytes read and the read date, with the row's `raw_name` as the quote.
 
 What the seed does give (decision P3, "a starting point before the scraper has run"):
 
@@ -16,12 +16,13 @@ What the seed does give (decision P3, "a starting point before the scraper has r
 
 `ScraperCompatibilityTest` in `test_build_seed.py` checks point 2 against the scraper's own matcher (see "Matching the scraper" below).
 
-Making seeded lounges visible before any scraper run would need a spec change: a citation built from a seed's `sources` row (url, sha256 and read date passed through as data). That is not done here. See ../GAPS.md, "Spec and scraper gaps".
+4. **Owner-confirmable rows.** Each seeded row can be confirmed or rejected by the owner on the review page; confirmed rows are published with the seed-document citation above (D68). Unconfirmed rows never are.
 
 ## Files
 
 | File | What it is |
 |---|---|
+| `../0210_lounge_seed_documents.sql` | Generated: one `seed_documents` row per list document (sha256 and read time), the citation basis for owner-confirmed rows |
 | `sources.json` | Programmes this seed defines, programmes it uses from `db/seeds/catalog` (`external_programmes`), and one entry per published list: URL, date read, sha256 of the bytes read, effective date, whether it is a primary source, and who registers the source document (`source_owner`) |
 | `lists/*.csv` | One row per listing, transcribed from the source document. Columns: `ref` (row number or lounge code in the source), `raw_name`, `raw_terminal` (the source's own terminal or platform text, nothing added), `kind`, `location_code`, `location_name`, `city`, `terminal` (normalised: `T1`, `T1B`, `PF16`, or empty), `zone`, `canonical_name` (only when the merged name differs from `raw_name`), `inferred`, `note` |
 | `build_seed.py` | Validates the inputs, merges listings into lounges, writes the two outputs below. Standard library only |

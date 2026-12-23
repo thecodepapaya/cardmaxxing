@@ -53,7 +53,7 @@ Safety for auto-publish: a fact publishes only if its quoted citation appears li
 
 ### Seed data
 
-Issuers, card products, lounge programmes, the source registry, spend categories, the sender registry, curated SMS templates and a starting lounge list come from `db/seeds/`, not from the scraper. The SQL that is loaded is generated into the top level of `db/seeds/`; hand-edited inputs live in its subdirectories. The API applies each file once at start-up; the standalone loader `db/seeds/load.sh` is idempotent. Seeded lounges reach the phone only once the scraper has published a cited listing for them (open question Q2).
+Issuers, card products, lounge programmes, the source registry, spend categories, the sender registry, curated SMS templates and a starting lounge list come from `db/seeds/`, not from the scraper. The SQL that is loaded is generated into the top level of `db/seeds/`; hand-edited inputs live in its subdirectories. The API applies each file once at start-up; the standalone loader `db/seeds/load.sh` is idempotent. Seeded lounges reach the phone once the owner confirms them on the internal review page (`/seeded`, D68), cited from the seed list they were transcribed from (`seed_documents`), or once the scraper publishes a cited listing for them. Unconfirmed seeded rows never reach the phone. The owner can also set and confirm which lounge programme a card's lounge rule series is spent at, which no document read so far states. Each owner decision is a change-ledger row (`reason = owner_review`) that makes the next nightly snapshot a new version; a later fact that disagrees opens an `owner_review_disagrees` conflict instead of overriding it.
 
 ### What the catalog contains
 
@@ -184,5 +184,5 @@ Spend, refund or reversal, payment received, statement generated, due reminder, 
 
 ## Open-sourcing later
 
-- No personal data in the repo. Test fixtures use anonymised SMS. [user-cards.md](user-cards.md) lists real card holdings and must go first (Q3).
+- No personal data in the repo. Test fixtures use anonymised SMS. [user-cards.md](user-cards.md) lists only the names of the card products the user holds; the user decided it is not sensitive and stays in the repo (D69).
 - Play Store restricts SMS permissions, which only matters if the app is distributed there.

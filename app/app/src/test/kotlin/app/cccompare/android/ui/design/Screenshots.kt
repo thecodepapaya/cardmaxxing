@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.cccompare.android.theme.CcCompareTheme
@@ -94,10 +95,14 @@ abstract class ScreenshotTest {
         variants.forEach { v ->
             scene = Scene(serial++, name, heightDp, v, content)
             composeRule.waitForIdle()
+            // Let any enter animation (animateContentSize, fades) finish even if nothing else asks for a frame.
+            composeRule.mainClock.advanceTimeBy(SETTLE_MS)
+            composeRule.waitForIdle()
             val node = composeRule.onNodeWithTag(ROOT_TAG)
             val file = File("$OUTPUT_DIR/${name}_${v.suffix}.png")
             val before = if (file.exists()) file.lastModified() else -1L
             node.captureRoboImage(file.path)
+            if (System.getenv("SHOT_DEBUG") != null) println("TREE ${name}_${v.suffix}: " + composeRule.onRoot(useUnmergedTree = true).fetchSemanticsNode().let { dump(it, "") })
             if (file.exists() && file.lastModified() != before) {
                 assertNotBlank("${file.name} (recorded)", ImageIO.read(file).let { img -> IntArray(img.width * img.height).also { img.getRGB(0, 0, img.width, img.height, it, 0, img.width) } })
             } else {
@@ -129,6 +134,8 @@ const val OUTPUT_DIR = "build/outputs/roborazzi"
 
 private const val ROOT_TAG = "screenshot-root"
 
+private const val SETTLE_MS = 2_000L
+
 /** Robolectric device for [ScreenshotTest]: a 360x800dp phone at xhdpi (2x). */
 const val PHONE_QUALIFIERS = "w360dp-h800dp-xhdpi"
 
@@ -139,3 +146,6 @@ private val variants = listOf(
     Variant("dark", dark = true, fontScale = 1f),
     Variant("light_font130", dark = false, fontScale = 1.3f),
 )
+
+private fun dump(n: androidx.compose.ui.semantics.SemanticsNode, indent: String): String =
+    "\n$indent${n.boundsInRoot} ${n.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.Text) { null }}" + n.children.joinToString("") { dump(it, "$indent ") }

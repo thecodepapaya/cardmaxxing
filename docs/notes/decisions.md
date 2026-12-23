@@ -103,6 +103,8 @@ Settled in the code and specs on 2026-12-23 while building, each checked against
 | D65 | Refines D54. A template fetched directly from the backend for one message also triggers the re-parse of other messages that are unparsed or in the review queue. | `sms/RepositoryStores.kt` (`DirectTemplateReparseTrigger`) |
 | D66 | Snapshot and template JSON is decoded strictly on the phone: unknown keys are an error and every value must have its declared JSON type (no number read from a quoted string). API envelopes around them are decoded leniently so additive server changes do not break old phones. | `core-model` `CoreJson`, `net/JsonTypeCheck.kt`, `net/ApiModels.kt` |
 | D67 | The VM's nightly scraper runs the image the CD deploy pulled and retagged (`cardcatalog-scraper:latest`); it never rebuilds on the VM. | `deploy/scripts/nightly.sh`, `.github/workflows/cd.yml` |
+| D68 | Resolves Q2 (user, 2026-12-23). The strict rule stays: nothing unverified is published automatically. The owner marks seeded lounge memberships correct (or rejects them) on the internal review page, one by one or in bulk per programme, with undo, and sets and confirms which programme a card's lounge rule series uses. Confirmed rows are published, cited from the seed list they were transcribed from (lounges) or from their rule's citations (card programmes); the decision sits on the row (`owner_decision`, `owner_decided_by = 'owner-review'`) and each action writes a change-ledger row with reason `owner_review`, so the next nightly snapshot is a new version and its changelog says "Confirmed by owner review." A later fact that disagrees opens an `owner_review_disagrees` conflict. No snapshot field was added: phones decode snapshots strictly (D66). | `db/migrations/0003_owner_review.sql`, `db/seeds/0210_lounge_seed_documents.sql`, `api/internal/review/seeded.go`, `scraper/publish/snapshot.py`, `scraper/lounges/stage.py`, server-interfaces.md 3.5 and 4.4 |
+| D69 | Resolves Q3 (user, 2026-12-23). [user-cards.md](user-cards.md) is not sensitive (it holds card product names only) and stays in the repo, including when it is open-sourced. | `docs/notes/user-cards.md` |
 
 ## Reversed
 
@@ -127,8 +129,6 @@ Added by the main session on 2026-12-23 to use spare build capacity when the use
 | # | Question | Why it matters |
 |---|---|---|
 | Q1 | Where is the six-month clock for D50 kept? Working assumption: on the phone, since the server never learns which templates matched. The server keeps every template; the phone stops trying one after six months without a match but keeps it for re-parsing old messages. | The user has not confirmed this reading. |
-| Q2 | Seeded lounges (P3) do not reach the phone until the scraper has published lounge listing facts for them, because the snapshot leaves out anything without a citation. Keep this strict, or publish seeded lounges marked unverified? | Until then the phone shows no lounges for a programme the scraper has not yet read. |
-| Q3 | [user-cards.md](user-cards.md) lists the user's real card holdings. It must be removed (and kept out of history) before the repo is open-sourced. When, and should it move out of the repo now? | Conflicts with "no personal data in the repo". |
 | Q4 | Open check: does Google's ML Kit GenAI library (`com.google.mlkit:genai-prompt`, used for the on-device LLM) send its own usage data to Google? Not verified. | SMS text must not leave the phone except as D32 allows. |
 
 ## Resolved questions
@@ -139,6 +139,8 @@ Added by the main session on 2026-12-23 to use spare build capacity when the use
 | Which Yes Bank card? | Uni Card, a Yes Bank credit card. |
 | Phones without an on-device LLM? | Backend templating (D32). No bundled LLM. |
 | How is the review page protected? | Runs on the VM only for now (D13). |
+| Q2: keep seeded lounges strict, or publish them marked unverified? | Strict, plus owner confirmation on the review page (D68, 2026-12-23). |
+| Q3: does user-cards.md have to leave the repo before open-sourcing? | No: it is only card names, not sensitive (D69, 2026-12-23). |
 | Flutter or Kotlin? | Kotlin with Jetpack Compose (D25). |
 | Same model for scraper and templating? | Yes, `gpt-6-luna` through OpenRouter (D31). |
 | Which accounts get balance tracking? | As many as can be detected (D37). |

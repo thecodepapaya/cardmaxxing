@@ -22,7 +22,9 @@ Starts everything it needs and removes it again:
 
 then loads synthetic entities and sources (fixtures/e2e_seed.sql), runs the
 scraper's nightly command twice, and checks the catalog, ledger, template and
-review behaviour end to end. Nothing here calls a real model or a real issuer.
+review behaviour end to end, including owner review of seeded lounges (a seeded lounge
+is absent until confirmed on the review page, then present, cited from its seed
+document, in a new signed snapshot). Nothing here calls a real model or a real issuer.
 
 Usage:  tests/e2e/run.sh [--keep] [--allow-incomplete] [--pg-image IMAGE]
 
@@ -112,7 +114,7 @@ LOUNGE_RULE = {
     "delivery": "swipe", "reward_description": None,
 }
 REVIEW_PATHS = ["/", "/conflicts", "/ledger", "/runs", "/signals", "/snapshots",
-                "/templates?status=candidate"]
+                "/templates?status=candidate", "/seeded"]
 
 
 # ---------------------------------------------------------------------------
@@ -1232,6 +1234,89 @@ def phase_api(ctx: Ctx) -> None:
           needs=["I5"])
 
 
+def phase_owner_review(ctx: Ctx) -> None:
+    """Seeded lounges reach the snapshot only after the owner confirms them (D68)."""
+    r = ctx.report
+    s = ctx.schemas
+    pick: dict[str, Any] = {}
+
+    def served_latest(c: httpx.Client) -> tuple[dict, dict]:
+        meta = c.get(ctx.public + "/v1/catalog/latest").json()
+        resp = c.get(ctx.public + meta["url"])
+        body = resp.content
+        check(len(body) == meta["size_bytes"], "byte count != size_bytes")
+        digest = hashlib.sha256(body).digest()
+        check(digest.hex() == meta["sha256"], "sha256 of served bytes != envelope")
+        pk = Ed25519PublicKey.from_public_bytes(base64.b64decode(ctx.key["public_key_base64"]))
+        pk.verify(base64.b64decode(meta["signature"]), digest)  # raises if it does not verify
+        doc = json.loads(body)
+        s.catalog(doc)
+        return meta, doc
+
+    def absent() -> None:
+        row = q1(ctx.dsn, """
+            SELECT programme_id, count(*) AS n FROM programme_lounges
+             GROUP BY programme_id
+            HAVING bool_and(fact_id IS NULL AND owner_decision IS NULL)
+             ORDER BY count(*), programme_id LIMIT 1""")
+        check(row is not None, "no seeded programme without facts or decisions")
+        pick["programme"], pick["n"] = row["programme_id"], row["n"]
+        pick["lounges"] = {x["lounge_id"] for x in q(
+            ctx.dsn, "SELECT lounge_id FROM programme_lounges WHERE programme_id = %s",
+            (row["programme_id"],))}
+        with http_client() as c:
+            meta, doc = served_latest(c)
+            page = c.get(ctx.internal + "/seeded")
+        pick["version"] = meta["snapshot_version"]
+        check(not pick["lounges"] & {x["id"] for x in doc["lounges"]},
+              "a seeded, unconfirmed lounge is in the snapshot")
+        check(pick["programme"] not in {g["id"] for g in doc["lounge_programmes"]},
+              "a programme backed only by unconfirmed seed rows is in the snapshot")
+        check(page.status_code == 200 and pick["programme"] in page.text,
+              f"/seeded -> {page.status_code}, programme not listed")
+    r.run("O1", "seeded lounges are absent from the snapshot before owner confirmation",
+          absent, needs=["A2"])
+
+    def confirm() -> None:
+        with http_client() as c:
+            forged = c.post(ctx.internal + f"/seeded/programmes/{pick['programme']}/confirm",
+                            headers={"Origin": "http://evil.example"})
+            check(forged.status_code == 403, f"cross-origin bulk confirm -> {forged.status_code}")
+            resp = c.post(ctx.internal + f"/seeded/programmes/{pick['programme']}/confirm",
+                          data={"note": "e2e owner review"})
+        check(resp.status_code == 303, f"bulk confirm -> {resp.status_code} {resp.text[:200]}")
+        rows = q(ctx.dsn, "SELECT change_kind, entity_id, snapshot_version FROM change_ledger "
+                 "WHERE reason = 'owner_review' ORDER BY id")
+        check(len(rows) == pick["n"] and all(x["change_kind"] == "owner_confirmed" and
+                                             x["snapshot_version"] is None for x in rows),
+              f"owner review ledger rows: {rows}")
+    r.run("O2", "bulk confirm on the review page writes one owner_review ledger row per row; "
+          "cross-origin POST refused", confirm, needs=["O1"])
+
+    def published() -> None:
+        run_scraper(ctx, "run-owner-review")
+        with http_client() as c:
+            meta, doc = served_latest(c)
+        check(meta["snapshot_version"] > pick["version"],
+              f"no new snapshot version after confirmation ({meta['snapshot_version']})")
+        got = {x["id"]: x for x in doc["lounges"] if x["id"] in pick["lounges"]}
+        check(set(got) == pick["lounges"], f"confirmed lounges missing: {pick['lounges'] - set(got)}")
+        seed = {x["document_sha256"] for x in q(ctx.dsn, "SELECT document_sha256 FROM seed_documents")}
+        for x in got.values():
+            check(pick["programme"] in x["programme_ids"], f"{x['id']} programme_ids {x['programme_ids']}")
+            check(any(cit["document_sha256"] in seed for cit in x["citations"]),
+                  f"{x['id']} not cited from its seed document: {x['citations']}")
+        entries = [e for e in doc["changelog"] if e["entity"] == "lounge" and e["id"] in got]
+        check(entries and all(e["reason"] == "review_approved" and
+                              e["summary"].endswith("Confirmed by owner review.") for e in entries),
+              f"changelog for confirmed lounges: {entries[:2]}")
+        unstamped = q1(ctx.dsn, "SELECT count(*) AS n FROM change_ledger "
+                       "WHERE snapshot_version IS NULL")["n"]
+        check(unstamped == 0, f"{unstamped} ledger rows left without a snapshot version")
+    r.run("O3", "after confirmation the next scraper run publishes a new signed snapshot "
+          "version with the lounges, cited from their seed document", published, needs=["O2"])
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--keep", action="store_true", help="keep logs and binaries (not containers)")
@@ -1250,6 +1335,7 @@ def main(argv: list[str] | None = None) -> int:
         phase_infrastructure(ctx)
         phase_nightly(ctx)
         phase_api(ctx)
+        phase_owner_review(ctx)
     except KeyboardInterrupt:
         print("interrupted; cleaning up", file=sys.stderr)
         stack.close()

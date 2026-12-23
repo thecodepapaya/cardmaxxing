@@ -12,9 +12,12 @@ The SQL that loaders apply sits at the top level and is generated. The hand-edit
 |---|---|---|
 | `0100_catalog_spend_categories.sql` … `0140_catalog_sources.sql` | `catalog/catalog_seed.json` | `catalog/seedtool.py generate` |
 | `0200_lounges.sql` | `lounges/sources.json`, `lounges/lists/*.csv` | `lounges/build_seed.py` |
+| `0210_lounge_seed_documents.sql` | `lounges/sources.json` (each list's `url`, `document_sha256`, `retrieved_on`) | `lounges/build_seed.py` |
 | `0300_sms_senders_templates.sql` | `templates/` (`senders.json`, `library/*.json`), `templates-more/banks/` and `templates-more/cards/` (`senders.json`, `templates/*.json`) | `build.py` |
 
-The order matters: the lounge seed needs the catalog's lounge programmes and sources, and the SMS seed needs the catalog's issuers. Each of them raises a clear error if loaded too early.
+The order matters: the lounge seed needs the catalog's lounge programmes and sources, `0210` needs the sources of both and migration `0003`, and the SMS seed needs the catalog's issuers.
+
+Seeded lounges are not published on their own. The owner confirms them on the internal review page (`/seeded`; top-level README, deploy step 9), and a confirmed row is cited from its `seed_documents` row (decisions.md D68, server-interfaces.md 4.4). Each of them raises a clear error if loaded too early.
 
 | Other file | What it is |
 |---|---|
