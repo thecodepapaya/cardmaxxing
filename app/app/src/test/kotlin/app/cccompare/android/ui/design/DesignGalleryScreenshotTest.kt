@@ -1,0 +1,27 @@
+package app.cccompare.android.ui.design
+
+import android.app.Application
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Renders every page of the component gallery (ui/design/Gallery.kt) in light, dark and at font scale 1.3.
+ * Record with `./gradlew :app:recordRoborazziDebug --tests '*DesignGalleryScreenshotTest*'`;
+ * PNGs: app/build/outputs/roborazzi/gallery_<page>_<variant>.png.
+ *
+ * Template for screen agents: copy this class, keep the three annotations, call [captureVariants] with your screen
+ * composable fed from a preview state.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = PHONE_QUALIFIERS, application = Application::class)
+class DesignGalleryScreenshotTest {
+
+    @Test
+    fun galleryPages() {
+        DesignGallery.pages.forEach { (name, page) -> captureVariants("gallery_$name") { page() } }
+    }
+}

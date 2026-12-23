@@ -1,7 +1,9 @@
 package app.cccompare.android.ui
 
 import app.cccompare.android.ui.preview.FakeData
+import app.cccompare.android.ui.preview.FakeUiSource
 import app.cccompare.android.ui.source.BackfillProgress
+import app.cccompare.android.ui.source.MerchantCategories
 import app.cccompare.android.ui.source.RepositoryUiSource
 import app.cccompare.android.ui.source.SetupProgress
 import app.cccompare.android.ui.source.UiHooks
@@ -34,6 +36,7 @@ import app.cccompare.core.model.RawSms
 import app.cccompare.core.model.RawSmsId
 import app.cccompare.core.model.ReviewItem
 import app.cccompare.core.model.ReviewReason
+import app.cccompare.core.model.Refund
 import app.cccompare.core.model.Spend
 import app.cccompare.core.model.StatementGenerated
 import app.cccompare.core.model.catalog.CatalogSnapshot
@@ -63,7 +66,9 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /** In-memory [UiStore]; writes update the flows and are recorded. */
@@ -136,10 +141,17 @@ class RepositoryUiSourceTest {
         DefaultBenefitsEngine().evaluate(c, i, days, e, asOf)
     }
 
-    private fun source(store: UiStore, hooks: UiHooks, scope: CoroutineScope, today: Flow<LocalDate> = flowOf(FakeData.TODAY)) = RepositoryUiSource(
+    private fun source(
+        store: UiStore,
+        hooks: UiHooks,
+        scope: CoroutineScope,
+        today: Flow<LocalDate> = flowOf(FakeData.TODAY),
+        merchantCategories: MerchantCategories? = null,
+    ) = RepositoryUiSource(
         store = store, hooks = hooks, deduplicator = countingDedup, balanceTracker = DefaultBalanceTracker(),
         cycleEstimator = DefaultBillingCycleEstimator(), benefitsEngine = recordingEngine, templateEngine = DefaultTemplateEngine(),
         scrubber = RuleScrubber(), onDeviceLlm = NoLlm, scope = scope, clock = clock, today = today,
+        merchantCategories = merchantCategories,
     )
 
     /** Three synthetic statement SMS on the 5th: the estimator must find statement day 5. */
@@ -277,5 +289,60 @@ class RepositoryUiSourceTest {
         assertEquals(1, ev.count)
         assertEquals(FakeData.NOW, ev.occurredAt)
         assertEquals(BenefitType.RAILWAY_LOUNGE, ev.benefitType)
+    }
+
+    // ---------------------------------------------------------------- merchant categories (P1)
+
+    private class RecordingCategories : MerchantCategories {
+        val calls = mutableListOf<Pair<String, String?>>()
+        override suspend fun setCategory(merchantKey: String, category: String?): Int {
+            require(category == null || category in setOf("dining", "groceries", "travel")) { "unknown category" }
+            calls += merchantKey to category
+            return 1
+        }
+    }
+
+    @Test fun spendCategoriesAreTheInstalledCatalogs() = runTest(UnconfinedTestDispatcher()) {
+        val hooks = FakeHooks()
+        val s = source(FakeUiStore(FakeData.instruments, FakeData.events), hooks, backgroundScope)
+        assertEquals(listOf("dining", "groceries", "travel"), s.spendCategories.first().map { it.id })
+        hooks.catalog.value = null
+        assertEquals(emptyList<String>(), s.spendCategories.first().map { it.id })
+    }
+
+    @Test fun settingATransactionsCategoryCorrectsItsMerchant() = runTest(UnconfinedTestDispatcher()) {
+        val categories = RecordingCategories()
+        val s = source(FakeUiStore(FakeData.instruments, FakeData.events), FakeHooks(), backgroundScope, merchantCategories = categories)
+
+        assertTrue(s.setMerchantCategory(EventId("sms:a2:0"), "dining"))
+        assertTrue(s.setMerchantCategory(EventId("sms:a3:0"), null))
+        assertEquals(listOf("acme store" to "dining", "acme store" to null), categories.calls)
+
+        // Not a transaction with a merchant, or not there: nothing is stored.
+        assertFalse(s.setMerchantCategory(EventId("sms:a4:0"), "dining"))
+        assertFalse(s.setMerchantCategory(EventId("sms:none:0"), "dining"))
+        assertEquals(2, categories.calls.size)
+
+        try {
+            s.setMerchantCategory(EventId("sms:a2:0"), "not-a-category")
+            fail("unknown category accepted")
+        } catch (expected: IllegalArgumentException) {
+        }
+    }
+
+    @Test fun theFakeSourceRecategorisesEveryTransactionOfTheMerchant() = runTest(UnconfinedTestDispatcher()) {
+        val fake = FakeUiSource()
+        assertEquals(listOf("dining", "groceries", "travel"), fake.spendCategories.first().map { it.id })
+        assertTrue(fake.setMerchantCategory(EventId("sms:a2:0"), "dining"))
+        val acme = fake.events.value.filter { (it as? Spend)?.merchantKey == "acme store" || (it as? Refund)?.merchantKey == "acme store" }
+        assertEquals(2, acme.size)
+        assertTrue(acme.all { (it as? Spend)?.category ?: (it as Refund).category == "dining" })
+        assertEquals("category sms:a2:0 dining", fake.actions.last())
+        assertFalse(fake.setMerchantCategory(EventId("sms:a4:0"), "dining"))
+        try {
+            fake.setMerchantCategory(EventId("sms:a2:0"), "not-a-category")
+            fail("unknown category accepted")
+        } catch (expected: IllegalArgumentException) {
+        }
     }
 }
