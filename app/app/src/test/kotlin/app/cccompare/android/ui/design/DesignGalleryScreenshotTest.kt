@@ -22,6 +22,6 @@ class DesignGalleryScreenshotTest {
 
     @Test
     fun galleryPages() {
-        DesignGallery.pages.forEach { (name, page) -> captureVariants("gallery_$name") { page() } }
+        DesignGallery.pages.forEach { (name, page) -> captureVariants("gallery_$name", heightDp = if (name == "8_screen") 800 else 1000) { page() } }
     }
 }

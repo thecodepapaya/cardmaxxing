@@ -71,7 +71,7 @@ fun <T> CardGroup(
 ) {
     CcCard(modifier, contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
         items.forEachIndexed { i, item ->
-            if (i > 0) Hairline(Modifier.padding(start = dividerInset))
+            if (i > 0) Hairline(Modifier.padding(start = dividerInset, end = Spacing.lg))
             row(item)
         }
     }

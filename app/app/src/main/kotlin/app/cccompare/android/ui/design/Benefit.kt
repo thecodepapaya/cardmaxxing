@@ -52,10 +52,10 @@ fun BenefitCard(
             StatusChip(status, tone = statusTone)
         }
         if (headline != null || usage != null) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                headline?.let { Text(it, style = CcTheme.numbers.large, color = MaterialTheme.colorScheme.onSurface) }
+            Row {
+                headline?.let { Text(it, Modifier.alignByBaseline(), style = CcTheme.numbers.large, color = MaterialTheme.colorScheme.onSurface) }
                 if (headline != null && usage != null) Spacer(Modifier.width(Spacing.sm))
-                usage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                usage?.let { Text(it, Modifier.alignByBaseline(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
         Text(explanation, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -151,17 +151,17 @@ fun ThresholdProgress(
         },
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
-                MoneyText(spent, style = CcTheme.numbers.row)
-                Text(" of ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                MoneyText(threshold, style = CcTheme.numbers.small.copy(fontSize = MaterialTheme.typography.bodyMedium.fontSize), tone = AmountTone.Muted)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f)) {
+                MoneyText(spent, Modifier.alignByBaseline(), style = CcTheme.numbers.row)
+                Text(" of ", Modifier.alignByBaseline(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                MoneyText(threshold, Modifier.alignByBaseline(), style = CcTheme.numbers.small.copy(fontSize = MaterialTheme.typography.bodyMedium.fontSize), tone = AmountTone.Muted)
             }
             if (met) StatusChip("Met", tone = Tone.Positive, icon = CcIcons.Check)
             else if (remaining != null) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    MoneyText(remaining, style = CcTheme.numbers.small, color = MaterialTheme.colorScheme.primary)
-                    Text(" to go", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                Row {
+                    MoneyText(remaining, Modifier.alignByBaseline(), style = CcTheme.numbers.small, color = MaterialTheme.colorScheme.primary)
+                    Text(" to go", Modifier.alignByBaseline(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
         }

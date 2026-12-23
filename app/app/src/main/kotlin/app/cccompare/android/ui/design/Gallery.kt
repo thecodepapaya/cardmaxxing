@@ -190,7 +190,10 @@ fun ControlsPage() = Page {
 }
 
 @Composable
-fun SheetPage() = Page {
+fun SheetPage() = androidx.compose.foundation.layout.Box(
+    Modifier.fillMaxWidth().height(760.dp).background(MaterialTheme.colorScheme.scrim.copy(alpha = if (CcTheme.colors.isDark) 0.6f else 0.32f)),
+    contentAlignment = androidx.compose.ui.Alignment.BottomCenter,
+) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = Radii.xl, topEnd = Radii.xl)).background(CcTheme.colors.card).padding(top = Spacing.lg),
     ) {

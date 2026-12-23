@@ -116,7 +116,7 @@ fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 @Composable
 private fun RowScope.ButtonContent(text: String, icon: ImageVector?, loading: Boolean) {
     if (loading) {
-        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = androidx.compose.material3.LocalContentColor.current)
+        Spinner(Modifier.size(18.dp), color = androidx.compose.material3.LocalContentColor.current)
         Spacer(Modifier.width(Spacing.sm))
     } else if (icon != null) {
         Icon(icon, contentDescription = null, Modifier.size(18.dp))
@@ -278,3 +278,16 @@ fun IconTile(icon: ImageVector, modifier: Modifier = Modifier, tone: Tone = Tone
 /** Makes a row one touch target when [onClick] is set; [label] is what TalkBack announces as the action. */
 internal fun Modifier.rowClick(onClick: (() -> Unit)?, label: String?): Modifier =
     if (onClick == null) this else clickable(onClickLabel = label, onClick = onClick)
+
+/**
+ * Small working indicator, only inside a button that is busy or a running step; never centred on a screen (use a
+ * skeleton). Static when motion is reduced, so previews and screenshots settle.
+ */
+@Composable
+fun Spinner(modifier: Modifier = Modifier, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary) {
+    if (app.cccompare.android.theme.LocalReduceMotion.current) {
+        CircularProgressIndicator(progress = { 0.3f }, modifier = modifier, strokeWidth = 2.dp, color = color, trackColor = CcTheme.colors.track)
+    } else {
+        CircularProgressIndicator(modifier, strokeWidth = 2.dp, color = color, trackColor = CcTheme.colors.track)
+    }
+}

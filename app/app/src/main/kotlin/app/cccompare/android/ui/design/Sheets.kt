@@ -146,9 +146,7 @@ fun StepRow(label: String, status: StepStatus, modifier: Modifier = Modifier, de
             when (status) {
                 StepStatus.Done -> Icon(CcIcons.CheckCircle, "Done", Modifier.size(22.dp), tint = CcTheme.colors.positive)
                 StepStatus.Failed -> Icon(CcIcons.Alert, "Failed", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.error)
-                StepStatus.Running -> androidx.compose.material3.CircularProgressIndicator(
-                    Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary, trackColor = CcTheme.colors.track,
-                )
+                StepStatus.Running -> Spinner(Modifier.size(18.dp), color = MaterialTheme.colorScheme.primary)
                 StepStatus.Todo, StepStatus.Skipped -> Box(
                     Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
                 )

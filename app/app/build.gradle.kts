@@ -75,6 +75,9 @@ android {
         // All the properties are listed in app/README.md.
         buildConfigField("String", "API_BASE_URL", quoted(prop("ccApiBaseUrl", "http://10.0.2.2:8080")))
         buildConfigField("String", "APP_TOKEN", quoted(prop("ccAppToken", "")))
+
+        // Instrumented tests (src/androidTest, see its README): each test in its own process through the orchestrator.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -103,6 +106,8 @@ android {
     // ML Kit GenAI Prompt adapter (Gemini Nano through AICore) for the llm package.
     sourceSets {
         named("main") { kotlin.srcDir("src/mlkit/kotlin") }
+        // The published catalog test vectors (signed with the test key), read by the instrumented tests as assets.
+        named("androidTest") { assets.srcDir("../../docs/specs/fixtures") }
     }
 
     lint {
@@ -114,6 +119,8 @@ android {
         unitTests.isReturnDefaultValues = true
         // Robolectric (screenshot tests) needs merged resources and the manifest.
         unitTests.isIncludeAndroidResources = true
+        // One process per instrumented test, so a test can prove state survives a process restart.
+        execution = "ANDROIDX_TEST_ORCHESTRATOR"
     }
 }
 
@@ -170,6 +177,19 @@ dependencies {
     testImplementation(libs.roborazzi.compose)
     debugImplementation(libs.compose.ui.test.manifest)
     robolectricRuntime(libs.robolectric.android.all)
+
+    // Instrumented tests on an emulator (src/androidTest).
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.uiautomator)
+    androidTestImplementation(libs.junit4)
+    androidTestImplementation(libs.kotlinx.coroutines.test)
+    androidTestImplementation(libs.work.testing)
+    androidTestImplementation(libs.mockwebserver3)
+    androidTestUtil(libs.androidx.test.orchestrator)
+    androidTestUtil(libs.androidx.test.services)
 }
 
 val robolectricDepsDir = layout.buildDirectory.dir("robolectric-deps")
