@@ -112,7 +112,7 @@ fun HomeScreen(
             !state.hasInstruments -> item(key = "empty", contentType = "empty") {
                 EmptyState(
                     title = "Your dashboard fills in from bank SMS",
-                    body = "Cards and accounts appear as their messages arrive. Pick the cards you hold to see lounge visits and other benefits here.",
+                    body = "Cards and accounts appear as their messages arrive. Pick the cards you hold to see lounge visits and other benefits\u00A0here.",
                     icon = CcIcons.Cards,
                     actionLabel = "Add your cards",
                     onAction = onOpenCards,
@@ -136,7 +136,7 @@ private fun LazyListScope.populated(
         item(key = "catalog-pending", contentType = "banner") {
             Banner(
                 title = "Benefits arrive with the card catalog",
-                body = "It downloads on its own. Dues and balances below already work from your SMS.",
+                body = "It downloads on its own. Dues and balances below already work from your\u00A0SMS.",
                 tone = Tone.Neutral,
                 icon = CcIcons.Sparkle,
                 modifier = Modifier.animateItem().gutter(),
@@ -307,8 +307,8 @@ private fun BenefitsEmptyCard(hasNewCards: Boolean, onOpenCards: () -> Unit, mod
             Text("No benefits to count yet", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
         }
         Text(
-            if (hasNewCards) "Tell us which card each detected card is. Lounge visits and other quotas then show up here."
-            else "Lounge visits and other quotas show up here for cards matched to a product.",
+            if (hasNewCards) "Match each detected card to its product, and lounge visits and other quotas appear\u00A0here."
+            else "Lounge visits and other quotas appear here for cards matched to a\u00A0product.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

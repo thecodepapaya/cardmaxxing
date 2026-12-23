@@ -170,7 +170,7 @@ private fun LazyListScope.newCardsSection(state: CardsUiState, onSetUp: (Instrum
                 )
             }
             CardGroup(rows) { row -> NewCardRow(row, state.catalogReady) { onSetUp(row) } }
-            Text(
+            if (state.catalogReady) Text(
                 "Choose each card's product so its benefits and lounge visits can be counted.",
                 Modifier.padding(horizontal = Spacing.xs),
                 style = MaterialTheme.typography.bodySmall,
@@ -197,7 +197,7 @@ private fun LazyListScope.hiddenSection(rows: List<InstrumentRow>, expanded: Boo
         item(key = "group-hidden", contentType = "hidden-group") {
             CardGroup(rows, Modifier.animateItem().gutter(), dividerInset = Spacing.lg + 44.dp + Spacing.md) { row ->
                 ListRow(
-                    headline = row.name,
+                    headline = if (row.kind == InstrumentKind.BANK_ACCOUNT) row.name else row.title,
                     supporting = row.detail.ifBlank { null },
                     leading = { Leading(row, blank = true) },
                     trailing = { TextAction("Restore", { onRestore(row.id) }) },
@@ -278,11 +278,12 @@ private fun InstrumentRowView(row: InstrumentRow, onClick: () -> Unit) {
 private fun NewCardRow(row: InstrumentRow, catalogReady: Boolean, onClick: () -> Unit) {
     ListRow(
         headline = row.title,
-        supporting = listOfNotNull(row.foundOn?.let { "Found $it" }, "waiting for catalog".takeUnless { catalogReady }).joinToString(" · "),
+        supporting = row.foundOn?.let { "Found $it" },
         leading = { Leading(row, blank = true) },
         trailing = if (catalogReady) {
             {
-                Text("Set up", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                // Inset so its right edge lines up with the chevrons of the rows below.
+                Text("Set up", Modifier.padding(end = Spacing.xs), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1)
             }
         } else null,
         showChevron = !catalogReady,

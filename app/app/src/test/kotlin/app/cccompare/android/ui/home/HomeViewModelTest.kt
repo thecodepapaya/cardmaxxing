@@ -1,0 +1,68 @@
+package app.cccompare.android.ui.home
+
+import app.cccompare.android.ui.preview.FakeData
+import app.cccompare.android.ui.preview.FakeUiSource
+import app.cccompare.android.ui.source.UiEnv
+import app.cccompare.android.ui.source.UiSource
+import app.cccompare.core.model.Event
+import java.io.IOException
+import java.time.Clock
+import java.time.ZoneOffset
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class HomeViewModelTest {
+    private val dispatcher = UnconfinedTestDispatcher()
+    private val clock = Clock.fixed(FakeData.NOW, ZoneOffset.UTC)
+
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    /** A source whose events flow fails until [failing] is cleared. */
+    private class FlakySource(private val fake: FakeUiSource = FakeUiSource()) : UiSource by fake {
+        var failing = true
+        override val events: Flow<List<Event>> = flow {
+            if (failing) throw IOException("database unavailable")
+            emitAll(fake.events)
+        }
+    }
+
+    @Test fun initialStateIsLoadingWithTheDate() {
+        val vm = HomeViewModel(UiEnv(FakeUiSource(), clock))
+        assertTrue(vm.state.value.loading)
+        assertEquals("Wednesday, 23 December", vm.state.value.dateLine)
+    }
+
+    @Test fun failureShowsErrorAndRetryRecovers() = runTest(dispatcher) {
+        val source = FlakySource()
+        val vm = HomeViewModel(UiEnv(source, clock))
+        backgroundScope.launch(dispatcher) { vm.state.collect {} }
+
+        assertFalse(vm.state.value.loading)
+        assertEquals(HomeViewModel.LOAD_ERROR, vm.state.value.error)
+        assertEquals("Wednesday, 23 December", vm.state.value.dateLine)
+
+        source.failing = false
+        vm.retry()
+        assertNull(vm.state.value.error)
+        assertFalse(vm.state.value.loading)
+        assertEquals(4, vm.state.value.headline?.available)
+    }
+}

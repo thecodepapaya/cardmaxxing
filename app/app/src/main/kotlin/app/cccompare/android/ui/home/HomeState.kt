@@ -147,7 +147,7 @@ object HomePresenter {
                 available = t.available,
                 explanation = t.explanation,
                 byCard = cards,
-                unit = noun(t.benefitType, t.available),
+                unit = noWidow(noun(t.benefitType, t.available)),
                 summary = when {
                     t.available <= 0 -> "None available right now"
                     cards.size == 1 -> "On 1 card"
@@ -206,7 +206,7 @@ object HomePresenter {
     private fun attention(newCards: List<String>, reviewCount: Int, needsSetup: Int): List<AttentionRow> = buildList {
         if (newCards.isNotEmpty()) add(
             if (newCards.size == 1) AttentionRow(AttentionKind.NEW_CARD, newCards.single(), noWidow("New card · choose which one it is"))
-            else AttentionRow(AttentionKind.NEW_CARD, "${newCards.size} new cards detected", noWidow("Choose which product each one is")),
+            else AttentionRow(AttentionKind.NEW_CARD, "${newCards.size} new cards detected", noWidow("Match each one to its product")),
         )
         if (reviewCount > 0) add(
             AttentionRow(
@@ -232,13 +232,11 @@ object HomePresenter {
         return if (i <= 0) text else text.substring(0, i) + NBSP + text.substring(i + 1)
     }
 
-    /** `Lakeshore Harbor Credit x7720`: keeps the last word with the digits, so a wrap never strands ` x7720`. */
+    /** `Lakeshore Harbor Credit x7720`: keeps the digits on the same line as the word before them. */
     internal fun keepLast4(name: String): String {
         val i = name.lastIndexOf(" x")
-        if (i <= 0 || name.substring(i + 2).any { !it.isDigit() }) return name
-        val j = name.lastIndexOf(' ', i - 1)
-        val head = if (j < 0) name.substring(0, i) else name.substring(0, j) + NBSP + name.substring(j + 1, i)
-        return head + NBSP + name.substring(i + 1)
+        if (i <= 0 || name.length == i + 2 || name.substring(i + 2).any { !it.isDigit() }) return name
+        return name.substring(0, i) + NBSP + name.substring(i + 1)
     }
 
     /** The reason part of an entitlement explanation (`… on {card}: {reason}`), capitalised; the whole text otherwise. */

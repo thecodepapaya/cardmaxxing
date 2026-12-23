@@ -1,6 +1,7 @@
 package app.cccompare.android.ui.review
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -16,10 +19,12 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -27,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -48,6 +54,8 @@ import app.cccompare.android.ui.design.IconAction
 import app.cccompare.android.ui.design.colors
 import app.cccompare.android.ui.design.EmptyState
 import app.cccompare.android.ui.design.ErrorState
+import app.cccompare.android.ui.design.Hairline
+import app.cccompare.android.ui.design.Spinner
 import app.cccompare.android.ui.design.PreviewSurface
 import app.cccompare.android.ui.design.PrimaryButton
 import app.cccompare.android.ui.design.ScreenScaffold
@@ -129,7 +137,7 @@ fun ReviewScreen(
             state.items.isEmpty() -> item(key = "empty", contentType = "empty") {
                 EmptyState(
                     title = "Nothing to review",
-                    body = "Bank messages the app can't read on its own land here, so you can decide what to do with them.",
+                    body = "When a bank message can't be read on its own, it shows up here for you to check. Nothing is sent without your OK.",
                     icon = CcIcons.CheckCircle,
                     modifier = Modifier.animateItem().padding(top = Spacing.xxxl),
                 )
@@ -186,7 +194,11 @@ internal fun ReviewCard(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    CcCard(modifier, spacing = Spacing.md) {
+    CcCard(
+        modifier,
+        contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg, bottom = if (row.canSend) Spacing.xs else Spacing.lg),
+        spacing = Spacing.md,
+    ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             Column(
                 Modifier.weight(1f).padding(top = Spacing.xxs).semantics(mergeDescendants = true) { heading() },
@@ -196,24 +208,46 @@ internal fun ReviewCard(
                 Text(row.meta, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
             }
             // Pulled into the card padding so the glyph lines up with the text edge; the 48dp target stays whole.
-            IconAction(
-                CcIcons.Close,
-                "Dismiss message from ${row.senderName}",
-                onDismiss,
-                Modifier.offset(x = Spacing.md, y = -Spacing.md),
-            )
+            CompositionLocalProvider(LocalContentColor provides CcTheme.colors.inkFaint) {
+                IconAction(
+                    CcIcons.Close,
+                    "Dismiss message from ${row.senderName}",
+                    onDismiss,
+                    Modifier.offset(x = Spacing.md, y = -Spacing.md),
+                )
+            }
         }
         MessageText(row.body)
         StatusLine(row)
         if (row.canSend) {
-            SecondaryButton(
-                if (preparing) "Scrubbing on this phone" else "Check and send",
-                onPreview,
-                Modifier.fillMaxWidth().padding(top = Spacing.xxs),
-                loading = preparing,
-                icon = CcIcons.Send,
-            )
+            Hairline(Modifier.padding(top = Spacing.xxs))
+            SendFooter(preparing, onPreview)
         }
+    }
+}
+
+/**
+ * The card's one action, as a quiet full-width footer: accent glyph and label, chevron at the end. Calmer than a
+ * stack of outlined buttons when several messages are ready; the whole 52dp strip is the touch target.
+ */
+@Composable
+private fun SendFooter(preparing: Boolean, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(Radii.md))
+            .clickable(enabled = !preparing, role = Role.Button, onClickLabel = "Check the scrubbed text", onClick = onClick)
+            .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (preparing) Spinner(Modifier.size(18.dp), color = accent) else Icon(CcIcons.Send, null, Modifier.size(18.dp), tint = accent)
+        Spacer(Modifier.width(Spacing.md))
+        Text(
+            if (preparing) "Scrubbing on this phone…" else "Check and send",
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (preparing) MaterialTheme.colorScheme.onSurfaceVariant else accent,
+        )
+        Icon(CcIcons.ChevronRight, null, Modifier.size(18.dp), tint = CcTheme.colors.inkFaint)
     }
 }
 
@@ -318,7 +352,8 @@ internal fun ReviewSkeleton() {
                 }
                 Box(Modifier.fillMaxWidth().height(72.dp).skeleton(RoundedCornerShape(Radii.md)))
                 SkeletonLine(0.7f, height = 10.dp)
-                Box(Modifier.fillMaxWidth().height(48.dp).skeleton(CardShape))
+                Hairline()
+                SkeletonLine(0.38f, Modifier.padding(bottom = Spacing.xs), height = 14.dp)
             }
         }
     }

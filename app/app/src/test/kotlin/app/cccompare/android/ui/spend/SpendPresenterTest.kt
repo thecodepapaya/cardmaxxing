@@ -80,6 +80,8 @@ class SpendPresenterTest {
         assertEquals("Harbor ··7720", s.cardLabel)
         assertEquals("UPI on Lakeshore Harbor ··7720 · 1 – 23 Dec · 1 spend", s.heroCaption)
         assertEquals("Meridian account ··778", SpendPresenter.cardLabel(app.cccompare.android.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = true))
+        assertEquals("Meridian ··778", SpendPresenter.cardLabel(app.cccompare.android.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = false))
+        assertEquals("Harbor ··7720", build().byCard.first { it.key == f.HARBOR.value }.label)
         assertEquals("Northwind credit card ··9087", SpendPresenter.cardLabel(app.cccompare.android.ui.common.Names(f.catalog, f.instruments), f.NEW_CARD, medium = false))
         assertEquals("UPI", s.railLabel)
         assertTrue(s.filtered)

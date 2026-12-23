@@ -58,7 +58,9 @@ class T4InboxBackfillTest {
         android.util.Log.i(It.TAG, "inbox as the app reads it: ${visible.map { "${it.rowId}:${it.sms.senderHeader}" }}")
         // Rows written by a non-default SMS app are stored with restricted=1 and hidden from other apps unless bound
         // restricted=0 (and rows the platform flags contains_otp=1 are hidden too); check the app really sees them.
-        rows.forEach { r -> assertTrue("app cannot see inbox row ${r.address}", visible.any { it.sms.body == r.body }) }
+        // The OTP row is the exception: the provider marks it contains_otp=1 and hides it from this app (Android 15+).
+        (rows - otp).forEach { r -> assertTrue("app cannot see inbox row ${r.address}", visible.any { it.sms.body == r.body }) }
+        android.util.Log.i(It.TAG, "OTP row visible to the app: ${visible.any { it.sms.body == otp.body }}")
         val result = TestListenableWorkerBuilder<InboxBackfillWorker>(It.app).build().doWork()
         assertTrue("backfill worker result: $result", result is ListenableWorker.Result.Success)
         android.util.Log.i(It.TAG, "backfill output: ${(result as ListenableWorker.Result.Success).outputData.keyValueMap}")

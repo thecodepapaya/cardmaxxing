@@ -284,12 +284,15 @@ object CardDetailPresenter {
             .take(20).toList()
 
         val name = names.of(i)
+        val title = name.removeSuffix(" x${i.last4}")
         return CardDetailUiState(
             loading = false,
             id = id,
             name = name,
-            title = name.removeSuffix(" x${i.last4}"),
-            subtitle = listOfNotNull(Format.instrumentKind(i.kind), names.issuerName(i), "•• ${i.last4}").joinToString(" · "),
+            title = title,
+            // Without a catalog the title falls back to the kind ("Credit card"); do not say it twice.
+            subtitle = listOfNotNull(Format.instrumentKind(i.kind).takeIf { !it.equals(title, ignoreCase = true) }, names.issuerName(i), "•• ${i.last4}")
+                .joinToString(" · "),
             productName = product?.name,
             needsMapping = catalog != null && i.isCard && i.productId == null,
             balances = balances.filter { it.anchor.instrumentId == id }.sortedBy { it.anchor.kind }.map { balanceRow(it, names, now) },

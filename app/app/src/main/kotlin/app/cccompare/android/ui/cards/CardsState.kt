@@ -23,6 +23,8 @@ data class ProductOption(
     val name: String,
     val detail: String,
     val sameIssuer: Boolean = false,
+    /** [detail] without the issuer, for lists already grouped under the issuer's name (`RuPay · UPI`). */
+    val shortDetail: String = detail,
 )
 
 /**
@@ -107,13 +109,13 @@ object CardsPresenter {
         return catalog.products.filter { it.kind == wanted }
             .sortedWith(compareBy({ it.issuerId != i.issuerId }, { it.status != ProductStatus.ACTIVE }, { it.name }))
             .map { p ->
-                val detail = listOfNotNull(
-                    issuers[p.issuerId]?.shortName,
+                val rest = listOfNotNull(
                     networkName(p.network),
                     "UPI".takeIf { p.upiCapable },
                     "discontinued".takeIf { p.status == ProductStatus.DISCONTINUED },
-                ).joinToString(" · ")
-                ProductOption(p.id, p.shortName, detail, sameIssuer = i.issuerId != null && p.issuerId == i.issuerId)
+                )
+                val detail = (listOfNotNull(issuers[p.issuerId]?.shortName) + rest).joinToString(" · ")
+                ProductOption(p.id, p.shortName, detail, sameIssuer = i.issuerId != null && p.issuerId == i.issuerId, shortDetail = rest.joinToString(" · "))
             }
     }
 

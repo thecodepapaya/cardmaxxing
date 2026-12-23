@@ -52,6 +52,6 @@ class HomeViewModel(private val env: UiEnv) : ViewModel() {
     }
 
     companion object {
-        const val LOAD_ERROR = "Home could not load. Your messages and cards are safe on this phone."
+        const val LOAD_ERROR = "Your messages and cards are safe on this phone. Try again in a moment."
     }
 }

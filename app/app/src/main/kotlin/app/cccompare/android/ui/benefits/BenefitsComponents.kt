@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -38,7 +39,7 @@ import app.cccompare.android.ui.design.MoneyText
 import app.cccompare.android.ui.design.ProgressBar
 import app.cccompare.android.ui.design.RowPadding
 import app.cccompare.android.ui.design.SkeletonLine
-import app.cccompare.android.ui.design.ThresholdProgress
+import app.cccompare.android.ui.design.WrappingThresholdProgress
 import app.cccompare.android.ui.design.Tone
 import app.cccompare.android.ui.design.TravelIcons
 import app.cccompare.android.ui.design.gutter
@@ -58,7 +59,7 @@ private fun loungeIcon(type: BenefitType): ImageVector =
 
 /** Spend still needed to unlock, as the design system's threshold bar. */
 @Composable
-private fun Gate(g: GateRow) = ThresholdProgress(g.spent, g.threshold, g.fraction, g.met, remaining = g.remaining, window = g.window.ifBlank { null })
+private fun Gate(g: GateRow) = WrappingThresholdProgress(g.spent, g.threshold, g.fraction, g.met, remaining = g.remaining, window = g.window.ifBlank { null })
 
 /** One lounge benefit on one card: the count left, the engine's reason, and the one-tap log. */
 @Composable
@@ -121,23 +122,26 @@ private fun EarnProgress(text: String, fraction: Float?, capped: Boolean) {
 }
 
 /**
- * A lounge and the cards that open it. Each card line: a dot in the card's colour, the card, the programme it gets in
- * through, and visits left on it now. One TalkBack stop per lounge.
+ * A lounge and the cards that open it. Each card line: a dot in the card's colour, the card, and visits left on it
+ * now. The programme a card gets in through is plumbing at the door, so it is left out. One TalkBack stop per lounge.
  */
 @Composable
 internal fun LoungeListRow(row: LoungeRow, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(RowPadding)) {
-        IconTile(if (row.kind == LoungeKind.RAILWAY) TravelIcons.Train else TravelIcons.Plane)
-        Spacer(Modifier.width(Spacing.md))
-        Column(Modifier.weight(1f)) {
-            Text(row.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (row.detail.isNotEmpty()) {
-                Text(row.detail, Modifier.padding(top = Spacing.xxs), style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(RowPadding)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(if (row.kind == LoungeKind.RAILWAY) TravelIcons.Train else TravelIcons.Plane)
+            Spacer(Modifier.width(Spacing.md))
+            Column(Modifier.weight(1f)) {
+                Text(row.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (row.detail.isNotEmpty()) {
+                    Text(row.detail, Modifier.padding(top = Spacing.xxs), style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
             }
-            Column(Modifier.padding(top = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                row.access.forEach { a -> AccessLine(a) }
-            }
+        }
+        // Card lines span the row under the tile, so full card names fit on one line at 360dp.
+        Column(Modifier.padding(top = Spacing.md, start = Spacing.xs), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            row.access.forEach { a -> AccessLine(a) }
         }
     }
 }
@@ -147,12 +151,12 @@ private fun AccessLine(a: LoungeAccess) {
     val series = CcTheme.colors.series
     val dot = series[Math.floorMod(a.instrumentId.value.hashCode(), series.size)]
     Row(verticalAlignment = Alignment.Top) {
-        Box(Modifier.padding(top = 7.dp).size(6.dp)) { Canvas(Modifier.size(6.dp)) { drawCircle(dot) } }
+        // Centre the dot on the first text line at any font scale.
+        val lineHeight = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
+        Box(Modifier.height(lineHeight).width(6.dp), contentAlignment = Alignment.Center) { Canvas(Modifier.size(6.dp)) { drawCircle(dot) } }
         Spacer(Modifier.width(Spacing.sm + 2.dp))
-        Column(Modifier.weight(1f)) {
-            Text(a.cardName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("via ${a.programme}", style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        Text(a.cardName, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
         a.availableText?.let {
             Spacer(Modifier.width(Spacing.md))
             Text(

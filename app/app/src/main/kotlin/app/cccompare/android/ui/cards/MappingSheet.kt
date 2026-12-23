@@ -113,7 +113,7 @@ fun MappingSheetContent(
         if (sameIssuer.isNotEmpty()) {
             pickerGroupLabel("same", row.issuer?.let { "From $it" } ?: "Suggested")
             items(sameIssuer, key = { it.productId }, contentType = { "choice" }) { o ->
-                ChoiceRow(o.name, selected == o.productId, onClick = { selected = o.productId }, Modifier.animateItem(), supporting = o.detail)
+                ChoiceRow(o.name, selected == o.productId, onClick = { selected = o.productId }, Modifier.animateItem(), supporting = o.shortDetail)
             }
         }
         if (others.isNotEmpty()) {

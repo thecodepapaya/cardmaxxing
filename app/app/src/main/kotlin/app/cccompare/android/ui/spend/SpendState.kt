@@ -271,7 +271,7 @@ object SpendPresenter {
             instrumentChoices = active.map { it.id to names.of(it) }.sortedBy { it.second },
             total = Format.money(Paise(net)),
             count = spends,
-            byCard = rows(byCard, { CALM_SERIES }) { cardLabel(names, InstrumentId(it), medium = true) },
+            byCard = rows(byCard, { CALM_SERIES }) { cardLabel(names, InstrumentId(it), medium = false) },
             byRail = rows(byRail, { Rail.valueOf(it).ordinal }) { Format.rail(Rail.valueOf(it)) },
             byCategory = rows(byCat, { CALM_SERIES }) { categoryLabel(it) },
             transactions = txns,
@@ -304,7 +304,7 @@ object SpendPresenter {
     /**
      * A card named the way people say it, with the last digits: "Harbor ··7720" ([medium] false, for rows that already
      * carry a lot) or "Lakeshore Harbor ··7720" ([medium], for breakdowns and the filter chip). A nickname wins; a bank
-     * account reads "Meridian account ··778". The full catalog name stays in the card sheet.
+     * account reads "Meridian ··778" (or "Meridian account ··778" with [medium]). The full catalog name stays in the card sheet.
      */
     fun cardLabel(names: Names, id: InstrumentId, medium: Boolean): String {
         val i = names.instrument(id) ?: return names.of(id)
@@ -314,6 +314,7 @@ object SpendPresenter {
         val product = names.product(i.productId)?.shortName
         if (i.kind == InstrumentKind.BANK_ACCOUNT || product == null) {
             val kind = if (i.kind == InstrumentKind.BANK_ACCOUNT) "account" else Format.instrumentKind(i.kind).lowercase()
+            if (!medium && issuer != null && i.kind == InstrumentKind.BANK_ACCOUNT) return issuer + tail
             return (if (issuer != null) "$issuer $kind" else kind.replaceFirstChar { it.uppercase() }) + tail
         }
         var core = if (issuer != null) product.removePrefix("$issuer ") else product

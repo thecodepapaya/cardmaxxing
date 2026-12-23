@@ -1,0 +1,113 @@
+package app.cccompare.android.ui.carddetail
+
+import app.cccompare.android.ui.preview.CardDetailSamples
+import app.cccompare.android.ui.preview.FakeData
+import app.cccompare.android.ui.preview.FakeUiSource
+import app.cccompare.android.ui.source.UiEnv
+import app.cccompare.android.ui.source.UiSource
+import app.cccompare.core.model.EntitlementStatus
+import app.cccompare.core.model.Event
+import java.time.Clock
+import java.time.ZoneOffset
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/** The card detail presenter's display fields and the view model's error and retry path (synthetic data only). */
+@OptIn(ExperimentalCoroutinesApi::class)
+class CardDetailPresenterTest {
+    private val dispatcher = UnconfinedTestDispatcher()
+
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    @Test fun statedBillDueTodayWithMinimumPaid() {
+        val s = CardDetailSamples.credit
+        assertEquals("Northwind Aurora Credit", s.title)
+        assertEquals("Credit card · Northwind · •• 4401", s.subtitle)
+        val c = s.cycle!!
+        assertEquals(PaymentStanding.MINIMUM_PAID, c.standing)
+        assertEquals(DueUrgency.SOON, c.urgency)
+        assertEquals("23", c.dueDay)
+        assertEquals("Dec", c.dueMonth)
+        assertEquals("₹18,450", c.statementTotal)
+        assertEquals("₹10,000", c.paidSoFar)
+        assertEquals("5 Dec", c.statementDate)
+        assertEquals("5 Jan", c.predictedStatementShort)
+        assertEquals("13 days left", c.daysLeft)
+        assertEquals(18f / 31f, c.cycleFraction, 1e-6f)
+        val lounge = s.benefits.single()
+        assertEquals("1", lounge.headline)
+        assertEquals("of 2 visits left", lounge.headlineCaption)
+    }
+
+    @Test fun unpaidBillPastItsDueDateIsOverdue() {
+        val c = CardDetailSamples.overdue.cycle!!
+        assertEquals(PaymentStanding.OVERDUE, c.standing)
+        assertEquals(DueUrgency.OVERDUE, c.urgency)
+        assertEquals("₹18,450", c.dueAmount)
+        assertNull(c.paidSoFar)
+    }
+
+    @Test fun predictedBillIsCalmAndBenefitsPutUsableFirst() {
+        val s = CardDetailSamples.estimated
+        assertEquals(PaymentStanding.PREDICTED, s.cycle!!.standing)
+        assertEquals(DueUrgency.CALM, s.cycle!!.urgency)
+        assertNull(s.cycle!!.statementTotal)
+        assertEquals(listOf(EntitlementStatus.UNLOCKED, EntitlementStatus.LOCKED), s.benefits.map { it.status })
+        assertNull("a locked benefit has no 'left' count", s.benefits.last().headline)
+    }
+
+    @Test fun missingCatalogAndUnknownCycle() {
+        val noCatalog = CardDetailSamples.catalogMissing
+        assertTrue(noCatalog.catalogMissing)
+        assertFalse(noCatalog.needsMapping)
+        assertTrue(noCatalog.benefits.isEmpty())
+        assertEquals("Credit card", noCatalog.title)
+        assertEquals("•• 4401", noCatalog.subtitle)
+
+        val unmapped = CardDetailSamples.unmapped
+        assertTrue(unmapped.needsMapping)
+        assertNull(unmapped.cycle)
+        assertEquals("₹0", unmapped.monthSpend)
+        assertEquals("1 – 23 Dec", unmapped.monthWindow)
+        assertFalse(CardDetailSamples.account.showsBenefits)
+    }
+
+    @Test fun transactionRowsHaveUniqueKeys() {
+        val keys = CardDetailSamples.credit.recent.map { it.key }
+        assertEquals(keys.size, keys.toSet().size)
+    }
+
+    @Test fun failedReadShowsErrorAndRetryRecovers() = runTest(dispatcher) {
+        val fake = FakeUiSource()
+        var fail = true
+        val source = object : UiSource by fake {
+            override val events: Flow<List<Event>> = flow {
+                if (fail) error("database locked")
+                emit(FakeData.events)
+            }
+        }
+        val vm = CardDetailViewModel(UiEnv(source, Clock.fixed(FakeData.NOW, ZoneOffset.UTC)), FakeData.AURORA)
+        backgroundScope.launch(dispatcher) { vm.state.collect {} }
+        assertTrue(vm.state.value.error)
+        assertFalse(vm.state.value.loading)
+        fail = false
+        vm.retry()
+        assertFalse(vm.state.value.error)
+        assertEquals("Northwind Aurora Credit x4401", vm.state.value.name)
+    }
+}

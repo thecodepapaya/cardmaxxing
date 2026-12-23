@@ -343,7 +343,8 @@ private fun PaymentCard(cycle: CycleSection, modifier: Modifier = Modifier) {
                 Text(headline, style = MaterialTheme.typography.titleSmall, color = headlineColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(support, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 // Under the text, not beside it, so the headline keeps the width at large font sizes.
-                StatusChip(chip, Modifier.padding(top = Spacing.xs), tone = chipTone, icon = if (cycle.standing == PaymentStanding.OVERDUE) CcIcons.Alert else null)
+                // Overdue already reads in red in the headline ("Overdue by 3 days"); a second "Overdue" would repeat it.
+                if (cycle.standing != PaymentStanding.OVERDUE) StatusChip(chip, Modifier.padding(top = Spacing.xs), tone = chipTone)
             }
         }
         if (!predicted && (cycle.statementTotal != null || cycle.dueAmount != null)) {

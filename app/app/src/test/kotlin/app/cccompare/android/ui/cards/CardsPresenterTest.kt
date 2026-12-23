@@ -55,6 +55,7 @@ class CardsPresenterTest {
         assertEquals("Northwind", row.issuer)
         assertEquals(listOf(true, true, false), row.mappingOptions.map { it.sameIssuer })
         assertEquals("Northwind · RuPay · UPI", row.mappingOptions[1].detail)
+        assertEquals("RuPay · UPI", row.mappingOptions[1].shortDetail)
     }
 
     @Test fun summaryCountsEachKind() {
