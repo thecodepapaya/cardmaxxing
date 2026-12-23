@@ -1,48 +1,59 @@
 package app.cccompare.android.theme
 
 import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 
-private val LightColors: ColorScheme = lightColorScheme(
-    primary = Color(0xFF1B5E8C),
-    onPrimary = Color.White,
-    secondary = Color(0xFF4E6A7D),
-    tertiary = Color(0xFF6B5B95),
-    error = Color(0xFFB3261E),
-)
-
-private val DarkColors: ColorScheme = darkColorScheme(
-    primary = Color(0xFF9CCBF5),
-    onPrimary = Color(0xFF00324F),
-    secondary = Color(0xFFB4CAD9),
-    tertiary = Color(0xFFD0BCFF),
-    error = Color(0xFFF2B8B5),
-)
-
-/** Material 3 theme. Uses dynamic colour on Android 12+ unless [dynamicColor] is false. */
+/**
+ * The app theme: Material 3 with the fixed palette, type scale and shapes of ui-design.md, plus the app's own roles
+ * ([CcTheme.colors], [CcTheme.numbers]) and [LocalReduceMotion].
+ *
+ * Dynamic colour is off by default: wallpaper colours can clash with the money semantics (green = money in) and the
+ * fixed palette is tuned for contrast. [dynamicColor] remains for experiments; semantic roles stay fixed either way.
+ */
 @Composable
 fun CcCompareTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
+    reduceMotion: Boolean? = null,
     content: @Composable () -> Unit,
 ) {
-    val colors = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
+    val context = LocalContext.current
+    val colors: ColorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColors
-        else -> LightColors
+        darkTheme -> DarkColorScheme
+        else -> LightColorScheme
     }
-    MaterialTheme(colorScheme = colors, typography = Typography(), content = content)
+    val inspection = LocalInspectionMode.current
+    val systemReduce = remember(context) {
+        runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+            .getOrDefault(false)
+    }
+    CompositionLocalProvider(
+        LocalCcColors provides if (darkTheme) DarkCcColors else LightCcColors,
+        LocalCcNumbers provides CcNumbers,
+        LocalReduceMotion provides (reduceMotion ?: (systemReduce || inspection)),
+    ) {
+        MaterialTheme(colorScheme = colors, typography = CcTypography, shapes = CcShapes, content = content)
+    }
+}
+
+/** Access to the app's own theme roles, alongside `MaterialTheme`. */
+object CcTheme {
+    val colors: CcColors
+        @Composable @ReadOnlyComposable get() = LocalCcColors.current
+
+    val numbers: CcNumberStyles
+        @Composable @ReadOnlyComposable get() = LocalCcNumbers.current
 }

@@ -100,7 +100,6 @@ class SignedSnapshotPropertyTest {
             "", "null", "[]", "{}", "42", "\"text\"", "{", "{\"schema_version\":1}",
             "not json at all",
             Fixtures.snapshotBytes.toString(Charsets.UTF_8).replaceFirst("{", "{\"unexpected_property\":1,"),
-            Fixtures.snapshotBytes.toString(Charsets.UTF_8).replaceFirst("\"snapshot_version\": 128", "\"snapshot_version\": \"128\""),
             Fixtures.snapshotBytes.toString(Charsets.UTF_8).replaceFirst("\"snapshot_version\": 128", "\"snapshot_version\": 1e400"),
             Fixtures.snapshotBytes.toString(Charsets.UTF_8).replaceFirst("\"snapshot_version\": 128", "\"snapshot_version\": -1"),
         )

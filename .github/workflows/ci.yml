@@ -9,6 +9,7 @@ on:
       - "db/**"
       - "docs/specs/**"
       - "tools/**"
+      - "tests/**"
       - ".github/workflows/ci.yml"
   pull_request:
     paths:
@@ -18,6 +19,7 @@ on:
       - "db/**"
       - "docs/specs/**"
       - "tools/**"
+      - "tests/**"
       - ".github/workflows/ci.yml"
   workflow_dispatch:
   workflow_call:
@@ -38,6 +40,8 @@ jobs:
       scraper: ${{ steps.f.outputs.scraper }}
       app: ${{ steps.f.outputs.app }}
       contracts: ${{ steps.f.outputs.contracts }}
+      seeds: ${{ steps.f.outputs.seeds }}
+      e2e: ${{ steps.f.outputs.e2e }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -63,6 +67,8 @@ jobs:
           out scraper '^scraper/'
           out app '^app/'
           out contracts '^tools/'
+          out seeds '^db/seeds/'
+          out e2e '^(tests|tools)/'
 
   go:
     name: Go (api)
@@ -193,3 +199,73 @@ jobs:
       - name: Run tools/spec-check
         working-directory: tools/spec-check
         run: go run .
+
+  tools:
+    name: Go (tools)
+    needs: changes
+    if: needs.changes.outputs.contracts == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [spec-check, fake-openrouter]
+    defaults:
+      run:
+        working-directory: tools/${{ matrix.module }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: tools/${{ matrix.module }}/go.mod
+          # fake-openrouter has no dependencies and so no go.sum; key the cache on go.mod too.
+          cache-dependency-path: tools/${{ matrix.module }}/go.*
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+
+  seeds:
+    name: Seeds
+    needs: changes
+    if: needs.changes.outputs.seeds == 'true'
+    runs-on: ubuntu-latest
+    # verify.sh starts its own throwaway Postgres container via docker (no service needed).
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: scraper/uv.lock
+          python-version: "3.12"
+      - run: python3 -m unittest discover -s db/seeds/tests
+      - name: Generated seed SQL is up to date
+        run: python3 db/seeds/build.py --check
+      - name: Load twice into Postgres and prove idempotence
+        run: db/seeds/verify.sh
+
+  e2e:
+    name: End-to-end
+    needs: [changes, go, python]
+    # go and python are skipped when their component is unchanged; run unless one failed or was cancelled.
+    if: >-
+      ${{ !cancelled() && !contains(needs.*.result, 'failure') &&
+      (needs.changes.outputs.api == 'true' || needs.changes.outputs.scraper == 'true' || needs.changes.outputs.e2e == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # tests/e2e starts its own Postgres container, fake model servers and the API; see tests/e2e/e2e.py.
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: api/go.mod
+          cache-dependency-path: api/go.sum
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: scraper/uv.lock
+          python-version: "3.12"
+      - run: tests/e2e/run.sh

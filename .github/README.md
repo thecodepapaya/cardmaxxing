@@ -2,11 +2,15 @@
 
 ## Workflows
 
-- `workflows/ci.yml`: on push and pull request. Path-filtered jobs: `go` (build, vet, test with a Postgres service), `python` (uv sync, ruff, pytest; tests start their own Postgres via docker), `android` (JDK 21, SDK, `test lint assembleDebug`, debug APK artifact), `contracts` (`tools/spec-check` against a clean Postgres). Changes under `db/` or `docs/specs/` run every job.
+- `workflows/ci.yml`: on push and pull request. Path-filtered jobs: `go` (build, vet, test with a Postgres service), `python` (uv sync, ruff, pytest; tests start their own Postgres via docker), `android` (JDK 21, SDK, `test lint assembleDebug`, debug APK artifact), `contracts` (`tools/spec-check` against a clean Postgres), `tools` (matrix over `tools/spec-check` and `tools/fake-openrouter`: `go vet`, `go test -race`), `seeds` (`db/seeds/tests` unit tests, `build.py --check`, then `db/seeds/verify.sh`, which starts its own Postgres container and loads the seeds twice), and `e2e` (`tests/e2e/run.sh` with Go and uv; it starts its own Postgres container; runs after `go` and `python` and is skipped only if one of them failed). `tools/` and `tests/` changes run `tools` and `e2e`; `db/seeds/` changes run `seeds`. Changes under `db/` or `docs/specs/` run every job.
 - `workflows/cd.yml`: on `main` and `v*.*.*` tags. Builds `api` and `scraper` images (linux/amd64 and linux/arm64) from `deploy/api.Dockerfile` and `deploy/scraper.Dockerfile` (build context: repo root) and pushes to `ghcr.io/<owner>/<repo>/{api,scraper}`. Tags push the APK to a GitHub release. The deploy job is skipped unless all required secrets exist.
 - `dependabot.yml`: weekly updates for Go, uv, Gradle, Docker and Actions.
 
 All workflows default to `contents: read`; jobs raise it only where needed (`packages: write`, `contents: write` for releases). Actions are pinned to exact release tags (Dependabot bumps them); third-party actions (`softprops`, `android-actions`) are not SHA-pinned yet.
+
+golangci-lint is not run: with the default configuration it reports 26 issues in `api/` (errcheck, one staticcheck, one unused) and 4 in `tools/`; add it once those are fixed.
+
+The VM's nightly scraper (`deploy/scripts/nightly.sh`) runs `compose run` without `--build`, so it uses the `cardcatalog-scraper:latest` image that the deploy retagged from the pushed `sha-<7>` image, not a rebuild of the VM checkout.
 
 ## Secrets and variables
 
