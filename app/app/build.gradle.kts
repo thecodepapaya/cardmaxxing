@@ -124,6 +124,14 @@ android {
     }
 }
 
+// Compose compiler stability reports (performance pass): written on every compile to
+// app/build/compose_compiler/<variant>/ (*-classes.txt, *-composables.txt, *-module.json). Read them when a screen
+// recomposes more than it should; see app/README.md.
+composeCompiler {
+    reportsDestination = layout.buildDirectory.dir("compose_compiler")
+    metricsDestination = layout.buildDirectory.dir("compose_compiler")
+}
+
 // Robolectric runs offline from the android-all jar Gradle resolved (into GRADLE_USER_HOME), never from ~/.m2.
 val robolectricRuntime: Configuration by configurations.creating {
     isCanBeConsumed = false
