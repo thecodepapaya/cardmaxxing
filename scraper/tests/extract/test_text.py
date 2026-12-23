@@ -69,7 +69,13 @@ HTML = b"""<!doctype html>
   <p>Annual fee: <b>Rs. 1,000</b> plus
      applicable taxes.</p>
   <div hidden>Old fee: Rs. 750</div>
-  <p style="display: none">Hidden promo</p>
+  <section>
+    <header><h2>Fees and charges</h2></header>
+    <button aria-expanded="false">Show reward details</button>
+    <div style="display: none">Late payment fee: Rs. 500 per month</div>
+  </section>
+  <nav>Jump to: Fees | Rewards</nav>
+  <form><label>Your income</label><input name="income"></form>
   <table>
     <tr><th>Benefit</th><th>Detail</th></tr>
     <tr><td>Domestic lounge</td><td>2 visits per quarter</td></tr>
@@ -88,13 +94,18 @@ def test_html_main_content_only():
     assert "Northwind Aurora Credit Card" in text
     assert verify_citation("Annual fee: Rs. 1,000 plus applicable taxes.", {1: text}, 1)
     assert "Domestic lounge | 2 visits per quarter" in text
+    # Inside <main>, collapsed accordions, section headers and toggles are content.
+    assert "Fees and charges" in text
+    assert "Show reward details" in text
+    assert "Late payment fee: Rs. 500 per month" in text
     for absent in (
         "tracking",
         "Home",
         "Apply now",
         "Copyright",
         "Old fee",
-        "Hidden promo",
+        "Jump to",
+        "Your income",
         "internal comment",
         "color:red",
     ):
@@ -105,6 +116,17 @@ def test_html_without_main_uses_body():
     html = b"<html><body><nav>Menu</nav><p>Fuel surcharge waiver of 1%</p></body></html>"
     [page] = extract_html_pages(html)
     assert page.text == "Fuel surcharge waiver of 1%"
+
+
+def test_html_body_fallback_drops_chrome_and_style_hidden_blocks():
+    html = (
+        b"<html><body><header>Northwind Bank</header>"
+        b"<div style='display:none'>We use cookies</div>"
+        b"<button>Apply</button><p>Joining fee: Rs. 500</p>"
+        b"<footer>Terms</footer></body></html>"
+    )
+    [page] = extract_html_pages(html)
+    assert page.text == "Joining fee: Rs. 500"
 
 
 def test_html_charset_from_content_type():
@@ -124,6 +146,16 @@ def test_detect_format_trusts_bytes_over_declared(make_pdf):
     assert detect_format(b"plain", "text/html", None) == "html"
     with pytest.raises(UnsupportedDocumentError):
         detect_format(b"\x89PNG....", "image/png", None)
+
+
+def test_detect_format_xml_is_html_only_with_an_html_element():
+    xhtml = b'<?xml version="1.0"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml"></html>'
+    assert detect_format(xhtml, "application/xml", None) == "html"
+    rss = b'<?xml version="1.0"?><rss><channel><title>Offers</title></channel></rss>'
+    with pytest.raises(UnsupportedDocumentError):
+        detect_format(rss, "text/html", "html")
+    with pytest.raises(UnsupportedDocumentError):
+        detect_format(b'<?xml version="1.0"?><Error><Code>NoSuchKey</Code></Error>', None, "html")
 
 
 def test_extract_pages_dispatches(make_pdf):

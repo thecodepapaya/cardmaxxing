@@ -1,0 +1,294 @@
+package app.cccompare.core.merchant
+
+import app.cccompare.core.model.catalog.CatalogSnapshot
+import app.cccompare.core.model.serialization.CoreJson
+import java.io.File
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
+
+/**
+ * Raw merchant text, as a template would capture it, through key() and category(). Every string is synthetic:
+ * invented shop names, references and VPAs around well-known public brand names.
+ */
+class CategorisationTest {
+    private val normaliser = DefaultMerchantNormaliser(allowedCategories = sampleCategories)
+
+    @ParameterizedTest(name = "[{index}] {0} -> {1}")
+    @MethodSource("cases")
+    fun `categorises merchant text`(raw: String, expected: String?) {
+        val key = normaliser.key(raw)
+        val result = normaliser.categorise(key, null)
+        assertEquals(expected, result.category, "key '$key' gave $result")
+        if (expected != null) {
+            assertTrue(result.confidence >= DefaultMerchantNormaliser.DEFAULT_MIN_CONFIDENCE)
+            assertEquals(result.category, normaliser.category(key, null))
+        } else {
+            assertNull(normaliser.category(key, null))
+        }
+    }
+
+    @Test
+    fun `every expected category in the table is a catalog category`() {
+        val used = cases().mapNotNull { it.get()[1] as String? }.toSet()
+        assertTrue(sampleCategories.containsAll(used), "unknown: ${used - sampleCategories}")
+        // The table exercises every category of the sample snapshot.
+        assertEquals(sampleCategories, used)
+    }
+
+    @Test
+    fun `null and blank are unknown`() {
+        assertEquals(CategoryResult.UNKNOWN, normaliser.categorise(null, null))
+        assertEquals(CategoryResult.UNKNOWN, normaliser.categorise("  ", null))
+        assertNull(normaliser.category(null, null))
+    }
+
+    @Test
+    fun `vpa helps when the merchant text says nothing`() {
+        val r = normaliser.categorise(normaliser.key("A K SHARMA"), "cred.rent@axisb")
+        assertEquals("rent", r.category)
+        assertEquals(CategorySource.VPA, r.source)
+        assertTrue(r.confidence < RuleBasedCategoriser.PHRASE)
+
+        assertEquals("utilities", normaliser.category(null, "bescom.bbps@hdfcbank"))
+        assertNull(normaliser.category(null, "paytmqr2810050501@paytm"))
+        assertNull(normaliser.category(null, "9000012345@ybl"))
+    }
+
+    @Test
+    fun `merchant text beats the vpa`() {
+        val r = normaliser.categorise(normaliser.key("BLUE FERN CAFE"), "cred.rent@axisb")
+        assertEquals("dining", r.category)
+        assertEquals(CategorySource.KEYWORD, r.source)
+    }
+
+    @Test
+    fun `sources and confidences are ordered by strength`() {
+        val exact = normaliser.categorise("swiggy", null)
+        assertEquals(CategorySource.DICTIONARY, exact.source)
+        assertEquals(RuleBasedCategoriser.EXACT, exact.confidence)
+        assertEquals("swiggy", exact.matched)
+
+        val phrase = normaliser.categorise("swiggy order 7", null)
+        assertEquals(RuleBasedCategoriser.PHRASE, phrase.confidence)
+
+        val compact = normaliser.categorise("zomatoorder", null)
+        assertEquals("dining", compact.category)
+        assertEquals(RuleBasedCategoriser.COMPACT, compact.confidence)
+
+        val truncated = normaliser.categorise("swiggy instama", null)
+        assertEquals("groceries", truncated.category)
+        assertEquals(RuleBasedCategoriser.TRUNCATED, truncated.confidence)
+
+        val keyword = normaliser.categorise("kesar sweets", null)
+        assertEquals(CategorySource.KEYWORD, keyword.source)
+        assertEquals(RuleBasedCategoriser.KEYWORD_ALONE, keyword.confidence)
+        assertEquals("sweets", keyword.matched)
+    }
+
+    @Test
+    fun `categories missing from the catalog are never returned`() {
+        val onlyFuel = DefaultMerchantNormaliser(allowedCategories = setOf("fuel"))
+        assertEquals("fuel", onlyFuel.category("indian oil", null))
+        assertNull(onlyFuel.category("swiggy", null))
+        assertNull(onlyFuel.category("blue fern cafe", null))
+    }
+
+    @Test
+    fun `min confidence turns weak guesses into unknown`() {
+        val strict = DefaultMerchantNormaliser(allowedCategories = sampleCategories, minConfidence = 0.9)
+        assertEquals("dining", strict.category("swiggy", null))
+        assertNull(strict.category("blue fern cafe", null))
+    }
+
+    @Test
+    fun `deterministic across instances and repeated calls`() {
+        val other = DefaultMerchantNormaliser(allowedCategories = sampleCategories)
+        for (args in cases()) {
+            val raw = args.get()[0] as String
+            val a = normaliser.categorise(normaliser.key(raw), null)
+            repeat(3) { assertEquals(a, normaliser.categorise(normaliser.key(raw), null)) }
+            assertEquals(a, other.categorise(other.key(raw), null))
+        }
+    }
+
+    @Test
+    fun `forCatalog takes the snapshot's categories`() {
+        val n = DefaultMerchantNormaliser.forCatalog(sampleSnapshot)
+        assertEquals(sampleCategories, n.allowedCategories)
+        assertEquals("fuel", n.category(n.key("BPCL FUEL STATION MUMBAI"), null))
+    }
+
+    companion object {
+        private val sampleSnapshot: CatalogSnapshot by lazy {
+            val dir = File(requireNotNull(System.getProperty("fixtures.dir")) { "fixtures.dir not set" })
+            CoreJson.decodeFromString(CatalogSnapshot.serializer(), dir.resolve("catalog/sample-snapshot.json").readText())
+        }
+        val sampleCategories: Set<String> by lazy { sampleSnapshot.spendCategories.map { it.id }.toSet() }
+
+        @JvmStatic
+        fun cases(): List<Arguments> = listOf(
+            // fuel
+            "INDIAN OIL CORPORATION LTD" to "fuel",
+            "IOCL PETROL PUMP 0042" to "fuel",
+            "HPCL FUEL STN MUMBAI" to "fuel",
+            "BHARAT PETROLEUM CORP" to "fuel",
+            "SHELL INDIA MARKETING" to "fuel",
+            "NAYARA ENERGY PUNE" to "fuel",
+            "JIO BP CHANDIGARH" to "fuel",
+            "SAI KRUPA PETROLEUMS" to "fuel",
+            "GANESH FILLING STATION" to "fuel",
+            "HIGHWAY SERVICE STATION KM 42" to "fuel",
+            "RAZ*SHRI BALAJI FUELS" to "fuel",
+            // rent
+            "CRED RENT" to "rent",
+            "CREDRENT" to "rent",
+            "NOBROKER TECHNOLOGIES" to "rent",
+            "REDGIRAFFE" to "rent",
+            "HOUSE RENT MARCH" to "rent",
+            "PAYU*RENTPAY" to "rent",
+            // wallet_load
+            "MOBIKWIK" to "wallet_load",
+            "FREECHARGE PAYMENT TECH" to "wallet_load",
+            "PAYTM WALLET" to "wallet_load",
+            "PAYTM ADD MONEY" to "wallet_load",
+            "AMAZON PAY BALANCE" to "wallet_load",
+            "OLA MONEY" to "wallet_load",
+            "WALLET TOPUP 0098123" to "wallet_load",
+            // utilities
+            "BILLDESK*BESCOM" to "utilities",
+            "BD-MSEDCL" to "utilities",
+            "TATA POWER DDL" to "utilities",
+            "ADANI ELECTRICITY MUMBAI LTD" to "utilities",
+            "BSES RAJDHANI POWER" to "utilities",
+            "AIRTEL POSTPAID" to "utilities",
+            "BHARTI AIRTEL LTD" to "utilities",
+            "JIO PREPAID RECHARGE" to "utilities",
+            "VODAFONE IDEA LTD" to "utilities",
+            "MAHANAGAR GAS LTD" to "utilities",
+            "INDANE GAS AGENCY" to "utilities",
+            "HP GAS" to "utilities",
+            "ACT FIBERNET BANGALORE" to "utilities",
+            "TATA PLAY" to "utilities",
+            "SHREE GANESH BROADBAND" to "utilities",
+            "STATE ELECTRICITY BOARD" to "utilities",
+            // insurance
+            "LIC OF INDIA" to "insurance",
+            "LIC" to "insurance",
+            "HDFC LIFE INSURANCE CO" to "insurance",
+            "ICICI LOMBARD GIC" to "insurance",
+            "STAR HEALTH AND ALLIED INSURANCE" to "insurance",
+            "POLICYBAZAAR INSURANCE BROKERS" to "insurance",
+            "ACKO GENERAL INSURANCE" to "insurance",
+            "SHIELD ASSURANCE CO" to "insurance",
+            // education
+            "GREENWOOD PUBLIC SCHOOL" to "education",
+            "SUNRISE INTERNATIONAL ACADEMY" to "education",
+            "NORTHFIELD COLLEGE OF COMMERCE" to "education",
+            "COURSERA" to "education",
+            "UDEMY ONLINE COURSES" to "education",
+            "PHYSICS WALLAH PVT LTD" to "education",
+            "SHARMA TUITION CLASSES" to "education",
+            "SARASWATI VIDYALAYA" to "education",
+            // government
+            "INCOME TAX DEPARTMENT" to "government",
+            "PASSPORT SEVA" to "government",
+            "PARIVAHAN" to "government",
+            "BBMP PROPERTY TAX" to "government",
+            "MUNICIPAL CORPORATION OF ZEDPUR" to "government",
+            "TIN NSDL" to "government",
+            "TRAFFIC CHALLAN" to "government",
+            "GOVT OF MAHARASHTRA" to "government",
+            // dining
+            "SWIGGY" to "dining",
+            "SWIGGY BANGALORE" to "dining",
+            "ZOMATO LTD" to "dining",
+            "RAZ*ZOMATO" to "dining",
+            "DOMINOS PIZZA" to "dining",
+            "DOMINO'S" to "dining",
+            "MCDONALDS" to "dining",
+            "KFC" to "dining",
+            "STARBUCKS COFFEE" to "dining",
+            "CAFE COFFEE DAY" to "dining",
+            "BLUE FERN CAFE" to "dining",
+            "GREEN LEAF RESTAURANT" to "dining",
+            "PUNJABI DHABA NH 44" to "dining",
+            "KESAR SWEETS" to "dining",
+            "SQ *LITTLE OWL BAKERY" to "dining",
+            "HOPS AND BARLEY BREWERY" to "dining",
+            "Blue Kettle Café Pvt Ltd" to "dining",
+            // groceries
+            "BIGBASKET" to "groceries",
+            "BIG BASKET" to "groceries",
+            "BLINKIT" to "groceries",
+            "ZEPTO MARKETPLACE PVT LTD" to "groceries",
+            "SWIGGY INSTAMART" to "groceries",
+            "DMART" to "groceries",
+            "AVENUE SUPERMARTS LTD" to "groceries",
+            "RELIANCE SMART BAZAAR" to "groceries",
+            "AMAZON FRESH" to "groceries",
+            "JIOMART" to "groceries",
+            "SHREE RAM KIRANA STORE" to "groceries",
+            "FRESHWAY SUPERMARKET" to "groceries",
+            "OM PROVISION STORE" to "groceries",
+            "DAILY BASKET SUPERMARKET" to "groceries",
+            // online_shopping
+            "AMAZON" to "online_shopping",
+            "AMAZON.IN" to "online_shopping",
+            "WWW.AMAZON.IN" to "online_shopping",
+            "AMAZON SELLER SERVICES PVT LTD" to "online_shopping",
+            "AMZN MKTP IN" to "online_shopping",
+            "FLIPKART INTERNET PVT LTD" to "online_shopping",
+            "PAYU*FLIPKART" to "online_shopping",
+            "MYNTRA DESIGNS" to "online_shopping",
+            "NYKAA E RETAIL" to "online_shopping",
+            "AJIO" to "online_shopping",
+            "MEESHO" to "online_shopping",
+            "ZENTRO MART ONLINE STORE" to "online_shopping",
+            // travel
+            "IRCTC" to "travel",
+            "IRCTC E TICKETING" to "travel",
+            "MAKEMYTRIP INDIA PVT LTD" to "travel",
+            "MAKE MY TRIP" to "travel",
+            "INDIGO" to "travel",
+            "INTERGLOBE AVIATION LTD" to "travel",
+            "AIR INDIA" to "travel",
+            "AIR INDIA EXPRESS" to "travel",
+            "UBER INDIA" to "travel",
+            "OLA CABS" to "travel",
+            "REDBUS" to "travel",
+            "BOOKING.COM" to "travel",
+            "SKYLINE TRAVELS" to "travel",
+            "HARBOR TOURS AND TRAVELS" to "travel",
+            "SEAVIEW RESORTS" to "travel",
+            "NHAI FASTAG" to "travel",
+            // unknown: ambiguous, blocked or meaningless
+            "PAYTM" to null,
+            "PHONEPE" to null,
+            "GOOGLE PAY" to null,
+            "AMAZON PAY" to null,
+            "AMAZON WEB SERVICES" to null,
+            "RAZORPAY" to null,
+            "BILLDESK" to null,
+            "CRED" to null,
+            "NETFLIX" to null,
+            "TANISHQ" to null,
+            "KALYAN JEWELLERS" to null,
+            "LOAN EMI" to null,
+            "RENTOMOJO" to null,
+            "LIC HOUSING FINANCE" to null,
+            "HP" to null,
+            "A K SHARMA" to null,
+            "ZENTRO MART" to null,
+            "XYZ ENTERPRISES" to null,
+            "paytmqr2810050501@paytm" to null,
+            "UPI/DR/412345678901/sample.payee@oksbi" to null,
+            "SEA SHELL" to null,
+            "CHICKEN BIRYANI CENTRE" to "dining",
+        ).map { (raw, category) -> Arguments.of(raw, category) }
+    }
+}

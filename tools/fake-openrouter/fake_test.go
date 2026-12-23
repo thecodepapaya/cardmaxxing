@@ -344,3 +344,22 @@ func TestLoadCanned(t *testing.T) {
 		t.Fatal("unknown property must be rejected")
 	}
 }
+
+func TestTemplateFieldsShapedAsArrayWhenAsked(t *testing.T) {
+	_, ts := newTestServer(t, ModeNormal, nil)
+	arraySchema := `{"type":"object","properties":{"pattern":{"type":"string"},"fields":{"type":"array","items":{"type":"object","properties":{"field":{},"group":{},"format":{}}}}}}`
+	user := "Sender id: TESTBK\nEvent type hint: spend\nScrubbed SMS:\nPaid Rs.{AMT} on card XX{CARD4} on {DATE:dd-MM-yy}"
+	_, r := post(t, ts.URL, chatBody(t, "sms_template", arraySchema, "sys", user), true)
+	fields, ok := content(t, r)["fields"].([]any)
+	if !ok || len(fields) != 3 {
+		t.Fatalf("fields not an array of 3: %v", content(t, r)["fields"])
+	}
+	first := fields[0].(map[string]any)
+	if first["field"] != "amount" || first["group"] != "amt" || first["format"] != nil {
+		t.Fatalf("first field %v", first)
+	}
+	last := fields[2].(map[string]any)
+	if last["field"] != "txn_date" || last["format"] != "dd-MM-yy" {
+		t.Fatalf("last field %v", last)
+	}
+}

@@ -335,6 +335,15 @@ func compilePattern(p string) (*regexp.Regexp, error) { return regexp.Compile(p)
 // ValidateJSON decodes one template object strictly (unknown properties and
 // wrong types are rule T01) and then applies Validate.
 func ValidateJSON(raw []byte) error {
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		return fail("T01", "%v", err)
+	}
+	for _, k := range requiredKeys {
+		if _, ok := keys[k]; !ok {
+			return fail("T01", "required property %q is missing", k)
+		}
+	}
 	var t Template
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -344,5 +353,12 @@ func ValidateJSON(raw []byte) error {
 	if dec.More() {
 		return fail("T01", "trailing data after the template object")
 	}
+	if t.Version < 1 {
+		return fail("T01", "version must be at least 1")
+	}
 	return Validate(t)
 }
+
+// requiredKeys are the properties template.schema.json requires.
+var requiredKeys = []string{"format_version", "id", "version", "senders", "event_type", "rail",
+	"funding_source", "pattern", "fields", "priority", "status", "origin"}

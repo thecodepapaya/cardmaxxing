@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 import psycopg
@@ -49,6 +50,24 @@ log = get_logger(__name__)
 CITATION_NOT_FOUND = "citation_not_found"
 
 
+@dataclass(frozen=True)
+class ExtractStageResult(ExtractResult):
+    """ExtractResult plus the counts review needs to see in the run stats
+    (summarise_result writes every field to pipeline_runs.stats.extract).
+
+    invalid            facts the model proposed that do not fit the catalog
+    skipped_documents  documents whose text could not be read (scanned or
+                       encrypted PDF, unsupported type) or whose tier is not 1-3
+    unreadable_sources ids of the sources behind those unreadable documents
+    bad_replies        model replies with no "facts" list
+    """
+
+    invalid: int = 0
+    skipped_documents: int = 0
+    unreadable_sources: tuple[int, ...] = ()
+    bad_replies: int = 0
+
+
 def extract_documents(
     conn: psycopg.Connection,
     run: Run,
@@ -62,13 +81,17 @@ def extract_documents(
     Idempotent for a run: a document that already has facts from this run and
     source is not sent to the model again; its existing fact ids are returned.
     A document whose text cannot be extracted (for example a scanned PDF) is
-    logged and skipped; the other documents still go ahead.
+    logged and skipped, and counted in the result (skipped_documents,
+    unreadable_sources) so it shows in the run stats; the other documents
+    still go ahead.
     """
     fact_ids: list[int] = []
     dropped_uncited = 0
     unverified = 0
     invalid = 0
     skipped_docs = 0
+    bad_replies = 0
+    unreadable: list[int] = []
 
     with transaction(conn):
         known, ctx_lists = _load_entities(conn)
@@ -103,19 +126,22 @@ def extract_documents(
             pages = _document_pages(conn, doc, source)
             if pages is None:
                 skipped_docs += 1
+                unreadable.append(source.id)
                 continue
 
             ctx = EntityContext(
                 issuers=ctx_lists["issuers"],
                 products=ctx_lists["products"],
                 programmes=ctx_lists["programmes"],
+                categories=ctx_lists["categories"],
                 source_hint=_source_hint(source),
             )
-            facts, doc_dropped, doc_invalid = _ask_model(
+            facts, doc_dropped, doc_invalid, doc_bad = _ask_model(
                 llm, ctx, doc.sha256, pages, known, max_chunk_chars
             )
             dropped_uncited += doc_dropped
             invalid += doc_invalid
+            bad_replies += doc_bad
 
             page_map = {p.number: p.text for p in pages}
             for fact in facts:
@@ -134,8 +160,14 @@ def extract_documents(
                         },
                     )
 
-    result = ExtractResult(
-        fact_ids=fact_ids, dropped_uncited=dropped_uncited, unverified=unverified
+    result = ExtractStageResult(
+        fact_ids=fact_ids,
+        dropped_uncited=dropped_uncited,
+        unverified=unverified,
+        invalid=invalid,
+        skipped_documents=skipped_docs,
+        unreadable_sources=tuple(unreadable),
+        bad_replies=bad_replies,
     )
     log.info(
         "extract.done",
@@ -145,6 +177,8 @@ def extract_documents(
             "unverified": unverified,
             "invalid": invalid,
             "skipped_documents": skipped_docs,
+            "unreadable_sources": unreadable,
+            "bad_replies": bad_replies,
         },
     )
     return result
@@ -163,12 +197,22 @@ def _load_entities(
         (r["id"], r["name"])
         for r in conn.execute("SELECT id, name FROM lounge_programmes ORDER BY id")
     ]
+    categories = [
+        (r["id"], r["name"])
+        for r in conn.execute("SELECT id, name FROM spend_categories ORDER BY id")
+    ]
     known = KnownEntities(
         issuers=frozenset(i for i, _ in issuers),
         products=frozenset(i for i, _ in products),
         programmes=frozenset(i for i, _ in programmes),
+        categories=frozenset(i for i, _ in categories),
     )
-    return known, {"issuers": issuers, "products": products, "programmes": programmes}
+    return known, {
+        "issuers": issuers,
+        "products": products,
+        "programmes": programmes,
+        "categories": categories,
+    }
 
 
 def _document_pages(
@@ -232,14 +276,15 @@ def _ask_model(
     pages: list[Page],
     known: KnownEntities,
     max_chunk_chars: int,
-) -> tuple[list[ExtractedFact], int, int]:
-    """Return (facts, dropped for no quote, invalid). Duplicates within the
+) -> tuple[list[ExtractedFact], int, int, int]:
+    """Return (facts, dropped for no quote, invalid, bad replies). Duplicates within the
     document are collapsed, keeping a verified copy when there is one."""
     chunks = chunk_pages(pages, max_chunk_chars)
     page_map = {p.number: p.text for p in pages}
     facts: dict[tuple, ExtractedFact] = {}
     dropped = 0
     invalid = 0
+    bad_replies = 0
     for chunk in chunks:
         result = llm.complete_json(
             system=SYSTEM_PROMPT,
@@ -250,6 +295,7 @@ def _ask_model(
         items = result.content.get("facts") if isinstance(result.content, dict) else None
         if not isinstance(items, list):
             log.warning("extract.bad_reply", extra={"sha256": sha256, "chunk": chunk.index})
+            bad_replies += 1
             continue
         for item in items:
             if not isinstance(item, dict):
@@ -282,7 +328,7 @@ def _ask_model(
                 and citation_problem(fact.citation.quote, page_map, fact.citation.page) is None
             ):
                 facts[key] = fact
-    return list(facts.values()), dropped, invalid
+    return list(facts.values()), dropped, invalid, bad_replies
 
 
 def _dedupe_key(fact: ExtractedFact) -> tuple[Any, ...]:

@@ -30,7 +30,7 @@ class MerchantKeyCleaner internal constructor(private val c: CompiledRules) {
 
         // 1. UPI wrapper or bare VPA.
         unwrapUpi(s)?.let { s = it }
-        if (VPA_WHOLE.matches(s)) return basic
+        if (VPA_WHOLE.matches(s)) return MerchantText.basicKey(s) ?: basic
         val withoutVpas = VPA_ANY.replace(s, " ").trim()
         if (MerchantText.basicKey(withoutVpas) != null) s = withoutVpas
 

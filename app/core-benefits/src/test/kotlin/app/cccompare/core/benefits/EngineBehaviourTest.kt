@@ -207,6 +207,18 @@ class EngineBehaviourTest {
     }
 
     @Test
+    fun `an out-of-range statement day is treated as missing instead of throwing`() {
+        val f = Fixtures.load("07-")
+        for (bad in listOf(0, 32, -5)) {
+            val state = f.run(statementDays = f.statementDays.mapValues { bad })
+            val e = state.entitlements.single()
+            assertEquals(EntitlementStatus.NEEDS_SETUP, e.status, "statement day $bad")
+            assertEquals(null, e.period)
+            assertTrue(e.explanation.endsWith(": needs the statement day"))
+        }
+    }
+
+    @Test
     fun `quota on a non-lounge benefit type uses the generic noun`() {
         val f = Fixtures.load("01-")
         val other = f.catalog.copy(

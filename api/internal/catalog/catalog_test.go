@@ -465,3 +465,17 @@ func TestEtagMatches(t *testing.T) {
 func ptr(v int64) *int64 { return &v }
 
 func bytesReader(b []byte) io.Reader { return bytes.NewReader(b) }
+
+func TestNonCanonicalVersionPathsRejected(t *testing.T) {
+	f := newFixture(t)
+	f.insert(t, 7, `{"a":1}`, `[]`, nil)
+	for _, p := range []string{"/v1/catalog/+7", "/v1/catalog/007", "/v1/catalog/0", "/v1/catalog/-7"} {
+		resp, body := f.get(t, p)
+		if resp.StatusCode != 400 {
+			t.Errorf("%s: status %d %s", p, resp.StatusCode, body)
+		}
+	}
+	if resp, _ := f.get(t, "/v1/catalog/7"); resp.StatusCode != 200 {
+		t.Errorf("canonical: %d", resp.StatusCode)
+	}
+}

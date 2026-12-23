@@ -1,0 +1,331 @@
+"""Snapshot build, versioning, changelog, unchanged nights and rollback against Postgres."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+
+from scraper.publish import build_snapshot, publish, rollback_snapshot, verify_snapshot
+from scraper.publish.rollback import RollbackError
+from scraper.publish.snapshot import SnapshotInvalid, resolve_key_id
+from scraper.reconcile import reconcile
+
+pytestmark = pytest.mark.db
+
+NIGHT1 = date(2026, 12, 23)
+NOW1 = datetime(2026, 12, 22, 21, 30, tzinfo=UTC)
+NIGHT2 = date(2026, 12, 24)
+NOW2 = NOW1 + timedelta(days=1)
+KEY_ID = "test-2026-01"
+SERIES = "zzb-orbit-credit.dom-lounge"
+
+LOUNGE_RULE = {
+    "benefit_type": "domestic_airport_lounge",
+    "title": "Domestic airport lounge access",
+    "period": "calendar_quarter",
+    "quota": 2,
+    "spend_gate": {"threshold_paise": 3500000, "measured_over": "previous_period"},
+    "earn": None,
+    "cap": None,
+    "eligible_categories": [],
+    "eligible_merchants": [],
+    "excluded_categories": ["fuel", "rent"],
+    "upi_spend_counts": True,
+    "delivery": "swipe",
+    "reward_description": None,
+}
+
+
+def night_one(world) -> None:
+    """Publish a first catalog through reconcile and publish, plus lounge rows."""
+    run = world.run(NIGHT1)
+    world.conn.execute(
+        "INSERT INTO source_fetches (run_id, source_id, fetched_at, outcome, document_sha256)"
+        " VALUES (%s, %s, %s, 'new', %s)",
+        (run.id, world.sources[1], NOW1, world.docs[1]),
+    )
+    world.conn.commit()
+    world.fact(run, 20)  # issuer typical_grace_days
+    world.fact(
+        run, {"joining_paise": 50000, "annual_paise": 50000},
+        entity_type="card_product", entity_id=world.credit, field="fees",
+        quote="Annual fee: Rs. 500 plus taxes",
+    )  # fmt: skip
+    world.fact(
+        run, LOUNGE_RULE, entity_type="benefit_rule", entity_id=SERIES, field="rule",
+        effective_from=date(2025, 4, 1),
+        quote="2 complimentary domestic lounge visits per calendar quarter",
+    )  # fmt: skip
+    cp_fact = world.fact(
+        run, {"rule_series": SERIES}, entity_type="card_programme",
+        entity_id=f"{world.credit}:{world.programme}", field="link",
+        quote="lounge access is through ZZ Lounge Club",
+    )  # fmt: skip
+    listing = {
+        "name": "ZZ Lounge", "location_code": "DEL", "terminal": "T3",
+        "kind": "airport", "zone": "domestic", "city": "New Delhi",
+    }  # fmt: skip
+    listing_fact = world.fact(
+        run, listing, entity_type="lounge_listing",
+        entity_id=f"{world.programme}:DEL:zz lounge", field="listing", tier=3,
+        quote="New Delhi T3 Domestic - ZZ Lounge",
+    )  # fmt: skip
+    reconcile(world.conn, run)
+    # Tier 3 listings wait for review; approve it like the review page would.
+    world.conn.execute(
+        "UPDATE extracted_facts SET review_decision = 'approved', reviewed_at = now() WHERE id = %s",
+        (listing_fact,),
+    )
+    world.conn.execute(
+        "UPDATE conflicts SET status = 'resolved', resolution = 'accept_new',"
+        " resolved_at = now() WHERE fact_id = %s",
+        (listing_fact,),
+    )
+    world.conn.commit()
+    publish(world.conn, run, now=NOW1)
+    # What the lounges stage would write for these facts.
+    world.conn.execute(
+        "INSERT INTO lounges (id, kind, location_code, location_name, city, terminal, zone, name,"
+        " normalised_name) VALUES ('del-t3-zz-lounge', 'airport', 'DEL', 'Delhi', 'New Delhi',"
+        " 'T3', 'domestic', 'ZZ Lounge', 'zz lounge')"
+    )
+    world.conn.execute(
+        "INSERT INTO programme_lounges (programme_id, lounge_id, fact_id) VALUES (%s, %s, %s)",
+        (world.programme, "del-t3-zz-lounge", listing_fact),
+    )
+    world.conn.execute(
+        "INSERT INTO card_programmes (card_product_id, programme_id, rule_series, fact_id)"
+        " VALUES (%s, %s, %s, %s)",
+        (world.credit, world.programme, SERIES, cp_fact),
+    )
+    world.conn.commit()
+    return run
+
+
+def stored(world, version: int) -> tuple[bytes, dict, dict]:
+    [row] = world.rows("SELECT * FROM catalog_snapshots WHERE version = %s", (version,))
+    content = bytes(row["content"])
+    env = {
+        "format": 1, "algorithm": row["algorithm"], "key_id": row["key_id"],
+        "snapshot_version": row["version"], "size_bytes": row["size_bytes"],
+        "sha256": row["sha256"], "signature": row["signature"],
+    }  # fmt: skip
+    return content, env, json.loads(content)
+
+
+def test_first_snapshot_is_built_signed_and_stamps_the_ledger(world, signing_key) -> None:
+    run = night_one(world)
+    result = build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
+
+    assert result is not None and result.version == 1 and result.key_id == KEY_ID
+    content, env, doc = stored(world, 1)
+    assert verify_snapshot(content, env, signing_key.public_key(), KEY_ID)
+    assert env["sha256"] == result.sha256
+    assert "previous_version" not in doc and "rollback_of" not in doc
+    assert doc["generated_at"] == "2026-12-22T21:30:00Z"
+    assert doc["datasets"]["card_rules"]["version"] == doc["datasets"]["lounges"]["version"] == 1
+
+    [issuer] = doc["issuers"]
+    assert (issuer["id"], issuer["typical_grace_days"], issuer["short_name"]) == (
+        "zzb",
+        20,
+        "Zephyr",
+    )
+    # Only the product with citations is published; the debit card has none yet.
+    [product] = doc["products"]
+    assert product["id"] == world.credit and product["fees"]["annual_paise"] == 50000
+    [rule] = doc["benefit_rules"]
+    assert (rule["id"], rule["series"], rule["product_id"]) == (
+        f"{SERIES}.v1",
+        SERIES,
+        world.credit,
+    )
+    assert (rule["effective_from"], rule["effective_to"]) == ("2025-04-01", None)
+    cit = rule["citations"][0]
+    assert cit["source_id"] == str(world.sources[1]) and cit["tier"] == 1 and cit["page"] == 2
+    assert cit["retrieved_at"] == "2026-12-22T21:30:00Z"
+    [cp] = doc["card_programmes"]
+    assert (cp["effective_from"], cp["effective_to"]) == ("2000-01-01", None)
+    [lounge] = doc["lounges"]
+    assert lounge["programme_ids"] == [world.programme] and lounge["citations"][0]["tier"] == 3
+    assert [s["key"] for s in doc["senders"]] == ["ZZBANK"]
+    assert {c["id"] for c in doc["spend_categories"]} >= {"dining", "fuel", "rent"}
+
+    reasons = {(e["entity"], e["id"]): e["reason"] for e in doc["changelog"]}
+    assert reasons[("benefit_rule", f"{SERIES}.v1")] == "new_source"
+    assert reasons[("lounge", "del-t3-zz-lounge")] == "review_approved"
+    assert all(e["op"] == "add" for e in doc["changelog"])
+    assert world.rows("SELECT id FROM change_ledger WHERE snapshot_version IS NULL") == []
+
+    [row] = world.rows("SELECT changelog, run_id FROM catalog_snapshots")
+    assert row["changelog"] == doc["changelog"] and row["run_id"] == run.id
+
+
+def test_unchanged_night_writes_no_new_version(world, signing_key) -> None:
+    run = night_one(world)
+    assert build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
+    # Nothing new at all.
+    run2 = world.run(NIGHT2)
+    assert (
+        build_snapshot(world.conn, run2, signing_key=signing_key, now=NOW2, key_id=KEY_ID) is None
+    )
+    # A night whose ledger rows do not change the content: still no new version.
+    world.fact(run2, 20)
+    reconcile(world.conn, run2)  # unchanged -> rejected, nothing to publish
+    publish(world.conn, run2, now=NOW2)
+    fact_id = world.rows("SELECT fact_id FROM change_ledger ORDER BY id LIMIT 1")[0]["fact_id"]
+    f = world.row("extracted_facts", fact_id)
+    world.conn.execute(
+        "INSERT INTO change_ledger (night, run_id, change_kind, reason, entity_type, entity_id,"
+        " field, new_value, fact_id, source_id, tier, citation_document_sha256, citation_quote)"
+        " VALUES (%s, %s, 'added', 'auto_publish_tier1', %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        (NIGHT2, run2.id, f["entity_type"], f["entity_id"], f["field"], json.dumps(f["value"]),
+         f["id"], f["source_id"], f["tier"], f["citation_document_sha256"], f["citation_quote"]),
+    )  # fmt: skip
+    world.conn.commit()
+    assert (
+        build_snapshot(world.conn, run2, signing_key=signing_key, now=NOW2, key_id=KEY_ID) is None
+    )
+    assert len(world.rows("SELECT version FROM catalog_snapshots")) == 1
+
+
+def test_future_dated_devaluation_and_rollback(world, signing_key) -> None:
+    run = night_one(world)
+    build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
+
+    run2 = world.run(NIGHT2)
+    revised = world.add_document("tier 1 document, revised terms")
+    world.conn.execute(
+        "INSERT INTO source_fetches (run_id, source_id, fetched_at, outcome, document_sha256)"
+        " VALUES (%s, %s, %s, 'new', %s)",
+        (run2.id, world.sources[1], NOW2, revised),
+    )
+    world.conn.commit()
+    devalued = dict(
+        LOUNGE_RULE,
+        quota=1,
+        spend_gate={"threshold_paise": 5000000, "measured_over": "previous_period"},
+    )
+    world.fact(
+        run2, devalued, entity_type="benefit_rule", entity_id=SERIES, field="rule",
+        effective_from=date(2027, 1, 1), doc=revised,
+        quote="With effect from 1 January 2027, 1 complimentary domestic lounge visit",
+    )  # fmt: skip
+    reconcile(world.conn, run2)
+    publish(world.conn, run2, now=NOW2)
+    result = build_snapshot(world.conn, run2, signing_key=signing_key, now=NOW2, key_id=KEY_ID)
+
+    assert result is not None and result.version == 2
+    content, env, doc = stored(world, 2)
+    assert verify_snapshot(content, env, signing_key.public_key(), KEY_ID)
+    assert doc["previous_version"] == 1
+    assert doc["datasets"]["card_rules"] == {"version": 2, "updated_at": "2026-12-23T21:30:00Z"}
+    assert doc["datasets"]["lounges"]["version"] == 1  # lounges did not change
+    v1, v2 = doc["benefit_rules"]
+    assert (v1["id"], v1["effective_from"], v1["effective_to"]) == (
+        f"{SERIES}.v1",
+        "2025-04-01",
+        "2026-12-31",
+    )
+    assert (v2["id"], v2["effective_from"], v2["effective_to"], v2["quota"]) == (
+        f"{SERIES}.v2", "2027-01-01", None, 1,
+    )  # fmt: skip
+    log = {(e["op"], e["id"]): e for e in doc["changelog"]}
+    assert log[("add", f"{SERIES}.v2")]["reason"] == "source_changed"
+    assert log[("add", f"{SERIES}.v2")]["citation"]["quote"].startswith("With effect from")
+    update = log[("update", f"{SERIES}.v1")]
+    assert update["fields"] == [{"path": "effective_to", "before": None, "after": "2026-12-31"}]
+
+    # Roll back to version 1.
+    new_version = rollback_snapshot(
+        world.conn, to_version=1, reason="devaluation misread", signing_key=signing_key,
+        now=NOW2 + timedelta(hours=1), key_id=KEY_ID,
+    )  # fmt: skip
+    assert new_version == 3
+    content3, env3, doc3 = stored(world, 3)
+    assert verify_snapshot(content3, env3, signing_key.public_key(), KEY_ID)
+    _, _, doc1 = stored(world, 1)
+    assert (doc3["rollback_of"], doc3["previous_version"]) == (1, 2)
+    assert doc3["benefit_rules"] == doc1["benefit_rules"]
+    assert doc3["datasets"]["card_rules"]["version"] == 3
+    assert doc3["datasets"]["lounges"]["version"] == 1
+    assert {e["reason"] for e in doc3["changelog"]} == {"rollback"}
+    assert {(e["op"], e["id"]) for e in doc3["changelog"]} == {
+        ("remove", f"{SERIES}.v2"), ("update", f"{SERIES}.v1"),
+        # The product and issuer lose the v2 rule's citation; no field changes.
+        ("update", world.credit), ("update", world.issuer),
+    }  # fmt: skip
+    citation_only = [e for e in doc3["changelog"] if e["id"] in (world.credit, world.issuer)]
+    assert all("fields" not in e and "citations" in e["summary"] for e in citation_only)
+    [rb] = world.rows("SELECT * FROM change_ledger WHERE change_kind = 'snapshot_rollback'")
+    assert rb["snapshot_version"] == 3 and "devaluation misread" in rb["note"]
+    [row3] = world.rows("SELECT rollback_of, run_id FROM catalog_snapshots WHERE version = 3")
+    assert row3["rollback_of"] == 1 and row3["run_id"] is None
+
+    # The rollback holds until facts change again.
+    assert (
+        build_snapshot(world.conn, run2, signing_key=signing_key, now=NOW2, key_id=KEY_ID) is None
+    )
+
+
+def test_rollback_errors(world, signing_key) -> None:
+    run = night_one(world)
+    build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
+    with pytest.raises(RollbackError):
+        rollback_snapshot(
+            world.conn, to_version=7, reason="x", signing_key=signing_key, now=NOW1, key_id=KEY_ID
+        )
+    with pytest.raises(RollbackError):
+        rollback_snapshot(
+            world.conn, to_version=1, reason="x", signing_key=signing_key, now=NOW1, key_id=KEY_ID
+        )
+    with pytest.raises(RollbackError):
+        rollback_snapshot(
+            world.conn, to_version=1, reason=" ", signing_key=signing_key, now=NOW1, key_id=KEY_ID
+        )
+
+
+def test_invalid_catalog_stores_nothing(world, signing_key) -> None:
+    run = world.run(NIGHT1)
+    bad = dict(LOUNGE_RULE, period="statement_cycle")
+    world.fact(
+        run, bad, entity_type="benefit_rule", entity_id=f"{world.debit}.dom-lounge", field="rule",
+    )  # fmt: skip
+    reconcile(world.conn, run)
+    publish(world.conn, run, now=NOW1)
+    with pytest.raises(SnapshotInvalid, match="rule 5"):
+        build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
+    assert world.rows("SELECT version FROM catalog_snapshots") == []
+    assert len(world.rows("SELECT id FROM change_ledger WHERE snapshot_version IS NULL")) == 1
+
+
+def test_seed_only_change_triggers_a_build(world, signing_key) -> None:
+    run = night_one(world)
+    build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
+    world.conn.execute(
+        "INSERT INTO senders (id, issuer_id, display_name, kind) VALUES ('ZZCARD', %s, 'Zephyr Cards', 'service')",
+        (world.issuer,),
+    )
+    world.conn.commit()
+    result = build_snapshot(world.conn, run, signing_key=signing_key, now=NOW2, key_id=KEY_ID)
+    assert result is not None and result.version == 2
+    _, _, doc = stored(world, 2)
+    [entry] = doc["changelog"]
+    assert (entry["op"], entry["entity"], entry["id"], entry["reason"]) == (
+        "add",
+        "sender",
+        "ZZCARD",
+        "source_changed",
+    )
+    assert "citation" not in entry
+
+
+def test_key_id_comes_from_the_environment(monkeypatch) -> None:
+    monkeypatch.setenv("SNAPSHOT_KEY_ID", "env-key")
+    assert resolve_key_id(None) == "env-key"
+    assert resolve_key_id("explicit") == "explicit"
+    monkeypatch.delenv("SNAPSHOT_KEY_ID")
+    with pytest.raises(ValueError):
+        resolve_key_id(None)

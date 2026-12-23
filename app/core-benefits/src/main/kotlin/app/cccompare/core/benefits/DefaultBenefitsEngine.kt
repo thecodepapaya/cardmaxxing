@@ -67,7 +67,9 @@ class DefaultBenefitsEngine : BenefitsEngine {
                 val ctx = InstrumentContext(
                     instrument = inst,
                     product = product,
-                    statementDay = statementDays[inst.id],
+                    // A day outside 1..31 (4.1) is treated as missing, so only this card's
+                    // statement-cycle rules report needs_setup instead of the whole evaluation failing.
+                    statementDay = statementDays[inst.id]?.takeIf { it in 1..31 },
                     events = datedEvents[inst.id].orEmpty(),
                     asOf = asOf,
                 )

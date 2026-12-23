@@ -6,8 +6,12 @@ on any page is treated as scanned and fails with ScannedPDFError: there is no
 OCR, and guessing would break the citation check.
 
 HTML: one page (page 1) holding the main content only: <main>, else <article>,
-else the element with role="main", else <body>, with scripts, styles,
-navigation, headers, footers, asides and forms removed. Table rows are written
+else the element with role="main", else <body>. Scripts, styles and elements
+marked hidden or aria-hidden are removed everywhere; inside a main landmark
+only navigation and forms are also removed (headers, buttons and display:none
+accordions are kept, since fee tables often sit in them); with the <body>
+fallback, headers, footers, asides, buttons, dialogs and display:none blocks
+go too. Table rows are written
 one per line with cells separated by " | ".
 """
 
@@ -52,10 +56,16 @@ def detect_format(content: bytes, content_type: str | None, declared: str | None
     if head.startswith(b"%PDF-"):
         return "pdf"
     lowered = head.lower()
-    if lowered.startswith((b"<!doctype html", b"<html", b"<?xml", b"<head", b"<body")) or (
+    # An XML prolog alone (RSS, an XML error body) is not HTML; XHTML has an
+    # <html> element after it, which the second test catches.
+    if lowered.startswith((b"<!doctype html", b"<html", b"<head", b"<body")) or (
         b"<html" in lowered
     ):
         return "html"
+    if lowered.startswith(b"<?xml"):
+        if b"<html" in content[:16384].lower():
+            return "html"
+        raise UnsupportedDocumentError("XML document that is not XHTML")
     ctype = (content_type or "").split(";")[0].strip().lower()
     if ctype == "application/pdf":
         return "pdf"
@@ -131,22 +141,14 @@ def extract_pdf_pages(content: bytes) -> list[Page]:
 # HTML
 # ---------------------------------------------------------------------------
 
-_DROP_TAGS = (
-    "script",
-    "style",
-    "noscript",
-    "template",
-    "svg",
-    "canvas",
-    "iframe",
-    "nav",
-    "header",
-    "footer",
-    "aside",
-    "form",
-    "button",
-    "dialog",
-)
+# Never content.
+_DROP_TAGS = ("script", "style", "noscript", "template", "svg", "canvas", "iframe")
+# Page chrome, dropped when the whole <body> is the main content.
+_CHROME_TAGS = ("nav", "header", "footer", "aside", "form", "button", "dialog")
+# Inside a real <main>/<article>/role=main, headers and buttons are often
+# section titles and accordion toggles (fee tables live in collapsed
+# accordions), so only navigation and form inputs go.
+_CHROME_IN_MAIN = ("nav", "form")
 _BLOCK_TAGS = frozenset(
     [
         "address",
@@ -244,14 +246,22 @@ def extract_html_pages(content: bytes, content_type: str | None = None) -> list[
         if tag.decomposed:
             continue
         attrs = tag.attrs or {}
-        if (
-            "hidden" in attrs
-            or attrs.get("aria-hidden") == "true"
-            or _HIDDEN_STYLE.search(attrs.get("style", "") or "")
-        ):
+        if "hidden" in attrs or attrs.get("aria-hidden") == "true":
             tag.decompose()
+    main = _main_element(soup)
+    landmark = main is not soup and main is not soup.body
+    for tag in main.find_all(_CHROME_IN_MAIN if landmark else _CHROME_TAGS):
+        if not tag.decomposed:
+            tag.decompose()
+    if not landmark:
+        # Without a main landmark, display:none blocks are as likely to be
+        # cookie banners and menus as content. Inside one, they are usually
+        # collapsed accordions holding the fee and benefit details, so kept.
+        for tag in main.find_all(True):
+            if not tag.decomposed and _HIDDEN_STYLE.search(tag.attrs.get("style", "") or ""):
+                tag.decompose()
     out: list[str] = []
-    _render(_main_element(soup), out)
+    _render(main, out)
     lines = (_SPACES.sub(" ", line).strip() for line in "".join(out).split("\n"))
     text = "\n".join(line for line in lines if line).replace("\x00", "")
     if not text:

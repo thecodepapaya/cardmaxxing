@@ -1,8 +1,12 @@
 package templates
 
 import (
+	"fmt"
+	"reflect"
 	"regexp"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Rehydration check of template-format.md section 9.3 (rule T10).
@@ -36,46 +40,140 @@ var sampleSets = []sampleSet{
 	},
 }
 
+// phSpan is the byte span a placeholder occupies in a rehydrated text.
+type phSpan struct {
+	start, end int
+	name       string
+	format     string
+	value      string
+}
+
 // Rehydrate replaces every placeholder of a scrubbed text with the value of
 // sample set 0 (A) or 1 (B). Unknown names are left as they are. ok is false
 // when a DATE or TIME placeholder carries an invalid format.
 func Rehydrate(scrubbed string, set int) (string, bool) {
+	text, _, ok := rehydrateSpans(scrubbed, set)
+	return text, ok
+}
+
+func rehydrateSpans(scrubbed string, set int) (string, []phSpan, bool) {
 	s := sampleSets[set]
 	ok := true
-	out := placeholderRe.ReplaceAllStringFunc(scrubbed, func(m string) string {
-		sub := placeholderRe.FindStringSubmatch(m)
-		name, format := sub[1], sub[2]
+	var b strings.Builder
+	var spans []phSpan
+	last := 0
+	for _, loc := range placeholderRe.FindAllStringSubmatchIndex(scrubbed, -1) {
+		b.WriteString(scrubbed[last:loc[0]])
+		last = loc[1]
+		m := scrubbed[loc[0]:loc[1]]
+		name := scrubbed[loc[2]:loc[3]]
+		format := ""
+		if loc[4] >= 0 {
+			format = scrubbed[loc[4]:loc[5]]
+		}
+		v, known := "", false
 		switch name {
 		case "DATE":
-			v, err := renderDate(format, s.date)
+			r, err := renderDate(format, s.date)
 			if err != nil {
 				ok = false
-				return m
+			} else {
+				v, known = r, true
 			}
-			return v
 		case "TIME":
-			v, err := renderTime(format, s.clock)
+			r, err := renderTime(format, s.clock)
 			if err != nil {
 				ok = false
-				return m
+			} else {
+				v, known = r, true
 			}
-			return v
+		default:
+			if format == "" {
+				v, known = s.simple[name]
+			}
 		}
-		if format != "" {
-			return m
+		if !known {
+			b.WriteString(m)
+			continue
 		}
-		if v, found := s.simple[name]; found {
-			return v
+		spans = append(spans, phSpan{start: b.Len(), end: b.Len() + len(v), name: name, format: format, value: v})
+		b.WriteString(v)
+	}
+	b.WriteString(scrubbed[last:])
+	return b.String(), spans, ok
+}
+
+// canonOffsets returns, for each byte index of body, the byte offset in
+// CanonicalText(body) where that byte lands (section 5.2).
+func canonOffsets(body string) []int {
+	off := make([]int, len(body)+1)
+	n := 0
+	pending := false
+	for i, r := range body {
+		size := utf8.RuneLen(r)
+		if r == utf8.RuneError {
+			size = 1
 		}
-		return m
-	})
-	return out, ok
+		if isW(r) {
+			pending = true
+			for k := 0; k < size; k++ {
+				off[i+k] = n
+			}
+			continue
+		}
+		if pending && n > 0 {
+			n++
+		}
+		pending = false
+		for k := 0; k < size; k++ {
+			off[i+k] = n + k
+		}
+		n += size
+	}
+	off[len(body)] = n
+	return off
+}
+
+// placeholderFits reports whether a field of the given name may be captured
+// where the placeholder stood.
+func placeholderFits(field, ph string) bool {
+	switch field {
+	case "amount":
+		return ph == "AMT"
+	case "available_balance", "available_limit", "total_outstanding":
+		return ph == "BAL"
+	}
+	switch fieldTypes[field] {
+	case tAmount, tInteger:
+		return ph == "AMT" || ph == "BAL" || ph == "NUM"
+	case tLast4:
+		return ph == "CARD4"
+	case tAccountSuffix:
+		return ph == "ACCT"
+	case tRef:
+		return ph == "REF"
+	case tVPA:
+		return ph == "VPA"
+	case tDate:
+		return ph == "DATE"
+	case tTime:
+		return ph == "TIME"
+	}
+	return true
 }
 
 func checkRehydration(t Template) error {
 	receivedAt := time.Date(2026, 12, 15, 12, 0, 0, 0, time.FixedZone("IST", 5*3600+1800))
+	fields, err := ParseFields(t.Fields)
+	if err != nil {
+		return fail("T10", "fields: %v", err)
+	}
+	re, err := compilePattern(t.Pattern)
+	if err != nil {
+		return fail("T10", "pattern does not compile: %v", err)
+	}
 	for i, name := range []string{"A", "B"} {
-		text, ok := Rehydrate(t.ScrubbedSample, i)
+		text, spans, ok := rehydrateSpans(t.ScrubbedSample, i)
 		if !ok {
 			return fail("T10", "sample set %s: a DATE or TIME placeholder has a bad format", name)
 		}
@@ -94,6 +192,48 @@ func checkRehydration(t Template) error {
 				outcome = out.Attempts[0].Outcome
 			}
 			return fail("T10", "sample set %s does not match the template (%s)", name, outcome)
+		}
+		// Value check: each captured field must sit where a fitting
+		// placeholder stood and convert to that placeholder's sample value.
+		offs := canonOffsets(text)
+		idx := re.FindStringSubmatchIndex(out.CanonicalText)
+		if idx == nil {
+			return fail("T10", "sample set %s: pattern does not match the canonical text", name)
+		}
+		for field, f := range fields {
+			ft := fieldTypes[field]
+			if ft == tText || ft == tCurrency {
+				continue
+			}
+			gi := re.SubexpIndex(f.Group)
+			if gi < 0 || idx[2*gi] < 0 || idx[2*gi] == idx[2*gi+1] {
+				continue
+			}
+			gs, ge := idx[2*gi], idx[2*gi+1]
+			var hit *phSpan
+			for k := range spans {
+				sp := &spans[k]
+				if sp.end == sp.start {
+					continue
+				}
+				cs, ce := offs[sp.start], offs[sp.end-1]+1
+				if cs == gs && ce == ge {
+					hit = sp
+					break
+				}
+			}
+			if hit == nil {
+				return fail("T10", "sample set %s: field %q does not capture exactly one placeholder value", name, field)
+			}
+			if !placeholderFits(field, hit.name) {
+				return fail("T10", "sample set %s: field %q captured {%s}, which does not fit it", name, field, hit.name)
+			}
+			want, present, cok := convert(ft, f, hit.value, 0, len(hit.value), receivedAt)
+			got, has := out.Result.Fields[field]
+			if !cok || !present || !has || !reflect.DeepEqual(want, got) {
+				return fail("T10", "sample set %s: field %q gave %s, want %s", name, field,
+					fmt.Sprint(got), fmt.Sprint(want))
+			}
 		}
 	}
 	return nil

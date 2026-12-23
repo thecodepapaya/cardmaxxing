@@ -151,8 +151,18 @@ func newFakeStore() *fakeStore { return &fakeStore{byID: map[string]engine.Templ
 func (s *fakeStore) InsertCandidate(_ context.Context, t engine.Template) (engine.Template, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, e := range s.byID {
+	for id, e := range s.byID {
 		if e.EventType == t.EventType && e.Pattern == t.Pattern {
+			found := false
+			for _, snd := range e.Senders {
+				found = found || snd == t.Senders[0]
+			}
+			if !found {
+				e.Senders = append(append([]string(nil), e.Senders...), t.Senders[0])
+				s.next++
+				e.Version = s.next
+				s.byID[id] = e
+			}
 			return e, true, nil
 		}
 	}
@@ -300,12 +310,19 @@ func TestGenerateSuccessThenCache(t *testing.T) {
 		t.Fatalf("cache row = %+v", row)
 	}
 
-	// A withdrawn template is not served from cache.
+	// A withdrawn template is not served from cache, and a model answer
+	// that matches the withdrawn row is refused rather than handed out.
 	e.repo.withdraw[wantID] = true
+	w := e.store.byID[wantID]
+	w.Status = "withdrawn"
+	e.store.byID[wantID] = w
 	e.llm.Replies = []openrouter.FakeReply{{Response: platform.ChatResponse{Content: auOutput(auPattern)}}}
 	r = e.post(t, testToken, reqBody("AUBANK", auSample, ""))
-	if r.code != http.StatusOK || r.body["cached"] != false || len(e.llm.Calls()) != 2 {
+	if r.code != http.StatusBadGateway || errCode(r) != "invalid_model_output" || len(e.llm.Calls()) != 2 {
 		t.Fatalf("after withdrawal: %d %v calls=%d", r.code, r.body, len(e.llm.Calls()))
+	}
+	if row := e.repo.last(); row.status != "failed" || row.completed.Error != "withdrawn_template" {
+		t.Fatalf("row = %+v", row)
 	}
 }
 
@@ -463,6 +480,17 @@ func TestGenerateSamePatternReturnsExisting(t *testing.T) {
 	a, b := first.body["template"].(map[string]any), second.body["template"].(map[string]any)
 	if a["id"] != b["id"] || a["scrubbed_sample"] != b["scrubbed_sample"] || second.body["cached"] != false {
 		t.Fatalf("second request should return the stored row: %v vs %v", a, b)
+	}
+	// From another registered sender: the existing row comes back with that
+	// sender added, so the phone's own test can match it.
+	e.repo.senders["AUCARD"] = true
+	third := e.post(t, testToken, reqBody("AUCARD", auSample+" Thanks.", ""))
+	if third.code != 200 {
+		t.Fatalf("third: %d %v", third.code, third.body)
+	}
+	c := third.body["template"].(map[string]any)
+	if s := c["senders"].([]any); c["id"] != a["id"] || len(s) != 2 || s[1] != "AUCARD" {
+		t.Fatalf("senders not extended: %v", c)
 	}
 }
 

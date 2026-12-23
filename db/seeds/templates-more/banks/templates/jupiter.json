@@ -1,0 +1,37 @@
+[
+  {
+    "format_version": 1,
+    "id": "jupiter-edge-cc-upi-spend-v1",
+    "version": 1,
+    "senders": [
+      "JTEDGE"
+    ],
+    "event_type": "spend",
+    "rail": "upi",
+    "funding_source": "credit_card",
+    "pattern": "^Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) debited to your Edge CSB Bank RuPay Credit Card ending (?<card>[0-9]{4}) on (?<date>[0-9]{1,2}/[0-9]{1,2}/[0-9]{2}), (?<time>[0-9]{1,2}:[0-9]{2} [AP]M) - \\(UPI Ref no\\.(?<ref>[0-9]{12})\\)",
+    "fields": {
+      "amount": {
+        "group": "amt"
+      },
+      "card_last4": {
+        "group": "card"
+      },
+      "txn_date": {
+        "group": "date",
+        "format": "M/d/yy"
+      },
+      "txn_time": {
+        "group": "time",
+        "format": "h:mm a"
+      },
+      "upi_ref": {
+        "group": "ref"
+      }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "Jupiter Edge CSB Bank RuPay credit card used on UPI (US-style month/day date, 12-hour time)."
+  }
+]

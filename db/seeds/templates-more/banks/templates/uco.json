@@ -1,0 +1,64 @@
+[
+  {
+    "format_version": 1,
+    "id": "uco-acct-upi-debit-v1",
+    "version": 1,
+    "senders": [
+      "UCOBNK"
+    ],
+    "event_type": "spend",
+    "rail": "upi",
+    "funding_source": "bank_account",
+    "pattern": "^A/c XX(?<acct>[0-9]{3,6}) Debited with Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) by UCO-UPI\\.Avl Bal (?:Rs\\.(?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)|unavailable)",
+    "fields": {
+      "account_suffix": {
+        "group": "acct"
+      },
+      "amount": {
+        "group": "amt"
+      },
+      "txn_date": {
+        "group": "date",
+        "format": "dd-MM-yyyy"
+      },
+      "available_balance": {
+        "group": "bal"
+      }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "UCO Bank UPI debit; balance may be printed as 'unavailable'."
+  },
+  {
+    "format_version": 1,
+    "id": "uco-acct-upi-credit-v1",
+    "version": 1,
+    "senders": [
+      "UCOBNK"
+    ],
+    "event_type": "payment_received",
+    "rail": "upi",
+    "funding_source": "bank_account",
+    "pattern": "^A/c XX(?<acct>[0-9]{3,6}) Credited with Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) by UCO-UPI\\.Avl Bal (?:Rs\\.(?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)|unavailable)",
+    "fields": {
+      "account_suffix": {
+        "group": "acct"
+      },
+      "amount": {
+        "group": "amt"
+      },
+      "txn_date": {
+        "group": "date",
+        "format": "dd-MM-yyyy"
+      },
+      "available_balance": {
+        "group": "bal"
+      }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "UCO Bank UPI credit; balance may be printed as 'unavailable'."
+  }
+]

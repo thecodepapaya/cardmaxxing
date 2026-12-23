@@ -261,7 +261,7 @@ func (s *Server) answer(rec *Recorded, body []byte) (int, any) {
 		return http.StatusServiceUnavailable, errorBody(http.StatusServiceUnavailable, "fake provider unavailable")
 	}
 
-	content, cannedName, status, err := s.content(rec.Kind, rec.Mode, rec.Messages, all)
+	content, cannedName, status, err := s.content(rec.Kind, rec.Mode, rec.Messages, all, schema)
 	rec.Canned = cannedName
 	if err != nil {
 		return http.StatusBadRequest, errorBody(http.StatusBadRequest, err.Error())
@@ -291,7 +291,7 @@ func (s *Server) modeFor(all string) string {
 }
 
 // content returns the assistant message text (JSON).
-func (s *Server) content(kind, mode string, msgs []RecordedMessage, all string) (string, string, int, error) {
+func (s *Server) content(kind, mode string, msgs []RecordedMessage, all string, schema json.RawMessage) (string, string, int, error) {
 	var reply map[string]any
 	name := ""
 	status := http.StatusOK
@@ -328,6 +328,7 @@ func (s *Server) content(kind, mode string, msgs []RecordedMessage, all string) 
 			}
 			reply = t
 		}
+		shapeFields(reply, schema)
 	default:
 		if reply == nil {
 			return "", "", 0, errors.New("fake-openrouter: no canned response for this request")
@@ -399,6 +400,55 @@ func fabricateQuotes(v any) {
 			fabricateQuotes(x)
 		}
 	}
+}
+
+// shapeFields adapts a template's "fields" to the shape the caller's schema
+// asks for. Canned and derived templates use the template object's map form
+// ({"amount": {"group": "amt"}}, template-format.md section 7). Strict
+// structured output cannot express free-form keys, so a caller may instead
+// ask for an array of {"field", "group", "format"} items; then the map is
+// converted, sorted by field name, with "format": null where absent.
+func shapeFields(reply map[string]any, schema json.RawMessage) {
+	var sc struct {
+		Properties map[string]struct {
+			Type  any `json:"type"`
+			Items *struct {
+				Properties map[string]json.RawMessage `json:"properties"`
+			} `json:"items"`
+		} `json:"properties"`
+	}
+	if json.Unmarshal(schema, &sc) != nil {
+		return
+	}
+	spec, ok := sc.Properties["fields"]
+	if !ok || spec.Type != "array" {
+		return
+	}
+	m, ok := reply["fields"].(map[string]any)
+	if !ok {
+		return
+	}
+	nameKey := "field"
+	if spec.Items != nil {
+		if _, has := spec.Items.Properties["name"]; has {
+			nameKey = "name"
+		}
+	}
+	names := make([]string, 0, len(m))
+	for k := range m {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	out := make([]any, 0, len(m))
+	for _, k := range names {
+		f, _ := m[k].(map[string]any)
+		item := map[string]any{nameKey: k, "group": f["group"], "format": nil}
+		if v, has := f["format"]; has {
+			item["format"] = v
+		}
+		out = append(out, item)
+	}
+	reply["fields"] = out
 }
 
 // invalidTemplate breaks T02 (lookahead) and T09 (placeholder in the pattern).

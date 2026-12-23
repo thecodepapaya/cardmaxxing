@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBox
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -17,6 +18,9 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -28,9 +32,12 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import kotlinx.serialization.Serializable
 
 /** Type-safe routes of the top-level destinations. */
+@Serializable data object HomeRoute
+
 @Serializable data object BenefitsRoute
 
 @Serializable data object SpendRoute
@@ -41,8 +48,12 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object SettingsRoute
 
+/** Card or account detail, opened from Home and Cards (ui package). */
+@Serializable data class CardDetailRoute(val instrumentId: String)
+
 /** The bottom-bar destinations, in display order. */
 enum class TopLevelDestination(val route: Any, val label: String, val icon: ImageVector, val summary: String) {
+    HOME(HomeRoute, "Home", Icons.Filled.Home, "Benefits available, upcoming dues and balances."),
     BENEFITS(BenefitsRoute, "Benefits", Icons.Filled.Star, "Lounge visits, milestones and rewards available across your cards."),
     SPEND(SpendRoute, "Spend", Icons.Filled.ShoppingCart, "Spend by card, rail and category, built from your bank SMS."),
     CARDS(CardsRoute, "Cards", Icons.Filled.AccountBox, "Cards and accounts found in SMS, and the catalog products they map to."),
@@ -57,7 +68,16 @@ enum class TopLevelDestination(val route: Any, val label: String, val icon: Imag
 fun interface ScreenProvider {
     @Composable
     fun Content(destination: TopLevelDestination, modifier: Modifier)
+
+    /** Detail of one card or account; no-op until the screens package provides it. */
+    @Composable
+    fun CardDetail(instrumentId: String, modifier: Modifier) {}
 }
+
+/** Navigation actions the screens may trigger, provided by [AppShell] through [LocalShellNavigator]. */
+class ShellNavigator(val openTab: (TopLevelDestination) -> Unit, val openCard: (String) -> Unit, val back: () -> Unit)
+
+val LocalShellNavigator = staticCompositionLocalOf { ShellNavigator({}, {}, {}) }
 
 object DefaultScreens : ScreenProvider {
     @Composable
@@ -75,6 +95,19 @@ fun AppShell(screens: ScreenProvider = DefaultScreens) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val current = backStackEntry?.destination
+    val navigator = remember(navController) {
+        ShellNavigator(
+            openTab = { dest ->
+                navController.navigate(dest.route) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            },
+            openCard = { id -> navController.navigate(CardDetailRoute(id)) },
+            back = { navController.popBackStack() },
+        )
+    }
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -96,12 +129,16 @@ fun AppShell(screens: ScreenProvider = DefaultScreens) {
             }
         },
     ) { padding ->
-        NavHost(navController = navController, startDestination = BenefitsRoute, modifier = Modifier.padding(padding)) {
+        CompositionLocalProvider(LocalShellNavigator provides navigator) {
+        NavHost(navController = navController, startDestination = HomeRoute, modifier = Modifier.padding(padding)) {
+            composable<HomeRoute> { screens.Content(TopLevelDestination.HOME, Modifier) }
             composable<BenefitsRoute> { screens.Content(TopLevelDestination.BENEFITS, Modifier) }
             composable<SpendRoute> { screens.Content(TopLevelDestination.SPEND, Modifier) }
             composable<CardsRoute> { screens.Content(TopLevelDestination.CARDS, Modifier) }
             composable<ReviewRoute> { screens.Content(TopLevelDestination.REVIEW, Modifier) }
             composable<SettingsRoute> { screens.Content(TopLevelDestination.SETTINGS, Modifier) }
+            composable<CardDetailRoute> { entry -> screens.CardDetail(entry.toRoute<CardDetailRoute>().instrumentId, Modifier) }
+        }
         }
     }
 }

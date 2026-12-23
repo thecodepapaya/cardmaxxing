@@ -98,7 +98,7 @@ object DuesCalendar {
         val own = events.filter { it.instrumentId == id && !it.date.isAfter(today) }.sortedWith(EVENT_ORDER)
         val grace = estimate?.graceDays?.toLong()
 
-        val drafts = StatementHistory.statements(id, own, today).map { s ->
+        val drafts = StatementHistory.statements(id, own, today, estimate?.statementDay).map { s ->
             Draft(s, null, s.dueDate ?: grace?.let { s.statementDate.plusDays(it) }, s.dueDate != null, s.totalDue, s.minimumDue, s.eventIds.toMutableList())
         }.toMutableList()
 

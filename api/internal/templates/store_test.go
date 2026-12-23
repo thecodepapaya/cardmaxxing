@@ -336,3 +336,23 @@ func TestRegisterRejectsMissingDependencies(t *testing.T) {
 		t.Error("nil mux must fail")
 	}
 }
+
+func TestInsertCandidateAtSenderLimitReturnsRowUnchanged(t *testing.T) {
+	s, _ := newStore(t)
+	ctx := context.Background()
+	base := tpl(1)
+	base.Senders = nil
+	for i := 0; i < 50; i++ {
+		base.Senders = append(base.Senders, fmt.Sprintf("BK%02d", i))
+	}
+	first, _, err := s.InsertCandidate(ctx, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := tpl(1)
+	extra.Senders = []string{"EXTRABK"}
+	got, existed, err := s.InsertCandidate(ctx, extra)
+	if err != nil || !existed || len(got.Senders) != 50 || got.Version != first.Version {
+		t.Fatalf("full sender list: %+v existed=%v err=%v", got, existed, err)
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -175,9 +176,12 @@ func (h *handler) load(w http.ResponseWriter, r *http.Request, version int64) (r
 	return x, true
 }
 
+var canonicalVersionRe = regexp.MustCompile(`^[1-9][0-9]{0,18}$`)
+
 func parseVersion(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	v, err := strconv.ParseInt(r.PathValue("version"), 10, 64)
-	if err != nil || v < 1 {
+	raw := r.PathValue("version")
+	v, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || v < 1 || !canonicalVersionRe.MatchString(raw) {
 		platform.WriteError(w, http.StatusBadRequest, "bad_request", "version must be a positive integer")
 		return 0, false
 	}

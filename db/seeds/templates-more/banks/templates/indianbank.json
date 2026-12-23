@@ -1,0 +1,142 @@
+[
+  {
+    "format_version": 1,
+    "id": "indianbank-acct-upi-credit-vpa-v1",
+    "version": 1,
+    "senders": [
+      "INDBNK"
+    ],
+    "event_type": "payment_received",
+    "rail": "upi",
+    "funding_source": "bank_account",
+    "pattern": "^Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) credited to a/c \\*(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}) by a/c linked to VPA (?<vpa>[A-Za-z0-9._-]+@[A-Za-z0-9.]+) \\(UPI Ref no (?<ref>[0-9]{12})\\)",
+    "fields": {
+      "amount": {
+        "group": "amt"
+      },
+      "account_suffix": {
+        "group": "acct"
+      },
+      "txn_date": {
+        "group": "date",
+        "format": "dd/MM/yyyy"
+      },
+      "vpa": {
+        "group": "vpa"
+      },
+      "upi_ref": {
+        "group": "ref"
+      }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "Indian Bank UPI credit naming the payer's VPA."
+  },
+  {
+    "format_version": 1,
+    "id": "indianbank-acct-upi-sent-v1",
+    "version": 1,
+    "senders": [
+      "INDBNK"
+    ],
+    "event_type": "spend",
+    "rail": "upi",
+    "funding_source": "bank_account",
+    "pattern": "^Sent Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) from A/c \\*(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{2}) to (?<payee>.+?)\\.RRN (?<ref>[0-9]{12})\\.Avl Bal Rs\\.(?<bal>[0-9,]+(?:\\.[0-9]{1,2})?)",
+    "fields": {
+      "amount": {
+        "group": "amt"
+      },
+      "account_suffix": {
+        "group": "acct"
+      },
+      "txn_date": {
+        "group": "date",
+        "format": "dd-MM-yy"
+      },
+      "merchant": {
+        "group": "payee"
+      },
+      "upi_ref": {
+        "group": "ref"
+      },
+      "available_balance": {
+        "group": "bal"
+      }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "Indian Bank UPI payment ('Sent Rs.X from A/c *1234 ... to Y.RRN ...')."
+  },
+  {
+    "format_version": 1,
+    "id": "indianbank-acct-neft-credit-v1",
+    "version": 1,
+    "senders": [
+      "INDBNK"
+    ],
+    "event_type": "payment_received",
+    "rail": "bank_transfer",
+    "funding_source": "bank_account",
+    "pattern": "^Rs\\. (?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) credited to A/c XX(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4}) at (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) UTR:(?<ref>[A-Za-z0-9]{4,40})/NEFT/(?<payer>.+?) / Avl Bal- Rs\\. (?<bal>[0-9,]+(?:\\.[0-9]{1,2})?) CR",
+    "fields": {
+      "amount": {
+        "group": "amt"
+      },
+      "account_suffix": {
+        "group": "acct"
+      },
+      "txn_date": {
+        "group": "date",
+        "format": "dd/MM/yyyy"
+      },
+      "txn_time": {
+        "group": "time",
+        "format": "HH:mm:ss"
+      },
+      "txn_ref": {
+        "group": "ref"
+      },
+      "merchant": {
+        "group": "payer"
+      },
+      "available_balance": {
+        "group": "bal"
+      }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "Indian Bank NEFT credit with UTR, remitter and balance."
+  },
+  {
+    "format_version": 1,
+    "id": "indianbank-acct-deposit-v1",
+    "version": 1,
+    "senders": [
+      "INDBNK"
+    ],
+    "event_type": "payment_received",
+    "rail": "other",
+    "funding_source": "bank_account",
+    "pattern": "^Rs\\. ?(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) (?:deposited|credited) to a/c \\*(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}/[0-9]{2}/[0-9]{4})\\.Indian Bank",
+    "fields": {
+      "amount": {
+        "group": "amt"
+      },
+      "account_suffix": {
+        "group": "acct"
+      },
+      "txn_date": {
+        "group": "date",
+        "format": "dd/MM/yyyy"
+      }
+    },
+    "priority": 100,
+    "status": "active",
+    "origin": "curated",
+    "description": "Indian Bank plain deposit or credit with no channel named."
+  }
+]

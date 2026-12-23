@@ -81,9 +81,14 @@ object with exactly: product_id, benefit_type ({" | ".join(BENEFIT_TYPES)}), \
 title (max 80 chars), period ({" | ".join(PERIODS)}), quota (int or null), \
 spend_gate ({{"threshold_paise", "measured_over": previous_period | current_period}} or null), \
 earn ({{"unit": "paise", "rate_bp"}} or {{"unit": "points", "points", "per_spend_paise"}} \
-or null), cap ({{"amount"}} in the earn unit, or null), eligible_categories, \
-eligible_merchants, excluded_categories (lists of snake_case keys), upi_spend_counts \
-(bool), delivery ({" | ".join(DELIVERIES)}), reward_description (string or null).
+or null), cap ({{"amount"}} in the earn unit, or null), eligible_categories and \
+excluded_categories (lists of spend_categories ids, only those listed in the message), \
+eligible_merchants (list of lower-case merchant keys), upi_spend_counts \
+(bool), delivery ({" | ".join(DELIVERIES)}), reward_description (string of at most 200 \
+characters, or null). Lounge benefits have a quota and earn null. Earn benefits \
+(reward_rate, cashback, fuel_surcharge_waiver, or any rule with earn) have earn, and quota \
+and spend_gate null. milestone_reward and fee_waiver have a spend_gate, and quota and earn \
+null. cap is null unless there is earn.
 - lounge_listing: entity_id is the lounge programme id whose list this is; field "listing"; \
 value {{"name", "location_code" (IATA airport code or railway station code, upper case), \
 "terminal" (e.g. "T1" or null), "kind" (airport | railway), "zone" (domestic | \
@@ -102,6 +107,7 @@ class EntityContext:
     products: Sequence[tuple[str, str]]
     programmes: Sequence[tuple[str, str]]
     source_hint: str  # what this source is about
+    categories: Sequence[tuple[str, str]] = ()  # spend_categories (id, name)
 
 
 def user_message(ctx: EntityContext, chunk: Chunk, total_chunks: int) -> str:
@@ -109,6 +115,7 @@ def user_message(ctx: EntityContext, chunk: Chunk, total_chunks: int) -> str:
         "issuers": [{"id": i, "name": n} for i, n in ctx.issuers],
         "card_products": [{"id": i, "name": n} for i, n in ctx.products],
         "lounge_programmes": [{"id": i, "name": n} for i, n in ctx.programmes],
+        "spend_categories": [{"id": i, "name": n} for i, n in ctx.categories],
     }
     return (
         f"Source: {ctx.source_hint}\n"

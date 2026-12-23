@@ -109,7 +109,9 @@ def diff_entries(
                 "op": op,
                 "entity": entity,
                 "id": entity_id,
-                "summary": _summary(LABELS[entity], entity_id, op, [f["path"] for f in fields], a or b),
+                "summary": _summary(
+                    LABELS[entity], entity_id, op, [f["path"] for f in fields], a or b
+                ),
             }
             if fields:
                 entry["fields"] = fields
@@ -141,7 +143,9 @@ def explain(
     return out
 
 
-def dataset_changed(old: dict[str, Any] | None, new: dict[str, Any], collections: Iterable[str]) -> bool:
+def dataset_changed(
+    old: dict[str, Any] | None, new: dict[str, Any], collections: Iterable[str]
+) -> bool:
     if old is None:
         return True
     return any(old.get(c) != new.get(c) for c in collections)

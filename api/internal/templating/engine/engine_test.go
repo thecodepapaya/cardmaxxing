@@ -171,9 +171,9 @@ func TestValidateGeneratedCopiedLiteral(t *testing.T) {
 	tpl := Template{
 		FormatVersion: 1, ID: "gen-0123456789abcdef", Version: 1, Senders: []string{"ABCBNK"},
 		EventType: "spend", Rail: &rail, FundingSource: "credit_card",
-		Pattern:        `^Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) at (?<m>.+?) STORE on card XX(?<card>[0-9]{4})`,
-		Fields:         json.RawMessage(`{"amount":{"group":"amt"},"merchant":{"group":"m"},"card_last4":{"group":"card"}}`),
-		Priority:       90, Status: "candidate", Origin: "generated",
+		Pattern:  `^Rs\.(?<amt>[0-9,]+(?:\.[0-9]{1,2})?) at (?<m>.+?) STORE on card XX(?<card>[0-9]{4})`,
+		Fields:   json.RawMessage(`{"amount":{"group":"amt"},"merchant":{"group":"m"},"card_last4":{"group":"card"}}`),
+		Priority: 90, Status: "candidate", Origin: "generated",
 		ScrubbedSample: "Rs.{AMT} at {MERCHANT} on card XX{CARD4}",
 	}
 	var re *RuleError

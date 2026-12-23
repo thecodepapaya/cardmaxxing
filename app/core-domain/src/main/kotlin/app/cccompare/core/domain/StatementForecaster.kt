@@ -51,7 +51,7 @@ object StatementForecaster {
 
         val id = instrument.id
         val upToToday = events.filter { it.instrumentId == id && !it.date.isAfter(today) }
-        val last = StatementHistory.statements(id, upToToday, today).lastOrNull()
+        val last = StatementHistory.statements(id, upToToday, today, day).lastOrNull()
         var cycle = DomainDates.statementCycle(today, day)
         // This cycle's statement already arrived (on its day or a little early): the bill being built is the next one.
         if (last != null && !last.statementDate.isBefore(cycle.end.minusDays(TOLERANCE))) {
@@ -62,7 +62,13 @@ object StatementForecaster {
         // an older one means statements were missed, and the activity in between is carried over.
         val previousEnd = cycle.start.minusDays(1)
         val closesPrevious = last != null && !last.statementDate.isBefore(previousEnd.minusDays(TOLERANCE))
-        val unbilledStart = if (closesPrevious) last.statementDate.plusDays(1) else cycle.start
+        // A stated date is trusted as the cut-off. An unstated one is an arrival date, which can be later than the
+        // statement was generated; never start after the cycle start then, or spend in between would be lost.
+        val unbilledStart = when {
+            !closesPrevious -> cycle.start
+            last.dateStated -> last.statementDate.plusDays(1)
+            else -> minOf(last.statementDate, previousEnd).plusDays(1)
+        }
         val unbilledWindow = if (unbilledStart.isAfter(today)) null else DateWindow(unbilledStart, today)
         val unbilled = unbilledWindow?.let { CardActivity.of(id, upToToday, it) } ?: CardActivity.NONE
 

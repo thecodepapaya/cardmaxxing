@@ -138,6 +138,23 @@ class MergeResult:
         return {x.id: x for x in self.lounges}
 
 
+_ZONES = {"domestic": "domestic", "dom": "domestic", "international": "international",
+          "intl": "international", "int": "international"}  # fmt: skip
+
+
+def _normalise_zone(raw: object) -> str | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise InvalidListing(f"bad zone {raw!r}")
+    key = raw.strip().lower()
+    if not key:
+        return None
+    if key not in _ZONES:
+        raise InvalidListing(f"bad zone {raw!r}")
+    return _ZONES[key]
+
+
 def prepare(listing: Listing) -> Prepared:
     if listing.kind not in ("airport", "railway"):
         raise InvalidListing(f"unknown kind {listing.kind!r}")
@@ -149,7 +166,7 @@ def prepare(listing: Listing) -> Prepared:
     normalised = normalise_lounge_name(listing.name)
     if not normalised:
         raise InvalidListing("lounge name has no letters or digits")
-    zone = listing.zone if listing.kind == "airport" else None
+    zone = _normalise_zone(listing.zone) if listing.kind == "airport" else None
     return Prepared(
         listing, listing.kind, code, normalise_terminal(listing.terminal), zone, normalised
     )

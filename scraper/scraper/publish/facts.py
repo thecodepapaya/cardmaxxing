@@ -162,7 +162,9 @@ def publish(conn: psycopg.Connection, run: Run, *, now: datetime) -> PublishResu
             )
             published_n += 1
 
-            reason = "review_approved" if fact.review_decision == "approved" else "auto_publish_tier1"
+            reason = (
+                "review_approved" if fact.review_decision == "approved" else "auto_publish_tier1"
+            )
             cur.execute(
                 """
                 INSERT INTO change_ledger
@@ -174,12 +176,24 @@ def publish(conn: psycopg.Connection, run: Run, *, now: datetime) -> PublishResu
                 RETURNING id
                 """,
                 (
-                    run.run_date, run.id, plan.change_kind, reason,
-                    fact.entity_type, fact.entity_id, fact.field,
+                    run.run_date,
+                    run.id,
+                    plan.change_kind,
+                    reason,
+                    fact.entity_type,
+                    fact.entity_id,
+                    fact.field,
                     None if plan.previous_fact_id is None else Jsonb(plan.previous_value),
-                    Jsonb(fact.value), plan.effective_from, plan.effective_to, fact.id,
-                    plan.previous_fact_id, fact.source_id, fact.tier,
-                    fact.citation_document_sha256, fact.citation_page, fact.citation_quote,
+                    Jsonb(fact.value),
+                    plan.effective_from,
+                    plan.effective_to,
+                    fact.id,
+                    plan.previous_fact_id,
+                    fact.source_id,
+                    fact.tier,
+                    fact.citation_document_sha256,
+                    fact.citation_page,
+                    fact.citation_quote,
                     _note(plan),
                 ),
             )
@@ -195,9 +209,7 @@ def _note(plan: Plan) -> str | None:
     if plan.supersede:
         parts.append("supersedes " + ", ".join(f"fact {i}" for i in plan.supersede))
     if plan.trim:
-        parts.append(
-            "; ".join(f"fact {i} now ends before {d.isoformat()}" for i, d in plan.trim)
-        )
+        parts.append("; ".join(f"fact {i} now ends before {d.isoformat()}" for i, d in plan.trim))
     return "; ".join(parts) or None
 
 
@@ -206,8 +218,11 @@ def _hold_for_review(
 ) -> None:
     """F would split a published period: send it (back) to review."""
     existing = next(
-        (p.id for p in published
-         if overlaps(p.effective_from, p.effective_to, fact.effective_from, fact.effective_to)),
+        (
+            p.id
+            for p in published
+            if overlaps(p.effective_from, p.effective_to, fact.effective_from, fact.effective_to)
+        ),
         None,
     )
     cur.execute(

@@ -254,7 +254,10 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
     for r in cp_rows:
         fact = fact_by_id.get(r["fact_id"]) if r["fact_id"] is not None else None
         if fact is not None:
-            fact_entities[fact.id] = ("card_programme", f"{r['card_product_id']}/{r['programme_id']}")
+            fact_entities[fact.id] = (
+                "card_programme",
+                f"{r['card_product_id']}/{r['programme_id']}",
+            )
         if r["rule_series"] is None or fact is None:
             continue
         if range_empty(r["effective_from"], r["effective_to"]):
@@ -301,7 +304,9 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
         product["aliases"] = list(val("aliases", row["aliases"] or []))
         citations = [f.citation for f in sf.values()]
         citations += [c for rule in rules_by_product.get(pid, []) for c in rule["citations"]]
-        citations += [c for cp in card_programmes if cp["product_id"] == pid for c in cp["citations"]]
+        citations += [
+            c for cp in card_programmes if cp["product_id"] == pid for c in cp["citations"]
+        ]
         product["citations"] = _dedupe(citations)
         products.append(product)
     products = [p for p in products if p["citations"]]
@@ -318,7 +323,9 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
             "id": iid,
             "name": sf["name"].value if "name" in sf else row["name"],
             "short_name": sf["short_name"].value if "short_name" in sf else row["short_name"],
-            "typical_grace_days": sf["typical_grace_days"].value if "typical_grace_days" in sf else None,
+            "typical_grace_days": sf["typical_grace_days"].value
+            if "typical_grace_days" in sf
+            else None,
         }
         website = sf["website"].value if "website" in sf else row["website"]
         if website:
@@ -334,7 +341,8 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
 
     # --- lounge programmes and lounges
     current_pl = [
-        r for r in pl_rows
+        r
+        for r in pl_rows
         if (r["effective_to"] is None or r["effective_to"] > night)
         and not range_empty(r["effective_from"], r["effective_to"])
     ]
@@ -350,7 +358,9 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
             fact_entities[f.id] = ("lounge_programme", gid)
         citations = [f.citation for f in sf.values()]
         citations += [f.citation for f in listing_facts if f.entity_id.split(":", 1)[0] == gid]
-        citations += [c for cp in card_programmes if cp["programme_id"] == gid for c in cp["citations"]]
+        citations += [
+            c for cp in card_programmes if cp["programme_id"] == gid for c in cp["citations"]
+        ]
         programmes.append(
             {
                 "id": gid,
@@ -364,7 +374,11 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
 
     lounges: list[dict[str, Any]] = []
     for row in lounge_rows:
-        mine = [r for r in current_pl if r["lounge_id"] == row["id"] and r["programme_id"] in kept_programmes]
+        mine = [
+            r
+            for r in current_pl
+            if r["lounge_id"] == row["id"] and r["programme_id"] in kept_programmes
+        ]
         citations = _dedupe(
             [fact_by_id[r["fact_id"]].citation for r in mine if r["fact_id"] in fact_by_id]
         )
@@ -387,7 +401,8 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
         )
 
     card_programmes = [
-        cp for cp in card_programmes
+        cp
+        for cp in card_programmes
         if cp["product_id"] in kept_products and cp["programme_id"] in kept_programmes
     ]
     rules = [r for pid in sorted(rules_by_product) for r in rules_by_product[pid]]
@@ -466,13 +481,15 @@ def explanations_from_ledger(
 ) -> dict[tuple[str, str], Explanation]:
     out: dict[tuple[str, str], Explanation] = {}
     weaker: dict[tuple[str, str], Explanation] = {}
-    fact_ids = [r["fact_id"] for r in ledger if r["fact_id"] is not None]
-    cited = {f.id: f.citation for f in load_facts(conn, "f.id = ANY(%s)", (fact_ids,))} if fact_ids else {}
+    ids = sorted(
+        {r[k] for r in ledger for k in ("fact_id", "previous_fact_id") if r[k] is not None}
+    )
+    loaded = load_facts(conn, "f.id = ANY(%s)", (ids,)) if ids else []
+    cited = {f.id: f.citation for f in loaded}
     entity_of = dict(built.fact_entities)
     # Facts no longer published (superseded) still name their entity.
-    for f in load_facts(conn, "f.id = ANY(%s)", (fact_ids,)) if fact_ids else []:
-        if f.id not in entity_of:
-            entity_of[f.id] = _entity_for_unpublished(f)
+    for f in loaded:
+        entity_of.setdefault(f.id, _entity_for_unpublished(f))
     for row in ledger:
         if row["change_kind"] == "snapshot_rollback":
             continue
@@ -528,7 +545,10 @@ def assemble(
         if previous is None:
             datasets[name] = {"version": 1, "updated_at": stamp}
         elif dataset_changed(previous, body, colls):
-            datasets[name] = {"version": previous["datasets"][name]["version"] + 1, "updated_at": stamp}
+            datasets[name] = {
+                "version": previous["datasets"][name]["version"] + 1,
+                "updated_at": stamp,
+            }
         else:
             datasets[name] = dict(previous["datasets"][name])
     doc: dict[str, Any] = {"schema_version": SCHEMA_VERSION, "snapshot_version": version}
@@ -565,8 +585,15 @@ def store_snapshot(
             VALUES (%s, %s, %s, %s, %s, 'ed25519-sha256', %s, %s, %s, %s, %s)
             """,
             (
-                doc["snapshot_version"], doc["schema_version"], content, signed.size_bytes,
-                signed.sha256, signed.signature, key_id, Jsonb(doc["changelog"]), run_id,
+                doc["snapshot_version"],
+                doc["schema_version"],
+                content,
+                signed.size_bytes,
+                signed.sha256,
+                signed.signature,
+                key_id,
+                Jsonb(doc["changelog"]),
+                run_id,
                 doc.get("rollback_of"),
             ),
         )
@@ -584,7 +611,7 @@ def _seed_tables_changed(conn: psycopg.Connection, since: datetime) -> bool:
     for table in SEED_TABLES:
         rows = _rows(
             conn,
-            f"SELECT 1 FROM {table} WHERE greatest(created_at, updated_at) > %s LIMIT 1",  # noqa: S608
+            f"SELECT 1 FROM {table} WHERE greatest(created_at, updated_at) > %s LIMIT 1",
             (since,),
         )
         if rows:
@@ -613,7 +640,11 @@ def build_snapshot(
             conn,
             "SELECT * FROM change_ledger WHERE snapshot_version IS NULL ORDER BY id FOR UPDATE",
         )
-        if latest is not None and not ledger and not _seed_tables_changed(conn, latest["created_at"]):
+        if (
+            latest is not None
+            and not ledger
+            and not _seed_tables_changed(conn, latest["created_at"])
+        ):
             return None
 
         built = build_document(conn, run.run_date)

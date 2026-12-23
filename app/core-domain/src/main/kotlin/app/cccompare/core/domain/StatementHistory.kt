@@ -20,8 +20,14 @@ import java.time.LocalDate
  */
 data class ObservedStatement(
     val instrumentId: InstrumentId,
-    /** Stated statement date, else the India date the SMS arrived. */
+    /**
+     * Effective statement date: the stated one; for an unstated one, the India arrival date moved back to the nominal
+     * statement date it follows (estimated statement day, at most [DefaultBillingCycleEstimator.TOLERANCE_DAYS] earlier,
+     * month-end clamped) when a statement day is known, else the arrival date itself.
+     */
     val statementDate: LocalDate,
+    /** True when an SMS stated the statement date; false when [statementDate] comes from the arrival date. */
+    val dateStated: Boolean,
     /** Arrival of the first SMS for this statement. */
     val arrivedAt: Instant,
     val totalDue: Paise?,
@@ -35,30 +41,47 @@ data class ObservedStatement(
 
 object StatementHistory {
 
-    /** Observed statements on one instrument dated on or before [today], oldest first. */
-    fun statements(instrumentId: InstrumentId, events: List<Event>, today: LocalDate): List<ObservedStatement> {
+    /**
+     * Observed statements on one instrument dated on or before [today], oldest first. [statementDay], the estimated or
+     * overridden statement day, lets a statement SMS with no stated date that arrived a day or two late be dated on
+     * the statement day it belongs to rather than on its arrival.
+     */
+    fun statements(instrumentId: InstrumentId, events: List<Event>, today: LocalDate, statementDay: Int? = null): List<ObservedStatement> {
         val raw = events.asSequence()
             .filter { it.instrumentId == instrumentId && !it.date.isAfter(today) }
             .filterIsInstance<StatementGenerated>()
-            .sortedWith(compareBy<StatementGenerated>({ it.statementDate ?: it.date }).then(EVENT_ORDER))
+            .map { it to effectiveDate(it, statementDay) }
+            .sortedWith(compareBy<Pair<StatementGenerated, LocalDate>> { it.second }.thenComparing({ it.first }, EVENT_ORDER))
             .toList()
         val out = ArrayList<ObservedStatement>()
-        for (s in raw) {
-            val date = s.statementDate ?: s.date
+        for ((s, date) in raw) {
             val last = out.lastOrNull()
             if (last != null && daysBetween(last.statementDate, date) <= DefaultBillingCycleEstimator.DUPLICATE_WINDOW_DAYS) {
                 out[out.lastIndex] = last.copy(
                     arrivedAt = minOf(last.arrivedAt, s.occurredAt),
+                    dateStated = last.dateStated || s.statementDate != null,
                     totalDue = last.totalDue ?: s.totalDue,
                     minimumDue = last.minimumDue ?: s.minimumDue,
                     dueDate = last.dueDate ?: s.dueDate,
                     eventIds = last.eventIds + s.id,
                 )
             } else {
-                out += ObservedStatement(instrumentId, date, s.occurredAt, s.totalDue, s.minimumDue, s.dueDate, listOf(s.id))
+                out += ObservedStatement(instrumentId, date, s.statementDate != null, s.occurredAt, s.totalDue, s.minimumDue, s.dueDate, listOf(s.id))
             }
         }
         return out
+    }
+
+    /**
+     * The stated statement date; else the latest nominal statement date for [statementDay] on or before the arrival
+     * date and within the drift tolerance of it; else the arrival date.
+     */
+    internal fun effectiveDate(s: StatementGenerated, statementDay: Int?): LocalDate {
+        s.statementDate?.let { return it }
+        val arrival = s.date
+        if (statementDay == null) return arrival
+        val nominal = DomainDates.lastStatementDateOnOrBefore(arrival, statementDay)
+        return if (daysBetween(nominal, arrival) <= DefaultBillingCycleEstimator.TOLERANCE_DAYS) nominal else arrival
     }
 }
 

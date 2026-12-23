@@ -313,7 +313,9 @@ func TestGeneratedTemplateSampleCopiedAsLiteralFailsT10(t *testing.T) {
 }
 
 func TestValidateJSONStrict(t *testing.T) {
-	good, _ := json.Marshal(spend())
+	stored := spend()
+	stored.Version = 1
+	good, _ := json.Marshal(stored)
 	if err := ValidateJSON(good); err != nil {
 		t.Fatal(err)
 	}
@@ -362,5 +364,47 @@ func TestMatchOutcomes(t *testing.T) {
 	out = Match(MatchInput{Templates: []Template{base}, Mode: ModeNew, Sender: "+919000000001", Body: "x", ReceivedAt: recv})
 	if out.NormalizedSender != "" || len(out.Attempts) != 0 {
 		t.Errorf("invalid sender: %+v", out)
+	}
+}
+
+func TestSwappedGroupsFailT10(t *testing.T) {
+	rail := "card"
+	tpl := Template{
+		FormatVersion: 1, ID: "unit-swap-v1", Senders: []string{"UNITBK"}, EventType: "spend",
+		Rail: &rail, FundingSource: "credit_card", Priority: 100, Status: "candidate", Origin: "generated",
+		Pattern:        `^Rs\.(?<a>[0-9,]+(?:\.[0-9]{1,2})?) spent on card XX(?<card>[0-9]{4}) at (?<m>.+?)\. Avl Lmt Rs\.(?<b>[0-9,]+(?:\.[0-9]{1,2})?)$`,
+		ScrubbedSample: "Rs.{AMT} spent on card XX{CARD4} at {MERCHANT}. Avl Lmt Rs.{BAL}",
+	}
+	tpl.Fields = json.RawMessage(`{"amount":{"group":"a"},"card_last4":{"group":"card"},"merchant":{"group":"m"},"available_limit":{"group":"b"}}`)
+	if err := Validate(tpl); err != nil {
+		t.Fatalf("correct mapping: %v", err)
+	}
+	tpl.Fields = json.RawMessage(`{"amount":{"group":"b"},"card_last4":{"group":"card"},"merchant":{"group":"m"},"available_limit":{"group":"a"}}`)
+	if got := ruleOf(Validate(tpl)); got != "T10" {
+		t.Errorf("swapped groups: got %q, want T10", got)
+	}
+}
+
+func TestValidateJSONMissingRequiredProperty(t *testing.T) {
+	good, _ := json.Marshal(spend())
+	var m map[string]json.RawMessage
+	_ = json.Unmarshal(good, &m)
+	m["version"] = json.RawMessage("3")
+	for _, k := range []string{"rail", "version", "priority", "fields", "status"} {
+		c := map[string]json.RawMessage{}
+		for kk, v := range m {
+			if kk != k {
+				c[kk] = v
+			}
+		}
+		raw, _ := json.Marshal(c)
+		if got := ruleOf(ValidateJSON(raw)); got != "T01" {
+			t.Errorf("missing %s: got %q, want T01", k, got)
+		}
+	}
+	m["version"] = json.RawMessage("0")
+	raw, _ := json.Marshal(m)
+	if got := ruleOf(ValidateJSON(raw)); got != "T01" {
+		t.Errorf("version 0: got %q", got)
 	}
 }

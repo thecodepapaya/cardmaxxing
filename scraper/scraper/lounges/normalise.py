@@ -5,7 +5,10 @@ from __future__ import annotations
 import re
 import unicodedata
 
-_TERMINAL_RE = re.compile(r"^(?:TERMINAL|TERM|T)?\s*-?\s*(\d+[A-Z]?|[A-Z])$")
+# A letter-only terminal needs an explicit prefix ("Terminal A", "T-B"); a bare number is fine.
+_TERMINAL_RE = re.compile(
+    r"^(?:(?:TERMINAL|TERM|T)\s*-?\s*(\d+[A-Z]?|[A-Z])|(\d+[A-Z]?))$"
+)
 _CODE_RE = re.compile(r"^[A-Z]{2,5}$")
 
 
@@ -21,8 +24,8 @@ def normalise_lounge_name(name: str) -> str:
 def normalise_terminal(raw: str | None) -> str | None:
     """'Terminal 1', 'T-1', 't1', '1' -> 'T1'; 'Terminal 2D' -> 'T2D'; unknown -> None.
 
-    Anything that is not a number-with-optional-letter or one letter is reduced to its
-    upper-case alphanumerics when that fits the database's 8 character limit.
+    Other labels that contain a digit are reduced to their upper-case alphanumerics when
+    that fits the database's 8 character limit; labels without a digit give None.
     """
     if raw is None:
         return None
@@ -32,10 +35,10 @@ def normalise_terminal(raw: str | None) -> str | None:
         return None
     m = _TERMINAL_RE.match(text)
     if m:
-        return "T" + m.group(1)
+        return "T" + (m.group(1) or m.group(2))
     cleaned = re.sub(r"[^A-Z0-9]+", "", text)
-    if not cleaned or len(cleaned) > 8:
-        return None
+    if not cleaned or len(cleaned) > 8 or not any(ch.isdigit() for ch in cleaned):
+        return None  # words such as "Domestic" or a lone "T" are not terminal labels
     return cleaned
 
 

@@ -123,7 +123,9 @@ def crossref_problems(doc: dict[str, Any]) -> list[str]:
             p.append(f"rule 3: series {name} mixes products or benefit types")
         for i, a in enumerate(versions):
             for b in versions[i + 1 :]:
-                if _overlap(a["effective_from"], a["effective_to"], b["effective_from"], b["effective_to"]):
+                if _overlap(
+                    a["effective_from"], a["effective_to"], b["effective_from"], b["effective_to"]
+                ):
                     p.append(f"rule 3: {a['id']} and {b['id']} overlap")
 
     # Rule 4: one quota series per product and benefit type on any date.
@@ -134,7 +136,9 @@ def crossref_problems(doc: dict[str, Any]) -> list[str]:
                 a["series"] != b["series"]
                 and a["product_id"] == b["product_id"]
                 and a["benefit_type"] == b["benefit_type"]
-                and _overlap(a["effective_from"], a["effective_to"], b["effective_from"], b["effective_to"])
+                and _overlap(
+                    a["effective_from"], a["effective_to"], b["effective_from"], b["effective_to"]
+                )
             ):
                 p.append(f"rule 4: quota rules {a['id']} and {b['id']} overlap")
 

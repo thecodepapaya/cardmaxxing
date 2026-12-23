@@ -10,10 +10,9 @@ import (
 // PII scan: fixtures and seeds must hold synthetic data only.
 
 var (
-	cardRe  = regexp.MustCompile(`(?:^|[^0-9A-Za-z.])([0-9]{4}[ -]?[0-9]{4}[ -]?[0-9]{4}[ -]?[0-9]{4})(?:$|[^0-9A-Za-z])`)
-	phoneRe = regexp.MustCompile(`(?:^|[^0-9A-Za-z.])((?:\+91[ -]?|91[ -]?|0)?[6-9][0-9]{9})(?:$|[^0-9A-Za-z])`)
-	intlRe  = regexp.MustCompile(`(?:^|[^0-9A-Za-z.])(\+[1-9][0-9]{9,13})(?:$|[^0-9A-Za-z])`)
-	emailRe = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@([A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,})`)
+	// A run of digit groups joined by single spaces, dashes or dots.
+	digitRunRe = regexp.MustCompile(`[0-9]+(?:[ .\-][0-9]+)*`)
+	emailRe    = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@([A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,})`)
 	// Reserved synthetic mobile range: first digit, then four zeros (9000000000, 9000012345).
 	fakePhoneRe = regexp.MustCompile(`^[6-9]0{4}[0-9]{5}$`)
 )
@@ -49,29 +48,55 @@ func allowedEmailDomain(d string) bool {
 	return false
 }
 
+// classifyDigits reports what a digit string (separators removed) looks like.
+func classifyDigits(d string, plus, sep bool) string {
+	switch {
+	case len(d) == 16 && luhn(d):
+		return "16-digit number passing the Luhn check (looks like a real card number): " + mask(d)
+	case len(d) == 10 && d[0] >= '6' && d[0] <= '9' && !fakePhoneRe.MatchString(d):
+		return "phone number: " + mask(d)
+	case len(d) == 11 && d[0] == '0' && d[1] >= '6' && d[1] <= '9' && !fakePhoneRe.MatchString(d[1:]):
+		return "phone number: " + mask(d)
+	case len(d) == 12 && strings.HasPrefix(d, "91") && d[2] >= '6' && d[2] <= '9' && (plus || sep) && !fakePhoneRe.MatchString(d[2:]):
+		return "phone number: " + mask(d)
+	case plus && len(d) >= 10 && len(d) <= 15:
+		if strings.HasPrefix(d, "91") && len(d) == 12 && fakePhoneRe.MatchString(d[2:]) {
+			return ""
+		}
+		return "international phone number: " + mask(d)
+	}
+	return ""
+}
+
+func isAlnum(b byte) bool {
+	return b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
+}
+
 // ScanPII returns one finding per suspicious value. The value is masked so the report
-// itself does not spread it.
+// itself does not spread it. Spaces, dashes and dots inside a digit run are ignored.
 func ScanPII(text string) []string {
 	var out []string
-	for _, m := range cardRe.FindAllStringSubmatch(text, -1) {
-		digits := strings.NewReplacer(" ", "", "-", "").Replace(m[1])
-		if luhn(digits) {
-			out = append(out, "16-digit number passing the Luhn check (looks like a real card number): "+mask(digits))
-		}
-	}
-	for _, m := range phoneRe.FindAllStringSubmatch(text, -1) {
-		d := digitsOnly(m[1])
-		d = d[len(d)-10:]
-		if !fakePhoneRe.MatchString(d) {
-			out = append(out, "phone number: "+mask(d))
-		}
-	}
-	for _, m := range intlRe.FindAllStringSubmatch(text, -1) {
-		d := digitsOnly(m[1])
-		if strings.HasPrefix(d, "91") && len(d) == 12 && fakePhoneRe.MatchString(d[2:]) {
+	for _, loc := range digitRunRe.FindAllStringIndex(text, -1) {
+		start, end := loc[0], loc[1]
+		if start > 0 && isAlnum(text[start-1]) || end < len(text) && isAlnum(text[end]) {
 			continue
 		}
-		out = append(out, "international phone number: "+mask(d))
+		run := text[start:end]
+		plus := start > 0 && text[start-1] == '+'
+		if f := classifyDigits(digitsOnly(run), plus, len(run) != len(digitsOnly(run))); f != "" {
+			out = append(out, f)
+			continue
+		}
+		// "91 98765 43210"-style runs are handled above; otherwise look at each group alone
+		// so that two unrelated numbers separated by one space are not merged.
+		groups := regexp.MustCompile(`[ .\-]`).Split(run, -1)
+		if len(groups) > 1 {
+			for _, g := range groups {
+				if f := classifyDigits(g, false, false); f != "" {
+					out = append(out, f)
+				}
+			}
+		}
 	}
 	for _, m := range emailRe.FindAllStringSubmatch(text, -1) {
 		if !allowedEmailDomain(m[1]) {

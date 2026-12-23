@@ -256,6 +256,15 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, "storing template failed", err)
 		return
 	}
+	if stored.Status == "withdrawn" {
+		// The same pattern was stored before and later withdrawn; a withdrawn
+		// template is never handed out.
+		done.Error = "withdrawn_template"
+		s.complete(bg, reqID, done)
+		platform.WriteError(w, http.StatusBadGateway, platform.CodeInvalidModelOutput,
+			"the generated template matches a withdrawn template")
+		return
+	}
 	done.Succeeded = true
 	done.TemplateID = stored.ID
 	if err := s.Repo.Complete(bg, reqID, done); err != nil {

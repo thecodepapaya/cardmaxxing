@@ -119,7 +119,9 @@ def decide(
     # Steps 1 and 2.
     for f in facts:
         if not f.citation_verified:
-            verdicts[f.id] = Verdict("conflict", "citation_not_found", None, "quote not found in document")
+            verdicts[f.id] = Verdict(
+                "conflict", "citation_not_found", None, "quote not found in document"
+            )
             continue
         p = covering_published(f, published.get(_key(f), []), night)
         if is_unchanged(f, p):
@@ -135,14 +137,18 @@ def decide(
                 for x, y in ((a, b), (b, a)):
                     if x.id not in verdicts:
                         verdicts[x.id] = Verdict(
-                            "conflict", "same_tier_disagrees", y.id,
+                            "conflict",
+                            "same_tier_disagrees",
+                            y.id,
                             f"fact {y.id} from the same tier gives a different value",
                         )
             else:
                 lower, higher = (a, b) if a.tier > b.tier else (b, a)
                 if lower.id not in verdicts:
                     verdicts[lower.id] = Verdict(
-                        "conflict", "lower_tier_disagrees", higher.id,
+                        "conflict",
+                        "lower_tier_disagrees",
+                        higher.id,
                         f"tier {higher.tier} fact {higher.id} gives a different value",
                     )
 
@@ -155,20 +161,28 @@ def decide(
             continue
         p = covering_published(f, published.get(_key(f), []), night)
         if p is None:
-            verdicts[f.id] = Verdict("conflict", "needs_review", None, "no published value to compare with")
+            verdicts[f.id] = Verdict(
+                "conflict", "needs_review", None, "no published value to compare with"
+            )
         elif p.tier < f.tier:
             verdicts[f.id] = Verdict(
-                "conflict", "lower_tier_disagrees", p.id,
+                "conflict",
+                "lower_tier_disagrees",
+                p.id,
                 f"published tier {p.tier} fact {p.id} has more authority",
             )
         elif p.tier > f.tier:
             verdicts[f.id] = Verdict(
-                "conflict", "higher_tier_disagrees", p.id,
+                "conflict",
+                "higher_tier_disagrees",
+                p.id,
                 f"differs from published tier {p.tier} fact {p.id}",
             )
         else:
             verdicts[f.id] = Verdict(
-                "conflict", "same_tier_disagrees", p.id,
+                "conflict",
+                "same_tier_disagrees",
+                p.id,
                 f"differs from published tier {p.tier} fact {p.id}",
             )
     return verdicts

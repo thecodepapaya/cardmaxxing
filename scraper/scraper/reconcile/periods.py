@@ -20,7 +20,9 @@ class Dated(Protocol):
     def effective_to(self) -> date | None: ...
 
 
-def overlaps(a_from: date | None, a_to: date | None, b_from: date | None, b_to: date | None) -> bool:
+def overlaps(
+    a_from: date | None, a_to: date | None, b_from: date | None, b_to: date | None
+) -> bool:
     """True when the half-open ranges [a_from, a_to) and [b_from, b_to) share a day."""
     a_starts_before_b_ends = b_to is None or a_from is None or a_from < b_to
     b_starts_before_a_ends = a_to is None or b_from is None or b_from < a_to

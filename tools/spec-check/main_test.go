@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -220,7 +221,7 @@ func fixtureJSON(sms, canon, outcome string, match bool, result string) string {
 }
 
 const goodSMS = "Spent Rs.1,500.50 on card 4821 at SAMPLE SHOP on 21-12-2026 ok"
-const goodResult = `{"template_id":"demo-spend-v1","fields":{"amount":150050,"card_last4":"4821","merchant":"SAMPLE SHOP","txn_date":"2026-12-21"}}`
+const goodResult = `{"template_id":"demo-spend-v1","template_version":1,"event_type":"spend","rail":"card","funding_source":"credit_card","fields":{"amount":150050,"card_last4":"4821","merchant":"SAMPLE SHOP","txn_date":"2026-12-21"}}`
 
 func TestTemplateFixtureDrift(t *testing.T) {
 	root := tempRoot(t)
@@ -238,11 +239,11 @@ func TestTemplateFixtureDrift(t *testing.T) {
 
 	// sample no longer matches the pattern
 	write(t, root, dir+"/01.json", fixtureJSON("Paid Rs.5", "Paid Rs.5", "matched", true, goodResult))
-	expectFail(t, Run(root, ""), "template-match", "should match")
+	expectFail(t, Run(root, ""), "template-match", "attempts differ")
 
 	// fixture says no match but the pattern matches
 	write(t, root, dir+"/01.json", fixtureJSON(goodSMS, goodSMS, "no_pattern_match", false, ""))
-	expectFail(t, Run(root, ""), "template-match", "should not match")
+	expectFail(t, Run(root, ""), "template-match", "attempts differ")
 
 	// template outside the dialect
 	badTpl := strings.Replace(fixtureJSON(goodSMS, goodSMS, "matched", true, goodResult), `(?<card>[0-9]{4})`, `(?<card>\\d{4})`, 1)
@@ -294,10 +295,13 @@ func TestCatalogAndBenefits(t *testing.T) {
 	root := tempRoot(t)
 	write(t, root, catalogFixtures+"/s.json", `{"schema_version":1,"snapshot_version":1}`)
 	expectFail(t, Run(root, ""), "catalog", "missing properties")
-	write(t, root, catalogFixtures+"/s.json", `{"schema_version":1,"snapshot_version":1,"signature":"x"}`) // envelope: ignored
+	write(t, root, catalogFixtures+"/s.json", `{"format":1,"algorithm":"ed25519","key_id":"k","snapshot_version":1,"size_bytes":1,"sha256":"x","signature":"x"}`) // envelope: ignored
 	if rep := Run(root, ""); len(rep.Fails) > 0 {
 		t.Fatalf("envelope should be ignored: %v", rep.Fails)
 	}
+	// a snapshot that lost snapshot_version must fail, not be skipped
+	write(t, root, catalogFixtures+"/s.json", `{"schema_version":1}`)
+	expectFail(t, Run(root, ""), "catalog", "snapshot_version")
 	os.Remove(filepath.Join(root, catalogFixtures, "s.json"))
 	write(t, root, benefitsFixtures+"/01.json", `{"name":"x","as_of":"23/12/2026","events":{}}`)
 	rep := Run(root, "")
@@ -359,4 +363,222 @@ func expectFail(t *testing.T, rep *Report, check, substr string) {
 		}
 	}
 	t.Errorf("expected a [%s] failure containing %q, got:\n%s", check, substr, strings.Join(rep.Fails, "\n"))
+}
+
+func TestFormatRules(t *testing.T) {
+	for _, f := range []string{"HH", "Hmm", "hh:mm", "HH:mm a", "Hh:mm", "hmm a", "HH:ss", "HH:mm:ss:ss"} {
+		if checkTimeFormat(f) == nil {
+			t.Errorf("time format %q should be rejected", f)
+		}
+	}
+	for _, f := range []string{"HH:mm", "HH:mm:ss", "hh:mm a", "h:mm:ss a", "HHmm", "H.mm"} {
+		if err := checkTimeFormat(f); err != nil {
+			t.Errorf("time format %q should be accepted: %v", f, err)
+		}
+	}
+	for _, f := range []string{"dMyyyy", "dMM", "dd-Myy", "dd", "dd-MM-yy-yy", "dd/MM/yyy"} {
+		if checkDateFormat(f) == nil {
+			t.Errorf("date format %q should be rejected", f)
+		}
+	}
+	for _, f := range []string{"dd-MM-yyyy", "d MMM yy", "dd-MMM", "MMMM d, yyyy", "ddMMMyy", "dMMM"} {
+		if err := checkDateFormat(f); err != nil {
+			t.Errorf("date format %q should be accepted: %v", f, err)
+		}
+	}
+}
+
+func TestYearInference(t *testing.T) {
+	at := func(y, m, d, h int) time.Time { return time.Date(y, time.Month(m), d, h, 0, 0, 0, ist) }
+	cases := []struct {
+		raw  string
+		recv time.Time
+		want string
+		fail bool
+	}{
+		{"05-Jan", at(2026, 12, 28, 10), "2027-01-05", false},
+		{"21-Dec", at(2026, 12, 21, 10), "2026-12-21", false},
+		{"28-Dec", at(2027, 1, 3, 10), "2026-12-28", false},
+		{"29-Feb", at(2027, 3, 1, 10), "2028-02-29", false}, // 2027 has no 29 Feb; 2028 is nearest that exists
+		{"30-Feb", at(2026, 6, 1, 10), "", true},
+		// 23:00 UTC on 31 Dec is already 1 Jan in IST
+		{"01-Jan", time.Date(2026, 12, 31, 23, 0, 0, 0, time.UTC), "2027-01-01", false},
+	}
+	for _, c := range cases {
+		got, _, err := convertDate(c.raw, "dd-MMM", c.recv)
+		if c.fail {
+			if err == nil {
+				t.Errorf("%s: expected a conversion error, got %v", c.raw, got)
+			}
+			continue
+		}
+		if err != nil || got != c.want {
+			t.Errorf("%s at %v: got %v, %v want %s", c.raw, c.recv, got, err, c.want)
+		}
+	}
+}
+
+func tplJSON(id string, prio int, status, pattern string) string {
+	return `{"format_version":1,"id":"` + id + `","version":1,"senders":["DEMOBK"],"event_type":"spend","rail":"card","funding_source":"credit_card",
+"pattern":"` + pattern + `","fields":{"amount":{"group":"amt"},"card_last4":{"group":"card"}},"priority":` + strconv.Itoa(prio) + `,"status":"` + status + `","origin":"curated"}`
+}
+
+const simplePat = `^Spent (?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) card (?<card>[0-9]{4})`
+
+func multiFixture(tpls []string, state, mode, attempts string, match bool) string {
+	m := "false"
+	if match {
+		m = "true"
+	}
+	st := ""
+	if state != "" {
+		st = `"template_state":` + state + `,`
+	}
+	if mode != "" {
+		mode = `"mode":"` + mode + `",`
+	}
+	sms := "Spent 10.50 card 1234"
+	return `{"fixture_format":1,"name":"m","templates":[` + strings.Join(tpls, ",") + `],` + st + mode + `"sender":"AD-DEMOBK-S","received_at":"2026-12-21T10:00:00+05:30","sms":"` + sms + `",
+"expected":{"canonical_text":"` + sms + `","normalized_sender":"DEMOBK","attempts":` + attempts + `,"match":` + m + `}}`
+}
+
+func TestAttemptsDerived(t *testing.T) {
+	root := tempRoot(t)
+	dir := templateFixtures
+	a := tplJSON("a-v1", 100, "active", simplePat)
+	z := tplJSON("z-v1", 100, "active", simplePat)
+	w := tplJSON("w-v1", 900, "withdrawn", simplePat)
+	run := func(content string) *Report {
+		write(t, root, dir+"/01.json", content)
+		return Run(root, "")
+	}
+	att := func(pairs ...string) string {
+		var parts []string
+		for i := 0; i < len(pairs); i += 2 {
+			parts = append(parts, `{"template_id":"`+pairs[i]+`","outcome":"`+pairs[i+1]+`"}`)
+		}
+		return "[" + strings.Join(parts, ",") + "]"
+	}
+	// withdrawn skipped, id ascending on equal priority; the matching one has no result in this
+	// fixture shape, so only the attempts comparison is of interest here.
+	rep := run(multiFixture([]string{z, a, w}, "", "", att("w-v1", "skipped_withdrawn", "a-v1", "matched"), true))
+	for _, f := range rep.Fails {
+		if strings.Contains(f, "attempts differ") {
+			t.Errorf("correct attempts rejected: %s", f)
+		}
+	}
+	// wrong order
+	expectFail(t, run(multiFixture([]string{z, a, w}, "", "", att("w-v1", "skipped_withdrawn", "z-v1", "matched"), true)), "template-match", "attempts differ")
+	// made-up outcome
+	expectFail(t, run(multiFixture([]string{a}, "", "", att("a-v1", "bogus"), true)), "template-match", "not one of")
+	// retired for mode new (last matched 2026-05-01 is more than 183 days before 2026-12-21)
+	state := `{"a-v1":{"first_seen_at":"2025-01-01T00:00:00+05:30","last_matched_at":"2026-05-01T00:00:00+05:30"}}`
+	rep = run(multiFixture([]string{a, z}, state, "", att("a-v1", "skipped_retired", "z-v1", "matched"), true))
+	for _, f := range rep.Fails {
+		if strings.Contains(f, "attempts differ") {
+			t.Errorf("retired template rejected: %s", f)
+		}
+	}
+	expectFail(t, run(multiFixture([]string{a, z}, state, "", att("a-v1", "matched"), true)), "template-match", "attempts differ")
+	// reparse tries retired templates
+	rep = run(multiFixture([]string{a, z}, state, "reparse", att("a-v1", "matched"), true))
+	for _, f := range rep.Fails {
+		if strings.Contains(f, "attempts differ") {
+			t.Errorf("reparse should use the retired template: %s", f)
+		}
+	}
+	// required_missing: card group present in the pattern but optional and absent
+	noCard := tplJSON("n-v1", 100, "active", `^Spent (?<amt>[0-9,]+(?:\\.[0-9]{1,2})?)(?: card (?<card>[0-9]{4}))?$`)
+	sms := "Spent 10.50"
+	f := `{"fixture_format":1,"name":"m","templates":[` + noCard + `],"sender":"AD-DEMOBK-S","received_at":"2026-12-21T10:00:00+05:30","sms":"` + sms + `",
+"expected":{"canonical_text":"` + sms + `","normalized_sender":"DEMOBK","attempts":` + att("n-v1", "required_missing") + `,"match":false}}`
+	if rep := run(f); len(rep.Fails) > 0 {
+		t.Fatalf("required_missing fixture failed: %v", rep.Fails)
+	}
+	expectFail(t, run(strings.Replace(f, "required_missing", "matched", 1)), "template-match", "attempts differ")
+}
+
+func TestYearlessFixtureValueChecked(t *testing.T) {
+	root := tempRoot(t)
+	tpl := `{"format_version":1,"id":"due-v1","version":1,"senders":["DEMOBK"],"event_type":"due_reminder","rail":null,"funding_source":"credit_card",
+"pattern":"^Due on (?<d>[0-9]{2}-[A-Za-z]{3})$","fields":{"due_date":{"group":"d","format":"dd-MMM"}},"priority":100,"status":"active","origin":"curated"}`
+	fx := func(date string) string {
+		return `{"fixture_format":1,"name":"y","templates":[` + tpl + `],"sender":"AD-DEMOBK-S","received_at":"2026-12-28T10:00:00+05:30","sms":"Due on 05-Jan",
+"expected":{"canonical_text":"Due on 05-Jan","normalized_sender":"DEMOBK","attempts":[{"template_id":"due-v1","outcome":"matched"}],"match":true,
+"result":{"template_id":"due-v1","template_version":1,"event_type":"due_reminder","rail":null,"funding_source":"credit_card","fields":{"due_date":"` + date + `"}}}}`
+	}
+	write(t, root, templateFixtures+"/y.json", fx("2027-01-05"))
+	if rep := Run(root, ""); len(rep.Fails) > 0 {
+		t.Fatalf("good yearless fixture failed: %v", rep.Fails)
+	}
+	write(t, root, templateFixtures+"/y.json", fx("2031-01-05"))
+	expectFail(t, Run(root, ""), "template-match", "due_date")
+}
+
+func TestRehydrationT10(t *testing.T) {
+	root := tempRoot(t)
+	mk := func(pattern, sample string) string {
+		return `{"format_version":1,"id":"gen-v1","version":1,"senders":["DEMOBK"],"event_type":"spend","rail":"card","funding_source":"credit_card",
+"pattern":"` + pattern + `","fields":{"amount":{"group":"amt"},"card_last4":{"group":"card"}},"priority":100,"status":"candidate","origin":"generated","scrubbed_sample":"` + sample + `"}`
+	}
+	good := mk(`^Spent Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) on card XX(?<card>[0-9]{4})`, `Spent Rs.{AMT} on card XX{CARD4}`)
+	write(t, root, seedsDir+"/templates/g.json", good)
+	if rep := Run(root, ""); len(rep.Fails) > 0 {
+		t.Fatalf("good generated template failed: %v", rep.Fails)
+	}
+	strict := mk(`^Spent Rs\\.(?<amt>[0-9,]+\\.[0-9]{2}) on card XX(?<card>[0-9]{4})`, `Spent Rs.{AMT} on card XX{CARD4}`)
+	write(t, root, seedsDir+"/templates/g.json", strict)
+	expectFail(t, Run(root, ""), "seed-template", "T10")
+	literal := mk(`^Spent Rs\\.(?<amt>[0-9,]+)(?:\\.[0-9]{2})? on card XX(?<card>4321)`, `Spent Rs.{AMT} on card XX{CARD4}`)
+	write(t, root, seedsDir+"/templates/g.json", literal)
+	expectFail(t, Run(root, ""), "seed-template", "T10")
+}
+
+func TestEscapedParenIsNotAGroup(t *testing.T) {
+	schema, err := LoadSchema(filepath.Join(tempRoot(t), templateSchemaPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := strings.Replace(goodTemplate, `^Spent Rs\\.`, `^Spent x\\(?<abc>y Rs\\.`, 1)
+	for _, v := range ValidateTemplate(schema, []byte(tpl)) {
+		if v.Rule == "T05" || v.Rule == "T04" {
+			t.Errorf("escaped paren read as a group: %s", v)
+		}
+	}
+}
+
+func TestPIIFormats(t *testing.T) {
+	for _, s := range []string{"98765 43210", "98765-43210", "+91-98765-43210", "+1 415 555 0100", "5500.0000.0000.0004", "card.5500000000000004 end", "call 9876543210."} {
+		if len(ScanPII(s)) == 0 {
+			t.Errorf("no finding for %q", s)
+		}
+	}
+	for _, s := range []string{"9000000000", "Ref 600112340001. Call 18000000000", "5500 0000 0000 0005", "Rs.1,234.56 on 21-12-2026 19:45:10", "+91 90000 12345"} {
+		if f := ScanPII(s); len(f) != 0 {
+			t.Errorf("false positive for %q: %v", s, f)
+		}
+	}
+}
+
+func TestDatabaseFilesSelection(t *testing.T) {
+	root := tempRoot(t)
+	write(t, root, seedsDir+"/a.sql", "select 1;")
+	write(t, root, seedsDir+"/lounges/b.sql", "select 1;")
+	write(t, root, migrationsDir+"/0001_x.sql", "select 1;")
+	write(t, root, migrationsDir+"/0002_x.down.sql", "select 1;")
+	if got := topLevelSQL(filepath.Join(root, seedsDir)); len(got) != 1 {
+		t.Errorf("seeds: top level only, got %v", got)
+	}
+	if got := topLevelSQL(filepath.Join(root, migrationsDir)); len(got) != 2 {
+		t.Errorf("migrations: no down filter, got %v", got)
+	}
+	if got := subdirSQL(filepath.Join(root, seedsDir)); len(got) != 1 {
+		t.Errorf("subdir sql: %v", got)
+	}
+}
+
+func TestInvalidFixtureMustSayInvalid(t *testing.T) {
+	root := tempRoot(t)
+	write(t, root, templateFixtures+"/invalid/i.json", `{"fixture_format":1,"name":"i","template":`+goodTemplate+`,"expected":{"valid":true,"rule":"T02"}}`)
+	expectFail(t, Run(root, ""), "template-invalid", "expected.valid")
 }

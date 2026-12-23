@@ -4,10 +4,14 @@ Reads `lounge_listing` and `card_programme` facts published tonight (via change_
 and writes lounges, lounge_aliases, programme_lounges, card_programmes and conflicts, in
 one transaction. All matching is done by `LoungeIndex` (see matching.py for the rules).
 
-Deviation from the one-line spec: an entry that is only weakly similar to a known lounge
-(or whose terminal is known on one side only, or that matches several lounges) is never
-merged. It becomes its own lounge with an `exact` alias and a `lounge_match_ambiguous`
-conflict is opened for review, so programme coverage is not lost while a person decides.
+An entry that is only weakly similar to a known lounge (or whose terminal is known on one
+side only, or that matches several lounges) is never merged and nothing is written for it
+except a `lounge_match_ambiguous` conflict. A reviewer maps it (`map-lounge` inserts a
+`manual` alias), and the next run resolves it through that alias.
+
+Link rows (programme_lounges, card_programmes) follow the published facts: before a fact's
+row is written, rows left by other facts of the same entity are synchronised (truncated
+facts shorten their row, superseded or rejected facts lose it).
 """
 
 from __future__ import annotations
@@ -157,6 +161,24 @@ class _Stage:
         ):
             self._conflict(fact["id"], "needs_review", "incomplete_listing")
             return
+        if plan.existing_alias_lounge is None and plan.decision.outcome == "review":
+            self.ambiguous += 1
+            d = plan.decision
+            cands = ", ".join(c.lounge_id for c in d.candidates)
+            self._conflict(
+                fact["id"], "lounge_match_ambiguous",
+                f"{d.reason}; score {d.score:.2f}; candidates: {cands}",
+            )  # fmt: skip
+            return
+        if plan.creates_lounge:
+            clash = self._identity_clash(p)
+            if clash is not None:
+                self._conflict(
+                    fact["id"], "needs_review",
+                    f"zone_mismatch: {clash.id} has the same code, terminal and name "
+                    f"but zone {clash.zone}, listing says {p.zone}",
+                )  # fmt: skip
+                return
         res: Resolution = self.index.apply(plan)
         lounge = self.index.lounges[res.lounge_id]
         if res.created:
@@ -164,15 +186,15 @@ class _Stage:
             self.lounges_added += 1
         if res.alias is not None:
             self._insert_alias(lounge.id, res.alias)
-        if res.flag is not None:
-            self.ambiguous += 1
-            cands = ", ".join(res.flag.candidate_ids)
-            self._conflict(
-                fact["id"], "lounge_match_ambiguous",
-                f"{res.flag.reason}; score {res.flag.score:.2f}; kept separate as "
-                f"{lounge.id}; candidates: {cands}",
-            )  # fmt: skip
         self._upsert_programme_lounge(listing.programme_id, lounge.id, fact)
+
+    def _identity_clash(self, p: Any) -> Lounge | None:
+        """A lounge with the database's identity key (kind, code, terminal, name; no zone)."""
+        for lid in self.index._by_code.get((p.kind, p.code), ()):
+            x = self.index.lounges[lid]
+            if x.terminal == p.terminal and x.normalised_name == p.normalised_name:
+                return x
+        return None
 
     def _insert_lounge(self, lounge: Lounge) -> None:
         self.cur.execute(
@@ -245,13 +267,14 @@ class _Stage:
         if start is not None and end is not None and end <= start:
             self._conflict(fact["id"], "needs_review", "invalid_period")
             return
+        self._sync_other_facts(table, fact)
         where = " AND ".join(f"{k} = %s" for k in keys)
         self.cur.execute(
-            f"SELECT id, effective_from, effective_to FROM {table} WHERE {where} ORDER BY id",
+            f"SELECT id, fact_id, effective_from, effective_to FROM {table} WHERE {where} ORDER BY id",
             tuple(keys.values()),
         )
         rows = self.cur.fetchall()
-        target = next(
+        target = next((r for r in rows if r["fact_id"] == fact["id"]), None) or next(
             (r for r in rows if _overlaps(r["effective_from"], r["effective_to"], start, end)), None
         )
         sets = {"effective_from": start, "effective_to": end, "fact_id": fact["id"], **extra}
@@ -265,6 +288,32 @@ class _Stage:
         names = ", ".join(cols)
         marks = ", ".join(["%s"] * len(cols))
         self.cur.execute(f"INSERT INTO {table} ({names}) VALUES ({marks})", tuple(cols.values()))
+
+
+    def _sync_other_facts(self, table: str, fact: dict[str, Any]) -> None:
+        """Bring rows written for other facts of the same entity in line with those facts as
+        they are now: published (possibly truncated) -> their current dates; superseded or
+        rejected -> row removed."""
+        self.cur.execute(
+            f"""
+            SELECT t.id, t.effective_from AS row_from, t.effective_to AS row_to,
+                   f.status, f.effective_from, f.effective_to
+              FROM {table} t JOIN extracted_facts f ON f.id = t.fact_id
+             WHERE f.entity_type = %s AND f.entity_id = %s AND f.field = %s AND f.id <> %s
+             ORDER BY t.id
+            """,
+            (fact["entity_type"], fact["entity_id"], fact["field"], fact["id"]),
+        )
+        for r in self.cur.fetchall():
+            if r["status"] in ("superseded", "rejected"):
+                self.cur.execute(f"DELETE FROM {table} WHERE id = %s", (r["id"],))
+            elif r["status"] == "published" and (
+                (r["row_from"], r["row_to"]) != (r["effective_from"], r["effective_to"])
+            ):
+                self.cur.execute(
+                    f"UPDATE {table} SET effective_from = %s, effective_to = %s WHERE id = %s",
+                    (r["effective_from"], r["effective_to"], r["id"]),
+                )
 
 
 def _overlaps(

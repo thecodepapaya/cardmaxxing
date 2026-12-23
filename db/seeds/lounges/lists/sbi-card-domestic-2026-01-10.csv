@@ -1,0 +1,17 @@
+ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,note
+1,The Lounge,Ahmedabad | Domestic T1,airport,AMD,Ahmedabad,Ahmedabad,T1,domestic,,"list gives city only; airport assumed to be AMD, the only commercial airport in Ahmedabad"
+2,080 Domestic Lounge - West PH 2,Bangalore | Domestic T1,airport,BLR,Bengaluru,Bengaluru,T1,domestic,,
+3,080 International Lounge,Bangalore | International T2,airport,BLR,Bengaluru,Bengaluru,T2,international,,
+4,Travel Club Lounge -T1 Lounge B,Chennai | Domestic T1,airport,MAA,Chennai,Chennai,T1,domestic,,
+5,Travel Club Lounge - T2 Terminal,Chennai | International T2,airport,MAA,Chennai,Chennai,T2,international,,
+6,Encalm Lounge,Hyderabad | Domestic T1,airport,HYD,Hyderabad,Hyderabad,T1,domestic,,
+7,Encalm Lounge,Hyderabad | International T1,airport,HYD,Hyderabad,Hyderabad,T1,international,,
+8,Travel Club Lounge Domestic,Kolkata | Domestic T1,airport,CCU,Kolkata,Kolkata,T1,domestic,,
+9,Travel Club Lounge International,Kolkata | International T1,airport,CCU,Kolkata,Kolkata,T1,international,,
+10,Adani Lounge,Mumbai | Domestic T1B,airport,BOM,Mumbai,Mumbai,T1,domestic,,T1B recorded as T1 (sub-terminal of Terminal 1)
+11,Travel Club,Mumbai | Domestic T2,airport,BOM,Mumbai,Mumbai,T2,domestic,,
+12,Adani East Lounge,Mumbai | International T2,airport,BOM,Mumbai,Mumbai,T2,international,,"kept separate from the Visa list's Adani Silver Lounge (BOM05): names differ and nothing in either list says they are the same room"
+13,Encalm Lounge,New Delhi | Domestic T1,airport,DEL,New Delhi,New Delhi,T1,domestic,,
+14,Encalm Lounge,New Delhi | Domestic T3,airport,DEL,New Delhi,New Delhi,T3,domestic,,"matched to the T3 domestic departure lounge (Visa DEL03), not the T3 arrival lounge (Visa DEL05)"
+15,Encalm Lounge,New Delhi | International T3,airport,DEL,New Delhi,New Delhi,T3,international,,
+16,Elysian Lounge,Pune | Domestic Terminal,airport,PNQ,Pune,Pune,,domestic,,

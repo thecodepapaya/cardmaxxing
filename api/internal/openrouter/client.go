@@ -116,7 +116,9 @@ type Error struct {
 	Status int
 }
 
-func (e *Error) Error() string { return fmt.Sprintf("openrouter: request rejected with status %d", e.Status) }
+func (e *Error) Error() string {
+	return fmt.Sprintf("openrouter: request rejected with status %d", e.Status)
+}
 
 // attemptError is the outcome of one try.
 type attemptError struct {

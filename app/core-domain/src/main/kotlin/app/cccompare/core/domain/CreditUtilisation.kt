@@ -49,9 +49,12 @@ object CreditUtilisation {
         )
     }
 
-    /** One entry per observed statement with a stated total due, oldest first. */
-    fun atStatements(instrumentId: InstrumentId, events: List<Event>, limit: Paise, today: LocalDate): List<StatementUtilisation> =
-        StatementHistory.statements(instrumentId, events, today).mapNotNull { s ->
+    /**
+     * One entry per observed statement with a stated total due, oldest first. Pass the estimated [statementDay] so
+     * statements with no stated date are dated on their statement day rather than their SMS arrival.
+     */
+    fun atStatements(instrumentId: InstrumentId, events: List<Event>, limit: Paise, today: LocalDate, statementDay: Int? = null): List<StatementUtilisation> =
+        StatementHistory.statements(instrumentId, events, today, statementDay).mapNotNull { s ->
             val total = s.totalDue ?: return@mapNotNull null
             of(instrumentId, s.statementDate, total, limit, predicted = false)
         }

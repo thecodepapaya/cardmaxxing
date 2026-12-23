@@ -37,6 +37,10 @@ func TestMain(m *testing.M) {
 			skipDBMsg = "no TEST_DATABASE_URL and docker postgres unavailable: " + err.Error()
 		}
 	}
+	if skipDBMsg != "" && (os.Getenv("CI") != "" || os.Getenv("REQUIRE_DB") != "") {
+		fmt.Fprintln(os.Stderr, "database tests are required (CI or REQUIRE_DB set): "+skipDBMsg)
+		os.Exit(1)
+	}
 	code := m.Run()
 	if containerID != "" {
 		_ = exec.Command("docker", "rm", "-f", "-v", containerID).Run()

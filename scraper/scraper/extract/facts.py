@@ -24,9 +24,13 @@ import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
+from functools import cache
 from typing import Any
 
+from jsonschema import Draft202012Validator
+
 from scraper.core.models import Citation, ExtractedFact
+from scraper.publish.validate import catalog_schema
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
@@ -68,6 +72,8 @@ class KnownEntities:
     issuers: frozenset[str]
     products: frozenset[str]
     programmes: frozenset[str]
+    # spend_categories ids; a rule may only name these (catalog-schema.md 3, rule 2).
+    categories: frozenset[str] = frozenset()
 
 
 # ---------------------------------------------------------------------------
@@ -213,14 +219,68 @@ def _rule(v: Any) -> dict:
         raise InvalidFact("a category is both eligible and excluded")
     _bool(v["upi_spend_counts"])
     _enum(*DELIVERIES)(v["delivery"])
-    _nullable(_text())(v["reward_description"])
-    if bt in LOUNGE_TYPES and v["quota"] is None:
-        raise InvalidFact("lounge benefits need a quota")
-    if bt in EARN_TYPES and v["earn"] is None:
-        raise InvalidFact(f"{bt} needs earn")
-    if bt in GATED_TYPES and v["spend_gate"] is None:
-        raise InvalidFact(f"{bt} needs a spend_gate")
-    return {k: v[k] for k in _RULE_KEYS}
+    _nullable(_text(200))(v["reward_description"])
+    # The conditional rules of catalog.schema.json $defs/benefit_rule (allOf),
+    # checked here first so the reason names the problem plainly.
+    if bt in LOUNGE_TYPES:
+        if v["quota"] is None:
+            raise InvalidFact("lounge benefits need a quota")
+        if v["earn"] is not None:
+            raise InvalidFact("lounge benefits have no earn")
+    if bt in EARN_TYPES:
+        if v["earn"] is None:
+            raise InvalidFact(f"{bt} needs earn")
+    if bt in GATED_TYPES:
+        if v["spend_gate"] is None:
+            raise InvalidFact(f"{bt} needs a spend_gate")
+        if v["quota"] is not None or v["earn"] is not None:
+            raise InvalidFact(f"{bt} has no quota and no earn")
+    if v["earn"] is not None and (v["quota"] is not None or v["spend_gate"] is not None):
+        raise InvalidFact("a rule with earn has no quota and no spend_gate")
+    rule = {k: v[k] for k in _RULE_KEYS}
+    # Then the schema itself, so a staged rule can never make the snapshot invalid
+    # even if the schema gains a rule this module does not spell out.
+    _check_against_schema(rule)
+    return rule
+
+
+# Placeholders for the parts of a snapshot benefit_rule that are not in the
+# fact value (they come from the fact's entity_id, dates and citation, and are
+# checked elsewhere). Errors under these keys are ignored.
+_RULE_WRAPPER: dict[str, Any] = {
+    "id": "placeholder.rule",
+    "series": "placeholder.rule",
+    "effective_from": "2000-01-01",
+    "effective_to": None,
+    "citations": [],
+}
+
+
+@cache
+def _rule_validator() -> Draft202012Validator:
+    schema = catalog_schema()
+    return Draft202012Validator(
+        {
+            "$schema": schema.get("$schema"),
+            "$defs": schema["$defs"],
+            "$ref": "#/$defs/benefit_rule",
+        }
+    )
+
+
+def _check_against_schema(rule: dict) -> None:
+    errors = sorted(
+        (
+            e
+            for e in _rule_validator().iter_errors({**_RULE_WRAPPER, **rule})
+            if not (e.absolute_path and e.absolute_path[0] in _RULE_WRAPPER)
+        ),
+        key=lambda e: [str(p) for p in e.absolute_path],
+    )
+    if errors:
+        err = errors[0]
+        path = "/".join(str(p) for p in err.absolute_path) or "rule"
+        raise InvalidFact(f"rule breaks catalog.schema.json at {path}: {err.message}")
 
 
 def normalise_lounge_name(name: str) -> str:
@@ -245,7 +305,7 @@ def _listing(v: Any) -> dict:
     zone = _enum("domestic", "international", None)(v["zone"])
     if kind == "railway" and zone is not None:
         raise InvalidFact("a railway lounge has no zone")
-    terminal = _nullable(_text(16))(v["terminal"])
+    terminal = _nullable(_text())(v["terminal"])
     city = _nullable(_text())(v["city"])
     return {
         "name": name,
@@ -301,8 +361,21 @@ def _entity_id(entity_type: str, raw_id: Any, value: Any, known: KnownEntities) 
         return raw_id
     if entity_type == "benefit_rule":
         _series_id(raw_id)
-        if value["product_id"] not in known.products:
-            raise InvalidFact(f"unknown card product {value['product_id']!r}")
+        product = value["product_id"]
+        if product not in known.products:
+            raise InvalidFact(f"unknown card product {product!r}")
+        # Series are "<card_product_id>.<slug>"; every version of a series must
+        # name the same product (catalog-schema.md 3, rule 3).
+        prefix = raw_id.split(".", 1)[0] if "." in raw_id else None
+        if prefix is not None and prefix in known.products and prefix != product:
+            raise InvalidFact(
+                f"rule series {raw_id!r} belongs to product {prefix!r}, not {product!r}"
+            )
+        unknown = sorted(
+            {*value["eligible_categories"], *value["excluded_categories"]} - known.categories
+        )
+        if unknown:
+            raise InvalidFact(f"unknown spend categories {', '.join(unknown)}")
         return raw_id
     raise InvalidFact(f"unknown entity_type {entity_type!r}")
 

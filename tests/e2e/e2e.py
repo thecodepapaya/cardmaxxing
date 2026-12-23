@@ -54,7 +54,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -303,8 +303,9 @@ def start_postgres(stack: Stack, image: str) -> str:
 
 
 class _DocsHandler(http.server.SimpleHTTPRequestHandler):
-    extensions_map = {".pdf": "application/pdf", ".html": "text/html; charset=utf-8", "": "application/octet-stream"}
-    hits: list[str] = []
+    extensions_map: ClassVar[dict[str, str]] = {
+        ".pdf": "application/pdf", ".html": "text/html; charset=utf-8", "": "application/octet-stream"}
+    hits: ClassVar[list[str]] = []
 
     def __init__(self, *a: Any, **kw: Any) -> None:
         super().__init__(*a, directory=str(DOCS_DIR), **kw)
@@ -599,11 +600,12 @@ def phase_nightly(ctx: Ctx) -> None:
         ctx.night = datetime.now(IST).date()
         ctx.run1 = run_scraper(ctx, "run1")
     r.run("N1", "scraper nightly run #1 succeeds against the fake model", run1, needs=["I3", "I7"])
-    if not r.ok("N1"):
-        # Still look at what the stages that did run left behind.
-        pass
+    # Later checks look at what the stages that did run left behind, even when
+    # a later stage of run #1 failed.
 
     def fetched() -> None:
+        if ctx.night is None:
+            raise Skip("run #1 did not start")
         run = q1(ctx.dsn, "SELECT * FROM pipeline_runs WHERE run_date = %s", (ctx.night,))
         check(run is not None, f"no pipeline_runs row for {ctx.night}")
         ctx.run1["run"] = run
@@ -612,13 +614,27 @@ def phase_nightly(ctx: Ctx) -> None:
                    (run["id"], src["id"]))
             check(f is not None, f"no source_fetches row for {name}")
             check(f["outcome"] == "new", f"{name}: outcome {f['outcome']} {f.get('error')}")
-            check(f["document_sha256"] == ctx.doc_sha[name],
-                  f"{name}: stored sha256 {f['document_sha256']} != served {ctx.doc_sha[name]}")
             raw = q1(ctx.dsn, "SELECT content FROM raw_documents WHERE sha256 = %s",
-                     (ctx.doc_sha[name],))
-            check(raw is not None and bytes(raw["content"]) == (DOCS_DIR / name).read_bytes(),
-                  f"{name}: raw_documents bytes differ from the served file")
-    r.run("N2", "fetch stored each document by content hash (outcome new)", fetched, needs=["N1"])
+                     (f["document_sha256"],))
+            check(raw is not None, f"{name}: no raw_documents row for {f['document_sha256']}")
+            content = bytes(raw["content"])
+            check(hashlib.sha256(content).hexdigest() == f["document_sha256"],
+                  f"{name}: stored bytes do not hash to their key")
+            if name.endswith(".pdf"):
+                # PDFs are stored exactly as served.
+                check(f["document_sha256"] == ctx.doc_sha[name],
+                      f"{name}: stored sha256 {f['document_sha256']} != served {ctx.doc_sha[name]}")
+                check(content == (DOCS_DIR / name).read_bytes(), f"{name}: bytes differ")
+            else:
+                # The scraper stores HTML as its normalised main text (so page chrome
+                # cannot change the hash); the page's content must survive.
+                text = content.decode("utf-8")
+                check(make_docs.PRODUCT_QUOTE in text and "E2E-DOC-PRODUCT" in text,
+                      f"{name}: stored text lost the page content: {text[:200]!r}")
+                check("not a real bank" not in text and "Home" not in text,
+                      f"{name}: page chrome (nav/footer) leaked into the stored text")
+                ctx.doc_sha[name] = f["document_sha256"]
+    r.run("N2", "fetch stored each document by content hash (outcome new)", fetched, needs=["I7"])
 
     def facts_for(name: str) -> list[dict]:
         return q(ctx.dsn, "SELECT * FROM extracted_facts WHERE source_id = %s ORDER BY id",
@@ -723,7 +739,7 @@ def phase_nightly(ctx: Ctx) -> None:
         body = json.loads(content)
         check(body["snapshot_version"] == s["version"], "body snapshot_version != row version")
     r.run("N7", "a signed snapshot row exists; ed25519 over sha256 verifies with the test key",
-          snapshot_row, needs=["N1"])
+          snapshot_row, needs=["N2"])
 
     def model_calls() -> None:
         reqs = fake_requests(ctx.fake_scraper)
@@ -736,7 +752,7 @@ def phase_nightly(ctx: Ctx) -> None:
               f"documents sent to the model: {sorted(names)}")
         ctx.run1["model_calls"] = len(reqs)
     r.run("N8", "each changed document went to the (fake) model with a bearer token",
-          model_calls, needs=["N1"])
+          model_calls, needs=["N2"])
 
     def run2() -> None:
         ctx.counts_after_run1 = table_counts(ctx.dsn)
@@ -1064,15 +1080,17 @@ def phase_api(ctx: Ctx) -> None:
             resp = c.post(ctx.internal + f"/templates/{t['id']}/activate",
                           data={"note": "e2e review"})
             check(resp.status_code < 400, f"activate -> {resp.status_code} {resp.text[:200]}")
+            feed = c.get(ctx.public + "/v1/templates",
+                         params={"since_version": ctx.generated.get("feed_max", 0)}).json()
+            s.component("TemplateSync", feed)
+            got = [x for x in feed["templates"] if x["id"] == t["id"]]
+            check(len(got) == 1 and got[0]["status"] == "active" and got[0]["version"] > t["version"],
+                  f"activated template in feed: {got}")
             forged = c.post(ctx.internal + f"/templates/{t['id']}/withdraw", data={"note": "x"},
                             headers={"Origin": "http://evil.example"})
             check(forged.status_code == 403, f"cross-origin POST -> {forged.status_code}")
-            feed = c.get(ctx.public + "/v1/templates",
-                         params={"since_version": ctx.generated.get("feed_max", 0)}).json()
-        s.component("TemplateSync", feed)
-        got = [x for x in feed["templates"] if x["id"] == t["id"]]
-        check(len(got) == 1 and got[0]["status"] == "active" and got[0]["version"] > t["version"],
-              f"activated template in feed: {got}")
+            row = q1(ctx.dsn, "SELECT status FROM sms_templates WHERE id = %s", (t["id"],))
+            check(row["status"] == "active", "a cross-origin POST changed the template")
     r.run("A17", "review activation puts the candidate in the shared feed with a new version; "
           "cross-origin POST refused", review_flow, needs=["A12", "A16"])
 

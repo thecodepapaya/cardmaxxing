@@ -248,7 +248,7 @@ func TestConflictQueueAndDetail(t *testing.T) {
 	id := e.addConflict(newF, &old, "lower_tier_disagrees")
 
 	list := e.get("/conflicts")
-	contains(t, list, "lower_tier_disagrees", `{&#34;joining_paise&#34;:0,&#34;annual_paise&#34;:99900}`, `{&#34;joining_paise&#34;:0,&#34;annual_paise&#34;:50000}`,
+	contains(t, list, "lower_tier_disagrees", `{&#34;annual_paise&#34;:99900,&#34;joining_paise&#34;:0}`, `{&#34;annual_paise&#34;:50000,&#34;joining_paise&#34;:0}`,
 		"tier 2", "tier 1", "https://example.test/product", "https://example.test/terms.pdf", "Annual fee is 500")
 	if strings.Contains(list.Body, "<b>999</b>") {
 		t.Error("quote was not HTML-escaped")
@@ -537,7 +537,7 @@ func TestLedgerByNight(t *testing.T) {
 	  '{"amount": 100}', $1, s.id, 1, encode(sha256('doc one'::bytea), 'hex'), 'Joining fee 100' FROM sources s WHERE s.tier = 1`, f2)
 
 	latest := e.get("/ledger")
-	contains(t, latest, "<h2>2027-01-09</h2>", "auto_publish_tier1", "tier 1", `{&#34;joining_paise&#34;:0,&#34;annual_paise&#34;:50000}`, `{&#34;amount&#34;:750}`,
+	contains(t, latest, "<h2>2027-01-09</h2>", "auto_publish_tier1", "tier 1", `{&#34;amount&#34;:500}`, `{&#34;amount&#34;:750}`,
 		"https://example.test/terms.pdf", "fee revised", "page 2", "fees", "2027-01-08")
 	if strings.Contains(latest.Body, "<i>only</i>") {
 		t.Error("ledger quote not escaped")
@@ -596,5 +596,44 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 	if !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
 		t.Errorf("content type %q", rec.Header().Get("Content-Type"))
+	}
+}
+
+func TestRebindingHostRejected(t *testing.T) {
+	e := newEnv(t)
+	for _, method := range []string{"GET", "POST"} {
+		req := httptest.NewRequest(method, "/conflicts", nil)
+		req.Host = "attacker.example:8081"
+		req.Header.Set("Origin", "http://attacker.example:8081")
+		rec := httptest.NewRecorder()
+		e.mux.m.Internal.ServeHTTP(rec, req)
+		if method == "GET" && rec.Code != 403 {
+			t.Errorf("GET with foreign host: %d", rec.Code)
+		}
+	}
+	req := httptest.NewRequest("POST", "/templates/gen-0000000000000001/activate", nil)
+	req.Host = "attacker.example:8081"
+	req.Header.Set("Origin", "http://attacker.example:8081")
+	rec := httptest.NewRecorder()
+	e.mux.m.Internal.ServeHTTP(rec, req)
+	if rec.Code != 403 {
+		t.Errorf("POST with foreign host: %d", rec.Code)
+	}
+}
+
+func TestSendersSameSetNoVersionBump(t *testing.T) {
+	e := newEnv(t)
+	e.seedBase()
+	e.seedTemplates()
+	id := "gen-0000000000000001"
+	e.post("/templates/"+id+"/senders", url.Values{"senders": {"FAKEBK, FAKEBX"}})
+	var v1, v2 int64
+	e.queryOne(&v1, `SELECT version FROM sms_templates WHERE id = $1`, id)
+	if r := e.post("/templates/"+id+"/senders", url.Values{"senders": {"FAKEBX, FAKEBK"}}); r.Code != 303 {
+		t.Fatalf("%d", r.Code)
+	}
+	e.queryOne(&v2, `SELECT version FROM sms_templates WHERE id = $1`, id)
+	if v1 != v2 {
+		t.Errorf("version bumped %d -> %d", v1, v2)
 	}
 }

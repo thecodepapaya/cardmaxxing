@@ -60,7 +60,11 @@ def test_tier1_without_published_value_is_auto_publishable() -> None:
 def test_lower_tier_against_published_higher_tier_is_a_conflict() -> None:
     p = fact(10, 18, tier=1, status="published")
     v = decide([fact(1, 21, tier=2)], {KEY: [p]}, NIGHT)
-    assert (v[1].status, v[1].kind, v[1].existing_fact_id) == ("conflict", "lower_tier_disagrees", 10)
+    assert (v[1].status, v[1].kind, v[1].existing_fact_id) == (
+        "conflict",
+        "lower_tier_disagrees",
+        10,
+    )
 
 
 def test_higher_authority_tier2_against_published_tier3() -> None:
@@ -82,7 +86,11 @@ def test_tier2_with_nothing_published_needs_review() -> None:
 def test_tier1_beats_tier2_in_the_same_run() -> None:
     v = decide([fact(1, 21, tier=2), fact(2, 18, tier=1)], {}, NIGHT)
     assert v[2].status == "staging"
-    assert (v[1].status, v[1].kind, v[1].existing_fact_id) == ("conflict", "lower_tier_disagrees", 2)
+    assert (v[1].status, v[1].kind, v[1].existing_fact_id) == (
+        "conflict",
+        "lower_tier_disagrees",
+        2,
+    )
 
 
 def test_two_tier1_facts_that_disagree_both_wait_for_review() -> None:
@@ -161,8 +169,7 @@ def test_reconcile_writes_statuses_and_conflict_rows(world) -> None:
     assert (p["status"], p["value"], p["effective_to"]) == ("published", 18, None)
 
     conflicts = {
-        r["fact_id"]: r
-        for r in world.rows("SELECT * FROM conflicts WHERE run_id = %s", (run.id,))
+        r["fact_id"]: r for r in world.rows("SELECT * FROM conflicts WHERE run_id = %s", (run.id,))
     }
     assert set(conflicts) == {tier2_disagrees, unverified, tier3_new}
     assert conflicts[tier2_disagrees]["kind"] == "lower_tier_disagrees"

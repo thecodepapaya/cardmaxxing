@@ -32,7 +32,7 @@ class InboxBackfill(
      * Runs until the inbox is exhausted or [shouldStop] returns true between batches. Returns the totals of this run.
      * [onBatch] receives the cumulative totals after each batch (for progress reporting).
      */
-    suspend fun run(shouldStop: () -> Boolean = { false }, onBatch: (BackfillStats) -> Unit = {}): BackfillStats {
+    suspend fun run(shouldStop: () -> Boolean = { false }, onBatch: suspend (BackfillStats) -> Unit = {}): BackfillStats {
         var run = BackfillStats()
         while (!shouldStop()) {
             val batch = reader.readBatch(cursor.lastRowId(), batchSize)

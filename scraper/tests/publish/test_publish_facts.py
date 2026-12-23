@@ -102,7 +102,11 @@ def test_tier1_fact_publishes_with_ledger_entry(world) -> None:
     assert (f["status"], f["published_at"]) == ("published", NOW)
     [entry] = _ledger(world)
     assert entry["id"] == result.ledger_ids[0]
-    assert (entry["change_kind"], entry["reason"], entry["night"]) == ("added", "auto_publish_tier1", NIGHT)
+    assert (entry["change_kind"], entry["reason"], entry["night"]) == (
+        "added",
+        "auto_publish_tier1",
+        NIGHT,
+    )
     assert (entry["source_id"], entry["tier"]) == (world.sources[1], 1)
     assert entry["citation_document_sha256"] == world.docs[1]
     assert entry["citation_quote"].startswith("The payment due date")
@@ -124,9 +128,17 @@ def test_future_dated_change_is_stored_as_a_dated_successor(world) -> None:
     assert (c["status"], c["effective_from"], c["effective_to"]) == (
         "published", date(2025, 4, 1), date(2027, 1, 1),
     )  # fmt: skip
-    assert (f["status"], f["effective_from"], f["effective_to"]) == ("published", date(2027, 1, 1), None)
+    assert (f["status"], f["effective_from"], f["effective_to"]) == (
+        "published",
+        date(2027, 1, 1),
+        None,
+    )
     [entry] = _ledger(world)
-    assert (entry["change_kind"], entry["previous_fact_id"], entry["old_value"]) == ("changed", current, 2)
+    assert (entry["change_kind"], entry["previous_fact_id"], entry["old_value"]) == (
+        "changed",
+        current,
+        2,
+    )
     assert entry["effective_from"] == date(2027, 1, 1)
 
 
@@ -159,7 +171,11 @@ def test_fact_that_would_split_a_period_waits_for_review(world) -> None:
     assert world.row("extracted_facts", promo)["status"] == "conflict"
     assert world.row("extracted_facts", current)["effective_to"] is None
     [c] = world.rows("SELECT * FROM conflicts WHERE fact_id = %s", (promo,))
-    assert (c["kind"], c["detail"], c["existing_fact_id"]) == ("needs_review", "would_split_period", current)
+    assert (c["kind"], c["detail"], c["existing_fact_id"]) == (
+        "needs_review",
+        "would_split_period",
+        current,
+    )
 
 
 @pytest.mark.db

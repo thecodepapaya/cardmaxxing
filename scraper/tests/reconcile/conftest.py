@@ -131,10 +131,22 @@ class World:
                 RETURNING id
                 """,
                 (
-                    run.id, entity_type, entity_id or self.issuer, field, Jsonb(value),
-                    self.sources[tier], tier, effective_from, effective_to,
-                    doc or self.docs[tier], quote, verified, status, review_decision,
-                    NOW if review_decision else None, NOW if published else None,
+                    run.id,
+                    entity_type,
+                    entity_id or self.issuer,
+                    field,
+                    Jsonb(value),
+                    self.sources[tier],
+                    tier,
+                    effective_from,
+                    effective_to,
+                    doc or self.docs[tier],
+                    quote,
+                    verified,
+                    status,
+                    review_decision,
+                    NOW if review_decision else None,
+                    NOW if published else None,
                 ),
             )
             fid = _first(cur.fetchone())

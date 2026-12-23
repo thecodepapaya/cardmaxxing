@@ -1,0 +1,61 @@
+ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,note
+IXA1,Primus Lounge,Domestic Terminal | Domestic | IXA1,airport,IXA,Agartala Airport,Agartala,,domestic,,
+IXD,Zesto Execustive Lounge,Domestic Terminal | Domestic | IXD,airport,IXD,Prayagraj Airport,Prayagraj,,domestic,,
+ATQ3D,Costa Coffee,NA | Domestic | ATQ3D,airport,ATQ,Sri Guru Ram Dass Jee International Airport,Amritsar,,domestic,Costa Coffee (Gates 3 and 4),two Costa Coffee outlets in the domestic area; qualified by the gates given in the address
+ATQ4D,Costa Coffee,NA | Domestic | ATQ4D,airport,ATQ,Sri Guru Ram Dass Jee International Airport,Amritsar,,domestic,"Costa Coffee (Gates 2A, 2B and 2C)",two Costa Coffee outlets in the domestic area; qualified by the gates given in the address
+ATQ,Primus Lounge,NA | Domestic | ATQ,airport,ATQ,Sri Guru Ram Dass Jee International Airport,Amritsar,,domestic,,
+IXB1D,Take off Bar,Terminal 1 | Domestic | IXB1D,airport,IXB,Bagdogra International Airport,Bagdogra,T1,domestic,,
+BLR9,080 Domestic Lounge,Terminal 2 | Domestic | BLR9,airport,BLR,Kempegowda International Airport,Bengaluru,T2,domestic,,
+BHO,Primus Lounge,Domestic Terminal | Domestic | BHO,airport,BHO,Bhopal Raja Bhoj,Bhopal,,domestic,,
+IXC6,Primus Lounge,Domestic Terminal | Domestic | IXC6,airport,IXC,Chandigarh International Airport,Chandigarh,,domestic,,
+COK1,Travel Club,Terminal 1 | Domestic | COK1,airport,COK,Cochin International Airport,Kochi,T1,domestic,,
+CJB1D,BlackBerry Restaurant & Bar,NA | Domestic | CJB1D,airport,CJB,Coimbatore International Airport,Coimbatore,,domestic,,
+DIB,Primus Lounge,NA | Domestic | DIB,airport,DIB,Dibrugarh Mohanbari,Dibrugarh,,domestic,,
+GWL,Paahun Executive Lounge,Domestic Terminal | Domestic | GWL,airport,GWL,Gwalior Airport,Gwalior,,domestic,,
+IDR,Primus Lounge,NA | Domestic | IDR,airport,IDR,Devi Ahilya Bai Holkar Airport,Indore,,domestic,,
+IXJ,Paahun - The Executive Lounge and Restaurant,Domestic Terminal | Domestic | IXJ,airport,IXJ,Jammu Airport,Jammu,,domestic,,
+CNN,Pearl Lounge Domestic,Domestic Terminal | Domestic | CNN,airport,CNN,Kannur International,Kannur,,domestic,,
+IXM1,Primus Lounge,NA | International | IXM1,airport,IXM,Madurai International,Madurai,,international,,
+NAG3,Mandarin Lounge,NA | Domestic | NAG3,airport,NAG,Dr. Ambedkar International Airport,Nagpur,,domestic,,
+NAG5,The Airr Lounge,Domestic Terminal | Domestic | NAG5,airport,NAG,Dr. Ambedkar International Airport,Nagpur,,domestic,,
+PNQ3,Elysian Lounge,New Integrated Bldg | Domestic | PNQ3,airport,PNQ,Pune International Airport,Pune,,domestic,,
+IXR2,The Airr Lounge,Terminal 1 | Domestic | IXR2,airport,IXR,Ranchi Birsa Munda,Ranchi,T1,domestic,,
+SXR1,Paahun The Executive Lounge,Terminal 1 | International | SXR1,airport,SXR,Sheikh Ul-Alam International Airport,Srinagar,T1,international,,
+VNS1D,Take off Bar and Lounge,Domestic Terminal | Domestic | VNS1D,airport,VNS,Lal Bahadur Shastri International Airport,Varanasi,,domestic,,
+TRZ1,O’Vetra Domestic Departure Lounge,Terminal 1 | Domestic | TRZ1,airport,TRZ,Tiruchirappalli International Airport,Tiruchirappalli,T1,domestic,,
+AYJ1D,Kailash Parbat,Domestic Terminal | Domestic | AYJ1D,airport,AYJ,Maharshi Valmiki International Airport,Ayodhya,,domestic,,
+DEL01,Encalm Lounge,T1 | Domestic | DEL01,airport,DEL,Indira Gandhi International Airport,New Delhi,T1,domestic,,
+DEL02,Encalm Lounge,T2 | Domestic | DEL02,airport,DEL,Indira Gandhi International Airport,New Delhi,T2,domestic,,"Terminal Number column says Terminal 1 in the main table, but the address says Dom T2 and the Standard Chartered table says T2; T2 used"
+DEL03,Encalm Lounge,T3 | Domestic | DEL03,airport,DEL,Indira Gandhi International Airport,New Delhi,T3,domestic,,
+DEL05,Encalm Lounge,T3 | Domestic | DEL05,airport,DEL,Indira Gandhi International Airport,New Delhi,T3,domestic,Encalm Lounge (Arrival),arrival lounge with the same name as the T3 domestic departure lounge; qualified by its position
+HYD01,Encalm Lounge,T1 | Domestic | HYD01,airport,HYD,Rajiv Gandhi International Airport,Hyderabad,T1,domestic,,
+GOX02,Encalm Lounge,T1 | Domestic | GOX02,airport,GOX,Manohar International Airport,Goa,T1,domestic,,
+BLR101,080 Domestic Lounge - West PH 1,T1 | Domestic | BLR101,airport,BLR,Kempegowda International Airport,Bengaluru,T1,domestic,,
+BLR102,080 Domestic Lounge - West PH 2,T1 | Domestic | BLR102,airport,BLR,Kempegowda International Airport,Bengaluru,T1,domestic,,
+BLR104,080 Domestic Lounge - East,T1 | Domestic | BLR104,airport,BLR,Kempegowda International Airport,Bengaluru,T1,domestic,,
+MAA01,Travel Club Lounge -T1 Lounge A,T1 | Domestic | MAA01,airport,MAA,Chennai International Airport,Chennai,T1,domestic,,
+MAA03,Travel Club Lounge -T1 Lounge B,T1 | Domestic | MAA03,airport,MAA,Chennai International Airport,Chennai,T1,domestic,,
+MAA04,Travel Club Lounge - T4 Terminal,T4 | Domestic | MAA04,airport,MAA,Chennai International Airport,Chennai,T4,domestic,,
+GOI01,Travel Club Lounge Domestic,T1 | Domestic | GOI01,airport,GOI,Goa International Airport - Dabolim,Goa,T1,domestic,,
+CCU01,Travel Club Lounge Domestic,T1 | Domestic | CCU01,airport,CCU,Netaji Subhas Chandra Bose International Airport,Kolkata,T1,domestic,,
+CCU03,Travel Club Lounge Annex Domestic,T1 | Domestic | CCU03,airport,CCU,Netaji Subhas Chandra Bose International Airport,Kolkata,T1,domestic,,
+AMD01,Adani Lounge,Terminal 1 | Domestic | AMD01,airport,AMD,Sardar Vallabhbhai Patel International Airport,Ahmedabad,T1,domestic,,
+AMD04,Adani Lounge,Terminal 2 | Domestic | AMD04,airport,AMD,Sardar Vallabhbhai Patel International Airport,Ahmedabad,T2,domestic,,
+GAU01,The Lounge,Terminal 1 | Domestic | GAU01,airport,GAU,Lokpriya Gopinath Bordoloi International Airport,Guwahati,T1,domestic,The Lounge (Ground Floor),two lounges named The Lounge in T1; qualified by the floor given in the address
+GAU02,The Lounge,Terminal 1 | Domestic | GAU02,airport,GAU,Lokpriya Gopinath Bordoloi International Airport,Guwahati,T1,domestic,The Lounge (1st Floor),two lounges named The Lounge in T1; qualified by the floor given in the address
+JAI01,The Lounge,Terminal 1 | Domestic | JAI01,airport,JAI,Jaipur International Airport,Jaipur,T2,domestic,,listed as Terminal 1 here but Terminal 2 in the main Visa table under the same lounge code JAI01; T2 used (see GAPS.md)
+LKO01,Adani Lounge,Terminal 3 | Domestic | LKO01,airport,LKO,Chaudhary Charan Singh International Airport,Lucknow,T3,domestic,,
+BOM01,Travel Club,Terminal 1C | Domestic | BOM01,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T1,domestic,,
+BOM02,Adani Lounge,Terminal 1B | Domestic | BOM02,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T1,domestic,,
+BOM03,Good Times Bar,Terminal 1B | Domestic | BOM03,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T1,domestic,,
+BOM04,Travel Club,Terminal 2 | Domestic | BOM04,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T2,domestic,,
+BOM07,Aviserv East Lounge,Terminal 2 | Arrival | BOM07,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T2,domestic,,"arrival lounge; zone not stated, recorded as domestic"
+B0M08,Aviserv West Lounge,Terminal 2 | Arrival | B0M08,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T2,domestic,,"arrival lounge; zone not stated, recorded as domestic; code printed as B0M08 in this table"
+TRV02,The Lounge,Terminal 1 | Domestic | TRV02,airport,TRV,Thiruvananthapuram International Airport,Thiruvananthapuram,T1,domestic,,
+DED2,Carnations Lounge,Domestic Terminal | Domestic | DED2,airport,DED,Jolly Grant Airport,Dehradun,,domestic,,
+NMI01,Adani Lounge,Domestic Terminal | Domestic | NMI01,airport,NMI,Navi Mumbai International Airport,Navi Mumbai,,domestic,,
+DXN01,Travel Club,Terminal 1 | Domestic | DXN01,airport,DXN,Noida International Airport,Noida,T1,domestic,,
+PAT1,Uttham Lounge,Main Terminal | Domestic | PAT1,airport,PAT,Jayaprakash Narayan,Patna,,domestic,,
+VOX01,Encalm,T1 | Domestic | VOX01,airport,VTZ,Alluri Sitarama Raju International Airport,Bhogapuram,T1,domestic,,list uses lounge code prefix VOX; airport IATA code VTZ taken from secondary sources (unverified)
+IXM3,Premium Lounge,Main Terminal | Domestic | IXM3,airport,IXM,Madurai International,Madurai,,domestic,,
+JDH,Premium Lounge,Main Terminal | Domestic | JDH,airport,JDH,Jodhpur Airport,Jodhpur,,domestic,,
