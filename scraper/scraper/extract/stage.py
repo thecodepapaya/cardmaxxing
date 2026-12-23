@@ -78,7 +78,9 @@ def extract_documents(
                 continue
             seen.add((doc.source_id, doc.sha256))
             if doc.tier not in (1, 2, 3):
-                log.warning("extract.skip_tier", extra={"source_id": doc.source_id, "tier": doc.tier})
+                log.warning(
+                    "extract.skip_tier", extra={"source_id": doc.source_id, "tier": doc.tier}
+                )
                 skipped_docs += 1
                 continue
 
@@ -93,7 +95,9 @@ def extract_documents(
                 unverified += sum(1 for r in existing if not r["citation_verified"])
                 continue
 
-            source = fetch_one(conn, SourceRow, "SELECT * FROM sources WHERE id = %s", (doc.source_id,))
+            source = fetch_one(
+                conn, SourceRow, "SELECT * FROM sources WHERE id = %s", (doc.source_id,)
+            )
             if source is None:
                 raise LookupError(f"source {doc.source_id} does not exist")
             pages = _document_pages(conn, doc, source)
@@ -121,22 +125,37 @@ def extract_documents(
                     unverified += 1
                     log.info(
                         "extract.citation_not_found",
-                        extra={"source_id": source.id, "entity_type": fact.entity_type,
-                               "entity_id": fact.entity_id, "field": fact.field,
-                               "reason": problem},
+                        extra={
+                            "source_id": source.id,
+                            "entity_type": fact.entity_type,
+                            "entity_id": fact.entity_id,
+                            "field": fact.field,
+                            "reason": problem,
+                        },
                     )
 
-    result = ExtractResult(fact_ids=fact_ids, dropped_uncited=dropped_uncited, unverified=unverified)
+    result = ExtractResult(
+        fact_ids=fact_ids, dropped_uncited=dropped_uncited, unverified=unverified
+    )
     log.info(
         "extract.done",
-        extra={"facts": len(fact_ids), "dropped_uncited": dropped_uncited,
-               "unverified": unverified, "invalid": invalid, "skipped_documents": skipped_docs},
+        extra={
+            "facts": len(fact_ids),
+            "dropped_uncited": dropped_uncited,
+            "unverified": unverified,
+            "invalid": invalid,
+            "skipped_documents": skipped_docs,
+        },
     )
     return result
 
 
-def _load_entities(conn: psycopg.Connection) -> tuple[KnownEntities, dict[str, list[tuple[str, str]]]]:
-    issuers = [(r["id"], r["name"]) for r in conn.execute("SELECT id, name FROM issuers ORDER BY id")]
+def _load_entities(
+    conn: psycopg.Connection,
+) -> tuple[KnownEntities, dict[str, list[tuple[str, str]]]]:
+    issuers = [
+        (r["id"], r["name"]) for r in conn.execute("SELECT id, name FROM issuers ORDER BY id")
+    ]
     products = [
         (r["id"], r["name"]) for r in conn.execute("SELECT id, name FROM card_products ORDER BY id")
     ]
@@ -173,8 +192,12 @@ def _document_pages(
     except DocumentTextError as exc:
         log.warning(
             "extract.document_failed",
-            extra={"source_id": source.id, "sha256": doc.sha256,
-                   "error_type": type(exc).__name__, "error": str(exc)},
+            extra={
+                "source_id": source.id,
+                "sha256": doc.sha256,
+                "error_type": type(exc).__name__,
+                "error": str(exc),
+            },
         )
         return None
     with conn.cursor() as cur:
@@ -237,13 +260,19 @@ def _ask_model(
                 dropped += 1
                 continue
             try:
-                fact = build_fact(item, document_sha256=sha256, chunk_pages=chunk.pages, known=known)
+                fact = build_fact(
+                    item, document_sha256=sha256, chunk_pages=chunk.pages, known=known
+                )
             except InvalidFact as exc:
                 invalid += 1
                 log.info(
                     "extract.invalid_fact",
-                    extra={"sha256": sha256, "entity_type": item.get("entity_type"),
-                           "field": item.get("field"), "reason": str(exc)},
+                    extra={
+                        "sha256": sha256,
+                        "entity_type": item.get("entity_type"),
+                        "field": item.get("field"),
+                        "reason": str(exc),
+                    },
                 )
                 continue
             key = _dedupe_key(fact)

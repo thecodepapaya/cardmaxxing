@@ -13,8 +13,7 @@ import shutil
 import subprocess
 import time
 import uuid
-from collections.abc import Iterator
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -55,16 +54,35 @@ def pg_server_url() -> Iterator[str]:
         pytest.skip("docker is not available")
     name = f"extracttest-{uuid.uuid4().hex[:8]}"
     started = subprocess.run(
-        ["docker", "run", "-d", "--rm", "--name", name, "-e", "POSTGRES_PASSWORD=pw",
-         "-e", "POSTGRES_DB=t", "-p", "127.0.0.1::5432", "postgres:17-alpine"],
-        capture_output=True, text=True,
+        [
+            "docker",
+            "run",
+            "-d",
+            "--rm",
+            "--name",
+            name,
+            "-e",
+            "POSTGRES_PASSWORD=pw",
+            "-e",
+            "POSTGRES_DB=t",
+            "-p",
+            "127.0.0.1::5432",
+            "postgres:17-alpine",
+        ],
+        capture_output=True,
+        text=True,
     )
     if started.returncode != 0:
         pytest.skip(f"cannot start postgres: {started.stderr.strip()}")
     try:
-        port = subprocess.run(
-            ["docker", "port", name, "5432/tcp"], capture_output=True, text=True, check=True
-        ).stdout.strip().splitlines()[0].rsplit(":", 1)[1]
+        port = (
+            subprocess.run(
+                ["docker", "port", name, "5432/tcp"], capture_output=True, text=True, check=True
+            )
+            .stdout.strip()
+            .splitlines()[0]
+            .rsplit(":", 1)[1]
+        )
         url = f"postgresql://postgres:pw@127.0.0.1:{port}/t"
         _wait_ready(url)
         yield url
@@ -159,13 +177,18 @@ def _make_pdf(pages: list[PdfPage]) -> bytes:
     pixels = bytes([128, 200, 64, 255])
     image = add(
         b"<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray "
-        b"/BitsPerComponent 8 /Length " + str(len(pixels)).encode() + b" >>\nstream\n"
-        + pixels + b"\nendstream"
+        b"/BitsPerComponent 8 /Length "
+        + str(len(pixels)).encode()
+        + b" >>\nstream\n"
+        + pixels
+        + b"\nendstream"
     )
     kids = []
     for page in pages:
         data = _content(page)
-        stream = add(b"<< /Length " + str(len(data)).encode() + b" >>\nstream\n" + data + b"\nendstream")
+        stream = add(
+            b"<< /Length " + str(len(data)).encode() + b" >>\nstream\n" + data + b"\nendstream"
+        )
         kids.append(
             add(
                 f"<< /Type /Page /Parent {pages_obj} 0 R /MediaBox [0 0 612 792] "
@@ -233,16 +256,28 @@ class Catalog:
         url: str | None = None,
         programme_id: str | None = None,
     ) -> ChangedDocument:
-        tier = {"issuer_document": 1, "issuer_page": 2, "network_page": 3,
-                "lounge_programme_page": 3, "community": 4}[source_type]
+        tier = {
+            "issuer_document": 1,
+            "issuer_page": 2,
+            "network_page": 3,
+            "lounge_programme_page": 3,
+            "community": 4,
+        }[source_type]
         sha = hashlib.sha256(content).hexdigest()
         url = url or f"https://example.com/docs/{uuid.uuid4().hex[:8]}.{fmt}"
         source_id = self.conn.execute(
             "INSERT INTO sources (url, tier, source_type, format, issuer_id, card_product_id,"
             " programme_id, description) VALUES (%s, %s, %s, %s, %s, %s, %s, 'synthetic test source')"
             " RETURNING id",
-            (url, tier, source_type, fmt, ISSUER, PRODUCT if programme_id is None else None,
-             programme_id),
+            (
+                url,
+                tier,
+                source_type,
+                fmt,
+                ISSUER,
+                PRODUCT if programme_id is None else None,
+                programme_id,
+            ),
         ).fetchone()["id"]
         self.conn.execute(
             "INSERT INTO raw_documents (sha256, content, content_type, byte_size)"
@@ -255,8 +290,10 @@ class Catalog:
 
 @pytest.fixture
 def catalog(conn: psycopg.Connection) -> Catalog:
-    conn.execute("INSERT INTO issuers (id, name, short_name) VALUES (%s, 'Northwind Bank', 'Northwind')",
-                 (ISSUER,))
+    conn.execute(
+        "INSERT INTO issuers (id, name, short_name) VALUES (%s, 'Northwind Bank', 'Northwind')",
+        (ISSUER,),
+    )
     conn.execute(
         "INSERT INTO card_products (id, issuer_id, name, short_name, card_kind, network)"
         " VALUES (%s, %s, 'Northwind Aurora Credit Card', 'Northwind Aurora Credit', 'credit', 'visa')",

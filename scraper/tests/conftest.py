@@ -69,8 +69,9 @@ def fake_llm() -> FakeLLMClient:
 # ---------------------------------------------------------------------------
 
 
-def apply_migrations(conninfo: str, migrations_dir: Path = MIGRATIONS_DIR,
-                     seeds_dir: Path = SEEDS_DIR) -> list[str]:
+def apply_migrations(
+    conninfo: str, migrations_dir: Path = MIGRATIONS_DIR, seeds_dir: Path = SEEDS_DIR
+) -> list[str]:
     """Apply every not-yet-recorded migration, then every seed, each in its own
     transaction together with its schema_migrations row. Returns the names applied."""
     applied: list[str] = []
@@ -166,7 +167,8 @@ def pg_template(pg_server: str) -> Iterator[str]:
         yield name
     finally:
         _admin_exec(
-            pg_server, sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name))
+            pg_server,
+            sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)),
         )
 
 
@@ -184,7 +186,8 @@ def pg_url(pg_server: str, pg_template: str) -> Iterator[str]:
         yield make_conninfo(pg_server, dbname=name)
     finally:
         _admin_exec(
-            pg_server, sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name))
+            pg_server,
+            sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)),
         )
 
 

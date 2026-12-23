@@ -1,0 +1,194 @@
+import io
+import json
+import subprocess
+import sys
+import types
+from datetime import UTC, date, datetime
+
+import pytest
+
+from scraper.core import cli
+from scraper.core.models import ChangedDocument, FetchResult, ReconcileResult
+from scraper.core.runs import get_run_row
+
+NOW = datetime(2026, 12, 23, 20, 0, tzinfo=UTC)  # 2026-12-24 01:30 in India
+
+
+@pytest.fixture
+def env(settings, test_signing_key):
+    return {
+        "DATABASE_URL": settings.database_url,
+        "OPENROUTER_API_KEY": "sk-not-real",
+        "OPENROUTER_BASE_URL": "http://openrouter.invalid/api/v1",
+        "SNAPSHOT_SIGNING_KEY": test_signing_key["private_seed_base64"],
+        "SNAPSHOT_KEY_ID": test_signing_key["key_id"],
+    }
+
+
+def run_cli(argv, env, **kw):
+    out = io.StringIO()
+    code = cli.main(argv, env=env, now=lambda: NOW, out=out, **kw)
+    return code, out.getvalue()
+
+
+def recording_stages(calls, fail_at=None):
+    doc = ChangedDocument(source_id=1, sha256="a" * 64, tier=1)
+
+    def make(name):
+        def runner(ctx):
+            calls.append((name, ctx.run.run_date, list(ctx.changed or [])))
+            if name == fail_at:
+                raise RuntimeError(f"{name} exploded")
+            if name == "fetch":
+                ctx.changed = [doc]
+                return FetchResult(changed=[doc], unchanged=2, errors=0, skipped=1, signals=0)
+            if name == "snapshot":
+                return None
+            return ReconcileResult(auto_publishable=1, conflicts=0, unchanged=0)
+
+        return runner
+
+    return {name: make(name) for name in cli.PIPELINE}
+
+
+@pytest.mark.parametrize("command", ["run", "nightly"])
+def test_run_executes_stages_in_order(command, env, pg_conn):
+    calls = []
+    code, out = run_cli([command], env, stages=recording_stages(calls))
+    assert code == 0
+    assert [c[0] for c in calls] == list(cli.PIPELINE)
+    assert all(c[1] == date(2026, 12, 24) for c in calls)
+    assert calls[1][2] == [ChangedDocument(1, "a" * 64, 1)]  # extract saw fetch's changes
+    printed = json.loads(out)
+    assert printed["night"] == "2026-12-24"
+    row = pg_conn.execute("SELECT status, stats, error FROM pipeline_runs").fetchone()
+    pg_conn.rollback()
+    assert row["status"] == "succeeded" and row["error"] is None
+    assert row["stats"]["fetch"] == {
+        "changed": 1,
+        "unchanged": 2,
+        "errors": 0,
+        "skipped": 1,
+        "signals": 0,
+    }
+    assert row["stats"]["snapshot"] == {"skipped": True}
+    assert set(row["stats"]) == set(cli.PIPELINE)
+
+
+def test_run_stops_at_failed_stage(env, pg_conn):
+    calls = []
+    code, _ = run_cli(["run"], env, stages=recording_stages(calls, fail_at="reconcile"))
+    assert code == 1
+    assert [c[0] for c in calls] == ["fetch", "extract", "reconcile"]
+    row = pg_conn.execute("SELECT status, stats, error, finished_at FROM pipeline_runs").fetchone()
+    pg_conn.rollback()
+    assert row["status"] == "failed" and row["finished_at"] is not None
+    assert row["error"] == "reconcile: RuntimeError: reconcile exploded"
+    assert row["stats"]["reconcile"] == {"error": "RuntimeError"}
+    assert "publish" not in row["stats"]
+
+
+def test_single_stage_lazy_import(env, pg_conn, monkeypatch):
+    seen = {}
+    fake = types.ModuleType("scraper.reconcile")
+
+    def reconcile(conn, run):
+        seen["run"] = run
+        return ReconcileResult(auto_publishable=0, conflicts=3, unchanged=4)
+
+    fake.reconcile = reconcile
+    monkeypatch.setitem(sys.modules, "scraper.reconcile", fake)
+    # reconcile needs no OpenRouter key
+    env = {k: v for k, v in env.items() if k != "OPENROUTER_API_KEY"}
+    code, _ = run_cli(["reconcile"], env)
+    assert code == 0
+    assert seen["run"].run_date == date(2026, 12, 24)
+    row = get_run_row(pg_conn, seen["run"])
+    assert row.status == "succeeded"
+    assert row.stats == {"reconcile": {"auto_publishable": 0, "conflicts": 3, "unchanged": 4}}
+
+
+def test_extract_alone_reads_changed_from_db(env, pg_conn, monkeypatch):
+    seen = {}
+    fake = types.ModuleType("scraper.extract")
+
+    def extract_documents(conn, run, changed, *, llm):
+        seen["changed"] = list(changed)
+        seen["llm"] = llm
+        return None
+
+    fake.extract_documents = extract_documents
+    monkeypatch.setitem(sys.modules, "scraper.extract", fake)
+    code, _ = run_cli(["extract"], env)
+    assert code == 0
+    assert seen["changed"] == []
+    from scraper.core.llm import OpenRouterClient
+
+    assert isinstance(seen["llm"], OpenRouterClient)
+
+
+def test_snapshot_passes_signing_key(env, monkeypatch, test_signing_key):
+    from scraper.core.keys import public_key_b64
+
+    seen = {}
+    fake = types.ModuleType("scraper.publish")
+
+    def build_snapshot(conn, run, *, signing_key, now):
+        seen["pub"] = public_key_b64(signing_key)
+        seen["now"] = now
+
+    fake.build_snapshot = build_snapshot
+    monkeypatch.setitem(sys.modules, "scraper.publish", fake)
+    code, _ = run_cli(["snapshot"], env)
+    assert code == 0
+    assert seen == {"pub": test_signing_key["public_key_base64"], "now": NOW}
+
+
+def test_rollback(env, monkeypatch):
+    seen = {}
+    fake = types.ModuleType("scraper.publish")
+
+    def rollback_snapshot(conn, *, to_version, reason, signing_key, now):
+        seen.update(to_version=to_version, reason=reason)
+        return 7
+
+    fake.rollback_snapshot = rollback_snapshot
+    monkeypatch.setitem(sys.modules, "scraper.publish", fake)
+    code, out = run_cli(["rollback", "--to", "3", "--reason", "bad lounge data"], env)
+    assert code == 0
+    assert seen == {"to_version": 3, "reason": "bad lounge data"}
+    assert json.loads(out) == {"rolled_back_to": 3, "new_version": 7}
+
+
+def test_config_errors_exit_2(env):
+    assert run_cli(["run"], {"OPENROUTER_API_KEY": "x"})[0] == 2
+    no_key = {k: v for k, v in env.items() if k != "SNAPSHOT_SIGNING_KEY"}
+    assert run_cli(["snapshot"], no_key)[0] == 2
+    assert run_cli(["run"], no_key)[0] == 2
+    no_llm = {k: v for k, v in env.items() if k != "OPENROUTER_API_KEY"}
+    assert run_cli(["extract"], no_llm)[0] == 2
+
+
+def test_schema_not_ready_exit_1(pg_server):
+    env = {"DATABASE_URL": pg_server, "OPENROUTER_API_KEY": "x"}
+    calls = []
+    code, _ = run_cli(["reconcile"], env, stages=recording_stages(calls))
+    assert code == 1 and calls == []
+
+
+def test_keygen():
+    code, out = run_cli(["keygen", "--key-id", "prod-2027-01"], {})
+    assert code == 0
+    data = json.loads(out)
+    assert data["key_id"] == "prod-2027-01" and data["algorithm"] == "ed25519"
+    assert len(data["public_key_base64"]) == 44 and len(data["private_seed_base64"]) == 44
+    assert run_cli(["keygen", "--key-id", "bad id"], {})[0] == 2
+
+
+def test_python_dash_m_entry_point():
+    proc = subprocess.run(
+        [sys.executable, "-m", "scraper", "--help"], capture_output=True, text=True, timeout=60
+    )
+    assert proc.returncode == 0
+    for command in ("run", "nightly", "fetch", "rollback", "keygen"):
+        assert command in proc.stdout

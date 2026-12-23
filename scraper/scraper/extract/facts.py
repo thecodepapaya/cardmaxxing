@@ -1,23 +1,19 @@
 """Which facts the extract stage accepts, and how a model reply becomes one.
 
-Entity types and ids follow server-interfaces.md 4.4; value shapes follow the
-catalog snapshot (catalog-schema.md, catalog.schema.json):
+The complete v1 set is the table in server-interfaces.md 4.4; any other entity
+type or field is dropped. Value shapes follow catalog.schema.json:
 
-=================  =====================================  ==============  =========================
-entity_type        entity_id                              field           value
-=================  =====================================  ==============  =========================
-issuer             issuers.id                             name, short_name, typical_grace_days, website
-card_product       card_products.id                       name, short_name, kind, network, digital_only,
-                                                          upi_capable, co_brand, status, aliases, fees
-lounge_programme   lounge_programmes.id                   name, operator
-lounge_listing     <programme_id>:<LOCATION>:<norm name>  listing         {name, location_code, terminal,
-                                                                           kind, zone, city}
-card_programme     <card_product_id>:<programme_id>       link            {rule_series}
-benefit_rule       rule series, "<card_product_id>.<slug>" rule           benefit rule body (below)
-=================  =====================================  ==============  =========================
-
-A benefit rule body is the catalog's benefit_rule object without id, series,
-product_id, effective dates and citations (those come from the fact itself).
+==============  ==================================  ==================  =================================
+entity_type     entity_id                           field               value
+==============  ==================================  ==================  =================================
+issuer          issuers.id                          typical_grace_days  integer 0..60 or null
+card_product    card_products.id                    fees                {joining_paise, annual_paise}
+benefit_rule    rule series (catalog id, <= 60)     rule                catalog benefit_rule without id,
+                                                                        series, dates and citations
+lounge_listing  <programme_id>:<CODE>:<norm name>   listing             {name, location_code, terminal,
+                                                                         kind, zone, city}
+card_programme  <card_product_id>:<programme_id>    rule_series         a benefit_rule series (string)
+==============  ==================================  ==================  =================================
 """
 
 from __future__ import annotations
@@ -36,6 +32,7 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 MERCHANT_RE = re.compile(r"^[a-z0-9][a-z0-9 _.&-]{0,63}$")
 LOCATION_RE = re.compile(r"^[A-Z]{2,5}$")
+SERIES_MAX = 60
 
 BENEFIT_TYPES = (
     "domestic_airport_lounge",
@@ -60,8 +57,6 @@ PERIODS = (
     "card_anniversary_year",
 )
 DELIVERIES = ("swipe", "voucher", "app", "statement_credit", "reward_points", "on_request")
-NETWORKS = ("visa", "mastercard", "rupay", "amex", "diners")
-OPERATORS = (*NETWORKS, "aggregator", "issuer")
 
 
 class InvalidFact(ValueError):
@@ -124,19 +119,6 @@ def _int_range(lo: int, hi: int | None = None) -> Callable[[Any], Any]:
     return check
 
 
-def _url(v: Any) -> str:
-    v = _text()(v)
-    if not re.match(r"^https?://\S+$", v):
-        raise InvalidFact("value must be an http(s) URL")
-    return v
-
-
-def _string_list(v: Any) -> list[str]:
-    if not isinstance(v, list) or not all(isinstance(x, str) and x.strip() for x in v):
-        raise InvalidFact("value must be a list of non-empty strings")
-    return [x.strip() for x in v]
-
-
 def _obj(v: Any, required: tuple[str, ...]) -> dict:
     if not isinstance(v, dict):
         raise InvalidFact("value must be an object")
@@ -168,6 +150,7 @@ def _key_list(pattern: re.Pattern[str], what: str) -> Callable[[Any], list[str]]
 
 
 _RULE_KEYS = (
+    "product_id",
     "benefit_type",
     "title",
     "period",
@@ -212,6 +195,7 @@ def _earn(v: Any) -> dict | None:
 
 def _rule(v: Any) -> dict:
     v = _obj(v, _RULE_KEYS)
+    _series_id(v["product_id"], "product_id")
     bt = _enum(*BENEFIT_TYPES)(v["benefit_type"])
     _text(80)(v["title"])
     _enum(*PERIODS)(v["period"])
@@ -273,41 +257,20 @@ def _listing(v: Any) -> dict:
     }
 
 
-# entity_type -> field -> value checker
+def _series_id(v: Any, what: str = "rule series") -> str:
+    if not isinstance(v, str) or not ID_RE.match(v) or len(v) > SERIES_MAX:
+        raise InvalidFact(f"{what} must be a catalog id of at most {SERIES_MAX} characters")
+    return v
+
+
+# entity_type -> field -> value checker (server-interfaces.md 4.4, complete for v1)
 FIELDS: dict[str, dict[str, Callable[[Any], Any]]] = {
-    "issuer": {
-        "name": _text(),
-        "short_name": _text(24),
-        "typical_grace_days": _nullable(_int_range(0, 60)),
-        "website": _url,
-    },
-    "card_product": {
-        "name": _text(),
-        "short_name": _text(40),
-        "kind": _enum("credit", "debit"),
-        "network": _enum(*NETWORKS),
-        "digital_only": _bool,
-        "upi_capable": _bool,
-        "co_brand": _nullable(_text()),
-        "status": _enum("active", "discontinued"),
-        "aliases": _string_list,
-        "fees": _fees,
-    },
-    "lounge_programme": {
-        "name": _text(),
-        "operator": _enum(*OPERATORS),
-    },
-    "lounge_listing": {"listing": _listing},
-    "card_programme": {"link": lambda v: _card_programme_value(v)},
+    "issuer": {"typical_grace_days": _nullable(_int_range(0, 60))},
+    "card_product": {"fees": _fees},
     "benefit_rule": {"rule": _rule},
+    "lounge_listing": {"listing": _listing},
+    "card_programme": {"rule_series": _series_id},
 }
-
-
-def _card_programme_value(v: Any) -> dict:
-    v = _obj(v, ("rule_series",))
-    if not isinstance(v["rule_series"], str) or not ID_RE.match(v["rule_series"]):
-        raise InvalidFact("rule_series must be a catalog id")
-    return {"rule_series": v["rule_series"]}
 
 
 def _entity_id(entity_type: str, raw_id: Any, value: Any, known: KnownEntities) -> str:
@@ -322,10 +285,6 @@ def _entity_id(entity_type: str, raw_id: Any, value: Any, known: KnownEntities) 
         if raw_id not in known.products:
             raise InvalidFact(f"unknown card product {raw_id!r}")
         return raw_id
-    if entity_type == "lounge_programme":
-        if raw_id not in known.programmes:
-            raise InvalidFact(f"unknown lounge programme {raw_id!r}")
-        return raw_id
     if entity_type == "lounge_listing":
         # The model may give just the programme id or the full composite id;
         # the id is always rebuilt from the value so it is canonical.
@@ -339,15 +298,11 @@ def _entity_id(entity_type: str, raw_id: Any, value: Any, known: KnownEntities) 
             raise InvalidFact(f"unknown card product {product!r}")
         if programme not in known.programmes:
             raise InvalidFact(f"unknown lounge programme {programme!r}")
-        if not value["rule_series"].startswith(product + "."):
-            raise InvalidFact("rule_series must belong to the card product")
         return raw_id
     if entity_type == "benefit_rule":
-        if not ID_RE.match(raw_id):
-            raise InvalidFact("benefit rule series must be a catalog id")
-        product = raw_id.split(".", 1)[0]
-        if "." not in raw_id or product not in known.products:
-            raise InvalidFact("benefit rule series must be '<card_product_id>.<slug>'")
+        _series_id(raw_id)
+        if value["product_id"] not in known.products:
+            raise InvalidFact(f"unknown card product {value['product_id']!r}")
         return raw_id
     raise InvalidFact(f"unknown entity_type {entity_type!r}")
 

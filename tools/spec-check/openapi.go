@@ -17,6 +17,7 @@ func CheckOpenAPI(rep *Report, root string) {
 	}
 	loader := openapi3.NewLoader()
 	loader.IsExternalRefsAllowed = true
+	loader.ReadFromURIFunc = openapi3.URIMapCachePerLoader(openapi3.ReadFromFile) // local files only, no cross-run cache
 	doc, err := loader.LoadFromFile(p)
 	if err != nil {
 		rep.Fail("openapi", openapiPath, "does not parse: %v", err)

@@ -24,8 +24,13 @@ def ok_body(content, **extra):
     return {
         "id": "gen-1",
         "model": "openai/gpt-6-luna",
-        "choices": [{"index": 0, "finish_reason": "stop",
-                     "message": {"role": "assistant", "content": content}}],
+        "choices": [
+            {
+                "index": 0,
+                "finish_reason": "stop",
+                "message": {"role": "assistant", "content": content},
+            }
+        ],
         "usage": {"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18},
         **extra,
     }
@@ -51,8 +56,9 @@ def test_request_shape_and_parse():
 
     client, sleeps = make_client(handler)
     result = call(client)
-    assert result == LLMResult(content={"facts": ["a"]}, model="openai/gpt-6-luna",
-                               prompt_tokens=11, completion_tokens=7)
+    assert result == LLMResult(
+        content={"facts": ["a"]}, model="openai/gpt-6-luna", prompt_tokens=11, completion_tokens=7
+    )
     assert sleeps == []
     req = seen[0]
     assert str(req.url) == "http://openrouter.test/api/v1/chat/completions"
@@ -60,8 +66,10 @@ def test_request_shape_and_parse():
     assert req.headers["user-agent"] == "cardcatalog-scraper/1.0"
     body = json.loads(req.content)
     assert body["model"] == "openai/gpt-6-luna"
-    assert body["messages"] == [{"role": "system", "content": "sys"},
-                                {"role": "user", "content": "usr"}]
+    assert body["messages"] == [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "usr"},
+    ]
     assert body["response_format"] == {
         "type": "json_schema",
         "json_schema": {"name": "facts", "strict": True, "schema": SCHEMA},
@@ -77,21 +85,31 @@ def test_model_from_settings():
         seen.append(json.loads(request.content))
         return httpx.Response(200, json=ok_body('{"facts": []}'))
 
-    s = Settings(database_url="x", openrouter_api_key="k", openrouter_model="openai/custom",
-                 openrouter_base_url="http://h.test/v1")
+    s = Settings(
+        database_url="x",
+        openrouter_api_key="k",
+        openrouter_model="openai/custom",
+        openrouter_base_url="http://h.test/v1",
+    )
     OpenRouterClient(s, httpx.Client(transport=httpx.MockTransport(handler))).complete_json(
-        system="s", user="u", schema=SCHEMA, schema_name="n")
+        system="s", user="u", schema=SCHEMA, schema_name="n"
+    )
     assert seen[0]["model"] == "openai/custom"
 
 
 def test_retries_then_succeeds():
-    responses = iter([
-        httpx.Response(429, json={"error": {"code": 429, "message": "rate limited"}},
-                       headers={"Retry-After": "2"}),
-        httpx.Response(502, text="bad gateway"),
-        httpx.Response(200, json=ok_body("not json")),
-        httpx.Response(200, json=ok_body('```json\n{"facts": ["x"]}\n```')),
-    ])
+    responses = iter(
+        [
+            httpx.Response(
+                429,
+                json={"error": {"code": 429, "message": "rate limited"}},
+                headers={"Retry-After": "2"},
+            ),
+            httpx.Response(502, text="bad gateway"),
+            httpx.Response(200, json=ok_body("not json")),
+            httpx.Response(200, json=ok_body('```json\n{"facts": ["x"]}\n```')),
+        ]
+    )
     client, sleeps = make_client(lambda r: next(responses), max_attempts=4, base_backoff=0.5)
     assert call(client).content == {"facts": ["x"]}
     assert len(sleeps) == 3
@@ -125,9 +143,13 @@ def test_gives_up_after_max_attempts():
     [
         httpx.Response(401, json={"error": {"code": 401, "message": "bad key"}}),
         httpx.Response(400, json={"error": {"code": 400, "message": "schema invalid"}}),
-        httpx.Response(200, json={**ok_body('{"facts": []}'),
-                                  "choices": [{"finish_reason": "length",
-                                               "message": {"content": '{"fa'}}]}),
+        httpx.Response(
+            200,
+            json={
+                **ok_body('{"facts": []}'),
+                "choices": [{"finish_reason": "length", "message": {"content": '{"fa'}}],
+            },
+        ),
     ],
 )
 def test_non_retryable(response):
@@ -139,8 +161,9 @@ def test_non_retryable(response):
 
 def test_error_in_200_body():
     body = {"error": {"code": 502, "message": "provider failed"}}
-    responses = iter([httpx.Response(200, json=body),
-                      httpx.Response(200, json=ok_body('{"facts": []}'))])
+    responses = iter(
+        [httpx.Response(200, json=body), httpx.Response(200, json=ok_body('{"facts": []}'))]
+    )
     client, sleeps = make_client(lambda r: next(responses))
     assert call(client).content == {"facts": []}
     assert len(sleeps) == 1

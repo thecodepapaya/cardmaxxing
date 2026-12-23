@@ -124,7 +124,8 @@ func (s *Store) Sync(ctx context.Context, sinceVersion int64, limit int) (SyncPa
 // existed = true.
 func (s *Store) InsertCandidate(ctx context.Context, t Template) (Template, bool, error) {
 	if existing, err := s.byPattern(ctx, t.EventType, t.Pattern); err == nil {
-		return existing, true, nil
+		got, err := s.addSender(ctx, existing, t)
+		return got, true, err
 	} else if !errors.Is(err, ErrNotFound) {
 		return Template{}, false, err
 	}
@@ -160,9 +161,25 @@ func (s *Store) InsertCandidate(ctx context.Context, t Template) (Template, bool
 	}
 	// Lost a race on the pattern index (or the id).
 	if existing, err := s.byPattern(ctx, t.EventType, t.Pattern); err == nil {
-		return existing, true, nil
+		got, err := s.addSender(ctx, existing, t)
+		return got, true, err
 	}
 	return Template{}, false, fmt.Errorf("templates: id %q is already used by a different template", t.ID)
+}
+
+// addSender appends t.Senders[0] to an existing row that lacks it. The
+// trigger gives the row a new version, so phones receive the wider sender list.
+func (s *Store) addSender(ctx context.Context, existing, t Template) (Template, error) {
+	if len(t.Senders) == 0 || contains(existing.Senders, t.Senders[0]) {
+		return existing, nil
+	}
+	got, err := scan(s.db.QueryRow(ctx,
+		`UPDATE sms_templates SET senders = array_append(senders, $2)
+		  WHERE id = $1 AND NOT ($2 = ANY(senders)) RETURNING `+columns, existing.ID, t.Senders[0]))
+	if errors.Is(err, pgx.ErrNoRows) { // someone else added it first
+		return s.Get(ctx, existing.ID)
+	}
+	return got, err
 }
 
 func (s *Store) byPattern(ctx context.Context, eventType, pattern string) (Template, error) {

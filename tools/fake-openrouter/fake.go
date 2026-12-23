@@ -67,12 +67,12 @@ var validModes = map[string]bool{
 
 // Canned is one canned response file.
 type Canned struct {
-	Name  string          `json:"name"`
-	Match []string        `json:"match"`
-	Kind  string          `json:"kind"`   // extraction | template | other | any (default any)
+	Name    string          `json:"name"`
+	Match   []string        `json:"match"`
+	Kind    string          `json:"kind"`    // extraction | template | other | any (default any)
 	Content json.RawMessage `json:"content"` // returned as the assistant message (serialised JSON)
-	Status int            `json:"status"` // default 200; >= 400 returns an OpenRouter-style error
-	file   string
+	Status  int             `json:"status"`  // default 200; >= 400 returns an OpenRouter-style error
+	file    string
 }
 
 // ChatMessage, ChatRequest: the subset of the OpenAI request we read.

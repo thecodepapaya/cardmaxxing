@@ -1,1 +1,58 @@
-Scraper. See README after setup.
+# scraper
+
+The nightly card-catalog pipeline. It fetches issuer and network documents, extracts cited facts through OpenRouter, reconciles them by source tier, publishes them, merges lounge lists, and builds a signed catalog snapshot. The contract is [docs/specs/server-interfaces.md](../docs/specs/server-interfaces.md) section 4.
+
+Python 3.12, managed with [uv](https://docs.astral.sh/uv/). The Go API owns database migrations; the scraper refuses to run until `0001_init` is recorded in `schema_migrations`.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `scraper/core/config.py` | `Settings`, `load_settings` (environment variables) |
+| `scraper/core/db.py` | `connect`, `require_schema`, `transaction`, typed `fetch_all` / `fetch_one` / `select_rows` |
+| `scraper/core/models.py` | Pipeline types (`Run`, `ChangedDocument`, stage results) and one `*Row` dataclass per table |
+| `scraper/core/runs.py` | `start_run`, `finish_run`, `night_of` (Asia/Kolkata), `changed_documents_for_run` |
+| `scraper/core/llm.py` | `LLMClient` protocol, `OpenRouterClient` (JSON-schema structured output, retries) |
+| `scraper/core/fakes.py` | `FakeLLMClient` for tests |
+| `scraper/core/keys.py` | Ed25519 key loading and generation |
+| `scraper/core/log.py` | JSON logging to stderr |
+| `scraper/core/cli.py` | The `scraper` command |
+| `scraper/fetch`, `extract`, `reconcile`, `publish`, `lounges` | The stages |
+
+## Commands
+
+```sh
+uv sync
+uv run scraper run                # all stages for tonight (alias: nightly)
+uv run scraper fetch              # one stage: fetch | extract | reconcile | publish | lounges | snapshot
+uv run scraper rollback --to 3 --reason "bad lounge list"
+uv run scraper keygen --key-id prod-2027-01
+uv run python -m scraper --help   # same CLI
+```
+
+`run` does fetch, extract, reconcile, publish, lounges, snapshot, in that order, inside one `pipeline_runs` row for the night. It stops at the first failing stage and records the run as failed. A single-stage command reuses tonight's row and merges its stats in. Exit codes: 0 success, 1 a stage failed, 2 bad configuration.
+
+## Environment
+
+| Variable | Needed for | Default |
+|---|---|---|
+| `DATABASE_URL` | everything except `keygen` | |
+| `OPENROUTER_API_KEY` | `run`, `extract` | |
+| `OPENROUTER_BASE_URL` | | `https://openrouter.ai/api/v1` |
+| `OPENROUTER_MODEL` | | `openai/gpt-6-luna` |
+| `SNAPSHOT_SIGNING_KEY` | `run`, `snapshot`, `rollback` | base64 of the 32-byte Ed25519 seed |
+| `SNAPSHOT_KEY_ID` | `run`, `snapshot`, `rollback` | |
+| `SCRAPER_USER_AGENT` | | `cardcatalog-scraper/1.0` |
+| `LOG_LEVEL` | | `info` |
+
+## Tests and lint
+
+```sh
+uv run ruff check
+uv run ruff format --check
+uv run pytest tests/core          # or tests/<area>, or everything
+```
+
+Database tests use the `pg_conn`, `pg_url` and `settings` fixtures from `tests/conftest.py`. Each test gets a fresh database cloned from a template that has `db/migrations` (and `db/seeds`, if present) applied the way the Go API applies them. The server is a throwaway `postgres:18` Docker container, removed when the session ends. To use an existing server instead (for example a CI service container), set `SCRAPER_TEST_DATABASE_URL` to a URL that may create databases. Without Docker or that variable, database tests are skipped.
+
+Tests never call OpenRouter or any other paid API: use `FakeLLMClient`, or give `OpenRouterClient` an `httpx.Client` built on `httpx.MockTransport`. Every SMS, card number and name in tests is synthetic.

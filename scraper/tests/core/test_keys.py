@@ -47,13 +47,19 @@ def test_load_signing_key_requires_both(test_signing_key):
         load_signing_key(base)
     with pytest.raises(ConfigError, match="SNAPSHOT_KEY_ID"):
         load_signing_key(
-            Settings(database_url="x", openrouter_api_key="",
-                     snapshot_signing_key=test_signing_key["private_seed_base64"])
+            Settings(
+                database_url="x",
+                openrouter_api_key="",
+                snapshot_signing_key=test_signing_key["private_seed_base64"],
+            )
         )
     key, key_id = load_signing_key(
-        Settings(database_url="x", openrouter_api_key="",
-                 snapshot_signing_key=test_signing_key["private_seed_base64"],
-                 snapshot_key_id="test-2026-01")
+        Settings(
+            database_url="x",
+            openrouter_api_key="",
+            snapshot_signing_key=test_signing_key["private_seed_base64"],
+            snapshot_key_id="test-2026-01",
+        )
     )
     assert key_id == "test-2026-01"
     assert public_key_b64(key) == test_signing_key["public_key_base64"]

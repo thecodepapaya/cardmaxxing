@@ -48,9 +48,7 @@ REPLY_SCHEMA: dict = {
     },
 }
 
-_FIELD_LINES = "\n".join(
-    f"- {entity}: {', '.join(fields)}" for entity, fields in FIELDS.items()
-)
+_FIELD_LINES = "\n".join(f"- {entity}: {', '.join(fields)}" for entity, fields in FIELDS.items())
 
 SYSTEM_PROMPT = f"""You extract facts about Indian credit and debit cards from one public \
 document (an issuer's terms, a key-facts sheet, a product page, or a lounge list) \
@@ -74,26 +72,24 @@ Entity types and their fields:
 {_FIELD_LINES}
 
 Value shapes:
-- issuer.typical_grace_days: integer days from statement date to payment due date.
-- card_product.fees: {{"joining_paise": int, "annual_paise": int}}. aliases: list of strings.
-- card_product.kind: credit | debit. network: visa | mastercard | rupay | amex | diners.
-- lounge_programme.operator: visa | mastercard | rupay | amex | diners | aggregator | issuer.
-- lounge_listing: entity_id is the lounge programme id whose list this is; field "listing"; \
-value {{"name", "location_code" (IATA airport code or railway station code, upper case), \
-"terminal" (e.g. "T1" or null), "kind" (airport | railway), "zone" (domestic | \
-international, null for railway), "city"}}. One fact per lounge.
-- card_programme: entity_id "<card_product_id>:<programme_id>"; field "link"; value \
-{{"rule_series": "<card_product_id>.<slug>"}}, the benefit rule series whose quota is \
-spent at that programme's lounges.
-- benefit_rule: entity_id is the rule series "<card_product_id>.<slug>" (lower case, \
-stable, e.g. "<product>.dom-lounge"); field "rule"; value object with exactly: \
-benefit_type ({" | ".join(BENEFIT_TYPES)}), title (max 80 chars), \
-period ({" | ".join(PERIODS)}), quota (int or null), \
+- issuer, field "typical_grace_days": integer days from statement date to payment due \
+date (0 to 60), or null.
+- card_product, field "fees": {{"joining_paise": int, "annual_paise": int}}.
+- benefit_rule: entity_id is the rule series, a stable lower-case id of at most 60 \
+characters, "<card_product_id>.<slug>" (e.g. "<product>.dom-lounge"); field "rule"; value \
+object with exactly: product_id, benefit_type ({" | ".join(BENEFIT_TYPES)}), \
+title (max 80 chars), period ({" | ".join(PERIODS)}), quota (int or null), \
 spend_gate ({{"threshold_paise", "measured_over": previous_period | current_period}} or null), \
 earn ({{"unit": "paise", "rate_bp"}} or {{"unit": "points", "points", "per_spend_paise"}} \
 or null), cap ({{"amount"}} in the earn unit, or null), eligible_categories, \
 eligible_merchants, excluded_categories (lists of snake_case keys), upi_spend_counts \
 (bool), delivery ({" | ".join(DELIVERIES)}), reward_description (string or null).
+- lounge_listing: entity_id is the lounge programme id whose list this is; field "listing"; \
+value {{"name", "location_code" (IATA airport code or railway station code, upper case), \
+"terminal" (e.g. "T1" or null), "kind" (airport | railway), "zone" (domestic | \
+international, or null; always null for railway), "city"}}. One fact per lounge.
+- card_programme: entity_id "<card_product_id>:<programme_id>"; field "rule_series"; value \
+the benefit rule series (a string) whose quota is spent at that programme's lounges.
 
 If the document holds no facts about the listed entities, reply {{"facts": []}}."""
 

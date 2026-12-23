@@ -28,8 +28,11 @@ def test_pdf_table_rows_are_quotable(make_pdf, pdf_page):
     pdf = make_pdf(
         pdf_page(
             lines=["Participating lounges"],
-            table=[["City", "Terminal", "Lounge"], ["Bengaluru", "T1", "Sky Lounge (Domestic)"],
-                   ["Chennai", "T4", "Harbour Rest Lounge"]],
+            table=[
+                ["City", "Terminal", "Lounge"],
+                ["Bengaluru", "T1", "Sky Lounge (Domestic)"],
+                ["Chennai", "T4", "Harbour Rest Lounge"],
+            ],
         )
     )
     pages = {p.number: p.text for p in extract_pdf_pages(pdf)}
@@ -85,8 +88,16 @@ def test_html_main_content_only():
     assert "Northwind Aurora Credit Card" in text
     assert verify_citation("Annual fee: Rs. 1,000 plus applicable taxes.", {1: text}, 1)
     assert "Domestic lounge | 2 visits per quarter" in text
-    for absent in ("tracking", "Home", "Apply now", "Copyright", "Old fee", "Hidden promo",
-                   "internal comment", "color:red"):
+    for absent in (
+        "tracking",
+        "Home",
+        "Apply now",
+        "Copyright",
+        "Old fee",
+        "Hidden promo",
+        "internal comment",
+        "color:red",
+    ):
         assert absent not in text
 
 

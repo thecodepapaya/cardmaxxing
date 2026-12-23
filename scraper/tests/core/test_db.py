@@ -57,16 +57,22 @@ def test_row_models_match_schema(pg_conn, table, model):
 
 def test_transaction_commits_and_rolls_back(pg_conn, pg_url):
     with transaction(pg_conn):
-        pg_conn.execute("INSERT INTO issuers (id, name, short_name) VALUES ('example-bank', 'Example Bank', 'EB')")
+        pg_conn.execute(
+            "INSERT INTO issuers (id, name, short_name) VALUES ('example-bank', 'Example Bank', 'EB')"
+        )
     with pytest.raises(psycopg.errors.CheckViolation), transaction(pg_conn):
-        pg_conn.execute("INSERT INTO issuers (id, name, short_name) VALUES ('other-bank', 'Other Bank', 'OB')")
+        pg_conn.execute(
+            "INSERT INTO issuers (id, name, short_name) VALUES ('other-bank', 'Other Bank', 'OB')"
+        )
         pg_conn.execute("INSERT INTO issuers (id, name, short_name) VALUES ('BAD ID', 'Bad', 'B')")
     with psycopg.connect(pg_url) as other:
         ids = [r[0] for r in other.execute("SELECT id FROM issuers ORDER BY id").fetchall()]
     assert ids == ["example-bank"]
     # rollback on a plain Python error too
     with pytest.raises(RuntimeError), transaction(pg_conn):
-        pg_conn.execute("INSERT INTO issuers (id, name, short_name) VALUES ('third-bank', 'Third Bank', 'TB')")
+        pg_conn.execute(
+            "INSERT INTO issuers (id, name, short_name) VALUES ('third-bank', 'Third Bank', 'TB')"
+        )
         raise RuntimeError("stage blew up")
     assert [r.id for r in select_rows(pg_conn, IssuerRow, "issuers")] == ["example-bank"]
 
@@ -103,7 +109,8 @@ def test_typed_rows_and_jsonb(pg_conn):
     assert isinstance(src[0], SourceRow)
     assert src[0].cadence == "daily" and src[0].active is True and src[0].last_sha256 is None
     run = fetch_one(
-        pg_conn, PipelineRunRow,
+        pg_conn,
+        PipelineRunRow,
         "SELECT id, run_date, status, started_at, finished_at, stats, error FROM pipeline_runs",
     )
     assert run is not None and run.stats == {"fetch": {"changed": 1}} and run.status == "running"

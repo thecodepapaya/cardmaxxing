@@ -58,7 +58,9 @@ def test_changed_documents_for_run(pg_conn):
     run = start_run(pg_conn, date(2026, 12, 23))
     docs = {name: (name * 8).encode() for name in ("pdf1", "page", "comm", "same")}
     with transaction(pg_conn):
-        pg_conn.execute("INSERT INTO issuers (id, name, short_name) VALUES ('example-bank', 'Example Bank', 'EB')")
+        pg_conn.execute(
+            "INSERT INTO issuers (id, name, short_name) VALUES ('example-bank', 'Example Bank', 'EB')"
+        )
         ids = {}
         for name, tier, stype, fmt in [
             ("pdf1", 1, "issuer_document", "pdf"),

@@ -144,7 +144,7 @@ func TestInvalidFixtures(t *testing.T) {
 			t.Fatal(err)
 		}
 		var fx struct {
-			Name     string   `json:"name"`
+			Name     string          `json:"name"`
 			Template json.RawMessage `json:"template"`
 			Expected struct {
 				Rule string `json:"rule"`

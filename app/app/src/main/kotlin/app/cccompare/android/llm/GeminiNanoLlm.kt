@@ -1,0 +1,50 @@
+package app.cccompare.android.llm
+
+import app.cccompare.core.model.EventType
+import app.cccompare.core.ports.LlmAvailability
+import app.cccompare.core.ports.LlmExtraction
+import app.cccompare.core.ports.OnDeviceLlm
+import kotlin.coroutines.cancellation.CancellationException
+
+/**
+ * [OnDeviceLlm] on Gemini Nano (D15, D17). Inference runs on the device through [PromptModel]; this class makes no
+ * network call and hands nothing to any network component. Output is parsed into an [LlmExtraction] and stays
+ * untrusted until ExtractionGuard accepts it (D20).
+ *
+ * Availability: any failure to query the model (no AICore, no ML Kit runtime, unsupported phone, old Android)
+ * reports [LlmAvailability.UNAVAILABLE]; a model that can be or is being downloaded reports DOWNLOADABLE, which
+ * the pipeline treats as unavailable for the current message (phone-data-model 8.1 step 5).
+ */
+class GeminiNanoLlm(private val model: PromptModel) : OnDeviceLlm {
+
+    override suspend fun availability(): LlmAvailability = try {
+        when (model.status()) {
+            ModelStatus.AVAILABLE -> LlmAvailability.AVAILABLE
+            ModelStatus.DOWNLOADABLE, ModelStatus.DOWNLOADING -> LlmAvailability.DOWNLOADABLE
+            ModelStatus.UNAVAILABLE -> LlmAvailability.UNAVAILABLE
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        LlmAvailability.UNAVAILABLE
+    } catch (e: LinkageError) {
+        // The ML Kit classes or the AICore service are missing on this phone.
+        LlmAvailability.UNAVAILABLE
+    }
+
+    /** Null when the model is not available, fails, or says the text is not an event of the known types. */
+    override suspend fun extract(canonicalText: String, hint: EventType?): LlmExtraction? {
+        if (canonicalText.isBlank()) return null
+        if (availability() != LlmAvailability.AVAILABLE) return null
+        val output = try {
+            model.generate(LlmPrompt.SYSTEM, LlmPrompt.user(canonicalText, hint), LlmPrompt.MAX_OUTPUT_TOKENS)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return null
+        } catch (e: LinkageError) {
+            return null
+        }
+        return LlmOutputParser.parse(output)
+    }
+}

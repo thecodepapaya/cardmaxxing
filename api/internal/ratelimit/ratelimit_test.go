@@ -1,0 +1,151 @@
+package ratelimit
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+)
+
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *clock) now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
+func (c *clock) add(d time.Duration) {
+	c.mu.Lock()
+	c.t = c.t.Add(d)
+	c.mu.Unlock()
+}
+
+func newClock() *clock { return &clock{t: time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)} }
+
+func TestBurstThenRefill(t *testing.T) {
+	c := newClock()
+	l := New(6, 3, c.now) // one token every 10 s
+	for i := 0; i < 3; i++ {
+		if ok, _ := l.Allow("a"); !ok {
+			t.Fatalf("request %d should pass", i)
+		}
+	}
+	ok, retry := l.Allow("a")
+	if ok {
+		t.Fatal("fourth request should be limited")
+	}
+	if retry != 10*time.Second {
+		t.Fatalf("retryAfter = %v, want 10s", retry)
+	}
+	c.add(5 * time.Second)
+	if ok, retry := l.Allow("a"); ok || retry != 5*time.Second {
+		t.Fatalf("after 5s: ok=%v retry=%v", ok, retry)
+	}
+	c.add(5 * time.Second)
+	if ok, _ := l.Allow("a"); !ok {
+		t.Fatal("after 10s one token should be back")
+	}
+	// Another key has its own bucket.
+	if ok, _ := l.Allow("b"); !ok {
+		t.Fatal("key b should be independent")
+	}
+}
+
+func TestRefillCapsAtBurst(t *testing.T) {
+	c := newClock()
+	l := New(60, 2, c.now)
+	l.Allow("a")
+	c.add(time.Hour)
+	for i := 0; i < 2; i++ {
+		if ok, _ := l.Allow("a"); !ok {
+			t.Fatalf("request %d should pass", i)
+		}
+	}
+	if ok, _ := l.Allow("a"); ok {
+		t.Fatal("bucket should hold at most burst tokens")
+	}
+}
+
+func TestIdleEviction(t *testing.T) {
+	c := newClock()
+	l := New(6, 3, c.now)
+	l.Allow("a")
+	l.Allow("b")
+	if l.Len() != 2 {
+		t.Fatalf("len = %d", l.Len())
+	}
+	c.add(IdleTTL + time.Second)
+	l.Allow("c")
+	if l.Len() != 1 {
+		t.Fatalf("idle buckets not evicted, len = %d", l.Len())
+	}
+}
+
+func TestMiddleware(t *testing.T) {
+	c := newClock()
+	l := New(6, 1, c.now)
+	h := l.Middleware(ClientKey, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	req := func(addr string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/x", nil)
+		r.RemoteAddr = addr
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec
+	}
+	if rec := req("192.0.2.1:1111"); rec.Code != http.StatusNoContent {
+		t.Fatalf("first: %d", rec.Code)
+	}
+	rec := req("192.0.2.1:2222") // same host, different port
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("second: %d", rec.Code)
+	}
+	if got := rec.Header().Get("Retry-After"); got != "10" {
+		t.Fatalf("Retry-After = %q", got)
+	}
+	var body struct {
+		Error struct{ Code, Message string } `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Error.Code != "rate_limited" {
+		t.Fatalf("body = %s (%v)", rec.Body.String(), err)
+	}
+	if rec := req("[2001:db8::1]:443"); rec.Code != http.StatusNoContent {
+		t.Fatalf("other client: %d", rec.Code)
+	}
+}
+
+func TestClientKey(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.RemoteAddr = "[2001:db8::1]:443"
+	if got := ClientKey(r); got != "2001:db8::1" {
+		t.Fatalf("got %q", got)
+	}
+	r.RemoteAddr = "not-an-addr"
+	if got := ClientKey(r); got != "not-an-addr" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestConcurrentAllow(t *testing.T) {
+	l := New(1, 50, nil)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	passed := 0
+	for i := 0; i < 200; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if ok, _ := l.Allow("k"); ok {
+				mu.Lock()
+				passed++
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	if passed < 50 || passed > 51 {
+		t.Fatalf("passed = %d, want about 50", passed)
+	}
+}

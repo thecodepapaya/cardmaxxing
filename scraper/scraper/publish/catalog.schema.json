@@ -1,0 +1,510 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cccompare.app/specs/catalog.schema.json",
+  "title": "Catalog snapshot",
+  "description": "The signed catalog snapshot the phone downloads. Binding contract: see docs/specs/catalog-schema.md for semantics and the cross-reference rules this schema cannot express.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "snapshot_version",
+    "generated_at",
+    "datasets",
+    "issuers",
+    "products",
+    "spend_categories",
+    "benefit_rules",
+    "lounge_programmes",
+    "lounges",
+    "card_programmes",
+    "senders",
+    "changelog"
+  ],
+  "properties": {
+    "schema_version": {
+      "description": "Version of this schema. Readers reject a snapshot whose schema_version they do not know.",
+      "const": 1
+    },
+    "snapshot_version": {
+      "description": "Monotonic. Every publish, including a rollback, gets a higher number.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "previous_version": {
+      "description": "The snapshot_version this one replaces. Absent only for the first snapshot.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "generated_at": { "$ref": "#/$defs/instant" },
+    "rollback_of": {
+      "description": "Set when this snapshot re-publishes the content of an older version.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "datasets": {
+      "description": "Card rules and lounge lists are separate datasets (decision D14), each with its own version, published together in one signed file.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["card_rules", "lounges"],
+      "properties": {
+        "card_rules": { "$ref": "#/$defs/dataset_version" },
+        "lounges": { "$ref": "#/$defs/dataset_version" }
+      }
+    },
+    "issuers": { "type": "array", "items": { "$ref": "#/$defs/issuer" } },
+    "products": { "type": "array", "items": { "$ref": "#/$defs/product" } },
+    "spend_categories": { "type": "array", "items": { "$ref": "#/$defs/spend_category" } },
+    "benefit_rules": { "type": "array", "items": { "$ref": "#/$defs/benefit_rule" } },
+    "lounge_programmes": { "type": "array", "items": { "$ref": "#/$defs/lounge_programme" } },
+    "lounges": { "type": "array", "items": { "$ref": "#/$defs/lounge" } },
+    "card_programmes": { "type": "array", "items": { "$ref": "#/$defs/card_programme" } },
+    "senders": { "type": "array", "items": { "$ref": "#/$defs/sender" } },
+    "changelog": {
+      "description": "Changes in this snapshot relative to previous_version. Older entries are served separately by the API.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/changelog_entry" }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,79}$"
+    },
+    "key": {
+      "description": "Lower-case snake_case identifier.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "date": {
+      "description": "ISO-8601 calendar date, YYYY-MM-DD, India time.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+    },
+    "instant": {
+      "description": "RFC 3339 timestamp in UTC with a Z suffix.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    },
+    "paise": {
+      "description": "Money in paise (1 rupee = 100 paise). Integer, never a float.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "sha256_hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "dataset_version": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "updated_at"],
+      "properties": {
+        "version": { "type": "integer", "minimum": 1 },
+        "updated_at": { "$ref": "#/$defs/instant" }
+      }
+    },
+    "citation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_id", "tier", "url", "document_sha256", "quote", "retrieved_at"],
+      "properties": {
+        "source_id": { "$ref": "#/$defs/id" },
+        "tier": {
+          "description": "1 issuer PDF, 2 issuer web page, 3 network or lounge programme page. Tier 4 is never cited as data.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "url": { "type": "string", "format": "uri", "minLength": 1 },
+        "document_sha256": { "$ref": "#/$defs/sha256_hex" },
+        "page": { "type": "integer", "minimum": 1 },
+        "quote": {
+          "description": "Text that appears literally in the source document (D38).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "retrieved_at": { "$ref": "#/$defs/instant" }
+      }
+    },
+    "citations": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/citation" }
+    },
+    "issuer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "short_name", "typical_grace_days", "citations"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 1 },
+        "short_name": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "typical_grace_days": {
+          "description": "Days from statement date to payment due date on this issuer's credit cards. Null when the issuer issues no credit cards.",
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 60
+        },
+        "website": { "type": "string", "format": "uri" },
+        "citations": { "$ref": "#/$defs/citations" }
+      }
+    },
+    "product": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "issuer_id", "name", "short_name", "kind", "network", "digital_only", "upi_capable", "co_brand", "status", "aliases", "citations"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "issuer_id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 1 },
+        "short_name": {
+          "description": "Used in explanations, for example 'Northwind Aurora Credit'.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "kind": { "enum": ["credit", "debit"] },
+        "network": { "enum": ["visa", "mastercard", "rupay", "amex", "diners"] },
+        "digital_only": {
+          "description": "True when no physical card exists (the card lives in an app).",
+          "type": "boolean"
+        },
+        "upi_capable": {
+          "description": "True for credit cards that can be linked to UPI (RuPay credit).",
+          "type": "boolean"
+        },
+        "co_brand": { "type": ["string", "null"] },
+        "fees": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["joining_paise", "annual_paise"],
+          "properties": {
+            "joining_paise": { "$ref": "#/$defs/paise" },
+            "annual_paise": { "$ref": "#/$defs/paise" }
+          }
+        },
+        "status": { "enum": ["active", "discontinued"] },
+        "aliases": {
+          "description": "Other names the product is known by, for the mapping picker search.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "citations": { "$ref": "#/$defs/citations" }
+      }
+    },
+    "spend_category": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "$ref": "#/$defs/key" },
+        "name": { "type": "string", "minLength": 1 }
+      }
+    },
+    "period_type": {
+      "enum": ["calendar_month", "calendar_quarter", "calendar_year", "statement_cycle", "card_anniversary_year"]
+    },
+    "benefit_type": {
+      "description": "Order matters: totals are sorted in this order.",
+      "enum": [
+        "domestic_airport_lounge",
+        "international_airport_lounge",
+        "railway_lounge",
+        "milestone_reward",
+        "fee_waiver",
+        "reward_rate",
+        "cashback",
+        "fuel_surcharge_waiver",
+        "welcome_benefit",
+        "other"
+      ]
+    },
+    "delivery": {
+      "enum": ["swipe", "voucher", "app", "statement_credit", "reward_points", "on_request"]
+    },
+    "spend_gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threshold_paise", "measured_over"],
+      "properties": {
+        "threshold_paise": { "type": "integer", "minimum": 1 },
+        "measured_over": {
+          "description": "previous_period: spend in the period immediately before the current benefit period. current_period: spend in the current benefit period so far.",
+          "enum": ["previous_period", "current_period"]
+        }
+      }
+    },
+    "earn": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["unit", "rate_bp"],
+          "properties": {
+            "unit": { "const": "paise" },
+            "rate_bp": {
+              "description": "Cashback in basis points of eligible spend, floored per transaction. 500 = 5%.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["unit", "points", "per_spend_paise"],
+          "properties": {
+            "unit": { "const": "points" },
+            "points": { "type": "integer", "minimum": 1 },
+            "per_spend_paise": {
+              "description": "points are earned per full per_spend_paise of each transaction, floored per transaction.",
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      ]
+    },
+    "cap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["amount"],
+      "properties": {
+        "amount": {
+          "description": "Maximum earned per benefit period, in the earn unit (paise or points).",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "benefit_rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "series", "product_id", "benefit_type", "title", "period", "quota", "spend_gate", "earn", "cap",
+        "eligible_categories", "eligible_merchants", "excluded_categories", "upi_spend_counts", "delivery",
+        "reward_description", "effective_from", "effective_to", "citations"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "series": {
+          "description": "Stable key shared by every dated version of the same rule.",
+          "$ref": "#/$defs/id"
+        },
+        "product_id": { "$ref": "#/$defs/id" },
+        "benefit_type": { "$ref": "#/$defs/benefit_type" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "period": { "$ref": "#/$defs/period_type" },
+        "quota": {
+          "description": "Uses per period (for example lounge visits). Null when the benefit is not counted.",
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
+        "spend_gate": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/spend_gate" }]
+        },
+        "earn": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/earn" }]
+        },
+        "cap": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/cap" }]
+        },
+        "eligible_categories": {
+          "description": "Empty means all categories. Otherwise spend counts only if its category is listed or its merchant is in eligible_merchants.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/key" }
+        },
+        "eligible_merchants": {
+          "description": "Normalised merchant keys. Empty means no merchant restriction.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9 _.&-]{0,63}$" }
+        },
+        "excluded_categories": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/key" }
+        },
+        "upi_spend_counts": {
+          "description": "Whether spend on the UPI rail counts toward the gate or earn.",
+          "type": "boolean"
+        },
+        "delivery": { "$ref": "#/$defs/delivery" },
+        "reward_description": {
+          "description": "What a milestone, waiver or welcome benefit gives, for display.",
+          "type": ["string", "null"],
+          "maxLength": 200
+        },
+        "effective_from": { "$ref": "#/$defs/date" },
+        "effective_to": {
+          "description": "Inclusive last day. Null means open-ended.",
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/date" }]
+        },
+        "citations": { "$ref": "#/$defs/citations" }
+      },
+      "allOf": [
+        {
+          "description": "Lounge benefits are counted.",
+          "if": {
+            "properties": { "benefit_type": { "enum": ["domestic_airport_lounge", "international_airport_lounge", "railway_lounge"] } }
+          },
+          "then": {
+            "properties": { "quota": { "type": "integer" }, "earn": { "type": "null" } }
+          }
+        },
+        {
+          "description": "Earn benefits have an earn rate, no quota and no gate.",
+          "if": {
+            "properties": { "benefit_type": { "enum": ["reward_rate", "cashback", "fuel_surcharge_waiver"] } }
+          },
+          "then": {
+            "properties": {
+              "earn": { "type": "object" },
+              "quota": { "type": "null" },
+              "spend_gate": { "type": "null" }
+            }
+          }
+        },
+        {
+          "description": "Milestones and fee waivers are spend thresholds.",
+          "if": {
+            "properties": { "benefit_type": { "enum": ["milestone_reward", "fee_waiver"] } }
+          },
+          "then": {
+            "properties": {
+              "spend_gate": { "type": "object" },
+              "quota": { "type": "null" },
+              "earn": { "type": "null" }
+            }
+          }
+        },
+        {
+          "description": "A cap only makes sense with an earn rate.",
+          "if": { "properties": { "earn": { "type": "null" } } },
+          "then": { "properties": { "cap": { "type": "null" } } }
+        },
+        {
+          "description": "Earn rules carry no quota or gate even when typed welcome_benefit or other.",
+          "if": { "properties": { "earn": { "type": "object" } } },
+          "then": { "properties": { "quota": { "type": "null" }, "spend_gate": { "type": "null" } } }
+        }
+      ]
+    },
+    "lounge_programme": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "operator", "citations"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 1 },
+        "operator": {
+          "description": "Who runs the programme: a card network, an aggregator, or the issuer itself.",
+          "enum": ["visa", "mastercard", "rupay", "amex", "diners", "aggregator", "issuer"]
+        },
+        "citations": { "$ref": "#/$defs/citations" }
+      }
+    },
+    "lounge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "name", "normalised_name", "location_code", "city", "terminal", "zone", "programme_ids", "citations"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "kind": { "enum": ["airport", "railway"] },
+        "name": { "type": "string", "minLength": 1 },
+        "normalised_name": {
+          "description": "Lower case, punctuation removed, used to merge the same lounge across provider lists.",
+          "type": "string",
+          "pattern": "^[a-z0-9 ]+$"
+        },
+        "location_code": {
+          "description": "IATA airport code for airports, Indian Railways station code for railway lounges.",
+          "type": "string",
+          "pattern": "^[A-Z]{2,5}$"
+        },
+        "city": { "type": "string", "minLength": 1 },
+        "terminal": { "type": ["string", "null"] },
+        "zone": {
+          "description": "Which passengers can reach it. Null for railway lounges.",
+          "enum": ["domestic", "international", null]
+        },
+        "programme_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/id" }
+        },
+        "citations": { "$ref": "#/$defs/citations" }
+      }
+    },
+    "card_programme": {
+      "description": "Which lounge programme a card product uses, and for which rule series.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["product_id", "programme_id", "rule_series", "effective_from", "effective_to", "citations"],
+      "properties": {
+        "product_id": { "$ref": "#/$defs/id" },
+        "programme_id": { "$ref": "#/$defs/id" },
+        "rule_series": {
+          "description": "The lounge rule series whose quota is spent at this programme's lounges.",
+          "$ref": "#/$defs/id"
+        },
+        "effective_from": { "$ref": "#/$defs/date" },
+        "effective_to": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/date" }] },
+        "citations": { "$ref": "#/$defs/citations" }
+      }
+    },
+    "sender": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "issuer_id", "kind"],
+      "properties": {
+        "key": {
+          "description": "Normalised sender id, as template-format.md section 5.1 defines it.",
+          "type": "string",
+          "pattern": "^[A-Z0-9]{2,20}$"
+        },
+        "issuer_id": { "$ref": "#/$defs/id" },
+        "kind": {
+          "description": "transactional senders are parsed; promotional ones are listed so they can be ignored explicitly.",
+          "enum": ["transactional", "service", "promotional"]
+        }
+      }
+    },
+    "changelog_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "entity", "id", "summary", "reason"],
+      "properties": {
+        "op": { "enum": ["add", "update", "remove"] },
+        "entity": {
+          "enum": ["issuer", "product", "spend_category", "benefit_rule", "lounge_programme", "lounge", "card_programme", "sender"]
+        },
+        "id": {
+          "description": "Entity id. For card_programme: product_id/programme_id. For sender: the key.",
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 280 },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "before", "after"],
+            "properties": {
+              "path": { "type": "string", "minLength": 1 },
+              "before": {},
+              "after": {}
+            }
+          }
+        },
+        "reason": { "enum": ["source_changed", "new_source", "review_approved", "correction", "rollback", "expired"] },
+        "citation": { "$ref": "#/$defs/citation" }
+      }
+    }
+  }
+}

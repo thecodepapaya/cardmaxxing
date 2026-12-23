@@ -91,10 +91,7 @@ def name_similarity(a: str, b: str) -> float:
 
 def _fuzzy_covers(diff: set[str]) -> bool:
     """True when every differing discriminator is only a spelling variant of another token."""
-    for t in diff & DISCRIMINATORS:
-        if not any(o != t and _same_word(t, o) for o in diff):
-            return False
-    return True
+    return all(any(o != t and _same_word(t, o) for o in diff) for t in diff & DISCRIMINATORS)
 
 
 @dataclass(frozen=True)
@@ -103,8 +100,8 @@ class Candidate:
 
     lounge_id: str
     score: float
-    exact: bool  # same terminal and identical normalised name
-    terminal_known_both: bool
+    exact: bool  # same terminal and identical normalised name (or alias name)
+    terminal_equal: bool  # both terminals known and equal, or both unknown
 
 
 @dataclass(frozen=True)
@@ -116,57 +113,53 @@ class Decision:
     candidates: tuple[Candidate, ...] = field(default_factory=tuple)  # review candidates
 
 
-def compare(listing: LoungeKey, lounge: LoungeKey, names: tuple[str, ...] = ()) -> Candidate | None:
+def compare(
+    listing: LoungeKey, lounge_id: str, lounge: LoungeKey, alias_names: tuple[str, ...] = ()
+) -> Candidate | None:
     """Score `listing` against one lounge (and its alias names). None = clearly another lounge."""
     if listing.kind != lounge.kind or listing.location_code != lounge.location_code:
         return None
     if listing.zone and lounge.zone and listing.zone != lounge.zone:
         return None
-    both = listing.terminal is not None and lounge.terminal is not None
-    if both and listing.terminal != lounge.terminal:
+    if (
+        listing.terminal is not None
+        and lounge.terminal is not None
+        and listing.terminal != lounge.terminal
+    ):
         return None
-    all_names = (lounge.normalised_name, *names)
-    exact = both_or_neither(listing, lounge) and listing.normalised_name in all_names
-    score = max(name_similarity(listing.normalised_name, n) for n in all_names)
-    return Candidate("", score, exact, both)
+    names = (lounge.normalised_name, *alias_names)
+    terminal_equal = listing.terminal == lounge.terminal
+    exact = terminal_equal and listing.normalised_name in names
+    score = max(name_similarity(listing.normalised_name, n) for n in names)
+    return Candidate(lounge_id, score, exact, terminal_equal)
 
 
-def both_or_neither(a: LoungeKey, b: LoungeKey) -> bool:
-    return a.terminal == b.terminal
-
-
-def decide(scored: list[tuple[str, LoungeKey, Candidate]]) -> Decision:
-    """Pick match / new / review from candidates already filtered by `compare`.
-
-    `scored` holds (lounge_id, lounge key, candidate) for every non-None comparison.
-    """
-    exact = sorted(lid for lid, _, c in scored if c.exact)
+def decide(scored: list[Candidate]) -> Decision:
+    """Pick match / new / review from the non-None results of `compare`."""
+    exact = sorted(c.lounge_id for c in scored if c.exact)
     if len(exact) == 1:
         return Decision("match", exact[0], 1.0, "same code, terminal and normalised name")
     if len(exact) > 1:
         return _review(scored, "several lounges share this exact identity")
-    strong = [(lid, c) for lid, _, c in scored if c.terminal_known_both_or_neither and c.score >= MATCH_THRESHOLD]  # noqa: E501
+    strong = [c for c in scored if c.terminal_equal and c.score >= MATCH_THRESHOLD]
     if len(strong) == 1:
-        lid, c = strong[0]
-        return Decision("match", lid, c.score, "similar name, same terminal")
+        return Decision(
+            "match", strong[0].lounge_id, strong[0].score, "similar name, same terminal"
+        )
     if len(strong) > 1:
         return _review(scored, "several lounges match the name")
-    weak = [c for _, _, c in scored if c.score >= REVIEW_THRESHOLD]
+    weak = [c for c in scored if c.score >= REVIEW_THRESHOLD]
     if weak:
-        unknown = any(not c.terminal_known_both_or_neither for c in weak)
-        reason = "terminal unknown on one side" if unknown else "name only weakly similar"
-        return _review(scored, reason)
+        if any(not c.terminal_equal for c in weak):
+            return _review(scored, "terminal known on one side only")
+        return _review(scored, "name only weakly similar")
     return Decision("new", reason="no candidate")
 
 
-def _review(scored: list[tuple[str, LoungeKey, Candidate]], reason: str) -> Decision:
+def _review(scored: list[Candidate], reason: str) -> Decision:
     cands = tuple(
         sorted(
-            (
-                Candidate(lid, c.score, c.exact, c.terminal_known_both)
-                for lid, _, c in scored
-                if c.score >= REVIEW_THRESHOLD
-            ),
+            (c for c in scored if c.score >= REVIEW_THRESHOLD),
             key=lambda c: (-c.score, c.lounge_id),
         )
     )
