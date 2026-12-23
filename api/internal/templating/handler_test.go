@@ -216,7 +216,7 @@ func newEnv(t *testing.T, burst int) *env {
 		now: time.Date(2026, 12, 23, 15, 0, 0, 0, ist)}
 	e.svc = &Service{Repo: e.repo, Store: e.store, LLM: e.llm, Validate: templates.Validate,
 		Now: func() time.Time { return e.now }, DailyCap: 5}
-	e.h = Handler(testToken, ratelimit.New(60, burst, func() time.Time { return e.now }), e.svc)
+	e.h = Handler(testToken, ratelimit.New(60, burst, func() time.Time { return e.now }), nil, e.svc)
 	return e
 }
 

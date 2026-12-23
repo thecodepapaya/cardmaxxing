@@ -67,9 +67,13 @@ import app.cccompare.android.theme.Sizes
 import app.cccompare.android.theme.Spacing
 
 private val PillShape = RoundedCornerShape(percent = 50)
-private val ButtonPadding = PaddingValues(horizontal = 20.dp)
+private val ButtonPadding = PaddingValues(horizontal = 24.dp)
 
-/** The one main action of a screen or sheet (ui-design.md "Buttons"). Filled accent pill, 48dp tall. */
+/**
+ * The one main action of a screen or sheet (ui-design.md "Buttons"): an inverted-ink pill (white on the dark canvas,
+ * black on light), 52dp tall, the brightest thing on the screen. Sinks when pressed, with a light haptic tap. While
+ * [loading] a spinner replaces the icon and the label stays, so the button never changes width.
+ */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -79,20 +83,11 @@ fun PrimaryButton(
     loading: Boolean = false,
     icon: ImageVector? = null,
 ) {
-    Button(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = Sizes.touch),
-        enabled = enabled && !loading,
-        shape = PillShape,
-        contentPadding = ButtonPadding,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-        ),
-    ) { ButtonContent(text, icon, loading) }
+    val c = CcTheme.colors
+    PillButton(text, onClick, modifier, enabled, loading, icon, container = c.primaryAction, content = c.onPrimaryAction, border = null, height = Sizes.primaryButton)
 }
 
-/** A secondary action next to a primary one, or the main action where a filled button would shout. Outlined pill. */
+/** A secondary action next to a primary one, or the main action where a filled button would shout: surface-3 pill. */
 @Composable
 fun SecondaryButton(
     text: String,
@@ -102,28 +97,64 @@ fun SecondaryButton(
     loading: Boolean = false,
     icon: ImageVector? = null,
 ) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = Sizes.touch),
-        enabled = enabled && !loading,
-        shape = PillShape,
-        contentPadding = ButtonPadding,
-        border = BorderStroke(Sizes.hairline, MaterialTheme.colorScheme.outline.copy(alpha = if (enabled) 0.6f else 0.3f)),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-    ) { ButtonContent(text, icon, loading) }
+    val s = MaterialTheme.colorScheme
+    val dark = CcTheme.colors.isDark
+    PillButton(
+        text, onClick, modifier, enabled, loading, icon,
+        container = if (dark) s.surfaceContainerHigh else s.surfaceContainerLowest,
+        content = s.onSurface,
+        border = if (dark) null else s.outline.copy(alpha = 0.35f),
+        height = Sizes.touch,
+    )
+}
+
+@Composable
+private fun PillButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    loading: Boolean,
+    icon: ImageVector?,
+    container: Color,
+    content: Color,
+    border: Color?,
+    height: Dp,
+) {
+    val haptics = rememberHaptics()
+    val active = enabled && !loading
+    val alpha = if (enabled) 1f else 0.38f
+    Row(
+        modifier
+            .heightIn(min = height)
+            .clip(PillShape)
+            .clickable(enabled = active, role = Role.Button) { haptics.tap(); onClick() }
+            .background(container.copy(alpha = container.alpha * alpha))
+            .then(if (border != null) Modifier.border(Sizes.hairline, border, PillShape) else Modifier)
+            .padding(ButtonPadding),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides content.copy(alpha = alpha)) {
+            ButtonContent(text, icon, loading)
+        }
+    }
 }
 
 /** Low-emphasis action: "Dismiss", "See all", "Use estimate". Accent text, 48dp touch target. */
 @Composable
 fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, tone: Tone = Tone.Accent) {
-    TextButton(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = Sizes.touch),
-        enabled = enabled,
-        shape = PillShape,
-        contentPadding = PaddingValues(horizontal = Spacing.md),
-        colors = ButtonDefaults.textButtonColors(contentColor = tone.colors().content),
-    ) { Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    val color = tone.colors().content
+    Box(
+        modifier
+            .heightIn(min = Sizes.touch)
+            .clip(PillShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = Spacing.md),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = if (enabled) color else color.copy(alpha = 0.38f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 @Composable
@@ -135,14 +166,21 @@ private fun RowScope.ButtonContent(text: String, icon: ImageVector?, loading: Bo
         Icon(icon, contentDescription = null, Modifier.size(18.dp))
         Spacer(Modifier.width(Spacing.sm))
     }
-    Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(text, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
-/** Icon-only action (top bar, row trailing). Always 48dp with a content description. */
+/** Icon-only action (top bar, row trailing). Always 48dp with a content description; a circle sinks when pressed. */
 @Composable
 fun IconAction(icon: ImageVector, contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    IconButton(onClick = onClick, modifier = modifier.size(Sizes.touch), enabled = enabled) {
-        Icon(icon, contentDescription = contentDescription, Modifier.size(Sizes.icon))
+    Box(
+        modifier
+            .size(Sizes.touch)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, Modifier.size(Sizes.icon), tint = androidx.compose.material3.LocalContentColor.current.copy(alpha = if (enabled) 1f else 0.38f))
     }
 }
 

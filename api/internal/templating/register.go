@@ -40,13 +40,19 @@ func Register(m platform.Muxes, d platform.Deps) error {
 		Logger:   d.Logger,
 	}
 	limiter := ratelimit.New(d.Config.TemplateRatePerMinute, d.Config.TemplateRateBurst, now)
-	m.Public.Handle(Route, Handler(d.Config.AppToken, limiter, svc))
+	m.Public.Handle(Route, Handler(d.Config.AppToken, limiter, ratelimit.ClientKeyFunc(d.Config.ClientIPHeader), svc))
 	return nil
 }
 
 // Handler wraps svc in the middleware chain of server-interfaces.md 3.4.
-func Handler(appToken string, limiter *ratelimit.Limiter, svc *Service) http.Handler {
-	return platform.RequireAppToken(appToken,
-		limiter.Middleware(ratelimit.ClientKey,
-			platform.LimitBody(MaxBodyBytes, svc)))
+// Every response, errors from the middleware included, carries
+// Cache-Control: no-store, so no CDN or proxy keeps one.
+func Handler(appToken string, limiter *ratelimit.Limiter, clientKey func(*http.Request) string, svc *Service) http.Handler {
+	if clientKey == nil {
+		clientKey = ratelimit.ClientKey
+	}
+	return platform.NoStore(
+		platform.RequireAppToken(appToken,
+			limiter.Middleware(clientKey,
+				platform.LimitBody(MaxBodyBytes, svc))))
 }

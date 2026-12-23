@@ -1,6 +1,5 @@
 package app.cccompare.android.ui.design
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
@@ -16,12 +15,21 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.foundation.border
+import androidx.compose.runtime.remember
+import app.cccompare.android.theme.Overline
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -35,8 +43,32 @@ import app.cccompare.android.theme.Spacing
 val CardShape = RoundedCornerShape(Radii.lg)
 
 /**
- * A raised content block (ui-design.md "Surfaces"): card colour, 20dp corners, 1dp hairline border, no shadow.
- * Callers add the gutter (`Modifier.gutter()`). With [onClick] the whole card is one touch target with a ripple.
+ * The look of every raised surface (ui-design.md section 6): surface-1 fill, and a 1dp edge that catches light at the
+ * top and fades out towards the bottom in dark (a plain hairline in light). No shadow. With [onClick] the whole
+ * surface is one target and gets the press feedback: it is clipped first, then made clickable, then filled, so the
+ * fill sinks with the content.
+ */
+@Composable
+fun Modifier.raisedSurface(
+    shape: Shape = CardShape,
+    color: Color = CcTheme.colors.card,
+    onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
+    role: Role? = null,
+): Modifier {
+    val c = CcTheme.colors
+    val edge = remember(c.edgeTop, c.edgeBottom) { Brush.verticalGradient(listOf(c.edgeTop, c.edgeBottom)) }
+    val haptics = rememberHaptics()
+    return this
+        .clip(shape)
+        .then(if (onClick != null) Modifier.clickable(onClickLabel = onClickLabel, role = role) { haptics.tap(); onClick() } else Modifier)
+        .background(color)
+        .border(Sizes.hairline, edge, shape)
+}
+
+/**
+ * A raised content block (ui-design.md "Card"): surface 1, 24dp corners, the light-catching edge, no shadow. Callers
+ * add the gutter (`Modifier.gutter()`). With [onClick] the whole card is one touch target that sinks when pressed.
  */
 @Composable
 fun CcCard(
@@ -47,15 +79,11 @@ fun CcCard(
     spacing: Dp = Spacing.md,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val clickModifier = if (onClick != null) Modifier.clip(CardShape).clickable(onClickLabel = onClickLabel, onClick = onClick) else Modifier
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = CardShape,
-        color = CcTheme.colors.card,
-        border = BorderStroke(Sizes.hairline, CcTheme.colors.hairline),
-    ) {
-        Column(Modifier.fillMaxWidth().then(clickModifier).padding(contentPadding), verticalArrangement = Arrangement.spacedBy(spacing), content = content)
-    }
+    Column(
+        modifier.fillMaxWidth().raisedSurface(onClick = onClick, onClickLabel = onClickLabel).padding(contentPadding),
+        verticalArrangement = Arrangement.spacedBy(spacing),
+        content = content,
+    )
 }
 
 /**
@@ -90,8 +118,9 @@ fun Hairline(modifier: Modifier = Modifier) {
 }
 
 /**
- * Section header (ui-design.md "Section header"): 16sp semibold title at the gutter, 24dp above, 8dp below, optional
- * trailing text action ("See all"). Marked as a heading for TalkBack navigation.
+ * Section header (ui-design.md "Section header"): a small overline in tracked capitals, muted, 28dp above and 10dp
+ * below, with an optional trailing text action ("See all"). The capitals are drawn only: semantics keep the sentence-
+ * case title, so TalkBack reads "Upcoming dues" (as a heading) and tests find it by its text.
  */
 @Composable
 fun SectionTitle(
@@ -101,14 +130,14 @@ fun SectionTitle(
     onAction: (() -> Unit)? = null,
 ) {
     Row(
-        modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = Spacing.gutter, end = Spacing.gutter - Spacing.sm, top = Spacing.md),
+        modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = Spacing.gutter, end = Spacing.gutter - Spacing.sm, top = Spacing.xl - Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            title,
-            Modifier.weight(1f).semantics { heading() }.padding(end = Spacing.sm),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
+            title.uppercase(),
+            Modifier.weight(1f).clearAndSetSemantics { heading(); text = AnnotatedString(title) }.padding(end = Spacing.sm),
+            style = Overline,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )

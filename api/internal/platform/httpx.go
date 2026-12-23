@@ -71,8 +71,17 @@ func WriteError(w http.ResponseWriter, status int, code, message string) {
 	WriteJSON(w, status, ErrorBody{Error: ErrorDetail{Code: code, Message: message}})
 }
 
+// NoStore sets Cache-Control: no-store before next runs, so every response
+// next writes (errors included) carries it unless next overrides it.
+func NoStore(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
 // RequireAppToken rejects requests whose X-App-Token does not equal token with
-// 401 "unauthorized". The comparison is constant-time over SHA-256 digests so
+// 401 "unauthorized" and Cache-Control: no-store. The comparison is constant-time over SHA-256 digests so
 // neither content nor length leaks through timing.
 func RequireAppToken(token string, next http.Handler) http.Handler {
 	want := sha256.Sum256([]byte(token))
@@ -80,6 +89,7 @@ func RequireAppToken(token string, next http.Handler) http.Handler {
 		got := r.Header.Get(AppTokenHeader)
 		gotSum := sha256.Sum256([]byte(got))
 		if token == "" || got == "" || subtle.ConstantTimeCompare(want[:], gotSum[:]) != 1 {
+			w.Header().Set("Cache-Control", "no-store")
 			WriteError(w, http.StatusUnauthorized, CodeUnauthorized, "missing or invalid app token")
 			return
 		}

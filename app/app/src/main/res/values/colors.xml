@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The canvas colours of the Compose palette (theme/Color.kt), for the window before Compose draws. -->
+    <color name="canvas_dark">#FF060708</color>
+    <color name="canvas_light">#FFF3F3F5</color>
+</resources>

@@ -60,6 +60,7 @@ func TestLoadConfigOverrides(t *testing.T) {
 	env := validEnv()
 	env["PUBLIC_ADDR"] = ":9000"
 	env["INTERNAL_ADDR"] = ":9001"
+	env["REVIEW_PASSWORD"] = "0123456789abcdef" // required: :9001 is not loopback
 	env["OPENROUTER_API_KEY"] = "fake-key"
 	env["OPENROUTER_BASE_URL"] = "http://127.0.0.1:1234/v1/"
 	env["OPENROUTER_MODEL"] = "fake/model"

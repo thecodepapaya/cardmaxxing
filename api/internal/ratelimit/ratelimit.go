@@ -43,6 +43,20 @@ func New(perMinute, burst int, now func() time.Time) *Limiter {
 	if perMinute < 1 {
 		perMinute = 1
 	}
+	return NewPer(perMinute, time.Minute, burst, now)
+}
+
+// NewPer returns a limiter whose buckets refill n tokens per period (for
+// rates slower than one a minute, e.g. 10 per 15 minutes). n and burst below
+// 1 are raised to 1, a period below one second becomes one second, and now
+// nil means time.Now.
+func NewPer(n int, period time.Duration, burst int, now func() time.Time) *Limiter {
+	if n < 1 {
+		n = 1
+	}
+	if period < time.Second {
+		period = time.Second
+	}
 	if burst < 1 {
 		burst = 1
 	}
@@ -50,7 +64,7 @@ func New(perMinute, burst int, now func() time.Time) *Limiter {
 		now = time.Now
 	}
 	return &Limiter{
-		perSecond: float64(perMinute) / 60,
+		perSecond: float64(n) / period.Seconds(),
 		burst:     float64(burst),
 		now:       now,
 		buckets:   map[string]*bucket{},
@@ -82,6 +96,35 @@ func (l *Limiter) Allow(key string) (ok bool, retryAfter time.Duration) {
 	return false, time.Duration(math.Ceil(wait * float64(time.Second)))
 }
 
+// Peek reports whether key's bucket holds a token, without taking it or
+// creating a bucket. When it does not, retryAfter is how long until it will.
+func (l *Limiter) Peek(key string) (ok bool, retryAfter time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b, found := l.buckets[key]
+	if !found {
+		return true, 0
+	}
+	tokens := b.tokens
+	if elapsed := l.now().Sub(b.last); elapsed > 0 {
+		tokens = math.Min(l.burst, tokens+elapsed.Seconds()*l.perSecond)
+	}
+	if tokens >= 1-tokenEpsilon {
+		return true, 0
+	}
+	return false, time.Duration(math.Ceil((1 - tokens) / l.perSecond * float64(time.Second)))
+}
+
+// RetryAfterSeconds renders a wait as a Retry-After value: whole seconds,
+// rounded up, at least 1.
+func RetryAfterSeconds(d time.Duration) string {
+	secs := int(math.Ceil(d.Seconds()))
+	if secs < 1 {
+		secs = 1
+	}
+	return strconv.Itoa(secs)
+}
+
 // sweep evicts idle buckets at most once per minute. A bucket idle for
 // IdleTTL has refilled completely whenever the refill takes under ten minutes,
 // so dropping it changes nothing for the client.
@@ -105,16 +148,13 @@ func (l *Limiter) Len() int {
 }
 
 // Middleware rejects requests over the limit with 429, code "rate_limited",
-// and a Retry-After header in whole seconds (at least 1).
+// a Retry-After header in whole seconds (at least 1) and Cache-Control: no-store.
 func (l *Limiter) Middleware(key func(*http.Request) string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ok, retry := l.Allow(key(r))
 		if !ok {
-			secs := int(math.Ceil(retry.Seconds()))
-			if secs < 1 {
-				secs = 1
-			}
-			w.Header().Set("Retry-After", strconv.Itoa(secs))
+			w.Header().Set("Retry-After", RetryAfterSeconds(retry))
+			w.Header().Set("Cache-Control", "no-store")
 			writeError(w, http.StatusTooManyRequests, "rate_limited", "too many requests; retry later")
 			return
 		}
@@ -132,22 +172,48 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 	_, _ = w.Write(append(body, '\n'))
 }
 
-// ClientKey returns the client address: the host part of r.RemoteAddr, or,
-// when the request comes from a loopback or private address (the deploy's
-// Caddy reverse proxy, deploy/Caddyfile), the last X-Forwarded-For entry,
-// which that proxy sets to the address it received the request from.
+// ClientKey is ClientKeyFunc("") as a plain function: the host part of
+// r.RemoteAddr, or, from a loopback or private peer, the last
+// X-Forwarded-For entry.
+func ClientKey(r *http.Request) string { return clientKey(r, "") }
+
+// ClientKeyFunc returns the client-address function for rate limiting
+// (docs/specs/server-interfaces.md section 3.4):
+//
+//   - The direct peer (host part of r.RemoteAddr) is public: the peer. No
+//     header is trusted, so a client cannot choose its own key.
+//   - The peer is loopback or private (a reverse proxy on the same host or
+//     Docker network): if header is set (e.g. "CF-Connecting-IP") and the
+//     request carries it exactly once holding exactly one valid IP, that IP;
+//     otherwise the last X-Forwarded-For entry, which the nearest proxy
+//     appends, when it is a valid IP; otherwise the peer.
+//
 // Without this every client behind the proxy would share one bucket.
-func ClientKey(r *http.Request) string {
+func ClientKeyFunc(header string) func(*http.Request) string {
+	header = strings.TrimSpace(header)
+	return func(r *http.Request) string { return clientKey(r, header) }
+}
+
+func clientKey(r *http.Request, header string) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
 	}
-	if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsPrivate()) {
-		if xff := r.Header.Values("X-Forwarded-For"); len(xff) > 0 {
-			parts := strings.Split(xff[len(xff)-1], ",")
-			if fwd := net.ParseIP(strings.TrimSpace(parts[len(parts)-1])); fwd != nil {
+	ip := net.ParseIP(host)
+	if ip == nil || (!ip.IsLoopback() && !ip.IsPrivate()) {
+		return host
+	}
+	if header != "" {
+		if vals := r.Header.Values(header); len(vals) == 1 {
+			if fwd := net.ParseIP(strings.TrimSpace(vals[0])); fwd != nil {
 				return fwd.String()
 			}
+		}
+	}
+	if xff := r.Header.Values("X-Forwarded-For"); len(xff) > 0 {
+		parts := strings.Split(xff[len(xff)-1], ",")
+		if fwd := net.ParseIP(strings.TrimSpace(parts[len(parts)-1])); fwd != nil {
+			return fwd.String()
 		}
 	}
 	return host
