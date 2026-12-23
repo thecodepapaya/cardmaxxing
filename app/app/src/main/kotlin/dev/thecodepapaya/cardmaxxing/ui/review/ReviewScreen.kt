@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.review
 
+import dev.thecodepapaya.cardmaxxing.ui.design.MeterMood
 import dev.thecodepapaya.cardmaxxing.theme.TileShape
 import dev.thecodepapaya.cardmaxxing.theme.ControlShape
 import androidx.compose.animation.core.FiniteAnimationSpec
@@ -169,7 +170,7 @@ fun ReviewScreen(
                 EmptyState(
                     title = "All caught up",
                     body = "Every bank message was read on this phone.",
-                    icon = CcIcons.CheckCircle,
+                    mood = MeterMood.Done,
                     modifier = Modifier.animateItem(fadeInSpec = Motion.enter(Motion.LONG, delay = 180)).padding(top = Spacing.xxl),
                 )
             }

@@ -93,6 +93,10 @@ data class LoungeSummary(
     val short: String = supporting,
     /** Visits available now, as a number (the sum of [value] across tiles is the hero figure). */
     val count: Int = value.toIntOrNull() ?: 0,
+    /** The period's visits across these cards (used or not), the scale of the hero's level meter; 0 when unknown. */
+    val quota: Int = 0,
+    /** What TalkBack reads for the column: "Airport lounge visits: 4 of 5 left, Visits left on 3 cards". */
+    val spoken: String = "$label: $value, $supporting",
 )
 
 @Immutable
@@ -185,7 +189,9 @@ object BenefitsPresenter {
             exhausted -> "All used"
             else -> "None now"
         }
-        return LoungeSummary(key, label, total.toString(), supporting, available = total > 0, short = short, count = total)
+        val quota = ents.sumOf { it.quota ?: 0 }
+        val spoken = if (quota > 0) "$label: $total of $quota left, $supporting" else "$label: $total, $supporting"
+        return LoungeSummary(key, label, total.toString(), supporting, available = total > 0, short = short, count = total, quota = quota, spoken = spoken)
     }
 
     fun build(

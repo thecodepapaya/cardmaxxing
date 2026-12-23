@@ -108,6 +108,7 @@ fun ProgressBar(
     color: Color = Color.Unspecified,
     height: Dp = Sizes.progress,
     marker: Float? = null,
+    segmented: Boolean = false,
 ) {
     val target = fraction.coerceIn(0f, 1f)
     val reduce = LocalReduceMotion.current
@@ -121,6 +122,39 @@ fun ProgressBar(
     val track = CcTheme.colors.track
     val tick = MaterialTheme.colorScheme.onSurfaceVariant
     val path = remember { Path() }
+    if (segmented) {
+        // The meter form (D84): a row of slanted segments at the brand lean. Accent progress lights them like the
+        // mark (grey stepping up to ink, the leading segment iris); another tone fills them in that tone.
+        val meter = meterColors()
+        val stepped = color == Color.Unspecified && tone == Tone.Accent
+        Canvas(
+            modifier.fillMaxWidth().height(Sizes.segmentTrack)
+                .semantics { progressBarRangeInfo = ProgressBarRangeInfo(target, 0f..1f) },
+        ) {
+            val h = size.height
+            val lean = h * SLANT
+            val w = h * SEGMENT_W
+            val g = BAR_GAP.toPx()
+            val count = ((size.width - lean + g) / (w + g)).toInt().coerceAtLeast(1)
+            // Spread the leftover so the last segment ends flush with the bar's end.
+            val pitch = if (count > 1) (size.width - lean - w) / (count - 1) else 0f
+            val v = animated.value
+            val litTarget = target * count
+            val litBars = kotlin.math.ceil(litTarget).toInt().coerceAtLeast(1)
+            val shown = v * count
+            for (i in 0 until count) {
+                val left = i * pitch
+                drawSlantBar(path, track, left, left + w, 0f, h, lean)
+                val on = (shown - i).coerceIn(0f, 1f)
+                if (on > 0f) {
+                    val c = if (stepped) meter.lit(i, litBars) else fill
+                    drawSlantBar(path, c, left, left + w, 0f, h, lean, alpha = on)
+                }
+            }
+            marker?.let { m -> drawSlantTick(tick, lean / 2 + (size.width - lean) * m.coerceIn(0f, 1f), 2.dp.toPx()) }
+        }
+        return
+    }
     Canvas(
         modifier.fillMaxWidth().height(height)
             .semantics { progressBarRangeInfo = ProgressBarRangeInfo(target, 0f..1f) },
@@ -143,6 +177,9 @@ fun ProgressBar(
 
 /** Gap between a slanted bar's fill and the rest of its track, and between split segments. */
 internal val BAR_GAP = 3.dp
+
+/** Width of one segment of a segmented bar, as a fraction of its height. */
+private const val SEGMENT_W = 0.42f
 
 /**
  * The app's one progress toward a spend threshold (ui-design.md "Progress toward a threshold"): "₹42,300 of ₹50,000"
@@ -191,7 +228,7 @@ fun ThresholdProgress(
                 }
             }
         }
-        ProgressBar(fraction, tone = if (met) Tone.Positive else Tone.Accent)
+        ProgressBar(fraction, tone = if (met) Tone.Positive else Tone.Accent, segmented = true)
         window?.let { Text("Counted $it", style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
     }
 }

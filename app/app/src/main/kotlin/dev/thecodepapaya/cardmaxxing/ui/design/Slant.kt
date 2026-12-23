@@ -16,6 +16,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -76,8 +78,19 @@ fun DrawScope.drawSlantBar(path: Path, color: Color, left: Float, right: Float, 
     drawPath(path, color, alpha = alpha)
 }
 
-/** Height of bar [i] of [bars] as a fraction of the meter: steps up linearly from 30% to full, like the mark. */
-internal fun meterBarHeight(i: Int, bars: Int): Float = if (bars <= 1) 1f else 0.3f + 0.7f * i / (bars - 1)
+/**
+ * Height of bar [i] of [bars] as a fraction of the meter. Steps up linearly to full height in the mark's steps (each
+ * bar 23% of the height taller than the one before, so two bars read as the mark's top two, not a dot and a bar),
+ * starting no lower than 30% when there are more than four bars.
+ */
+internal fun meterBarHeight(i: Int, bars: Int): Float {
+    if (bars <= 1) return 1f
+    val first = maxOf(0.3f, 1f - MARK_STEP * (bars - 1))
+    return first + (1f - first) * i / (bars - 1)
+}
+
+/** The mark's step between bars, as a fraction of the tallest. */
+private const val MARK_STEP = 0.233f
 
 /** The colours a meter is drawn with, read from the theme once per composition. */
 @Immutable
@@ -271,3 +284,44 @@ internal fun DrawScope.drawSlantTick(color: Color, x: Float, width: Float) {
     val lean = size.height * FLAT_SLANT
     drawLine(color, Offset(x + lean / 2, 0f), Offset(x - lean / 2, size.height), strokeWidth = width)
 }
+
+/**
+ * The slant on a card face (ui-design.md "Card face"): two bands of light at the brand lean across the right half of
+ * the face, the wider one fainter, like the mark's bars seen through the plastic. Drawn behind the face's content,
+ * in the draw phase; no bitmaps.
+ */
+fun Modifier.faceBands(): Modifier = drawWithCache {
+    val path = Path()
+    val h = size.height
+    val lean = h * SLANT
+    onDrawBehind {
+        drawSlantBar(path, FaceBand, size.width * 0.52f - lean, size.width * 0.70f - lean, 0f, h, lean, alpha = 0.06f)
+        drawSlantBar(path, FaceBand, size.width * 0.76f - lean, size.width * 0.84f - lean, 0f, h, lean, alpha = 0.09f)
+    }
+}
+
+/** Light on a card face: the face's own white (faces are jewel tones in both themes). */
+private val FaceBand = Color.White
+
+/** The pressed-in look of a card face's digits: a one-pixel dark edge under each glyph. */
+internal val EmbossShadow = Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 1.5f), 0f)
+
+/**
+ * The mark as printed on a large card face (a [CardPlate], a [CardFace] from 88dp): the four bars in the face's own
+ * white, stepping up in strength. Decorative.
+ */
+@Composable
+internal fun FaceMark(modifier: Modifier = Modifier, height: Dp = Sizes.tick) {
+    val path = remember { Path() }
+    Canvas(modifier.width(meterWidth(GLYPH_BARS, height)).height(height)) {
+        val w = size.height * BAR_W
+        val g = size.height * BAR_GAP_F
+        for (i in 0 until GLYPH_BARS) {
+            val h = size.height * meterBarHeight(i, GLYPH_BARS)
+            val left = i * (w + g)
+            drawSlantBar(path, FaceBand, left, left + w, size.height - h, size.height, h * SLANT, alpha = FACE_MARK_ALPHA[i])
+        }
+    }
+}
+
+private val FACE_MARK_ALPHA = floatArrayOf(0.3f, 0.45f, 0.65f, 0.9f)

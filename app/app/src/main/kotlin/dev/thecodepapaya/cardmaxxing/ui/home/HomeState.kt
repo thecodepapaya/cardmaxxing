@@ -52,6 +52,8 @@ data class BenefitTotalRow(
     val sharedUntil: String? = null,
     /** The contributing cards' faces, in [byCard] order, for the collapsed "By card" row. */
     val faces: List<GlyphFace> = byCard.map { GlyphFace(it.last4, it.instrumentId) },
+    /** The period's quota across the contributing cards (used or not): the scale of the headline's level meter; 0 when unknown. */
+    val quota: Int = 0,
 )
 
 @Immutable
@@ -235,6 +237,7 @@ object HomePresenter {
                     sharedUntil,
                 ).joinToString(" · ") { it.replace(' ', NBSP) },
                 sharedUntil = sharedUntil,
+                quota = t.contributions.sumOf { c -> ents.firstOrNull { it.instrumentId == c.instrumentId && it.ruleId == c.ruleId }?.quota ?: 0 },
             )
         }
 

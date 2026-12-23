@@ -79,6 +79,8 @@ import dev.thecodepapaya.cardmaxxing.ui.design.IconTile
 import dev.thecodepapaya.cardmaxxing.ui.design.InlineEmpty
 import dev.thecodepapaya.cardmaxxing.ui.design.ListRow
 import dev.thecodepapaya.cardmaxxing.ui.design.MoneyHeadline
+import dev.thecodepapaya.cardmaxxing.ui.design.HeroLabel
+import dev.thecodepapaya.cardmaxxing.ui.design.LevelMeter
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenScaffold
 import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonLine
 import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonRow
@@ -146,7 +148,6 @@ fun HomeScreen(
                 EmptyState(
                     title = "Your dashboard fills in from bank SMS",
                     body = "Cards appear as their SMS arrive. Pick yours to see\u00A0benefits.",
-                    icon = CcIcons.Cards,
                     actionLabel = "Add your cards",
                     onAction = onOpenCards,
                     modifier = Modifier.animateItem().padding(top = Spacing.xxl),
@@ -326,11 +327,19 @@ private fun HeadlineCard(
                 Text(total.summary, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
             }
             Spacer(Modifier.width(Spacing.md))
-            AnimatedCount(
-                total.available.toString(),
-                style = CcTheme.numbers.large,
-                color = if (available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // The count with its level meter on the same baseline: available of the period's quota (D84).
+            Row {
+                AnimatedCount(
+                    total.available.toString(),
+                    Modifier.alignByBaseline(),
+                    style = CcTheme.numbers.large,
+                    color = if (available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (total.quota > 0) {
+                    Spacer(Modifier.width(Spacing.sm + Spacing.xxs))
+                    LevelMeter(total.available, total.quota, Modifier.alignBy { it.measuredHeight })
+                }
+            }
         }
         when {
             foldable -> {

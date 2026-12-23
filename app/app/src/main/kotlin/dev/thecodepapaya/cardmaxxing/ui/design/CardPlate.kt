@@ -68,6 +68,7 @@ fun CardPlate(last4: String, id: InstrumentId, modifier: Modifier = Modifier, ic
             .size(width = CardPlateWidth, height = CardPlateHeight)
             .clip(shape)
             .background(brush)
+            .faceBands()
             .border(1.dp, PlateEdge, shape),
     ) {
         if (icon != null) {
@@ -79,12 +80,13 @@ fun CardPlate(last4: String, id: InstrumentId, modifier: Modifier = Modifier, ic
                     .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(5.dp)),
             )
         }
+        FaceMark(Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp))
         if (last4.isNotEmpty()) {
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
                 Text(
                     last4,
                     Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 10.dp),
-                    style = CcTheme.numbers.row.copy(fontSize = 15.sp, lineHeight = 18.sp, letterSpacing = 0.06.em),
+                    style = CcTheme.numbers.row.copy(fontSize = 15.sp, lineHeight = 18.sp, letterSpacing = 0.06.em, shadow = EmbossShadow),
                     color = Color.White.copy(alpha = 0.94f),
                     maxLines = 1,
                     overflow = TextOverflow.Clip,

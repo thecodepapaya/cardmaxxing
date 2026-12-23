@@ -39,6 +39,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.semantics.Role
 import dev.thecodepapaya.cardmaxxing.theme.Radii
 import dev.thecodepapaya.cardmaxxing.ui.design.RollingCount
+import dev.thecodepapaya.cardmaxxing.ui.design.HeroLabel
+import dev.thecodepapaya.cardmaxxing.ui.design.LevelMeter
 import dev.thecodepapaya.cardmaxxing.ui.design.BenefitItem
 import dev.thecodepapaya.cardmaxxing.ui.design.ActionBesideOrBelow
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
@@ -123,26 +125,38 @@ internal fun CardBenefitItem(
 @Composable
 internal fun LoungeHero(summary: List<LoungeSummary>, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        Text("Lounge visits left", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        HeroLabel("Lounge visits left")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
             summary.forEach { s -> key(s.key) { HeroColumn(s, Modifier.weight(1f)) } }
         }
     }
 }
 
+/**
+ * One kind's column of the hero: the rolling count with its level meter standing on the same baseline (visits left of
+ * the period's visits, lit bar by bar), then the kind and its few-word status.
+ */
 @Composable
 private fun HeroColumn(s: LoungeSummary, modifier: Modifier) {
     val glyph = if (s.key == "railway") BenefitType.RAILWAY_LOUNGE.icon() else BenefitType.DOMESTIC_AIRPORT_LOUNGE.icon()
     val name = if (s.key == "railway") "Railway" else "Airport"
     Column(
-        modifier.clearAndSetSemantics { contentDescription = "${s.label}: ${s.value}, ${s.supporting}" },
+        modifier.clearAndSetSemantics { contentDescription = s.spoken },
         verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
     ) {
-        RollingCount(
-            s.value,
-            style = CcTheme.numbers.hero,
-            color = if (s.available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row {
+            RollingCount(
+                s.value,
+                Modifier.alignByBaseline(),
+                style = CcTheme.numbers.hero,
+                color = if (s.available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (s.quota > 0) {
+                Spacer(Modifier.width(Spacing.md))
+                LevelMeter(s.count, s.quota, Modifier.alignBy { it.measuredHeight }, height = Sizes.meterHero)
+            }
+        }
+        Spacer(Modifier.height(Spacing.xs))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(glyph, contentDescription = null, Modifier.size(Sizes.iconSmall), tint = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.width(Spacing.xs))

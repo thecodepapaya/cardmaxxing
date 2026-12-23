@@ -250,7 +250,6 @@ fun FeedbackPage() = Page {
         EmptyState(
             title = "No dues coming up",
             body = "Bills appear here once a statement SMS arrives or a statement day is known.",
-            icon = CcIcons.Calendar,
         )
     }
     CcCard(Modifier.gutter(), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {

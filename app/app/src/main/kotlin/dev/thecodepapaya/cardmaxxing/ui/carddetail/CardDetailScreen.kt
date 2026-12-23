@@ -151,7 +151,6 @@ fun CardDetailScreen(
                     title = "This card is no longer here",
                     body = "It may have been removed or merged.",
                     modifier = Modifier.intoTitleSlot().padding(top = Spacing.xxl),
-                    icon = CcIcons.Cards,
                     actionLabel = if (onBack != null) "Go back" else null,
                     onAction = onBack,
                 )
@@ -314,7 +313,7 @@ private fun CycleHero(cycle: CycleSection, modifier: Modifier = Modifier) {
             },
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
-            ProgressBar(cycle.cycleFraction, tone = Tone.Accent)
+            ProgressBar(cycle.cycleFraction, tone = Tone.Accent, segmented = true)
             if (cycle.cycleStartShort.isNotEmpty() && cycle.cycleEndShort.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(cycle.cycleStartShort, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 1, softWrap = false)

@@ -299,7 +299,8 @@ private fun ExamplePage(state: OnboardingUiState, dispatch: (OnboardingAction) -
 @Composable
 private fun PageMeter(page: Int) {
     val label = PAGE_LABELS[page]
-    Row(Modifier.clearAndSetSemantics { contentDescription = "Step $label" }, verticalAlignment = Alignment.CenterVertically) {
+    val spoken = PAGE_SPOKEN[page]
+    Row(Modifier.clearAndSetSemantics { contentDescription = spoken }, verticalAlignment = Alignment.CenterVertically) {
         LevelMeter(page + 1, PAGE_COUNT, height = Sizes.tick + Spacing.xs)
         Spacer(Modifier.width(Spacing.sm))
         Text(label, style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum, lnum"), color = CcTheme.colors.inkFaint, maxLines = 1)
@@ -308,6 +309,7 @@ private fun PageMeter(page: Int) {
 
 private const val PAGE_COUNT = 3
 private val PAGE_LABELS = listOf("1 of 3", "2 of 3", "3 of 3")
+private val PAGE_SPOKEN = listOf("Step 1 of 3", "Step 2 of 3", "Step 3 of 3")
 
 /** Share of the window height the example page's hero area takes at least. */
 private const val HERO_SHARE = 0.56f

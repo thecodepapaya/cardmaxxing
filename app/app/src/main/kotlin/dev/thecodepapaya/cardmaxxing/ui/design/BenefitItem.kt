@@ -173,14 +173,15 @@ private fun BenefitFigure(status: String, tone: Tone, count: Int?, countCaption:
                 style = CcTheme.numbers.large,
                 color = if (count > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            countCaption?.let {
-                Spacer(Modifier.width(Spacing.sm))
-                Text(it, Modifier.alignByBaseline().weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            // The quota as a level meter: one slanted bar per visit, lit for those left (the brand motif).
+            // The quota as a level meter right beside the figure, standing on its baseline: one slanted bar per
+            // visit, lit for those left (the brand motif as the figure's picture, D84).
             if (countTotal != null && countTotal in 1..MAX_BARS) {
+                Spacer(Modifier.width(Spacing.sm + Spacing.xxs))
+                LevelMeter(count, countTotal, Modifier.alignBy { it.measuredHeight })
+            }
+            countCaption?.let {
                 Spacer(Modifier.width(Spacing.md))
-                LevelMeter(count, countTotal, Modifier.align(Alignment.CenterVertically))
+                Text(it, Modifier.alignByBaseline().weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         progress != null -> progress()

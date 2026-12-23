@@ -110,7 +110,6 @@ fun BenefitsScreen(
                     "Card catalog on its way",
                     "Benefits appear once the card catalog downloads.",
                     Modifier.animateItem().padding(top = Spacing.xxl),
-                    icon = CcIcons.Refresh,
                 )
             }
             state.isEmpty -> item(key = "empty", contentType = "state") {
@@ -120,7 +119,6 @@ fun BenefitsScreen(
                     if (unmatched) "Pick which card each one is."
                     else "Cards appear once a bank SMS mentions them.",
                     Modifier.animateItem().padding(top = Spacing.xxl),
-                    icon = CcIcons.Benefits,
                     actionLabel = if (unmatched) "Open Cards" else null,
                     onAction = onOpenCards,
                 )

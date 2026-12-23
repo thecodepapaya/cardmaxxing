@@ -390,7 +390,7 @@ fun CardGlyph(last4: String, id: InstrumentId, modifier: Modifier = Modifier, bl
     val surface = if (blank) {
         Modifier.background(MaterialTheme.colorScheme.surfaceContainer).border(Sizes.hairline, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), shape)
     } else {
-        Modifier.background(brush).border(Sizes.hairline, GlyphEdge, shape)
+        Modifier.background(brush).faceBands().border(Sizes.hairline, GlyphEdge, shape)
     }
     val density = LocalDensity.current
     Box(

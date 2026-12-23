@@ -88,7 +88,7 @@ fun CardFace(
     val surface = if (blank) {
         Modifier.background(MaterialTheme.colorScheme.surfaceContainer).border(Sizes.hairline, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), shape)
     } else {
-        Modifier.background(brush).border(Sizes.hairline, FaceEdge, shape)
+        Modifier.background(brush).faceBands().border(Sizes.hairline, FaceEdge, shape)
     }
     val large = width >= 88.dp
     val digits = when {
@@ -122,11 +122,12 @@ fun CardFace(
                     .background(if (blank) MaterialTheme.colorScheme.outline.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.22f)),
             )
         }
+        if (large && !blank) FaceMark(Modifier.align(Alignment.TopEnd).padding(top = height * 0.16f, end = width * 0.09f), height = height * 0.16f)
         CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
             Text(
                 digits,
                 Modifier.align(Alignment.BottomEnd).padding(end = width * 0.09f, bottom = height * 0.12f),
-                style = CcTheme.numbers.small.copy(fontSize = fontSize, lineHeight = fontSize, letterSpacing = if (large) 0.06.em else 0.02.em),
+                style = CcTheme.numbers.small.copy(fontSize = fontSize, lineHeight = fontSize, letterSpacing = if (large) 0.06.em else 0.02.em, shadow = if (blank) null else EmbossShadow),
                 color = if (blank) MaterialTheme.colorScheme.onSurfaceVariant else Color.White.copy(alpha = 0.92f),
                 maxLines = 1,
                 overflow = TextOverflow.Clip,

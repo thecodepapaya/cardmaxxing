@@ -66,7 +66,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.AmountTone
 import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedMoneyText
 import dev.thecodepapaya.cardmaxxing.ui.design.Banner
 import dev.thecodepapaya.cardmaxxing.ui.design.BreakdownRow
-import dev.thecodepapaya.cardmaxxing.ui.design.NameWithDigits
+import dev.thecodepapaya.cardmaxxing.ui.design.LeadNameDigits
 import dev.thecodepapaya.cardmaxxing.ui.design.CcBottomSheet
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
 import dev.thecodepapaya.cardmaxxing.ui.design.ChipRow
@@ -179,7 +179,6 @@ fun SpendScreen(
                 EmptyState(
                     title = "Your spending shows up here",
                     body = "Card and UPI spends from your bank SMS show here.",
-                    icon = CcIcons.Spend,
                     modifier = reflowItem().padding(top = Spacing.xxl),
                 )
             }
@@ -268,7 +267,6 @@ private fun LazyListScope.populated(
                 title = "Nothing spent here",
                 body = if (state.filtered) "No spends or refunds match these filters for $window."
                 else "No spends or refunds for $window. Try a longer period.",
-                icon = CcIcons.Spend,
                 actionLabel = if (state.filtered) "Show all cards and rails" else null,
                 onAction = if (state.filtered) onClearFilters else null,
                 modifier = reflowItem(),
@@ -475,17 +473,15 @@ private fun TxnRow(t: SpendTxn, onClick: (() -> Unit)?, modifier: Modifier = Mod
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             Text(t.title, style = MaterialTheme.typography.bodyLarge, color = s.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
             // The whole line cross-fades when the category changes; the card half is identical, so only the
-            // category visibly swaps. One line: the card's name ellipsizes, its last four never do.
+            // category visibly swaps. One line while it fits; else the card moves whole to a second line, and its last
+            // four never ellipsize.
             ContentSwap(t.categoryLabel, label = "category") { category ->
-                val muted = s.onSurfaceVariant
-                val faint = CcTheme.colors.inkFaint
-                val line = remember(category, t.detailName, muted, faint) {
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(color = muted)) { append(category) }
-                        if (t.detailName.isNotEmpty()) withStyle(SpanStyle(color = faint)) { append(" · "); append(t.detailName) }
-                    }
-                }
-                NameWithDigits(line, t.detailDigits, style = MaterialTheme.typography.bodyMedium, digitsColor = faint)
+                LeadNameDigits(
+                    category, t.detailName, t.detailDigits,
+                    style = MaterialTheme.typography.bodyMedium,
+                    leadColor = s.onSurfaceVariant,
+                    color = CcTheme.colors.inkFaint,
+                )
             }
         }
         Spacer(Modifier.width(Spacing.md))

@@ -35,7 +35,7 @@ fun EarnCapProgress(earned: String, rest: String?, fraction: Float?, capped: Boo
                 Text(" $it", Modifier.alignByBaseline(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        fraction?.let { ProgressBar(it, tone = if (capped) Tone.Warning else Tone.Accent) }
+        fraction?.let { ProgressBar(it, tone = if (capped) Tone.Warning else Tone.Accent, segmented = true) }
     }
 }
 

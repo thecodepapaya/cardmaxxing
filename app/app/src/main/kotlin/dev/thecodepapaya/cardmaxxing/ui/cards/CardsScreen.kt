@@ -163,7 +163,6 @@ fun CardsScreen(
                     title = "No cards yet",
                     body = "They appear on their own as bank SMS arrive.",
                     modifier = Modifier.animateItem().padding(top = Spacing.xxl),
-                    icon = CcIcons.Cards,
                 )
             }
             else -> {

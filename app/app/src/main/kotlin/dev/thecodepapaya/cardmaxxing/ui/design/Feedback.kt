@@ -120,15 +120,16 @@ fun Banner(
 private val BannerIcon = 20.dp
 
 /**
- * A screen or section with nothing to show yet (ui-design.md "Empty state"): glyph tile, title, one or two sentences
- * on how it fills, and at most one action. Says what will appear, not what is missing.
+ * A screen or section with nothing to show yet (ui-design.md "Empty state"): the brand meter ([MeterGlyph]: dim bars
+ * while there is nothing yet, the full mark lit bar by bar for "all caught up"), title, one sentence on how it fills,
+ * and at most one action. Says what will appear, not what is missing.
  */
 @Composable
 fun EmptyState(
     title: String,
     body: String,
     modifier: Modifier = Modifier,
-    icon: ImageVector = CcIcons.Sparkle,
+    mood: MeterMood = MeterMood.Empty,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
@@ -137,8 +138,8 @@ fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        IconTile(icon, Modifier.popIn(), size = 64.dp)
-        Spacer(Modifier.height(Spacing.sm))
+        MeterGlyph(mood, Modifier.popIn())
+        Spacer(Modifier.height(Spacing.md))
         Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center)
         Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (actionLabel != null && onAction != null) {
@@ -158,7 +159,7 @@ fun InlineEmpty(text: String, modifier: Modifier = Modifier) {
 
 /**
  * Something failed to load (ui-design.md "Error state"): calm, says what happened in plain words, offers a retry.
- * Red is reserved for the glyph tile; the text stays ink.
+ * Red is reserved for the meter's one lit bar ([MeterGlyph], the meter that stopped short); the text stays ink.
  */
 @Composable
 fun ErrorState(
@@ -173,8 +174,8 @@ fun ErrorState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        IconTile(CcIcons.Alert, Modifier.popIn(), tone = Tone.Negative, size = 64.dp)
-        Spacer(Modifier.height(Spacing.sm))
+        MeterGlyph(MeterMood.Error, Modifier.popIn())
+        Spacer(Modifier.height(Spacing.md))
         Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center)
         Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (onRetry != null) {
@@ -235,7 +236,8 @@ private class SkeletonNode : Modifier.Node(), DrawModifierNode, GlobalPositionAw
             drawRect(
                 Brush.linearGradient(
                     0f to Color.Transparent, 0.5f to colors.skeletonHighlight, 1f to Color.Transparent,
-                    start = Offset(start, 0f), end = Offset(start + band, size.height * 0.35f),
+                    // The band leans at the brand's 13° (its edges run parallel to the mark's bars).
+                    start = Offset(start, 0f), end = Offset(start + band, band * SLANT),
                 ),
             )
         }
