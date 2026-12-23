@@ -397,13 +397,13 @@ dependencies = [
     { name = "beautifulsoup4" },
     { name = "cryptography" },
     { name = "httpx" },
+    { name = "jsonschema" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pypdf" },
 ]
 
 [package.dev-dependencies]
 dev = [
-    { name = "jsonschema" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -413,13 +413,13 @@ requires-dist = [
     { name = "beautifulsoup4", specifier = ">=4.15" },
     { name = "cryptography", specifier = ">=51" },
     { name = "httpx", specifier = ">=0.29,<1" },
+    { name = "jsonschema", specifier = ">=4.26" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3,<4" },
     { name = "pypdf", specifier = ">=7" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "jsonschema", specifier = ">=4.26" },
     { name = "pytest", specifier = ">=9" },
     { name = "ruff", specifier = ">=0.17" },
 ]

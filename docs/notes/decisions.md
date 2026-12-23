@@ -74,6 +74,7 @@ D38 to D40 were accepted on trust ("haven't checked but assuming correct"), so t
 | D23 | Billing-cycle confidence is internal. It appears only in settings or advanced settings, not prominently. |
 | D24 | Benefits engine: a deterministic pure function, no LLM, every result explained, usage from voucher SMS or a manual log. |
 | D26 | No backups for now. |
+| D58 | The whole UI must be very highly polished, performant, slick and clean. Design language and component rules live in `docs/specs/ui-design.md`. |
 
 ### How we work
 

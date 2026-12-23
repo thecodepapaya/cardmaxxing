@@ -166,7 +166,7 @@ def pg_template(pg_server: str) -> Iterator[str]:
     name = f"scraper_tmpl_{uuid.uuid4().hex[:10]}"
     _admin_exec(pg_server, sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
     try:
-        apply_migrations(make_conninfo(pg_server, dbname=name), seeds_dir=REPO_ROOT / "no-seeds")
+        apply_migrations(make_conninfo(pg_server, dbname=name))
         yield name
     finally:
         _admin_exec(

@@ -647,3 +647,21 @@ func TestContractReviewAlignment(t *testing.T) {
 		}
 	}
 }
+
+// template-format.md 6.2 rule 2: only *, +, {n,} and {n,m} with m > 1 make a group
+// "repeated"; a fixed count {n} (and ?) does not, but its n still counts for rule 3.
+func TestDialectRepeatedGroupRule(t *testing.T) {
+	for _, ok := range []string{`^(?:[0-9]+){3}$`, `^(?:[0-9]+)?$`, `^(?:[0-9]+){1,1}$`, `^(?:,[0-9]{2,3})*$`} {
+		if err := CheckDialect(ok); err != nil {
+			t.Errorf("%s: want allowed, got %v", ok, err)
+		}
+	}
+	for _, bad := range []string{`^(?:[0-9]+){1,3}$`, `^(?:[0-9]+){3,3}$`, `^(?:[0-9]+){3,}$`, `^(?:[0-9]+)*$`, `^(?:[0-9]+)+$`, `^(?:(?:[0-9]+){3})+$`} {
+		if err := CheckDialect(bad); err == nil {
+			t.Errorf("%s: want rejected (unbounded quantifier inside a repeated group)", bad)
+		}
+	}
+	if err := CheckDialect(`^(?:[0-9]{100}){11}$`); err == nil {
+		t.Errorf("a fixed count still counts towards the rule 3 product (100*11 > 1000)")
+	}
+}

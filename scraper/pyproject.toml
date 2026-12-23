@@ -10,6 +10,7 @@ dependencies = [
     "cryptography>=51",
     "pypdf>=7",
     "beautifulsoup4>=4.15",
+    "jsonschema>=4.26",
 ]
 
 [project.scripts]
@@ -19,7 +20,6 @@ scraper = "scraper.core.cli:main"
 dev = [
     "pytest>=9",
     "ruff>=0.17",
-    "jsonschema>=4.26",
 ]
 
 [build-system]
