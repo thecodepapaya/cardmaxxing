@@ -11,6 +11,7 @@ import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.common.balanceRow
 import dev.thecodepapaya.cardmaxxing.ui.common.gateRow
 import dev.thecodepapaya.cardmaxxing.ui.common.upcomingDues
+import dev.thecodepapaya.cardmaxxing.ui.design.GlyphFace
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
@@ -47,6 +48,8 @@ data class BenefitTotalRow(
     val summary: String = "",
     /** Set when every contributing card lapses on the same day (then [summary] says it once, not every row). */
     val sharedUntil: String? = null,
+    /** The contributing cards' faces, in [byCard] order, for the collapsed "By card" row. */
+    val faces: List<GlyphFace> = byCard.map { GlyphFace(it.last4, it.instrumentId) },
 )
 
 @Immutable
