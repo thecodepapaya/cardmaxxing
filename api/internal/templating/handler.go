@@ -157,11 +157,11 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		platform.WriteError(w, http.StatusUnprocessableEntity, platform.CodeUnknownSender, "sender_id is not an active registered sender")
 		return
 	}
-	if checkLength(text) != textOK {
+	switch checkText(text) {
+	case textTooLong:
 		platform.WriteError(w, http.StatusUnprocessableEntity, platform.CodeTextTooLong, "scrubbed_text is longer than 2000 characters")
 		return
-	}
-	if checkScrubbed(text) != textOK {
+	case textUnscrubbed:
 		platform.WriteError(w, http.StatusUnprocessableEntity, platform.CodeUnscrubbedText,
 			"scrubbed_text still contains values that must be replaced by placeholders")
 		return

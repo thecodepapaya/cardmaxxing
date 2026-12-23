@@ -89,6 +89,7 @@ class ApiClient(
      * [ScrubbedPayloadGuard]; this method checks again, so no code path can send unscrubbed text.
      */
     internal suspend fun generateTemplate(request: GenerateTemplateRequest): HttpResult {
+        ScrubbedPayloadGuard.preload()
         ScrubbedPayloadGuard.assertSendable(request.senderId, request.scrubbedText)
         val body = ApiJson.encodeToString(GenerateTemplateRequest.serializer(), request).toByteArray(Charsets.UTF_8)
         return send("POST", "v1/templates/generate", body = body, token = true, maxBytes = config.maxJsonBytes)

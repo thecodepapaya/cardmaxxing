@@ -1,6 +1,5 @@
 package app.cccompare.android.net
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -19,7 +18,7 @@ class ScrubbedPayloadGuardTest {
         assertFalse(ScrubbedPayloadGuard.isSendable("TSTBNK", "card XX4821"))
         assertFalse(ScrubbedPayloadGuard.isSendable("TSTBNK", "card XX४८२१"))
         assertFalse(ScrubbedPayloadGuard.isSendable("TSTBNK", "ref ٠١٢٣"))
-        assertEquals(3, ScrubbedPayloadGuard.longestDigitRun("1,234.56"))
+        assertTrue(ScrubbedPayloadGuard.isSendable("TSTBNK", "1,234.56")) // runs of at most three digits
     }
 
     @Test

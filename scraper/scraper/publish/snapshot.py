@@ -98,6 +98,57 @@ def _rows(conn: psycopg.Connection, query: str, params: Any = None) -> list[dict
         return cur.fetchall()
 
 
+# Programme memberships, with what an owner-confirmed seeded row is cited from: the
+# programme's earliest alias for that lounge that comes from a seed document (the raw
+# name transcribed from the list is the quote; server-interfaces.md 4.4, snapshot).
+PROGRAMME_LOUNGES_QUERY = """
+SELECT pl.programme_id, pl.lounge_id, pl.effective_from, pl.effective_to, pl.fact_id,
+       pl.owner_decision, sc.source_id AS seed_source_id, sc.tier AS seed_tier,
+       sc.url AS seed_url, sc.document_sha256 AS seed_document_sha256,
+       sc.raw_name AS seed_quote, sc.retrieved_at AS seed_retrieved_at
+  FROM programme_lounges pl
+  LEFT JOIN LATERAL (
+        SELECT a.source_id, s.tier, s.url, d.document_sha256, a.raw_name, d.retrieved_at
+          FROM lounge_aliases a
+          JOIN sources s ON s.id = a.source_id
+          JOIN seed_documents d ON d.source_id = a.source_id
+         WHERE a.lounge_id = pl.lounge_id AND a.programme_id = pl.programme_id
+           AND s.tier BETWEEN 1 AND 3
+         ORDER BY a.id
+         LIMIT 1) sc ON true
+ ORDER BY pl.lounge_id, pl.programme_id, pl.effective_from NULLS FIRST
+"""
+
+
+def seed_citation(row: dict[str, Any]) -> dict[str, Any] | None:
+    """The citation of an owner-confirmed seeded membership, or None if it has no seed document."""
+    if row.get("seed_source_id") is None:
+        return None
+    return {
+        "source_id": str(row["seed_source_id"]),
+        "tier": row["seed_tier"],
+        "url": row["seed_url"],
+        "document_sha256": row["seed_document_sha256"],
+        "quote": row["seed_quote"][:QUOTE_MAX],
+        "retrieved_at": instant(row["seed_retrieved_at"]),
+    }
+
+
+def membership_citation(row: dict[str, Any], fact_by_id: dict[int, Fact]) -> dict[str, Any] | None:
+    """What a programme_lounges row is cited by, or None when it must stay out.
+
+    A row with a published fact is cited by that fact. A row with no fact is cited only
+    when the owner confirmed it, from its seed document. Everything else (unconfirmed or
+    rejected seeded rows, rows whose fact is not published) is left out.
+    """
+    if row["fact_id"] is not None:
+        fact = fact_by_id.get(row["fact_id"])
+        return fact.citation if fact is not None else None
+    if row.get("owner_decision") == "confirmed":
+        return seed_citation(row)
+    return None
+
+
 @dataclass
 class Fact:
     id: int
@@ -210,14 +261,11 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
         "SELECT id, kind, name, normalised_name, location_code, city, terminal, zone"
         " FROM lounges WHERE status = 'active' ORDER BY id",
     )
-    pl_rows = _rows(
-        conn,
-        "SELECT programme_id, lounge_id, effective_from, effective_to, fact_id"
-        " FROM programme_lounges ORDER BY lounge_id, programme_id, effective_from NULLS FIRST",
-    )
+    pl_rows = _rows(conn, PROGRAMME_LOUNGES_QUERY)
     cp_rows = _rows(
         conn,
-        "SELECT card_product_id, programme_id, rule_series, effective_from, effective_to, fact_id"
+        "SELECT card_product_id, programme_id, rule_series, effective_from, effective_to, fact_id,"
+        "       owner_decision"
         " FROM card_programmes"
         " ORDER BY card_product_id, programme_id, effective_from NULLS FIRST",
     )
@@ -247,7 +295,8 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
         rule["citations"] = [f.citation]
         rules_by_product[product_id].append(rule)
 
-    # --- card programmes (rows from the lounges stage, cited by their fact)
+    # --- card programmes: rows from the lounges stage, cited by their fact, and rows the
+    # owner confirmed on the review page (no fact), cited by their rule series' rules.
     card_programmes: list[dict[str, Any]] = []
     for r in cp_rows:
         fact = fact_by_id.get(r["fact_id"]) if r["fact_id"] is not None else None
@@ -256,9 +305,22 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
                 "card_programme",
                 f"{r['card_product_id']}/{r['programme_id']}",
             )
-        if r["rule_series"] is None or fact is None:
+        if r["rule_series"] is None:
             continue
-        if range_empty(r["effective_from"], r["effective_to"]):
+        if fact is not None:
+            citations = [fact.citation]
+        elif r["fact_id"] is None and r["owner_decision"] == "confirmed":
+            citations = _dedupe(
+                [
+                    c
+                    for rule in rules_by_product.get(r["card_product_id"], [])
+                    if rule["series"] == r["rule_series"]
+                    for c in rule["citations"]
+                ]
+            )
+        else:
+            continue
+        if not citations or range_empty(r["effective_from"], r["effective_to"]):
             continue
         card_programmes.append(
             {
@@ -267,7 +329,7 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
                 "rule_series": r["rule_series"],
                 "effective_from": render_from(r["effective_from"]),
                 "effective_to": render_to(r["effective_to"]),
-                "citations": [fact.citation],
+                "citations": citations,
             }
         )
     for f in by_type["card_programme"]:
@@ -338,8 +400,16 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
     kept_products = {p["id"] for p in products}
 
     # --- lounge programmes and lounges
-    # Snapshot lounges carry no dates: only memberships in force tonight count.
-    current_pl = [r for r in pl_rows if contains(r["effective_from"], r["effective_to"], night)]
+    # Snapshot lounges carry no dates: only memberships in force tonight count, and only
+    # cited ones: a published fact, or an owner confirmation of a seeded row (cited from
+    # the seed document). Unconfirmed seeded rows are left out entirely.
+    current_pl: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for r in pl_rows:
+        if not contains(r["effective_from"], r["effective_to"], night):
+            continue
+        cite = membership_citation(r, fact_by_id)
+        if cite is not None:
+            current_pl.append((r, cite))
     listing_facts = [f for f in by_type["lounge_listing"] if f.field == "listing"]
     for r in pl_rows:
         if r["fact_id"] is not None:
@@ -352,6 +422,7 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
             fact_entities[f.id] = ("lounge_programme", gid)
         citations = [f.citation for f in sf.values()]
         citations += [f.citation for f in listing_facts if f.entity_id.split(":", 1)[0] == gid]
+        citations += [c for r, c in current_pl if r["programme_id"] == gid and r["fact_id"] is None]
         citations += [
             c for cp in card_programmes if cp["programme_id"] == gid for c in cp["citations"]
         ]
@@ -369,14 +440,12 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
     lounges: list[dict[str, Any]] = []
     for row in lounge_rows:
         mine = [
-            r
-            for r in current_pl
+            (r, c)
+            for r, c in current_pl
             if r["lounge_id"] == row["id"] and r["programme_id"] in kept_programmes
         ]
-        citations = _dedupe(
-            [fact_by_id[r["fact_id"]].citation for r in mine if r["fact_id"] in fact_by_id]
-        )
-        programme_ids = sorted({r["programme_id"] for r in mine})
+        citations = _dedupe([c for _, c in mine])
+        programme_ids = sorted({r["programme_id"] for r, _ in mine})
         if not programme_ids or not citations:
             continue
         lounges.append(
@@ -457,7 +526,28 @@ def _first_document_of_source(conn: psycopg.Connection, source_id: int, sha: str
     return bool(has_doc) and rows[0]["earlier"] == 0
 
 
+OWNER_NOTES = {
+    "owner_confirmed": "Confirmed by owner review.",
+    "owner_rejected": "Rejected in owner review.",
+    "owner_cleared": "Owner review decision withdrawn.",
+}
+
+
+def owner_targets(row: dict[str, Any]) -> list[tuple[str, str]]:
+    """Changelog entities an owner-review ledger row explains, strongest first."""
+    eid = row["entity_id"] or ""
+    if row["entity_type"] == "programme_lounge":
+        programme, _, lounge = eid.partition(":")
+        return [("lounge", lounge), ("lounge_programme", programme)]
+    if row["entity_type"] == "card_programme":
+        product, _, programme = eid.partition(":")
+        return [("card_programme", f"{product}/{programme}"), ("lounge_programme", programme)]
+    return []
+
+
 def ledger_reason(conn: psycopg.Connection, row: dict[str, Any]) -> str:
+    if row["reason"] == "owner_review":
+        return "review_approved"
     if row["change_kind"] == "corrected":
         return "correction"
     if row["reason"] == "review_approved":
@@ -485,6 +575,14 @@ def explanations_from_ledger(
         entity_of.setdefault(f.id, _entity_for_unpublished(f))
     for row in ledger:
         if row["change_kind"] == "snapshot_rollback":
+            continue
+        if row["reason"] == "owner_review":
+            ex = Explanation("review_approved", None, OWNER_NOTES.get(row["change_kind"]))
+            targets = owner_targets(row)
+            if targets:
+                out[targets[0]] = ex
+                for t in targets[1:]:
+                    weaker[t] = ex
             continue
         ex = Explanation(ledger_reason(conn, row), cited.get(row["fact_id"]))
         target = entity_of.get(row["fact_id"])

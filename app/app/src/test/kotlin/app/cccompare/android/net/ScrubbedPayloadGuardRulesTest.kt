@@ -5,6 +5,10 @@ import app.cccompare.core.parsing.template.Normalization
 import java.io.File
 import kotlin.random.Random
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -14,60 +18,53 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The last check before text leaves the phone must be at least as strict as the server's (api/openapi.yaml,
- * POST /v1/templates/generate, 422 unscrubbed_text): the server also refuses a currency marker followed by a digit,
- * an e-mail or UPI id, and a link. Text the server would refuse has already left the phone by the time it refuses,
- * so the phone must refuse it first. All messages here are synthetic.
+ * The last check before text leaves the phone applies the same rule file as the server (docs/specs/scrub-check.md,
+ * D68): the shared fixtures prove both reach the same verdict, rule and reason. All messages here are synthetic.
  */
 class ScrubbedPayloadGuardRulesTest {
 
     private fun refused(text: String) = !ScrubbedPayloadGuard.isSendable("TSTBNK", text)
 
-    @Test
-    fun refusesWhatTheServerRefusesAsUnscrubbed() {
-        val unscrubbed = listOf(
-            // Currency marker followed by a digit: an amount the scrubber missed, even below four digits.
-            "Rs.500 debited from A/c XX{ACCT}",
-            "Rs 75 spent at {MERCHANT}",
-            "INR 99.50 credited",
-            "inr 5 debited",
-            "₹ 120 paid to {NAME}",
-            "₹7 cashback",
-            "paid RS.250 today",
-            // E-mail address or UPI id.
-            "Rs.{AMT} sent to someone@ybl on {DATE:dd-MM-yy}",
-            "write to help.desk@example on {DATE:dd-MM-yy}",
-            // Links can carry a personal token.
-            "Track at https://ex.example/t/abc",
-            "Track at HTTP://ex.example/t",
-            "visit www.example.test for {MERCHANT}",
-        )
-        for (t in unscrubbed) assertTrue("must refuse: $t", refused(t))
-    }
+    // ------------------------------------------------------------------- the shared fixtures (docs/specs/fixtures/scrub)
+
+    private val specs: File = generateSequence(File("").absoluteFile) { it.parentFile }
+        .map { File(it, "docs/specs") }
+        .first { File(it, "scrub-check/scrub-check.json").isFile }
 
     @Test
-    fun acceptsTextThatOnlyResemblesThoseShapes() {
-        val fine = listOf(
-            "Rs.{AMT} spent on card XX{CARD4} at {MERCHANT}",
-            "INR {AMT} debited. Avl Bal INR {BAL}",
-            "₹{AMT} sent to {VPA}",
-            "Hrs 5 left", // "rs" inside a word is not a currency marker
-            "Mail {EMAIL} or visit {URL}",
-            "call 180 for help",
-            "Pay @ counter 12",
-            "3 EMIs of Rs.{AMT} each",
-        )
-        for (t in fine) assertNull("must accept: $t", ScrubbedPayloadGuard.problem("TSTBNK", t))
+    fun theRulesComeFromTheSpecFile() {
+        val packaged = ScrubbedPayloadGuard::class.java.classLoader!!.getResourceAsStream("scrub-check.json")!!.use { it.readBytes() }
+        assertTrue("the packaged scrub-check.json is not docs/specs/scrub-check/scrub-check.json",
+            packaged.contentEquals(File(specs, "scrub-check/scrub-check.json").readBytes()))
     }
 
+    /** Every shared fixture; the Go check (api/internal/scrubcheck) runs the same files and must agree. */
     @Test
-    fun refusesEveryLineBreakAndSpaceCharacterTheCanonicalTextRemoves() {
-        // template-format.md 5.2, the set W, other than U+0020. Java's isWhitespace misses U+0085, U+00A0, U+2007 and U+202F.
-        val w = listOf(0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x85, 0xA0, 0x1680) + (0x2000..0x200A) + listOf(0x2028, 0x2029, 0x202F, 0x205F, 0x3000)
-        for (cp in w) {
-            val t = "Rs.{AMT}" + String(Character.toChars(cp)) + "spent"
-            assertTrue("U+%04X must be refused".format(cp), refused(t))
+    fun conformanceFixtures() {
+        val files = File(specs, "fixtures/scrub").listFiles { f -> f.name.endsWith(".json") }!!.sortedBy { it.name }
+        assertTrue(files.size >= 3)
+        val seen = HashSet<String>()
+        var n = 0
+        for (f in files) {
+            for ((i, el) in Json.parseToJsonElement(f.readText()).jsonObject["cases"]!!.jsonArray.withIndex()) {
+                val c = el.jsonObject
+                val base = c["text"]!!.jsonPrimitive.content
+                val text = c["repeat"]?.jsonPrimitive?.int?.let { base.repeat(it) } ?: base
+                val v = ScrubbedPayloadGuard.check(text)
+                val where = "${f.name}[$i] ${text.take(60)}"
+                when (c["expect"]!!.jsonPrimitive.content) {
+                    "accept" -> assertNull("$where: want accept, got $v", v)
+                    else -> {
+                        assertEquals(where, c["rule"]!!.jsonPrimitive.content, v?.ruleId)
+                        assertEquals(where, c["reason"]!!.jsonPrimitive.content, v?.reason)
+                    }
+                }
+                v?.let { seen += it.ruleId }
+                n++
+            }
         }
+        assertEquals("every rule has a fixture it refuses", ScrubbedPayloadGuard.rules.ruleIds.toSet(), seen)
+        assertTrue(n > 100)
     }
 
     @Test
@@ -75,6 +72,19 @@ class ScrubbedPayloadGuardRulesTest {
         for (t in listOf("Rs.500 debited", "card 4821 used", "pay x@ybl", "go https://e.example/abcd", "a\u00A0b")) {
             val reason = ScrubbedPayloadGuard.problem("TSTBNK", t)!!
             assertFalse(reason, reason.contains("500") || reason.contains("4821") || reason.contains("x@ybl") || reason.contains("e.example"))
+        }
+    }
+
+    @Test
+    fun badRuleFilesAreRefusedNotSkipped() {
+        val rule = """{"id":"a","kind":"reject_match","pattern":"x","reason":"unscrubbed_text","message":"m"}"""
+        for (bad in listOf(
+            """{"format_version":2,"pattern_input":[],"rules":[$rule]}""",
+            """{"format_version":1,"pattern_input":["lowercase"],"rules":[$rule]}""",
+            """{"format_version":1,"pattern_input":[],"rules":[{"id":"a","kind":"fuzzy","reason":"r","message":"m"}]}""",
+            """{"format_version":1,"pattern_input":[],"rules":[]}""",
+        )) {
+            assertTrue(bad, runCatching { ScrubRules.parse(bad) }.isFailure)
         }
     }
 
@@ -114,18 +124,46 @@ class ScrubbedPayloadGuardRulesTest {
         }
     }
 
+    /**
+     * docs/specs/fixtures/scrub/generated.json: the first [CORPUS] generated messages and their scrubbed forms, with
+     * this interpreter's verdicts. The Go tests assert the same verdicts from the same file, so the 3000-message
+     * differential reaches both sides through the shared rules. Regenerate with UPDATE_SCRUB_FIXTURES=1
+     * (`UPDATE_SCRUB_FIXTURES=1 ./gradlew --no-daemon :app:testDebugUnitTest --tests '*ScrubbedPayloadGuardRulesTest*'`).
+     */
     @Test
-    fun longestDigitRunCountsCodePointsAcrossScripts() {
-        assertEquals(0, ScrubbedPayloadGuard.longestDigitRun(""))
-        assertEquals(4, ScrubbedPayloadGuard.longestDigitRun("12३४"))
-        assertEquals(3, ScrubbedPayloadGuard.longestDigitRun("12 345"))
-        // Mathematical bold digits are outside the BMP (two chars each) and are still digits.
-        val bold = (0..3).joinToString("") { String(Character.toChars(0x1D7CE + it)) }
-        assertEquals(4, ScrubbedPayloadGuard.longestDigitRun(bold))
-        assertTrue(refused("ref $bold"))
+    fun generatedCorpusFixtureIsCurrent() {
+        val rnd = Random(20261223)
+        val cases = ArrayList<String>()
+        for (i in 0 until CORPUS) {
+            val sms = Generated.message(rnd, i)
+            val scrubbed = scrubber.scrub(sms).scrubbedText
+            val v = ScrubbedPayloadGuard.check(sms)!!
+            cases += caseJson(sms, v.ruleId, v.reason)
+            cases += caseJson(scrubbed, null, null)
+        }
+        val content = "{\n  \"fixture_format\": 1,\n  \"name\": \"generated\",\n" +
+            "  \"description\": \"Generated by app ScrubbedPayloadGuardRulesTest.generatedCorpusFixtureIsCurrent: synthetic bank-like " +
+            "messages (refused) and their RuleScrubber output (accepted). Do not edit by hand.\",\n" +
+            "  \"cases\": [\n    " + cases.joinToString(",\n    ") + "\n  ]\n}\n"
+        val file = File(specs, "fixtures/scrub/generated.json")
+        if (System.getenv("UPDATE_SCRUB_FIXTURES") == "1") file.writeText(content)
+        assertTrue("${file.path} is stale: regenerate it (see this test's comment)", file.isFile && file.readText() == content)
     }
 
+    private fun caseJson(text: String, rule: String?, reason: String?): String = buildJsonObject {
+        put("text", text)
+        put("expect", if (rule == null) "accept" else "reject")
+        if (rule != null) {
+            put("rule", rule)
+            put("reason", reason)
+        }
+    }.toString()
+
     /** Synthetic bank-like messages; every value is invented. */
+    private companion object {
+        const val CORPUS = 300
+    }
+
     private object Generated {
         private val merchants = listOf("ACME STORE", "BLUE KETTLE CAFE", "SAMPLE MART", "TEST TRAVELS")
         private val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")

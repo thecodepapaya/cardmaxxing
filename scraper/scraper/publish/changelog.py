@@ -47,6 +47,9 @@ class Explanation:
 
     reason: str
     citation: dict[str, Any] | None
+    # Appended to the entry's summary, e.g. "Confirmed by owner review." for a change
+    # that rests on the owner's review page rather than on a cited fact.
+    note: str | None = None
 
 
 def _item_key(collection: str, item: dict) -> tuple:
@@ -128,11 +131,16 @@ def explain(
     out = []
     for e in entries:
         ex = explanations.get((e["entity"], e["id"]))
+        summary = e["summary"]
+        if ex and ex.note:
+            summary = f"{summary} {ex.note}"
+            if len(summary) > 280:
+                summary = summary[:277] + "..."
         entry = {
             "op": e["op"],
             "entity": e["entity"],
             "id": e["id"],
-            "summary": e["summary"],
+            "summary": summary,
         }
         if "fields" in e:
             entry["fields"] = e["fields"]

@@ -107,7 +107,7 @@ func TestCheckScrubbedProperty(t *testing.T) {
 	}
 }
 
-func TestCheckLengthCountsCodePoints(t *testing.T) {
+func TestCheckTextCountsCodePoints(t *testing.T) {
 	cases := []struct {
 		s    string
 		want textProblem
@@ -117,10 +117,12 @@ func TestCheckLengthCountsCodePoints(t *testing.T) {
 		{strings.Repeat("₹", MaxTextCodePoints), textOK}, // 3 bytes each
 		{strings.Repeat("😀", MaxTextCodePoints), textOK}, // 4 bytes each
 		{strings.Repeat("₹", MaxTextCodePoints+1), textTooLong},
-		{"", textOK},
+		{"", textUnscrubbed}, // rule empty; the handler answers 400 before this
+		{" ", textUnscrubbed},
+		{"Rs.{AMT}\u00a0spent", textUnscrubbed}, // rule non_canonical_space
 	}
 	for _, c := range cases {
-		if got := checkLength(c.s); got != c.want {
+		if got := checkText(c.s); got != c.want {
 			t.Errorf("len %d runes: got %q, want %q", len([]rune(c.s)), got, c.want)
 		}
 	}
@@ -137,6 +139,8 @@ func TestUnscrubbedTextNeverLeavesTheServer(t *testing.T) {
 		reqBody("AUBANK", "Paid to someone@okbank", ""),
 		reqBody("AUBANK", "Open https://example.com/t/abc", ""),
 		reqBody("AUBANK", "Card XX４８２１", ""),
+		reqBody("AUBANK", "Rs.{AMT}\u00a0spent", ""),
+		reqBody("AUBANK", "Rs.{AMT}\nspent", ""),
 		`{"sender_id":"AUBANK","scrubbed_text":"Card XX\u0034\u0038\u0032\u0031 used"}`,
 	}
 	for _, b := range bodies {

@@ -115,7 +115,12 @@ android {
 
     // ML Kit GenAI Prompt adapter (Gemini Nano through AICore) for the llm package.
     sourceSets {
-        named("main") { kotlin.srcDir("src/mlkit/kotlin") }
+        named("main") {
+            kotlin.srcDir("src/mlkit/kotlin")
+            // The shared scrubbed-text rules (docs/specs/scrub-check.md, D68), packaged as the Java resource
+            // scrub-check.json and read by net/ScrubbedPayloadGuard. The directory holds only that file.
+            resources.srcDir("../../docs/specs/scrub-check")
+        }
         // The published catalog test vectors (signed with the test key), read by the instrumented tests as assets.
         named("androidTest") { assets.srcDir("../../docs/specs/fixtures") }
     }

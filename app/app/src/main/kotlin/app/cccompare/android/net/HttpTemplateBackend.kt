@@ -23,6 +23,7 @@ class HttpTemplateBackend(
      * throws [UnscrubbedPayloadError] (never turned into a result) if the text could carry personal data.
      */
     override suspend fun requestTemplate(request: TemplateRequest): TemplateBackendResult {
+        ScrubbedPayloadGuard.preload()
         ScrubbedPayloadGuard.assertSendable(request.senderKey, request.scrubbedText)
         val body = GenerateTemplateRequest(request.senderKey, request.scrubbedText, request.detectedType)
         val r = try {

@@ -12,6 +12,12 @@ except a `lounge_match_ambiguous` conflict. A reviewer maps it (`map-lounge` ins
 Link rows (programme_lounges, card_programmes) follow the published facts: before a fact's
 row is written, rows left by other facts of the same entity are synchronised (truncated
 facts shorten their row, superseded or rejected facts lose it).
+
+Owner decisions (migration 0003) are never overridden silently. A fact that lands on a
+row the owner confirmed, with the same period (and, for a card programme, the same rule
+series), attaches to it; any other fact that overlaps a row carrying an owner decision
+(a different period or series, or a row the owner rejected) leaves the row alone and opens
+an ``owner_review_disagrees`` conflict whose detail starts ``<table>:<row id>;``.
 """
 
 from __future__ import annotations
@@ -269,12 +275,17 @@ class _Stage:
             return
         self._sync_other_facts(table, fact)
         where = " AND ".join(f"{k} = %s" for k in keys)
+        series_col = ", rule_series" if table == "card_programmes" else ""
         self.cur.execute(
-            f"SELECT id, fact_id, effective_from, effective_to FROM {table} WHERE {where} ORDER BY id",
+            f"SELECT id, fact_id, effective_from, effective_to, owner_decision{series_col}"
+            f" FROM {table} WHERE {where} ORDER BY id",
             tuple(keys.values()),
         )
         rows = self.cur.fetchall()
-        target = next((r for r in rows if r["fact_id"] == fact["id"]), None) or next(
+        target = next((r for r in rows if r["fact_id"] == fact["id"]), None)
+        if target is None and self._owner_rows_block(table, rows, fact, start, end, extra):
+            return
+        target = target or next(
             (r for r in rows if _overlaps(r["effective_from"], r["effective_to"], start, end)), None
         )
         sets = {"effective_from": start, "effective_to": end, "fact_id": fact["id"], **extra}
@@ -289,6 +300,48 @@ class _Stage:
         marks = ", ".join(["%s"] * len(cols))
         self.cur.execute(f"INSERT INTO {table} ({names}) VALUES ({marks})", tuple(cols.values()))
 
+    def _owner_rows_block(
+        self,
+        table: str,
+        rows: list[dict],
+        fact: dict,
+        start: date | None,
+        end: date | None,
+        extra: dict[str, Any],
+    ) -> bool:
+        """Handle rows carrying an owner decision that the fact overlaps. Returns True when
+        the fact must not be written the normal way (it attached, or a conflict opened)."""
+        owned = [
+            r for r in rows
+            if r["owner_decision"] is not None and r["fact_id"] is None
+            and _overlaps(r["effective_from"], r["effective_to"], start, end)
+        ]  # fmt: skip
+        if not owned:
+            return False
+        if len(owned) == 1:
+            r = owned[0]
+            same = (
+                r["owner_decision"] == "confirmed"
+                and (r["effective_from"], r["effective_to"]) == (start, end)
+                and all(r.get(k) == v for k, v in extra.items())
+            )
+            if same:
+                self.cur.execute(
+                    f"UPDATE {table} SET fact_id = %s WHERE id = %s", (fact["id"], r["id"])
+                )
+                return True
+        r = owned[0]
+        said = ", ".join(f"{k} {v}" for k, v in extra.items())
+        theirs = ", ".join(f"{k} {r.get(k)}" for k in extra)
+        self._conflict(
+            fact["id"], "owner_review_disagrees",
+            f"{table}:{r['id']}; owner {r['owner_decision']} "
+            f"[{_fmt(r['effective_from'])}, {_fmt(r['effective_to'])})"
+            f"{' ' + theirs if theirs else ''}; fact says [{_fmt(start)}, {_fmt(end)})"
+            f"{' ' + said if said else ''}",
+        )  # fmt: skip
+        return True
+
     def _sync_other_facts(self, table: str, fact: dict[str, Any]) -> None:
         """Bring rows written for other facts of the same entity in line with those facts as
         they are now: published (possibly truncated) -> their current dates; superseded or
@@ -296,7 +349,7 @@ class _Stage:
         self.cur.execute(
             f"""
             SELECT t.id, t.effective_from AS row_from, t.effective_to AS row_to,
-                   f.status, f.effective_from, f.effective_to
+                   t.owner_decision, f.status, f.effective_from, f.effective_to
               FROM {table} t JOIN extracted_facts f ON f.id = t.fact_id
              WHERE f.entity_type = %s AND f.entity_id = %s AND f.field = %s AND f.id <> %s
              ORDER BY t.id
@@ -304,7 +357,10 @@ class _Stage:
             (fact["entity_type"], fact["entity_id"], fact["field"], fact["id"]),
         )
         for r in self.cur.fetchall():
-            if r["status"] in ("superseded", "rejected"):
+            if r["status"] in ("superseded", "rejected") and r["owner_decision"] is not None:
+                # The row was the owner's before the fact attached: it goes back to them.
+                self.cur.execute(f"UPDATE {table} SET fact_id = NULL WHERE id = %s", (r["id"],))
+            elif r["status"] in ("superseded", "rejected"):
                 self.cur.execute(f"DELETE FROM {table} WHERE id = %s", (r["id"],))
             elif r["status"] == "published" and (
                 (r["row_from"], r["row_to"]) != (r["effective_from"], r["effective_to"])
@@ -324,3 +380,7 @@ def _overlaps(
     a_end = a_to or date.max
     b_end = b_to or date.max
     return a_start < b_end and b_start < a_end
+
+
+def _fmt(d: date | None) -> str:
+    return d.isoformat() if d is not None else "open"
