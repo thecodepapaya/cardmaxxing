@@ -143,6 +143,9 @@ object Format {
         return "$base ${last4(i.last4)}"
     }
 
+    /** A card's series-colour seed (its instrument id), shared by its glyph, breakdown bar and lounge swatch. */
+    fun cardSeries(id: app.cccompare.core.model.InstrumentId): Int = id.value.hashCode()
+
     /** The one way the app writes masked digits in text: `x7720`. A `CardGlyph` shows the bare digits instead. */
     fun last4(digits: String): String = "x$digits"
 

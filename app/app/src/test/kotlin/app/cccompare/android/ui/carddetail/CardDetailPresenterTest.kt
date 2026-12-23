@@ -37,7 +37,7 @@ class CardDetailPresenterTest {
     @Test fun statedBillDueTodayWithMinimumPaid() {
         val s = CardDetailSamples.credit
         assertEquals("Northwind Aurora Credit", s.title)
-        assertEquals("Credit card · Northwind · •• 4401", s.subtitle)
+        assertEquals("Credit card · Northwind", s.subtitle)
         val c = s.cycle!!
         assertEquals(PaymentStanding.MINIMUM_PAID, c.standing)
         assertEquals(DueUrgency.SOON, c.urgency)
@@ -77,7 +77,7 @@ class CardDetailPresenterTest {
         assertFalse(noCatalog.needsMapping)
         assertTrue(noCatalog.benefits.isEmpty())
         assertEquals("Credit card", noCatalog.title)
-        assertEquals("•• 4401", noCatalog.subtitle)
+        assertEquals("", noCatalog.subtitle)
 
         val unmapped = CardDetailSamples.unmapped
         assertTrue(unmapped.needsMapping)

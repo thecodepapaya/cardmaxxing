@@ -1,6 +1,7 @@
 package app.cccompare.android.net
 
 import app.cccompare.core.parsing.scrub.RuleScrubber
+import app.cccompare.core.parsing.scrub.ScrubRules
 import app.cccompare.core.parsing.template.Normalization
 import java.io.File
 import kotlin.random.Random

@@ -197,7 +197,7 @@ object HomePresenter {
                     until = "until " + Format.date(c.periodEnd, today),
                     why = why,
                     last4 = last4,
-                    shortName = if (last4.isNotEmpty()) compactName(c.instrumentId, name, names).removeSuffix(" x$last4") else name,
+                    shortName = if (last4.isNotEmpty()) names.short(c.instrumentId) else name,
                     reason = noWidow(reasonOf(why).substringBefore(" (")),
                     usage = usageOf(why),
                     availableUnit = shortNoun(t.benefitType, c.available),
@@ -361,7 +361,7 @@ object HomePresenter {
         val compact = compactName(r.instrumentId, r.instrumentName, names)
         return HomeBalanceRow(
             instrumentId = r.instrumentId,
-            instrumentName = if (isCard && last4.isNotEmpty()) compact.removeSuffix(" x$last4") else keepLast4(compact),
+            instrumentName = if (isCard && last4.isNotEmpty()) names.short(r.instrumentId) else keepLast4(compact),
             label = r.label,
             amount = r.amount,
             provenance = r.provenance,
@@ -430,10 +430,7 @@ object HomePresenter {
      */
     internal fun compactName(id: InstrumentId, name: String, names: Names): String {
         val i = names.instrument(id) ?: return name
-        val product = names.product(i.productId)?.shortName ?: return name
-        val issuer = names.issuer(i.issuerId)?.shortName ?: return name
-        if (name != "$product x${i.last4}" || !product.startsWith("$issuer ")) return name
-        return product.removePrefix("$issuer ") + " x" + i.last4
+        return if (name == names.of(i)) names.shortWithDigits(id) else name
     }
 
     /** The reason part of an entitlement explanation (`… on {card}: {reason}`), capitalised; the whole text otherwise. */

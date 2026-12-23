@@ -87,7 +87,7 @@ fun RowsPage() = Page {
             "$name x$last4",
             supporting = if (last4 == "7720") "Choose which card this is" else "Northwind Bank · Credit card",
             supportingColor = if (last4 == "7720") CcTheme.colors.warning else androidx.compose.ui.graphics.Color.Unspecified,
-            leading = { CardGlyph(last4, name) },
+            leading = { CardGlyph(last4, app.cccompare.core.model.InstrumentId(name)) },
             onClick = {},
         )
     }

@@ -297,39 +297,12 @@ private fun NewCardRow(row: InstrumentRow, catalogReady: Boolean, onClick: () ->
  */
 @Composable
 private fun Leading(row: InstrumentRow, blank: Boolean = false) {
-    val spoken = Modifier.clearAndSetSemantics { contentDescription = "ending ${row.last4.toCharArray().joinToString(" ")}" }
-    val density = LocalDensity.current
     Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
         if (row.kind == InstrumentKind.BANK_ACCOUNT) {
-            IconTile(CcIcons.Bank, spoken, size = 40.dp)
+            IconTile(CcIcons.Bank, Modifier.clearAndSetSemantics { contentDescription = "ending ${row.last4.toCharArray().joinToString(" ")}" }, size = 40.dp)
         } else {
-            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
-                if (blank) BlankCardGlyph(row.last4, spoken) else CardGlyph(row.last4, seed = row.id.value, modifier = spoken)
-            }
+            CardGlyph(row.last4, row.id, blank = blank)
         }
-    }
-}
-
-/** Card face with no colour: outlined, digits in muted ink. Used only for hidden cards, which are out of totals. */
-@Composable
-private fun BlankCardGlyph(last4: String, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(6.dp)
-    Box(
-        modifier
-            .size(width = 44.dp, height = 30.dp)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), shape),
-        contentAlignment = Alignment.BottomEnd,
-    ) {
-        Text(
-            last4,
-            Modifier.padding(end = 5.dp, bottom = 3.dp),
-            style = CcTheme.numbers.small.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize, lineHeight = MaterialTheme.typography.labelSmall.fontSize),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Clip,
-        )
     }
 }
 

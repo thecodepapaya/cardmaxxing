@@ -1,6 +1,15 @@
 package app.cccompare.android.ui.design
 
 import androidx.compose.foundation.background
+import app.cccompare.core.model.InstrumentId
+import app.cccompare.android.ui.format.Format
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -254,26 +262,48 @@ fun Monogram(name: String, modifier: Modifier = Modifier) {
 
 private fun Color.darken(): Color = Color(red * 0.8f, green * 0.8f, blue * 0.8f, alpha)
 
+/** The series colour of a card: one seed (the instrument id) for its glyph, breakdown bar and lounge swatch. */
+@Composable
+@ReadOnlyComposable
+fun cardColor(id: InstrumentId): Color = CcTheme.colors.series[Math.floorMod(Format.cardSeries(id), CcTheme.colors.series.size)]
+
 /**
- * A small card face (40x28dp) with the last four digits, coloured by [seed]. Leads card rows on Cards and Home.
+ * A small card face (44x30dp, flat colour, no gradient) with the last four digits, coloured by the instrument id
+ * ([cardColor]) so a card has the same colour on every screen. [blank] draws the uncoloured outline used for a card
+ * still waiting for its product, or hidden. The digits are part of the picture: they keep their size at large font
+ * scales (the name beside them carries the number for people who need larger text). TalkBack hears "ending 4 4 0 1".
  */
 @Composable
-fun CardGlyph(last4: String, seed: String, modifier: Modifier = Modifier) {
-    val series = CcTheme.colors.series
-    val base = series[Math.floorMod(seed.hashCode(), series.size)]
-    val top = if (CcTheme.colors.isDark) base.copy(alpha = 0.9f) else base
+fun CardGlyph(last4: String, id: InstrumentId, modifier: Modifier = Modifier, blank: Boolean = false) {
+    val shape = RoundedCornerShape(6.dp)
+    val digits = last4.ifEmpty { "••••" }
+    val face = if (blank) {
+        Modifier.background(MaterialTheme.colorScheme.surfaceContainer).border(Sizes.hairline, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), shape)
+    } else {
+        Modifier.background(cardColor(id))
+    }
+    val density = LocalDensity.current
     Box(
         modifier
+            .clearAndSetSemantics { if (last4.isNotEmpty()) contentDescription = "ending " + last4.toCharArray().joinToString(" ") }
             .size(width = 44.dp, height = 30.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(Brush.linearGradient(listOf(top, top.darken()))),
+            .clip(shape)
+            .then(face),
         contentAlignment = Alignment.BottomEnd,
     ) {
-        Text(
-            last4,
-            Modifier.padding(end = 5.dp, bottom = 3.dp),
-            style = CcTheme.numbers.small.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize, lineHeight = MaterialTheme.typography.labelSmall.fontSize),
-            color = if (CcTheme.colors.isDark) Color(0xFF0C0E11) else Color.White,
-        )
+        CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+            Text(
+                digits,
+                Modifier.padding(end = 5.dp, bottom = 3.dp),
+                style = CcTheme.numbers.small.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize, lineHeight = MaterialTheme.typography.labelSmall.fontSize),
+                color = when {
+                    blank -> MaterialTheme.colorScheme.onSurfaceVariant
+                    CcTheme.colors.isDark -> MaterialTheme.colorScheme.background
+                    else -> Color.White
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Clip,
+            )
+        }
     }
 }

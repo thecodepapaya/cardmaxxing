@@ -179,7 +179,7 @@ object SpendPresenter {
      * A card's series colour: the same index [app.cccompare.android.ui.design.CardGlyph] derives from its seed (the
      * instrument id), so a card's breakdown dot matches its card face on Cards and Settings.
      */
-    fun cardSeries(id: InstrumentId): Int = id.value.hashCode()
+    fun cardSeries(id: InstrumentId): Int = Format.cardSeries(id)
 
     private fun rows(map: Map<String, Long>, seriesOf: (String) -> Int, label: (String) -> String): List<AmountRow> {
         val positive = map.filterValues { it > 0 }
@@ -313,27 +313,11 @@ object SpendPresenter {
     }
 
     /**
-     * A card named the way people say it, with the last digits as everywhere else in the app: "Harbor x7720" ([medium]
-     * false, for rows that already carry a lot) or "Lakeshore Harbor x7720" ([medium], for the hero caption). A nickname
-     * wins; a bank account reads "Meridian x778" (or "Meridian account x778" with [medium]). The full catalog name stays
-     * in the card sheet.
+     * A card in text with no glyph beside it, by the app's one naming rule ([Names]): the short name with the digits
+     * ("Harbor Credit x7720") for rows, or the full name ("Lakeshore Harbor Credit x7720", [medium]) for the hero
+     * caption.
      */
-    fun cardLabel(names: Names, id: InstrumentId, medium: Boolean): String {
-        val i = names.instrument(id) ?: return names.of(id)
-        val tail = " x" + i.last4
-        i.nickname?.takeIf { it.isNotBlank() }?.let { return it + tail }
-        val issuer = names.issuerName(i)
-        val product = names.product(i.productId)?.shortName
-        if (i.kind == InstrumentKind.BANK_ACCOUNT || product == null) {
-            val kind = if (i.kind == InstrumentKind.BANK_ACCOUNT) "account" else Format.instrumentKind(i.kind).lowercase()
-            if (!medium && issuer != null && i.kind == InstrumentKind.BANK_ACCOUNT) return issuer + tail
-            return (if (issuer != null) "$issuer $kind" else kind.replaceFirstChar { it.uppercase() }) + tail
-        }
-        var core = if (issuer != null) product.removePrefix("$issuer ") else product
-        for (suffix in listOf(" Credit", " Debit", " Card")) core = core.removeSuffix(suffix)
-        if (core.isBlank()) core = product
-        return (if (medium && issuer != null && core != product) "$issuer $core" else core) + tail
-    }
+    fun cardLabel(names: Names, id: InstrumentId, medium: Boolean): String = if (medium) names.of(id) else names.shortWithDigits(id)
 
     private fun railOf(e: Event): Rail? = when (e) { is Spend -> e.rail; is Refund -> e.rail; else -> null }
     private fun categoryOf(e: Event): String? = when (e) { is Spend -> e.category; is Refund -> e.category; else -> null }

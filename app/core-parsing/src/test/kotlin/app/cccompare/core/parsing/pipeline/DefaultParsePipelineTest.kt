@@ -508,5 +508,9 @@ class DefaultParsePipelineTest {
     fun `upload guard`() {
         assertTrue(DefaultParsePipeline.safeToUpload(ScrubResult("Rs.{AMT} on card {CARD4} at 123", emptyList())))
         assertFalse(DefaultParsePipeline.safeToUpload(ScrubResult("card 4821", emptyList())))
+        // The shared rules (docs/specs/scrub-check.md), not just ASCII digit runs.
+        assertFalse(DefaultParsePipeline.safeToUpload(ScrubResult("card XX४८२१", emptyList())))
+        assertFalse(DefaultParsePipeline.safeToUpload(ScrubResult("Rs.500 sent to x@ybl", emptyList())))
+        assertFalse(DefaultParsePipeline.safeToUpload(ScrubResult("Rs.{AMT}\u00A0spent", emptyList())))
     }
 }

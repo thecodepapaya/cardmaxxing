@@ -35,6 +35,7 @@ import app.cccompare.android.theme.CcTheme
 import app.cccompare.android.theme.Sizes
 import app.cccompare.android.theme.Spacing
 import app.cccompare.android.ui.common.GateRow
+import app.cccompare.android.ui.design.cardColor
 import app.cccompare.android.ui.design.AnimatedCount
 import app.cccompare.android.ui.design.BenefitCard
 import app.cccompare.android.ui.design.CcIcons
@@ -233,7 +234,7 @@ internal fun LoungeListRow(row: LoungeRow, modifier: Modifier = Modifier) {
 @Composable
 private fun AccessChip(a: LoungeAccess) {
     val colors = CcTheme.colors
-    val swatch = colors.series[Math.floorMod(a.instrumentId.value.hashCode(), colors.series.size)]
+    val swatch = cardColor(a.instrumentId)
     val open = (a.available ?: 0) > 0
     val spoken = listOfNotNull(a.cardName, a.availableText).joinToString(", ")
     Row(

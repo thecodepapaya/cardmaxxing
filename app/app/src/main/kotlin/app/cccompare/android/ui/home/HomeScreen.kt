@@ -486,15 +486,7 @@ private fun BalanceItem(b: HomeBalanceRow, onClick: () -> Unit) {
  */
 @Composable
 private fun Glyph(last4: String, id: InstrumentId) {
-    val density = LocalDensity.current
-    val digits = last4.ifEmpty { "••••" }
-    CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
-        CardGlyph(
-            digits,
-            seed = id.value,
-            modifier = Modifier.clearAndSetSemantics { if (last4.isNotEmpty()) contentDescription = "ending ${last4.toCharArray().joinToString(" ")}" },
-        )
-    }
+    CardGlyph(last4, id)
 }
 
 /** Every 44dp-wide leading item (card glyph, date badge) lines up; dividers start after it. */

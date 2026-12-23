@@ -81,20 +81,20 @@ class SpendPresenterTest {
     }
 
     @Test fun merchantNamesReadAsWordsButAcronymsStay() {
-        assertEquals("Blue Kettle Cafe", SpendPresenter.displayMerchant("BLUE KETTLE CAFE"))
-        assertEquals("Spice Route KFC", SpendPresenter.displayMerchant("SPICE ROUTE KFC"))
-        assertEquals("Store 24X7", SpendPresenter.displayMerchant("STORE 24X7"))
-        assertEquals("Threads And Co", SpendPresenter.displayMerchant("THREADS AND CO"))
-        assertEquals("Already Mixed", SpendPresenter.displayMerchant("Already Mixed"))
+        assertEquals("Blue Kettle Cafe", app.cccompare.android.ui.format.Format.merchant("BLUE KETTLE CAFE"))
+        assertEquals("Spice Route KFC", app.cccompare.android.ui.format.Format.merchant("SPICE ROUTE KFC"))
+        assertEquals("Store 24X7", app.cccompare.android.ui.format.Format.merchant("STORE 24X7"))
+        assertEquals("Threads And Co", app.cccompare.android.ui.format.Format.merchant("THREADS AND CO"))
+        assertEquals("Already Mixed", app.cccompare.android.ui.format.Format.merchant("Already Mixed"))
     }
 
     @Test fun filterLabelsAndChoices() {
         val s = build(SpendFilters(instrumentId = f.HARBOR, rail = Rail.UPI))
-        assertEquals("Harbor x7720", s.cardLabel)
-        assertEquals("UPI on Lakeshore Harbor x7720 · 1 – 23 Dec · 1 spend", s.heroCaption)
-        assertEquals("Meridian account x778", SpendPresenter.cardLabel(app.cccompare.android.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = true))
-        assertEquals("Meridian x778", SpendPresenter.cardLabel(app.cccompare.android.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = false))
-        assertEquals("Harbor x7720", build().byCard.first { it.key == f.HARBOR.value }.label)
+        assertEquals("Harbor Credit x7720", s.cardLabel)
+        assertEquals("UPI on Lakeshore Harbor Credit x7720 · 1 – 23 Dec · 1 spend", s.heroCaption)
+        assertEquals("Meridian bank account x778", SpendPresenter.cardLabel(app.cccompare.android.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = true))
+        assertEquals("Meridian bank account x778", SpendPresenter.cardLabel(app.cccompare.android.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = false))
+        assertEquals("Harbor Credit x7720", build().byCard.first { it.key == f.HARBOR.value }.label)
         assertEquals("Northwind credit card x9087", SpendPresenter.cardLabel(app.cccompare.android.ui.common.Names(f.catalog, f.instruments), f.NEW_CARD, medium = false))
         assertEquals("UPI", s.railLabel)
         assertTrue(s.filtered)

@@ -178,7 +178,7 @@ object CardsPresenter {
                 needsMapping = needs,
                 archived = i.archived,
                 mappingOptions = if (needs) mappingOptions(i, catalog) else emptyList(),
-                title = name.removeSuffix(" x${i.last4}"),
+                title = names.full(i),
                 last4 = i.last4,
                 issuer = issuer,
                 detail = detail,

@@ -399,41 +399,10 @@ private fun CycleCard(c: CycleRow, onEdit: () -> Unit, onUseEstimate: () -> Unit
     }
 }
 
-/**
- * The same glyph rule as the Cards screen: a card with a catalog product gets its coloured face, one still waiting
- * for a product gets the uncoloured outline. The digits keep their size at large font scales (the name beside them
- * carries the number for people who need larger text) and read as "ending 9 0 8 7".
- */
+/** The card's glyph, in the colour it has on every screen (only hidden cards are drawn uncoloured). */
 @Composable
 private fun CycleGlyph(c: CycleRow) {
-    val spoken = Modifier.clearAndSetSemantics { contentDescription = "ending ${c.last4.toCharArray().joinToString(" ")}" }
-    val density = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
-        if (c.mapped) CardGlyph(c.last4, seed = c.instrumentId.value, modifier = spoken) else BlankCardGlyph(c.last4, spoken)
-    }
-}
-
-/** Card face with no colour: outlined, digits in muted ink. Mirrors the Cards screen's private glyph of the same name. */
-@Composable
-private fun BlankCardGlyph(last4: String, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(6.dp)
-    Box(
-        modifier
-            .size(width = 44.dp, height = 30.dp)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), shape),
-        contentAlignment = Alignment.BottomEnd,
-    ) {
-        Text(
-            last4,
-            Modifier.padding(end = 5.dp, bottom = 3.dp),
-            style = CcTheme.numbers.small.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize, lineHeight = MaterialTheme.typography.labelSmall.fontSize),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Clip,
-        )
-    }
+    CardGlyph(c.last4, c.instrumentId)
 }
 
 @Composable

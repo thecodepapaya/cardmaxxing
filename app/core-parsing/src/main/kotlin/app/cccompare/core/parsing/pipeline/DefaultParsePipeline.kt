@@ -29,6 +29,7 @@ import app.cccompare.core.ports.OnDeviceLlm
 import app.cccompare.core.ports.ParseMode
 import app.cccompare.core.ports.ParseOutcome
 import app.cccompare.core.ports.ParsePipeline
+import app.cccompare.core.parsing.scrub.ScrubRules
 import app.cccompare.core.ports.ScrubResult
 import app.cccompare.core.ports.Scrubber
 import app.cccompare.core.ports.SenderFilter
@@ -52,8 +53,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * 4. Store the RawSms with status PENDING.
  * 5. On-device LLM when [OnDeviceLlm.availability] is AVAILABLE, then the literal-presence [ExtractionGuard] on every
  *    extracted value -> Parsed(ON_DEVICE_LLM). Rejected or failed output is discarded.
- * 6. Not in REPARSE: scrub, refuse to upload if a run of 4 or more ASCII digits survives, ask [UploadConsent], ask the
- *    [TemplateBackend], test the returned template against the ORIGINAL message, then store it (D55) and parse.
+ * 6. Not in REPARSE: scrub, refuse to upload if the text fails the shared scrubbed-text check ([safeToUpload]), ask
+ *    [UploadConsent], ask the [TemplateBackend], test the returned template against the ORIGINAL message, then store it (D55) and parse.
  * 7. Otherwise the review queue, with the matching reason.
  *
  * Then [InstrumentResolver] (null queues INSTRUMENT_UNKNOWN) and [EventFactory]. A Parsed outcome stores the
@@ -339,8 +340,6 @@ class DefaultParsePipeline(
         /** Bump when the behaviour of this pipeline or the template engine changes (ParserVersion.pipeline). */
         const val PIPELINE_VERSION: Int = 1
 
-        private val FOUR_DIGITS = Regex("[0-9]{4}")
-
         /**
          * [TemplateLocalState.matched], except that a message received before the template was first stored leaves the
          * state as it is, so a backfilled match never moves the retirement reference before `firstSeenAt`.
@@ -348,7 +347,10 @@ class DefaultParsePipeline(
         internal fun TemplateLocalState.afterMatch(receivedAt: Instant): TemplateLocalState =
             if (receivedAt.isBefore(firstSeenAt)) this else matched(receivedAt)
 
-        /** The API rejects scrubbed text with a run of 4 or more ASCII digits; the phone refuses to send it at all. */
-        fun safeToUpload(result: ScrubResult): Boolean = !FOUR_DIGITS.containsMatchIn(result.scrubbedText)
+        /**
+         * The shared scrubbed-text check (docs/specs/scrub-check.md, D68), the same rules the app's last check before
+         * upload and the server apply. Text that fails it is queued for review and never offered for consent.
+         */
+        fun safeToUpload(result: ScrubResult): Boolean = ScrubRules.shared.check(result.scrubbedText) == null
     }
 }

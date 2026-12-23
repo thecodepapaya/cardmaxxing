@@ -427,9 +427,7 @@ private fun MonthSpendCard(spend: String, window: String?, modifier: Modifier = 
 @Composable
 private fun Identity(state: CardDetailUiState, modifier: Modifier = Modifier) {
     val digits = state.last4.takeIf { it.isNotEmpty() }
-    val text = remember(state.subtitle, digits) {
-        if (digits == null) state.subtitle else state.subtitle.removeSuffix("•• $digits").removeSuffix(" · ").trim()
-    }
+    val text = state.subtitle
     val spokenDigits = digits?.toCharArray()?.joinToString(" ")
     Row(
         modifier.fillMaxWidth().gutter().semantics(mergeDescendants = true) {},
@@ -441,7 +439,7 @@ private fun Identity(state: CardDetailUiState, modifier: Modifier = Modifier) {
         CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
             when {
                 state.kind == InstrumentKind.BANK_ACCOUNT -> IconTile(CcIcons.Bank, glyphModifier, size = 32.dp)
-                digits != null -> CardGlyph(digits, seed = state.id?.value ?: state.name, modifier = glyphModifier)
+                digits != null && state.id != null -> CardGlyph(digits, state.id)
             }
         }
         if (text.isNotEmpty()) {

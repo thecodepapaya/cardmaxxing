@@ -9,7 +9,6 @@ import app.cccompare.android.ui.common.Names
 import app.cccompare.android.ui.common.balanceRow
 import app.cccompare.android.ui.common.gateRow
 import app.cccompare.android.ui.format.Format
-import app.cccompare.android.ui.spend.SpendPresenter
 import app.cccompare.core.domain.DueStatus
 import app.cccompare.core.model.BalanceEstimate
 import app.cccompare.core.model.BenefitType
@@ -309,14 +308,14 @@ object CardDetailPresenter {
             .take(20).toList()
 
         val name = names.of(i)
-        val title = name.removeSuffix(" x${i.last4}")
+        val title = names.full(i)
         return CardDetailUiState(
             loading = false,
             id = id,
             name = name,
             title = title,
             // Without a catalog the title falls back to the kind ("Credit card"); do not say it twice.
-            subtitle = listOfNotNull(Format.instrumentKind(i.kind).takeIf { !it.equals(title, ignoreCase = true) }, names.issuerName(i), "•• ${i.last4}")
+            subtitle = listOfNotNull(Format.instrumentKind(i.kind).takeIf { !it.equals(title, ignoreCase = true) }, names.issuerName(i))
                 .joinToString(" · "),
             productName = product?.name,
             needsMapping = catalog != null && i.isCard && i.productId == null,
