@@ -49,7 +49,7 @@ system setting). Stored as `theme_mode` (a `ThemeMode` name) in the `ui` SharedP
   whenever the resolved theme changes; the change is live, no restart.
 - Screens read the choice through `LocalThemeController` (only Settings writes it). Previews and screenshots see Dark.
 - Switching between dark and light cross-fades the whole window (`ThemeCrossfade`, section 7.2), so there is no
-  harsh flash; the segmented pill slides on `snappy` underneath.
+  harsh flash; the segmented block slides on `snappy` underneath.
 
 ### 2.2 Roles
 
@@ -59,7 +59,7 @@ system setting). Stored as `theme_mode` (a `ThemeMode` name) in the `ui` SharedP
 | `CcTheme.colors.card` (surface 1) | `#101114` | `#FFFFFF` | Cards, grouped lists, sheets |
 | surfaceContainer (surface 2) | `#17181C` | `#ECECEF` | Inputs, tiles and chips inside a card, segmented track, skeleton base |
 | surfaceContainerHigh (surface 3) | `#1F2025` | `#E3E3E7` | Pressed/selected fills, secondary button, nav indicator, switch track off |
-| surfaceContainerHighest (surface 4) | `#292A30` | `#D8D8DD` | Snackbar, segmented pill |
+| surfaceContainerHighest (surface 4) | `#292A30` | `#D8D8DD` | Snackbar, segmented block |
 | `hairline` (outlineVariant) | `#1D1E23` | `#E4E4E8` | Dividers between rows inside a group only |
 | `edgeTop` → `edgeBottom` | white 9% → white 2% | `#E4E4E8` (solid) | The 1dp raised-surface edge (section 6) |
 | outline | `#5E616A` | `#8B8E96` | Input borders, radio rings, drag handle |
@@ -158,7 +158,7 @@ Tight and precise (D80). `Radii` (`theme/Tokens.kt`):
 
 | Token | Value | Use |
 |---|---|---|
-| `xs` | 2dp | Hairline marks: a message bubble's tail corner, the sheet handle, the segmented pill inside its track |
+| `xs` | 2dp | Hairline marks: a message bubble's tail corner, the sheet handle, the segmented block inside its track |
 | `sm` | 4dp | Controls (`ControlShape`): buttons, chips, segmented control, search field, status chips, icon-action press area is `md`; card glyph faces, skeleton lines |
 | `md` | 8dp | Tiles (`TileShape`): icon tiles, monograms, date badges, icon actions; inputs, banners, choice rows, card plates, message bubbles, snackbar |
 | `lg` | 12dp | Cards and grouped lists (`CardShape`) |
@@ -260,8 +260,8 @@ progress fills ~135ms after, so the eye lands on the figure as it settles. Leavi
 | Deal-in | `Modifier.dealIn()` (`CardPlate.kt`) | Once on attach during a burst: a card plate rises from 28dp below and 16dp left, turned −7° at 90% scale, and settles flat on `gentle` after 60ms. Against the shell's slide from the right it reads as the card being placed, and never crosses the text beside it. Card detail's header |
 | Disclosure | `DisclosureRow` (`Disclosure.kt`) + `AnimatedReveal` | Chevron turns over on `snappy`, toggle haptic; detail springs open below while the items below follow through the `ListFold` |
 | Pop-in | `Modifier.popIn()` | Once on attach during a burst: scale 0.6 → 1 on `bouncy`. Used by empty and error state glyphs |
-| Chip selection | `SelectChip`, `PickerChip` | Colours cross-fade in the draw phase; the pill sinks; tick haptic |
-| Segmented control | `SegmentedControl` | Raised pill slides to the choice on `snappy` |
+| Chip selection | `SelectChip`, `PickerChip` | Colours cross-fade in the draw phase; the chip sinks; tick haptic |
+| Segmented control | `SegmentedControl` | Raised block slides to the choice on `snappy` |
 | Sheets | `CcBottomSheet` / `SheetSurface` | Material's modal sheet motion, then title, body and actions enter in turn; tap haptic on open |
 | Snackbars | `CcSnackbar` in `ScreenScaffold` | The host's fade and scale |
 | Theme change | `ThemeCrossfade` + `rememberThemeCrossfadeState()` (`ui/design/ThemeCrossfade.kt`) | `MainActivity` draws the app through one `GraphicsLayer`. A change that flips dark/light grabs the current frame as a bitmap, applies the theme, and fades the old frame out over `LONG` on `Standard`: a dissolve, never a flash. Changes that keep the resolved theme (Dark → System on a dark phone) apply at once; skipped when animations are off |
@@ -282,29 +282,33 @@ progress fills ~135ms after, so the eye lands on the figure as it settles. Leavi
 Every screen is built from these. Names are the composables in `ui.design`.
 
 **Screen scaffold** (`ScreenScaffold`). Every screen. Edge to edge: the `LazyColumn` scrolls under a pinned top bar
-that covers the status bar. First item is the `LargeTitle` (32sp display, optional subtitle). When it scrolls away
-the title rises into the 56dp top bar and a 16dp scroll fade appears under the bar. Top-level screens: no back button,
-up to two `IconAction`s. Detail screens: pass `onBack`. Content goes in as list items with stable keys, and each
+that covers the status bar. First item is the `LargeTitle` (32sp display, optional subtitle; an optional `eyebrow`
+line above it holds the brand mark on the first onboarding page). Root (tab) screens have no back row: the title sits
+16dp under the status bar (plus its own 8dp), and the 56dp bar stays transparent until the title has scrolled away,
+then fills with the canvas and shows the collapsed title; while the title scrolls up it dissolves through a fade under
+the status bar. Detail screens pass `onBack` and keep the 56dp back row above the title. When the title scrolls away
+the title rises into the bar and a 16dp scroll fade appears under it. Content goes in as list items with stable keys, and each
 item's root modifier starts with `Modifier.animateItem()` (that is what gives it the staggered entrance); loading,
 empty and error states are items too, the loading one keyed `"loading"` (use `loadingItem()` or the same key). A `bottomBar` slot holds a sticky primary action (onboarding). Pass a `SnackbarHostState` for snackbars;
 they sit above the navigation bar. Never nest a vertically scrolling container inside the list.
 
 **Navigation bar** (shell, `AppNavigationBar`). Home, Benefits, Spend, Cards, Settings. Canvas colour, 68dp, a 16dp
-fade above it instead of a line. Selected: a surface-3 pill (60x34dp) behind the bold glyph that slides between tabs,
+fade above it instead of a line. Selected: a slanted surface-3 block (60x34dp, the brand lean) behind the bold glyph that slides between tabs,
 ink icon and label; others faint. Review and card detail hide the bar.
 
-**Section header** (`SectionTitle`, or `sectionHeader(key, title)` in a list). The `Overline` style: 12sp tracked
+**Section header** (`SectionTitle`, or `sectionHeader(key, title)` in a list). The `Overline` style: 11sp tracked
 capitals in the muted ink at the gutter, a heading for TalkBack, optional trailing text action ("See all"). Pass the
 title in sentence case; it is uppercased only when drawn (semantics keep the sentence-case text).
 
-**Card** (`CcCard`). Surface 1, 24dp corners, the raised-surface edge, 16dp padding. With `onClick` the whole card
+**Card** (`CcCard`). Surface 1, 12dp corners, the raised-surface edge, 16dp padding. With `onClick` the whole card
 is one target that sinks when pressed (with a tap haptic). One idea per card. Any custom raised surface uses
 `Modifier.raisedSurface(shape, color, onClick)`, never its own border.
 
 **List row** (`ListRow`, grouped with `CardGroup`). Leading tile (`IconTile`, `Monogram`, `CardGlyph`, `DateBadge`),
 headline (bodyLarge), up to two supporting lines (bodyMedium muted, then bodySmall faint), trailing amount or chip, or
 a chevron when it navigates. 2 to 8 rows go in a `CardGroup` with inset hairlines; longer lists are rows straight in
-the `LazyColumn`. Specialised rows: `TransactionRow`, `BalanceLine`, `DueLine`, `KeyValueRow`, `SwitchRow`,
+the `LazyColumn`, or `groupedItems` (one `GroupSlice` per row: looks like a `CardGroup`, each row keyed and animated;
+see "Grouped rows" in 7.2). Specialised rows: `TransactionRow`, `BalanceLine`, `DueLine`, `KeyValueRow`, `SwitchRow`,
 `BreakdownRow`, `StepRow`.
 
 **Stat tile** (`StatTile` in a `StatTileRow`, modifier `tile()`). Label, large tabular value, one supporting line.
@@ -335,41 +339,59 @@ rules as `BalanceLine`. Without a balance the second line is issuer and network;
 name ("Northwind Aurora Credit"), else issuer and kind ("Northwind credit card"); used on Card detail, Cards, sheets,
 Settings and Benefits. Short name: the full name without the issuer prefix ("Aurora Credit"), for rows that share their
 width with an amount (Home, Spend). Next to a `CardGlyph` a name never repeats the digits; text with no glyph beside
-it appends them as `x4401` (`Format.last4`), the form the engine's explanation strings use. No other spelling (`··4401`,
+it appends them as `x4401` (`Format.last4`), the form the engine's explanation strings use. Where a name shares one line
+with other text and may run short of room (Spend's transaction line, a breakdown row), the presenter supplies the name
+and the digits separately and the row draws them with `NameWithDigits` (`ui/design/NameDigits.kt`): the name
+ellipsizes, `x4401` never does. No other spelling (`··4401`,
 `•• 4401`, `XX4401`). Merchant names go through `Format.merchant` (SMS capitals to title case, acronyms kept) in the
 presenter, on every screen. Times are `Format.time` ("3:10 PM" with a no-break space, so AM/PM never wraps alone).
 
 **Due** (`DueLine`). Date badge, card name, "Due in 3 days" (amber at 0 to 3 days, red when overdue), amount, "Min
-₹1,210" or "Predicted".
+₹1,210" or "Predicted". The name sits beside the amount column while it fits there on one line; when it would wrap
+(font scale 1.3) it takes the full width and the "when" line and the amount share the line below
+(`NameBesideOrAbove`), so a name never breaks unevenly beside a figure.
 
 **Progress toward a threshold** (`ThresholdProgress`, the only one). "₹42,300 of ₹50,000" on the left, "₹7,700 to go"
-(accent) or a "Met" chip on the right, 6dp pill bar (accent, green when met), "Counted 1 Jan – 31 Mar" caption. When
+(accent) or a "Met" chip on the right, 6dp slanted bar (accent, green when met), "Counted 1 Jan – 31 Mar" caption. When
 the top line does not fit (360dp at font scale 1.3 with lakh amounts) the right part drops to its own line. One
 TalkBack stop. Earn caps use `EarnCapProgress` ("₹320 of ₹500 cap" over a bar, amber once capped); plain
-`ProgressBar` for other fractions, with an optional marker tick.
+`ProgressBar` for other fractions, with an optional slanted marker tick. Every bar is slanted (section 6, "Slant"): a
+parallelogram fill, a 3dp gap, then the rest of the track; no round caps. `SplitBar` (Spend's card vs UPI) is the
+same: one parallelogram per part, 3dp apart.
 
-**Breakdown** (`BreakdownRow` in a `CardGroup`). Series dot, label, optional share, amount, 4dp bar in the series
-colour. Same category keeps the same colour across filters.
+**Level meter** (`LevelMeter(level, of)`, `ui/design/Slant.kt`). The brand mark as a component, for "x of y" counts:
+`of` slanted bars stepping up in height (at most 8; longer scales are lit in proportion), lit up to `level`; lit bars
+step from grey to ink and the top lit bar is iris, unlit bars are the track. The lit edge travels bar by bar (60ms a
+bar) and counts up from empty during an entrance; one TalkBack stop with the range. Used beside the count of a benefit
+card (visits left of the quota, `BenefitRow.countTotal`).
 
-**Benefit card** (`BenefitCard`; its list form is the compact benefit card below). One benefit on one card, identical
-on Home ("Spend to unlock") and Card detail; screens draw it through `BenefitRowCard` from the one `BenefitRow` that
-`CardDetailPresenter.benefitRow` builds, so nothing is formatted or parsed while drawing. Top to bottom: header with
-glyph tile (`BenefitType.icon()`, tinted by `EntitlementStatus.tone()`), title (up to 3 lines), card name under it
-(up to 2 lines, no-break space before "x4401"; left out on Card detail), status chip on the right of the header;
-count line (rolling `AnimatedCount` + "of 4 visits left this quarter"), the engine's explanation, progress slot
-(`ThresholdProgress` for a gate not yet met, else `EarnCapProgress`; a met gate is not drawn, the chip says it),
-caption ("Valid till 31 Dec" beside a count, else "1 of 2 used · Period 1 Oct – 31 Dec"), at most one action ("Log a
-visit", secondary button, TalkBack names the card). "Needs setup" is always the Warning chip from `tone()`.
+**Breakdown** (`BreakdownRow` in a `CardGroup`). Series mark (an 8dp square), label, optional share, amount, 4dp
+slanted bar in the series colour. Same category keeps the same colour across filters. A card's row passes the name as
+`label` and its last four as `digits`, so the name ellipsizes and the digits never do.
 
-**Compact benefit card** (`BenefitItem`, `ui/design/BenefitItem.kt`). The same `BenefitRow` content arranged for a
-screen that lists many benefits across cards (Benefits), so it scans: header with the glyph tile, title (2 lines at
-most) and card name, and a chevron that turns on `gentle` (no status chip in the header, so the title gets the width);
-then the one figure (`RollingCount` + count caption, else the threshold or earn progress, else the status chip); then
-"Log a visit" with the caption ("Valid till 31 Dec") at the right, collapsing away through `AnimatedReveal` once the
-action no longer applies. Tapping the card opens the details through `AnimatedReveal`: the status chip with the
-caption, and the engine's explanation shortened by the presenter where the card already names the card
-(`BenefitsPresenter.reason`; the engine and `BenefitRow.explanation` are unchanged). TalkBack: "Show details" / "Hide
-details" plus the expanded state. Home and Card detail keep `BenefitCard`.
+**Benefit card family** (`BenefitCard`, `BenefitItem`, `ui/design/BenefitItem.kt`). One benefit on one card, one
+anatomy in two arrangements, drawn from the one `BenefitRow` that `CardDetailPresenter.benefitRow` builds, so nothing
+is formatted or parsed while drawing. Top to bottom:
+
+1. Header: glyph tile (`BenefitType.icon()`, tinted by `EntitlementStatus.tone()`), `headline` (titleMedium, two lines
+   at most) over the `supporting` line (bodySmall muted, two lines at most); on the item, a chevron that turns on
+   `gentle`. No chip in the header, so the headline gets the full width.
+2. The figure: a `RollingCount` with its caption ("of 4 visits left this quarter"; a used-up 0 is drawn muted) and,
+   when the quota is known, a `LevelMeter` at the end of the line; else the progress slot (`ThresholdProgress` for a
+   gate not yet met, else `EarnCapProgress`); else the status chip.
+3. Status line: the status chip (when a figure took its place) with the caption beside it, then the engine's
+   explanation.
+4. At most one action ("Log a visit", secondary button, TalkBack names the card) with the caption ("Valid till 31 Dec")
+   at the end of its line, or under the button, whole, when both do not fit.
+
+`BenefitCard` shows everything (Home "Spend to unlock", Card detail, through `BenefitRowCard`). `BenefitItem` keeps
+the status line and explanation behind a tap (`AnimatedReveal`; TalkBack "Show details" / "Hide details" plus the
+expanded state) and collapses its action row away once the action no longer applies; it is for screens that list many
+benefits across cards (Benefits). What leads is the screen's choice: where the screen is about one card (Card detail)
+or lists different benefits (Home), the benefit's title is the headline and the card the supporting line; in a
+Benefits section, where every row is the same kind ("Domestic airport lounge access" four times), the card is the
+headline (`CardBenefitRow.headline`) and the kind the supporting line (`kindLabel`). The explanation is shortened by
+`BenefitsPresenter.reason` where the card is already named. "Needs setup" is always the Warning chip from `tone()`.
 
 **Card glyph row** (`CardGlyphRow`, `ui/design/GlyphRow.kt`). A compact "these cards" summary: up to three
 `CardGlyph`s (`GlyphFace(last4, id)`) 4dp apart, never overlapping (so every card's digits stay readable), then a faint
@@ -383,7 +405,7 @@ hero is the dues `MoneyHeadline` straight on the canvas (no card); with no bills
 count on the right in `numbers.large`; with more than one contributing card the per-card rows (glyph, name, reason,
 count over its unit) fold under a "By card" row with a `CardGlyphRow`, opening through `AnimatedReveal`, the chevron
 turning on `gentle` and the faces fading (draw phase), with a toggle haptic. While it folds, the items below follow its
-height directly (placement spring off for about 900ms) so they never slide over it. Then "Needs your attention",
+height through the scaffold's `ListFold`, so they never slide over it. Then "Needs your attention",
 "Spend to unlock" (`BenefitCard`s) and balances. Filmstrips: `motion_home_breakdown_expand`,
 `motion_home_loading_to_content`.
 
@@ -392,15 +414,15 @@ waits behind a 48dp row inside its card: muted `labelLarge` label, faint chevron
 opens below in an `AnimatedReveal`. Caller owns the state with `rememberSaveable`; TalkBack hears a button with
 "Expanded"/"Collapsed".
 
-**Chip.** `StatusChip`: 24dp pill tinted by tone, not interactive. Interactive chips share one pill (`Sizes.chip`
-36dp, inside a 48dp target; solid ink when on, a quiet surface-2 pill when off, hairline-outlined in light): `SelectChip` picks one of a
+**Chip.** `StatusChip`: 24dp, 4dp corners, tinted by tone, not interactive. Interactive chips share one shape
+(`ControlShape`, `Sizes.chip` 36dp, inside a 48dp target; solid ink when on, a quiet surface-2 chip when off, hairline-outlined in light): `SelectChip` picks one of a
 few values in place (role tab); `PickerChip` is a filter that opens a picker sheet, showing the current value and a
 down chevron (role dropdown; "on" means a non-default value, such as one card instead of all; long labels ellipsize).
 Put either in a `ChipRow`: horizontally scrolling, aligned to the gutter, edges fading where more chips hide. Spend's
 three filters are `PickerChip`s. Do not use Material `AssistChip` or `FilterChip`.
 
-**Segmented control** (`SegmentedControl`). Two to four named values of one setting in a surface-2 pill track; the
-selected value sits on a raised surface-4 pill that slides on a spring. Each segment is a 48dp tab. Used by Settings →
+**Segmented control** (`SegmentedControl`). Two to four named values of one setting in a surface-2 track (4dp
+corners); the selected value sits on a raised surface-4 block (2dp corners) that slides on a spring. Each segment is a 48dp tab. Used by Settings →
 Theme.
 
 **Settings** (the layout of the Settings screen). Six groups in this order, one card each, consistent rows:
@@ -411,11 +433,13 @@ in words with "Estimated" or "Set by you"; tap opens the statement-day sheet), A
 row; `AnimatedReveal` springs open billing-cycle confidence, sync versions and the on-device model, and the screen's
 entrance burst reopens so they rise in and the confidence bars fill; confidence appears nowhere else, D23), About
 (app name CardMaxxing and version, and Open-source licences: a sheet with one disclosure row per bundled font whose
-OFL text, read from `assets/licenses/fonts/`, springs open). Items below the reveal use `animateItem(placementSpec =
-null)` so they track its height instead of lagging into it.
+OFL text, read from `assets/licenses/fonts/`, springs open). About leads with the brand mark. Items below the reveal
+follow its height through the scaffold's `ListFold`.
 
-**Banner** (`Banner`). Tinted container, glyph (top-aligned with the first line of text, not centred on the block),
-optional title, body, one text action (centred). For queue counts, new cards,
+**Banner** (`Banner`). Tinted container (8dp corners), glyph (top-aligned with the first line of text, not centred on
+the block), optional title, body, one text action: beside the text, centred, while that costs the text no extra line;
+otherwise (font scale 1.3, long copy) under the text, its label lined up with the text (`ActionBesideOrBelow`,
+`ui/design/AdaptiveRow.kt`, which Benefits' unmatched-cards row and Cards' "Restore" also use). For queue counts, new cards,
 sync failures. Not dismissible by swipe; never for balance re-anchoring.
 
 **SMS bubble** (`SmsBubble`, `MarkedSmsBubble`). A bank SMS drawn as a received message: surface 2, sender caption,
@@ -427,18 +451,19 @@ rises in, then the "Worked out on this phone" caption fades in (`ui/onboarding/S
 `motion_onboarding_sms_transform`).
 
 **Bottom sheet** (`CcBottomSheet`). Replaces dialogs for choices and confirmations; opens fully, no half state. Its
-whole look comes from `SheetSurface`: surface 1 with the raised-surface edge, `Radii.xl` (32dp) top corners, one drag
-handle (40x4dp pill, outline at 50%, 12dp above and 8dp below; TalkBack "close sheet" action), over the sheet scrim
-(36% light, 70% dark). Its title, body and actions enter in turn as it opens. Inside, one
+whole look comes from `SheetSurface`: surface 1 with the raised-surface edge, `Radii.xl` (16dp) top corners, one drag
+handle (40x4dp, 2dp corners, outline at 50%, 12dp above and 8dp below; TalkBack "close sheet" action), over the sheet scrim
+(36% light, 70% dark). Its title, body and actions enter in turn as it opens. Top corners 16dp, handle 2dp corners. Inside, one
 of two layouts, both with a semantic-heading title (headlineSmall) and optional supporting text:
 
 - `SheetContent`: scrolling body, actions stacked full width at the bottom (primary first). A hairline marks the
   actions only while body content is scrolled under them. Used for confirmations and forms (scrub preview, statement
   day). The scrub preview shows `ScrubbedText` exactly as it would be sent, placeholders highlighted, before Send.
-  Review's scrub sheet adds an explicit consent switch that starts off on every opening (Send is disabled until it
-  is on); a copy the scrub check refuses shows why and offers only "Keep in review". While sending, the consent row
-  swaps (`ContentSwap`) to a progress row and the primary button shows its spinner; the result (sent, still unread,
-  unreachable, failed) then swaps in for the whole sheet with a popping glyph and `confirm()` or `reject()`.
+  In Review's scrub sheet, tapping "Send scrubbed copy" is the consent: one tap, enabled as soon as the copy is
+  safe, no switch (D80; no screen adds a confirmation toggle or an "are you sure" step beyond the one action). A copy
+  the scrub check refuses shows why and offers only "Keep in review". While sending, a progress row opens under the
+  preview (`AnimatedReveal`) and the primary button shows its spinner; the result (sent, still unread, unreachable,
+  failed) then swaps in for the whole sheet with a popping glyph and `confirm()` or `reject()`.
 - `PickerSheetContent`: pick one from a list that may be long. A fixed `header` (a `SearchField`), a lazy list of
   `ChoiceRow`s (radio mark, tinted when selected) under optional `pickerGroupLabel`s, optional actions under a
   hairline. `holdHeight` keeps the sheet at full height while a search is active. Used by every picker (Spend period,
@@ -449,16 +474,19 @@ Content that finishes on its own (a success view's "Done", an auto-close) closes
 Previews, screenshots and the gallery draw an open sheet in place with `SheetPreview(behind = { screen }) { ... }`,
 which uses the same `SheetSurface` and scrim; never hand-draw a sheet frame.
 
-**Buttons.** `PrimaryButton` (inverted-ink pill, 52dp, one per screen or sheet), `SecondaryButton` (surface-3 pill
-in dark, white with a hairline in light, 48dp), `TextAction` (accent SemiBold text), `IconAction` (48dp circle with
-description). All are built on `clickable` (no Material buttons), so they get the press sink; primary and secondary
+**Buttons.** `PrimaryButton` (inverted ink, 4dp corners, 52dp, one per screen or sheet), `SecondaryButton` (surface 3
+in dark, white with a hairline in light, 4dp corners, 48dp), `TextAction` (accent SemiBold text), `IconAction` (48dp
+target, 8dp-cornered press area, with description). All are built on `clickable` (no Material buttons), so they get the press sink; primary and secondary
 add a tap haptic.
 
-**Inputs.** `SearchField` (48dp pill on container colour, clear button). Other text fields: Material
+**Inputs.** `SearchField` (48dp, 4dp corners, container colour, clear button). Other text fields: Material
 `OutlinedTextField` with `shape = MaterialTheme.shapes.medium`.
 
 **Empty state** (`EmptyState` for a whole screen or section, `InlineEmpty` for one sentence in a section). 64dp glyph
-tile that pops in, `titleLarge` title, one or two sentences that say what will appear and how, at most one secondary action.
+tile that pops in, `titleLarge` title, one short sentence that says what will appear, at most one secondary action.
+
+**Copy.** Short, not verbose (owner, 2026-12-23): the fewest words that stay clear; no explanatory second sentence
+unless it prevents a mistake. Error states say "Nothing was lost." rather than explaining storage.
 
 **Error state** (`ErrorState`). Red 64dp glyph tile (pops in), plain title, what happened and that nothing was lost, "Try again".
 
@@ -507,8 +535,8 @@ renders with motion on, stops Compose's clock (`mainClock.autoAdvance = false`),
 first appearance (entrance, count-up). With `action`, the content first settles, then `action` runs at 0 ms (change a
 state, or press: `composeRule.onNodeWithTag("x").performTouchInput { down(center) }`) and `events` run later actions
 at their times (`120L to { …performTouchInput { up() } }`). The design system's strips are in `MotionFilmstripTest`
-(`home_entrance`, `money_count_up`, `skeleton_to_content`, `press_button`, `press_row`, `sheet_open`, `nav_indicator`,
-`nav_detail`, `nav_tabs`). A screen agent adding motion of its own adds a test to its screen's screenshot class that
+(`home_entrance`, `money_count_up`, `skeleton_to_content`, `press_button`, `press_row`, `content_swap`,
+`reveal_in_list`, `press_grouped_row`, `sheet_open`, `nav_indicator`, `nav_detail`, `nav_tabs`). A screen agent adding motion of its own adds a test to its screen's screenshot class that
 calls `captureFilmstrip`, opens the strip and checks: nothing appears or vanishes between two frames (no pop), most of
 the travel happens early (decelerating), leaving is faster than entering, and the last frame equals the static render.
 Settings adds `settings_advanced_reveal`, `settings_sync_result` and `settings_theme_crossfade` in

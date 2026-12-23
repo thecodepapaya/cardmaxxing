@@ -80,7 +80,7 @@ What it sets up:
   - `tools/fake-openrouter` with the canned replies;
   - a static server for the synthetic documents.
 
-It then checks, about 70 checks in all:
+It then checks, about 80 checks in all:
 
 1. health checks go healthy, migrations and seeds are applied, and a restart applies nothing again;
 2. the public API through the proxy, including that a token-less generate is 401 with `no-store` and a 20 KB body is 413;

@@ -48,7 +48,7 @@ Run from the repo root (on the VM, from `DEPLOY_PATH`).
 | `make rollback` | Puts back the images that ran before the last deploy. |
 | `make down` / `make down-volumes` | Stops the stack / also deletes the database volume. |
 | `make compose-config` | Validates the config. Needs `deploy/.env` and the secret files. |
-| `make smoke` | **Local only.** Runs the whole production stack with test secrets and checks 70+ things (see the top-level README). |
+| `make smoke` | **Local only.** Runs the whole production stack with test secrets and checks about 80 things (see the top-level README). |
 
 ## First deploy
 
