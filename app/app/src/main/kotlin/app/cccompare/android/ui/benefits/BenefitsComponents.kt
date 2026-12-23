@@ -102,6 +102,7 @@ internal fun OtherBenefitCard(row: OtherBenefitRow, modifier: Modifier = Modifie
         explanation = b.explanation,
         caption = row.caption,
         progress = progress,
+        showStatus = !(b.status == EntitlementStatus.ACHIEVED && row.gate?.met == true),
         modifier = modifier,
     )
 }
@@ -202,19 +203,23 @@ private fun BenefitCardSkeleton(seed: Int) {
             Box(Modifier.size(Sizes.leading).skeleton(RoundedCornerShape(12.dp)))
             Spacer(Modifier.width(Spacing.md))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                SkeletonLine(if (seed == 0) 0.7f else 0.6f, height = 14.dp)
-                SkeletonLine(0.45f, height = 10.dp)
+                SkeletonLine(if (seed == 0) 0.72f else 0.64f, height = 14.dp)
+                SkeletonLine(0.5f, height = 10.dp)
             }
-            Spacer(Modifier.width(Spacing.sm))
-            Box(Modifier.width(68.dp).height(24.dp).skeleton(CircleShape))
         }
-        Row(verticalAlignment = Alignment.Bottom) {
-            Box(Modifier.width(22.dp).height(26.dp).skeleton())
+        Row(Modifier.padding(top = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(18.dp).height(26.dp).skeleton())
             Spacer(Modifier.width(Spacing.sm))
-            SkeletonLine(0.42f, Modifier.padding(bottom = 3.dp), height = 12.dp)
+            SkeletonLine(0.45f, height = 12.dp)
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.width(76.dp).height(24.dp).skeleton(CircleShape))
         }
         SkeletonLine(0.94f, height = 12.dp)
         SkeletonLine(if (seed == 0) 0.62f else 0.74f, height = 12.dp)
-        Box(Modifier.width(132.dp).height(Sizes.touch).skeleton(CircleShape))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SkeletonLine(0.3f, height = 10.dp)
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.width(128.dp).height(Sizes.touch).skeleton(CircleShape))
+        }
     }
 }

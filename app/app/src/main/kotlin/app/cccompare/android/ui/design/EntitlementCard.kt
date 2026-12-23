@@ -31,6 +31,9 @@ import app.cccompare.android.theme.Spacing
  * - Footer: [caption] (validity or period) on the left; on the right the one action, or the status chip when there
  *   is no count line.
  *
+ * Pass [showStatus] false when the progress slot already says the same thing (a "Met" gate on an achieved
+ * milestone), so the card does not repeat itself.
+ *
  * [actionDescription] is what TalkBack announces for the action ("Log a visit on Aurora Credit x4401").
  */
 @Composable
@@ -50,6 +53,7 @@ fun EntitlementCard(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     actionDescription: String? = null,
+    showStatus: Boolean = true,
 ) {
     val hasAction = actionLabel != null && onAction != null
     CcCard(modifier, spacing = Spacing.md) {
@@ -79,12 +83,12 @@ fun EntitlementCard(
                     }
                 }
                 Spacer(Modifier.width(Spacing.sm))
-                StatusChip(status, tone = statusTone)
+                if (showStatus) StatusChip(status, tone = statusTone)
             }
         }
         Text(explanation, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         progress?.invoke()
-        val chipInFooter = count == null
+        val chipInFooter = count == null && showStatus
         if (caption != null || hasAction || chipInFooter) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(

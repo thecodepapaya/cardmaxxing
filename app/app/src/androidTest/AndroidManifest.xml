@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Manifest of the test APK only (app.cccompare.android.test), not of the app under test. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <!-- work-testing pulls androidx.startup's provider into the test APK's merged manifest, but its classes are
+             packaged in the app APK only. When ActivityScenario starts the test APK's own process (for its bootstrap
+             activities) the provider cannot be loaded and that helper process crashes. The tests run in the app's
+             process, where the app's own provider initialises WorkManager, so drop it here. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            tools:node="remove" />
+    </application>
+</manifest>

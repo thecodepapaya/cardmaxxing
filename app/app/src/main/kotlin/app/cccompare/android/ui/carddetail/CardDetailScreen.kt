@@ -220,6 +220,7 @@ private fun LazyListScope.content(state: CardDetailUiState, onLogUse: (BenefitTy
                     modifier = Modifier.animateItem().gutter().padding(top = Spacing.sm),
                 )
             }
+            gap("hero", Spacing.md)
         }
         state.cycleMissingHint?.let { hint ->
             sectionHeader("cycle", "Statement cycle")

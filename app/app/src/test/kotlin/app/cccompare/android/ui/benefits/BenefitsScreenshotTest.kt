@@ -1,6 +1,7 @@
 package app.cccompare.android.ui.benefits
 
 import android.app.Application
+import androidx.compose.foundation.lazy.rememberLazyListState
 import app.cccompare.android.ui.design.PHONE_QUALIFIERS
 import app.cccompare.android.ui.design.captureVariants
 import app.cccompare.android.ui.preview.BenefitsPreviewData
@@ -33,8 +34,14 @@ class BenefitsScreenshotTest {
     @Config(qualifiers = "w360dp-h1400dp-xhdpi")
     @Test fun usedUp() = captureVariants("benefits_used_up", heightDp = 1400) { BenefitsScreen(BenefitsPreviewData.usedUp) }
 
-    @Config(qualifiers = "w360dp-h1800dp-xhdpi")
-    @Test fun searchNoMatch() = captureVariants("benefits_search_no_match", heightDp = 1800) { BenefitsScreen(BenefitsPreviewData.noMatch) }
+    /** Scrolled to the lounge directory: the list clamps the index to its end. */
+    @Test fun searchNoMatch() = captureVariants("benefits_search_no_match") {
+        BenefitsScreen(BenefitsPreviewData.noMatch, listState = rememberLazyListState(initialFirstVisibleItemIndex = 99))
+    }
+
+    @Test fun loungeDirectory() = captureVariants("benefits_lounges") {
+        BenefitsScreen(BenefitsPreviewData.populated, listState = rememberLazyListState(initialFirstVisibleItemIndex = 12))
+    }
 
     @Config(qualifiers = "w360dp-h1200dp-xhdpi")
     @Test fun pending() = captureVariants("benefits_pending", heightDp = 1200) { BenefitsScreen(BenefitsPreviewData.pending) }
