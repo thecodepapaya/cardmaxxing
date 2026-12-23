@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,7 +64,7 @@ fun SplitBar(segments: List<SplitSegment>, modifier: Modifier = Modifier, height
             )
         }
     }
-    val spoken = segments.joinToString(", ") { "${it.label} ${(it.fraction * 100).toInt()}%" }
+    val spoken = remember(segments) { segments.joinToString(", ") { "${it.label} ${(it.fraction * 100).toInt()}%" } }
     Canvas(
         modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(percent = 50)).clearAndSetSemantics { contentDescription = spoken },
     ) {

@@ -34,7 +34,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
@@ -87,7 +86,8 @@ fun ScreenScaffold(
             }
             if (bottomBar != null) {
                 Column(Modifier.fillMaxWidth().background(bg).windowInsetsPadding(WindowInsets.navigationBars)) {
-                    Hairline(Modifier.alpha(if (listState.canScrollForward) 1f else 0f))
+                    // Read in the draw phase, so reaching the end of the list does not recompose the scaffold.
+                    Hairline(Modifier.graphicsLayer { alpha = if (listState.canScrollForward) 1f else 0f })
                     Box(Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter, vertical = Spacing.md)) { bottomBar() }
                 }
             }
@@ -147,7 +147,8 @@ fun TopBar(
             )
             Row(verticalAlignment = Alignment.CenterVertically, content = actions)
         }
-        Hairline(Modifier.alpha(dividerAlpha))
+        // The animated alpha is read in the draw phase: the bar does not recompose on every frame of the fade.
+        Hairline(Modifier.graphicsLayer { alpha = dividerAlpha })
     }
 }
 
