@@ -238,7 +238,10 @@ paths:
         by a placeholder (syntax per docs/specs/template-format.md).
 
         The server rejects text containing any run of 4 or more digits (422,
-        code `unscrubbed_text`) and never forwards it.
+        code `unscrubbed_text`) and never forwards it. The same code is used
+        for text that still holds a value template-format.md 9.1 requires a
+        placeholder for: a currency marker followed by a digit, an email or
+        UPI id, or a link.
 
         The returned template has status `candidate` (or `active`, when an
         identical template was already reviewed). Before returning it the
@@ -285,7 +288,7 @@ paths:
           description: |
             Well-formed but unacceptable. `code` is one of:
             `unknown_sender` (sender_id not an active row of the sender registry),
-            `unscrubbed_text` (contains a run of 4+ digits),
+            `unscrubbed_text` (contains a run of 4+ digits, or an unscrubbed amount, email, UPI id or link),
             `text_too_long` (over 2000 characters).
           content:
             application/json:

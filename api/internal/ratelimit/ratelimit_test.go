@@ -128,6 +128,34 @@ func TestClientKey(t *testing.T) {
 	}
 }
 
+func TestClientKeyBehindProxy(t *testing.T) {
+	cases := []struct {
+		remote string
+		xff    []string
+		want   string
+	}{
+		// From the proxy (private address): the last forwarded entry wins.
+		{"172.18.0.5:41000", []string{"198.51.100.7"}, "198.51.100.7"},
+		{"172.18.0.5:41000", []string{"203.0.113.9, 198.51.100.7"}, "198.51.100.7"},
+		{"127.0.0.1:41000", []string{"203.0.113.9", "2001:db8::2"}, "2001:db8::2"},
+		// Unparseable header: fall back to the peer.
+		{"10.0.0.2:41000", []string{"garbage"}, "10.0.0.2"},
+		{"10.0.0.2:41000", nil, "10.0.0.2"},
+		// A public peer cannot choose its own key.
+		{"192.0.2.1:41000", []string{"198.51.100.7"}, "192.0.2.1"},
+	}
+	for _, c := range cases {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = c.remote
+		for _, v := range c.xff {
+			r.Header.Add("X-Forwarded-For", v)
+		}
+		if got := ClientKey(r); got != c.want {
+			t.Errorf("remote %s xff %q: got %q, want %q", c.remote, c.xff, got, c.want)
+		}
+	}
+}
+
 func TestConcurrentAllow(t *testing.T) {
 	l := New(1, 50, nil)
 	var wg sync.WaitGroup

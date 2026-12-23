@@ -252,10 +252,10 @@ type Limiter struct{ /* token buckets keyed by string, in memory */ }
 func New(perMinute, burst int, now func() time.Time) *Limiter
 func (l *Limiter) Allow(key string) (ok bool, retryAfter time.Duration)
 func (l *Limiter) Middleware(key func(*http.Request) string, next http.Handler) http.Handler
-func ClientKey(r *http.Request) string // host part of r.RemoteAddr
+func ClientKey(r *http.Request) string // host part of r.RemoteAddr; from a loopback or private peer (the deploy's Caddy proxy), the last X-Forwarded-For entry
 ```
 
-Keys live only in memory, idle buckets are evicted after 10 minutes, and keys are never logged or stored. If a reverse proxy is added later, `ClientKey` must change to read the proxy's header; that is a deploy decision.
+Keys live only in memory, idle buckets are evicted after 10 minutes, and keys are never logged or stored. The deploy puts Caddy in front of the public listener (deploy/Caddyfile), so `ClientKey` reads the address Caddy writes into `X-Forwarded-For`, trusting the header only from loopback or private peers.
 
 **openrouter** — library:
 
@@ -470,7 +470,7 @@ Database rows to snapshot fields (the snapshot must pass catalog.schema.json and
 
 - **Dates.** The database uses half-open ranges (`effective_to` = first day no longer covered); the snapshot uses inclusive ones. Render `effective_to − 1 day`, `null` stays `null`. A `NULL` `effective_from` renders as `2000-01-01` ("no known start"). This applies to rules, `programme_lounges` and `card_programmes`.
 - **Citations.** A fact's citation is `{source_id: sources.id as a decimal string, tier, url: sources.url, document_sha256, page (left out when null), quote, retrieved_at: the earliest source_fetches.fetched_at of that source and document}`. An issuer, product or lounge programme carries the deduplicated citations of the published facts about it and about what hangs off it (a product: its `fees` fact, its rules, its `card_programme` facts; an issuer: its facts and its products' citations; a programme: its listings and `card_programme` facts). A lounge carries those of its listings; a card programme, its own fact.
-- **What is left out.** An issuer, product or programme with no citation, and everything that refers to it; `senders` rows with `status = 'retired'`; `card_programmes` rows with a `NULL` `rule_series`; a `programme_lounges` or rule row whose rendered range is empty.
+- **What is left out.** An issuer, product or programme with no citation, and everything that refers to it; `senders` rows with `status = 'retired'`; `card_programmes` rows with a `NULL` `rule_series`, or whose `rule_series` has no rule of that product in the snapshot (catalog rule 9); a `programme_lounges` or rule row whose rendered range is empty.
 - **Entity tables.** `issuers.short_name`, `card_products.short_name`, `.aliases`, `.co_brand`, `.digital_only`, `.upi_capable`, `.status` and `card_kind` (→ `kind`) map one to one; `lounges` gives `kind`, `name`, `normalised_name`, `location_code`, `city`, `terminal`, `zone`, and `programme_ids` from its `programme_lounges` rows; `senders.id` → `key`; `spend_categories` → `spend_categories`.
 - **Changelog entities.** Fact `issuer` → `issuer`, `card_product` → `product`, `benefit_rule` → `benefit_rule` (id = the rule id), `lounge_listing` → `lounge` (id = `lounges.id`), `card_programme` → `card_programme` (id `<product_id>/<programme_id>`).
 - **Seed-only changes.** A build also runs when a row of `issuers`, `card_products`, `lounge_programmes`, `senders` or `spend_categories` has `updated_at` or `created_at` later than the latest snapshot's `created_at`. Such changes get changelog entries with reason `source_changed` and no `citation`.

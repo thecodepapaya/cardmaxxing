@@ -394,14 +394,19 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
             }
         )
 
-    card_programmes = [
-        cp
-        for cp in card_programmes
-        if cp["product_id"] in kept_products and cp["programme_id"] in kept_programmes
-    ]
     rules = [r for pid in sorted(rules_by_product) for r in rules_by_product[pid]]
     rules = [r for r in rules if r["product_id"] in kept_products]
     rules.sort(key=lambda r: (r["series"], r["effective_from"], r["id"]))
+    # A card programme whose series has no rule of its product in this snapshot
+    # (for example the rule still awaits review) is left out, not a failed build.
+    series_of_product = {(r["product_id"], r["series"]) for r in rules}
+    card_programmes = [
+        cp
+        for cp in card_programmes
+        if cp["product_id"] in kept_products
+        and cp["programme_id"] in kept_programmes
+        and (cp["product_id"], cp["rule_series"]) in series_of_product
+    ]
 
     senders = [
         {"key": r["id"], "issuer_id": r["issuer_id"], "kind": r["kind"]}
@@ -499,6 +504,8 @@ def _entity_for_unpublished(f: Fact) -> tuple[str, str]:
     if f.entity_type == "card_programme":
         product, _, programme = f.entity_id.partition(":")
         return ("card_programme", f"{product}/{programme}")
+    if f.entity_type == "benefit_rule":
+        return ("benefit_rule", f"{f.entity_id}.v{f.id}")  # the rule id, 4.4 changelog entities
     if f.entity_type == "lounge_listing":
         return ("lounge", f.entity_id)
     return (f.entity_type, f.entity_id)

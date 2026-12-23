@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -125,12 +126,23 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 	_, _ = w.Write(append(body, '\n'))
 }
 
-// ClientKey returns the host part of r.RemoteAddr. Behind a reverse proxy
-// this must change to read the proxy's header; that is a deploy decision.
+// ClientKey returns the client address: the host part of r.RemoteAddr, or,
+// when the request comes from a loopback or private address (the deploy's
+// Caddy reverse proxy, deploy/Caddyfile), the last X-Forwarded-For entry,
+// which that proxy sets to the address it received the request from.
+// Without this every client behind the proxy would share one bucket.
 func ClientKey(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
+	}
+	if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsPrivate()) {
+		if xff := r.Header.Values("X-Forwarded-For"); len(xff) > 0 {
+			parts := strings.Split(xff[len(xff)-1], ",")
+			if fwd := net.ParseIP(strings.TrimSpace(parts[len(parts)-1])); fwd != nil {
+				return fwd.String()
+			}
+		}
 	}
 	return host
 }
