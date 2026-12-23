@@ -17,7 +17,7 @@ Every component is built and tested: the Go API, the Python scraper, Postgres mi
 ### Go API (`api/`)
 
 - Build: `make api-build` (writes `api/bin/server`). Run: `make api-run` (needs the env in `deploy/.env.example`).
-- Lint: `cd api && go vet ./...` (golangci-lint is not set up).
+- Lint: `cd api && go vet ./...` and `golangci-lint run` (v2; CI runs it on `api/` and both `tools/` modules).
 - Test: `make api-test`, or `cd api && go test ./...`. One test: `cd api && go test ./internal/ratelimit -run TestBurstThenRefill`.
 - The scrubbed-text rules are embedded from a copy: after editing `docs/specs/scrub-check/scrub-check.json`, run `cd api && go generate ./internal/scrubcheck` (a test and spec-check fail while the copy differs). The app's generated fixture is refreshed with `UPDATE_SCRUB_FIXTURES=1 ./gradlew --no-daemon :app:testDebugUnitTest --tests '*ScrubbedPayloadGuardRulesTest*'` (see docs/specs/scrub-check.md).
 - Database tests use `TEST_DATABASE_URL` (a superuser URL; each test makes its own database). Without it they start a `postgres:18` container through Docker, and without Docker they skip. `REQUIRE_DB=1` (or `CI`) makes the `catalog` and `templates` packages fail instead of skipping.
