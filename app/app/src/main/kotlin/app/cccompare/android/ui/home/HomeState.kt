@@ -245,7 +245,9 @@ object HomePresenter {
         var reason = if (i < 0) explanation else explanation.substring(i + 2)
         // "included with the card (1 of 2 used)" reads better in a row as "… · 1 of 2 used".
         val open = reason.lastIndexOf(" (")
-        if (open > 0 && reason.endsWith(")")) reason = reason.substring(0, open) + " · " + reason.substring(open + 2, reason.length - 1)
+        if (open > 0 && reason.endsWith(")")) {
+            reason = reason.substring(0, open) + " · " + reason.substring(open + 2, reason.length - 1).replace(' ', NBSP)
+        }
         return reason.replaceFirstChar { it.uppercase() }
     }
 

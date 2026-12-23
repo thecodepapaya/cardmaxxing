@@ -32,7 +32,7 @@ class HomePresenterTest {
         val rows = full().headline!!.byCard
         assertEquals(listOf("4401", "5566", "7720"), rows.map { it.last4 })
         assertEquals("Northwind Aurora Credit", rows[0].shortName)
-        assertEquals("Included with the card · 1 of 2${nbsp}used", rows[0].reason)
+        assertEquals("Included with the card · 1${nbsp}of${nbsp}2${nbsp}used", rows[0].reason)
         assertEquals("Unlocked by ₹61,000 spend last${nbsp}quarter", rows[2].reason)
         // The verbatim engine text stays available.
         assertTrue(rows[2].why.startsWith("2 domestic airport lounge visits this quarter on Lakeshore Harbor Credit x7720"))
