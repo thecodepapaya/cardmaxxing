@@ -28,7 +28,7 @@ Design notes are in `docs/notes/`; binding contracts between components are in `
 
 ## Run locally
 
-Tools: Go 1.27, uv (Python 3.12), Docker, and for the app the project-local JDK/SDK in `.tools/` (the Makefile sets it up for Gradle).
+Tools: Go 1.27, uv (Python 3.12), Docker, and for the app JDK 21 plus the Android SDK, by default looked for in `.tools/` (not kept in the repo; set `JAVA_HOME` and `ANDROID_HOME` to use others) (the Makefile sets it up for Gradle).
 
 Start a throwaway database and export settings (see `deploy/.env.example`; `deploy/scripts/gen-signing-key.sh` makes the key pair). `APP_TOKEN` and `SNAPSHOT_PUBLIC_KEY` have no default and are empty in the example file: set them yourself (`openssl rand -hex 24` for the token, `make keygen KEY_ID=dev-1` for the keys) or the API and `docker compose config` refuse to start.
 

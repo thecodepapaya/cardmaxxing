@@ -15,7 +15,7 @@ The `core-*` modules are plain JVM; only `app` needs the Android SDK.
 
 ## Setup
 
-The repository carries its own JDK, Android SDK and Gradle home under `.tools/`. Before any Gradle command, from the
+The app builds with JDK 21 and the Android SDK (platform and build-tools 37). On the original machine they lived under `.tools/` (gitignored); that folder was deleted on 2026-12-23, so install them again (or point the variables elsewhere) first. Before any Gradle command, from the
 repository root:
 
 ```sh
