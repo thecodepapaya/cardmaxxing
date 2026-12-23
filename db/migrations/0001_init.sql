@@ -49,7 +49,8 @@ $$;
 CREATE TABLE issuers (
     id          text PRIMARY KEY CHECK (id ~ '^[a-z0-9][a-z0-9._-]{0,79}$'),
     name        text NOT NULL UNIQUE CHECK (length(btrim(name)) > 0),
-    short_name  text CHECK (short_name IS NULL OR length(short_name) BETWEEN 1 AND 24),
+    -- Required: the snapshot's issuer.short_name is required (catalog.schema.json).
+    short_name  text NOT NULL CHECK (length(short_name) BETWEEN 1 AND 24),
     country     char(2) NOT NULL DEFAULT 'IN' CHECK (country ~ '^[A-Z]{2}$'),
     website     text CHECK (website IS NULL OR website ~ '^https?://'),
     created_at  timestamptz NOT NULL DEFAULT now(),
@@ -65,12 +66,15 @@ CREATE TABLE card_products (
     id            text PRIMARY KEY CHECK (id ~ '^[a-z0-9][a-z0-9._-]{0,79}$'),
     issuer_id     text NOT NULL REFERENCES issuers(id),
     name          text NOT NULL CHECK (length(btrim(name)) > 0),
-    short_name    text CHECK (short_name IS NULL OR length(short_name) BETWEEN 1 AND 24),
+    -- Required, printed in benefit explanations (catalog.schema.json product.short_name).
+    short_name    text NOT NULL CHECK (length(short_name) BETWEEN 1 AND 40),
     card_kind     text NOT NULL CHECK (card_kind IN ('credit', 'debit')),
     network       text NOT NULL CHECK (network IN ('visa', 'mastercard', 'rupay', 'amex', 'diners')),
     digital_only  boolean NOT NULL DEFAULT false,
     upi_capable   boolean NOT NULL DEFAULT false,   -- RuPay credit on UPI
     co_brand      text,
+    -- Other names for the mapping picker (snapshot product.aliases).
+    aliases       text[] NOT NULL DEFAULT '{}' CHECK (array_position(aliases, NULL) IS NULL),
     status        text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'discontinued')),
     created_at    timestamptz NOT NULL DEFAULT now(),
     updated_at    timestamptz NOT NULL DEFAULT now(),
@@ -104,16 +108,20 @@ CREATE TABLE lounges (
     -- IATA code for airports, Indian Railways station code for stations.
     location_code    text NOT NULL CHECK (location_code ~ '^[A-Z]{2,5}$'),
     location_name    text NOT NULL CHECK (length(btrim(location_name)) > 0),
-    city             text,
+    -- Required by the snapshot (catalog.schema.json lounge.city).
+    city             text NOT NULL CHECK (length(btrim(city)) > 0),
     country          char(2) NOT NULL DEFAULT 'IN' CHECK (country ~ '^[A-Z]{2}$'),
     -- Normalised terminal label such as 'T1'; NULL when there is one terminal or it is unknown.
     terminal         text CHECK (terminal IS NULL OR terminal ~ '^[A-Z0-9]{1,8}$'),
-    zone             text CHECK (zone IN ('domestic', 'international')),  -- NULL: both or unknown
+    -- Set for every airport lounge, NULL for every railway lounge (catalog-schema.md
+    -- cross-reference rule 8).
+    zone             text CHECK (zone IN ('domestic', 'international')),
     name             text NOT NULL CHECK (length(btrim(name)) > 0),
     normalised_name  text NOT NULL CHECK (normalised_name ~ '^[a-z0-9]+( [a-z0-9]+)*$'),
     status           text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed')),
     created_at       timestamptz NOT NULL DEFAULT now(),
-    updated_at       timestamptz NOT NULL DEFAULT now()
+    updated_at       timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT lounges_zone_iff_airport CHECK ((kind = 'airport') = (zone IS NOT NULL))
 );
 CREATE UNIQUE INDEX lounges_identity_uq
     ON lounges (kind, location_code, coalesce(terminal, ''), normalised_name);

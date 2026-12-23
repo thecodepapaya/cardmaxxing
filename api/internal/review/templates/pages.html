@@ -1,0 +1,132 @@
+{{define "error"}}{{template "head" .}}<h1>{{.Status}}</h1><p>{{.Text}}</p><p><a href="/">Back to overview</a></p>{{template "foot"}}{{end}}
+
+{{define "index"}}{{template "head" .}}
+<h1>Overview</h1>
+<table>
+<tr><th>Open conflicts</th><td><a href="/conflicts">{{.D.OpenConflicts}}</a></td></tr>
+<tr><th>Staging facts awaiting review</th><td>{{.D.AwaitingReview}}</td></tr>
+<tr><th>Candidate templates</th><td><a href="/templates">{{.D.Candidates}}</a></td></tr>
+<tr><th>Latest snapshot</th><td>{{with .D.SnapshotVersion}}<a href="/snapshots">v{{.}}</a> {{tsp $.D.SnapshotAt}}{{else}}none yet{{end}}</td></tr>
+<tr><th>Last pipeline run</th><td>{{with .D.RunStatus}}<a href="/runs">{{date $.D.RunDate}}: {{.}}</a>, started {{tsp $.D.RunStarted}}{{else}}none yet{{end}}</td></tr>
+</table>
+{{template "foot"}}{{end}}
+
+{{define "conflicts"}}{{template "head" .}}
+<h1>Open conflicts</h1>
+{{if not .Rows}}<p>No open conflicts.</p>{{end}}
+{{range .Rows}}
+<div class="card">
+<p><a href="/conflicts/{{.ID}}"><b>#{{.ID}}</b></a> <span class="tag">{{.Kind}}</span> <span class="muted">{{ts .CreatedAt}}</span></p>
+{{with .Detail}}<p>{{.}}</p>{{end}}
+<div class="cols">
+<div><h2>New fact</h2>{{template "fact" .Fact}}</div>
+<div><h2>Existing fact</h2>{{with .Existing}}{{template "fact" .}}{{else}}<p class="muted">None linked.</p>{{end}}</div>
+</div>
+<p><a href="/conflicts/{{.ID}}">Review and decide</a></p>
+</div>
+{{end}}
+{{template "foot"}}{{end}}
+
+{{define "conflict"}}{{template "head" .}}
+{{with .C}}
+<h1>Conflict #{{.ID}} <span class="tag">{{.Kind}}</span></h1>
+<p class="muted">Raised {{ts .CreatedAt}}, run {{.RunID}}, status {{.Status}}.</p>
+{{with .Detail}}<p>{{.}}</p>{{end}}
+{{if eq .Status "resolved"}}<p class="flash">Resolved {{tsp .ResolvedAt}}: <b>{{deref .Resolution}}</b>{{with .Note}} ({{.}}){{end}}</p>{{end}}
+<div class="cols">
+<div class="card"><h2>New fact #{{.Fact.ID}}</h2>{{template "fact" .Fact}}
+<details open><summary>Document page text</summary>{{if .Fact.PageText}}<pre>{{.Fact.PageText}}</pre>{{if .Fact.PageTruncated}}<p class="muted">Truncated.</p>{{end}}{{else}}<p class="muted">No extracted text for this page.</p>{{end}}</details></div>
+<div class="card"><h2>Existing fact{{with .Existing}} #{{.ID}}{{end}}</h2>{{with .Existing}}{{template "fact" .}}
+<details><summary>Document page text</summary>{{if .PageText}}<pre>{{.PageText}}</pre>{{else}}<p class="muted">No extracted text for this page.</p>{{end}}</details>{{else}}<p class="muted">None linked.</p>{{end}}</div>
+</div>
+{{if eq .Status "open"}}
+<div class="card">
+{{if eq .Kind "lounge_match_ambiguous"}}
+<h2>Map to a lounge</h2>
+<form method="post" action="/conflicts/{{.ID}}/map-lounge">
+<p><select name="lounge_id" required><option value="">Choose a lounge</option>{{range $.Lounges}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select></p>
+<p><input type="text" name="note" placeholder="Note (optional)" size="50"></p>
+<button class="approve" type="submit">Add alias and resolve</button>
+</form>
+{{else}}
+<h2>Decide</h2>
+<p class="muted">The decision is recorded now and applied at the next nightly publish.</p>
+<form method="post" action="/conflicts/{{.ID}}/resolve">
+<p><input type="text" name="note" placeholder="Note (optional)" size="50"></p>
+<button class="approve" type="submit" name="resolution" value="accept_new">Approve new fact</button>
+<button class="reject" type="submit" name="resolution" value="keep_existing">Reject, keep existing</button>
+</form>
+{{end}}
+</div>
+{{end}}
+{{end}}
+{{template "foot"}}{{end}}
+
+{{define "templates"}}{{template "head" .}}
+<h1>SMS templates</h1>
+<p>{{range .Statuses}}<a href="/templates?status={{.}}"{{if eq . $.Status}} class="on"{{end}}>{{if eq . $.Status}}<b>{{.}}</b>{{else}}{{.}}{{end}}</a> &nbsp;{{end}}</p>
+{{if not .Rows}}<p>No {{.Status}} templates.</p>{{end}}
+{{range .Rows}}
+<div class="card">
+<p><b>{{.ID}}</b> <span class="tag">v{{.Version}}</span><span class="tag">{{.Status}}</span><span class="tag">{{.Origin}}</span><span class="tag">{{.EventType}}</span>{{with .Rail}}<span class="tag">{{.}}</span>{{end}}<span class="tag">{{.Funding}}</span><span class="tag">priority {{.Priority}}</span></p>
+<p class="muted">Created {{ts .CreatedAt}}. Model calls: {{.Requests}}, served from cache: {{.Cached}}.</p>
+{{with .Description}}<p>{{.}}</p>{{end}}
+<p>Pattern:</p><pre>{{.Pattern}}</pre>
+<p>Fields: <code>{{.Fields}}</code></p>
+{{with .Sample}}<p>Scrubbed sample:</p><blockquote>{{.}}</blockquote>{{end}}
+{{with .ReviewNote}}<p class="muted">Review note: {{.}}</p>{{end}}
+<form class="inline" method="post" action="/templates/{{.ID}}/senders">Senders <input type="text" name="senders" value="{{range $i, $s := .Senders}}{{if $i}}, {{end}}{{$s}}{{end}}" size="30"> <button type="submit">Save senders</button></form>
+<form method="post" style="margin-top:.5rem">
+<input type="text" name="note" placeholder="Note (optional)" size="40">
+{{if ne .Status "active"}}<button class="approve" type="submit" formaction="/templates/{{.ID}}/activate">Approve (activate)</button>{{end}}
+{{if ne .Status "withdrawn"}}<button class="reject" type="submit" formaction="/templates/{{.ID}}/withdraw">Reject (withdraw)</button>{{end}}
+</form>
+</div>
+{{end}}
+{{template "foot"}}{{end}}
+
+{{define "ledger"}}{{template "head" .}}
+<h1>Change ledger</h1>
+{{if not .Nights}}<p>The ledger is empty.</p>{{else}}
+<p>Night: {{range .Nights}}<a href="/ledger?night={{.Night.Format "2006-01-02"}}">{{if eq (.Night.Format "2006-01-02") $.Night}}<b>{{.Night.Format "2006-01-02"}}</b>{{else}}{{.Night.Format "2006-01-02"}}{{end}}</a> ({{.Count}}) &nbsp;{{end}}</p>
+<h2>{{.Night}}</h2>
+{{if not .Rows}}<p>No changes recorded.</p>{{end}}
+{{range .Rows}}
+<div class="card">
+<p><b>#{{.ID}}</b> <span class="tag">{{.Kind}}</span><span class="tag">{{.Reason}}</span>{{with .Tier}}<span class="tag">tier {{.}}</span>{{end}}{{with .Snapshot}}<span class="tag">snapshot v{{.}}</span>{{end}} <span class="muted">{{ts .CreatedAt}}</span></p>
+{{if .EntityType}}<p><b>{{deref .EntityType}}</b> <code>{{deref .EntityID}}</code> . <code>{{deref .Field}}</code></p>
+<table><tr><th>Before</th><th>After</th><th>Effective</th></tr>
+<tr><td><code>{{with .Old}}{{.}}{{else}}(none){{end}}</code></td><td><code>{{with .New}}{{.}}{{end}}</code></td><td>{{with date .From}}{{.}}{{else}}(open){{end}} to {{with date .To}}{{.}}{{else}}(open){{end}}</td></tr></table>
+{{with .SourceURL}}<p>Source: <code>{{.}}</code></p>{{end}}
+{{if .Quote}}<p>Why, citing the source{{if .Page}}, page {{.Page}}{{end}}:</p><blockquote>{{deref .Quote}}</blockquote>{{end}}
+{{end}}
+{{with .Note}}<p>Note: {{.}}</p>{{end}}
+</div>
+{{end}}
+{{end}}
+{{template "foot"}}{{end}}
+
+{{define "runs"}}{{template "head" .}}
+<h1>Pipeline runs</h1>
+{{if not .Rows}}<p>No runs yet.</p>{{else}}
+<table><tr><th>Date</th><th>Status</th><th>Started</th><th>Finished</th><th>New</th><th>Unchanged</th><th>Errors</th><th>Skipped</th></tr>
+{{range .Rows}}<tr><td>{{.Date.Format "2006-01-02"}}</td><td class="{{if eq .Status "failed"}}bad{{else if eq .Status "succeeded"}}ok{{end}}">{{.Status}}</td><td>{{ts .Started}}</td><td>{{tsp .Finished}}</td><td>{{.New}}</td><td>{{.Unchanged}}</td><td>{{.Errors}}</td><td>{{.Skipped}}</td></tr>
+<tr><td colspan="8"><span class="muted">stats</span> <code>{{.Stats}}</code>{{with .Error}}<br><span class="bad">Error: {{.}}</span>{{end}}
+{{range .Failures}}<br><span class="bad">fetch error</span> (tier {{.Tier}}) <code>{{.URL}}</code>: {{.Error}}{{end}}</td></tr>
+{{end}}</table>{{end}}
+{{template "foot"}}{{end}}
+
+{{define "signals"}}{{template "head" .}}
+<h1>Community signals</h1>
+<p class="muted">Tier 4 sources whose content changed in the last 14 days. A signal means "look again", never data.</p>
+{{if not .Rows}}<p>No recent changes.</p>{{else}}
+<table><tr><th>Source</th><th>Changed</th><th>Last fetched</th></tr>
+{{range .Rows}}<tr><td><code>{{.URL}}</code>{{with .Description}}<br>{{.}}{{end}}</td><td>{{tsp .ChangedAt}}</td><td>{{tsp .FetchedAt}}</td></tr>{{end}}</table>{{end}}
+{{template "foot"}}{{end}}
+
+{{define "snapshots"}}{{template "head" .}}
+<h1>Catalog snapshots</h1>
+{{if not .Rows}}<p>No snapshots yet.</p>{{else}}
+<table><tr><th>Version</th><th>Created</th><th>Schema</th><th>Size</th><th>Changes</th><th>Key</th><th>Lineage</th><th>SHA-256</th></tr>
+{{range .Rows}}<tr><td>v{{.Version}}</td><td>{{ts .CreatedAt}}</td><td>{{.Schema}}</td><td>{{.Size}}</td><td>{{.Changes}}</td><td>{{.KeyID}}</td><td>{{with .RollbackOf}}rollback of v{{.}}{{else}}{{with .RunID}}run {{.}}{{end}}{{end}}</td><td><code>{{.SHA}}</code></td></tr>{{end}}</table>{{end}}
+{{template "foot"}}{{end}}

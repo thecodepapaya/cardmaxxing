@@ -1,0 +1,291 @@
+"""Command line: ``scraper <command>`` or ``python -m scraper <command>``.
+
+Commands (server-interfaces.md 4.3):
+
+  run (alias nightly)  start_run -> fetch -> extract -> reconcile -> publish
+                       -> lounges -> snapshot -> finish_run, in one run record
+  fetch | extract | reconcile | publish | lounges | snapshot
+                       one stage against tonight's run record
+  rollback --to N --reason TEXT
+                       re-issue snapshot N as a new, higher version
+  keygen --key-id LABEL
+                       print a fresh Ed25519 key pair as JSON
+
+Stage packages are imported lazily inside each command, so a broken or
+missing stage only breaks the commands that need it.
+
+Exit codes: 0 success, 1 a stage or command failed, 2 bad configuration or usage.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+import json
+import sys
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+import psycopg
+
+from scraper.core.config import ConfigError, Settings, load_settings
+from scraper.core.db import SchemaNotReady, connect, require_schema
+from scraper.core.keys import generate_key_pair, load_signing_key
+from scraper.core.log import configure_logging, get_logger
+from scraper.core.models import ChangedDocument, FetchResult, Run, summarise_result
+from scraper.core.runs import changed_documents_for_run, finish_run, night_of, start_run
+
+log = get_logger(__name__)
+
+PIPELINE: tuple[str, ...] = ("fetch", "extract", "reconcile", "publish", "lounges", "snapshot")
+NEEDS_LLM = frozenset({"extract"})
+NEEDS_SIGNING_KEY = frozenset({"snapshot"})
+HTTP_TIMEOUT_S = 60.0
+
+
+@dataclass
+class StageContext:
+    """What a stage runner gets. `changed` is filled by fetch for extract."""
+
+    conn: psycopg.Connection
+    run: Run
+    settings: Settings
+    now: datetime
+    changed: list[ChangedDocument] | None = None
+    extras: dict[str, Any] = field(default_factory=dict)
+
+
+StageRunner = Callable[[StageContext], Any]
+
+
+def _stage_module(name: str) -> Any:
+    return importlib.import_module(f"scraper.{name}")
+
+
+def _run_fetch(ctx: StageContext) -> Any:
+    mod = _stage_module("fetch")
+    with httpx.Client(
+        headers={"User-Agent": ctx.settings.user_agent},
+        timeout=HTTP_TIMEOUT_S,
+        follow_redirects=True,
+    ) as http:
+        result = mod.fetch_sources(ctx.conn, ctx.run, http=http, now=ctx.now)
+    if isinstance(result, FetchResult) or hasattr(result, "changed"):
+        ctx.changed = list(result.changed)
+    return result
+
+
+def _run_extract(ctx: StageContext) -> Any:
+    from scraper.core.llm import OpenRouterClient
+
+    mod = _stage_module("extract")
+    changed = (
+        ctx.changed if ctx.changed is not None else changed_documents_for_run(ctx.conn, ctx.run)
+    )
+    with OpenRouterClient(ctx.settings) as llm:
+        return mod.extract_documents(ctx.conn, ctx.run, changed, llm=llm)
+
+
+def _run_reconcile(ctx: StageContext) -> Any:
+    return _stage_module("reconcile").reconcile(ctx.conn, ctx.run)
+
+
+def _run_publish(ctx: StageContext) -> Any:
+    return _stage_module("publish").publish(ctx.conn, ctx.run, now=ctx.now)
+
+
+def _run_lounges(ctx: StageContext) -> Any:
+    return _stage_module("lounges").merge_lounges(ctx.conn, ctx.run)
+
+
+def _run_snapshot(ctx: StageContext) -> Any:
+    key, _key_id = load_signing_key(ctx.settings)
+    return _stage_module("publish").build_snapshot(ctx.conn, ctx.run, signing_key=key, now=ctx.now)
+
+
+DEFAULT_STAGES: dict[str, StageRunner] = {
+    "fetch": _run_fetch,
+    "extract": _run_extract,
+    "reconcile": _run_reconcile,
+    "publish": _run_publish,
+    "lounges": _run_lounges,
+    "snapshot": _run_snapshot,
+}
+
+
+class StageFailed(RuntimeError):
+    def __init__(self, stage: str, cause: BaseException):
+        super().__init__(f"{stage}: {type(cause).__name__}: {cause}")
+        self.stage = stage
+        self.cause = cause
+
+
+def run_stages(
+    conn: psycopg.Connection,
+    settings: Settings,
+    names: Sequence[str],
+    *,
+    now: datetime,
+    stages: Mapping[str, StageRunner] = DEFAULT_STAGES,
+) -> tuple[Run, dict[str, Any]]:
+    """Run `names` in order inside tonight's run record.
+
+    Opens (or reopens) the pipeline_runs row for night_of(now), runs each stage,
+    then closes the row as succeeded, or as failed at the first stage that
+    raises (later stages do not run). Stats hold one summary per stage that ran.
+    Raises StageFailed after recording the failure.
+    """
+    run = start_run(conn, night_of(now))
+    ctx = StageContext(conn=conn, run=run, settings=settings, now=now)
+    stats: dict[str, Any] = {}
+    log.info(
+        "run.start",
+        extra={"run_id": run.id, "night": run.run_date.isoformat(), "stages": list(names)},
+    )
+    for name in names:
+        runner = stages[name]
+        started = datetime.now(UTC)
+        try:
+            result = runner(ctx)
+        except Exception as exc:
+            if not conn.closed:
+                conn.rollback()
+            stats[name] = {"error": type(exc).__name__}
+            error = str(StageFailed(name, exc))[:2000]
+            log.error("stage.failed", extra={"run_id": run.id, "stage": name, "error": error})
+            finish_run(conn, run, status="failed", stats=stats, error=error)
+            raise StageFailed(name, exc) from exc
+        summary = summarise_result(result)
+        stats[name] = summary if summary is not None else {"skipped": True}
+        log.info(
+            "stage.done",
+            extra={
+                "run_id": run.id,
+                "stage": name,
+                "result": stats[name],
+                "seconds": round((datetime.now(UTC) - started).total_seconds(), 3),
+            },
+        )
+    finish_run(conn, run, status="succeeded", stats=stats)
+    log.info("run.done", extra={"run_id": run.id, "stats": stats})
+    return run, stats
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="scraper", description="Nightly card-catalog pipeline.")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("run", aliases=["nightly"], help="run every stage in order for tonight")
+    for name in PIPELINE:
+        sub.add_parser(name, help=f"run only the {name} stage against tonight's run")
+    rb = sub.add_parser("rollback", help="re-issue an older snapshot as a new version")
+    rb.add_argument("--to", dest="to_version", type=int, required=True, metavar="N")
+    rb.add_argument("--reason", required=True, metavar="TEXT")
+    kg = sub.add_parser("keygen", help="print a fresh Ed25519 signing key pair as JSON")
+    kg.add_argument("--key-id", required=True, metavar="LABEL")
+    return parser
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+    stages: Mapping[str, StageRunner] | None = None,
+    now: Callable[[], datetime] | None = None,
+    out: Any = None,
+) -> int:
+    """Entry point. Keyword arguments exist for tests; production passes none."""
+    import os
+
+    args = build_parser().parse_args(argv)
+    env = os.environ if env is None else env
+    out = out or sys.stdout
+    clock = now or (lambda: datetime.now(UTC))
+
+    if args.command == "keygen":
+        try:
+            pair = generate_key_pair(args.key_id)
+        except ConfigError as exc:
+            print(f"scraper: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps(pair.as_dict(), indent=2), file=out)
+        return 0
+
+    command = "run" if args.command == "nightly" else args.command
+    names = PIPELINE if command == "run" else (command,) if command in PIPELINE else ()
+    try:
+        settings = load_settings(env, require_llm=command == "run" or bool(NEEDS_LLM & set(names)))
+        configure_logging(settings.log_level)
+        if command == "rollback" or NEEDS_SIGNING_KEY & set(names):
+            load_signing_key(settings)  # fail fast, before any stage runs
+    except ConfigError as exc:
+        print(f"scraper: configuration error: {exc}", file=sys.stderr)
+        return 2
+
+    try:
+        conn = connect(settings)
+    except psycopg.OperationalError as exc:
+        log.error("db.connect_failed", extra={"error": type(exc).__name__})
+        return 1
+    try:
+        try:
+            require_schema(conn)
+        except SchemaNotReady as exc:
+            log.error("db.schema_not_ready", extra={"error": str(exc)})
+            return 1
+
+        if command == "rollback":
+            return _rollback(conn, settings, args.to_version, args.reason, clock(), out)
+
+        try:
+            run, stats = run_stages(
+                conn, settings, names, now=clock(), stages=stages or DEFAULT_STAGES
+            )
+        except StageFailed:
+            return 1
+        print(
+            json.dumps(
+                {"run_id": run.id, "night": run.run_date.isoformat(), "stats": stats}, default=str
+            ),
+            file=out,
+        )
+        return 0
+    finally:
+        conn.close()
+
+
+def _rollback(
+    conn: psycopg.Connection,
+    settings: Settings,
+    to_version: int,
+    reason: str,
+    now: datetime,
+    out: Any,
+) -> int:
+    if not reason.strip():
+        print("scraper: --reason must not be empty", file=sys.stderr)
+        return 2
+    key, key_id = load_signing_key(settings)
+    try:
+        new_version = _stage_module("publish").rollback_snapshot(
+            conn, to_version=to_version, reason=reason, signing_key=key, now=now
+        )
+    except Exception as exc:
+        conn.rollback()
+        log.error(
+            "rollback.failed",
+            extra={"to_version": to_version, "error": f"{type(exc).__name__}: {exc}"},
+        )
+        return 1
+    log.info(
+        "rollback.done",
+        extra={"to_version": to_version, "new_version": new_version, "key_id": key_id},
+    )
+    print(json.dumps({"rolled_back_to": to_version, "new_version": new_version}), file=out)
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

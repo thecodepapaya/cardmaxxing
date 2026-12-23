@@ -180,7 +180,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	} else {
 		s.log.Error("review handler failed", "route", r.Pattern, "err", err)
 	}
-	s.render(w, r, status, "error", map[string]any{"Status": status, "Text": text})
+	s.render(w, r, status, "error", map[string]any{"Nav": "", "Status": status, "Text": text})
 }
 
 func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name string, data any) {

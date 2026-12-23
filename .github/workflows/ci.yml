@@ -1,0 +1,221 @@
+name: CI
+
+on:
+  push:
+    paths:
+      - "api/**"
+      - "scraper/**"
+      - "app/**"
+      - "db/**"
+      - "docs/specs/**"
+      - "tools/**"
+      - ".github/workflows/ci.yml"
+  pull_request:
+    paths:
+      - "api/**"
+      - "scraper/**"
+      - "app/**"
+      - "db/**"
+      - "docs/specs/**"
+      - "tools/**"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PG_IMAGE: postgres:17
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.f.outputs.api }}
+      scraper: ${{ steps.f.outputs.scraper }}
+      app: ${{ steps.f.outputs.app }}
+      contracts: ${{ steps.f.outputs.contracts }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - id: f
+        # Path filters per component. Shared contracts (db, specs) trigger everything.
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          files=""
+          if [ "$EVENT" != "workflow_dispatch" ] && [ -n "${BASE:-}" ] && ! echo "$BASE" | grep -qE '^0+$'; then
+            git fetch --no-tags --depth=1 origin "$BASE" 2>/dev/null || true
+            files=$(git diff --name-only "$BASE" "$HEAD" 2>/dev/null || echo "__ALL__")
+          else
+            files="__ALL__"
+          fi
+          has() { echo "$files" | grep -qE "$1"; }
+          out() { if has '^__ALL__$' || has '^(db|docs/specs|\.github/workflows/ci\.yml)/?' || has "$2"; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
+          out api '^api/'
+          out scraper '^scraper/'
+          out app '^app/'
+          out contracts '^tools/'
+
+  go:
+    name: Go (api)
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: catalog_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app -d catalog_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://app:ci-only-password@localhost:5432/catalog_test?sslmode=disable
+      TEST_DATABASE_URL: postgres://app:ci-only-password@localhost:5432/catalog_test?sslmode=disable
+      MIGRATIONS_DIR: ${{ github.workspace }}/db/migrations
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: api/go.mod
+          cache-dependency-path: api/go.sum
+      - run: go build ./...
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+
+  python:
+    name: Python (scraper)
+    needs: changes
+    if: needs.changes.outputs.scraper == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: scraper
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: catalog_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app -d catalog_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://app:ci-only-password@localhost:5432/catalog_test?sslmode=disable
+      TEST_DATABASE_URL: postgres://app:ci-only-password@localhost:5432/catalog_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: scraper/uv.lock
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q
+
+  android:
+    name: Android (app)
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v4.0.4
+      - uses: gradle/actions/setup-gradle@v6.5.0
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - run: chmod +x ./gradlew
+      - run: ./gradlew --no-daemon test lint assembleDebug
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: app-debug-apk
+          path: app/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: android-reports
+          path: |
+            app/**/build/reports/
+            app/**/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  contracts:
+    name: Contracts (spec-check)
+    needs: changes
+    if: needs.changes.outputs.contracts == 'true' || needs.changes.outputs.api == 'true' || needs.changes.outputs.scraper == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: spec_check
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app -d spec_check"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://app:ci-only-password@localhost:5432/spec_check?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: api/go.mod
+          cache: false
+      - name: Run tools/spec-check
+        # The tool is owned by another component; support Go, Python or a script.
+        working-directory: tools/spec-check
+        run: |
+          set -euo pipefail
+          if [ -f go.mod ]; then
+            go run .
+          elif [ -f pyproject.toml ]; then
+            python3 -m pip install --quiet uv && uv run --frozen python -m spec_check
+          elif [ -x run.sh ]; then
+            ./run.sh
+          else
+            echo "unrecognised tools/spec-check layout" >&2; exit 1
+          fi

@@ -1,0 +1,111 @@
+package app.cccompare.core.domain
+
+import app.cccompare.core.model.DateWindow
+import app.cccompare.core.model.EmiConversion
+import app.cccompare.core.model.Event
+import app.cccompare.core.model.EventId
+import app.cccompare.core.model.FeeCharged
+import app.cccompare.core.model.InstrumentId
+import app.cccompare.core.model.Paise
+import app.cccompare.core.model.PaymentReceived
+import app.cccompare.core.model.Refund
+import app.cccompare.core.model.Spend
+import app.cccompare.core.model.StatementGenerated
+import java.time.Instant
+import java.time.LocalDate
+
+/**
+ * One statement as the SMS told it. Statement SMS within 3 days of an earlier one are the same statement sent twice
+ * (phone-data-model 8.3 rule 2); their stated figures are merged, earliest first.
+ */
+data class ObservedStatement(
+    val instrumentId: InstrumentId,
+    /** Stated statement date, else the India date the SMS arrived. */
+    val statementDate: LocalDate,
+    /** Arrival of the first SMS for this statement. */
+    val arrivedAt: Instant,
+    val totalDue: Paise?,
+    val minimumDue: Paise?,
+    val dueDate: LocalDate?,
+    val eventIds: List<EventId>,
+) {
+    /** True when a payment belongs after this statement: dated after it, or received after its SMS arrived. */
+    fun precedes(e: Event): Boolean = e.date.isAfter(statementDate) || !e.occurredAt.isBefore(arrivedAt)
+}
+
+object StatementHistory {
+
+    /** Observed statements on one instrument dated on or before [today], oldest first. */
+    fun statements(instrumentId: InstrumentId, events: List<Event>, today: LocalDate): List<ObservedStatement> {
+        val raw = events.asSequence()
+            .filter { it.instrumentId == instrumentId && !it.date.isAfter(today) }
+            .filterIsInstance<StatementGenerated>()
+            .sortedWith(compareBy<StatementGenerated>({ it.statementDate ?: it.date }).then(EVENT_ORDER))
+            .toList()
+        val out = ArrayList<ObservedStatement>()
+        for (s in raw) {
+            val date = s.statementDate ?: s.date
+            val last = out.lastOrNull()
+            if (last != null && daysBetween(last.statementDate, date) <= DefaultBillingCycleEstimator.DUPLICATE_WINDOW_DAYS) {
+                out[out.lastIndex] = last.copy(
+                    arrivedAt = minOf(last.arrivedAt, s.occurredAt),
+                    totalDue = last.totalDue ?: s.totalDue,
+                    minimumDue = last.minimumDue ?: s.minimumDue,
+                    dueDate = last.dueDate ?: s.dueDate,
+                    eventIds = last.eventIds + s.id,
+                )
+            } else {
+                out += ObservedStatement(instrumentId, date, s.occurredAt, s.totalDue, s.minimumDue, s.dueDate, listOf(s.id))
+            }
+        }
+        return out
+    }
+}
+
+/**
+ * What a stretch of ledger adds to a card's next bill: purchases minus refunds, plus fees, with EMI conversions moved
+ * off the bill (the converted purchase is removed and its first instalment added when the tenure is known; interest
+ * is not known from SMS and is left out).
+ */
+data class CardActivity(
+    val spend: Paise,
+    val refunds: Paise,
+    val fees: Paise,
+    /** Negative: converted purchases removed; positive part: first instalments added. */
+    val emiAdjustment: Paise,
+) {
+    val net: Paise get() = spend - refunds + fees + emiAdjustment
+
+    companion object {
+        val NONE = CardActivity(Paise.ZERO, Paise.ZERO, Paise.ZERO, Paise.ZERO)
+
+        fun of(instrumentId: InstrumentId, events: List<Event>, window: DateWindow): CardActivity {
+            val spendById = events.filterIsInstance<Spend>().associateBy { it.id }
+            var spend = 0L
+            var refunds = 0L
+            var fees = 0L
+            var emi = 0L
+            for (e in events) {
+                if (e.instrumentId != instrumentId || e.date !in window) continue
+                when (e) {
+                    is Spend -> spend += e.amount.value
+                    is Refund -> refunds += e.amount.value
+                    is FeeCharged -> fees += e.amount.value
+                    is EmiConversion -> {
+                        // Remove the purchase only when the ledger counted it; otherwise there is nothing to remove.
+                        if (e.originalEventId != null && e.originalEventId in spendById) emi -= e.amount.value
+                        val tenure = e.tenureMonths
+                        if (tenure != null && tenure > 0) emi += ceilDiv(e.amount.value, tenure.toLong())
+                    }
+                    else -> Unit
+                }
+            }
+            return CardActivity(Paise(spend), Paise(refunds), Paise(fees), Paise(emi))
+        }
+
+        fun payments(instrumentId: InstrumentId, events: List<Event>, filter: (PaymentReceived) -> Boolean): Paise =
+            Paise(events.filterIsInstance<PaymentReceived>().filter { it.instrumentId == instrumentId && filter(it) }.sumOf { it.amount.value })
+
+        private fun ceilDiv(a: Long, b: Long): Long = -Math.floorDiv(-a, b)
+    }
+}

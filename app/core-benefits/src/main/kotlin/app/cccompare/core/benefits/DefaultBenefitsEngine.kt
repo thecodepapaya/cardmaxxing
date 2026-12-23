@@ -321,7 +321,7 @@ class DefaultBenefitsEngine : BenefitsEngine {
             val capped = cap != null && uncapped >= cap
             val thisP = thisPeriod(rule.period)
             val explanation = when {
-                capped -> "${rule.title} on $card: ${unit(earn.unit, cap!!)} earned $thisP, cap reached"
+                capped -> "${rule.title} on $card: ${unit(earn.unit, cap)} earned $thisP, cap reached"
                 else -> {
                     val main = "${rule.title} on $card: ${unit(earn.unit, earned)} earned $thisP on ${money(spent)} eligible spend"
                     if (cap != null) "$main, ${unit(earn.unit, cap - earned)} left before the cap" else main

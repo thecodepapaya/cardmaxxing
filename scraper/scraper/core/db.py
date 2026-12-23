@@ -27,6 +27,7 @@ __all__ = [
     "Jsonb",
     "SchemaNotReady",
     "connect",
+    "end_read",
     "fetch_all",
     "fetch_one",
     "require_schema",
@@ -43,7 +44,7 @@ class SchemaNotReady(RuntimeError):
 
 
 def connect(settings: Settings | str, **kwargs: Any) -> psycopg.Connection[dict[str, Any]]:
-    """Open a connection: autocommit off, dict rows, Asia/Kolkata-independent UTC session."""
+    """Open a connection: autocommit off, dict rows, session time zone UTC."""
     url = settings if isinstance(settings, str) else settings.database_url
     conn = psycopg.connect(
         url, autocommit=False, row_factory=dict_row, application_name="scraper", **kwargs
@@ -61,16 +62,16 @@ def require_schema(conn: psycopg.Connection, migration: str = "0001_init") -> No
         cur.execute("SELECT to_regclass('schema_migrations') IS NOT NULL AS present")
         row = cur.fetchone()
         if not row or not row["present"]:
-            _end_read(conn)
+            end_read(conn)
             raise SchemaNotReady("schema_migrations is missing: start the API to apply migrations")
         cur.execute("SELECT 1 FROM schema_migrations WHERE name = %s", (migration,))
         found = cur.fetchone() is not None
-    _end_read(conn)
+    end_read(conn)
     if not found:
         raise SchemaNotReady(f"migration {migration!r} has not been applied")
 
 
-def _end_read(conn: psycopg.Connection) -> None:
+def end_read(conn: psycopg.Connection) -> None:
     """Close the implicit transaction a read opened, so the connection is idle again."""
     if not conn.autocommit and conn.info.transaction_status == TransactionStatus.INTRANS:
         conn.rollback()
@@ -95,20 +96,24 @@ def transaction(conn: psycopg.Connection) -> Iterator[psycopg.Connection]:
         yield conn
 
 
-def fetch_all(conn: psycopg.Connection, model: type[T], query: Any, params: Params = None) -> list[T]:
+def fetch_all[T](
+    conn: psycopg.Connection, model: type[T], query: Any, params: Params = None
+) -> list[T]:
     """Run `query` and build one `model` per row (column names must match fields)."""
     with conn.cursor(row_factory=class_row(model)) as cur:
         cur.execute(query, params)
         return cur.fetchall()
 
 
-def fetch_one(conn: psycopg.Connection, model: type[T], query: Any, params: Params = None) -> T | None:
+def fetch_one[T](
+    conn: psycopg.Connection, model: type[T], query: Any, params: Params = None
+) -> T | None:
     with conn.cursor(row_factory=class_row(model)) as cur:
         cur.execute(query, params)
         return cur.fetchone()
 
 
-def select_rows(
+def select_rows[T](
     conn: psycopg.Connection,
     model: type[T],
     table: str,

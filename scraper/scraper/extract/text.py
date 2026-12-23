@@ -145,8 +145,7 @@ _DROP_TAGS = (
     "dialog",
 )
 _BLOCK_TAGS = frozenset(
-    "address article blockquote dd details div dl dt fieldset figcaption figure h1 h2 h3 h4 h5 "
-    "h6 hr li main ol p pre section summary table tbody thead tfoot tr ul caption".split()
+    ["address", "article", "blockquote", "dd", "details", "div", "dl", "dt", "fieldset", "figcaption", "figure", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "li", "main", "ol", "p", "pre", "section", "summary", "table", "tbody", "thead", "tfoot", "tr", "ul", "caption"]
 )
 _HIDDEN_STYLE = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden", re.I)
 _CHARSET = re.compile(r"charset\s*=\s*\"?([A-Za-z0-9_.:-]+)", re.I)

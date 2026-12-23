@@ -1,0 +1,47 @@
+{{define "head"}}<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review - card catalog</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;max-width:1100px;margin:0 auto;padding:0 1rem 3rem;color:#1b1f23;background:#fafafa}
+nav{display:flex;gap:1rem;flex-wrap:wrap;padding:.8rem 0;border-bottom:2px solid #1b1f23;margin-bottom:1rem}
+nav a{color:#1b1f23;text-decoration:none;padding:.1rem .4rem}nav a.on{background:#1b1f23;color:#fff}
+h1{font-size:1.4rem}h2{font-size:1.1rem;margin-top:1.5rem}
+table{border-collapse:collapse;width:100%;background:#fff}th,td{border:1px solid #d0d4d9;padding:.35rem .5rem;text-align:left;vertical-align:top}
+th{background:#eef0f2}
+.card{background:#fff;border:1px solid #d0d4d9;padding:.8rem 1rem;margin:.8rem 0}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:1rem}@media(max-width:800px){.cols{grid-template-columns:1fr}}
+code,pre{font:13px ui-monospace,Menlo,monospace}pre{white-space:pre-wrap;word-break:break-word;background:#f3f4f6;padding:.5rem;margin:.3rem 0}
+blockquote{margin:.3rem 0;padding:.3rem .8rem;border-left:4px solid #8a94a0;background:#f3f4f6}
+.tag{display:inline-block;font-size:12px;padding:0 .4rem;border:1px solid #8a94a0;border-radius:3px;margin-right:.3rem}
+.ok{color:#0a6b2d}.bad{color:#a11}.muted{color:#5b6570}
+.flash{background:#e6f4ea;border:1px solid #8cc9a0;padding:.5rem .8rem;margin:.5rem 0}
+button{font:inherit;padding:.25rem .8rem;cursor:pointer}button.approve{background:#0a6b2d;color:#fff;border:1px solid #0a6b2d}
+button.reject{background:#a11;color:#fff;border:1px solid #a11}
+input[type=text],textarea,select{font:inherit;padding:.2rem;max-width:100%}
+form.inline{display:inline-block;margin-right:.5rem}
+</style></head><body>
+<nav>
+<a href="/"{{if eq .Nav "home"}} class="on"{{end}}>Overview</a>
+<a href="/conflicts"{{if eq .Nav "conflicts"}} class="on"{{end}}>Conflicts</a>
+<a href="/templates"{{if eq .Nav "templates"}} class="on"{{end}}>Templates</a>
+<a href="/ledger"{{if eq .Nav "ledger"}} class="on"{{end}}>Ledger</a>
+<a href="/runs"{{if eq .Nav "runs"}} class="on"{{end}}>Runs</a>
+<a href="/signals"{{if eq .Nav "signals"}} class="on"{{end}}>Signals</a>
+<a href="/snapshots"{{if eq .Nav "snapshots"}} class="on"{{end}}>Snapshots</a>
+</nav>
+{{with .Msg}}{{with msg .}}<p class="flash">{{.}}</p>{{end}}{{end}}
+{{end}}
+{{define "foot"}}</body></html>{{end}}
+
+{{define "fact"}}
+<p><span class="tag">tier {{.Tier}}</span><span class="tag">{{.Status}}</span>{{if .Verified}}<span class="tag ok">citation verified</span>{{else}}<span class="tag bad">citation not verified</span>{{end}}
+{{with .ReviewDecision}}<span class="tag">review: {{.}}</span>{{end}}</p>
+<p><b>{{.EntityType}}</b> <code>{{.EntityID}}</code> . <code>{{.Field}}</code></p>
+<p>Value: <code>{{.Value}}</code></p>
+<p class="muted">Effective {{with date .EffectiveFrom}}{{.}}{{else}}(open){{end}} to {{with date .EffectiveTo}}{{.}}{{else}}(open){{end}}</p>
+<p>Source: <code>{{.SourceURL}}</code></p>
+<p>Citation{{with .Page}}, page {{.}}{{end}}:</p>
+<blockquote>{{.Quote}}</blockquote>
+{{with .StatusReason}}<p class="muted">Reason: {{.}}</p>{{end}}
+{{end}}
