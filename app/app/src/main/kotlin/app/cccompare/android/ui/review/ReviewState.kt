@@ -31,6 +31,8 @@ data class ReviewRow(
     val detail: String = reason,
     /** Sender and time under the headline: "NWBANK · 22 Dec, 1:30 pm". */
     val meta: String = "$senderName · $received",
+    /** Label of the send action, worded for the status ("Send anyway" after the user declined). Unused when ![canSend]. */
+    val sendLabel: String = "Check and send",
 )
 
 /** The scrubbed preview the user approves. [text] is exactly what would be sent; [unsafe] blocks sending. */
@@ -90,14 +92,25 @@ object ReviewPresenter {
         UploadResult.NOT_PROCESSED -> "Nothing was sent: this message is no longer processed"
     }
 
-    /** Status word and tone per reason. Accent asks for the user's OK; amber means the app needs setup. */
+    /**
+     * Status word and tone per reason. One rule: Accent when the message waits on the user's OK and sending would
+     * help; Neutral for everything the app handles or that the user cannot fix from here (retrying, declined, no
+     * template fit, unknown card). Nothing on this screen is a warning: no message here is a fault the user must fix.
+     */
     fun status(r: ReviewReason): Pair<String, Tone> = when (r) {
         ReviewReason.AWAITING_UPLOAD_CONSENT -> "Needs your OK" to Tone.Accent
+        ReviewReason.LLM_GUARD_REJECTED -> "Needs your OK" to Tone.Accent
         ReviewReason.UPLOAD_DECLINED -> "Not sent" to Tone.Neutral
         ReviewReason.BACKEND_UNAVAILABLE -> "Will retry" to Tone.Neutral
-        ReviewReason.LLM_GUARD_REJECTED -> "Unverified" to Tone.Neutral
         ReviewReason.TEMPLATE_TEST_FAILED -> "No match" to Tone.Neutral
-        ReviewReason.INSTRUMENT_UNKNOWN -> "Unknown card" to Tone.Warning
+        ReviewReason.INSTRUMENT_UNKNOWN -> "Unknown card" to Tone.Neutral
+    }
+
+    /** The send action's label: it must not contradict the status line above it. */
+    fun sendLabel(r: ReviewReason): String = when (r) {
+        ReviewReason.UPLOAD_DECLINED -> "Send anyway"
+        ReviewReason.BACKEND_UNAVAILABLE -> "Try again now"
+        else -> "Check and send"
     }
 
     fun summary(items: List<ReviewRow>): String? {
@@ -133,6 +146,7 @@ object ReviewPresenter {
                     status = status,
                     statusTone = tone,
                     detail = listOfNotNull(reason, tries(item.attempts)).joinToString(" · "),
+                    sendLabel = sendLabel(item.reason),
                 )
             }
 }

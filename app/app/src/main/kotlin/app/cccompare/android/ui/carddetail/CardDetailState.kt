@@ -9,6 +9,7 @@ import app.cccompare.android.ui.common.Names
 import app.cccompare.android.ui.common.balanceRow
 import app.cccompare.android.ui.common.gateRow
 import app.cccompare.android.ui.format.Format
+import app.cccompare.android.ui.spend.SpendPresenter
 import app.cccompare.core.domain.DueStatus
 import app.cccompare.core.model.BalanceEstimate
 import app.cccompare.core.model.BenefitType
@@ -123,7 +124,10 @@ data class CardDetailUiState(
     val needsMapping: Boolean = false,
     val balances: List<BalanceRow> = emptyList(),
     val cycle: CycleSection? = null,
-    /** Shown instead of [cycle] on a credit card whose statement day is unknown. */
+    /**
+     * Set instead of [cycle] on a credit card whose statement day is unknown. Not drawn on this screen: how sure the
+     * app is of a billing cycle belongs in advanced settings only (D23).
+     */
     val cycleMissingHint: String? = null,
     /** Debit cards, accounts, and credit cards without a known cycle: spend this calendar month. */
     val monthSpend: String? = null,
@@ -136,6 +140,8 @@ data class CardDetailUiState(
     val kind: InstrumentKind? = null,
     /** "1 – 23 Dec", the window behind [monthSpend]. */
     val monthWindow: String? = null,
+    /** Last four digits, drawn on the card glyph beside the title. */
+    val last4: String = "",
     /** The card catalog has not downloaded yet, so product names and benefits are not known. */
     val catalogMissing: Boolean = false,
 ) {
@@ -176,6 +182,24 @@ object CardDetailPresenter {
         )
     }
 
+    private val usedNote = Regex("""\s*\(\d+ of \d+ used\)$""")
+
+    /**
+     * The engine's explanation, scoped to this card: the engine writes "<count or title> on <card> x1234: <reason>",
+     * and this screen already shows the card, the title and the count, so only the reason is kept. With a count
+     * headline ("1 of 2 visits left") the trailing "(1 of 2 used)" repeats it and goes too. Explanations in any other
+     * shape are kept whole.
+     */
+    fun cardScopedExplanation(explanation: String, last4: String, hasHeadline: Boolean): String {
+        val marker = " x$last4: "
+        val at = explanation.indexOf(marker)
+        if (last4.isEmpty() || at < 0) return explanation
+        var reason = explanation.substring(at + marker.length).trim()
+        if (hasHeadline) reason = reason.replace(usedNote, "")
+        if (reason.isEmpty()) return explanation
+        return reason.replaceFirstChar { it.titlecase(Locale.ENGLISH) }
+    }
+
     /** Order on the card screen: what can be used now first, then what is close, then the rest. */
     private fun rank(s: EntitlementStatus): Int = when (s) {
         EntitlementStatus.UNLOCKED, EntitlementStatus.EARNING -> 0
@@ -186,11 +210,12 @@ object CardDetailPresenter {
     }
 
     fun txnRow(e: Event, names: Names, today: LocalDate): TxnRow? {
-        val whenText = Format.dateTime(e.occurredAt, today)
+        // Non-breaking spaces keep "16 Dec" and "3:10 PM" whole when a large font wraps the line.
+        val whenText = Format.dateTime(e.occurredAt, today).replace(' ', '\u00A0').replace(",\u00A0", ", ")
         val key = e.id.value
         return when (e) {
-            is Spend -> TxnRow(e.merchantRaw ?: "Spend", "${Format.rail(e.rail)} · $whenText", Format.money(e.amount), false, key)
-            is Refund -> TxnRow(e.merchantRaw ?: if (e.isReversal) "Reversal" else "Refund", "${Format.rail(e.rail)} · $whenText", Format.money(e.amount), true, key)
+            is Spend -> TxnRow(e.merchantRaw?.let(SpendPresenter::displayMerchant) ?: "Spend", "${Format.rail(e.rail)} · $whenText", Format.money(e.amount), false, key)
+            is Refund -> TxnRow(e.merchantRaw?.let(SpendPresenter::displayMerchant) ?: if (e.isReversal) "Reversal" else "Refund", "${Format.rail(e.rail)} · $whenText", Format.money(e.amount), true, key)
             is PaymentReceived -> TxnRow("Payment received", "${Format.rail(e.rail)} · $whenText", Format.money(e.amount), true, key)
             is FeeCharged -> TxnRow("Fee: " + e.feeKind.name.lowercase().replace('_', ' '), whenText, Format.money(e.amount), false, key)
             is EmiConversion -> TxnRow("Converted to EMI" + (e.tenureMonths?.let { " ($it months)" } ?: ""), whenText, Format.money(e.amount), false, key)
@@ -302,10 +327,12 @@ object CardDetailPresenter {
             monthWindow = if (cycle == null) Format.date(month.start, today).substringBefore(' ') + " – " + Format.date(today, today) else null,
             benefits = entitlements?.entitlements.orEmpty().filter { it.instrumentId == id }
                 .map { benefitRow(it, titles[it.ruleId] ?: Format.benefitType(it.benefitType), today) }
+                .map { it.copy(explanation = cardScopedExplanation(it.explanation, i.last4, it.headline != null)) }
                 .sortedBy { rank(it.status) },
             recent = recent,
             kind = i.kind,
             catalogMissing = catalog == null,
+            last4 = i.last4,
         )
     }
 }

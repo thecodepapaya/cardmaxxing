@@ -1,6 +1,28 @@
 package app.cccompare.android.ui.settings
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Density
+import app.cccompare.android.theme.LocalReduceMotion
+import app.cccompare.android.theme.Motion
+import app.cccompare.android.theme.Sizes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,8 +81,6 @@ import app.cccompare.android.ui.design.SkeletonLine
 import app.cccompare.android.ui.design.RowPadding
 import app.cccompare.android.ui.design.skeleton
 import app.cccompare.android.ui.design.StackedValue
-import app.cccompare.android.ui.design.StatusChip
-import app.cccompare.android.ui.design.SwitchRow
 import app.cccompare.android.ui.design.TextAction
 import app.cccompare.android.ui.design.Tone
 import app.cccompare.android.ui.design.gutter
@@ -87,9 +107,10 @@ fun parseOverride(text: String): Result<Int?> {
 }
 
 /**
- * Settings (ui-design.md). What the eye lands on first is the user's data: what is waiting for review and the promise
- * that messages stay on the phone. Then the health of the catalog and format updates, then one switch that reveals
- * the advanced settings: billing cycles with their confidence (the only place it appears, D23) and manual override,
+ * Settings (ui-design.md). What the eye lands on first is the user's data: what is waiting for review, with the promise
+ * that messages stay on the phone set as a caption beneath it. Then the health of the catalog and format updates, then
+ * one disclosure row (a chevron, not a switch: it changes what is shown, not how the app behaves) that reveals the
+ * advanced settings: billing cycles with their confidence (the only place it appears, D23) and manual override,
  * sync versions, and the on-device model.
  */
 @Composable
@@ -114,6 +135,7 @@ fun SettingsScreen(
         item(key = "data", contentType = "card") {
             DataCard(state.reviewCount, onOpenReview, Modifier.animateItem().gutter())
         }
+        item(key = "privacy-note", contentType = "caption") { PrivacyNote(Modifier.animateItem().gutter()) }
 
         state.sync?.let { sync ->
             sectionHeader("updates", "Updates")
@@ -126,11 +148,11 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(vertical = Spacing.xs),
                 spacing = 0.dp,
             ) {
-                SwitchRow(
+                DisclosureRow(
                     title = "Advanced settings",
                     supporting = "Billing cycles, sync versions and the on-device model",
-                    checked = state.showAdvanced,
-                    onCheckedChange = onAdvanced,
+                    expanded = state.showAdvanced,
+                    onToggle = { onAdvanced(!state.showAdvanced) },
                 )
             }
         }
@@ -206,18 +228,80 @@ private fun DataCard(reviewCount: Int, onOpenReview: () -> Unit, modifier: Modif
     CcCard(modifier, contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
         ListRow(
             headline = "Messages to review",
-            supporting = if (reviewCount > 0) "You decide what gets sent" else "Nothing waiting",
+            supporting = reviewSupporting(reviewCount),
             leading = { IconTile(CcIcons.Review, tone = if (reviewCount > 0) Tone.Accent else Tone.Neutral) },
-            trailing = if (reviewCount > 0) ({ StatusChip("$reviewCount", tone = Tone.Accent) }) else null,
             showChevron = true,
             onClick = onOpenReview,
             onClickLabel = "Open review",
         )
-        Hairline(Modifier.padding(start = TileInset, end = Spacing.lg))
-        NoteRow(
-            title = "Stored only on this phone",
-            body = "Kept here, encrypted. Only the scrubbed text of a message the app can't read is ever sent, and only after you see it.",
-            leading = { IconTile(CcIcons.Lock, tone = Tone.Positive) },
+    }
+}
+
+/** The count lives in the supporting line, so the headline keeps the full row width at large font scales. */
+internal fun reviewSupporting(count: Int): String = when (count) {
+    0 -> "Nothing waiting"
+    1 -> "1 waiting · you decide what gets sent"
+    else -> "$count waiting · you decide what gets sent"
+}
+
+/**
+ * The on-device promise, set as a caption under the data card rather than a row: it is a statement, not a control,
+ * so it has no tile, no tint and no touch target.
+ */
+@Composable
+private fun PrivacyNote(modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.sm).semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(
+            CcIcons.Lock,
+            contentDescription = null,
+            Modifier.padding(top = 2.dp).size(14.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(Spacing.sm))
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)) { append("Stored only on this phone, encrypted. ") }
+                append("Only the scrubbed text of a message the app can't read is ever sent, and only after you see it.")
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * Shows or hides a section in place. A chevron, not a switch: nothing about the app changes, only what is on screen.
+ * TalkBack hears a button with an "Expanded" or "Collapsed" state.
+ */
+@Composable
+private fun DisclosureRow(title: String, supporting: String, expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (LocalReduceMotion.current) snap() else Motion.standard(Motion.MEDIUM),
+        label = "chevron",
+    )
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = if (expanded) "Hide advanced settings" else "Show advanced settings", role = Role.Button, onClick = onToggle)
+            .semantics(mergeDescendants = true) { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+            .heightIn(min = Sizes.rowTwoLine)
+            .padding(RowPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(supporting, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(Spacing.md))
+        Icon(
+            CcIcons.ChevronDown,
+            contentDescription = null,
+            Modifier.size(20.dp).graphicsLayer { rotationZ = rotation },
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -261,7 +345,7 @@ private fun CycleCard(c: CycleRow, onEdit: () -> Unit, onUseEstimate: () -> Unit
     // The text actions at the bottom bring their own 48dp touch height, so the card's bottom padding is trimmed to match the top.
     CcCard(modifier, contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg, bottom = Spacing.xs), spacing = Spacing.md) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            CardGlyph(c.last4, seed = c.instrumentId.value)
+            CycleGlyph(c)
             Spacer(Modifier.width(Spacing.md))
             Text(
                 c.cardName,
@@ -276,7 +360,7 @@ private fun CycleCard(c: CycleRow, onEdit: () -> Unit, onUseEstimate: () -> Unit
         Row(Modifier.padding(top = Spacing.xs), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
             StackedValue("Statement day", c.statementDayShort, Modifier.weight(1f))
             when {
-                userSet -> StackedValue("Source", "Set by you", Modifier.weight(1f), valueColor = MaterialTheme.colorScheme.primary)
+                userSet -> StackedValue("Source", "Set by you", Modifier.weight(1f))
                 noData -> StackedValue("Confidence", "None yet", Modifier.weight(1f), valueColor = CcTheme.colors.warning)
                 c.confidenceLevel == ConfidenceLevel.Low -> StackedValue("Confidence", "${c.confidence} · Low", Modifier.weight(1f), valueColor = CcTheme.colors.warning)
                 else -> StackedValue("Confidence", c.confidence, Modifier.weight(1f))
@@ -313,6 +397,43 @@ private fun CycleCard(c: CycleRow, onEdit: () -> Unit, onUseEstimate: () -> Unit
             TextAction(if (userSet) "Change day" else "Set statement day", onEdit)
             if (userSet) TextAction("Use estimate", onUseEstimate)
         }
+    }
+}
+
+/**
+ * The same glyph rule as the Cards screen: a card with a catalog product gets its coloured face, one still waiting
+ * for a product gets the uncoloured outline. The digits keep their size at large font scales (the name beside them
+ * carries the number for people who need larger text) and read as "ending 9 0 8 7".
+ */
+@Composable
+private fun CycleGlyph(c: CycleRow) {
+    val spoken = Modifier.clearAndSetSemantics { contentDescription = "ending ${c.last4.toCharArray().joinToString(" ")}" }
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+        if (c.mapped) CardGlyph(c.last4, seed = c.instrumentId.value, modifier = spoken) else BlankCardGlyph(c.last4, spoken)
+    }
+}
+
+/** Card face with no colour: outlined, digits in muted ink. Mirrors the Cards screen's private glyph of the same name. */
+@Composable
+private fun BlankCardGlyph(last4: String, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(6.dp)
+    Box(
+        modifier
+            .size(width = 44.dp, height = 30.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), shape),
+        contentAlignment = Alignment.BottomEnd,
+    ) {
+        Text(
+            last4,
+            Modifier.padding(end = 5.dp, bottom = 3.dp),
+            style = CcTheme.numbers.small.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize, lineHeight = MaterialTheme.typography.labelSmall.fontSize),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Clip,
+        )
     }
 }
 
@@ -379,8 +500,9 @@ private fun SettingsSkeleton() {
         SkeletonLine(0.3f, Modifier.gutter().padding(top = Spacing.lg), height = 16.dp)
         CcCard(Modifier.gutter(), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
             SkeletonSettingRow(0.5f, 0.7f)
-            SkeletonSettingRow(0.62f, 0.85f)
         }
+        SkeletonLine(0.85f, Modifier.gutter().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.xs), height = 10.dp)
+        SkeletonLine(0.6f, Modifier.gutter().padding(start = Spacing.lg, end = Spacing.lg), height = 10.dp)
         SkeletonLine(0.24f, Modifier.gutter().padding(top = Spacing.lg), height = 16.dp)
         CcCard(Modifier.gutter(), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
             SkeletonSettingRow(0.4f, 0.3f)

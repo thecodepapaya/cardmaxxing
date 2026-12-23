@@ -111,7 +111,7 @@ fun OnboardingRoute(onDone: () -> Unit) {
         refresh()
     }
     LaunchedEffect(Unit) { vm.startSync() }
-    // Re-check on every resume, so a permission granted in system settings (after "Open app settings") is picked
+    // Re-check on every resume, so a permission granted in system settings (after "Open settings") is picked
     // up when the user comes back. Before the user has been asked, only GRANTED is adopted; NOT_GRANTED stays UNKNOWN.
     LifecycleResumeEffect(Unit) {
         context.findActivity()?.let { a ->
@@ -218,11 +218,12 @@ private val PointDividerInset = Spacing.lg + 40.dp + Spacing.md
 
 @Composable
 private fun ExampleCard(example: ExampleUi, modifier: Modifier = Modifier) {
-    CcCard(modifier, spacing = Spacing.md) {
+    // Kept compact so the privacy promise below starts on the first screen, not hidden under the bottom bar.
+    CcCard(modifier, spacing = Spacing.sm) {
         Text("For example", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SmsBubble(sender = "NWBANK", text = example.sms)
         Box(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "becomes" }, contentAlignment = Alignment.Center) {
-            Icon(CcIcons.ChevronDown, contentDescription = null, Modifier.size(20.dp), tint = CcTheme.colors.inkFaint)
+            Icon(CcIcons.ChevronDown, contentDescription = null, Modifier.size(16.dp), tint = CcTheme.colors.inkFaint)
         }
         Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
             Monogram(example.merchant)

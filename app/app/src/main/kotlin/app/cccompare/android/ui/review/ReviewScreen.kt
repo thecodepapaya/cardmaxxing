@@ -1,6 +1,14 @@
 package app.cccompare.android.ui.review
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,12 +27,10 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -45,12 +51,10 @@ import app.cccompare.android.theme.CcTheme
 import app.cccompare.android.theme.Radii
 import app.cccompare.android.theme.Spacing
 import app.cccompare.android.ui.design.Banner
-import app.cccompare.android.ui.design.CardShape
 import app.cccompare.android.ui.design.CcBottomSheet
 import app.cccompare.android.ui.design.CcCard
 import app.cccompare.android.ui.design.CcIcons
 import app.cccompare.android.ui.design.CheckedScrubbedText
-import app.cccompare.android.ui.design.IconAction
 import app.cccompare.android.ui.design.colors
 import app.cccompare.android.ui.design.EmptyState
 import app.cccompare.android.ui.design.ErrorState
@@ -60,7 +64,6 @@ import app.cccompare.android.ui.design.PreviewSurface
 import app.cccompare.android.ui.design.PrimaryButton
 import app.cccompare.android.ui.design.ScreenScaffold
 import app.cccompare.android.ui.design.SecondaryButton
-import app.cccompare.android.ui.design.SheetContent
 import app.cccompare.android.ui.design.SkeletonLine
 import app.cccompare.android.ui.design.Tone
 import app.cccompare.android.ui.design.gutter
@@ -185,7 +188,11 @@ private fun LazyListScope.reviewSection(
     }
 }
 
-/** One queued message: what it looks like, the message itself, why it is here, and what the user can do. */
+/**
+ * One queued message: what it looks like, the message itself, why it is here, and a footer of labelled actions.
+ * Every card ends the same way: "Dismiss" at the start, and on messages that may be sent the send action at the end,
+ * worded so it never contradicts the status line ("Send anyway" after the user declined).
+ */
 @Composable
 internal fun ReviewCard(
     row: ReviewRow,
@@ -196,74 +203,86 @@ internal fun ReviewCard(
 ) {
     CcCard(
         modifier,
-        contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg, bottom = if (row.canSend) Spacing.xs else Spacing.lg),
+        contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg, bottom = Spacing.xs),
         spacing = Spacing.md,
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Column(
-                Modifier.weight(1f).padding(top = Spacing.xxs).semantics(mergeDescendants = true) { heading() },
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(row.detected, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text(row.meta, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
-            }
-            // Pulled into the card padding so the glyph lines up with the text edge; the 48dp target stays whole.
-            CompositionLocalProvider(LocalContentColor provides CcTheme.colors.inkFaint) {
-                IconAction(
-                    CcIcons.Close,
-                    "Dismiss message from ${row.senderName}",
-                    onDismiss,
-                    Modifier.offset(x = Spacing.md, y = -Spacing.md),
-                )
-            }
+        Column(
+            Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() },
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(row.detected, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(row.meta, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
         }
         MessageText(row.body)
         StatusLine(row)
-        if (row.canSend) {
-            Hairline(Modifier.padding(top = Spacing.xxs))
-            SendFooter(preparing, onPreview)
-        }
+        Hairline(Modifier.padding(top = Spacing.xxs))
+        CardFooter(row, preparing, onPreview, onDismiss)
     }
 }
 
 /**
- * The card's one action, as a quiet full-width footer: accent glyph and label, chevron at the end. Calmer than a
- * stack of outlined buttons when several messages are ready; the whole 52dp strip is the touch target.
+ * The card's actions on one 48dp line. Both are pulled into the card padding so their labels line up with the text
+ * edges above while the ripple keeps its own inset. The send action wraps under "Dismiss" only if it cannot fit.
  */
 @Composable
-private fun SendFooter(preparing: Boolean, onClick: () -> Unit) {
+private fun CardFooter(row: ReviewRow, preparing: Boolean, onPreview: () -> Unit, onDismiss: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(Radii.md))
-            .clickable(enabled = !preparing, role = Role.Button, onClickLabel = "Check the scrubbed text", onClick = onClick)
-            .semantics(mergeDescendants = true) {},
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (preparing) Spinner(Modifier.size(18.dp), color = accent) else Icon(CcIcons.Send, null, Modifier.size(18.dp), tint = accent)
-        Spacer(Modifier.width(Spacing.md))
-        Text(
-            if (preparing) "Scrubbing on this phone…" else "Check and send",
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.labelLarge,
-            color = if (preparing) MaterialTheme.colorScheme.onSurfaceVariant else accent,
-        )
-        Icon(CcIcons.ChevronRight, null, Modifier.size(18.dp), tint = CcTheme.colors.inkFaint)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        FooterAction(
+            onClick = onDismiss,
+            onClickLabel = "Dismiss this message from review",
+            enabled = !preparing,
+            modifier = Modifier.offset(x = -Spacing.md),
+        ) {
+            Text("Dismiss", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.weight(1f))
+        if (row.canSend) {
+            FooterAction(
+                onClick = onPreview,
+                onClickLabel = "Check the scrubbed text before sending",
+                enabled = !preparing,
+                modifier = Modifier.weight(1f, fill = false).offset(x = Spacing.md),
+            ) {
+                if (preparing) Spinner(Modifier.size(18.dp), color = accent) else Icon(CcIcons.Send, null, Modifier.size(18.dp), tint = accent)
+                Spacer(Modifier.width(Spacing.sm))
+                Text(
+                    if (preparing) "Scrubbing on this phone…" else row.sendLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (preparing) MaterialTheme.colorScheme.onSurfaceVariant else accent,
+                )
+            }
+        }
     }
 }
 
-/** Why the message is here. The glyph carries the tone (accent: your OK is needed; amber: setup needed). */
+/** A quiet labelled action: pill ripple, 48dp tall, merged so TalkBack reads one button with its label. */
+@Composable
+private fun FooterAction(
+    onClick: () -> Unit,
+    onClickLabel: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Row(
+        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(percent = 50))
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = onClickLabel, onClick = onClick)
+            .semantics(mergeDescendants = true) {}
+            .padding(horizontal = Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { content() }
+}
+
+/** Why the message is here. The glyph carries the tone: accent when your OK would help, faint otherwise. */
 @Composable
 private fun StatusLine(row: ReviewRow) {
     val tint = when (row.statusTone) {
         Tone.Neutral -> CcTheme.colors.inkFaint
         else -> row.statusTone.colors().content
     }
-    val icon = when (row.statusTone) {
-        Tone.Warning, Tone.Negative -> CcIcons.Alert
-        else -> CcIcons.Info
-    }
     Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
-        Icon(icon, contentDescription = row.status.ifBlank { null }, Modifier.padding(top = 1.dp).size(16.dp), tint = tint)
+        Icon(CcIcons.Info, contentDescription = row.status.ifBlank { null }, Modifier.padding(top = 1.dp).size(16.dp), tint = tint)
         Spacer(Modifier.width(Spacing.sm))
         Text(row.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -287,7 +306,7 @@ private fun MessageText(body: String) {
  */
 @Composable
 internal fun ScrubPreviewSheet(p: ScrubPreview, sending: Boolean, onApprove: () -> Unit, onDecline: () -> Unit) {
-    SheetContent(
+    ReviewSheetLayout(
         title = "Send a scrubbed copy?",
         supporting = "The server uses it to learn this message format. Your details are replaced before anything leaves the phone.",
         actions = {
@@ -318,6 +337,37 @@ internal fun ScrubPreviewSheet(p: ScrubPreview, sending: Boolean, onApprove: () 
     }
 }
 
+/**
+ * [SheetContent]'s layout (title, supporting text, scrolling body, sticky actions) plus a hairline above the actions
+ * that appears only while body content is scrolled under them, the way [ScreenScaffold] marks its bottom bar. Without
+ * it, at large font sizes the last heading looked cut off by the footer for no visible reason.
+ */
+@Composable
+private fun ReviewSheetLayout(
+    title: String,
+    supporting: String,
+    actions: @Composable () -> Unit,
+    body: @Composable ColumnScope.() -> Unit,
+) {
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)) {
+        Column(
+            Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(horizontal = Spacing.xl).padding(top = Spacing.sm, bottom = Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        ) {
+            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(supporting, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(Spacing.xs))
+            body()
+        }
+        // Read in the draw phase only, so scrolling does not recompose the sheet.
+        Hairline(Modifier.graphicsLayer { alpha = if (scroll.canScrollForward) 1f else 0f })
+        Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            actions()
+        }
+    }
+}
+
 @Composable
 private fun SheetLabel(text: String) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -326,9 +376,12 @@ private fun SheetLabel(text: String) {
 @Composable
 private fun Legend(text: String) {
     Row(verticalAlignment = Alignment.Top) {
+        // Drawn like a placeholder in the text above: container fill, plus an accent outline so the swatch keeps
+        // well over 3:1 against the sheet in light mode (the pale fill alone does not).
         Box(
-            Modifier.padding(top = 3.dp).size(width = 14.dp, height = 10.dp).clip(RoundedCornerShape(3.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer),
+            Modifier.padding(top = 3.dp).size(width = 16.dp, height = 12.dp).clip(RoundedCornerShape(3.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer)
+                .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(3.dp)),
         )
         Spacer(Modifier.width(Spacing.sm))
         Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -353,7 +406,11 @@ internal fun ReviewSkeleton() {
                 Box(Modifier.fillMaxWidth().height(72.dp).skeleton(RoundedCornerShape(Radii.md)))
                 SkeletonLine(0.7f, height = 10.dp)
                 Hairline()
-                SkeletonLine(0.38f, Modifier.padding(bottom = Spacing.xs), height = 14.dp)
+                Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(width = 56.dp, height = 14.dp).skeleton())
+                    Spacer(Modifier.weight(1f))
+                    Box(Modifier.size(width = 112.dp, height = 14.dp).skeleton())
+                }
             }
         }
     }

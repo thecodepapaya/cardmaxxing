@@ -140,12 +140,6 @@ data class SpendUiState(
 }
 
 object SpendPresenter {
-    /**
-     * Card and category bars share the accent colour: their labels and lengths carry the meaning, and a rainbow of
-     * series colours would clash with the rail split above them (where colour does mean "card" or "UPI").
-     */
-    const val CALM_SERIES = 0
-
     /** How many transactions the list shows; the rest are counted in [SpendUiState.hiddenCount]. */
     const val MAX_TRANSACTIONS = 100
 
@@ -176,6 +170,18 @@ object SpendPresenter {
         }
     }
 
+    /**
+     * Breakdown amounts in whole rupees (half up), so a column of them lines up on the right edge; the hero and the
+     * transaction rows keep their paise. Shares and bar lengths use the exact paise.
+     */
+    fun wholeRupees(paise: Long): String = Format.money(Paise((paise + 50).floorDiv(100) * 100))
+
+    /**
+     * A card's series colour: the same index [app.cccompare.android.ui.design.CardGlyph] derives from its seed (the
+     * instrument id), so a card's breakdown dot matches its card face on Cards and Settings.
+     */
+    fun cardSeries(id: InstrumentId): Int = id.value.hashCode()
+
     private fun rows(map: Map<String, Long>, seriesOf: (String) -> Int, label: (String) -> String): List<AmountRow> {
         val positive = map.filterValues { it > 0 }
         val max = positive.values.maxOrNull() ?: return emptyList()
@@ -185,7 +191,7 @@ object SpendPresenter {
                 AmountRow(
                     key = it.key,
                     label = label(it.key),
-                    amount = Format.money(Paise(it.value)),
+                    amount = wholeRupees(it.value),
                     fraction = (it.value.toDouble() / max).toFloat(),
                     share = percent(it.value, sum),
                     shareOfTotal = (it.value.toDouble() / sum).toFloat(),
@@ -204,6 +210,12 @@ object SpendPresenter {
         val w = filters.period.window(today)
         val catalogCategories = catalog?.spendCategories.orEmpty()
         val categories = catalogCategories.associate { it.id to it.name }
+        // A category's colour is its place in the catalog, so it keeps it whatever the filters do to its rank.
+        val categoryOrder = catalogCategories.withIndex().associate { (i, c) -> c.id to i }
+        fun categorySeries(key: String): Int = when {
+            key.isEmpty() -> catalogCategories.size
+            else -> categoryOrder[key] ?: key.hashCode()
+        }
         val active = instruments.filterNot { it.archived }
 
         val spendLike = events.filter { it is Spend || it is Refund }
@@ -271,9 +283,9 @@ object SpendPresenter {
             instrumentChoices = active.map { it.id to names.of(it) }.sortedBy { it.second },
             total = Format.money(Paise(net)),
             count = spends,
-            byCard = rows(byCard, { CALM_SERIES }) { cardLabel(names, InstrumentId(it), medium = false) },
+            byCard = rows(byCard, { cardSeries(InstrumentId(it)) }) { cardLabel(names, InstrumentId(it), medium = false) },
             byRail = rows(byRail, { Rail.valueOf(it).ordinal }) { Format.rail(Rail.valueOf(it)) },
-            byCategory = rows(byCat, { CALM_SERIES }) { categoryLabel(it) },
+            byCategory = rows(byCat, ::categorySeries) { categoryLabel(it) },
             transactions = txns,
             heroLabel = filters.period.heroLabel,
             heroCaption = buildString {
@@ -302,13 +314,14 @@ object SpendPresenter {
     }
 
     /**
-     * A card named the way people say it, with the last digits: "Harbor ··7720" ([medium] false, for rows that already
-     * carry a lot) or "Lakeshore Harbor ··7720" ([medium], for breakdowns and the filter chip). A nickname wins; a bank
-     * account reads "Meridian ··778" (or "Meridian account ··778" with [medium]). The full catalog name stays in the card sheet.
+     * A card named the way people say it, with the last digits as everywhere else in the app: "Harbor x7720" ([medium]
+     * false, for rows that already carry a lot) or "Lakeshore Harbor x7720" ([medium], for the hero caption). A nickname
+     * wins; a bank account reads "Meridian x778" (or "Meridian account x778" with [medium]). The full catalog name stays
+     * in the card sheet.
      */
     fun cardLabel(names: Names, id: InstrumentId, medium: Boolean): String {
         val i = names.instrument(id) ?: return names.of(id)
-        val tail = " ··" + i.last4
+        val tail = " x" + i.last4
         i.nickname?.takeIf { it.isNotBlank() }?.let { return it + tail }
         val issuer = names.issuerName(i)
         val product = names.product(i.productId)?.shortName

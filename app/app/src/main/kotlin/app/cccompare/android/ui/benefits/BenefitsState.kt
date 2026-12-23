@@ -17,6 +17,8 @@ import app.cccompare.core.model.catalog.LoungeKind
 import app.cccompare.core.model.catalog.LoungeZone
 import app.cccompare.core.model.catalog.PeriodType
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** A lounge entitlement on one card, with the one-tap log action when a visit is available. */
 @Immutable
@@ -46,6 +48,8 @@ data class LoungeAccess(
     val available: Int?,
     /** "2 left", "None left", or null when the engine has no count for this card. */
     val availableText: String? = null,
+    /** Last four digits, the compact label of the card's chip in the lounge list ("x4401"). */
+    val last4: String = "",
 )
 
 @Immutable
@@ -143,10 +147,32 @@ object BenefitsPresenter {
     /** Drops a gate's "Counted …" window when it repeats the benefit period shown elsewhere on the card. */
     fun dedupeWindow(g: GateRow, period: String?): GateRow = if (g.window == period) g.copy(window = "") else g
 
+    /**
+     * A date range whose ends are never ambiguous: "1 Oct – 31 Dec" inside [today]'s year, "1 Jan – 31 Mar 2027" in
+     * another single year, and both years when the range crosses one ("5 Aug 2026 – 4 Aug 2027").
+     */
+    fun range(start: LocalDate, end: LocalDate, today: LocalDate): String = when {
+        start.year != end.year -> start.format(dayMonthYear) + " – " + end.format(dayMonthYear)
+        end.year == today.year -> start.format(dayMonth) + " – " + end.format(dayMonth)
+        else -> start.format(dayMonth) + " – " + end.format(dayMonthYear)
+    }
+
+    private val dayMonth = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+    private val dayMonthYear = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+
+    /** [CardDetailPresenter.benefitRow] with its period and gate window written by [range]. */
+    internal fun benefitRow(e: Entitlement, title: String, today: LocalDate): BenefitRow {
+        val b = CardDetailPresenter.benefitRow(e, title, today)
+        return b.copy(
+            period = e.period?.let { range(it.start, it.end, today) },
+            gate = b.gate?.let { g -> e.gate?.window?.let { w -> g.copy(window = range(w.start, w.end, today)) } ?: g },
+        )
+    }
+
     private fun plural(n: Int, one: String, many: String = one + "s") = if (n == 1) "$n $one" else "$n $many"
 
     internal fun loungeRow(e: Entitlement, cardName: String, title: String, today: LocalDate): LoungeEntitlementRow {
-        val benefit = CardDetailPresenter.benefitRow(e, title, today)
+        val benefit = benefitRow(e, title, today)
         val showCount = e.quota != null && e.available != null &&
             (e.status == EntitlementStatus.UNLOCKED || e.status == EntitlementStatus.EXHAUSTED)
         return LoungeEntitlementRow(
@@ -200,7 +226,7 @@ object BenefitsPresenter {
             .sortedWith(compareBy<Entitlement>({ statusOrder.indexOf(it.status) }, { names.of(it.instrumentId) }))
             .map {
                 OtherBenefitRow("o|" + it.ruleId + "|" + it.instrumentId.value, it.instrumentId, names.of(it.instrumentId),
-                    CardDetailPresenter.benefitRow(it, titles[it.ruleId] ?: Format.benefitType(it.benefitType), today))
+                    benefitRow(it, titles[it.ruleId] ?: Format.benefitType(it.benefitType), today))
             }
         val summary = listOfNotNull(
             summary("airport", "Airport lounges", loungeEnts.filter { it.benefitType != BenefitType.RAILWAY_LOUNGE }),
@@ -223,7 +249,7 @@ object BenefitsPresenter {
                     val available = ents.firstOrNull { it.instrumentId == c.id && it.ruleSeries == link.ruleSeries }?.available
                         ?: ents.filter { it.instrumentId == c.id && it.benefitType == type }.mapNotNull { it.available }.maxOrNull()
                     LoungeAccess(c.id, names.of(c), programmes[link.programmeId]?.name ?: link.programmeId, available,
-                        availableText = available?.let { if (it > 0) "$it left" else "None left" })
+                        availableText = available?.let { if (it > 0) "$it left" else "None left" }, last4 = c.last4)
                 }
             }.distinctBy { it.instrumentId to it.programme }
                 .sortedWith(compareBy({ -(it.available ?: -1) }, { it.cardName }))

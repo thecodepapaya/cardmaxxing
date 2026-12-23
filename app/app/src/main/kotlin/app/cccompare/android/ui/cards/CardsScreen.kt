@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.cccompare.android.theme.CcTheme
 import app.cccompare.android.theme.Spacing
+import app.cccompare.android.ui.design.BalanceLine
 import app.cccompare.android.ui.design.Banner
 import app.cccompare.android.ui.design.CardGlyph
 import app.cccompare.android.ui.design.CardGroup
@@ -53,7 +54,6 @@ import app.cccompare.android.ui.design.EmptyState
 import app.cccompare.android.ui.design.ErrorState
 import app.cccompare.android.ui.design.IconTile
 import app.cccompare.android.ui.design.ListRow
-import app.cccompare.android.ui.design.MoneyText
 import app.cccompare.android.ui.design.PreviewSurface
 import app.cccompare.android.ui.design.ScreenScaffold
 import app.cccompare.android.ui.design.SkeletonLine
@@ -172,7 +172,6 @@ private fun LazyListScope.newCardsSection(state: CardsUiState, onSetUp: (Instrum
             CardGroup(rows) { row -> NewCardRow(row, state.catalogReady) { onSetUp(row) } }
             if (state.catalogReady) Text(
                 "Choose each card's product so its benefits and lounge visits can be counted.",
-                Modifier.padding(horizontal = Spacing.xs),
                 style = MaterialTheme.typography.bodySmall,
                 color = CcTheme.colors.inkFaint,
             )
@@ -210,7 +209,7 @@ private fun LazyListScope.hiddenSection(rows: List<InstrumentRow>, expanded: Boo
             Text(
                 if (rows.size == 1) "Hidden cards stay out of totals and benefits until you restore them."
                 else "Hidden cards and accounts stay out of totals and benefits until you restore them.",
-                Modifier.animateItem().gutter().padding(horizontal = Spacing.xs),
+                Modifier.animateItem().gutter(),
                 style = MaterialTheme.typography.bodySmall,
                 color = CcTheme.colors.inkFaint,
             )
@@ -223,63 +222,60 @@ private fun LazyListScope.hiddenSection(rows: List<InstrumentRow>, expanded: Boo
 private val RowContentPadding = PaddingValues(start = Spacing.lg, end = Spacing.md, top = Spacing.md + Spacing.xxs, bottom = Spacing.md + Spacing.xxs)
 
 /**
- * A card or account. The name gets the full width; under it the balance kind sits on the same line as the amount,
- * and the provenance ("Observed 2 days ago", or "Estimated · last observed …") sits under both, so the figure and
- * where it came from are read together (D46). Never alert-coloured, never marked as corrected (D47). Without a
- * balance the second line names the issuer and network.
+ * A card or account. With a balance, the body is the shared [BalanceLine] (as on Home and Card detail): name, balance
+ * kind and provenance on the left, the amount in the trailing column with the "Estimated" chip under an estimate
+ * (D46). Never alert-coloured, never marked as corrected (D47). Without a balance the second line names the issuer
+ * and network.
  */
 @Composable
 private fun InstrumentRowView(row: InstrumentRow, onClick: () -> Unit) {
     val b = row.balance
+    val name = if (row.kind == InstrumentKind.BANK_ACCOUNT) row.name else row.title
     Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClickLabel = "Open details", onClick = onClick)
             .semantics(mergeDescendants = true) {}
             .heightIn(min = Sizes.rowTwoLine)
-            .padding(RowContentPadding),
+            .padding(start = Spacing.lg, end = Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Leading(row)
         Spacer(Modifier.width(Spacing.md))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-            Text(
-                if (row.kind == InstrumentKind.BANK_ACCOUNT) row.name else row.title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+        if (b != null) {
+            BalanceLine(
+                label = b.label,
+                amount = b.amount,
+                provenance = b.provenance,
+                estimated = b.estimated,
+                modifier = Modifier.weight(1f),
+                name = name,
+                contentPadding = PaddingValues(vertical = Spacing.md + Spacing.xxs),
             )
-            if (b != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        b.label,
-                        Modifier.weight(1f).padding(end = Spacing.sm),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    MoneyText(b.amount, estimated = b.estimated)
+        } else {
+            Column(Modifier.weight(1f).padding(vertical = Spacing.md + Spacing.xxs), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (row.detail.isNotBlank()) {
+                    Text(row.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(b.provenance, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
-            } else if (row.detail.isNotBlank()) {
-                Text(row.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Spacer(Modifier.width(Spacing.sm))
+        Spacer(Modifier.width(Spacing.xs))
         Icon(CcIcons.ChevronRight, contentDescription = null, Modifier.size(18.dp), tint = CcTheme.colors.inkFaint)
     }
 }
 
 /**
- * A card found in SMS that has no product yet: an uncoloured glyph (it has no identity yet) and an accent "Set up"
- * cue. While the catalog is missing the cue gives way to a plain chevron; the sheet explains the wait.
+ * A card found in SMS that has no product yet, with an accent "Set up" cue. Its glyph is the same series colour it
+ * has everywhere else (seeded by instrument id, as in Settings › Billing cycles), so a card keeps one face across
+ * the app. While the catalog is missing the cue gives way to a plain chevron; the sheet explains the wait.
  */
 @Composable
 private fun NewCardRow(row: InstrumentRow, catalogReady: Boolean, onClick: () -> Unit) {
     ListRow(
         headline = row.title,
         supporting = row.foundOn?.let { "Found $it" },
-        leading = { Leading(row, blank = true) },
+        leading = { Leading(row) },
         trailing = if (catalogReady) {
             {
                 // Inset so its right edge lines up with the chevrons of the rows below.
@@ -313,7 +309,7 @@ private fun Leading(row: InstrumentRow, blank: Boolean = false) {
     }
 }
 
-/** Card face with no colour: outlined, digits in muted ink. Used until a card has a catalog product, and when hidden. */
+/** Card face with no colour: outlined, digits in muted ink. Used only for hidden cards, which are out of totals. */
 @Composable
 private fun BlankCardGlyph(last4: String, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(6.dp)

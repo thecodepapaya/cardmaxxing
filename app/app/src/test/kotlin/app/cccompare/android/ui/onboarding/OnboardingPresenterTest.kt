@@ -35,9 +35,14 @@ class OnboardingPresenterTest {
         val denied = build(PermissionStatus.NOT_GRANTED)
         assertEquals(Tone.Warning, denied.notice?.tone)
         assertEquals(OnboardingAction.RequestPermission, denied.primary.action)
+        // Android may have stopped asking without saying so: the banner offers settings as the way out.
+        assertEquals(OnboardingAction.OpenSettings, denied.notice?.action?.action)
         val blocked = build(PermissionStatus.PERMANENTLY_DENIED)
         assertEquals(Tone.Warning, blocked.notice?.tone)
         assertEquals(OnboardingAction.OpenSettings, blocked.primary.action)
+        assertEquals("Open settings", blocked.primary.label)
+        // The primary button already opens settings; a second banner action would only repeat it.
+        assertNull(blocked.notice?.action)
     }
 
     @Test fun grantedMovesToSetupAndRunningUsesIndianGrouping() {
@@ -66,7 +71,7 @@ class OnboardingPresenterTest {
         assertNull(s.llmRow)
     }
 
-    @Test fun doneCountsTransactionsAndMentionsReview() {
+    @Test fun doneCountsTransactionsWithoutADeadEndReviewMention() {
         val s = build(PermissionStatus.GRANTED, backfill = BackfillProgress.Done(12_406, 1_318, 4))
         assertTrue(s.canFinish)
         assertTrue(s.primaryEmphasis)
@@ -74,8 +79,8 @@ class OnboardingPresenterTest {
         assertEquals(InboxKind.Done, s.inbox.kind)
         assertEquals("1,318", s.inbox.count)
         assertEquals("transactions found", s.inbox.countLabel)
-        assertTrue(s.inbox.body!!.contains("12,406"))
-        assertTrue(s.inbox.body!!.contains("4 need a quick look in Review"))
+        assertEquals("From 12,406 messages read.", s.inbox.body)
+        assertNull(s.inbox.action)
     }
 
     @Test fun doneWithNothingFoundIsAnEmptyState() {
@@ -129,6 +134,16 @@ class OnboardingPresenterTest {
         assertTrue(text.contains("before it goes"))
         assertTrue(text.contains("never receives your transactions"))
         assertEquals(OnboardingPresenter.privacyPoints.size, OnboardingPresenter.privacyPoints.map { it.key }.toSet().size)
+    }
+
+    @Test fun exampleUsesTheAppWideLastFourFormat() {
+        assertTrue(OnboardingPresenter.example.detail.contains("x4821"))
+        assertTrue(OnboardingPresenter.example.sms.contains("4821"))
+    }
+
+    @Test fun runningAndDoneSamplesDescribeTheSameInbox() {
+        val total = OnboardingSamples.running.inbox.countLabel!!.removePrefix("of ").removeSuffix(" messages read")
+        assertEquals("From $total messages read.", OnboardingSamples.done.inbox.body)
     }
 
     @Test fun samplesCoverEveryInboxKindAndPhase() {

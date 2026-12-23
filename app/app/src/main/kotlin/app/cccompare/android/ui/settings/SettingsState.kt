@@ -14,6 +14,8 @@ import app.cccompare.core.model.catalog.CatalogSnapshot
 import app.cccompare.core.ports.LlmAvailability
 import java.time.Instant
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** How sure the estimator is of a card's statement day, in words the screen can colour. */
 enum class ConfidenceLevel { UserSet, High, Medium, Low, NoData }
@@ -39,6 +41,8 @@ data class CycleRow(
     val confidenceLabel: String = "",
     /** "5th", or "Unknown". */
     val statementDayShort: String = "Unknown",
+    /** False until the card has a catalog product: drawn as an uncoloured glyph, the same rule as the Cards screen. */
+    val mapped: Boolean = true,
 )
 
 /** Overall state of the template and catalog sync, which decides the glyph and colour of the Updates card. */
@@ -108,8 +112,8 @@ object SettingsPresenter {
                     c == null || c.totalObservations == 0 -> "No statement or due-date SMS seen yet"
                     else -> "${c.supportingObservations} of ${c.totalObservations} observations agree"
                 },
-                nextStatement = c?.nextStatementDate?.let { Format.date(it, today) },
-                nextDue = c?.nextDueDate?.let { Format.date(it, today) },
+                nextStatement = c?.nextStatementDate?.let { upcomingDate(it, today) },
+                nextDue = c?.nextDueDate?.let { upcomingDate(it, today) },
                 graceDays = c?.graceDays?.let { "$it days" },
                 overrideDay = i.statementDayOverride,
                 last4 = i.last4,
@@ -123,9 +127,24 @@ object SettingsPresenter {
                     ConfidenceLevel.NoData -> "No data yet"
                 },
                 statementDayShort = day?.let { Format.ordinalDay(it) } ?: "Unknown",
+                mapped = i.productId != null,
             )
         }
     }
+
+    /**
+     * One date rule for the billing-cycle rows: a date within six months either side of [today] has no year (`23 Dec`,
+     * `12 Jan`), since an upcoming statement or due date cannot be read as any other year; a date further out has one
+     * (`5 Jan 2028`). Unlike [Format.date], it does not switch to the long form at a year boundary, so a card whose
+     * statement falls in January and whose payment falls in December reads the same way.
+     */
+    fun upcomingDate(d: LocalDate, today: LocalDate): String {
+        val near = !d.isBefore(today.minusMonths(6)) && !d.isAfter(today.plusMonths(6))
+        return d.format(if (near) DAY_MONTH else DAY_MONTH_YEAR)
+    }
+
+    private val DAY_MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+    private val DAY_MONTH_YEAR: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 
     fun syncRow(s: SyncStatus, now: Instant, @Suppress("UNUSED_PARAMETER") today: LocalDate): SyncRow {
         val health = when {

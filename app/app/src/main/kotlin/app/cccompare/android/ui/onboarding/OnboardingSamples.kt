@@ -28,7 +28,7 @@ object OnboardingSamples {
         PermissionStatus.GRANTED, p(true, true, BackfillProgress.NotStarted), LlmAvailability.AVAILABLE,
     )
 
-    /** Catalog not downloaded yet, formats in, inbox import counting with a known total. */
+    /** Catalog not downloaded yet, formats in, inbox import counting with a known total (the same inbox as [done]). */
     val running = OnboardingPresenter.build(
         PermissionStatus.GRANTED, p(false, true, BackfillProgress.Running(1_284, 3_960)), LlmAvailability.DOWNLOADABLE,
     )
@@ -39,9 +39,9 @@ object OnboardingSamples {
         syncError = "No internet connection",
     )
 
-    /** Everything finished. */
+    /** Everything finished: the [running] import, completed. */
     val done = OnboardingPresenter.build(
-        PermissionStatus.GRANTED, p(true, true, BackfillProgress.Done(12_406, 1_318, 4)), LlmAvailability.AVAILABLE,
+        PermissionStatus.GRANTED, p(true, true, BackfillProgress.Done(3_960, 1_318, 4)), LlmAvailability.AVAILABLE,
     )
 
     /** Finished, but the inbox had no bank transactions. */

@@ -114,7 +114,7 @@ object OnboardingPresenter {
     val privacyPoints: List<PrivacyPoint> = listOf(
         PrivacyPoint(
             "kept", PointIcon.Lock, "Read and kept on this phone",
-            "Only messages from known bank senders are kept, and they are encrypted.",
+            "Only bank messages are kept, and they're encrypted.",
         ),
         PrivacyPoint(
             "ignored", PointIcon.Message, "Everything else is ignored",
@@ -135,7 +135,7 @@ object OnboardingPresenter {
     val example = ExampleUi(
         sms = "INR 1,249.00 spent on NWB Card XX4821 at NORTHWIND CAFE on 21-Dec-26. Avl lmt INR 84,210.00",
         merchant = "Northwind Cafe",
-        detail = "NWB ··4821 · 21 Dec",
+        detail = "NWB x4821 · 21 Dec",
         amount = "₹1,249",
     )
 
@@ -199,11 +199,14 @@ object OnboardingPresenter {
 
     private fun introState(permission: PermissionStatus, steps: List<ProgressStep>, canFinish: Boolean): OnboardingUiState {
         val notice = when (permission) {
+            // Android can still show its dialog, so the primary button asks again; settings is the fallback for a
+            // phone that has quietly stopped asking.
             PermissionStatus.NOT_GRANTED -> NoticeUi(
                 "SMS access wasn't allowed",
                 "The app tracks cards only from bank SMS, so it has nothing to work with yet.",
-                Tone.Warning, null,
+                Tone.Warning, ActionUi("Open settings", OnboardingAction.OpenSettings),
             )
+            // Android won't show its dialog again: the primary button opens settings, so the banner needs no action.
             PermissionStatus.PERMANENTLY_DENIED -> NoticeUi(
                 "SMS access is turned off",
                 "Android won't ask again. Turn on SMS in this app's permissions to start tracking.",
@@ -212,7 +215,7 @@ object OnboardingPresenter {
             else -> null
         }
         val primary = if (permission == PermissionStatus.PERMANENTLY_DENIED) {
-            ActionUi("Open app settings", OnboardingAction.OpenSettings)
+            ActionUi("Open settings", OnboardingAction.OpenSettings)
         } else {
             ActionUi("Allow SMS access", OnboardingAction.RequestPermission)
         }
@@ -336,8 +339,9 @@ object OnboardingPresenter {
                         count = count(b.parsed),
                         countLabel = plural(b.parsed, "transaction found", "transactions found"),
                         fraction = 1f,
-                        body = "From ${count(b.processed)} bank ${plural(b.processed, "message", "messages")}" +
-                            if (b.queued > 0) ". ${count(b.queued)} ${plural(b.queued, "needs", "need")} a quick look in Review." else ".",
+                        // Messages waiting in Review are not mentioned here: onboarding cannot open Review, and the
+                        // Review tab shows them once setup is done.
+                        body = "From ${count(b.processed)} ${plural(b.processed, "message", "messages")} read.",
                     )
                 }
             is BackfillProgress.Failed -> InboxUi(
