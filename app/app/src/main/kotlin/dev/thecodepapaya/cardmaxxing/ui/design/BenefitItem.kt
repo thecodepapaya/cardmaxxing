@@ -39,7 +39,7 @@ import dev.thecodepapaya.cardmaxxing.theme.Spacing
  *
  * - Header: [icon] tile tinted by [statusTone], [title] (two lines at most) with [cardName] under it, and a chevron
  *   that turns on a spring when the card opens. The status chip is not in the header, so the title gets the width.
- * - The one figure that matters: a rolling [AnimatedCount] with its [countCaption], else the [progress] slot
+ * - The one figure that matters: a [RollingCount] (counts up on entrance, rolls when a visit is logged) with its [countCaption], else the [progress] slot
  *   ([ThresholdProgress] or [EarnCapProgress]), else the [status] chip itself.
  * - Details, shown while [expanded] through [AnimatedReveal]: the [status] chip (when a figure took its place above)
  *   with the [caption], then the engine's [explanation] (shortened by the presenter where the card is already named).
@@ -97,7 +97,7 @@ fun BenefitItem(
         }
         when {
             count != null -> Row(Modifier.clearAndSetSemantics { contentDescription = "$count ${countCaption.orEmpty()}".trim() }) {
-                AnimatedCount(count.toString(), Modifier.alignByBaseline(), style = CcTheme.numbers.large, color = MaterialTheme.colorScheme.onSurface)
+                RollingCount(count.toString(), Modifier.alignByBaseline(), style = CcTheme.numbers.large, color = MaterialTheme.colorScheme.onSurface)
                 countCaption?.let {
                     Spacer(Modifier.width(Spacing.sm))
                     Text(it, Modifier.alignByBaseline().weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

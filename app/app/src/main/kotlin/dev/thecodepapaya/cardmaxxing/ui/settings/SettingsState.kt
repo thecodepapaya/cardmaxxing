@@ -45,9 +45,9 @@ data class CycleRow(
     val mapped: Boolean = true,
     /** The name beside its `CardGlyph`, without the digits the glyph already shows ("Northwind Aurora Credit"). */
     val glyphName: String = cardName,
-    /** One line for the Cards group: "Statement on the 5th · Estimated", "Statement on the 14th · Set by you". */
+    /** One line for the Cards group: "Statement on the 5th", or "Statement day not known yet". */
     val summary: String = "",
-    /** "Next statement 5 Jan · Due 23 Dec", or null when neither date is known. */
+    /** Where the day comes from and the next statement: "Estimated · Next 5 Jan", "Set by you · Next 12 Jan"; null with no day. */
     val datesLine: String? = null,
     /** "5 of 6 observations agree · From statement SMS": the evidence line under the confidence bar (advanced only). */
     val evidenceLine: String = evidence,
@@ -147,14 +147,16 @@ object SettingsPresenter {
                 mapped = i.productId != null,
                 glyphName = names.full(i),
                 summary = when {
-                    overridden -> "Statement on the ${Format.ordinalDay(day!!)} · Set by you"
-                    day == null || level == ConfidenceLevel.NoData -> "Statement day not known yet"
-                    else -> "Statement on the ${Format.ordinalDay(day)} · Estimated"
+                    day == null || (!overridden && level == ConfidenceLevel.NoData) -> "Statement day not known yet"
+                    else -> "Statement on the ${Format.ordinalDay(day)}"
                 },
-                datesLine = listOfNotNull(
-                    c?.nextStatementDate?.let { "Next statement ${upcomingDate(it, today)}" },
-                    c?.nextDueDate?.let { "Due ${upcomingDate(it, today)}" },
-                ).joinToString(" · ").ifEmpty { null },
+                datesLine = when {
+                    day == null || (!overridden && level == ConfidenceLevel.NoData) -> null
+                    else -> listOfNotNull(
+                        if (overridden) "Set by you" else "Estimated",
+                        c?.nextStatementDate?.let { "Next ${upcomingDate(it, today)}" },
+                    ).joinToString(" · ")
+                },
                 evidenceLine = when {
                     overridden -> "Your day is used instead of the estimate"
                     c == null || c.totalObservations == 0 -> "No statement or due-date SMS seen yet"
@@ -236,8 +238,8 @@ object SettingsPresenter {
 
     /** The bundled fonts' licences (assets/licenses/fonts/), shown under About → Open-source licences. */
     val licences: List<LicenceRow> = listOf(
-        LicenceRow("inter", "Inter", "SIL Open Font License 1.1 · © 2016 The Inter Project Authors", "licenses/fonts/Inter-OFL.txt"),
-        LicenceRow("manrope", "Manrope", "SIL Open Font License 1.1 · © 2018 The Manrope Project Authors", "licenses/fonts/Manrope-OFL.txt"),
+        LicenceRow("inter", "Inter", "© 2016 The Inter Project Authors", "licenses/fonts/Inter-OFL.txt"),
+        LicenceRow("manrope", "Manrope", "© 2018 The Manrope Project Authors", "licenses/fonts/Manrope-OFL.txt"),
     )
 
     /** The caption under the theme control. */

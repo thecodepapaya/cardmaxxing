@@ -208,23 +208,14 @@ fun CardBalanceRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (amount != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        label.orEmpty(),
-                        Modifier.weight(1f).padding(end = Spacing.md),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                    )
+                EndOrBelow(endAlign = Alignment.End) {
+                    Text(label.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     AnimatedMoneyText(amount, style = CcTheme.numbers.row, estimated = estimated)
                 }
                 if (provenance != null || estimated) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(provenance.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
-                        if (estimated) {
-                            Spacer(Modifier.width(Spacing.sm))
-                            StatusChip("Estimated")
-                        }
+                    EndOrBelow(endAlign = Alignment.Start) {
+                        Text(provenance.orEmpty(), style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+                        if (estimated) StatusChip("Estimated") else Spacer(Modifier)
                     }
                 }
             } else if (!detail.isNullOrBlank()) {
@@ -234,6 +225,40 @@ fun CardBalanceRow(
         if (trailing != null) {
             Spacer(Modifier.width(Spacing.sm))
             trailing()
+        }
+    }
+}
+
+/**
+ * Two pieces on one line, the second at the end, when both fit at their natural width; otherwise the second drops
+ * under the first ([endAlign]: at the end or the start of its own line), so nothing wraps into a narrow column beside
+ * it at large font sizes. Exactly two children.
+ */
+@Composable
+private fun EndOrBelow(endAlign: Alignment.Horizontal, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val gap = Spacing.md
+    val rowGap = Spacing.xxs
+    androidx.compose.ui.layout.Layout(content, modifier.fillMaxWidth()) { measurables, constraints ->
+        val (first, second) = measurables
+        val w = constraints.maxWidth
+        val gapPx = gap.roundToPx()
+        val secondP = second.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val fits = first.maxIntrinsicWidth(constraints.maxHeight) + gapPx + secondP.width <= w
+        if (fits) {
+            val firstP = first.measure(constraints.copy(minWidth = 0, minHeight = 0, maxWidth = (w - gapPx - secondP.width).coerceAtLeast(0)))
+            val h = maxOf(firstP.height, secondP.height)
+            layout(w, h) {
+                firstP.placeRelative(0, (h - firstP.height) / 2)
+                secondP.placeRelative(w - secondP.width, (h - secondP.height) / 2)
+            }
+        } else {
+            val firstP = first.measure(constraints.copy(minWidth = 0, minHeight = 0))
+            val gapY = if (secondP.height > 0) rowGap.roundToPx() else 0
+            layout(w, firstP.height + gapY + secondP.height) {
+                firstP.placeRelative(0, 0)
+                val x = if (endAlign == Alignment.End) w - secondP.width else 0
+                secondP.placeRelative(x, firstP.height + gapY)
+            }
         }
     }
 }

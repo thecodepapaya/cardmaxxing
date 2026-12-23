@@ -46,10 +46,18 @@ class HomePresenterTest {
     @Test fun attentionListsNewCardThenReview() {
         val a = full().attention
         assertEquals(listOf(AttentionKind.NEW_CARD, AttentionKind.REVIEW), a.map { it.kind })
-        assertEquals("Northwind credit card${nbsp}x9087", a[0].title)
+        assertEquals("Match your new card", a[0].title)
+        assertEquals("Northwind credit card${nbsp}x9087", a[0].body)
         assertEquals("2 messages to review", a[1].title)
         assertEquals("1 message to review", full(reviewCount = 1).attention[1].title)
         assertTrue(full(reviewCount = 0).attention.none { it.kind == AttentionKind.REVIEW })
+    }
+
+    @Test fun headlineLabelAgreesWithItsCount() {
+        val h = full().headline!!
+        assertEquals("Domestic airport lounge${nbsp}visits", h.label)
+        assertEquals(h.byCard.map { it.instrumentId }, h.faces.map { it.id })
+        assertEquals(h.byCard.map { it.last4 }, h.faces.map { it.last4 })
     }
 
     @Test fun gateSaysWhatItUnlocks() {

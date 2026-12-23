@@ -5,8 +5,6 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -45,6 +44,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -82,10 +84,12 @@ import dev.thecodepapaya.cardmaxxing.ui.design.SplitBar
 import dev.thecodepapaya.cardmaxxing.ui.design.SplitLegendRow
 import dev.thecodepapaya.cardmaxxing.ui.design.SplitSegment
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
-import dev.thecodepapaya.cardmaxxing.ui.design.groupedItems
+import dev.thecodepapaya.cardmaxxing.ui.design.GroupPosition
+import dev.thecodepapaya.cardmaxxing.ui.design.SectionTitle
+import dev.thecodepapaya.cardmaxxing.ui.design.groupSlice
+import dev.thecodepapaya.cardmaxxing.ui.design.reflowItem
 import dev.thecodepapaya.cardmaxxing.ui.design.gutter
 import dev.thecodepapaya.cardmaxxing.ui.design.rememberHaptics
-import dev.thecodepapaya.cardmaxxing.ui.design.sectionHeader
 import dev.thecodepapaya.cardmaxxing.ui.design.skeleton
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
@@ -159,13 +163,13 @@ fun SpendScreen(
 
     ScreenScaffold(title = "Spend", snackbarHostState = snackbarHostState) {
         when {
-            state.loading -> item(key = "loading", contentType = "loading") { SpendSkeleton(Modifier.animateItem()) }
+            state.loading -> item(key = "loading", contentType = "loading") { SpendSkeleton(Modifier.animateItem()) } // The default, slower fade: a cross-fade with the content rising in.
             state.error -> item(key = "error", contentType = "state") {
                 ErrorState(
                     title = "Spend didn't load",
                     body = "Something went wrong reading your transactions. Nothing was lost; they're still on this phone.",
                     onRetry = onRetry,
-                    modifier = Modifier.animateItem(),
+                    modifier = reflowItem(),
                 )
             }
             !state.hasAnyActivity -> item(key = "first-run", contentType = "state") {
@@ -173,7 +177,7 @@ fun SpendScreen(
                     title = "Your spending shows up here",
                     body = "Card and UPI spends from your bank SMS appear here, split by card, payment rail and category.",
                     icon = CcIcons.Spend,
-                    modifier = Modifier.animateItem().padding(top = Spacing.xxl),
+                    modifier = reflowItem().padding(top = Spacing.xxl),
                 )
             }
             else -> populated(
@@ -225,7 +229,7 @@ private fun LazyListScope.populated(
 ) {
     val f = state.filters
     item(key = "filters", contentType = "filters") {
-        FilterRow(state, openSheet, onClearFilters, Modifier.animateItem())
+        FilterRow(state, openSheet, onClearFilters, reflowItem())
     }
     if (state.catalogMissing) {
         item(key = "catalog-missing", contentType = "banner") {
@@ -234,7 +238,7 @@ private fun LazyListScope.populated(
                 body = "Card names fill in once the card catalog downloads, and then you can correct categories. Your totals are already right.",
                 tone = Tone.Neutral,
                 icon = CcIcons.Info,
-                modifier = Modifier.animateItem().gutter().padding(top = Spacing.sm),
+                modifier = reflowItem().gutter().padding(top = Spacing.sm),
             )
         }
     }
@@ -243,13 +247,13 @@ private fun LazyListScope.populated(
             label = state.heroLabel,
             amount = state.total,
             caption = state.heroCaption,
-            modifier = Modifier.animateItem().gutter().padding(top = Spacing.xl),
+            modifier = reflowItem().gutter().padding(top = Spacing.xl),
         )
     }
     // The split belongs to the hero: the bar and its two lines sit right under the total, on the canvas.
     if (f.rail == null && state.byRail.isNotEmpty()) {
         item(key = "rail", contentType = "split") {
-            RailSplit(state.byRail, onRail, Modifier.animateItem())
+            RailSplit(state.byRail, onRail, reflowItem())
         }
     }
 
@@ -264,7 +268,7 @@ private fun LazyListScope.populated(
                 icon = CcIcons.Spend,
                 actionLabel = if (state.filtered) "Show all cards and rails" else null,
                 onAction = if (state.filtered) onClearFilters else null,
-                modifier = Modifier.animateItem(),
+                modifier = reflowItem(),
             )
         }
         footnote()
@@ -279,18 +283,20 @@ private fun LazyListScope.populated(
         val view = views.getOrElse(breakdown) { views.first() }
         val all = if (view == Breakdown.Card) state.byCard else state.byCategory
         val more = all.size > BREAKDOWN_PREVIEW
-        sectionHeader(
-            "breakdown", "Where it went",
-            actionLabel = if (more) (if (showAll) "Show less" else "See all") else null,
-            onAction = if (more) onToggleAll else null,
-        )
+        item(key = "header-breakdown", contentType = "section-header") {
+            SectionTitle(
+                "Where it went", reflowItem(),
+                actionLabel = if (more) (if (showAll) "Show less" else "See all") else null,
+                onAction = if (more) onToggleAll else null,
+            )
+        }
         if (views.size > 1) {
             item(key = "breakdown-switch", contentType = "switch") {
                 SegmentedControl(
                     options = views.map { it.label },
                     selectedIndex = views.indexOf(view),
                     onSelect = onBreakdown,
-                    modifier = Modifier.animateItem().gutter().padding(bottom = Spacing.md),
+                    modifier = reflowItem().gutter().padding(bottom = Spacing.md),
                     description = "Break spend down by",
                 )
             }
@@ -298,29 +304,32 @@ private fun LazyListScope.populated(
         val rows = if (showAll) all else all.take(BREAKDOWN_PREVIEW)
         // Keys carry the view, so switching cross-fades one set of rows into the other while a filter change moves
         // the same rows to their new rank.
-        groupedItems(rows, key = { "${view.name}-${it.key}" }, contentType = "breakdown") { r ->
-            BreakdownRow(
-                r.label, r.amount, r.fraction, r.seriesIndex, share = r.share,
-                modifier = if (view == Breakdown.Card) Modifier.clickable(onClickLabel = "Show only ${r.label}") { onInstrument(InstrumentId(r.key)) }
-                else Modifier,
-            )
+        itemsIndexed(rows, key = { _, r -> "${view.name}-${r.key}" }, contentType = { _, _ -> "breakdown" }) { i, r ->
+            val c = CcTheme.colors
+            Box(reflowItem().gutter().groupSlice(GroupPosition.of(i, rows.size), c.card, c.hairline, edgeTop = c.edgeTop, edgeBottom = c.edgeBottom)) {
+                BreakdownRow(
+                    r.label, r.amount, r.fraction, r.seriesIndex, share = r.share,
+                    modifier = if (view == Breakdown.Card) Modifier.clickable(onClickLabel = "Show only ${r.label}") { onInstrument(InstrumentId(r.key)) }
+                    else Modifier,
+                )
+            }
         }
     }
 
-    sectionHeader("transactions", "Transactions")
+    item(key = "header-transactions", contentType = "section-header") { SectionTitle("Transactions", reflowItem()) }
     state.days.forEach { day ->
-        item(key = "day-${day.key}", contentType = "day") { DayHeader(day, Modifier.animateItem()) }
+        item(key = "day-${day.key}", contentType = "day") { DayHeader(day, reflowItem()) }
         // One lazy item per transaction, keyed by id: a filter change slides the survivors into place and fades the
         // rest out; a category correction keeps the row and swaps only its label.
         items(day.transactions, key = { "txn-" + it.id }, contentType = { "txn" }) { t ->
-            TxnRow(t, onClick = if (t.canRecategorise) ({ openCategory(t) }) else null, modifier = Modifier.animateItem())
+            TxnRow(t, onClick = if (t.canRecategorise) ({ openCategory(t) }) else null, modifier = reflowItem())
         }
     }
     if (state.hiddenCount > 0) {
         item(key = "more", contentType = "note") {
             Text(
                 "Showing the latest ${SpendPresenter.MAX_TRANSACTIONS}. Pick a shorter period or one card to see the other ${state.hiddenCount}.",
-                Modifier.animateItem().fillMaxWidth().gutter().padding(top = Spacing.lg),
+                reflowItem().fillMaxWidth().gutter().padding(top = Spacing.lg),
                 style = MaterialTheme.typography.bodySmall,
                 color = CcTheme.colors.inkFaint,
                 textAlign = TextAlign.Center,
@@ -334,7 +343,7 @@ private fun LazyListScope.footnote() {
     item(key = "footnote", contentType = "note") {
         Text(
             "Totals are spends minus refunds. Bill payments, fees and transfers to yourself are not counted as spend.",
-            Modifier.animateItem().fillMaxWidth().padding(horizontal = Spacing.xxl).padding(top = Spacing.xl),
+            reflowItem().fillMaxWidth().padding(horizontal = Spacing.xxl).padding(top = Spacing.xl),
             style = MaterialTheme.typography.bodySmall,
             color = CcTheme.colors.inkFaint,
             textAlign = TextAlign.Center,
@@ -444,7 +453,6 @@ private fun DayHeader(day: SpendDay, modifier: Modifier = Modifier) {
  * (or "category · time" with one card picked); amount over its rail. The category label cross-fades when corrected.
  * The press surface is inset to the gutter minus 8dp, so the content still lines up with the headers.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TxnRow(t: SpendTxn, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
     val s = MaterialTheme.colorScheme
@@ -463,13 +471,18 @@ private fun TxnRow(t: SpendTxn, onClick: (() -> Unit)?, modifier: Modifier = Mod
         Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             Text(t.title, style = MaterialTheme.typography.bodyLarge, color = s.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            FlowRow {
-                ContentSwap(t.categoryLabel, label = "category") { label ->
-                    Text(label, style = MaterialTheme.typography.bodyMedium, color = s.onSurfaceVariant, maxLines = 1, softWrap = false)
+            // The whole line cross-fades when the category changes; the card half is identical, so only the
+            // category visibly swaps. One Text, so a long card name wraps as words, never as a stray " · ".
+            ContentSwap(t.categoryLabel, label = "category") { category ->
+                val muted = s.onSurfaceVariant
+                val faint = CcTheme.colors.inkFaint
+                val line = remember(category, t.detail, muted, faint) {
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(color = muted)) { append(category) }
+                        if (t.detail.isNotEmpty()) withStyle(SpanStyle(color = faint)) { append(" · "); append(t.detail) }
+                    }
                 }
-                if (t.detail.isNotEmpty()) {
-                    Text(" · " + t.detail, style = MaterialTheme.typography.bodyMedium, color = CcTheme.colors.inkFaint, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
+                Text(line, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         Spacer(Modifier.width(Spacing.md))

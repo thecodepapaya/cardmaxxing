@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.text.style.TextAlign
@@ -173,23 +174,18 @@ private fun LazyListScope.content(state: CardDetailUiState, onLogUse: (BenefitTy
         gap("hero", Spacing.xl)
         item(key = "tiles", contentType = "tiles") {
             Column(Modifier.animateItem()) {
-                StatTileRow {
-                    StatTile("Unbilled", cycle.unbilled, tile(), supporting = "Not yet billed")
-                    StatTile(
-                        "Next statement",
-                        cycle.predictedStatement,
-                        tile(),
-                        supporting = "Predicted · ${cycle.predictedStatementShort}",
-                        estimated = true,
-                    )
-                }
+                CycleTiles(cycle)
                 // Bottom padding plus the header's own top padding give the 24dp section rhythm.
                 cycle.caveat?.let { Footnote(it, Modifier.gutter().padding(top = Spacing.md, bottom = Spacing.md)) }
             }
         }
         if (cycle.dueDate != null) {
             sectionHeader("payment", "Payment")
-            item(key = "payment", contentType = "payment") { PaymentCard(cycle, Modifier.animateItem().gutter(), initiallyOpen = paymentDetailsOpen) }
+            item(key = "payment", contentType = "payment") {
+                // Drawn above the items after it: while "Statement details" springs open, the list below slides down
+                // on its own placement spring a moment behind, and passes under the growing card instead of over it.
+                PaymentCard(cycle, Modifier.zIndex(1f).animateItem().gutter(), initiallyOpen = paymentDetailsOpen)
+            }
         }
     } else if (state.kind == InstrumentKind.BANK_ACCOUNT && state.balances.isNotEmpty()) {
         // A bank account is opened for its balance: that is the hero, the month's spend is the detail.
@@ -373,7 +369,8 @@ private fun PaymentCard(cycle: CycleSection, modifier: Modifier = Modifier, init
         else -> "From a payment reminder"
     }
     val details = !predicted && (cycle.statementTotal != null || cycle.minimumDue != null || cycle.paidSoFar != null)
-    var open by rememberSaveable { mutableStateOf(initiallyOpen) }
+    // An overdue bill opens with its figures showing: the minimum due is what to act on.
+    var open by rememberSaveable { mutableStateOf(initiallyOpen || cycle.standing == PaymentStanding.OVERDUE) }
     CcCard(
         modifier,
         spacing = Spacing.lg,
@@ -417,6 +414,30 @@ private fun PaymentCard(cycle: CycleSection, modifier: Modifier = Modifier, init
 
 /** Test tag of the payment card's "Statement details" toggle (filmstrips). */
 internal const val PAYMENT_DETAILS_TAG = "payment-details"
+
+/**
+ * Unbilled and the predicted statement as two stat tiles side by side; at large font sizes (where "≈ ₹12,699" no
+ * longer fits half the width) they stack, so no figure is clipped.
+ */
+@Composable
+private fun CycleTiles(cycle: CycleSection) {
+    val stacked = LocalDensity.current.fontScale >= 1.2f
+    val unbilled: @Composable (Modifier) -> Unit = { m -> StatTile("Unbilled", cycle.unbilled, m, supporting = "Not yet billed") }
+    val next: @Composable (Modifier) -> Unit = { m ->
+        StatTile("Next statement", cycle.predictedStatement, m, supporting = "Predicted · ${cycle.predictedStatementShort}", estimated = true)
+    }
+    if (stacked) {
+        Column(Modifier.gutter(), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            unbilled(Modifier.fillMaxWidth())
+            next(Modifier.fillMaxWidth())
+        }
+    } else {
+        StatTileRow {
+            unbilled(tile())
+            next(tile())
+        }
+    }
+}
 
 /** A bank account's spend this month, as one quiet row under the balance hero. */
 @Composable
@@ -514,11 +535,11 @@ private fun Modifier.intoTitleSlot(): Modifier {
 }
 
 /**
- * Pulls the identity row up into the large title's bottom padding, so it sits where a subtitle would, and gives the
- * padding back below it.
+ * Pulls the identity row a little into the large title's bottom padding (the plate then sits 12dp under the title)
+ * and gives the padding back below it.
  */
 private fun Modifier.underTitle(): Modifier = layout { measurable, constraints ->
-    val pull = (Spacing.lg - Spacing.xs).roundToPx()
+    val pull = Spacing.xs.roundToPx()
     val after = Spacing.lg.roundToPx()
     val p = measurable.measure(constraints)
     layout(p.width, (p.height - pull + after).coerceAtLeast(0)) { p.place(0, -pull) }

@@ -2,6 +2,14 @@ package dev.thecodepapaya.cardmaxxing.ui.cards
 
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenshotTest
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
 import dev.thecodepapaya.cardmaxxing.ui.design.SheetPreview
 import dev.thecodepapaya.cardmaxxing.ui.design.PHONE_QUALIFIERS
 import org.junit.Test
@@ -47,6 +55,50 @@ class CardsScreenshotTest : ScreenshotTest() {
 
     @Test fun mappingSheetSearch() = captureVariants("cards_sheet_search") {
         SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialQuery = "meridian") }
+    }
+
+    @Test fun mappingSheetDone() = captureVariants("cards_sheet_done") {
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialDone = "nwb-pulse-upi-credit") }
+    }
+
+    /** The screen's first frame: title, then the new-card hero (its face shines once), then each row, staggered. */
+    @Test fun entranceFilmstrip() = captureFilmstrip("cards_entrance", frames = listOf(0L, 60L, 120L, 200L, 320L, 480L, 800L, 1300L)) {
+        CardsScreen(CardsPreviewStates.populated)
+    }
+
+    /** A new card set up: the hero cross-fades into a row and travels down into Credit cards; the rest make room. */
+    @Test fun setUpFilmstrip() {
+        var state by mutableStateOf(CardsPreviewStates.populated)
+        captureFilmstrip("cards_set_up", frames = listOf(0L, 50L, 100L, 150L, 250L, 400L, 700L), action = { state = CardsPreviewStates.populatedMapped }) {
+            CardsScreen(state)
+        }
+    }
+
+    /** "Use this card": the picker gives way to the confirmation, the card face pops in with its check. */
+    @Test fun sheetDoneFilmstrip() = captureFilmstrip(
+        "cards_sheet_done",
+        frames = listOf(0L, 60L, 120L, 200L, 320L, 480L, 800L, 1300L),
+        action = { composeRule.onNodeWithText("Use this card").performClick() },
+    ) {
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialSelection = "nwb-pulse-upi-credit") }
+    }
+
+    /** Opening the hidden list: the chevron turns, the note fades, the hidden rows fade in under it. */
+    @Test fun hiddenToggleFilmstrip() = captureFilmstrip(
+        "cards_hidden_toggle",
+        frames = listOf(0L, 50L, 100L, 150L, 250L, 400L, 700L),
+        action = { composeRule.onNodeWithContentDescription("Show hidden cards").performClick() },
+    ) {
+        CardsScreen(CardsPreviewStates.busyBottom)
+    }
+
+    /** Typing in the picker: rows that stop matching fade out and the rest slide up. */
+    @Test fun searchFilmstrip() = captureFilmstrip(
+        "cards_sheet_search",
+        frames = listOf(0L, 50L, 100L, 150L, 250L, 400L, 700L),
+        action = { composeRule.onNode(hasSetTextAction()).performTextInput("meridian") },
+    ) {
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}) }
     }
 
     @Test fun mappingSheetNoCatalog() = captureVariants("cards_sheet_no_catalog") {

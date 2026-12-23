@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,12 +33,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
@@ -166,7 +167,7 @@ fun ReviewScreen(
                     title = "All caught up",
                     body = "Every bank message was read on this phone. If one can't be, it waits here, and nothing is sent without your OK.",
                     icon = CcIcons.CheckCircle,
-                    modifier = Modifier.animateItem(fadeInSpec = Motion.enter(Motion.LONG, delay = 120)).padding(top = Spacing.xxl),
+                    modifier = Modifier.animateItem(fadeInSpec = Motion.enter(Motion.LONG, delay = 180)).padding(top = Spacing.xxl),
                 )
             }
             else -> {
@@ -188,7 +189,7 @@ fun ReviewScreen(
 
 /** Placement springs so the list closes up softly when a card leaves; the card itself fades out faster than it came. */
 private val ClosePlacement: FiniteAnimationSpec<IntOffset> = Motion.gentle()
-private val LeaveFade: FiniteAnimationSpec<Float> = Motion.exit(200)
+private val LeaveFade: FiniteAnimationSpec<Float> = Motion.exit(Motion.SHORT)
 private val ArriveFade: FiniteAnimationSpec<Float> = Motion.enter(Motion.MEDIUM)
 
 private fun LazyListScope.reviewSection(
@@ -281,11 +282,22 @@ private fun CardActions(row: ReviewRow, preparing: Boolean, onPreview: () -> Uni
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextAction("Dismiss", onDismiss, Modifier.offset(x = -Spacing.md), enabled = !preparing, tone = Tone.Neutral)
+        TextAction("Dismiss", onDismiss, Modifier.pullStart(Spacing.md), enabled = !preparing, tone = Tone.Neutral)
         if (row.canSend) {
-            SecondaryButton(row.sendLabel, onPreview, Modifier.weight(1f, fill = false), loading = preparing, icon = CcIcons.Send)
+            // No icon: the label must fit beside "Dismiss" at font scale 1.3; the spinner still shows while scrubbing.
+            SecondaryButton(row.sendLabel, onPreview, Modifier.weight(1f, fill = false), loading = preparing)
         }
     }
+}
+
+/**
+ * Pulls content [by] into the start padding and gives that width back to the row, so the label lines up with the text
+ * above and the send button keeps room for its label at font scale 1.3. Layout only, measured once.
+ */
+private fun Modifier.pullStart(by: androidx.compose.ui.unit.Dp): Modifier = layout { measurable, constraints ->
+    val px = by.roundToPx()
+    val p = measurable.measure(constraints)
+    layout((p.width - px).coerceAtLeast(0), p.height) { p.placeRelative(-px, 0) }
 }
 
 /** Why the message is here. The glyph carries the tone: accent when your OK would help, faint otherwise. */
@@ -383,16 +395,16 @@ private fun PreviewContent(
                 tone = Tone.Negative,
             )
         }
-        PartLabel("What would leave the phone", trailing = {
+        PartLabel("What would be sent", trailing = {
             StatusChip(p.replacedChip, tone = if (p.unsafe) Tone.Negative else Tone.Accent)
         })
-        CheckedScrubbedText(p.text, ReviewPresenter.digitRun)
-        Text(p.replacedSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // The chip says how many were replaced; TalkBack hears the full sentence with the text.
+        CheckedScrubbedText(p.text, ReviewPresenter.digitRun, Modifier.semantics { stateDescription = p.replacedSummary })
         Spacer(Modifier.height(Spacing.xs))
         PartLabel("Original, stays on this phone", icon = CcIcons.Lock)
         Text(
             p.original,
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.md)).padding(horizontal = Spacing.xxs),
+            Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -411,7 +423,7 @@ private fun ConsentRow(checked: Boolean, onChange: (Boolean) -> Unit) {
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.md)).background(MaterialTheme.colorScheme.surfaceContainer)) {
         SwitchRow(
             title = "I checked this copy",
-            supporting = "Nothing of mine is left in it",
+            supporting = "Nothing of mine is left",
             checked = checked,
             onCheckedChange = onChange,
         )

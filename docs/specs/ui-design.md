@@ -46,6 +46,8 @@ system setting). Stored as `theme_mode` (a `ThemeMode` name) in the `ui` SharedP
 - `enableEdgeToEdge` with transparent bars (`SystemBarStyle.dark` / `.light`) and the window background are re-applied
   whenever the resolved theme changes; the change is live, no restart.
 - Screens read the choice through `LocalThemeController` (only Settings writes it). Previews and screenshots see Dark.
+- Switching between dark and light cross-fades the whole window (`ThemeCrossfade`, section 7.2), so there is no
+  harsh flash; the segmented pill slides on `snappy` underneath.
 
 ### 2.2 Roles
 
@@ -174,6 +176,10 @@ tiles use 32% of their size; card glyphs 7dp.
   All are vectors built in code. Size 22dp in bars, 20dp in banners, 18dp in buttons, half the tile in icon tiles.
   Decorative icons have `contentDescription = null`; icon-only buttons always have one (`IconAction`).
 - No logos, photos or illustrations. Merchants and cards are identified by `Monogram` and `CardGlyph`.
+- `CardPlate(last4, instrumentId, icon = null)`: the large face (132x84dp, card proportions) for a detail screen's
+  identity, the same face and edge catch as `CardGlyph` (gradient rule 2), a quiet contact pad top-left (or `icon`,
+  the bank glyph for an account) and the digits bottom-right. Fixed size at any font scale; TalkBack "ending 4 4 0 1".
+  Enters with `Modifier.dealIn()`.
 - `CardGlyph(last4, instrumentId)`: a 44x30dp card face (`cardFace(id)`) with the last four digits in white. The colour
   comes from the instrument id only (seed `Format.cardSeries`); the same index colours that card's Spend breakdown bar
   and Benefits swatch (`cardColor(id)`), so a card has one hue everywhere. `blank = true` (uncoloured outline) is only
@@ -219,15 +225,20 @@ progress fills ~135ms after, so the eye lands on the figure as it settles. Leavi
 | Staggered entrance | `EntranceState`, `LocalEntrance`, `Modifier.entrance()` | Automatic in `ScreenScaffold`: every item whose root modifier calls `Modifier.animateItem()` rises in, once on first draw and once when the `"loading"` item is replaced; items scrolled into view later just appear. Outside a list: `Modifier.entrance()` on a section (sheets do this for title, body, actions) |
 | Skeleton → content | `loadingItem()` / key `"loading"` + `animateItem()` | The skeleton item fades out (animateItem) while content enters (entrance burst reopens): a cross-fade, never a pop |
 | Number count | `AnimatedMoneyText(text, countUp)`, `AnimatedCount(text)` | Counts from the old value to the new one on change; `countUp = true` (MoneyHeadline, StatTile, AnimatedCount) also counts up from zero during an entrance burst. Drawn over one layout of the final text |
+| Rolling count | `RollingCount(text)` (`ui/design/RollingCount.kt`) | For small quotas that change one step at a time (visits left), where counting 2 → 1 would just switch: the old figure slides out and fades, the new one drops in from above going down (rises from below going up) on `snappy`, clipped to its line like an odometer. One text node, both figures drawn from cached layouts in the draw phase. Counts up on entrance exactly like `AnimatedCount`. Used by the Benefits hero and `BenefitItem` |
 | Progress | `ProgressBar` (and `ThresholdProgress`, `EarnCapProgress`) | Fills from empty during an entrance burst, then animates changes over `EMPHASIS` |
 | Shimmer | `Modifier.skeleton()` | One soft band sweeps the whole screen every 1.6s (position-aware), static when reduced |
 | Expand / collapse | `AnimatedReveal(visible)` | Height springs open (`gentle`), content fades in after; collapse fades first |
 | In-place swap | `ContentSwap(targetState)` | Old fades out in 90ms, new fades in with a 2% scale-up |
+| List reflow | `reflowItem()` (`ui/design/ListMotion.kt`) | Instead of a bare `animateItem()` on items a filter or switch rearranges in place (Spend): leavers fade out in 90ms so nothing overlaps, survivors slide on the `gentle` spring, arrivals fade in after 70ms. Keeps the staggered entrance. Keep the `"loading"` item on plain `animateItem()` (its slower fade is the cross-fade) |
+| Deal-in | `Modifier.dealIn()` (`CardPlate.kt`) | Once on attach during a burst: a card plate rises from 28dp below and 16dp left, turned −7° at 90% scale, and settles flat on `gentle` after 60ms. Against the shell's slide from the right it reads as the card being placed, and never crosses the text beside it. Card detail's header |
+| Disclosure | `DisclosureRow` (`Disclosure.kt`) + `AnimatedReveal` | Chevron turns over on `snappy`, toggle haptic; detail springs open below. An expanding item inside a `ScreenScaffold` list takes `Modifier.zIndex(1f)` so the items below, which follow on their placement spring, pass under it |
 | Pop-in | `Modifier.popIn()` | Once on attach during a burst: scale 0.6 → 1 on `bouncy`. Used by empty and error state glyphs |
 | Chip selection | `SelectChip`, `PickerChip` | Colours cross-fade in the draw phase; the pill sinks; tick haptic |
 | Segmented control | `SegmentedControl` | Raised pill slides to the choice on `snappy` |
 | Sheets | `CcBottomSheet` / `SheetSurface` | Material's modal sheet motion, then title, body and actions enter in turn; tap haptic on open |
 | Snackbars | `CcSnackbar` in `ScreenScaffold` | The host's fade and scale |
+| Theme change | `ThemeCrossfade` + `rememberThemeCrossfadeState()` (`ui/design/ThemeCrossfade.kt`) | `MainActivity` draws the app through one `GraphicsLayer`. A change that flips dark/light grabs the current frame as a bitmap, applies the theme, and fades the old frame out over `LONG` on `Standard`: a dissolve, never a flash. Changes that keep the resolved theme (Dark → System on a dark phone) apply at once; skipped when animations are off |
 
 ### 7.3 Navigation (shell)
 
@@ -304,8 +315,8 @@ TalkBack stop. Earn caps use `EarnCapProgress` ("₹320 of ₹500 cap" over a ba
 **Breakdown** (`BreakdownRow` in a `CardGroup`). Series dot, label, optional share, amount, 4dp bar in the series
 colour. Same category keeps the same colour across filters.
 
-**Benefit card** (`BenefitCard`, the only one). One benefit on one card, identical on Home ("Spend to unlock"),
-Benefits and Card detail; screens draw it through `BenefitRowCard` from the one `BenefitRow` that
+**Benefit card** (`BenefitCard`; its list form is the compact benefit card below). One benefit on one card, identical
+on Home ("Spend to unlock") and Card detail; screens draw it through `BenefitRowCard` from the one `BenefitRow` that
 `CardDetailPresenter.benefitRow` builds, so nothing is formatted or parsed while drawing. Top to bottom: header with
 glyph tile (`BenefitType.icon()`, tinted by `EntitlementStatus.tone()`), title (up to 3 lines), card name under it
 (up to 2 lines, no-break space before "x4401"; left out on Card detail), status chip on the right of the header;
@@ -313,6 +324,21 @@ count line (rolling `AnimatedCount` + "of 4 visits left this quarter"), the engi
 (`ThresholdProgress` for a gate not yet met, else `EarnCapProgress`; a met gate is not drawn, the chip says it),
 caption ("Valid till 31 Dec" beside a count, else "1 of 2 used · Period 1 Oct – 31 Dec"), at most one action ("Log a
 visit", secondary button, TalkBack names the card). "Needs setup" is always the Warning chip from `tone()`.
+
+**Compact benefit card** (`BenefitItem`, `ui/design/BenefitItem.kt`). The same `BenefitRow` content arranged for a
+screen that lists many benefits across cards (Benefits), so it scans: header with the glyph tile, title (2 lines at
+most) and card name, and a chevron that turns on `gentle` (no status chip in the header, so the title gets the width);
+then the one figure (`RollingCount` + count caption, else the threshold or earn progress, else the status chip); then
+"Log a visit" with the caption ("Valid till 31 Dec") at the right, collapsing away through `AnimatedReveal` once the
+action no longer applies. Tapping the card opens the details through `AnimatedReveal`: the status chip with the
+caption, and the engine's explanation shortened by the presenter where the card already names the card
+(`BenefitsPresenter.reason`; the engine and `BenefitRow.explanation` are unchanged). TalkBack: "Show details" / "Hide
+details" plus the expanded state. Home and Card detail keep `BenefitCard`.
+
+**Disclosure** (`DisclosureRow`). Detail that most visits do not need (a bill's statement total, minimum and payments)
+waits behind a 48dp row inside its card: muted `labelLarge` label, faint chevron, a hairline above it; the detail
+opens below in an `AnimatedReveal`. Caller owns the state with `rememberSaveable`; TalkBack hears a button with
+"Expanded"/"Collapsed".
 
 **Chip.** `StatusChip`: 24dp pill tinted by tone, not interactive. Interactive chips share one pill (`Sizes.chip`
 36dp, inside a 48dp target; solid ink when on, a quiet surface-2 pill when off, hairline-outlined in light): `SelectChip` picks one of a
@@ -325,9 +351,28 @@ three filters are `PickerChip`s. Do not use Material `AssistChip` or `FilterChip
 selected value sits on a raised surface-4 pill that slides on a spring. Each segment is a 48dp tab. Used by Settings →
 Theme.
 
+**Settings** (the layout of the Settings screen). Six groups in this order, one card each, consistent rows:
+Appearance (Theme segmented control with a one-line caption that cross-fades per choice), SMS and privacy (Messages to
+review, the on-device promise), Data and sync (status row that cross-fades on change, "Check for updates" action row
+that swaps to its spinner; the result lands with `confirm()` / `reject()`), Cards (each credit card's statement day
+in words with "Estimated" or "Set by you"; tap opens the statement-day sheet), Advanced (a "Diagnostics" disclosure
+row; `AnimatedReveal` springs open billing-cycle confidence, sync versions and the on-device model, and the screen's
+entrance burst reopens so they rise in and the confidence bars fill; confidence appears nowhere else, D23), About
+(app name CardMaxxing and version, and Open-source licences: a sheet with one disclosure row per bundled font whose
+OFL text, read from `assets/licenses/fonts/`, springs open). Items below the reveal use `animateItem(placementSpec =
+null)` so they track its height instead of lagging into it.
+
 **Banner** (`Banner`). Tinted container, glyph (top-aligned with the first line of text, not centred on the block),
 optional title, body, one text action (centred). For queue counts, new cards,
 sync failures. Not dismissible by swipe; never for balance re-anchoring.
+
+**SMS bubble** (`SmsBubble`, `MarkedSmsBubble`). A bank SMS drawn as a received message: surface 2, sender caption,
+body text; only synthetic examples or the user's own messages on the phone. `MarkedSmsBubble` adds accent-container
+highlights on the character ranges the app reads (amount, card digits, merchant, date); they sweep in left to right,
+one after another, as its `progress` lambda goes 0 → 1 (draw phase only; omit it for the settled state). Onboarding
+uses it for the SMS → transaction moment: marks sweep, a 2dp accent line draws down to the transaction row, the row
+rises in, then the "Worked out on this phone" caption fades in (`ui/onboarding/SmsTransform.kt`, filmstrip
+`motion_onboarding_sms_transform`).
 
 **Bottom sheet** (`CcBottomSheet`). Replaces dialogs for choices and confirmations; opens fully, no half state. Its
 whole look comes from `SheetSurface`: surface 1 with the raised-surface edge, `Radii.xl` (32dp) top corners, one drag
@@ -408,4 +453,5 @@ at their times (`120L to { …performTouchInput { up() } }`). The design system'
 `nav_detail`, `nav_tabs`). A screen agent adding motion of its own adds a test to its screen's screenshot class that
 calls `captureFilmstrip`, opens the strip and checks: nothing appears or vanishes between two frames (no pop), most of
 the travel happens early (decelerating), leaving is faster than entering, and the last frame equals the static render.
-Modal sheet windows cannot be captured; `sheet_open` animates `SheetSurface` with the same springs instead.
+Settings adds `settings_advanced_reveal`, `settings_sync_result` and `settings_theme_crossfade` in
+`SettingsScreenshotTest`. Modal sheet windows cannot be captured; `sheet_open` animates `SheetSurface` with the same springs instead.

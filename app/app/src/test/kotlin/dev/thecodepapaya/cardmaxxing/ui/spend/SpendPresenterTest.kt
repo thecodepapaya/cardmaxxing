@@ -18,7 +18,7 @@ class SpendPresenterTest {
     @Test fun heroLabelAndCaptionSayPeriodCountAndRefunds() {
         val s = build()
         assertEquals("Spent this month", s.heroLabel)
-        assertEquals("1 – 23 Dec · 5 spends, net of ₹560 refunded", s.heroCaption)
+        assertEquals("1 – 23 Dec · 5 spends, net of ₹560 refunded", s.heroCaption)
         assertEquals("Spent last month", build(SpendFilters(period = SpendPeriod.LAST_MONTH)).heroLabel)
     }
 
@@ -79,7 +79,7 @@ class SpendPresenterTest {
         assertEquals("Dining", aurora.subtitle)
         assertEquals("Card · 6:42\u00A0PM", aurora.caption)
         // The row's split fields: the card (or the time with one card picked) beside the category, the rail under the amount.
-        assertEquals("Aurora Credit x4401", cafe.detail)
+        assertEquals("Aurora Credit\u00A0x4401", cafe.detail)
         assertEquals("Card", cafe.rail)
         assertEquals("6:42\u00A0PM", aurora.detail)
         assertEquals("Card", aurora.rail)
@@ -96,7 +96,7 @@ class SpendPresenterTest {
     @Test fun filterLabelsAndChoices() {
         val s = build(SpendFilters(instrumentId = f.HARBOR, rail = Rail.UPI))
         assertEquals("Harbor Credit x7720", s.cardLabel)
-        assertEquals("UPI on Lakeshore Harbor Credit x7720 · 1 – 23 Dec · 1 spend", s.heroCaption)
+        assertEquals("UPI on Lakeshore Harbor Credit x7720 · 1 – 23 Dec · 1 spend", s.heroCaption)
         assertEquals("Meridian bank account x778", SpendPresenter.cardLabel(dev.thecodepapaya.cardmaxxing.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = true))
         assertEquals("Meridian bank account x778", SpendPresenter.cardLabel(dev.thecodepapaya.cardmaxxing.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = false))
         assertEquals("Harbor Credit x7720", build().byCard.first { it.key == f.HARBOR.value }.label)

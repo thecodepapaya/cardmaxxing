@@ -88,7 +88,7 @@ class BenefitsScreenshotTest : ScreenshotTest() {
         var state by mutableStateOf(before)
         captureFilmstrip(
             "benefits_log_visit",
-            frames = listOf(0L, 60L, 120L, 200L, 300L, 450L, 650L, 900L),
+            frames = listOf(0L, 60L, 120L, 150L, 180L, 220L, 280L, 400L, 700L),
             action = { composeRule.onAllNodesWithText("Log a visit")[0].performTouchInput { down(center) } },
             events = mapOf(100L to { composeRule.onAllNodesWithText("Log a visit")[0].performTouchInput { up() }; state = after }),
         ) { BenefitsScreen(state) }

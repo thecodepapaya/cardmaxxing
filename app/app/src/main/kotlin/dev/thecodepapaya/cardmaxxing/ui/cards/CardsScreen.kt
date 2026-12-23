@@ -1,6 +1,16 @@
 package dev.thecodepapaya.cardmaxxing.ui.cards
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,7 +59,6 @@ import dev.thecodepapaya.cardmaxxing.ui.design.CardFaceRow
 import dev.thecodepapaya.cardmaxxing.ui.design.CardFaceRowInset
 import dev.thecodepapaya.cardmaxxing.ui.design.CcCard
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
-import dev.thecodepapaya.cardmaxxing.ui.design.ContentSwap
 import dev.thecodepapaya.cardmaxxing.ui.design.EmptyState
 import dev.thecodepapaya.cardmaxxing.ui.design.ErrorState
 import dev.thecodepapaya.cardmaxxing.ui.design.GroupPosition
@@ -194,6 +203,15 @@ private fun LazyListScope.newCardsSection(state: CardsUiState, actions: RowActio
     if (rows.isEmpty()) return
     sectionHeader("new", if (rows.size == 1) "New card found" else "${rows.size} new cards found")
     rows.forEach { row -> instrumentItem(row, Slot(Form.New, GroupPosition.Only), state.catalogReady, actions) }
+    item(key = "new-note", contentType = "note") {
+        Text(
+            if (state.catalogReady) "Pick each card's product so its benefits and lounge visits are counted."
+            else "The card catalog hasn't downloaded yet. You can pick each card's product once it arrives.",
+            Modifier.animateItem().gutter(),
+            style = MaterialTheme.typography.bodySmall,
+            color = CcTheme.colors.inkFaint,
+        )
+    }
 }
 
 private fun LazyListScope.instrumentSection(key: String, title: String, rows: List<InstrumentRow>, actions: RowActions) {
@@ -228,7 +246,7 @@ private fun LazyListScope.hiddenSection(rows: List<InstrumentRow>, expanded: Boo
 private fun LazyListScope.instrumentItem(row: InstrumentRow, slot: Slot, catalogReady: Boolean, actions: RowActions) {
     item(key = "i-${row.id.value}", contentType = "instrument") {
         val colors = CcTheme.colors
-        ContentSwap(targetState = slot.form, Modifier.animateItem().gutter(), label = "instrumentForm") { form ->
+        FormSwap(slot.form, Modifier.animateItem().gutter()) { form ->
             when (form) {
                 Form.New -> Box(Modifier.padding(bottom = Spacing.md)) { NewCardHero(row, catalogReady) { actions.setUp(row) } }
                 Form.Held -> Box(Modifier.groupSlice(slot.position, colors.card, colors.hairline, CardFaceRowInset, colors.edgeTop, colors.edgeBottom)) {
@@ -246,6 +264,26 @@ private fun LazyListScope.instrumentItem(row: InstrumentRow, slot: Slot, catalog
             }
         }
     }
+}
+
+/**
+ * [ContentSwap] tuned for an item that changes form while it travels: the old look leaves in 90ms, the new one fades
+ * in only once the move is mostly done (after 200ms), so a card never ghosts over the rows it passes. Size springs.
+ */
+@Composable
+private fun FormSwap(form: Form, modifier: Modifier = Modifier, content: @Composable (Form) -> Unit) {
+    val reduce = LocalReduceMotion.current
+    AnimatedContent(
+        targetState = form,
+        modifier = modifier,
+        transitionSpec = {
+            if (reduce) ContentTransform(EnterTransition.None, ExitTransition.None)
+            else (fadeIn(Motion.enter(Motion.MEDIUM, delay = 200)) + scaleIn(Motion.enter(Motion.MEDIUM, delay = 200), initialScale = 0.98f))
+                .togetherWith(fadeOut(Motion.exit(90)))
+                .using(SizeTransform(clip = false) { _, _ -> Motion.gentle() })
+        },
+        label = "instrumentForm",
+    ) { content(it) }
 }
 
 /** "Hidden · 2" with a chevron that turns as the list opens and closes; the whole header is the toggle. */
@@ -272,27 +310,24 @@ private fun HiddenHeader(count: Int, expanded: Boolean, onToggle: () -> Unit, mo
  */
 @Composable
 private fun NewCardHero(row: InstrumentRow, catalogReady: Boolean, onClick: () -> Unit) {
-    CcCard(onClick = onClick, onClickLabel = "Choose which card this is", contentPadding = PaddingValues(Spacing.lg), spacing = Spacing.lg) {
+    CcCard(onClick = onClick, onClickLabel = "Choose which card this is", contentPadding = PaddingValues(Spacing.lg)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CardFace(row.last4, row.id, width = HeroFace, sheen = true)
             Spacer(Modifier.width(Spacing.lg))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
                 Text(row.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 row.foundCaption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (catalogReady) "Pick its product to count its benefits" else "Waiting for the card catalog",
-                Modifier.weight(1f).padding(end = Spacing.md),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (catalogReady) {
-                Text("Set up", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1)
-                Icon(CcIcons.ChevronRight, contentDescription = null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-            } else {
-                Icon(CcIcons.ChevronRight, contentDescription = null, Modifier.size(18.dp), tint = CcTheme.colors.inkFaint)
+                Spacer(Modifier.height(Spacing.xs))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val cue = if (catalogReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    Text(
+                        if (catalogReady) "Set up" else "Waiting for the catalog",
+                        Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = cue,
+                    )
+                    Icon(CcIcons.ChevronRight, contentDescription = null, Modifier.size(18.dp), tint = cue)
+                }
             }
         }
     }

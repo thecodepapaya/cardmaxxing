@@ -103,6 +103,34 @@ class BenefitsPresenterTest {
         assertEquals(3, other.map { it.key }.toSet().size)
     }
 
+    @Test fun reasonsDropTheCardNameTheCardAlreadyShows() {
+        val p = BenefitsPreviewData.populated
+        val harbor = p.loungeEntitlements.first()
+        assertEquals("Unlocked by ₹61,000 spend last quarter", harbor.reason)
+        // "(1 of 2 used)" repeats the count beside it.
+        val aurora = p.loungeEntitlements.first { it.instrumentId == f.AURORA }
+        assertEquals("Included with the card", aurora.reason)
+        val rail = p.loungeEntitlements.last()
+        assertEquals("Spend ₹14,000 more this quarter to unlock 1", rail.reason)
+        // No "<card> x1234:" marker: " on <card>" is cut out, the rest of the engine's sentence is kept.
+        val fee = p.otherBenefits.first { it.benefit.title == "Renewal fee waiver" }
+        assertEquals("Renewal fee waived with ₹3,00,000 spend this card year: spend ₹87,600 more by 4 Aug 2027", fee.reason)
+        val cashback = p.otherBenefits.first { it.benefit.title == "5% cashback on dining" }
+        assertEquals("₹320 cashback earned this month (cap ₹500)", cashback.reason)
+        // The full explanation is untouched for other screens.
+        assertTrue(fee.benefit.explanation.contains("Lakeshore Harbor Credit x7720"))
+        // Unknown shapes stay whole.
+        assertEquals("Something else entirely", BenefitsPresenter.reason("Something else entirely", "Card x1234", "1234", false))
+    }
+
+    @Test fun heroColumnsCarryShortStatus() {
+        val s = BenefitsPreviewData.populated.summary
+        assertEquals(listOf("On 3 cards", "₹14,000 to unlock"), s.map { it.short })
+        assertEquals(listOf(4, 0), s.map { it.count })
+        assertEquals("All used", BenefitsPreviewData.usedUp.summary.first().short)
+        assertEquals("3", BenefitsPreviewData.afterLog.summary.first().value)
+    }
+
     @Test fun dateRangesNameBothYearsWhenTheyCrossOne() {
         val today = java.time.LocalDate.of(2026, 12, 23)
         fun d(y: Int, m: Int, day: Int) = java.time.LocalDate.of(y, m, day)
@@ -169,5 +197,28 @@ class BenefitsViewModelErrorTest {
         vm.retry()
         assertFalse(vm.state.value.error)
         assertEquals("4", vm.state.value.summary.first().value)
+    }
+
+    /** A source whose log write fails. */
+    private class FailingLogSource : dev.thecodepapaya.cardmaxxing.ui.source.UiSource by FakeUiSource() {
+        override suspend fun logBenefitUse(id: dev.thecodepapaya.cardmaxxing.core.model.InstrumentId, type: dev.thecodepapaya.cardmaxxing.core.model.BenefitType, at: java.time.Instant) {
+            error("write failed")
+        }
+    }
+
+    @Test fun logResultSaysWhetherItFailedSoTheScreenPicksTheHaptic() = runTest(dispatcher) {
+        val clock = java.time.Clock.fixed(FakeData.NOW, java.time.ZoneOffset.UTC)
+        val ok = BenefitsViewModel(UiEnv(FakeUiSource(), clock))
+        backgroundScope.launch { ok.state.collect {} }
+        ok.logVisit(FakeData.HARBOR, dev.thecodepapaya.cardmaxxing.core.model.BenefitType.DOMESTIC_AIRPORT_LOUNGE, "Lakeshore Harbor Credit x7720")
+        assertTrue(ok.state.value.message!!.startsWith("Logged"))
+        assertFalse(ok.state.value.messageFailed)
+        ok.messageShown()
+        assertNull(ok.state.value.message)
+
+        val bad = BenefitsViewModel(UiEnv(FailingLogSource(), clock))
+        backgroundScope.launch { bad.state.collect {} }
+        bad.logVisit(FakeData.HARBOR, dev.thecodepapaya.cardmaxxing.core.model.BenefitType.DOMESTIC_AIRPORT_LOUNGE, "x")
+        assertTrue(bad.state.value.messageFailed)
     }
 }

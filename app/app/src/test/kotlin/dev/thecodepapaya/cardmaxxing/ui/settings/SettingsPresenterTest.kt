@@ -52,13 +52,15 @@ class SettingsPresenterTest {
             f.TODAY,
         )
         val harbor = rows.first { it.instrumentId == f.HARBOR }
-        assertEquals("Statement on the 14th · Set by you", harbor.summary)
+        assertEquals("Statement on the 14th", harbor.summary)
+        assertEquals("Set by you · Next " + harbor.nextStatement, harbor.datesLine)
         val aurora = rows.first { it.instrumentId == f.AURORA }
-        assertEquals("Statement on the 5th · Estimated", aurora.summary)
-        assertEquals("Next statement 5 Jan · Due 23 Dec", aurora.datesLine)
+        assertEquals("Statement on the 5th", aurora.summary)
+        assertEquals("Estimated · Next " + aurora.nextStatement, aurora.datesLine)
         assertTrue(aurora.evidenceLine.endsWith("From statement SMS"))
         assertFalse(aurora.glyphName.contains(aurora.last4))
         assertEquals("Statement day not known yet", rows.first { it.instrumentId == f.NEW_CARD }.summary)
+        assertEquals(null, rows.first { it.instrumentId == f.NEW_CARD }.datesLine)
     }
 
     @Test fun aboutShowsAppNameAndVersion() {

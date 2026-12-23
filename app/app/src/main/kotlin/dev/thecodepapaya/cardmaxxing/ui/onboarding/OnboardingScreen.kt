@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -268,14 +270,18 @@ private fun ExamplePage(state: OnboardingUiState, dispatch: (OnboardingAction) -
         bottomBar = { BottomActions(OnboardingPresenter.next, true, null, dispatch) },
     ) {
         item(key = "example", contentType = "example") {
-            SmsTransform(
-                OnboardingPresenter.example,
-                OnboardingPresenter.EXAMPLE_CAPTION,
-                Modifier.animateItem().gutter().padding(top = Spacing.lg),
-            )
+            // The one idea of the page sits in the middle of the space between the title and the button, not
+            // pinned under the title with an empty half-screen below it. Taller content (font scale) just grows.
+            val minHeight = (LocalConfiguration.current.screenHeightDp * HERO_SHARE).dp
+            Column(Modifier.animateItem().heightIn(min = minHeight), verticalArrangement = Arrangement.Center) {
+                SmsTransform(OnboardingPresenter.example, OnboardingPresenter.EXAMPLE_CAPTION, Modifier.gutter().padding(vertical = Spacing.lg))
+            }
         }
     }
 }
+
+/** Share of the window height the example page's hero area takes at least. */
+private const val HERO_SHARE = 0.56f
 
 @Composable
 private fun PrivacyPage(state: OnboardingUiState, dispatch: (OnboardingAction) -> Unit, onBack: (() -> Unit)?) {
@@ -339,14 +345,12 @@ private fun SetupPage(state: OnboardingUiState, dispatch: (OnboardingAction) -> 
 private fun LazyListScope.noticeItem(state: OnboardingUiState, dispatch: (OnboardingAction) -> Unit) {
     state.notice?.let { n ->
         item(key = "notice", contentType = "notice") {
-            Banner(
-                body = n.body,
-                title = n.title,
-                tone = n.tone,
-                actionLabel = n.action?.label,
-                onAction = n.action?.let { a -> { dispatch(a.action) } },
-                modifier = Modifier.animateItem().gutter().padding(bottom = Spacing.md),
-            )
+            // The action sits under the banner, not beside it: beside it, at font scale 1.3 it squeezes the body
+            // into a narrow column of one-word lines.
+            Column(Modifier.animateItem().gutter().padding(bottom = Spacing.md)) {
+                Banner(body = n.body, title = n.title, tone = n.tone)
+                n.action?.let { a -> TextAction(a.label, { dispatch(a.action) }, Modifier.padding(start = Spacing.xxl + Spacing.xs), tone = n.tone) }
+            }
         }
     }
 }

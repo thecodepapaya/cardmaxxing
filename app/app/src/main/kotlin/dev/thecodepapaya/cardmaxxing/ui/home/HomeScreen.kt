@@ -1,6 +1,9 @@
 package dev.thecodepapaya.cardmaxxing.ui.home
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +18,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,7 +28,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -37,7 +44,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
@@ -52,7 +62,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedReveal
 import dev.thecodepapaya.cardmaxxing.ui.design.BalanceLine
 import dev.thecodepapaya.cardmaxxing.ui.design.Banner
 import dev.thecodepapaya.cardmaxxing.ui.design.CardGlyph
-import dev.thecodepapaya.cardmaxxing.ui.design.CardGlyphStack
+import dev.thecodepapaya.cardmaxxing.ui.design.CardGlyphRow
 import dev.thecodepapaya.cardmaxxing.ui.design.CcCard
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
 import dev.thecodepapaya.cardmaxxing.ui.design.DueLine
@@ -60,6 +70,9 @@ import dev.thecodepapaya.cardmaxxing.ui.design.EmptyState
 import dev.thecodepapaya.cardmaxxing.ui.design.ErrorState
 import dev.thecodepapaya.cardmaxxing.ui.design.GlyphFace
 import dev.thecodepapaya.cardmaxxing.ui.design.GlyphRowInset
+import dev.thecodepapaya.cardmaxxing.ui.design.GroupPosition
+import dev.thecodepapaya.cardmaxxing.ui.design.SectionTitle
+import dev.thecodepapaya.cardmaxxing.ui.design.groupSlice
 import dev.thecodepapaya.cardmaxxing.ui.design.Hairline
 import dev.thecodepapaya.cardmaxxing.ui.design.IconTile
 import dev.thecodepapaya.cardmaxxing.ui.design.InlineEmpty
@@ -117,6 +130,15 @@ fun HomeScreen(
     benefitsExpanded: Boolean = false,
 ) {
     var expanded by rememberSaveable { mutableStateOf(benefitsExpanded) }
+    // While the benefit headline folds open or shut, the items below it follow its height frame by frame instead of
+    // chasing it on their placement spring (which would slide them over the opening card).
+    var follow by remember { mutableStateOf(false) }
+    LaunchedEffect(expanded) {
+        if (follow) {
+            delay(FOLD_SETTLE_MS)
+            follow = false
+        }
+    }
     ScreenScaffold(title = "Home", subtitle = state.dateLine.ifEmpty { null }, modifier = modifier, listState = listState) {
         when {
             state.loading -> item(key = "loading", contentType = "loading") { HomeSkeleton(Modifier.animateItem()) }
@@ -138,7 +160,7 @@ fun HomeScreen(
                     modifier = Modifier.animateItem().padding(top = Spacing.xxl),
                 )
             }
-            else -> populated(state, expanded, { expanded = it }, onOpenCard, onOpenCards, onOpenReview, onOpenBenefits)
+            else -> populated(state, expanded, follow, { follow = true; expanded = it }, onOpenCard, onOpenCards, onOpenReview, onOpenBenefits)
         }
     }
 }
@@ -146,6 +168,7 @@ fun HomeScreen(
 private fun LazyListScope.populated(
     state: HomeUiState,
     expanded: Boolean,
+    follow: Boolean,
     onExpand: (Boolean) -> Unit,
     onOpenCard: (InstrumentId) -> Unit,
     onOpenCards: () -> Unit,
@@ -185,9 +208,9 @@ private fun LazyListScope.populated(
             }
             if (state.moreAvailable.isNotEmpty()) {
                 gap("more-available")
-                groupedItems(state.moreAvailable, key = { "more-${it.type}" }, contentType = "more-available", dividerInset = TileRowInset) { t ->
+                foldRows(state.moreAvailable, follow, key = { "more-${it.type}" }, contentType = "more-available", dividerInset = TileRowInset) { t ->
                     ListRow(
-                        headline = t.title,
+                        headline = t.label,
                         supporting = t.summary,
                         leading = { IconTile(t.type.icon(), tone = Tone.Accent) },
                         trailing = { AnimatedCount(t.available.toString(), style = CcTheme.numbers.row, color = MaterialTheme.colorScheme.onSurface) },
@@ -200,33 +223,66 @@ private fun LazyListScope.populated(
     }
 
     if (state.attention.isNotEmpty()) {
-        sectionHeader("attention", "Needs your attention")
-        groupedItems(state.attention, key = { "attention-${it.kind}" }, contentType = "attention", dividerInset = TileRowInset) { a ->
+        foldHeader("attention", "Needs your attention", follow)
+        foldRows(state.attention, follow, key = { "attention-${it.kind}" }, contentType = "attention", dividerInset = TileRowInset) { a ->
             AttentionLine(a, onClick = if (a.kind == AttentionKind.REVIEW) onOpenReview else onOpenCards)
         }
     }
 
     if (state.gatesInProgress.isNotEmpty()) {
-        sectionHeader("gates", "Spend to unlock")
+        foldHeader("gates", "Spend to unlock", follow)
         state.gatesInProgress.forEachIndexed { i, g ->
             if (i > 0) gap("gate-$i")
             item(key = "gate-${g.instrumentId.value}-${g.title}", contentType = "gate") {
-                GateCard(g, onClick = { onOpenCard(g.instrumentId) }, modifier = Modifier.animateItem().gutter())
+                GateCard(g, onClick = { onOpenCard(g.instrumentId) }, modifier = followItem(follow).gutter())
             }
         }
     }
 
-    sectionHeader("balances", "Balances")
+    foldHeader("balances", "Balances", follow)
     if (state.balances.isEmpty()) {
         item(key = "balances-empty", contentType = "inline-empty") {
-            InlineEmpty("Balances appear once a bank SMS states one.", Modifier.animateItem().gutter())
+            InlineEmpty("Balances appear once a bank SMS states one.", followItem(follow).gutter())
         }
     } else {
-        groupedItems(state.balances, key = { "balance-${it.instrumentId.value}-${it.label}" }, contentType = "balance", dividerInset = GlyphRowInset) { b ->
+        foldRows(state.balances, follow, key = { "balance-${it.instrumentId.value}-${it.label}" }, contentType = "balance", dividerInset = GlyphRowInset) { b ->
             BalanceItem(b) { onOpenCard(b.instrumentId) }
         }
     }
 }
+
+/**
+ * Placement for items below the benefit headline: normally the list's usual spring (so they slide when a bill arrives
+ * above them), but none while the headline folds, so they stay glued to its bottom edge as it grows or shrinks.
+ */
+private fun LazyItemScope.followItem(follow: Boolean): Modifier =
+    Modifier.animateItem(placementSpec = if (follow) null else ListPlacement)
+
+/** [sectionHeader] for a section below the benefit headline (see [followItem]). */
+private fun LazyListScope.foldHeader(key: String, title: String, follow: Boolean) {
+    item(key = "header-$key", contentType = "section-header") { SectionTitle(title, followItem(follow)) }
+}
+
+/** [groupedItems] for a group below the benefit headline (see [followItem]): the same slices, the same look. */
+private fun <T> LazyListScope.foldRows(
+    items: List<T>,
+    follow: Boolean,
+    key: (T) -> Any,
+    contentType: String,
+    dividerInset: Dp,
+    row: @Composable (T) -> Unit,
+) {
+    itemsIndexed(items, key = { _, it -> key(it) }, contentType = { _, _ -> contentType }) { i, item ->
+        val c = CcTheme.colors
+        Box(followItem(follow).gutter().groupSlice(GroupPosition.of(i, items.size), c.card, c.hairline, dividerInset, c.edgeTop, c.edgeBottom)) { row(item) }
+    }
+}
+
+/** The lazy list's default placement spring (as `animateItem()` uses). */
+private val ListPlacement = spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold)
+
+/** How long the items below the headline follow its fold: the `gentle` spring has settled by then. */
+private const val FOLD_SETTLE_MS = 900L
 
 // ----- Dues ---------------------------------------------------------------------------------------------------------
 
@@ -303,29 +359,20 @@ private fun HeadlineCard(
                 .fillMaxWidth()
                 .clearAndSetSemantics { contentDescription = "${total.available} ${total.unit} available. ${total.summary}" }
                 .padding(Spacing.lg),
-            verticalAlignment = Alignment.Top,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             IconTile(total.type.icon(), tone = if (available) Tone.Accent else Tone.Neutral)
             Spacer(Modifier.width(Spacing.md))
-            Column(Modifier.weight(1f)) {
-                Row {
-                    AnimatedCount(
-                        total.available.toString(),
-                        Modifier.alignByBaseline(),
-                        style = CcTheme.numbers.large,
-                        color = if (available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.width(Spacing.sm))
-                    Text(
-                        total.unit,
-                        Modifier.alignByBaseline().weight(1f),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                Spacer(Modifier.height(Spacing.xxs))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+                Text(total.label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(total.summary, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
             }
+            Spacer(Modifier.width(Spacing.md))
+            AnimatedCount(
+                total.available.toString(),
+                style = CcTheme.numbers.large,
+                color = if (available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         when {
             foldable -> {
@@ -358,7 +405,7 @@ private fun HeadlineCard(
 }
 
 /**
- * The fold of the headline card: the contributing cards' faces, "By card", and a chevron that turns over when open.
+ * The fold of the headline card: "By card", the contributing cards' faces, and a chevron that turns over when open.
  * The faces fade out while open (the rows below show them); both move in the draw phase only.
  */
 @Composable
@@ -378,10 +425,9 @@ private fun ByCardToggle(faces: List<GlyphFace>, expanded: Boolean, onExpand: (B
             .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CardGlyphStack(faces, Modifier.graphicsLayer { alpha = 1f - turn })
-        Spacer(Modifier.weight(1f))
-        Text("By card", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(Spacing.xs))
+        Text("By card", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        CardGlyphRow(faces, Modifier.graphicsLayer { alpha = 1f - turn })
+        Spacer(Modifier.width(Spacing.sm))
         Icon(
             CcIcons.ChevronDown,
             contentDescription = null,

@@ -158,8 +158,11 @@ fun SettingsScreen(
             AdvancedSection(state, onAdvanced, onRefreshLlm, Modifier.animateItem())
         }
 
-        sectionHeader("about", "About")
-        item(key = "about", contentType = "card") { AboutCard(state.about, onLicences = { showLicences = true }, Modifier.animateItem().gutter()) }
+        // Below the Advanced reveal: no placement spring, so these follow its height exactly instead of lagging into it.
+        item(key = "header-about", contentType = "section-header") { SectionTitle("About", Modifier.animateItem(placementSpec = null)) }
+        item(key = "about", contentType = "card") {
+            AboutCard(state.about, onLicences = { showLicences = true }, Modifier.animateItem(placementSpec = null).gutter())
+        }
     }
 
     val editing = remember(editingId, state.cycles) { editingId?.let { id -> state.cycles.firstOrNull { it.instrumentId.value == id } } }
@@ -244,20 +247,21 @@ private fun SyncCard(sync: SyncRow, onSyncNow: () -> Unit, modifier: Modifier = 
         wasRunning[0] = sync.running
     }
     CcCard(modifier, contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
-        ContentSwap(sync.health, label = "syncStatus") { health ->
-            val (icon, tone) = when (health) {
+        // Swap on the whole row, and draw from the swapped value, so icon and words change together.
+        ContentSwap(sync.copy(running = false), label = "syncStatus") { shown ->
+            val (icon, tone) = when (shown.health) {
                 SyncHealth.UpToDate -> CcIcons.CheckCircle to Tone.Positive
                 SyncHealth.Checking -> CcIcons.Refresh to Tone.Accent
                 SyncHealth.Failed -> CcIcons.Alert to Tone.Negative
                 SyncHealth.NoCatalog -> CcIcons.Alert to Tone.Warning
                 SyncHealth.NeverChecked -> CcIcons.Info to Tone.Neutral
             }
-            NoteRow(title = sync.headline, body = sync.detail, caption = sync.lastSync, leading = { IconTile(icon, tone = tone) })
+            NoteRow(title = shown.headline, body = shown.detail, caption = shown.lastSync, leading = { IconTile(icon, tone = tone) })
         }
         Hairline(Modifier.padding(start = TileRowInset, end = Spacing.lg))
-        ContentSwap(sync.running, label = "syncAction") { running ->
+        ContentSwap(sync.running to (sync.health == SyncHealth.Failed), label = "syncAction") { (running, failed) ->
             ActionRow(
-                label = if (sync.health == SyncHealth.Failed) "Try again" else "Check for updates",
+                label = if (failed) "Try again" else "Check for updates",
                 icon = CcIcons.Refresh,
                 onClick = { haptics.tap(); onSyncNow() },
                 busy = running,
@@ -343,7 +347,7 @@ private fun ConfidenceSection(cycles: List<CycleRow>, modifier: Modifier = Modif
     Column(modifier) {
         SectionTitle("Billing-cycle confidence")
         Text(
-            "How sure the app is of each card's statement day.",
+            "How sure the app is of each statement day.",
             Modifier.gutter().padding(bottom = Spacing.md),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -391,10 +395,10 @@ private fun ConfidenceRow(c: CycleRow) {
 
 @Composable
 private fun LlmCard(llm: LlmRow, onRefresh: () -> Unit, modifier: Modifier = Modifier) {
-    val tone = if (llm.availability == LlmAvailability.AVAILABLE) Tone.Positive else Tone.Neutral
     CcCard(modifier, contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
-        ContentSwap(llm.availability, label = "llmStatus") {
-            NoteRow(title = llm.headline, body = llm.detail, leading = { IconTile(CcIcons.Sparkle, tone = tone) })
+        ContentSwap(llm, label = "llmStatus") { shown ->
+            val shownTone = if (shown.availability == LlmAvailability.AVAILABLE) Tone.Positive else Tone.Neutral
+            NoteRow(title = shown.headline, body = shown.detail, leading = { IconTile(CcIcons.Sparkle, tone = shownTone) })
         }
         Hairline(Modifier.padding(start = TileRowInset, end = Spacing.lg))
         ContentSwap(llm.availability == null, label = "llmAction") { busy ->

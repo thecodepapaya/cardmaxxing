@@ -99,9 +99,10 @@ private val PlateEdge = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0
 
 /**
  * A card being laid down (ui-design.md section 7.2, "Deal-in"): when it first attaches during an open entrance burst
- * it slides in from the right, turned a few degrees and slightly small, and settles flat on the [Motion.gentle]
- * spring. It travels further than the shell's slide into a detail screen, so the card lands a beat after the page:
- * parallax, not a second slide. Draw-phase only; snaps when motion is reduced. For a [CardPlate] in a header.
+ * it rises from a little below and to the left, turned a few degrees and slightly small, and settles flat on the
+ * [Motion.gentle] spring, a beat after the page. Against the shell's slide in from the right it reads as the card
+ * being placed on the page rather than a second slide, and it never travels over the text beside it. Draw-phase only;
+ * snaps when motion is reduced. For a [CardPlate] in a header.
  */
 fun Modifier.dealIn(): Modifier = this then DealInElement
 
@@ -130,13 +131,15 @@ private class DealInNode : Modifier.Node(), LayoutModifierNode, CompositionLocal
 
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
         val placeable = measurable.measure(constraints)
-        val travel = 44.dp.toPx()
+        val rise = 28.dp.toPx()
+        val drift = 16.dp.toPx()
         return layout(placeable.width, placeable.height) {
             placeable.placeWithLayer(0, 0) {
                 val p = progress.value
                 val rest = 1f - p
-                translationX = rest * travel
-                rotationZ = rest * 6f
+                translationX = -rest * drift
+                translationY = rest * rise
+                rotationZ = -rest * 7f
                 val s = 0.9f + 0.1f * p
                 scaleX = s
                 scaleY = s

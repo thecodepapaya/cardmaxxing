@@ -150,6 +150,7 @@ object SpendPresenter {
     const val MAX_TRANSACTIONS = 100
 
     private val INDIA: ZoneId = ZoneId.of("Asia/Kolkata")
+    private const val NBSP = '\u00A0'
     private val dayLabel: DateTimeFormatter get() = Format.weekdayDayMonth
     private val dayLabelYear: DateTimeFormatter get() = Format.weekdayDayMonthYear
     private val dayOnly: DateTimeFormatter = DateTimeFormatter.ofPattern("d", Locale.ENGLISH)
@@ -261,7 +262,8 @@ object SpendPresenter {
                 categoryId = category,
                 categoryLabel = cat,
                 canRecategorise = merchantKey != null && catalogCategories.isNotEmpty(),
-                detail = if (filters.instrumentId == null) cardLabel(names, e.instrumentId, medium = false) else at,
+                // A no-break space before the digits, so "x7720" never wraps away from its card name.
+                detail = if (filters.instrumentId == null) cardLabel(names, e.instrumentId, medium = false).replace(" x", "${NBSP}x") else at,
                 rail = rail,
             )
         }
@@ -298,10 +300,11 @@ object SpendPresenter {
             heroCaption = buildString {
                 val scope = listOfNotNull(filters.rail?.let { Format.rail(it) }, filters.instrumentId?.let { cardLabel(names, it, medium = true) })
                 if (scope.isNotEmpty()) append(scope.joinToString(" on ")).append(" · ")
-                append(windowText)
+                // No-break spaces keep "1 – 23 Dec", "4 spends" and "₹560 refunded" whole when the caption wraps.
+                append(windowText.replace(' ', NBSP))
                 append(" · ")
-                append(if (spends == 1) "1 spend" else "$spends spends")
-                if (refunded > 0) append(", net of ${Format.money(Paise(refunded))} refunded")
+                append(if (spends == 1) "1${NBSP}spend" else "$spends${NBSP}spends")
+                if (refunded > 0) append(", net of ${Format.money(Paise(refunded))}${NBSP}refunded")
             },
             days = days,
             hiddenCount = (sorted.size - MAX_TRANSACTIONS).coerceAtLeast(0),

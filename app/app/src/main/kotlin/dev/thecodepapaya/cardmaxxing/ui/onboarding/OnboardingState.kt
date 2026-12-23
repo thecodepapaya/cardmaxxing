@@ -133,12 +133,11 @@ object OnboardingPresenter {
     val privacyPoints: List<PrivacyPoint> = listOf(
         PrivacyPoint(
             "kept", PointIcon.Lock, "Kept on this phone, encrypted",
-            "Only bank messages are kept. OTPs, offers and personal messages are never stored.",
+            "Only bank messages are kept. OTPs and personal messages never are.",
         ),
         PrivacyPoint(
             "scrubbed", PointIcon.Send, "Nothing is sent without your OK",
-            "An unfamiliar bank format can be shared as a scrubbed copy: amounts, digits, names and dates are " +
-                "replaced, and you see it before it goes.",
+            "An unfamiliar bank format can be shared as a scrubbed copy. You see it before it goes.",
         ),
         PrivacyPoint(
             "account", PointIcon.Shield, "No account, no sign-in",
@@ -180,7 +179,7 @@ object OnboardingPresenter {
     const val INBOX_LABEL = "Past bank SMS"
 
     const val FOOTER =
-        "Messages stay on this phone. Anything sent to learn a new format is scrubbed and shown to you first."
+        "Messages stay on this phone. Nothing is sent without your OK."
 
     /**
      * @param llm on-device LLM availability, or null while it is being checked.

@@ -36,7 +36,7 @@ import dev.thecodepapaya.cardmaxxing.theme.Spacing
 import androidx.compose.material3.Icon
 import androidx.compose.ui.semantics.Role
 import dev.thecodepapaya.cardmaxxing.theme.Radii
-import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedCount
+import dev.thecodepapaya.cardmaxxing.ui.design.RollingCount
 import dev.thecodepapaya.cardmaxxing.ui.design.BenefitItem
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
 import dev.thecodepapaya.cardmaxxing.ui.design.EarnCapProgress
@@ -132,7 +132,7 @@ private fun HeroColumn(s: LoungeSummary, modifier: Modifier) {
         modifier.clearAndSetSemantics { contentDescription = "${s.label}: ${s.value}, ${s.supporting}" },
         verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
     ) {
-        AnimatedCount(
+        RollingCount(
             s.value,
             style = CcTheme.numbers.hero,
             color = if (s.available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,

@@ -1,6 +1,11 @@
 package dev.thecodepapaya.cardmaxxing.ui.cards
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.graphics.graphicsLayer
+import dev.thecodepapaya.cardmaxxing.theme.Motion
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -62,6 +67,14 @@ import kotlinx.coroutines.delay
 
 /** Show a search field once the list is longer than this; short lists read faster without one. */
 private const val SEARCH_THRESHOLD = 6
+
+/**
+ * Search results as the user types: rows that stop matching leave in 90ms while the survivors wait 80ms, then slide up past where they were
+ * (no text ghosting over text); new matches fade in once the list has mostly settled.
+ */
+private val ResultOut = tween<Float>(90, easing = Motion.EmphasizedAccelerate)
+private val ResultIn = tween<Float>(220, delayMillis = 140, easing = Motion.EmphasizedDecelerate)
+private val ResultMove = tween<IntOffset>(320, delayMillis = 80, easing = Motion.Standard)
 
 /** How long the "set up" confirmation stays before the sheet closes on its own. */
 private const val SUCCESS_HOLD_MS = 1600L
@@ -190,26 +203,26 @@ private fun MappingPicker(
             !catalogReady -> item(key = "no-catalog", contentType = "notice") {
                 Notice(
                     "The card catalog hasn't downloaded yet. It arrives with the next sync, usually within a day; this card will wait here until then.",
-                    Modifier.animateItem(),
+                    Modifier.animateItem(fadeInSpec = ResultIn, placementSpec = ResultMove, fadeOutSpec = ResultOut),
                 )
             }
             options.isEmpty() -> item(key = "no-options", contentType = "notice") {
-                Notice("The catalog has no $kindWord cards to choose from yet. It is updated daily.", Modifier.animateItem())
+                Notice("The catalog has no $kindWord cards to choose from yet. It is updated daily.", Modifier.animateItem(fadeInSpec = ResultIn, placementSpec = ResultMove, fadeOutSpec = ResultOut))
             }
             filtered.isEmpty() -> item(key = "no-match", contentType = "notice") {
-                Notice("No $kindWord card matches “${query.trim()}”. Try the bank or card name.", Modifier.animateItem())
+                Notice("No $kindWord card matches “${query.trim()}”. Try the bank or card name.", Modifier.animateItem(fadeInSpec = ResultIn, placementSpec = ResultMove, fadeOutSpec = ResultOut))
             }
         }
         if (sameIssuer.isNotEmpty()) {
             pickerGroupLabel("same", row.issuer?.let { "From $it" } ?: "Suggested")
             items(sameIssuer, key = { it.productId }, contentType = { "choice" }) { o ->
-                ChoiceRow(o.name, selected == o.productId, onClick = { selected = o.productId }, Modifier.animateItem(), supporting = o.shortDetail)
+                ChoiceRow(o.name, selected == o.productId, onClick = { selected = o.productId }, Modifier.animateItem(fadeInSpec = ResultIn, placementSpec = ResultMove, fadeOutSpec = ResultOut), supporting = o.shortDetail)
             }
         }
         if (others.isNotEmpty()) {
             pickerGroupLabel("others", if (sameIssuer.isEmpty()) "${kindWord.replaceFirstChar { it.uppercase() }} cards" else "Other $kindWord cards")
             items(others, key = { it.productId }, contentType = { "choice" }) { o ->
-                ChoiceRow(o.name, selected == o.productId, onClick = { selected = o.productId }, Modifier.animateItem(), supporting = o.detail)
+                ChoiceRow(o.name, selected == o.productId, onClick = { selected = o.productId }, Modifier.animateItem(fadeInSpec = ResultIn, placementSpec = ResultMove, fadeOutSpec = ResultOut), supporting = o.detail)
             }
         }
     }
@@ -246,6 +259,8 @@ private fun MappingDone(row: InstrumentRow, productName: String, onDone: () -> U
         delay(SUCCESS_HOLD_MS)
         done()
     }
+    val arrive = remember { Animatable(if (reduce) 1f else 0f) }
+    LaunchedEffect(Unit) { arrive.animateTo(1f, Motion.bouncy()) }
     val where = if (row.kind == InstrumentKind.DEBIT_CARD) "Debit cards" else "Credit cards"
     CompositionLocalProvider(LocalEntrance provides burst) {
         Column(
@@ -257,9 +272,15 @@ private fun MappingDone(row: InstrumentRow, productName: String, onDone: () -> U
                 .semantics { liveRegion = LiveRegionMode.Polite },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.popIn()) {
+            // The card leads (springs up from 70% at once), the check follows it in (popIn waits 120ms).
+            Box(Modifier.graphicsLayer {
+                val p = arrive.value
+                scaleX = 0.7f + 0.3f * p
+                scaleY = 0.7f + 0.3f * p
+                alpha = (p * 2f).coerceIn(0f, 1f)
+            }) {
                 CardFace(row.last4, row.id, width = 136.dp, sheen = true)
-                IconTile(CcIcons.Check, Modifier.align(Alignment.BottomEnd).offset(x = Spacing.md, y = Spacing.md).popIn(), tone = Tone.Positive, size = 36.dp)
+                IconTile(CcIcons.Check, Modifier.align(Alignment.TopEnd).offset(x = Spacing.md, y = -Spacing.md).popIn(), tone = Tone.Positive, size = 36.dp)
             }
             Spacer(Modifier.height(Spacing.xl + Spacing.xs))
             Text(

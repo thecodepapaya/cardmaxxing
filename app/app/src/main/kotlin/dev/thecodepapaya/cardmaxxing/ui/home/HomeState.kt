@@ -44,6 +44,8 @@ data class BenefitTotalRow(
     val byCard: List<ContributionRow>,
     /** What [available] counts, agreeing with it in number: `domestic airport lounge visits`, `use`. */
     val unit: String = "",
+    /** The headline's label beside its count, capitalised: `Domestic airport lounge visits`, `Fee waiver`. */
+    val label: String = title,
     /** One line under the headline count: `Across 3 cards · until 31 Dec`, `None available right now`. */
     val summary: String = "",
     /** Set when every contributing card lapses on the same day (then [summary] says it once, not every row). */
@@ -222,6 +224,7 @@ object HomePresenter {
                 explanation = t.explanation,
                 byCard = withCaptions,
                 unit = noWidow(noun(t.benefitType, t.available)),
+                label = if (Format.isLounge(t.benefitType)) noWidow(noun(t.benefitType, t.available)).replaceFirstChar { it.uppercase() } else Format.benefitType(t.benefitType),
                 summary = when {
                     t.available <= 0 -> "None available right now"
                     cards.size == 1 -> "On 1 card"
@@ -399,7 +402,7 @@ object HomePresenter {
 
     private fun attention(newCards: List<String>, reviewCount: Int, needsSetup: Int): List<AttentionRow> = buildList {
         if (newCards.isNotEmpty()) add(
-            if (newCards.size == 1) AttentionRow(AttentionKind.NEW_CARD, newCards.single(), noWidow("New card · choose which one it is"))
+            if (newCards.size == 1) AttentionRow(AttentionKind.NEW_CARD, "Match your new card", newCards.single())
             else AttentionRow(AttentionKind.NEW_CARD, "${newCards.size} new cards detected", noWidow("Match each one to its product")),
         )
         if (reviewCount > 0) add(

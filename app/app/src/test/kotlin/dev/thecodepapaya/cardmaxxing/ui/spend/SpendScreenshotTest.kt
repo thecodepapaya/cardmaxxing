@@ -97,7 +97,7 @@ class SpendScreenshotTest : ScreenshotTest() {
             frames = listOf(0L, 40L, 80L, 120L, 180L, 250L, 400L),
             heightDp = 1200,
             action = {
-                val first = base.days.flatMap { it.transactions }.first { it.canRecategorise }
+                val first = base.days.flatMap { it.transactions }.first { it.canRecategorise && it.categoryId != "travel" }
                 val changed = first.copy(categoryId = "travel", categoryLabel = "Travel", subtitle = "Travel")
                 state = base.copy(
                     transactions = base.transactions.map { if (it.id == first.id) changed else it },
