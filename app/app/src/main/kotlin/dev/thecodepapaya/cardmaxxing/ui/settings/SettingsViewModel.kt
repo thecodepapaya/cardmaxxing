@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.settings
 
 import androidx.lifecycle.ViewModel
+import dev.thecodepapaya.cardmaxxing.BuildConfig
 import androidx.lifecycle.viewModelScope
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
@@ -34,6 +35,7 @@ class SettingsViewModel(private val env: UiEnv) : ViewModel() {
             llmAvailability = l,
             llmRow = SettingsPresenter.llmRow(l),
             reviewCount = pending,
+            about = SettingsPresenter.aboutRow(BuildConfig.VERSION_NAME),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 

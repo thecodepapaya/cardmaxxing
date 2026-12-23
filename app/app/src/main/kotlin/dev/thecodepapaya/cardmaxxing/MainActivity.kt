@@ -12,6 +12,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import dev.thecodepapaya.cardmaxxing.ui.design.ThemeCrossfade
+import dev.thecodepapaya.cardmaxxing.ui.design.rememberThemeCrossfadeState
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.thecodepapaya.cardmaxxing.shell.AppShell
 import dev.thecodepapaya.cardmaxxing.theme.CardMaxxingTheme
@@ -39,16 +43,32 @@ class MainActivity : ComponentActivity() {
         val env = appContainer.uiEnv()
         setContent {
             val mode by themePref.mode.collectAsStateWithLifecycle()
-            val dark = mode.isDark(isSystemInDarkTheme())
+            val systemDark = isSystemInDarkTheme()
+            val dark = mode.isDark(systemDark)
             LaunchedEffect(dark) { applySystemBars(dark) }
-            val controller = remember(mode) { ThemeController(mode, themePref::set) }
+            // A theme change that flips dark/light cross-fades the whole window (ThemeCrossfade); others apply at once.
+            val crossfade = rememberThemeCrossfadeState()
+            val scope = rememberCoroutineScope()
+            val reduceMotion = remember { animationsOff() }
+            val controller = remember(mode, systemDark) {
+                ThemeController(mode) { next ->
+                    if (next.isDark(systemDark) == dark) themePref.set(next)
+                    else scope.launch { crossfade.change(animate = !reduceMotion) { themePref.set(next) } }
+                }
+            }
             CompositionLocalProvider(LocalThemeController provides controller) {
-                CardMaxxingTheme(darkTheme = dark) {
-                    AppUi(env)
+                ThemeCrossfade(crossfade) {
+                    CardMaxxingTheme(darkTheme = dark) {
+                        AppUi(env)
+                    }
                 }
             }
         }
     }
+
+    private fun animationsOff(): Boolean =
+        runCatching { android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+            .getOrDefault(false)
 
     /** Transparent bars over the app's own background; light icons on dark, dark icons on light. */
     private fun applySystemBars(dark: Boolean) {

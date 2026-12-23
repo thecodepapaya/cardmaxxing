@@ -43,6 +43,14 @@ data class CycleRow(
     val statementDayShort: String = "Unknown",
     /** False until the card has a catalog product: drawn as an uncoloured glyph, the same rule as the Cards screen. */
     val mapped: Boolean = true,
+    /** The name beside its `CardGlyph`, without the digits the glyph already shows ("Northwind Aurora Credit"). */
+    val glyphName: String = cardName,
+    /** One line for the Cards group: "Statement on the 5th · Estimated", "Statement on the 14th · Set by you". */
+    val summary: String = "",
+    /** "Next statement 5 Jan · Due 23 Dec", or null when neither date is known. */
+    val datesLine: String? = null,
+    /** "5 of 6 observations agree · From statement SMS": the evidence line under the confidence bar (advanced only). */
+    val evidenceLine: String = evidence,
 )
 
 /** Overall state of the template and catalog sync, which decides the glyph and colour of the Updates card. */
@@ -78,7 +86,16 @@ data class SettingsUiState(
     val llmRow: LlmRow = SettingsPresenter.llmRow(null),
     /** Unresolved messages in the review queue. */
     val reviewCount: Int = 0,
+    val about: AboutRow = SettingsPresenter.aboutRow("0.1.0"),
 )
+
+/** Settings → About: the app's name and the installed version. */
+@Immutable
+data class AboutRow(val appName: String, val version: String)
+
+/** A bundled third-party component and where its licence text sits in the app's assets. */
+@Immutable
+data class LicenceRow(val id: String, val name: String, val summary: String, val assetPath: String)
 
 object SettingsPresenter {
 
@@ -128,6 +145,21 @@ object SettingsPresenter {
                 },
                 statementDayShort = day?.let { Format.ordinalDay(it) } ?: "Unknown",
                 mapped = i.productId != null,
+                glyphName = names.full(i),
+                summary = when {
+                    overridden -> "Statement on the ${Format.ordinalDay(day!!)} · Set by you"
+                    day == null || level == ConfidenceLevel.NoData -> "Statement day not known yet"
+                    else -> "Statement on the ${Format.ordinalDay(day)} · Estimated"
+                },
+                datesLine = listOfNotNull(
+                    c?.nextStatementDate?.let { "Next statement ${upcomingDate(it, today)}" },
+                    c?.nextDueDate?.let { "Due ${upcomingDate(it, today)}" },
+                ).joinToString(" · ").ifEmpty { null },
+                evidenceLine = when {
+                    overridden -> "Your day is used instead of the estimate"
+                    c == null || c.totalObservations == 0 -> "No statement or due-date SMS seen yet"
+                    else -> "${c.supportingObservations} of ${c.totalObservations} observations agree · ${Format.billingMethod(method)}"
+                },
             )
         }
     }
@@ -196,6 +228,23 @@ object SettingsPresenter {
             "Unavailable", a,
         )
         null -> LlmRow("Checking this phone", "Looking for an on-device model.", "Checking", null)
+    }
+
+    const val APP_NAME = "CardMaxxing"
+
+    fun aboutRow(versionName: String): AboutRow = AboutRow(APP_NAME, "Version $versionName")
+
+    /** The bundled fonts' licences (assets/licenses/fonts/), shown under About → Open-source licences. */
+    val licences: List<LicenceRow> = listOf(
+        LicenceRow("inter", "Inter", "SIL Open Font License 1.1 · © 2016 The Inter Project Authors", "licenses/fonts/Inter-OFL.txt"),
+        LicenceRow("manrope", "Manrope", "SIL Open Font License 1.1 · © 2018 The Manrope Project Authors", "licenses/fonts/Manrope-OFL.txt"),
+    )
+
+    /** The caption under the theme control. */
+    fun themeCaption(mode: dev.thecodepapaya.cardmaxxing.theme.ThemeMode): String = when (mode) {
+        dev.thecodepapaya.cardmaxxing.theme.ThemeMode.Dark -> "The default. Easy on the eyes at night."
+        dev.thecodepapaya.cardmaxxing.theme.ThemeMode.Light -> "Bright surfaces for daylight."
+        dev.thecodepapaya.cardmaxxing.theme.ThemeMode.System -> "Follows your phone's dark theme setting."
     }
 
     fun reviewCount(queue: List<ReviewEntry>): Int = queue.count { it.item.resolvedAt == null }

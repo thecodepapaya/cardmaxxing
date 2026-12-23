@@ -78,6 +78,10 @@ data class SpendTxn(
     val categoryId: String? = null,
     val categoryLabel: String = "",
     val canRecategorise: Boolean = false,
+    /** The second half of the supporting line: the card ("Harbor Credit x7720") when all cards show, else the time. */
+    val detail: String = "",
+    /** The rail under the amount: "UPI", "Card". */
+    val rail: String = "",
 )
 
 /** The transactions of one India day, newest first, with the day's net spend ([credit] when refunds outweigh it). */
@@ -131,6 +135,8 @@ data class SpendUiState(
     val error: Boolean = false,
     /** One-off message for a snackbar (category corrected, or failed). */
     val message: String? = null,
+    /** [message] reports a refused or failed action (reject haptic) rather than a success (confirm haptic). */
+    val messageIsError: Boolean = false,
 ) {
     val filtered: Boolean get() = filters.instrumentId != null || filters.rail != null
 
@@ -255,6 +261,8 @@ object SpendPresenter {
                 categoryId = category,
                 categoryLabel = cat,
                 canRecategorise = merchantKey != null && catalogCategories.isNotEmpty(),
+                detail = if (filters.instrumentId == null) cardLabel(names, e.instrumentId, medium = false) else at,
+                rail = rail,
             )
         }
         val days = sorted.take(MAX_TRANSACTIONS).zip(txns).groupBy { (e, _) -> e.occurredAt.atZone(INDIA).toLocalDate() }

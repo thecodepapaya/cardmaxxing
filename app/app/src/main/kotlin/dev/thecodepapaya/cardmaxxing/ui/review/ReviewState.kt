@@ -47,6 +47,13 @@ data class ScrubPreview(val id: RawSmsId, val original: String, val text: String
         }
 }
 
+/**
+ * What happened after the user approved sending (D42), shown in the scrub sheet in place of the preview. [sent] is
+ * whether the scrubbed copy reached the server: the screen confirms with a haptic when true and rejects otherwise.
+ */
+@Immutable
+data class SendOutcome(val title: String, val body: String, val tone: Tone, val sent: Boolean)
+
 @Immutable
 data class ReviewUiState(
     val loading: Boolean = true,
@@ -59,6 +66,10 @@ data class ReviewUiState(
     val preparingId: RawSmsId? = null,
     /** The approved scrubbed text is being sent. */
     val sending: Boolean = false,
+    /** The result of the last approved send; while set, the sheet shows it instead of the preview. */
+    val outcome: SendOutcome? = null,
+    /** Whether [message] reports a failure (the screen pairs it with a reject haptic instead of confirm). */
+    val messageFailed: Boolean = false,
 ) {
     /** Messages whose scrubbed text can be sent, first in the list. */
     val sendable: List<ReviewRow> get() = items.filter { it.canSend }
@@ -68,6 +79,12 @@ data class ReviewUiState(
 
     /** Line under the screen title: "2 messages · 1 ready to send". */
     val summary: String? get() = ReviewPresenter.summary(items)
+
+    /** The hero figure: messages waiting for the user's OK, or every message when none can be sent. */
+    val heroCount: String get() = ReviewPresenter.heroCount(items)
+
+    /** Words beside the hero figure. */
+    val heroLabel: String get() = ReviewPresenter.heroLabel(items)
 }
 
 object ReviewPresenter {
@@ -111,6 +128,48 @@ object ReviewPresenter {
         ReviewReason.UPLOAD_DECLINED -> "Send anyway"
         ReviewReason.BACKEND_UNAVAILABLE -> "Try again now"
         else -> "Check and send"
+    }
+
+    /** The sheet's result after an approved send: the same facts as [uploadMessage], worded as a title and body. */
+    fun outcome(result: UploadResult): SendOutcome = when (result) {
+        UploadResult.PARSED -> SendOutcome(
+            "Sent. Message read",
+            "The app learned this format from the scrubbed copy, so messages like it are now read on your phone.",
+            Tone.Positive, sent = true,
+        )
+        UploadResult.STILL_QUEUED -> SendOutcome(
+            "Sent, but still unread",
+            "The server's answer did not fit this message, so it stays in review. Nothing else was sent.",
+            Tone.Neutral, sent = true,
+        )
+        UploadResult.BACKEND_UNAVAILABLE -> SendOutcome(
+            "Couldn't reach the server",
+            "Nothing was sent. The message stays in review and the app tries again later.",
+            Tone.Negative, sent = false,
+        )
+        UploadResult.NOT_PROCESSED -> SendOutcome(
+            "Nothing was sent",
+            "This message is no longer processed, so there was nothing to send.",
+            Tone.Neutral, sent = false,
+        )
+    }
+
+    /** The sheet's result when sending failed with an error. */
+    val sendFailed = SendOutcome(
+        "Couldn't send",
+        "Something went wrong on the way. The message stays in review; try again later.",
+        Tone.Negative, sent = false,
+    )
+
+    fun heroCount(items: List<ReviewRow>): String {
+        val ready = items.count { it.canSend }
+        return (if (ready > 0) ready else items.size).toString()
+    }
+
+    fun heroLabel(items: List<ReviewRow>): String = when {
+        items.any { it.canSend } -> "waiting for your OK"
+        items.size == 1 -> "message kept on this phone"
+        else -> "messages kept on this phone"
     }
 
     fun summary(items: List<ReviewRow>): String? {

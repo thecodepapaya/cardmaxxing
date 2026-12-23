@@ -21,13 +21,15 @@ import kotlinx.coroutines.launch
 class SpendViewModel(private val env: UiEnv, initial: SpendFilters = SpendFilters()) : ViewModel() {
     private val s = env.source
     private val filters = MutableStateFlow(initial)
-    private val message = MutableStateFlow<String?>(null)
+    private val message = MutableStateFlow<Msg?>(null)
+
+    private data class Msg(val text: String, val error: Boolean)
     private val attemptNo = MutableStateFlow(0)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<SpendUiState> = attemptNo.flatMapLatest {
         combine(s.catalog, s.instruments, s.events, filters, message) { catalog, instruments, events, f, msg ->
-            SpendPresenter.build(catalog, instruments, events, f, env.today()).copy(message = msg)
+            SpendPresenter.build(catalog, instruments, events, f, env.today()).copy(message = msg?.text, messageIsError = msg?.error == true)
         }.catch { emit(SpendUiState(loading = false, filters = filters.value, error = true)) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SpendUiState(filters = initial))
 
@@ -48,8 +50,8 @@ class SpendViewModel(private val env: UiEnv, initial: SpendFilters = SpendFilter
         val label = state.value.categoryChoices.firstOrNull { it.id == categoryId }?.label ?: "Uncategorised"
         viewModelScope.launch {
             message.value = attempt { s.setMerchantCategory(EventId(txn.id), categoryId) }.fold(
-                { changed -> if (changed) "${txn.title} is now $label, here and from now on" else "This transaction has no merchant to recategorise" },
-                { "Could not change the category; try again" },
+                { changed -> if (changed) Msg("${txn.title} is now $label, here and from now on", false) else Msg("This transaction has no merchant to recategorise", true) },
+                { Msg("Could not change the category; try again", true) },
             )
         }
     }

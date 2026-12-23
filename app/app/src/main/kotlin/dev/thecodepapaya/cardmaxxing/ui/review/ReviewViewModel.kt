@@ -13,74 +13,91 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class ReviewViewModel(private val env: UiEnv) : ViewModel() {
     private val s = env.source
-    private val preview = MutableStateFlow<ScrubPreview?>(null)
-    private val message = MutableStateFlow<String?>(null)
-    private val preparing = MutableStateFlow<RawSmsId?>(null)
-    private val sending = MutableStateFlow(false)
+
+    /** Everything the screen holds besides the queue itself. */
+    private data class Local(
+        val preview: ScrubPreview? = null,
+        val message: String? = null,
+        val messageFailed: Boolean = false,
+        val preparing: RawSmsId? = null,
+        val sending: Boolean = false,
+        val outcome: SendOutcome? = null,
+    )
+
+    private val local = MutableStateFlow(Local())
     private val reload = MutableStateFlow(0)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<ReviewUiState> = reload.flatMapLatest {
-        combine(s.reviewQueue, preview, message, preparing, sending) { q, p, m, prep, send ->
+        combine(s.reviewQueue, local) { q, l ->
             ReviewUiState(
                 loading = false,
                 items = ReviewPresenter.build(q, env.today()),
-                preview = p,
-                message = m,
-                preparingId = prep,
-                sending = send,
+                preview = l.preview,
+                message = l.message,
+                preparingId = l.preparing,
+                sending = l.sending,
+                outcome = l.outcome,
+                messageFailed = l.messageFailed,
             )
         }.catch { emit(ReviewUiState(loading = false, loadFailed = true)) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReviewUiState())
+
+    private fun say(text: String, failed: Boolean) = local.update { it.copy(message = text, messageFailed = failed) }
 
     /** Reads the queue again after it failed to load. */
     fun retry() { reload.value++ }
 
     /** Scrubs on the phone and shows exactly what would be sent. Nothing leaves the phone here (D42). */
     fun openPreview(id: RawSmsId) {
-        if (preparing.value != null) return
-        preparing.value = id
+        if (local.value.preparing != null) return
+        local.update { it.copy(preparing = id, outcome = null) }
         viewModelScope.launch {
             val body = state.value.items.firstOrNull { it.id == id }?.body.orEmpty()
             val r = attempt { s.scrubPreview(id) }.getOrNull()
-            preview.value = if (r == null) {
-                message.value = "Could not prepare a preview for this message"
-                null
-            } else {
-                ScrubPreview(id, body, r.scrubbedText, r.spans.size, unsafe = !ReviewPresenter.isUploadSafe(r.scrubbedText))
+            if (r == null) say("Could not prepare a preview for this message", failed = true)
+            local.update {
+                it.copy(
+                    preparing = null,
+                    preview = r?.let { res -> ScrubPreview(id, body, res.scrubbedText, res.spans.size, unsafe = !ReviewPresenter.isUploadSafe(res.scrubbedText)) },
+                )
             }
-            preparing.value = null
         }
     }
 
-    fun closePreview() { if (!sending.value) preview.value = null }
+    /** Closes the sheet (also after a result has been read). Ignored while sending. */
+    fun closePreview() { local.update { if (it.sending) it else it.copy(preview = null, outcome = null) } }
 
-    /** Sends only the previewed scrubbed text; refused locally if digits survived scrubbing. */
+    /**
+     * Sends only the previewed scrubbed text; refused locally if digits survived scrubbing. The sheet stays open and
+     * shows what happened ([ReviewUiState.outcome]) until the user closes it.
+     */
     fun approve() {
-        val p = preview.value ?: return
+        val l = local.value
+        val p = l.preview ?: return
         if (p.unsafe) {
-            message.value = "Not sent: the scrubbed text still contains a long number"
+            say("Not sent: the scrubbed text still contains a long number", failed = true)
             return
         }
-        if (sending.value) return
-        sending.value = true
+        if (l.sending || l.outcome != null) return
+        local.update { it.copy(sending = true) }
         viewModelScope.launch {
             val result = attempt { s.approveUpload(p.id) }
-            sending.value = false
-            preview.value = null
-            message.value = result.fold(ReviewPresenter::uploadMessage) { "Could not send the scrubbed text; the message stays in review" }
+            val outcome = result.fold(ReviewPresenter::outcome) { ReviewPresenter.sendFailed }
+            local.update { it.copy(sending = false, outcome = outcome) }
         }
     }
 
     fun decline() {
-        val p = preview.value ?: return
+        val p = local.value.preview ?: return
         viewModelScope.launch {
-            attempt { s.declineUpload(p.id) }.onFailure { message.value = "Could not update the message; try again" }
-            preview.value = null
+            attempt { s.declineUpload(p.id) }.onFailure { say("Could not update the message; try again", failed = true) }
+            local.update { it.copy(preview = null, outcome = null) }
         }
     }
 
@@ -88,12 +105,12 @@ class ReviewViewModel(private val env: UiEnv) : ViewModel() {
         viewModelScope.launch {
             attempt { s.dismissReview(id) }
                 .onSuccess {
-                    if (preview.value?.id == id) preview.value = null
-                    message.value = "Dismissed. The message stays stored on this phone"
+                    local.update { if (it.preview?.id == id) it.copy(preview = null, outcome = null) else it }
+                    say("Dismissed. The message stays stored on this phone", failed = false)
                 }
-                .onFailure { message.value = "Could not dismiss the message; try again" }
+                .onFailure { say("Could not dismiss the message; try again", failed = true) }
         }
     }
 
-    fun messageShown() { message.value = null }
+    fun messageShown() { local.update { it.copy(message = null, messageFailed = false) } }
 }
