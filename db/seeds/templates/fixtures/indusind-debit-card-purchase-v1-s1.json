@@ -134,9 +134,9 @@
   ],
   "sender": "VM-INDUSB-T",
   "received_at": "2026-12-10T10:00:00+05:30",
-  "sms": "INR 1,101.53 debited from your A/C 201***123456 towards Debit Card Purchase. Avl BAL INR 400.20 - Not you? Call 18000000000 to report issue - IndusInd Bank.",
+  "sms": "INR 1,249.00 debited from your A/C 123***123456 towards Debit Card Purchase. Avl BAL INR 500.00 - Not you? Call 18000000000 to report issue - IndusInd Bank.",
   "expected": {
-    "canonical_text": "INR 1,101.53 debited from your A/C 201***123456 towards Debit Card Purchase. Avl BAL INR 400.20 - Not you? Call 18000000000 to report issue - IndusInd Bank.",
+    "canonical_text": "INR 1,249.00 debited from your A/C 123***123456 towards Debit Card Purchase. Avl BAL INR 500.00 - Not you? Call 18000000000 to report issue - IndusInd Bank.",
     "normalized_sender": "INDUSB",
     "attempts": [
       {
@@ -165,8 +165,8 @@
       "funding_source": "bank_account",
       "fields": {
         "account_suffix": "123456",
-        "amount": 110153,
-        "available_balance": 40020
+        "amount": 124900,
+        "available_balance": 50000
       }
     }
   }

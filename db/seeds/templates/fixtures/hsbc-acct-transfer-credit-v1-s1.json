@@ -83,9 +83,9 @@
   ],
   "sender": "VM-HSBCIN-S",
   "received_at": "2026-11-27T06:34:00+05:30",
-  "sms": "HSBC: A/c 074-260***-006 is credited with INR 5000.00 on 27NOV at 06.33.02 with UTR SAMPH1000000000 as NEFT from SAMP A/c ***6983 of SAMPLE PERSON . Your Avl Bal is INR 15000.50.",
+  "sms": "HSBC: A/c 123-456***-001 is credited with INR 5000.00 on 27NOV at 09.15.00 with UTR SAMPH1000000000 as NEFT from SAMP A/c ***9999 of SAMPLE PERSON . Your Avl Bal is INR 15000.50.",
   "expected": {
-    "canonical_text": "HSBC: A/c 074-260***-006 is credited with INR 5000.00 on 27NOV at 06.33.02 with UTR SAMPH1000000000 as NEFT from SAMP A/c ***6983 of SAMPLE PERSON . Your Avl Bal is INR 15000.50.",
+    "canonical_text": "HSBC: A/c 123-456***-001 is credited with INR 5000.00 on 27NOV at 09.15.00 with UTR SAMPH1000000000 as NEFT from SAMP A/c ***9999 of SAMPLE PERSON . Your Avl Bal is INR 15000.50.",
     "normalized_sender": "HSBCIN",
     "attempts": [
       {
@@ -105,12 +105,12 @@
       "rail": "bank_transfer",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "006",
+        "account_suffix": "001",
         "amount": 500000,
         "available_balance": 1500050,
         "txn_date": "2026-11-27",
         "txn_ref": "SAMPH1000000000",
-        "txn_time": "06:33:02"
+        "txn_time": "09:15:00"
       }
     }
   }

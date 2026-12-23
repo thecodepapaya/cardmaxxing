@@ -303,9 +303,9 @@
   ],
   "sender": "JM-ICICIT-S",
   "received_at": "2026-12-03T23:00:00+05:30",
-  "sms": "USD 11.80 spent using ICICI Bank Card XX5678 on 03-Dec-26 on SAMPLE SOFTWARE CO . Avl Limit: INR 1,49,000.53. If not you, call 18000000000/SMS BLOCK 5678 to 9000000000.",
+  "sms": "USD 12.00 spent using ICICI Bank Card XX5678 on 03-Dec-26 on SAMPLE SOFTWARE CO . Avl Limit: INR 1,49,000.00. If not you, call 18000000000/SMS BLOCK 5678 to 9000000000.",
   "expected": {
-    "canonical_text": "USD 11.80 spent using ICICI Bank Card XX5678 on 03-Dec-26 on SAMPLE SOFTWARE CO . Avl Limit: INR 1,49,000.53. If not you, call 18000000000/SMS BLOCK 5678 to 9000000000.",
+    "canonical_text": "USD 12.00 spent using ICICI Bank Card XX5678 on 03-Dec-26 on SAMPLE SOFTWARE CO . Avl Limit: INR 1,49,000.00. If not you, call 18000000000/SMS BLOCK 5678 to 9000000000.",
     "normalized_sender": "ICICIT",
     "attempts": [
       {
@@ -353,8 +353,8 @@
       "rail": "card",
       "funding_source": "credit_card",
       "fields": {
-        "amount": 1180,
-        "available_limit": 14900053,
+        "amount": 1200,
+        "available_limit": 14900000,
         "card_last4": "5678",
         "currency": "USD",
         "merchant": "SAMPLE SOFTWARE CO",

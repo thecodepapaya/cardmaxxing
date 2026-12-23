@@ -27,10 +27,11 @@ psql_in -1 < "$HERE/cards.sql"
 psql_in -1 < "$HERE/cards.sql"
 
 want_templates=$(python3 -c 'import json,glob; print(sum(len(json.load(open(f))) for f in glob.glob("'"$HERE"'/templates/*.json")))')
+want_candidates=$(python3 -c 'import json,glob; print(sum(1 for f in glob.glob("'"$HERE"'/templates/*.json") for t in json.load(open(f)) if t["status"] == "candidate"))')
 want_senders=$(python3 -c 'import json; print(len(json.load(open("'"$HERE"'/senders.json"))["senders"]))')
-got=$(docker exec "$NAME" psql -U postgres -At -c "SELECT (SELECT count(*) FROM senders) || ' ' || (SELECT count(*) FROM sms_templates WHERE status = 'active' AND origin = 'curated')")
-if [ "$got" != "$want_senders $want_templates" ]; then
-  echo "FAIL: database has senders/templates '$got', want '$want_senders $want_templates'" >&2
+got=$(docker exec "$NAME" psql -U postgres -At -c "SELECT (SELECT count(*) FROM senders) || ' ' || (SELECT count(*) FROM sms_templates WHERE status IN ('active', 'candidate') AND origin = 'curated') || ' ' || (SELECT count(*) FROM sms_templates WHERE status = 'candidate')")
+if [ "$got" != "$want_senders $want_templates $want_candidates" ]; then
+  echo "FAIL: database has senders/templates '$got', want '$want_senders $want_templates $want_candidates'" >&2
   exit 1
 fi
-echo "verify: ok ($got senders/templates loaded, idempotent)"
+echo "verify: ok ($got senders/templates/candidates loaded, idempotent)"

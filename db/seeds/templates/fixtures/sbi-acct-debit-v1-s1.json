@@ -40,9 +40,9 @@
   ],
   "sender": "VM-SBIINB-S",
   "received_at": "2026-12-13T09:00:00+05:30",
-  "sms": "Rs.500 debited from A/c X0042 on 13Dec26. Avl Bal Rs.1,000.25. If not done by you, contact customer care.",
+  "sms": "Rs.500 debited from A/c X0042 on 13Dec26. Avl Bal Rs.1,000.00. If not done by you, contact customer care.",
   "expected": {
-    "canonical_text": "Rs.500 debited from A/c X0042 on 13Dec26. Avl Bal Rs.1,000.25. If not done by you, contact customer care.",
+    "canonical_text": "Rs.500 debited from A/c X0042 on 13Dec26. Avl Bal Rs.1,000.00. If not done by you, contact customer care.",
     "normalized_sender": "SBIINB",
     "attempts": [
       {
@@ -60,7 +60,7 @@
       "fields": {
         "account_suffix": "0042",
         "amount": 50000,
-        "available_balance": 100025,
+        "available_balance": 100000,
         "txn_date": "2026-12-13"
       }
     }

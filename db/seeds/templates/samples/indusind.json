@@ -33,12 +33,12 @@
       "template_id": "indusind-upi-debit-v1",
       "sender": "AD-INDUSB-S",
       "received_at": "2026-12-10T10:00:00+05:30",
-      "sms": "A/c *XX1234 debited by Rs 1234.00 towards sample.payee@icici. RRN: 610048500000. Not You? call 18000000000- IndusInd Bank.",
+      "sms": "A/c *XX1234 debited by Rs 1234.00 towards sample.payee@icici. RRN: 612345678909. Not You? call 18000000000- IndusInd Bank.",
       "fields": {
         "account_suffix": "1234",
         "amount": 123400,
         "vpa": "sample.payee@icici",
-        "upi_ref": "610048500000"
+        "upi_ref": "612345678909"
       },
       "description": ""
     },
@@ -46,13 +46,13 @@
       "template_id": "indusind-upi-credit-v1",
       "sender": "JK-INDUSB-S",
       "received_at": "2026-12-10T10:00:00+05:30",
-      "sms": "A/C *XX1234 credited by Rs 25000.00 from sample.payer@ybl. RRN:610048500001. Avl Bal:105502.12. Not you? Call 18000000000 - IndusInd bank.",
+      "sms": "A/C *XX1234 credited by Rs 25000.00 from sample.payer@ybl. RRN:612345678910. Avl Bal:100000.00. Not you? Call 18000000000 - IndusInd bank.",
       "fields": {
         "account_suffix": "1234",
         "amount": 2500000,
         "vpa": "sample.payer@ybl",
-        "upi_ref": "610048500001",
-        "available_balance": 10550212
+        "upi_ref": "612345678910",
+        "available_balance": 10000000
       },
       "description": ""
     },
@@ -60,11 +60,11 @@
       "template_id": "indusind-debit-card-purchase-v1",
       "sender": "VM-INDUSB-T",
       "received_at": "2026-12-10T10:00:00+05:30",
-      "sms": "INR 1,101.53 debited from your A/C 201***123456 towards Debit Card Purchase. Avl BAL INR 400.20 - Not you? Call 18000000000 to report issue - IndusInd Bank.",
+      "sms": "INR 1,249.00 debited from your A/C 123***123456 towards Debit Card Purchase. Avl BAL INR 500.00 - Not you? Call 18000000000 to report issue - IndusInd Bank.",
       "fields": {
-        "amount": 110153,
+        "amount": 124900,
         "account_suffix": "123456",
-        "available_balance": 40020
+        "available_balance": 50000
       },
       "description": ""
     },
@@ -72,7 +72,7 @@
       "template_id": "indusind-balance-v1",
       "sender": "JM-INDUSB-S",
       "received_at": "2026-12-05T04:11:00+05:30",
-      "sms": "Your A/C 2134***12345 has Avl BAL of INR 1,234.56 as on 05/12/26 04:10 AM. Download the app from PlayStore - IndusInd Bank",
+      "sms": "Your A/C 123***12345 has Avl BAL of INR 1,234.56 as on 05/12/26 04:10 AM. Download the app from PlayStore - IndusInd Bank",
       "fields": {
         "account_suffix": "12345",
         "available_balance": 123456,

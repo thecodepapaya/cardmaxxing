@@ -167,9 +167,9 @@
   ],
   "sender": "JK-INDUSB-S",
   "received_at": "2026-12-10T10:00:00+05:30",
-  "sms": "A/C *XX1234 credited by Rs 25000.00 from sample.payer@ybl. RRN:610048500001. Avl Bal:105502.12. Not you? Call 18000000000 - IndusInd bank.",
+  "sms": "A/C *XX1234 credited by Rs 25000.00 from sample.payer@ybl. RRN:612345678910. Avl Bal:100000.00. Not you? Call 18000000000 - IndusInd bank.",
   "expected": {
-    "canonical_text": "A/C *XX1234 credited by Rs 25000.00 from sample.payer@ybl. RRN:610048500001. Avl Bal:105502.12. Not you? Call 18000000000 - IndusInd bank.",
+    "canonical_text": "A/C *XX1234 credited by Rs 25000.00 from sample.payer@ybl. RRN:612345678910. Avl Bal:100000.00. Not you? Call 18000000000 - IndusInd bank.",
     "normalized_sender": "INDUSB",
     "attempts": [
       {
@@ -203,8 +203,8 @@
       "fields": {
         "account_suffix": "1234",
         "amount": 2500000,
-        "available_balance": 10550212,
-        "upi_ref": "610048500001",
+        "available_balance": 10000000,
+        "upi_ref": "612345678910",
         "vpa": "sample.payer@ybl"
       }
     }

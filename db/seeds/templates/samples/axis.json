@@ -5,15 +5,15 @@
       "template_id": "axis-cc-spend-v1",
       "sender": "AX-AXISBK-S",
       "received_at": "2026-12-24T17:32:00+05:30",
-      "sms": "Spent INR 623 \nusing Axis Bank Credit Card no. XX1234 on 24-12-26 17:31:29 IST at \nSAMPLE FOOD APP. \nAvl limit: INR 50376.49. Not you? SMS BLOCK 1234 to 9000000000.",
+      "sms": "Spent INR 845 \nusing Axis Bank Credit Card no. XX1234 on 24-12-26 18:20:00 IST at \nSAMPLE FOOD APP. \nAvl limit: INR 49155.00. Not you? SMS BLOCK 1234 to 9000000000.",
       "fields": {
         "currency": "INR",
-        "amount": 62300,
+        "amount": 84500,
         "card_last4": "1234",
         "txn_date": "2026-12-24",
-        "txn_time": "17:31:29",
+        "txn_time": "18:20:00",
         "merchant": "SAMPLE FOOD APP",
-        "available_limit": 5037649
+        "available_limit": 4915500
       },
       "description": ""
     },
@@ -21,15 +21,15 @@
       "template_id": "axis-debit-card-spend-v1",
       "sender": "JD-AXISBK-S",
       "received_at": "2026-12-04T13:14:00+05:30",
-      "sms": "INR 209.00 debited from A/c no. XX312225 on SAMPLE GRILL 04-12-2026 13:13:27 IST. Avl bal: INR 10,000.00. Not you? SMS BLOCKCARD XX0023 to 9000000000 - Axis Bank",
+      "sms": "INR 350.00 debited from A/c no. XX123456 on SAMPLE GRILL 04-12-2026 13:00:00 IST. Avl bal: INR 10,000.00. Not you? SMS BLOCKCARD XX4321 to 9000000000 - Axis Bank",
       "fields": {
-        "amount": 20900,
-        "account_suffix": "312225",
+        "amount": 35000,
+        "account_suffix": "123456",
         "merchant": "SAMPLE GRILL",
         "txn_date": "2026-12-04",
-        "txn_time": "13:13:27",
+        "txn_time": "13:00:00",
         "available_balance": 1000000,
-        "card_last4": "0023"
+        "card_last4": "4321"
       },
       "description": ""
     },

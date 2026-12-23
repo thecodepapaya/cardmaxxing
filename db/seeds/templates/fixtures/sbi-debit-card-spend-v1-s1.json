@@ -118,9 +118,9 @@
   ],
   "sender": "ATMSBI",
   "received_at": "2026-12-13T21:39:00+05:30",
-  "sms": "Dear Customer, transaction number 7781 for Rs.383.00 by SBI Debit Card 6021 done at SAMPLE SUPERMART on 13Dec26 at 21:38:26. Your updated available balance is Rs.12,345.00. If not done by you, forward this SMS to 9000000000/ call 18000000000 to block card.",
+  "sms": "Dear Customer, transaction number 5555 for Rs.400.00 by SBI Debit Card 4321 done at SAMPLE SUPERMART on 13Dec26 at 21:30:00. Your updated available balance is Rs.12,345.00. If not done by you, forward this SMS to 9000000000/ call 18000000000 to block card.",
   "expected": {
-    "canonical_text": "Dear Customer, transaction number 7781 for Rs.383.00 by SBI Debit Card 6021 done at SAMPLE SUPERMART on 13Dec26 at 21:38:26. Your updated available balance is Rs.12,345.00. If not done by you, forward this SMS to 9000000000/ call 18000000000 to block card.",
+    "canonical_text": "Dear Customer, transaction number 5555 for Rs.400.00 by SBI Debit Card 4321 done at SAMPLE SUPERMART on 13Dec26 at 21:30:00. Your updated available balance is Rs.12,345.00. If not done by you, forward this SMS to 9000000000/ call 18000000000 to block card.",
     "normalized_sender": "ATMSBI",
     "attempts": [
       {
@@ -144,13 +144,13 @@
       "rail": "card",
       "funding_source": "bank_account",
       "fields": {
-        "amount": 38300,
+        "amount": 40000,
         "available_balance": 1234500,
-        "card_last4": "6021",
+        "card_last4": "4321",
         "merchant": "SAMPLE SUPERMART",
         "txn_date": "2026-12-13",
-        "txn_ref": "7781",
-        "txn_time": "21:38:26"
+        "txn_ref": "5555",
+        "txn_time": "21:30:00"
       }
     }
   }

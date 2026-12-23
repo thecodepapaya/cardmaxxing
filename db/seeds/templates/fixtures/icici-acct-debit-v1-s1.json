@@ -105,9 +105,9 @@
   ],
   "sender": "AX-ICICIT",
   "received_at": "2026-11-10T09:00:00+05:30",
-  "sms": "ICICI Bank Acc XX710 debited Rs. 4,500.00 on 10-Nov-26 InfoACH*SAMPLE FINANCE EMI.Avl Bal Rs. 50,000.00.To dispute call 18000000000",
+  "sms": "ICICI Bank Acc XX042 debited Rs. 4,500.00 on 10-Nov-26 InfoACH*SAMPLE FINANCE EMI.Avl Bal Rs. 50,000.00.To dispute call 18000000000",
   "expected": {
-    "canonical_text": "ICICI Bank Acc XX710 debited Rs. 4,500.00 on 10-Nov-26 InfoACH*SAMPLE FINANCE EMI.Avl Bal Rs. 50,000.00.To dispute call 18000000000",
+    "canonical_text": "ICICI Bank Acc XX042 debited Rs. 4,500.00 on 10-Nov-26 InfoACH*SAMPLE FINANCE EMI.Avl Bal Rs. 50,000.00.To dispute call 18000000000",
     "normalized_sender": "ICICIT",
     "attempts": [
       {
@@ -131,7 +131,7 @@
       "rail": "other",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "710",
+        "account_suffix": "042",
         "amount": 450000,
         "available_balance": 5000000,
         "merchant": "InfoACH*SAMPLE FINANCE EMI",

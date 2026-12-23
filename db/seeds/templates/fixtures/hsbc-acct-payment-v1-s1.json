@@ -44,9 +44,9 @@
   ],
   "sender": "VM-HSBCIN-S",
   "received_at": "2026-12-20T10:00:00+05:30",
-  "sms": "HSBC: INR 1000.50 is paid from account XXXXXX4567 to SAMPLE ELECTRICITY BOARD on 20DEC with ref 622222222222. Your available bal is INR 8000.00.",
+  "sms": "HSBC: INR 1000.50 is paid from account XXXXXX4321 to SAMPLE ELECTRICITY BOARD on 20DEC with ref 612345678906. Your available bal is INR 8000.00.",
   "expected": {
-    "canonical_text": "HSBC: INR 1000.50 is paid from account XXXXXX4567 to SAMPLE ELECTRICITY BOARD on 20DEC with ref 622222222222. Your available bal is INR 8000.00.",
+    "canonical_text": "HSBC: INR 1000.50 is paid from account XXXXXX4321 to SAMPLE ELECTRICITY BOARD on 20DEC with ref 612345678906. Your available bal is INR 8000.00.",
     "normalized_sender": "HSBCIN",
     "attempts": [
       {
@@ -62,12 +62,12 @@
       "rail": "other",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "4567",
+        "account_suffix": "4321",
         "amount": 100050,
         "available_balance": 800000,
         "merchant": "SAMPLE ELECTRICITY BOARD",
         "txn_date": "2026-12-20",
-        "txn_ref": "622222222222"
+        "txn_ref": "612345678906"
       }
     }
   }

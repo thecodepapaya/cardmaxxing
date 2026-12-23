@@ -40,7 +40,7 @@ func Load(ctx context.Context, url string, pre []string, seedPath string, lib *L
 			return fmt.Errorf("sender %s: kind %s in database, %s in registry", s.ID, kind, s.Kind)
 		}
 		if issuer != s.IssuerID {
-			fmt.Printf("note: sender %s uses existing issuer %s (registry says %s)\n", s.ID, issuer, s.IssuerID)
+			return fmt.Errorf("sender %s: issuer %s in database, %s in registry (an issuer with the same name but another id exists)", s.ID, issuer, s.IssuerID)
 		}
 	}
 	for _, t := range lib.Templates {

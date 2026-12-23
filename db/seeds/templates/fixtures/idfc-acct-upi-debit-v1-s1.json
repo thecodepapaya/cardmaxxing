@@ -116,9 +116,9 @@
   ],
   "sender": "JM-IDFCFB-S",
   "received_at": "2026-12-15T10:00:00+05:30",
-  "sms": "Your A/c XX4614 debited by Rs. 1,172.06 on 15/12/26; SAMPLE BUS CO credited. RRN 634649910000. Available balance Rs. 9,134.15. Team IDFC FIRST Bank",
+  "sms": "Your A/c XX2468 debited by Rs. 1,150.00 on 15/12/26; SAMPLE BUS CO credited. RRN 612345678908. Available balance Rs. 9,000.00. Team IDFC FIRST Bank",
   "expected": {
-    "canonical_text": "Your A/c XX4614 debited by Rs. 1,172.06 on 15/12/26; SAMPLE BUS CO credited. RRN 634649910000. Available balance Rs. 9,134.15. Team IDFC FIRST Bank",
+    "canonical_text": "Your A/c XX2468 debited by Rs. 1,150.00 on 15/12/26; SAMPLE BUS CO credited. RRN 612345678908. Available balance Rs. 9,000.00. Team IDFC FIRST Bank",
     "normalized_sender": "IDFCFB",
     "attempts": [
       {
@@ -142,12 +142,12 @@
       "rail": "upi",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "4614",
-        "amount": 117206,
-        "available_balance": 913415,
+        "account_suffix": "2468",
+        "amount": 115000,
+        "available_balance": 900000,
         "merchant": "SAMPLE BUS CO",
         "txn_date": "2026-12-15",
-        "upi_ref": "634649910000"
+        "upi_ref": "612345678908"
       }
     }
   }

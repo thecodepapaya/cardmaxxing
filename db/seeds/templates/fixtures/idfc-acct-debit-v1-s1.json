@@ -78,9 +78,9 @@
   ],
   "sender": "AX-IDFCBK-T",
   "received_at": "2026-12-06T17:37:00+05:30",
-  "sms": "Your A/C XXXXXXX1234 is debited by INR 68.00 on 06/12/26 17:36. New Bal :INR 5000.00",
+  "sms": "Your A/C XXXXXXX1234 is debited by INR 70.00 on 06/12/26 17:30. New Bal :INR 5000.00",
   "expected": {
-    "canonical_text": "Your A/C XXXXXXX1234 is debited by INR 68.00 on 06/12/26 17:36. New Bal :INR 5000.00",
+    "canonical_text": "Your A/C XXXXXXX1234 is debited by INR 70.00 on 06/12/26 17:30. New Bal :INR 5000.00",
     "normalized_sender": "IDFCBK",
     "attempts": [
       {
@@ -101,10 +101,10 @@
       "funding_source": "bank_account",
       "fields": {
         "account_suffix": "1234",
-        "amount": 6800,
+        "amount": 7000,
         "available_balance": 500000,
         "txn_date": "2026-12-06",
-        "txn_time": "17:36:00"
+        "txn_time": "17:30:00"
       }
     }
   }

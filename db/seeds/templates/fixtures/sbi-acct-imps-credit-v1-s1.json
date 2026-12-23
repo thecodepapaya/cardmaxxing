@@ -74,9 +74,9 @@
   ],
   "sender": "AD-SBIINB-S",
   "received_at": "2026-11-12T12:00:00+05:30",
-  "sms": "Dear Customer, Your a/c no. XXXXXXXX1234 is credited by Rs.2500.50 on 12-11-26 by a/c linked to mobile XXXXXXXXXX-SAMPLE USER (IMPS Ref no 612348508040).If not done by you, call 18000000000. -SBI",
+  "sms": "Dear Customer, Your a/c no. XXXXXXXX1234 is credited by Rs.2500.50 on 12-11-26 by a/c linked to mobile XXXXXXXXXX-SAMPLE USER (IMPS Ref no 612345678916).If not done by you, call 18000000000. -SBI",
   "expected": {
-    "canonical_text": "Dear Customer, Your a/c no. XXXXXXXX1234 is credited by Rs.2500.50 on 12-11-26 by a/c linked to mobile XXXXXXXXXX-SAMPLE USER (IMPS Ref no 612348508040).If not done by you, call 18000000000. -SBI",
+    "canonical_text": "Dear Customer, Your a/c no. XXXXXXXX1234 is credited by Rs.2500.50 on 12-11-26 by a/c linked to mobile XXXXXXXXXX-SAMPLE USER (IMPS Ref no 612345678916).If not done by you, call 18000000000. -SBI",
     "normalized_sender": "SBIINB",
     "attempts": [
       {
@@ -99,7 +99,7 @@
         "account_suffix": "1234",
         "amount": 250050,
         "txn_date": "2026-11-12",
-        "txn_ref": "612348508040"
+        "txn_ref": "612345678916"
       }
     }
   }

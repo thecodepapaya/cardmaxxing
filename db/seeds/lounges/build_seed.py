@@ -3,6 +3,9 @@
 
 Inputs:  sources.json (programmes and list metadata) and lists/*.csv (one file per
          published list, one row per listing, transcribed from the source document).
+         Lists may belong to programmes and documents that db/seeds/catalog registers
+         (sources.json external_programmes, list source_owner "catalog"); the SQL then
+         checks that the catalog seed ran first and inserts no sources row for them.
 Outputs: lounges_seed.sql   rows for lounge_programmes, sources, lounges,
                             lounge_aliases and programme_lounges (db/migrations/0001_init.sql)
          merged-lounges.csv the merged lounge database, for review
@@ -49,8 +52,13 @@ SOURCE_TYPES = {
 }
 COLUMNS = [
     "ref", "raw_name", "raw_terminal", "kind", "location_code", "location_name",
-    "city", "terminal", "zone", "canonical_name", "note",
+    "city", "terminal", "zone", "canonical_name", "inferred", "note",
 ]
+# Values of the `inferred` column: which of the row's fields the source does not state
+# (or contradicts), so that we chose them. Location codes are always assigned by us
+# (README.md) and are only flagged where the source does not even name the station.
+INFERRED_FIELDS = ("location_code", "terminal", "zone", "name")
+SOURCE_OWNERS = {"lounges", "catalog"}
 INTERNATIONAL_SUFFIX = " (International)"
 
 
@@ -89,7 +97,9 @@ class Listing:
     terminal: str | None
     zone: str | None
     canonical_name: str
+    inferred: tuple[str, ...]
     note: str
+    alias_terminal: str = ""  # raw_terminal as stored in lounge_aliases (see qualify_aliases)
 
     def where(self) -> str:
         return f"{self.list_file} row {self.ref!r}"
@@ -116,17 +126,27 @@ class Lounge:
 @dataclass
 class Dataset:
     programmes: list[dict]
+    external_programmes: list[str]
     lists: list[dict]
     lounges: list[Lounge]
+
+    @property
+    def owned_lists(self) -> list[dict]:
+        return [m for m in self.lists if m.get("source_owner", "lounges") == "lounges"]
+
+    @property
+    def catalog_urls(self) -> list[str]:
+        return sorted({m["url"] for m in self.lists if m.get("source_owner") == "catalog"})
 
 
 # ---------------------------------------------------------------------------
 # Loading and validation
 # ---------------------------------------------------------------------------
 
-def load_sources(base: Path) -> tuple[list[dict], list[dict]]:
+def load_sources(base: Path) -> tuple[list[dict], list[str], list[dict]]:
     doc = json.loads((base / "sources.json").read_text(encoding="utf-8"))
     programmes, lists = doc["programmes"], doc["lists"]
+    external = [p["id"] for p in doc.get("external_programmes", [])]
     seen_ids, seen_names = set(), set()
     for p in programmes:
         if not ID_RE.match(p["id"]):
@@ -139,6 +159,10 @@ def load_sources(base: Path) -> tuple[list[dict], list[dict]]:
             raise SeedError(f"programme {p['id']}: duplicate id or name")
         seen_ids.add(p["id"])
         seen_names.add(p["name"])
+    for pid in external:
+        if not ID_RE.match(pid) or pid in seen_ids:
+            raise SeedError(f"external programme {pid!r}: bad or duplicate id")
+        seen_ids.add(pid)
     for l in lists:
         where = l.get("file", "?")
         if l["programme_id"] not in seen_ids:
@@ -157,7 +181,15 @@ def load_sources(base: Path) -> tuple[list[dict], list[dict]]:
             raise SeedError(f"{where}: document_sha256 must be 64 lower-case hex characters")
         if l["verification"] not in {"primary", "unverified"}:
             raise SeedError(f"{where}: verification must be primary or unverified")
-    return programmes, lists
+        if l.get("source_owner", "lounges") not in SOURCE_OWNERS:
+            raise SeedError(f"{where}: source_owner must be lounges or catalog")
+    by_url: dict[str, set] = {}
+    for l in lists:
+        by_url.setdefault(l["url"], set()).add(l.get("source_owner", "lounges"))
+    for url, owners in by_url.items():
+        if len(owners) > 1:
+            raise SeedError(f"{url}: lists of one document must have one source_owner")
+    return programmes, external, lists
 
 
 def load_listings(base: Path, lists: list[dict]) -> list[Listing]:
@@ -189,6 +221,7 @@ def parse_row(meta: dict, row: dict) -> Listing:
         terminal=row["terminal"].strip() or None,
         zone=row["zone"].strip() or None,
         canonical_name=(row["canonical_name"].strip() or row["raw_name"].strip()),
+        inferred=tuple(x.strip() for x in row["inferred"].split(";") if x.strip()),
         note=row["note"].strip(),
     )
     if not l.ref or not l.raw_name or not l.location_name or not l.city:
@@ -206,6 +239,11 @@ def parse_row(meta: dict, row: dict) -> Listing:
         raise SeedError(f"{l.where()}: a railway listing must have no zone")
     if not NORMALISED_RE.match(normalise_lounge_name(l.raw_name)):
         raise SeedError(f"{l.where()}: raw_name normalises to nothing")
+    bad = [x for x in l.inferred if x not in INFERRED_FIELDS]
+    if bad or len(set(l.inferred)) != len(l.inferred):
+        raise SeedError(f"{l.where()}: inferred must be a ';' list of {', '.join(INFERRED_FIELDS)}")
+    if l.inferred and not l.note:
+        raise SeedError(f"{l.where()}: an inferred field needs a note saying where it came from")
     return l
 
 
@@ -266,7 +304,7 @@ def merge(listings: list[Listing], list_order: list[str]) -> list[Lounge]:
     ids = [x.id for x in lounges]
     if len(set(ids)) != len(ids):
         raise SeedError("two lounges produced the same id")
-    check_aliases(lounges)
+    qualify_aliases(lounges)
     return lounges
 
 
@@ -278,22 +316,47 @@ def alias_match_method(lounge: Lounge, l: Listing) -> str:
     return "manual"
 
 
-def check_aliases(lounges: list[Lounge]) -> None:
-    """Mirror of lounge_aliases_identity_uq."""
-    seen: dict[tuple, str] = {}
+def qualify_aliases(lounges: list[Lounge]) -> None:
+    """Set each listing's alias_terminal, the raw_terminal stored in lounge_aliases.
+
+    It is the source's own terminal text. lounge_aliases_identity_uq is (programme,
+    location code, raw terminal, normalised name), and the lounges stage looks aliases
+    up by that key before it compares names, without looking at zone. Where several
+    listings of one programme share the key (a domestic and an international lounge of
+    one name in one terminal, or two outlets of one name), none of them may keep the
+    bare key: the alias would be unique-constraint violation or would route the other
+    listing to the wrong lounge. Those aliases are qualified, with the zone when that
+    tells them apart, else with the row's ref. The alias names still reach the stage's
+    name comparison, which checks zone, so the listings still match."""
+    groups: dict[tuple, list[Listing]] = {}
     for lounge in lounges:
         for l in lounge.listings:
             key = (l.programme_id, l.location_code, l.raw_terminal, normalise_lounge_name(l.raw_name))
+            groups.setdefault(key, []).append(l)
+    for members in groups.values():
+        if len(members) == 1:
+            members[0].alias_terminal = members[0].raw_terminal
+            continue
+        zones = [m.zone for m in members]
+        by_zone = len(set(zones)) == len(zones) and None not in zones
+        for m in members:
+            tag = m.zone if by_zone else f"ref {m.ref}"
+            m.alias_terminal = f"{m.raw_terminal} | {tag}" if m.raw_terminal else f"| {tag}"
+    seen: dict[tuple, str] = {}
+    for lounge in lounges:
+        for l in lounge.listings:
+            key = (l.programme_id, l.location_code, l.alias_terminal, normalise_lounge_name(l.raw_name))
             if key in seen:
                 raise SeedError(f"{l.where()}: alias key {key} already used by {seen[key]}")
             seen[key] = l.where()
 
 
 def build(base: Path = HERE) -> Dataset:
-    programmes, lists = load_sources(base)
+    programmes, external, lists = load_sources(base)
     listings = load_listings(base, lists)
     lounges = merge(listings, [m["file"] for m in lists])
-    return Dataset(programmes=programmes, lists=lists, lounges=lounges)
+    return Dataset(programmes=programmes, external_programmes=external, lists=lists,
+                   lounges=lounges)
 
 
 # ---------------------------------------------------------------------------
@@ -319,7 +382,22 @@ def render_sql(ds: Dataset) -> str:
     w("--\n")
     w("-- Safe to apply more than once: every insert skips rows that already exist.\n")
     w("-- Contains no BEGIN/COMMIT; the API's migration runner and load.sh each wrap it\n")
-    w("-- in one transaction. No personal data.\n\n")
+    w("-- in one transaction. No personal data.\n")
+    w("--\n")
+    w("-- Seeded lounges are a matching baseline, not catalog content: the snapshot leaves\n")
+    w("-- out every lounge and programme without a citation from a published fact\n")
+    w("-- (server-interfaces.md 4.4), and every programme_lounges row here has fact_id\n")
+    w("-- NULL. They appear on phones after the scraper publishes lounge_listing facts\n")
+    w("-- from the sources below and the lounges stage attaches them to these rows.\n\n")
+    if ds.external_programmes or ds.catalog_urls:
+        ids = ", ".join(q(x) for x in ds.external_programmes)
+        urls = ",\n        ".join(q(u) for u in ds.catalog_urls)
+        w("-- Needs db/seeds/catalog applied first: its lounge programmes and source documents.\n")
+        w("DO $$\nBEGIN\n")
+        w(f"    IF (SELECT count(*) FROM lounge_programmes WHERE id IN ({ids})) <> {len(ds.external_programmes)}\n")
+        w(f"       OR (SELECT count(*) FROM sources WHERE url IN (\n        {urls})) <> {len(ds.catalog_urls)} THEN\n")
+        w("        RAISE EXCEPTION 'lounge seed: apply db/seeds/catalog first (lounge programmes or sources missing)';\n")
+        w("    END IF;\nEND\n$$;\n\n")
 
     w("-- Lounge programmes\n")
     w("INSERT INTO lounge_programmes (id, name, operator, website) VALUES\n")
@@ -330,7 +408,7 @@ def render_sql(ds: Dataset) -> str:
 
     w("-- Source documents (one row per URL; fetch fills last_* on its first run)\n")
     by_url: dict[str, dict] = {}
-    for m in ds.lists:
+    for m in ds.owned_lists:
         by_url.setdefault(m["url"], m)
     rows = []
     for url, m in by_url.items():
@@ -361,7 +439,7 @@ def render_sql(ds: Dataset) -> str:
         for l in sorted(x.listings, key=lambda y: (y.list_file, y.ref)):
             alias_rows.append(
                 f"    ({q(x.id)}, {q(l.programme_id)}, {q(l.source_url)}, {q(l.raw_name)}, "
-                f"{q(l.location_code)}, {q(l.raw_terminal)}, {q(normalise_lounge_name(l.raw_name))}, "
+                f"{q(l.location_code)}, {q(l.alias_terminal or None)}, {q(normalise_lounge_name(l.raw_name))}, "
                 f"{q(alias_match_method(x, l))})")
     w(",\n".join(alias_rows))
     w("\n) AS v(lounge_id, programme_id, url, raw_name, location_code, raw_terminal, normalised_name, match_method)\n")
@@ -386,12 +464,14 @@ def render_csv(ds: Dataset) -> str:
     out = io.StringIO()
     w = csv.writer(out, lineterminator="\n")
     w.writerow(["id", "kind", "location_code", "location_name", "city", "terminal", "zone",
-                "name", "normalised_name", "programme_ids", "listed_as"])
+                "name", "normalised_name", "programme_ids", "listed_as", "inferred"])
     for x in ds.lounges:
         listed = sorted({f"{l.programme_id}: {l.raw_name}" for l in x.listings})
+        inferred = sorted({f"{l.programme_id} {l.ref}: {';'.join(l.inferred)}"
+                           for l in x.listings if l.inferred})
         w.writerow([x.id, x.kind, x.location_code, x.location_name, x.city, x.terminal or "",
                     x.zone or "", x.name, x.normalised_name, " ".join(x.programme_ids),
-                    " | ".join(listed)])
+                    " | ".join(listed), " | ".join(inferred)])
     return out.getvalue()
 
 

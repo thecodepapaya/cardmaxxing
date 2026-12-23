@@ -115,9 +115,9 @@
   ],
   "sender": "VM-HSBCIN-S",
   "received_at": "2026-12-12T12:00:00+05:30",
-  "sms": "Thank you for using HSBC Debit Card XXXXX71xx at SAMPLE FURNITURE . for INR 49.00 on 12-12-26.",
+  "sms": "Thank you for using HSBC Debit Card XXXXX12xx at SAMPLE FURNITURE . for INR 99.00 on 12-12-26.",
   "expected": {
-    "canonical_text": "Thank you for using HSBC Debit Card XXXXX71xx at SAMPLE FURNITURE . for INR 49.00 on 12-12-26.",
+    "canonical_text": "Thank you for using HSBC Debit Card XXXXX12xx at SAMPLE FURNITURE . for INR 99.00 on 12-12-26.",
     "normalized_sender": "HSBCIN",
     "attempts": [
       {

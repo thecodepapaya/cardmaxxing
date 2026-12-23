@@ -70,9 +70,9 @@
   ],
   "sender": "VM-ICICIT-S",
   "received_at": "2026-11-30T10:00:00+05:30",
-  "sms": "ICICI Bank Account XX566 credited:Rs. 18,832.00 on 30-Nov-26. Info NEFT-SAMP0000001-SAMPLE EMPLOYER. Available Balance is Rs. 28,076.14.",
+  "sms": "ICICI Bank Account XX321 credited:Rs. 20,000.00 on 30-Nov-26. Info NEFT-SAMP0000001-SAMPLE EMPLOYER. Available Balance is Rs. 30,000.00.",
   "expected": {
-    "canonical_text": "ICICI Bank Account XX566 credited:Rs. 18,832.00 on 30-Nov-26. Info NEFT-SAMP0000001-SAMPLE EMPLOYER. Available Balance is Rs. 28,076.14.",
+    "canonical_text": "ICICI Bank Account XX321 credited:Rs. 20,000.00 on 30-Nov-26. Info NEFT-SAMP0000001-SAMPLE EMPLOYER. Available Balance is Rs. 30,000.00.",
     "normalized_sender": "ICICIT",
     "attempts": [
       {
@@ -92,9 +92,9 @@
       "rail": "other",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "566",
-        "amount": 1883200,
-        "available_balance": 2807614,
+        "account_suffix": "321",
+        "amount": 2000000,
+        "available_balance": 3000000,
         "txn_date": "2026-11-30"
       }
     }

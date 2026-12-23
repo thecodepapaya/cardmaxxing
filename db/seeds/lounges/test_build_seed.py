@@ -1,4 +1,10 @@
-"""Tests for build_seed.py. Run: python3 -m unittest test_build_seed (from this directory)."""
+"""Tests for build_seed.py. Run from this directory:
+
+    python3 -m unittest test_build_seed
+    uv run --project ../../../scraper --frozen python -m unittest test_build_seed
+
+The second form also runs ScraperCompatibilityTest, which feeds every seeded listing
+through the scraper's own lounge matcher (scraper.lounges); plain python3 skips it."""
 
 from __future__ import annotations
 
@@ -7,6 +13,7 @@ import io
 import json
 import re
 import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +21,18 @@ from pathlib import Path
 import build_seed as bs
 
 HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent.parent
+sys.path.insert(0, str(REPO / "scraper"))
+try:  # the scraper package needs its own virtualenv (psycopg); see the module docstring
+    from scraper.lounges.merge import Alias as SAlias
+    from scraper.lounges.merge import Listing as SListing
+    from scraper.lounges.merge import Lounge as SLounge
+    from scraper.lounges.merge import LoungeIndex
+    from scraper.lounges.normalise import normalise_lounge_name as s_normalise_name
+    from scraper.lounges.normalise import normalise_terminal as s_normalise_terminal
+    HAVE_SCRAPER = True
+except ImportError:
+    HAVE_SCRAPER = False
 HEADER = ",".join(bs.COLUMNS)
 
 
@@ -70,8 +89,8 @@ class MergeTest(unittest.TestCase):
 
     def test_same_lounge_across_lists_merges(self):
         make_dataset(self.tmp, {
-            "a.csv": "1,Sample Lounge,T1 dom,airport,AAA,Alpha Airport,Alpha,T1,domestic,,\n",
-            "b.csv": "x,SAMPLE  lounge,Alpha | Domestic T1,airport,AAA,Alpha,Alpha,T1,domestic,,\n",
+            "a.csv": "1,Sample Lounge,T1 dom,airport,AAA,Alpha Airport,Alpha,T1,domestic,,,\n",
+            "b.csv": "x,SAMPLE  lounge,Alpha | Domestic T1,airport,AAA,Alpha,Alpha,T1,domestic,,,\n",
         })
         ds = bs.build(self.tmp)
         self.assertEqual(len(ds.lounges), 1)
@@ -83,9 +102,9 @@ class MergeTest(unittest.TestCase):
 
     def test_domestic_and_international_same_name_kept_apart(self):
         make_dataset(self.tmp, {
-            "a.csv": ("1,Sample Lounge,T1 | Domestic | A1,airport,AAA,Alpha,Alpha,T1,domestic,,\n"
-                      "2,Sample Lounge,T1 | International | A2,airport,AAA,Alpha,Alpha,T1,international,,\n"),
-            "b.csv": "1,Sample Lounge,Intl T1,airport,AAA,Alpha,Alpha,T1,international,,\n",
+            "a.csv": ("1,Sample Lounge,T1 | Domestic | A1,airport,AAA,Alpha,Alpha,T1,domestic,,,\n"
+                      "2,Sample Lounge,T1 | International | A2,airport,AAA,Alpha,Alpha,T1,international,,,\n"),
+            "b.csv": "1,Sample Lounge,Intl T1,airport,AAA,Alpha,Alpha,T1,international,,,\n",
         })
         ds = bs.build(self.tmp)
         ids = [x.id for x in ds.lounges]
@@ -94,47 +113,101 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(intl.name, "Sample Lounge (International)")
         self.assertEqual(intl.programme_ids, ["prog-a", "prog-b"])
         self.assertTrue(all(bs.alias_match_method(intl, l) == "manual" for l in intl.listings))
+        # One programme lists both under one raw terminal: neither keeps the bare key.
+        a_rows = sorted((l.ref, l.alias_terminal) for x in ds.lounges for l in x.listings
+                        if l.list_file == "lists/a.csv")
+        self.assertEqual(a_rows, [("1", "T1 | Domestic | A1"), ("2", "T1 | International | A2")])
+
+    def test_colliding_alias_keys_are_qualified(self):
+        make_dataset(self.tmp, {
+            "a.csv": ("1,Sample Lounge,Terminal 1,airport,AAA,Alpha,Alpha,T1,domestic,,,\n"
+                      "2,Sample Lounge,Terminal 1,airport,AAA,Alpha,Alpha,T1,international,,,\n"
+                      "3,Cafe,Main Terminal,airport,AAA,Alpha,Alpha,,domestic,Cafe (Gate 1),,\n"
+                      "4,Cafe,Main Terminal,airport,AAA,Alpha,Alpha,,domestic,Cafe (Gate 9),,\n"
+                      "5,Other Lounge,Terminal 1,airport,AAA,Alpha,Alpha,T1,domestic,,,\n"),
+        })
+        ds = bs.build(self.tmp)
+        got = {l.ref: l.alias_terminal for x in ds.lounges for l in x.listings}
+        self.assertEqual(got, {
+            "1": "Terminal 1 | domestic", "2": "Terminal 1 | international",
+            "3": "Main Terminal | ref 3", "4": "Main Terminal | ref 4",
+            "5": "Terminal 1",  # unique key: the source's own terminal text
+        })
+        sql = bs.render_sql(ds)
+        self.assertIn("'Terminal 1 | international'", sql)
+        self.assertNotIn("| AAA", sql)
+
+    def test_inferred_column_is_validated(self):
+        make_dataset(self.tmp, {"a.csv": "1,Air Lounge,T1,airport,ABC,Airport,City,T1,domestic,,zone,why\n"})
+        ds = bs.build(self.tmp)
+        self.assertEqual(ds.lounges[0].listings[0].inferred, ("zone",))
+        self.assertIn("prog-a 1: zone", bs.render_csv(ds))
+        for bad, msg in (("colour,why", "inferred must be"), ("zone,", "needs a note")):
+            shutil.rmtree(self.tmp)
+            self.tmp.mkdir()
+            make_dataset(self.tmp, {"a.csv": f"1,Air Lounge,T1,airport,ABC,Airport,City,T1,domestic,,{bad}\n"})
+            with self.assertRaisesRegex(bs.SeedError, msg):
+                bs.build(self.tmp)
+
+    def test_catalog_owned_lists_need_the_catalog_seed(self):
+        make_dataset(self.tmp, {
+            "a.csv": "1,Sample Lounge,T1,airport,AAA,Alpha,Alpha,T1,domestic,,,\n",
+            "b.csv": "1,Sample Lounge,T1,airport,AAA,Alpha,Alpha,T1,domestic,,,\n",
+        })
+        doc = json.loads((self.tmp / "sources.json").read_text())
+        doc["external_programmes"] = [{"id": "catalog-prog"}]
+        doc["lists"][1]["programme_id"] = "catalog-prog"
+        doc["lists"][1]["source_owner"] = "catalog"
+        (self.tmp / "sources.json").write_text(json.dumps(doc))
+        ds = bs.build(self.tmp)
+        sql = bs.render_sql(ds)
+        self.assertIn("RAISE EXCEPTION 'lounge seed: apply db/seeds/catalog first", sql)
+        self.assertIn("WHERE id IN ('catalog-prog')) <> 1", sql)
+        sources_block = sql.split("INSERT INTO sources", 1)[1].split(";", 1)[0]
+        self.assertIn("https://example.com/a.csv", sources_block)
+        self.assertNotIn("https://example.com/b.csv", sources_block)
+        self.assertEqual(ds.lounges[0].programme_ids, ["catalog-prog", "prog-a"])
 
     def test_two_rows_of_one_list_on_one_lounge_is_an_error(self):
         make_dataset(self.tmp, {
-            "a.csv": ("1,Sample Lounge,T1 | Domestic | A1,airport,AAA,Alpha,Alpha,T1,domestic,,\n"
-                      "2,Sample Lounge,T1 | Domestic | A2,airport,AAA,Alpha,Alpha,T1,domestic,,\n"),
+            "a.csv": ("1,Sample Lounge,T1 | Domestic | A1,airport,AAA,Alpha,Alpha,T1,domestic,,,\n"
+                      "2,Sample Lounge,T1 | Domestic | A2,airport,AAA,Alpha,Alpha,T1,domestic,,,\n"),
         })
         with self.assertRaisesRegex(bs.SeedError, "canonical_name"):
             bs.build(self.tmp)
 
     def test_canonical_name_resolves_collision(self):
         make_dataset(self.tmp, {
-            "a.csv": ("1,Sample Lounge,T1 | Domestic | A1,airport,AAA,Alpha,Alpha,T1,domestic,Sample Lounge (Gate 1),\n"
-                      "2,Sample Lounge,T1 | Domestic | A2,airport,AAA,Alpha,Alpha,T1,domestic,Sample Lounge (Gate 9),\n"),
+            "a.csv": ("1,Sample Lounge,T1 | Domestic | A1,airport,AAA,Alpha,Alpha,T1,domestic,Sample Lounge (Gate 1),,\n"
+                      "2,Sample Lounge,T1 | Domestic | A2,airport,AAA,Alpha,Alpha,T1,domestic,Sample Lounge (Gate 9),,\n"),
         })
         ds = bs.build(self.tmp)
         self.assertEqual([x.normalised_name for x in ds.lounges],
                          ["sample lounge gate 1", "sample lounge gate 9"])
 
     def test_zone_rules(self):
-        make_dataset(self.tmp, {"a.csv": "1,Rail Lounge,PF 1,railway,ABC,Station,City,PF1,domestic,,\n"})
+        make_dataset(self.tmp, {"a.csv": "1,Rail Lounge,PF 1,railway,ABC,Station,City,PF1,domestic,,,\n"})
         with self.assertRaisesRegex(bs.SeedError, "railway listing must have no zone"):
             bs.build(self.tmp)
         shutil.rmtree(self.tmp)
         self.tmp.mkdir()
-        make_dataset(self.tmp, {"a.csv": "1,Air Lounge,T1,airport,ABC,Airport,City,T1,,,\n"})
+        make_dataset(self.tmp, {"a.csv": "1,Air Lounge,T1,airport,ABC,Airport,City,T1,,,,\n"})
         with self.assertRaisesRegex(bs.SeedError, "needs zone"):
             bs.build(self.tmp)
 
     def test_bad_terminal_and_code_rejected(self):
-        make_dataset(self.tmp, {"a.csv": "1,Air Lounge,T1,airport,ABC,Airport,City,Terminal 1,domestic,,\n"})
+        make_dataset(self.tmp, {"a.csv": "1,Air Lounge,T1,airport,ABC,Airport,City,Terminal 1,domestic,,,\n"})
         with self.assertRaisesRegex(bs.SeedError, "terminal"):
             bs.build(self.tmp)
         shutil.rmtree(self.tmp)
         self.tmp.mkdir()
-        make_dataset(self.tmp, {"a.csv": "1,Air Lounge,T1,airport,abc,Airport,City,T1,domestic,,\n"})
+        make_dataset(self.tmp, {"a.csv": "1,Air Lounge,T1,airport,abc,Airport,City,T1,domestic,,,\n"})
         with self.assertRaisesRegex(bs.SeedError, "location_code"):
             bs.build(self.tmp)
 
     def test_sql_quotes_and_is_deterministic(self):
         make_dataset(self.tmp, {
-            "a.csv": "1,Pilot's Lounge,T1,airport,AAA,Alpha,Alpha,T1,domestic,,\n",
+            "a.csv": "1,Pilot's Lounge,T1,airport,AAA,Alpha,Alpha,T1,domestic,,,\n",
         })
         ds = bs.build(self.tmp)
         sql = bs.render_sql(ds)
@@ -174,14 +247,47 @@ class RealDataTest(unittest.TestCase):
     def test_expected_counts_and_known_merges(self):
         by_id = {x.id: x for x in self.ds.lounges}
         visa = [x for x in self.ds.lounges if "visa-india-domestic-lounges" in x.programme_ids]
-        self.assertEqual(len(visa), 83)  # rows 1-83 of the main Visa table, one lounge each
+        # rows 1-83 of the main Visa table less the three arrival lounges with no stated zone
+        self.assertEqual(len(visa), 80)
+        for gone in ("blr-t2-080-arrival", "bom-t2-aviserv-east-lounge", "bom-t2-aviserv-west-lounge"):
+            self.assertNotIn(gone, by_id)
         self.assertEqual(by_id["hyd-t1-encalm-lounge"].programme_ids,
-                         ["sbi-card-domestic-lounges", "visa-india-domestic-lounges",
+                         ["axis-domestic-airport", "hdfc-debit-airport", "icici-domestic-airport",
+                          "sbi-card-domestic-lounges", "visa-india-domestic-lounges",
                           "visa-india-domestic-lounges-scb"])
+        self.assertEqual(by_id["bom-t1b-adani-lounge"].terminal, "T1B")  # not folded into T1
+        self.assertEqual(by_id["sdah-pf8-irctc-executive-lounge"].programme_ids,
+                         ["au-railway", "icici-railway", "rbl-irctc-executive-lounges"])
         self.assertEqual(by_id["hyd-t1-encalm-lounge-international"].zone, "international")
         self.assertEqual(by_id["ndls-pf16-irctc-executive-lounge"].programme_ids,
                          ["bobcard-irctc-railway-lounges", "sbi-card-irctc-railway-lounges"])
         self.assertEqual(by_id["vtz-t1-encalm"].location_code, "VTZ")
+
+    def test_catalog_programmes_have_lounges(self):
+        counts = {p: 0 for p in self.ds.external_programmes}
+        for x in self.ds.lounges:
+            for p in x.programme_ids:
+                if p in counts:
+                    counts[p] += 1
+        self.assertEqual(counts, {"icici-domestic-airport": 86, "icici-railway": 25,
+                                  "axis-domestic-airport": 21, "au-railway": 6,
+                                  "hdfc-debit-airport": 11})
+
+    def test_external_programmes_exist_in_catalog_seed(self):
+        catalog = REPO / "db" / "seeds" / "catalog" / "0130_catalog_lounge_programmes.sql"
+        if not catalog.exists():
+            self.skipTest("db/seeds/catalog not present")
+        text = catalog.read_text(encoding="utf-8")
+        for pid in self.ds.external_programmes:
+            self.assertIn(f"('{pid}',", text)
+        sources = (REPO / "db" / "seeds" / "catalog" / "0140_catalog_sources.sql").read_text(encoding="utf-8")
+        for url in self.ds.catalog_urls:
+            self.assertIn(f"('{url}',", sources)
+
+    def test_raw_terminal_is_source_text_only(self):
+        for x in self.ds.lounges:
+            for l in x.listings:
+                self.assertNotIn(l.ref, l.raw_terminal.split(" | "), l.where())
 
     def test_no_personal_data_shapes(self):
         text = "\n".join(p.read_text(encoding="utf-8") for p in (HERE / "lists").glob("*.csv"))
@@ -193,6 +299,86 @@ class RealDataTest(unittest.TestCase):
             rows = list(csv.reader(io.StringIO(path.read_text(encoding="utf-8"))))
             self.assertEqual(rows[0], bs.COLUMNS, path.name)
             self.assertTrue(all(len(r) == len(bs.COLUMNS) for r in rows), path.name)
+
+
+@unittest.skipUnless(HAVE_SCRAPER, "scraper package not importable; run under the scraper's venv")
+class ScraperCompatibilityTest(unittest.TestCase):
+    """Load the seed the way the lounges stage does (stage._load_index) and plan every
+    seeded listing as an extracted lounge_listing fact with the terminal in the form the
+    extract prompt asks for ("T1", "PF1"). Each must match its own seeded lounge, except
+    where the seed itself records two outlets the source names identically (review is
+    then the right answer) and the known normaliser gap below."""
+
+    # scraper.lounges.normalise.normalise_lounge_name drops non-ASCII characters
+    # (O’Vetra -> ovetra), the spec and this seed turn them into a space (o vetra).
+    # Reported to the scraper owner; these listings go to review until that is fixed.
+    def normaliser_gap(self, name: str) -> bool:
+        return s_normalise_name(name) != bs.normalise_lounge_name(name)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ds = bs.build(HERE)
+        cls.index = LoungeIndex()
+        for x in cls.ds.lounges:
+            lounge = SLounge(x.id, x.kind, x.location_code, x.terminal, x.zone, x.city, x.name,
+                             x.normalised_name, programme_ids=set(x.programme_ids))
+            for l in x.listings:
+                lounge.aliases.append(SAlias(l.raw_name, l.programme_id, l.location_code,
+                                             l.alias_terminal or None,
+                                             bs.normalise_lounge_name(l.raw_name),
+                                             bs.alias_match_method(x, l)))
+            cls.index.add_lounge(lounge)
+
+    def shared_identity(self, x, l) -> bool:
+        """Another seeded lounge in the same place carries this listing's name too."""
+        norm = bs.normalise_lounge_name(l.raw_name)
+        for y in self.ds.lounges:
+            if y is x or (y.kind, y.location_code, y.terminal, y.zone) != (
+                    x.kind, x.location_code, x.terminal, x.zone):
+                continue
+            if norm == y.normalised_name or any(
+                    bs.normalise_lounge_name(m.raw_name) == norm for m in y.listings):
+                return True
+        return False
+
+    def plan(self, l, terminal):
+        return self.index.plan(SListing(
+            programme_id=l.programme_id, name=l.raw_name, location_code=l.location_code,
+            kind=l.kind, terminal=terminal, zone=l.zone, city=l.city))
+
+    def test_every_listing_matches_its_lounge(self):
+        failures, reviewed = [], 0
+        for x in self.ds.lounges:
+            for l in x.listings:
+                d = self.plan(l, x.terminal).decision
+                if self.shared_identity(x, l) or self.normaliser_gap(l.raw_name):
+                    self.assertNotEqual((d.outcome, d.lounge_id == x.id), ("match", False),
+                                        f"{l.where()} silently matched another lounge")
+                    reviewed += 1
+                    continue
+                if d.outcome != "match" or d.lounge_id != x.id:
+                    failures.append(f"{l.where()}: {d.outcome} {d.lounge_id} ({d.reason}), want {x.id}")
+        self.assertEqual(failures, [])
+        self.assertLess(reviewed, 40)
+
+    def test_international_twins_match_without_identity_clash(self):
+        # The '(International)' lounges: an international listing under its raw name finds
+        # the renamed lounge (by alias name and zone), never the domestic one.
+        for lid in ("hyd-t1-encalm-lounge-international", "gox-t1-encalm-lounge-international",
+                    "del-t3-encalm-lounge-international", "vtz-t1-encalm-international"):
+            x = next(y for y in self.ds.lounges if y.id == lid)
+            for l in x.listings:
+                d = self.plan(l, x.terminal).decision
+                self.assertEqual((d.outcome, d.lounge_id), ("match", lid), l.where())
+
+    def test_source_terminal_text_normalises_to_seed_terminal(self):
+        # Where the scraper can read the source's terminal text itself, it reads it as the
+        # seed does (T1B stays T1B). Rows whose terminal we chose say so in `inferred`.
+        for x in self.ds.lounges:
+            for l in x.listings:
+                got = s_normalise_terminal(l.raw_terminal)
+                if got is not None and "terminal" not in l.inferred:
+                    self.assertEqual(got, x.terminal, l.where())
 
 
 if __name__ == "__main__":

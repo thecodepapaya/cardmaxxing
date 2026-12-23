@@ -5,13 +5,13 @@
       "template_id": "kotak-upi-debit-v1",
       "sender": "JM-KOTAKB-S",
       "received_at": "2026-12-14T10:00:00+05:30",
-      "sms": "Sent Rs.15.00 from Kotak Bank AC X1234 to sampleqr000111@paytm on 14-12-26.UPI Ref 612345678000. Not you, https://example.invalid/Fraud",
+      "sms": "Sent Rs.15.00 from Kotak Bank AC X1234 to sampleqr000111@paytm on 14-12-26.UPI Ref 612345678911. Not you, https://example.invalid/Fraud",
       "fields": {
         "amount": 1500,
         "account_suffix": "1234",
         "vpa": "sampleqr000111@paytm",
         "txn_date": "2026-12-14",
-        "upi_ref": "612345678000"
+        "upi_ref": "612345678911"
       },
       "description": ""
     },
@@ -19,13 +19,13 @@
       "template_id": "kotak-upi-credit-v1",
       "sender": "JD-KOTAKB-S",
       "received_at": "2026-12-14T10:00:00+05:30",
-      "sms": "Received Rs.250.00 in your Kotak Bank AC X3333 from sample.person@oksbi on 14-12-26.UPI Ref 612222222222. Not you, https://example.invalid/Fraud",
+      "sms": "Received Rs.250.00 in your Kotak Bank AC X3333 from sample.person@oksbi on 14-12-26.UPI Ref 612345678912. Not you, https://example.invalid/Fraud",
       "fields": {
         "amount": 25000,
         "account_suffix": "3333",
         "vpa": "sample.person@oksbi",
         "txn_date": "2026-12-14",
-        "upi_ref": "612222222222"
+        "upi_ref": "612345678912"
       },
       "description": ""
     },
@@ -33,13 +33,13 @@
       "template_id": "kotak-upi-debit-v2",
       "sender": "VM-KOTAKD-S",
       "received_at": "2026-12-01T10:00:00+05:30",
-      "sms": "Sent Rs.51.00 from XXXXXX9722 to SAMPLE PERSON on 01/12/2026. UPI ref no. 648604620000. Not you? Tap https://example.invalid/r to report -Kotak",
+      "sms": "Sent Rs.50.00 from XXXXXX9999 to SAMPLE PERSON on 01/12/2026. UPI ref no. 612345678913. Not you? Tap https://example.invalid/r to report -Kotak",
       "fields": {
-        "amount": 5100,
-        "account_suffix": "9722",
+        "amount": 5000,
+        "account_suffix": "9999",
         "merchant": "SAMPLE PERSON",
         "txn_date": "2026-12-01",
-        "upi_ref": "648604620000"
+        "upi_ref": "612345678913"
       },
       "description": ""
     },
@@ -47,14 +47,14 @@
       "template_id": "kotak-cc-upi-spend-v1",
       "sender": "TX-KOTAKB-S",
       "received_at": "2026-12-23T12:00:00+05:30",
-      "sms": "INR 20 spent on Kotak Credit Card x5236 on 23-DEC-2026 at UPI-638903920000-SAMPLE CORNER. Avl limit INR 73733.02 Fraud? https://example.invalid/q",
+      "sms": "INR 30 spent on Kotak Credit Card x7788 on 23-DEC-2026 at UPI-612345678914-SAMPLE CORNER. Avl limit INR 50000.00 Fraud? https://example.invalid/q",
       "fields": {
-        "amount": 2000,
-        "card_last4": "5236",
+        "amount": 3000,
+        "card_last4": "7788",
         "txn_date": "2026-12-23",
-        "upi_ref": "638903920000",
+        "upi_ref": "612345678914",
         "merchant": "SAMPLE CORNER",
-        "available_limit": 7373302
+        "available_limit": 5000000
       },
       "description": ""
     },
@@ -62,13 +62,13 @@
       "template_id": "kotak-cc-spend-v1",
       "sender": "TX-KOTAKB-S",
       "received_at": "2026-12-23T12:00:00+05:30",
-      "sms": "INR 1,999.00 spent on Kotak Credit Card x5236 on 23-DEC-2026 at SAMPLE.SHOP.IN. Avl limit INR 71734.02 Fraud? https://example.invalid/q",
+      "sms": "INR 1,249.00 spent on Kotak Credit Card x7788 on 23-DEC-2026 at SAMPLE.SHOP.IN. Avl limit INR 48751.00 Fraud? https://example.invalid/q",
       "fields": {
-        "amount": 199900,
-        "card_last4": "5236",
+        "amount": 124900,
+        "card_last4": "7788",
         "txn_date": "2026-12-23",
         "merchant": "SAMPLE.SHOP.IN",
-        "available_limit": 7173402
+        "available_limit": 4875100
       },
       "description": "Dots inside the merchant are kept."
     },
@@ -76,9 +76,9 @@
       "template_id": "kotak-cc-due-reminder-v1",
       "sender": "JD-KOTAKB-S",
       "received_at": "2027-01-08T09:00:00+05:30",
-      "sms": "Payment of INR 1577 on Kotak Credit Card xx2222 is due on 13-01-27. Min due: INR 100. Tap to pay: https://example.invalid/pay Ignore if paid",
+      "sms": "Payment of INR 1500 on Kotak Credit Card xx2222 is due on 13-01-27. Min due: INR 100. Tap to pay: https://example.invalid/pay Ignore if paid",
       "fields": {
-        "total_due": 157700,
+        "total_due": 150000,
         "card_last4": "2222",
         "due_date": "2027-01-13",
         "minimum_due": 10000
@@ -89,11 +89,11 @@
       "template_id": "kotak-cc-refund-v1",
       "sender": "JD-KOTAKB-S",
       "received_at": "2026-12-17T10:00:00+05:30",
-      "sms": "INR 2 from Airport Lounge refunded to your Kotak Credit Card x8848 on 17-Dec-2026. Opted for EMI? Please call 18000000000 to cancel.",
+      "sms": "INR 5 from Airport Lounge refunded to your Kotak Credit Card x7788 on 17-Dec-2026. Opted for EMI? Please call 18000000000 to cancel.",
       "fields": {
-        "amount": 200,
+        "amount": 500,
         "merchant": "Airport Lounge",
-        "card_last4": "8848",
+        "card_last4": "7788",
         "txn_date": "2026-12-17"
       },
       "description": "Lounge access verification charge refunded."
@@ -102,12 +102,12 @@
       "template_id": "kotak-acct-imps-credit-v1",
       "sender": "JD-KOTAKB-S",
       "received_at": "2026-12-15T10:00:00+05:30",
-      "sms": "Received Rs. 329.00 on 15-12-26 in your Kotak Bank A/C x2451 by an A/C linked to mobile x111. IMPS Ref no 610511410000.",
+      "sms": "Received Rs. 300.00 on 15-12-26 in your Kotak Bank A/C x2468 by an A/C linked to mobile x111. IMPS Ref no 612345678915.",
       "fields": {
-        "amount": 32900,
+        "amount": 30000,
         "txn_date": "2026-12-15",
-        "account_suffix": "2451",
-        "txn_ref": "610511410000"
+        "account_suffix": "2468",
+        "txn_ref": "612345678915"
       },
       "description": ""
     }

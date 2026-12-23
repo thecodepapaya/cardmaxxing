@@ -38,9 +38,9 @@
   ],
   "sender": "JM-INDUSB-S",
   "received_at": "2026-12-05T04:11:00+05:30",
-  "sms": "Your A/C 2134***12345 has Avl BAL of INR 1,234.56 as on 05/12/26 04:10 AM. Download the app from PlayStore - IndusInd Bank",
+  "sms": "Your A/C 123***12345 has Avl BAL of INR 1,234.56 as on 05/12/26 04:10 AM. Download the app from PlayStore - IndusInd Bank",
   "expected": {
-    "canonical_text": "Your A/C 2134***12345 has Avl BAL of INR 1,234.56 as on 05/12/26 04:10 AM. Download the app from PlayStore - IndusInd Bank",
+    "canonical_text": "Your A/C 123***12345 has Avl BAL of INR 1,234.56 as on 05/12/26 04:10 AM. Download the app from PlayStore - IndusInd Bank",
     "normalized_sender": "INDUSB",
     "attempts": [
       {

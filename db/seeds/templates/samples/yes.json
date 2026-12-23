@@ -5,14 +5,14 @@
       "template_id": "yes-cc-upi-spend-v1",
       "sender": "CP-YESBNK-S",
       "received_at": "2026-12-24T18:18:00+05:30",
-      "sms": "INR 404.36 spent on YES BANK Card X3349 @UPI_SAMPLE FUEL STATION 24-12-2026 06:17:25 pm. Avl Lmt INR 211,476.24. SMS BLKCC 3349 to 9000000000 if not you",
+      "sms": "INR 400.00 spent on YES BANK Card X1234 @UPI_SAMPLE FUEL STATION 24-12-2026 06:15:00 pm. Avl Lmt INR 200,000.00. SMS BLKCC 1234 to 9000000000 if not you",
       "fields": {
-        "amount": 40436,
-        "card_last4": "3349",
+        "amount": 40000,
+        "card_last4": "1234",
         "merchant": "SAMPLE FUEL STATION",
         "txn_date": "2026-12-24",
-        "txn_time": "18:17:25",
-        "available_limit": 21147624
+        "txn_time": "18:15:00",
+        "available_limit": 20000000
       },
       "description": "Western digit grouping in the limit."
     },
@@ -20,14 +20,14 @@
       "template_id": "yes-cc-spend-v1",
       "sender": "VM-YESBNK-S",
       "received_at": "2026-12-23T11:52:00+05:30",
-      "sms": "INR 1,024.00 spent on YES BANK Card X3349 @SAMPLE PHARMACY 23-12-2026 11:51:19 am. Avl Lmt INR 210,452.24. SMS BLKCC 3349 to 9000000000 if not you",
+      "sms": "INR 1,000.00 spent on YES BANK Card X1234 @SAMPLE PHARMACY 23-12-2026 11:45:00 am. Avl Lmt INR 210,000.00. SMS BLKCC 1234 to 9000000000 if not you",
       "fields": {
-        "amount": 102400,
-        "card_last4": "3349",
+        "amount": 100000,
+        "card_last4": "1234",
         "merchant": "SAMPLE PHARMACY",
         "txn_date": "2026-12-23",
-        "txn_time": "11:51:19",
-        "available_limit": 21045224
+        "txn_time": "11:45:00",
+        "available_limit": 21000000
       },
       "description": ""
     },

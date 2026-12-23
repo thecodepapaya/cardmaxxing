@@ -280,9 +280,9 @@
   ],
   "sender": "VM-KOTAKD-S",
   "received_at": "2026-12-01T10:00:00+05:30",
-  "sms": "Sent Rs.51.00 from XXXXXX9722 to SAMPLE PERSON on 01/12/2026. UPI ref no. 648604620000. Not you? Tap https://example.invalid/r to report -Kotak",
+  "sms": "Sent Rs.50.00 from XXXXXX9999 to SAMPLE PERSON on 01/12/2026. UPI ref no. 612345678913. Not you? Tap https://example.invalid/r to report -Kotak",
   "expected": {
-    "canonical_text": "Sent Rs.51.00 from XXXXXX9722 to SAMPLE PERSON on 01/12/2026. UPI ref no. 648604620000. Not you? Tap https://example.invalid/r to report -Kotak",
+    "canonical_text": "Sent Rs.50.00 from XXXXXX9999 to SAMPLE PERSON on 01/12/2026. UPI ref no. 612345678913. Not you? Tap https://example.invalid/r to report -Kotak",
     "normalized_sender": "KOTAKD",
     "attempts": [
       {
@@ -326,11 +326,11 @@
       "rail": "upi",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "9722",
-        "amount": 5100,
+        "account_suffix": "9999",
+        "amount": 5000,
         "merchant": "SAMPLE PERSON",
         "txn_date": "2026-12-01",
-        "upi_ref": "648604620000"
+        "upi_ref": "612345678913"
       }
     }
   }

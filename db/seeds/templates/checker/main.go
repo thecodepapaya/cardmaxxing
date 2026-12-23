@@ -36,6 +36,7 @@ func main() {
 	root := fs.String("root", "..", "the db/seeds/templates directory")
 	specs := fs.String("specs", "../../../../docs/specs", "the docs/specs directory")
 	dbURL := fs.String("database-url", os.Getenv("DATABASE_URL"), "Postgres URL for load")
+	publish := fs.Bool("publish", false, "generate: also write the top-level seed ../"+TopLevelSeed+" that the API migration runner applies")
 	var pre multiFlag
 	fs.Var(&pre, "pre", "SQL file to apply before the seed (repeatable), e.g. ../../../migrations/0001_init.sql")
 	_ = fs.Parse(os.Args[2:])
@@ -48,7 +49,7 @@ func main() {
 	case "check":
 		os.Exit(runCheck(*root, *specs, v))
 	case "generate":
-		os.Exit(runGenerate(*root, v))
+		os.Exit(runGenerate(*root, v, *publish))
 	case "jvm-cases":
 		os.Exit(runJVMCases(*root, v))
 	case "load":
@@ -89,7 +90,14 @@ func report(section string, errs problems) {
 	}
 }
 
-func runGenerate(root string, v *tpl.Validator) int {
+// TopLevelSeed is the name of the copy of seed.sql placed directly in
+// db/seeds, where the API migration runner (server-interfaces.md 3.2) applies
+// it once. The runner reads only top-level files, so seed.sql itself is never
+// applied. Seeds run once: a library change after deployment needs a new
+// numbered file, not an edit to this one.
+const TopLevelSeed = "0150_sms_senders_templates.sql"
+
+func runGenerate(root string, v *tpl.Validator, publish bool) int {
 	lib, errs := LoadLibrary(root, v)
 	runs, serrs := RunSamples(lib)
 	errs = append(errs, serrs...)
@@ -121,6 +129,13 @@ func runGenerate(root string, v *tpl.Validator) int {
 		fatal("%v", err)
 	}
 	fmt.Printf("wrote %d fixtures and seed.sql (%d templates, %d senders)\n", len(fixtures), len(lib.Templates), len(lib.Registry.Senders))
+	if publish {
+		top := filepath.Join(root, "..", TopLevelSeed)
+		if err := os.WriteFile(top, BuildSQL(lib), 0o644); err != nil {
+			fatal("%v", err)
+		}
+		fmt.Printf("wrote %s\n", top)
+	}
 	return 0
 }
 
@@ -148,6 +163,13 @@ func runCheck(root, specs string, v *tpl.Validator) int {
 	fmt.Printf("registry: %d issuers, %d senders; templates: %d valid (%d active, %d candidate), %d problems\n",
 		len(lib.Registry.Issuers), len(lib.Registry.Senders), len(lib.Templates), active, candidate, len(errs))
 	failed = failed || len(errs) > 0
+	if found, cerrs := CheckCatalogIssuers(&lib.Registry, filepath.Join(root, "..", "catalog", "catalog_seed.json")); found {
+		report("issuers", cerrs)
+		fmt.Printf("issuers against the catalog seed: %d problems\n", len(cerrs))
+		failed = failed || len(cerrs) > 0
+	} else {
+		fmt.Println("NOTE catalog seed not found; issuer ids not compared")
+	}
 
 	// 3. Samples against the whole library.
 	runs, serrs := RunSamples(lib)
@@ -201,6 +223,17 @@ func runCheck(root, specs string, v *tpl.Validator) int {
 			stale++
 		} else {
 			fmt.Println("seed.sql: current")
+		}
+		top := filepath.Join(root, "..", TopLevelSeed)
+		if disk, err := os.ReadFile(top); err == nil {
+			if !bytes.Equal(disk, BuildSQL(lib)) {
+				fmt.Printf("FAIL %s differs from seed.sql; if it is not yet deployed run: go run . generate -publish\n", TopLevelSeed)
+				stale++
+			} else {
+				fmt.Printf("%s: current\n", TopLevelSeed)
+			}
+		} else {
+			fmt.Printf("NOTE %s not present: the API runner will not apply seed.sql until it is (go run . generate -publish)\n", TopLevelSeed)
 		}
 		failed = failed || stale > 0
 	}

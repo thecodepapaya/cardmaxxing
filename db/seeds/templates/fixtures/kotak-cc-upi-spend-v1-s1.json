@@ -44,9 +44,9 @@
   ],
   "sender": "TX-KOTAKB-S",
   "received_at": "2026-12-23T12:00:00+05:30",
-  "sms": "INR 20 spent on Kotak Credit Card x5236 on 23-DEC-2026 at UPI-638903920000-SAMPLE CORNER. Avl limit INR 73733.02 Fraud? https://example.invalid/q",
+  "sms": "INR 30 spent on Kotak Credit Card x7788 on 23-DEC-2026 at UPI-612345678914-SAMPLE CORNER. Avl limit INR 50000.00 Fraud? https://example.invalid/q",
   "expected": {
-    "canonical_text": "INR 20 spent on Kotak Credit Card x5236 on 23-DEC-2026 at UPI-638903920000-SAMPLE CORNER. Avl limit INR 73733.02 Fraud? https://example.invalid/q",
+    "canonical_text": "INR 30 spent on Kotak Credit Card x7788 on 23-DEC-2026 at UPI-612345678914-SAMPLE CORNER. Avl limit INR 50000.00 Fraud? https://example.invalid/q",
     "normalized_sender": "KOTAKB",
     "attempts": [
       {
@@ -62,12 +62,12 @@
       "rail": "upi",
       "funding_source": "credit_card",
       "fields": {
-        "amount": 2000,
-        "available_limit": 7373302,
-        "card_last4": "5236",
+        "amount": 3000,
+        "available_limit": 5000000,
+        "card_last4": "7788",
         "merchant": "SAMPLE CORNER",
         "txn_date": "2026-12-23",
-        "upi_ref": "638903920000"
+        "upi_ref": "612345678914"
       }
     }
   }

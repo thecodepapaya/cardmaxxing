@@ -245,9 +245,9 @@
   ],
   "sender": "JM-KOTAKB-S",
   "received_at": "2026-12-14T10:00:00+05:30",
-  "sms": "Sent Rs.15.00 from Kotak Bank AC X1234 to sampleqr000111@paytm on 14-12-26.UPI Ref 612345678000. Not you, https://example.invalid/Fraud",
+  "sms": "Sent Rs.15.00 from Kotak Bank AC X1234 to sampleqr000111@paytm on 14-12-26.UPI Ref 612345678911. Not you, https://example.invalid/Fraud",
   "expected": {
-    "canonical_text": "Sent Rs.15.00 from Kotak Bank AC X1234 to sampleqr000111@paytm on 14-12-26.UPI Ref 612345678000. Not you, https://example.invalid/Fraud",
+    "canonical_text": "Sent Rs.15.00 from Kotak Bank AC X1234 to sampleqr000111@paytm on 14-12-26.UPI Ref 612345678911. Not you, https://example.invalid/Fraud",
     "normalized_sender": "KOTAKB",
     "attempts": [
       {
@@ -290,7 +290,7 @@
         "account_suffix": "1234",
         "amount": 1500,
         "txn_date": "2026-12-14",
-        "upi_ref": "612345678000",
+        "upi_ref": "612345678911",
         "vpa": "sampleqr000111@paytm"
       }
     }

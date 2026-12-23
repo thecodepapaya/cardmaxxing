@@ -140,9 +140,9 @@
   ],
   "sender": "VM-ICICIB-S",
   "received_at": "2026-12-24T12:00:00+05:30",
-  "sms": "Dear Customer, Acct XX123 is credited with Rs 500.00 on 24-Dec-26 from SAMPLE PERSON. UPI:612300001111-ICICI Bank.",
+  "sms": "Dear Customer, Acct XX123 is credited with Rs 500.00 on 24-Dec-26 from SAMPLE PERSON. UPI:612345678907-ICICI Bank.",
   "expected": {
-    "canonical_text": "Dear Customer, Acct XX123 is credited with Rs 500.00 on 24-Dec-26 from SAMPLE PERSON. UPI:612300001111-ICICI Bank.",
+    "canonical_text": "Dear Customer, Acct XX123 is credited with Rs 500.00 on 24-Dec-26 from SAMPLE PERSON. UPI:612345678907-ICICI Bank.",
     "normalized_sender": "ICICIB",
     "attempts": [
       {
@@ -174,7 +174,7 @@
         "amount": 50000,
         "merchant": "SAMPLE PERSON",
         "txn_date": "2026-12-24",
-        "upi_ref": "612300001111"
+        "upi_ref": "612345678907"
       }
     }
   }

@@ -365,9 +365,9 @@
   ],
   "sender": "JM-HDFCBK-S",
   "received_at": "2026-11-16T21:38:00+05:30",
-  "sms": "A transaction of Rs. 2,379.11 was made using your HDFC Bank Sample Play Credit Card at payee.travel@axis via UPI 600011122233 on 16/11/26 at 21:37. Not you? Block your Card: https://example.invalid/b or SMS BLOCKPCC 5521 to 9000000000",
+  "sms": "A transaction of Rs. 1,875.50 was made using your HDFC Bank Sample Play Credit Card at payee.travel@axis via UPI 600000000004 on 16/11/26 at 21:30. Not you? Block your Card: https://example.invalid/b or SMS BLOCKPCC 2468 to 9000000000",
   "expected": {
-    "canonical_text": "A transaction of Rs. 2,379.11 was made using your HDFC Bank Sample Play Credit Card at payee.travel@axis via UPI 600011122233 on 16/11/26 at 21:37. Not you? Block your Card: https://example.invalid/b or SMS BLOCKPCC 5521 to 9000000000",
+    "canonical_text": "A transaction of Rs. 1,875.50 was made using your HDFC Bank Sample Play Credit Card at payee.travel@axis via UPI 600000000004 on 16/11/26 at 21:30. Not you? Block your Card: https://example.invalid/b or SMS BLOCKPCC 2468 to 9000000000",
     "normalized_sender": "HDFCBK",
     "attempts": [
       {
@@ -423,11 +423,11 @@
       "rail": "upi",
       "funding_source": "credit_card",
       "fields": {
-        "amount": 237911,
-        "card_last4": "5521",
+        "amount": 187550,
+        "card_last4": "2468",
         "txn_date": "2026-11-16",
-        "txn_time": "21:37:00",
-        "upi_ref": "600011122233",
+        "txn_time": "21:30:00",
+        "upi_ref": "600000000004",
         "vpa": "payee.travel@axis"
       }
     }

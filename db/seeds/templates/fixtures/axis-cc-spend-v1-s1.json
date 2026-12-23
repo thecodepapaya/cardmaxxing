@@ -47,9 +47,9 @@
   ],
   "sender": "AX-AXISBK-S",
   "received_at": "2026-12-24T17:32:00+05:30",
-  "sms": "Spent INR 623 \nusing Axis Bank Credit Card no. XX1234 on 24-12-26 17:31:29 IST at \nSAMPLE FOOD APP. \nAvl limit: INR 50376.49. Not you? SMS BLOCK 1234 to 9000000000.",
+  "sms": "Spent INR 845 \nusing Axis Bank Credit Card no. XX1234 on 24-12-26 18:20:00 IST at \nSAMPLE FOOD APP. \nAvl limit: INR 49155.00. Not you? SMS BLOCK 1234 to 9000000000.",
   "expected": {
-    "canonical_text": "Spent INR 623 using Axis Bank Credit Card no. XX1234 on 24-12-26 17:31:29 IST at SAMPLE FOOD APP. Avl limit: INR 50376.49. Not you? SMS BLOCK 1234 to 9000000000.",
+    "canonical_text": "Spent INR 845 using Axis Bank Credit Card no. XX1234 on 24-12-26 18:20:00 IST at SAMPLE FOOD APP. Avl limit: INR 49155.00. Not you? SMS BLOCK 1234 to 9000000000.",
     "normalized_sender": "AXISBK",
     "attempts": [
       {
@@ -65,13 +65,13 @@
       "rail": "card",
       "funding_source": "credit_card",
       "fields": {
-        "amount": 62300,
-        "available_limit": 5037649,
+        "amount": 84500,
+        "available_limit": 4915500,
         "card_last4": "1234",
         "currency": "INR",
         "merchant": "SAMPLE FOOD APP",
         "txn_date": "2026-12-24",
-        "txn_time": "17:31:29"
+        "txn_time": "18:20:00"
       }
     }
   }

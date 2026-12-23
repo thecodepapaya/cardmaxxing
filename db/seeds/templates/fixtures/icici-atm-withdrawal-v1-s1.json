@@ -38,9 +38,9 @@
   ],
   "sender": "JD-ICICIT-S",
   "received_at": "2026-12-20T11:00:00+05:30",
-  "sms": "ICICI Bank Acc XX921 debited Rs. 10,000.00 on 20-Dec-26 NFS*CASH WDL*. Avb Bal Rs. 3,943.84. To dispute Call 18000000000 or SMS BLOCK 921 to 9000000000 .",
+  "sms": "ICICI Bank Acc XX567 debited Rs. 10,000.00 on 20-Dec-26 NFS*CASH WDL*. Avb Bal Rs. 4,000.00. To dispute Call 18000000000 or SMS BLOCK 567 to 9000000000 .",
   "expected": {
-    "canonical_text": "ICICI Bank Acc XX921 debited Rs. 10,000.00 on 20-Dec-26 NFS*CASH WDL*. Avb Bal Rs. 3,943.84. To dispute Call 18000000000 or SMS BLOCK 921 to 9000000000 .",
+    "canonical_text": "ICICI Bank Acc XX567 debited Rs. 10,000.00 on 20-Dec-26 NFS*CASH WDL*. Avb Bal Rs. 4,000.00. To dispute Call 18000000000 or SMS BLOCK 567 to 9000000000 .",
     "normalized_sender": "ICICIT",
     "attempts": [
       {
@@ -56,9 +56,9 @@
       "rail": "atm",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "921",
+        "account_suffix": "567",
         "amount": 1000000,
-        "available_balance": 394384,
+        "available_balance": 400000,
         "txn_date": "2026-12-20"
       }
     }

@@ -262,9 +262,9 @@
   ],
   "sender": "VM-HDFCBK-S",
   "received_at": "2026-12-21T08:05:00+05:30",
-  "sms": "Spent Rs.89 On HDFC Bank Card 4821 At ACME METRO RAIL On 2026-12-21:08:04:30.Not You? To Block+Reissue Call 18000000000/SMS BLOCK CC 4821 to 9000000000",
+  "sms": "Spent Rs.60 On HDFC Bank Card 4821 At ACME METRO RAIL On 2026-12-21:08:04:30.Not You? To Block+Reissue Call 18000000000/SMS BLOCK CC 4821 to 9000000000",
   "expected": {
-    "canonical_text": "Spent Rs.89 On HDFC Bank Card 4821 At ACME METRO RAIL On 2026-12-21:08:04:30.Not You? To Block+Reissue Call 18000000000/SMS BLOCK CC 4821 to 9000000000",
+    "canonical_text": "Spent Rs.60 On HDFC Bank Card 4821 At ACME METRO RAIL On 2026-12-21:08:04:30.Not You? To Block+Reissue Call 18000000000/SMS BLOCK CC 4821 to 9000000000",
     "normalized_sender": "HDFCBK",
     "attempts": [
       {
@@ -308,7 +308,7 @@
       "rail": "card",
       "funding_source": "credit_card",
       "fields": {
-        "amount": 8900,
+        "amount": 6000,
         "card_last4": "4821",
         "merchant": "ACME METRO RAIL",
         "txn_date": "2026-12-21",

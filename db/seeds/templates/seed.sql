@@ -3,27 +3,30 @@
 -- senders.json and library/*.json. Do not edit by hand; edit the JSON and
 -- regenerate. Safe to apply more than once.
 --
--- Issuers are inserted only when no issuer with the same id or name exists,
--- so a catalog seed that already created them wins. Senders resolve their
--- issuer by id first, then by name. Templates get their version from the
--- sms_templates_versioning trigger.
+-- Issuers use the catalog seed's ids and exact names (db/seeds/catalog), so
+-- this file and the catalog seed load in either order without duplicates.
+-- An issuer is inserted only when no issuer with the same id or name exists.
+-- Senders resolve their issuer by id first, then by name. Templates get their
+-- version from the sms_templates_versioning trigger.
 
-SET LOCAL standard_conforming_strings = on;
+-- Patterns below are standard strings (backslashes literal). On is the
+-- server default; set it at session level so it also holds under plain psql.
+SET standard_conforming_strings = on;
 
 INSERT INTO issuers (id, name, short_name, website)
 SELECT v.id, v.name, v.short_name, v.website
 FROM (VALUES
-    ('hdfc-bank', 'HDFC Bank', 'HDFC', 'https://www.hdfc.bank.in'::text),
-    ('icici-bank', 'ICICI Bank', 'ICICI', 'https://www.icici.bank.in'::text),
-    ('axis-bank', 'Axis Bank', 'Axis', 'https://www.axis.bank.in'::text),
-    ('au-small-finance-bank', 'AU Small Finance Bank', 'AU', NULL::text),
-    ('yes-bank', 'Yes Bank', 'Yes Bank', NULL::text),
-    ('hsbc-india', 'HSBC India', 'HSBC', 'https://www.hsbc.co.in'::text),
+    ('hdfc', 'HDFC Bank Limited', 'HDFC Bank', 'https://www.hdfc.bank.in'::text),
+    ('icici', 'ICICI Bank Limited', 'ICICI Bank', 'https://www.icici.bank.in'::text),
+    ('axis', 'Axis Bank Limited', 'Axis Bank', 'https://www.axis.bank.in'::text),
+    ('au', 'AU Small Finance Bank Limited', 'AU Bank', 'https://www.au.bank.in'::text),
+    ('yes', 'YES BANK Limited', 'YES BANK', 'https://www.yes.bank.in'::text),
+    ('hsbc', 'The Hongkong and Shanghai Banking Corporation Limited, India', 'HSBC India', 'https://www.hsbc.bank.in'::text),
     ('sbi', 'State Bank of India', 'SBI', 'https://sbi.bank.in'::text),
     ('sbi-card', 'SBI Card', 'SBI Card', 'https://www.sbicard.com'::text),
-    ('kotak-mahindra-bank', 'Kotak Mahindra Bank', 'Kotak', 'https://www.kotak.bank.in'::text),
-    ('idfc-first-bank', 'IDFC FIRST Bank', 'IDFC FIRST', NULL::text),
-    ('indusind-bank', 'IndusInd Bank', 'IndusInd', NULL::text)
+    ('kotak', 'Kotak Mahindra Bank Limited', 'Kotak', 'https://www.kotak.bank.in'::text),
+    ('idfc-first', 'IDFC FIRST Bank Limited', 'IDFC FIRST', NULL::text),
+    ('indusind', 'IndusInd Bank Limited', 'IndusInd', NULL::text)
 ) AS v(id, name, short_name, website)
 WHERE NOT EXISTS (SELECT 1 FROM issuers i WHERE i.id = v.id OR lower(i.name) = lower(v.name));
 
@@ -34,26 +37,26 @@ SELECT v.id,
          ORDER BY (i.id = v.issuer_id) DESC, i.id LIMIT 1),
        v.display_name, v.kind
 FROM (VALUES
-    ('HDFCBK', 'hdfc-bank', 'HDFC Bank', 'HDFC Bank alerts', 'transactional'),
-    ('HDFCBN', 'hdfc-bank', 'HDFC Bank', 'HDFC Bank offers', 'promotional'),
-    ('ICICIT', 'icici-bank', 'ICICI Bank', 'ICICI Bank transactions', 'transactional'),
-    ('ICICIB', 'icici-bank', 'ICICI Bank', 'ICICI Bank', 'transactional'),
-    ('ICICIS', 'icici-bank', 'ICICI Bank', 'ICICI Bank offers', 'promotional'),
-    ('AXISBK', 'axis-bank', 'Axis Bank', 'Axis Bank alerts', 'transactional'),
-    ('AUBANK', 'au-small-finance-bank', 'AU Small Finance Bank', 'AU Small Finance Bank alerts', 'transactional'),
-    ('YESBNK', 'yes-bank', 'Yes Bank', 'Yes Bank alerts', 'transactional'),
-    ('HSBCIN', 'hsbc-india', 'HSBC India', 'HSBC India alerts', 'transactional'),
-    ('HSBCIM', 'hsbc-india', 'HSBC India', 'HSBC India service', 'service'),
+    ('HDFCBK', 'hdfc', 'HDFC Bank Limited', 'HDFC Bank alerts', 'transactional'),
+    ('HDFCBN', 'hdfc', 'HDFC Bank Limited', 'HDFC Bank offers', 'promotional'),
+    ('ICICIT', 'icici', 'ICICI Bank Limited', 'ICICI Bank transactions', 'transactional'),
+    ('ICICIB', 'icici', 'ICICI Bank Limited', 'ICICI Bank', 'transactional'),
+    ('ICICIS', 'icici', 'ICICI Bank Limited', 'ICICI Bank offers', 'promotional'),
+    ('AXISBK', 'axis', 'Axis Bank Limited', 'Axis Bank alerts', 'transactional'),
+    ('AUBANK', 'au', 'AU Small Finance Bank Limited', 'AU Small Finance Bank alerts', 'transactional'),
+    ('YESBNK', 'yes', 'YES BANK Limited', 'Yes Bank alerts', 'transactional'),
+    ('HSBCIN', 'hsbc', 'The Hongkong and Shanghai Banking Corporation Limited, India', 'HSBC India alerts', 'transactional'),
+    ('HSBCIM', 'hsbc', 'The Hongkong and Shanghai Banking Corporation Limited, India', 'HSBC India service', 'service'),
     ('SBIINB', 'sbi', 'State Bank of India', 'SBI alerts', 'transactional'),
     ('CBSSBI', 'sbi', 'State Bank of India', 'SBI core banking', 'transactional'),
     ('ATMSBI', 'sbi', 'State Bank of India', 'SBI debit card and ATM', 'transactional'),
     ('SBIUPI', 'sbi', 'State Bank of India', 'SBI UPI', 'transactional'),
     ('SBICRD', 'sbi-card', 'SBI Card', 'SBI Card alerts', 'transactional'),
-    ('KOTAKB', 'kotak-mahindra-bank', 'Kotak Mahindra Bank', 'Kotak Bank alerts', 'transactional'),
-    ('KOTAKD', 'kotak-mahindra-bank', 'Kotak Mahindra Bank', 'Kotak Bank UPI alerts', 'transactional'),
-    ('IDFCFB', 'idfc-first-bank', 'IDFC FIRST Bank', 'IDFC FIRST Bank alerts', 'transactional'),
-    ('IDFCBK', 'idfc-first-bank', 'IDFC FIRST Bank', 'IDFC FIRST Bank', 'transactional'),
-    ('INDUSB', 'indusind-bank', 'IndusInd Bank', 'IndusInd Bank alerts', 'transactional')
+    ('KOTAKB', 'kotak', 'Kotak Mahindra Bank Limited', 'Kotak Bank alerts', 'transactional'),
+    ('KOTAKD', 'kotak', 'Kotak Mahindra Bank Limited', 'Kotak Bank UPI alerts', 'transactional'),
+    ('IDFCFB', 'idfc-first', 'IDFC FIRST Bank Limited', 'IDFC FIRST Bank alerts', 'transactional'),
+    ('IDFCBK', 'idfc-first', 'IDFC FIRST Bank Limited', 'IDFC FIRST Bank', 'transactional'),
+    ('INDUSB', 'indusind', 'IndusInd Bank Limited', 'IndusInd Bank alerts', 'transactional')
 ) AS v(id, issuer_id, issuer_name, display_name, kind)
 ON CONFLICT (id) DO NOTHING;
 

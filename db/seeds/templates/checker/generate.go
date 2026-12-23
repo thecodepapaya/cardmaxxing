@@ -198,12 +198,15 @@ func BuildSQL(lib *Library) []byte {
 -- senders.json and library/*.json. Do not edit by hand; edit the JSON and
 -- regenerate. Safe to apply more than once.
 --
--- Issuers are inserted only when no issuer with the same id or name exists,
--- so a catalog seed that already created them wins. Senders resolve their
--- issuer by id first, then by name. Templates get their version from the
--- sms_templates_versioning trigger.
+-- Issuers use the catalog seed's ids and exact names (db/seeds/catalog), so
+-- this file and the catalog seed load in either order without duplicates.
+-- An issuer is inserted only when no issuer with the same id or name exists.
+-- Senders resolve their issuer by id first, then by name. Templates get their
+-- version from the sms_templates_versioning trigger.
 
-SET LOCAL standard_conforming_strings = on;
+-- Patterns below are standard strings (backslashes literal). On is the
+-- server default; set it at session level so it also holds under plain psql.
+SET standard_conforming_strings = on;
 
 `)
 	b.WriteString("INSERT INTO issuers (id, name, short_name, website)\nSELECT v.id, v.name, v.short_name, v.website\nFROM (VALUES\n")

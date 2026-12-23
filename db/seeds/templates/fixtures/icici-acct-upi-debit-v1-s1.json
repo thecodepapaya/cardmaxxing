@@ -175,9 +175,9 @@
   ],
   "sender": "ICICIB",
   "received_at": "2026-12-10T18:34:00+05:30",
-  "sms": "ICICI Bank Acct XX051 debited for Rs 180.00 on 10-Dec-26; SAMPLE TIFFIN CENTRE credited. UPI:612345678901. Call 18000000000 for dispute. SMS BLOCK 051 to 9000000000. 06:33 PM",
+  "sms": "ICICI Bank Acct XX123 debited for Rs 180.00 on 10-Dec-26; SAMPLE TIFFIN CENTRE credited. UPI:612345678901. Call 18000000000 for dispute. SMS BLOCK 123 to 9000000000. 06:30 PM",
   "expected": {
-    "canonical_text": "ICICI Bank Acct XX051 debited for Rs 180.00 on 10-Dec-26; SAMPLE TIFFIN CENTRE credited. UPI:612345678901. Call 18000000000 for dispute. SMS BLOCK 051 to 9000000000. 06:33 PM",
+    "canonical_text": "ICICI Bank Acct XX123 debited for Rs 180.00 on 10-Dec-26; SAMPLE TIFFIN CENTRE credited. UPI:612345678901. Call 18000000000 for dispute. SMS BLOCK 123 to 9000000000. 06:30 PM",
     "normalized_sender": "ICICIB",
     "attempts": [
       {
@@ -209,7 +209,7 @@
       "rail": "upi",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "051",
+        "account_suffix": "123",
         "amount": 18000,
         "merchant": "SAMPLE TIFFIN CENTRE",
         "txn_date": "2026-12-10",

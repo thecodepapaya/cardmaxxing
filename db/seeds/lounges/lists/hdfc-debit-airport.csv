@@ -4,9 +4,9 @@ ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,ca
 4,Travel Club,Terminal 2,airport,MAA,Chennai,Chennai,T2,international,Travel Club Lounge - T2 Terminal,name,the only Travel Club lounge any list places in Chennai T2
 5,Encalm Lounge,Terminal 1,airport,HYD,Hyderabad,Hyderabad,T1,international,,,
 6,Encalm lounge,Terminal 1,airport,HYD,Hyderabad,Hyderabad,T1,domestic,,,
-7,Travel Club Lounge,Terminal 1,airport,CCU,Kolkata,Kolkata,T1,domestic,Travel Club Lounge Domestic,name,
+7,Travel Club Lounge,Terminal 1,airport,CCU,Kolkata,Kolkata,T1,domestic,Travel Club Lounge Domestic,name,"matched to the lounge the Visa list calls Travel Club Lounge Domestic (same airport, terminal and zone)"
 8,Adani East Lounge,Terminal 2,airport,BOM,Mumbai,Mumbai,T2,international,,,
 9,Adani Lounge,Terminal 2,airport,BOM,Mumbai,Mumbai,T2,domestic,,,
-10,Adani Lounge,Terminal 1,airport,NMI,Navi Mumbai International Airport,Navi Mumbai,,domestic,,terminal,"the Visa list gives no terminal number for Navi Mumbai's Adani Lounge; kept with no terminal so it merges with the Visa listing"
+10,Adani Lounge,Terminal 1,airport,NMI,Navi Mumbai International Airport,Navi Mumbai,,domestic,,terminal,the Visa list gives no terminal number for Navi Mumbai's Adani Lounge; kept with no terminal so it merges with the Visa listing
 11,Encalm Lounge,Terminal 3,airport,DEL,New Delhi,New Delhi,T3,international,,,
-12,Encalm Lounge,Terminal 3,airport,DEL,New Delhi,New Delhi,T3,domestic,,,"no position given; matched to the T3 domestic departure lounge (Visa DEL03)"
+12,Encalm Lounge,Terminal 3,airport,DEL,New Delhi,New Delhi,T3,domestic,,,no position given; matched to the T3 domestic departure lounge (Visa DEL03)

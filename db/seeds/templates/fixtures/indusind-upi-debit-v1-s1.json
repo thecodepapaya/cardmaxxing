@@ -197,9 +197,9 @@
   ],
   "sender": "AD-INDUSB-S",
   "received_at": "2026-12-10T10:00:00+05:30",
-  "sms": "A/c *XX1234 debited by Rs 1234.00 towards sample.payee@icici. RRN: 610048500000. Not You? call 18000000000- IndusInd Bank.",
+  "sms": "A/c *XX1234 debited by Rs 1234.00 towards sample.payee@icici. RRN: 612345678909. Not You? call 18000000000- IndusInd Bank.",
   "expected": {
-    "canonical_text": "A/c *XX1234 debited by Rs 1234.00 towards sample.payee@icici. RRN: 610048500000. Not You? call 18000000000- IndusInd Bank.",
+    "canonical_text": "A/c *XX1234 debited by Rs 1234.00 towards sample.payee@icici. RRN: 612345678909. Not You? call 18000000000- IndusInd Bank.",
     "normalized_sender": "INDUSB",
     "attempts": [
       {
@@ -237,7 +237,7 @@
       "fields": {
         "account_suffix": "1234",
         "amount": 123400,
-        "upi_ref": "610048500000",
+        "upi_ref": "612345678909",
         "vpa": "sample.payee@icici"
       }
     }

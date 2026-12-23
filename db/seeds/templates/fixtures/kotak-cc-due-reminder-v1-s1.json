@@ -108,9 +108,9 @@
   ],
   "sender": "JD-KOTAKB-S",
   "received_at": "2027-01-08T09:00:00+05:30",
-  "sms": "Payment of INR 1577 on Kotak Credit Card xx2222 is due on 13-01-27. Min due: INR 100. Tap to pay: https://example.invalid/pay Ignore if paid",
+  "sms": "Payment of INR 1500 on Kotak Credit Card xx2222 is due on 13-01-27. Min due: INR 100. Tap to pay: https://example.invalid/pay Ignore if paid",
   "expected": {
-    "canonical_text": "Payment of INR 1577 on Kotak Credit Card xx2222 is due on 13-01-27. Min due: INR 100. Tap to pay: https://example.invalid/pay Ignore if paid",
+    "canonical_text": "Payment of INR 1500 on Kotak Credit Card xx2222 is due on 13-01-27. Min due: INR 100. Tap to pay: https://example.invalid/pay Ignore if paid",
     "normalized_sender": "KOTAKB",
     "attempts": [
       {
@@ -137,7 +137,7 @@
         "card_last4": "2222",
         "due_date": "2027-01-13",
         "minimum_due": 10000,
-        "total_due": 157700
+        "total_due": 150000
       }
     }
   }

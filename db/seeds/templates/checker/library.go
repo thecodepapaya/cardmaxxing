@@ -256,7 +256,20 @@ func checkSampleText(s *Sample, errs *problems) {
 	// numbers; samples use only obviously fake ones.
 	for _, run := range regexp.MustCompile(`[0-9]{10,}`).FindAllString(s.SMS, -1) {
 		if !fakeNumber(run) {
-			errs.add("%s: number %s does not look synthetic (use 18000000000, 9000000000 or a 6xxxxxxxxxxx reference)", name, run)
+			errs.add("%s: number %s does not look synthetic (use 18000000000, 9000000000, or a reference 6123456789NN or 600000NNNNNN)", name, run)
+		}
+	}
+	// Card and account digits, masked in the text or captured as fields, come
+	// only from the approved fake list, so digits copied from a real message
+	// (or someone else's test data) cannot slip in.
+	for _, m := range maskedDigitsRe.FindAllStringSubmatch(s.SMS, -1) {
+		if !fakeDigits(m[1]) {
+			errs.add("%s: masked digits %s are not on the approved fake list (%s)", name, m[0], fakeDigitsHelp)
+		}
+	}
+	for _, k := range []string{"card_last4", "account_suffix"} {
+		if v, ok := s.Fields[k].(string); ok && !fakeDigits(v) {
+			errs.add("%s: %s %q is not on the approved fake list (%s)", name, k, v, fakeDigitsHelp)
 		}
 	}
 	if s.TemplateID == nil && s.Fields != nil {
@@ -267,8 +280,10 @@ func checkSampleText(s *Sample, errs *problems) {
 	}
 }
 
-// fakeNumber accepts the synthetic shapes the samples use: helplines and
-// phones that are a digit followed by zeros, and references starting with 6.
+// fakeNumber accepts only explicit synthetic shapes: helplines and phones
+// that are a digit followed by zeros, and 12-digit references of the form
+// 6123456789NN or 600000NNNNNN. Real UPI RRNs also start with 6, so "starts
+// with 6" alone is not evidence of a fake.
 func fakeNumber(s string) bool {
 	t := strings.TrimPrefix(s, "1")
 	if strings.Trim(t[1:], "0") == "" {
@@ -277,5 +292,26 @@ func fakeNumber(s string) bool {
 	if s == "08000000000" {
 		return true
 	}
-	return s[0] == '6' && len(s) == 12
+	return fakeRefRe.MatchString(s)
+}
+
+var (
+	fakeRefRe      = regexp.MustCompile(`^(?:6123456789[0-9]{2}|600000[0-9]{6})$`)
+	maskedDigitsRe = regexp.MustCompile(`[xX*]+([0-9]{2,})`)
+	// fakeDigitList is the approved list of card and account digit runs that
+	// are not simply a run of "1234567890".
+	fakeDigitList = map[string]bool{
+		"001": true, "042": true, "111": true, "321": true, "0042": true, "1111": true, "2222": true,
+		"3333": true, "9999": true, "2468": true, "4321": true, "4821": true, "7788": true,
+	}
+)
+
+const fakeDigitsHelp = "a run of 1234567890 such as 1234 or 5678, or one of 001 042 111 321 0042 1111 2222 3333 9999 2468 4321 4821 7788"
+
+// fakeDigits reports whether a card or account digit run is an approved fake.
+func fakeDigits(s string) bool {
+	if len(s) < 2 || len(s) > 6 {
+		return false
+	}
+	return fakeDigitList[s] || strings.Contains("1234567890", s)
 }

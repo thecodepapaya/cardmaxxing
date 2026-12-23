@@ -44,9 +44,9 @@
   ],
   "sender": "CP-YESBNK-S",
   "received_at": "2026-12-24T18:18:00+05:30",
-  "sms": "INR 404.36 spent on YES BANK Card X3349 @UPI_SAMPLE FUEL STATION 24-12-2026 06:17:25 pm. Avl Lmt INR 211,476.24. SMS BLKCC 3349 to 9000000000 if not you",
+  "sms": "INR 400.00 spent on YES BANK Card X1234 @UPI_SAMPLE FUEL STATION 24-12-2026 06:15:00 pm. Avl Lmt INR 200,000.00. SMS BLKCC 1234 to 9000000000 if not you",
   "expected": {
-    "canonical_text": "INR 404.36 spent on YES BANK Card X3349 @UPI_SAMPLE FUEL STATION 24-12-2026 06:17:25 pm. Avl Lmt INR 211,476.24. SMS BLKCC 3349 to 9000000000 if not you",
+    "canonical_text": "INR 400.00 spent on YES BANK Card X1234 @UPI_SAMPLE FUEL STATION 24-12-2026 06:15:00 pm. Avl Lmt INR 200,000.00. SMS BLKCC 1234 to 9000000000 if not you",
     "normalized_sender": "YESBNK",
     "attempts": [
       {
@@ -62,12 +62,12 @@
       "rail": "upi",
       "funding_source": "credit_card",
       "fields": {
-        "amount": 40436,
-        "available_limit": 21147624,
-        "card_last4": "3349",
+        "amount": 40000,
+        "available_limit": 20000000,
+        "card_last4": "1234",
         "merchant": "SAMPLE FUEL STATION",
         "txn_date": "2026-12-24",
-        "txn_time": "18:17:25"
+        "txn_time": "18:15:00"
       }
     }
   }

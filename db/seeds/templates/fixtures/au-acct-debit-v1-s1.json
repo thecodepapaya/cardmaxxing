@@ -65,9 +65,9 @@
   ],
   "sender": "VM-AUBANK",
   "received_at": "2026-12-01T09:00:00+05:30",
-  "sms": "Debited INR 165.00 from A/c X7013 on 01-DEC-2026\n",
+  "sms": "Debited INR 1,249.00 from A/c X1234 on 01-DEC-2026\n",
   "expected": {
-    "canonical_text": "Debited INR 165.00 from A/c X7013 on 01-DEC-2026",
+    "canonical_text": "Debited INR 1,249.00 from A/c X1234 on 01-DEC-2026",
     "normalized_sender": "AUBANK",
     "attempts": [
       {
@@ -87,8 +87,8 @@
       "rail": "other",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "7013",
-        "amount": 16500,
+        "account_suffix": "1234",
+        "amount": 124900,
         "txn_date": "2026-12-01"
       }
     }

@@ -107,9 +107,9 @@
   ],
   "sender": "VM-YESBNK-S",
   "received_at": "2026-12-23T11:52:00+05:30",
-  "sms": "INR 1,024.00 spent on YES BANK Card X3349 @SAMPLE PHARMACY 23-12-2026 11:51:19 am. Avl Lmt INR 210,452.24. SMS BLKCC 3349 to 9000000000 if not you",
+  "sms": "INR 1,000.00 spent on YES BANK Card X1234 @SAMPLE PHARMACY 23-12-2026 11:45:00 am. Avl Lmt INR 210,000.00. SMS BLKCC 1234 to 9000000000 if not you",
   "expected": {
-    "canonical_text": "INR 1,024.00 spent on YES BANK Card X3349 @SAMPLE PHARMACY 23-12-2026 11:51:19 am. Avl Lmt INR 210,452.24. SMS BLKCC 3349 to 9000000000 if not you",
+    "canonical_text": "INR 1,000.00 spent on YES BANK Card X1234 @SAMPLE PHARMACY 23-12-2026 11:45:00 am. Avl Lmt INR 210,000.00. SMS BLKCC 1234 to 9000000000 if not you",
     "normalized_sender": "YESBNK",
     "attempts": [
       {
@@ -133,12 +133,12 @@
       "rail": "card",
       "funding_source": "credit_card",
       "fields": {
-        "amount": 102400,
-        "available_limit": 21045224,
-        "card_last4": "3349",
+        "amount": 100000,
+        "available_limit": 21000000,
+        "card_last4": "1234",
         "merchant": "SAMPLE PHARMACY",
         "txn_date": "2026-12-23",
-        "txn_time": "11:51:19"
+        "txn_time": "11:45:00"
       }
     }
   }

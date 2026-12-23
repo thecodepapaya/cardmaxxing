@@ -335,9 +335,9 @@
   ],
   "sender": "JM-ICICIT-S",
   "received_at": "2026-12-06T20:00:00+05:30",
-  "sms": "123456 is One-Time Password for INR 478.00 transaction towards SAMPLE MERCHANT using ICICI Bank Card XX5678. OTPs are SECRET. DO NOT disclose",
+  "sms": "123456 is One-Time Password for INR 450.00 transaction towards SAMPLE MERCHANT using ICICI Bank Card XX5678. OTPs are SECRET. DO NOT disclose",
   "expected": {
-    "canonical_text": "123456 is One-Time Password for INR 478.00 transaction towards SAMPLE MERCHANT using ICICI Bank Card XX5678. OTPs are SECRET. DO NOT disclose",
+    "canonical_text": "123456 is One-Time Password for INR 450.00 transaction towards SAMPLE MERCHANT using ICICI Bank Card XX5678. OTPs are SECRET. DO NOT disclose",
     "normalized_sender": "ICICIT",
     "attempts": [
       {

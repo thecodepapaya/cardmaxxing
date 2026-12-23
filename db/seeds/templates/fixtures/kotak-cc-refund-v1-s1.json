@@ -140,9 +140,9 @@
   ],
   "sender": "JD-KOTAKB-S",
   "received_at": "2026-12-17T10:00:00+05:30",
-  "sms": "INR 2 from Airport Lounge refunded to your Kotak Credit Card x8848 on 17-Dec-2026. Opted for EMI? Please call 18000000000 to cancel.",
+  "sms": "INR 5 from Airport Lounge refunded to your Kotak Credit Card x7788 on 17-Dec-2026. Opted for EMI? Please call 18000000000 to cancel.",
   "expected": {
-    "canonical_text": "INR 2 from Airport Lounge refunded to your Kotak Credit Card x8848 on 17-Dec-2026. Opted for EMI? Please call 18000000000 to cancel.",
+    "canonical_text": "INR 5 from Airport Lounge refunded to your Kotak Credit Card x7788 on 17-Dec-2026. Opted for EMI? Please call 18000000000 to cancel.",
     "normalized_sender": "KOTAKB",
     "attempts": [
       {
@@ -170,8 +170,8 @@
       "rail": "card",
       "funding_source": "credit_card",
       "fields": {
-        "amount": 200,
-        "card_last4": "8848",
+        "amount": 500,
+        "card_last4": "7788",
         "merchant": "Airport Lounge",
         "txn_date": "2026-12-17"
       }

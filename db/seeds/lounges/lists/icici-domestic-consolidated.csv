@@ -5,35 +5,35 @@ ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,ca
 4,Adani lounge - Premium Loyalty,Terminal 1,airport,AMD,Ahmedabad,Ahmedabad,T1,domestic,,,kept separate from the Visa list's Adani Lounge (AMD01): nothing says they are the same room
 5,Adani Lounge,Terminal 2,airport,AMD,Ahmedabad,Ahmedabad,T2,domestic,,,
 6,Zesto Lounge,Terminal 1,airport,IXD,Prayagraj Airport,Allahabad,,domestic,Zesto Execustive Lounge,terminal;name,"merged with the Visa list's only Prayagraj lounge (Zesto, listed there with no terminal number); the list's city is Allahabad, airport code IXD assigned by us"
-7,Primus Lounge,Terminal 1,airport,ATQ,Sri Guru Ram Dass Jee International Airport,Amritsar,,domestic,,terminal,"the Visa lists give no terminal number for Amritsar; kept with no terminal so it merges with the Visa listing"
+7,Primus Lounge,Terminal 1,airport,ATQ,Sri Guru Ram Dass Jee International Airport,Amritsar,,domestic,,terminal,the Visa lists give no terminal number for Amritsar; kept with no terminal so it merges with the Visa listing
 8,Airr Lounge,Main Terminal,airport,ATQ,Sri Guru Ram Dass Jee International Airport,Amritsar,,international,The Airr Lounge,,
 9,Casual Dining Restaurant,Main Terminal,airport,AYJ,Maharshi Valmiki International Airport,Ayodhya,,domestic,,,
 10,* 080 VIP Lounge,Terminal 2,airport,BLR,Bengaluru,Bengaluru,T2,international,080 VIP Lounge,,"starred in the list: complimentary only for the Diamant, Emeralde Private Metal and Times Black cards"
 11,* 080 VIP Lounge,Terminal 2,airport,BLR,Bengaluru,Bengaluru,T2,domestic,080 VIP Lounge,,"starred in the list: complimentary only for the Diamant, Emeralde Private Metal and Times Black cards"
 12,* 080 VIP Lounge,Terminal 1,airport,BLR,Bengaluru,Bengaluru,T1,domestic,080 VIP Lounge,,"starred in the list: complimentary only for the Diamant, Emeralde Private Metal and Times Black cards"
 13,080 Lounge,Terminal 2,airport,BLR,Bengaluru,Bengaluru,T2,domestic,080 Domestic Lounge,name,"matched to the Visa list's 080 Domestic Lounge (BLR9), the only 080 domestic lounge the Visa list has in T2"
-14,080 Lounge - West PH 1,Terminal 1,airport,BLR,Bengaluru,Bengaluru,T1,domestic,080 Domestic Lounge - West PH 1,name,
-15,080 Lounge - West PH 2,Terminal 1,airport,BLR,Bengaluru,Bengaluru,T1,domestic,080 Domestic Lounge - West PH 2,name,
-16,080 Lounge - East,Terminal 1,airport,BLR,Bengaluru,Bengaluru,T1,domestic,080 Domestic Lounge - East,name,
+14,080 Lounge - West PH 1,Terminal 1,airport,BLR,Bengaluru,Bengaluru,T1,domestic,080 Domestic Lounge - West PH 1,name,"matched to the lounge the Visa list calls 080 Domestic Lounge - West PH 1 (same airport, terminal and zone)"
+15,080 Lounge - West PH 2,Terminal 1,airport,BLR,Bengaluru,Bengaluru,T1,domestic,080 Domestic Lounge - West PH 2,name,"matched to the lounge the Visa list calls 080 Domestic Lounge - West PH 2 (same airport, terminal and zone)"
+16,080 Lounge - East,Terminal 1,airport,BLR,Bengaluru,Bengaluru,T1,domestic,080 Domestic Lounge - East,name,"matched to the lounge the Visa list calls 080 Domestic Lounge - East (same airport, terminal and zone)"
 17,080 Lounge,Terminal 2,airport,BLR,Bengaluru,Bengaluru,T2,international,080 International Lounge,name,"matched to the Visa list's 080 International Lounge (BLR10), the only 080 international lounge the Visa list has"
-18,Primus Lounge,Terminal 1,airport,BHO,Bhopal Raja Bhoj,Bhopal,,domestic,,terminal,"the Visa list gives Domestic Terminal for Bhopal; kept with no terminal so it merges with the Visa listing"
+18,Primus Lounge,Terminal 1,airport,BHO,Bhopal Raja Bhoj,Bhopal,,domestic,,terminal,the Visa list gives Domestic Terminal for Bhopal; kept with no terminal so it merges with the Visa listing
 19,Encalm Lounge,Terminal 1,airport,VTZ,Alluri Sitarama Raju International Airport,Bhogapuram / Visakhapatnam,T1,domestic,Encalm,,airport IATA code VTZ from secondary sources (unverified); see README
 20,Encalm Lounge,Terminal 1,airport,VTZ,Alluri Sitarama Raju International Airport,Bhogapuram / Visakhapatnam,T1,international,Encalm,,airport IATA code VTZ from secondary sources (unverified); see README
 21,O'Vetra Lounge,Terminal 1,airport,BBI,Biju Patnaik International Airport,Bhubaneswar,T1,domestic,O’Vetra Domestic Lounge,name,matched to the Visa list's O’Vetra Domestic Lounge at Bhubaneswar T1
 22,Bird Lounge,Terminal 1,airport,CCJ,Calicut International Airport,Calicut,T1,international,,,"terminal column says Terminal 1, the address says Terminal 2; loaded as the terminal column states; airport code CCJ assigned by us"
 23,Primus Lounge,Main Terminal,airport,IXC,Chandigarh International Airport,Chandigarh,,international,,,
 24,Primus Lounge,Main Terminal,airport,IXC,Chandigarh International Airport,Chandigarh,,domestic,,,
-25,Travel Club Lounge,Terminal 4,airport,MAA,Chennai,Chennai,T4,domestic,Travel Club Lounge - T4 Terminal,name,
-26,Travel Club Lounge,Terminal 2,airport,MAA,Chennai,Chennai,T2,international,Travel Club Lounge - T2 Terminal,name,
-27,Travel Club Lounge A,Terminal 1,airport,MAA,Chennai,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge A,name,
-28,Travel Club Lounge B,Terminal 1,airport,MAA,Chennai,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge B,name,
+25,Travel Club Lounge,Terminal 4,airport,MAA,Chennai,Chennai,T4,domestic,Travel Club Lounge - T4 Terminal,name,"matched to the lounge the Visa list calls Travel Club Lounge - T4 Terminal (same airport, terminal and zone)"
+26,Travel Club Lounge,Terminal 2,airport,MAA,Chennai,Chennai,T2,international,Travel Club Lounge - T2 Terminal,name,"matched to the lounge the Visa list calls Travel Club Lounge - T2 Terminal (same airport, terminal and zone)"
+27,Travel Club Lounge A,Terminal 1,airport,MAA,Chennai,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge A,name,"matched to the lounge the Visa list calls Travel Club Lounge -T1 Lounge A (same airport, terminal and zone)"
+28,Travel Club Lounge B,Terminal 1,airport,MAA,Chennai,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge B,name,"matched to the lounge the Visa list calls Travel Club Lounge -T1 Lounge B (same airport, terminal and zone)"
 29,Earth Lounge,Terminal 3,airport,COK,Cochin International Airport,Cochin,T3,international,,,
 30,Earth Lounge,Terminal 1,airport,COK,Cochin International Airport,Cochin,T1,domestic,,,kept separate from the Visa list's Travel Club Lounge at Kochi T1
 31,Earth Business Lounge,Terminal 3,airport,COK,Cochin International Airport,Cochin,T3,international,,,
 32,Blackberry Lounge,Terminal 1,airport,CJB,Coimbatore International Airport,Coimbatore,,domestic,BlackBerry Restaurant & Bar,terminal;name,"merged with the Visa list's only Coimbatore lounge (BlackBerry Restaurant & Bar, no terminal number)"
-33,Travel Club Lounge,Main Terminal,airport,GOI,Goa International Airport - Dabolim,Dabolim,T1,domestic,Travel Club Lounge Domestic,terminal;name,"the Visa lists give Terminal 1 for the Dabolim Travel Club lounges"
-34,Travel Club Lounge,Main Terminal,airport,GOI,Goa International Airport - Dabolim,Dabolim,T1,international,Travel Club Lounge International,terminal;name,"the Visa lists give Terminal 1 for the Dabolim Travel Club lounges"
-35,Carnations Lounge,Terminal 1,airport,DED,Jolly Grant Airport,Dehradun,,domestic,,terminal,"the Visa list gives no terminal number for Dehradun; kept with no terminal so it merges with the Visa listing"
+33,Travel Club Lounge,Main Terminal,airport,GOI,Goa International Airport - Dabolim,Dabolim,T1,domestic,Travel Club Lounge Domestic,terminal;name,the Visa lists give Terminal 1 for the Dabolim Travel Club lounges
+34,Travel Club Lounge,Main Terminal,airport,GOI,Goa International Airport - Dabolim,Dabolim,T1,international,Travel Club Lounge International,terminal;name,the Visa lists give Terminal 1 for the Dabolim Travel Club lounges
+35,Carnations Lounge,Terminal 1,airport,DED,Jolly Grant Airport,Dehradun,,domestic,,terminal,the Visa list gives no terminal number for Dehradun; kept with no terminal so it merges with the Visa listing
 36,Saptagiri Restaurant,Terminal 1,airport,DIB,Dibrugarh Mohanbari,Dibrugarh,T1,domestic,,,
 37,Flurys,Main Terminal,airport,RDP,Kazi Nazrul Islam Airport,Durgapur,,domestic,,,airport code RDP assigned by us
 38,The Lounge,Terminal 1,airport,GAU,Lokpriya Gopinath Bordoloi International Airport,Guwahati,T1,domestic,The Lounge (Ground Floor),,qualified by the floor given in the address (Ground Floor)
@@ -41,12 +41,12 @@ ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,ca
 40,Paahun Executive Lounge,Main Terminal,airport,GWL,Gwalior Airport,Gwalior,,domestic,,,
 41,Encalm Lounge,Terminal 1,airport,HYD,Hyderabad,Hyderabad,T1,international,,,
 42,Encalm Lounge,Terminal 1,airport,HYD,Hyderabad,Hyderabad,T1,domestic,,,
-43,Primus Lounge,Terminal 1,airport,IDR,Devi Ahilya Bai Holkar Airport,Indore,,domestic,,terminal,"the Visa list gives no terminal number for Indore; kept with no terminal so it merges with the Visa listing"
+43,Primus Lounge,Terminal 1,airport,IDR,Devi Ahilya Bai Holkar Airport,Indore,,domestic,,terminal,the Visa list gives no terminal number for Indore; kept with no terminal so it merges with the Visa listing
 44,The Lounge,Terminal 2,airport,JAI,Jaipur International Airport,Jaipur,T2,domestic,,,
 45,Paahun The Executive Lounge,Terminal 1,airport,IXJ,Jammu Airport,Jammu,,domestic,Paahun - The Executive Lounge and Restaurant,terminal;name,merged with the Visa list's only Jammu lounge (no terminal number there)
-46,Premium Lounge,Terminal 1,airport,JDH,Jodhpur Airport,Jodhpur,,domestic,,terminal,"the Visa list gives no terminal number for Jodhpur; kept with no terminal so it merges with the Visa listing"
-47,Pearl Lounge,Main Terminal,airport,CNN,Kannur International,Kannur,,international,Pearl Lounge International,name,
-48,Pearl Lounge,Main Terminal,airport,CNN,Kannur International,Kannur,,domestic,Pearl Lounge Domestic,name,
+46,Premium Lounge,Terminal 1,airport,JDH,Jodhpur Airport,Jodhpur,,domestic,,terminal,the Visa list gives no terminal number for Jodhpur; kept with no terminal so it merges with the Visa listing
+47,Pearl Lounge,Main Terminal,airport,CNN,Kannur International,Kannur,,international,Pearl Lounge International,name,"matched to the lounge the Visa list calls Pearl Lounge International (same airport, terminal and zone)"
+48,Pearl Lounge,Main Terminal,airport,CNN,Kannur International,Kannur,,domestic,Pearl Lounge Domestic,name,"matched to the lounge the Visa list calls Pearl Lounge Domestic (same airport, terminal and zone)"
 49,Travel Club Lounge,Terminal 2,airport,CCU,Kolkata,Kolkata,T2,international,,,"the Visa and SBI lists place the Kolkata Travel Club lounges in T1; loaded as this list states (T2), so it may duplicate a T1 lounge (see GAPS.md)"
 50,Travel Club Lounge,Terminal 2,airport,CCU,Kolkata,Kolkata,T2,domestic,,,"the Visa and SBI lists place the Kolkata Travel Club lounges in T1; loaded as this list states (T2), so it may duplicate a T1 lounge (see GAPS.md)"
 51,Premium Lounge,Terminal 1,airport,IXL,Kushok Bakula Rimpochee Airport,Leh (Ladakh),T1,domestic,,,airport code IXL assigned by us
@@ -59,8 +59,8 @@ ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,ca
 58,# Travel Club Lounge,Terminal 1c,airport,BOM,Mumbai,Mumbai,T1C,domestic,Travel Club,,"marked # in the list: Travel Club lounge, Mumbai will temporarily cease operations till further notice"
 59,Good Times Bar,Terminal 1B,airport,BOM,Mumbai,Mumbai,T1B,domestic,,,
 60,Adani Silver Lounge,Terminal 1,airport,NMI,Navi Mumbai International Airport,Navi Mumbai,T1,domestic,,,kept separate from the Visa list's Adani Lounge at Navi Mumbai: names differ
-61,Mandarin Lounge,Terminal 1,airport,NAG,Dr. Ambedkar International Airport,Nagpur,,domestic,,terminal,"the Visa list gives no terminal number for Nagpur; kept with no terminal so it merges with the Visa listing"
-62,The Airr Lounge and Bar,Main Terminal,airport,NAG,Dr. Ambedkar International Airport,Nagpur,,domestic,The Airr Lounge,name,
+61,Mandarin Lounge,Terminal 1,airport,NAG,Dr. Ambedkar International Airport,Nagpur,,domestic,,terminal,the Visa list gives no terminal number for Nagpur; kept with no terminal so it merges with the Visa listing
+62,The Airr Lounge and Bar,Main Terminal,airport,NAG,Dr. Ambedkar International Airport,Nagpur,,domestic,The Airr Lounge,name,"matched to the lounge the Visa list calls The Airr Lounge (same airport, terminal and zone)"
 63,Encalm Lounge,Terminal 3,airport,DEL,New Delhi,New Delhi,T3,domestic,,,departure lounge (address: after SHA); matched to Visa DEL03
 64,Encalm Lounge,Terminal 3,airport,DEL,New Delhi,New Delhi,T3,international,,,
 65,Encalm Lounge,Terminal 1,airport,DEL,New Delhi,New Delhi,T1,domestic,,,
@@ -68,7 +68,7 @@ ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,ca
 67,* Prive Lounge,Terminal 1,airport,DEL,New Delhi,New Delhi,T1,domestic,Prive Lounge,,"starred: complimentary only for the Diamant, Emeralde Private Metal and Times Black cards; terminal column says Terminal 1, the address says Domestic Departure T2"
 68,Travel Club Lounge,Main Terminal,airport,DXN,Noida International Airport,Noida,T1,domestic,Travel Club,terminal,the Visa list gives Terminal 1 for the Noida Travel Club lounge
 69,Travel Club Lounge,Main Terminal,airport,DXN,Noida International Airport,Noida,T1,international,Travel Club,terminal,"the Visa list gives Terminal 1 for Noida; the address repeats the domestic lounge's text (Level 0, SHA, Domestic Terminal)"
-70,Uttham Lounge,Terminal 1,airport,PAT,Jayaprakash Narayan,Patna,,domestic,,terminal,"the Visa list gives no terminal number for Patna; kept with no terminal so it merges with the Visa listing"
+70,Uttham Lounge,Terminal 1,airport,PAT,Jayaprakash Narayan,Patna,,domestic,,terminal,the Visa list gives no terminal number for Patna; kept with no terminal so it merges with the Visa listing
 71,Encalm Lounge,Terminal 1,airport,GOX,Manohar International Airport,Pernem,T1,domestic,,,
 72,Encalm Lounge,Terminal 1,airport,GOX,Manohar International Airport,Pernem,T1,international,,,
 73,Uttham Lounge,Terminal 1,airport,IXZ,Veer Savarkar International Airport,Port Blair,T1,domestic,,,airport code IXZ assigned by us
@@ -78,10 +78,10 @@ ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,ca
 77,Earth Lounge,Terminal 1,airport,PNQ,Pune,Pune,T1,international,,,
 78,Airr Lounge,Main Terminal,airport,IXR,Ranchi Birsa Munda,Ranchi,T1,domestic,The Airr Lounge,terminal,the Visa list gives Terminal 1 for the Ranchi Airr lounge
 79,Airr Lounge,Terminal 1,airport,RPR,Swami Vivekanada Airport,Raipur,T1,domestic,The Airr Lounge,,
-80,Take Off Bar and Lounge,Main Terminal,airport,IXB,Bagdogra International Airport,Siliguri,T1,domestic,Take off Bar,terminal,"the Visa list gives Terminal 1 for Bagdogra; the address says International Departure while the terminal type column says Domestic"
-81,Paahun The Executive Lounge,Terminal 1,airport,SXR,Sheikh Ul-Alam International Airport,Srinagar,T1,domestic,,,"domestic here; the Visa list has a lounge of the same name at Srinagar T1 as international"
+80,Take Off Bar and Lounge,Main Terminal,airport,IXB,Bagdogra International Airport,Siliguri,T1,domestic,Take off Bar,terminal,the Visa list gives Terminal 1 for Bagdogra; the address says International Departure while the terminal type column says Domestic
+81,Paahun The Executive Lounge,Terminal 1,airport,SXR,Sheikh Ul-Alam International Airport,Srinagar,T1,domestic,,,domestic here; the Visa list has a lounge of the same name at Srinagar T1 as international
 82,The Lounge,Terminal 2,airport,TRV,Thiruvananthapuram International Airport,Thiruvananthapuram,T2,international,,,
 83,The Lounge,Terminal 1,airport,TRV,Thiruvananthapuram International Airport,Thiruvananthapuram,T1,domestic,,,
-84,O’Vetra Domestic,Terminal 1,airport,TRZ,Tiruchirappalli International Airport,Trichy,T1,domestic,O’Vetra Domestic Departure Lounge,name,
+84,O’Vetra Domestic,Terminal 1,airport,TRZ,Tiruchirappalli International Airport,Trichy,T1,domestic,O’Vetra Domestic Departure Lounge,name,"matched to the lounge the Visa list calls O’Vetra Domestic Departure Lounge (same airport, terminal and zone)"
 85,O’Vetra International,Terminal 1,airport,TRZ,Tiruchirappalli International Airport,Trichy,T1,international,,,"the Visa list places the O’Vetra international lounge in T2; loaded as this list states (T1), so it may duplicate it (see GAPS.md)"
 86,Take Off Bar,Main Terminal,airport,VNS,Lal Bahadur Shastri International Airport,Varanasi,,domestic,Take off Bar and Lounge,,

@@ -88,9 +88,9 @@
   ],
   "sender": "JD-AXISBK-S",
   "received_at": "2026-12-04T13:14:00+05:30",
-  "sms": "INR 209.00 debited from A/c no. XX312225 on SAMPLE GRILL 04-12-2026 13:13:27 IST. Avl bal: INR 10,000.00. Not you? SMS BLOCKCARD XX0023 to 9000000000 - Axis Bank",
+  "sms": "INR 350.00 debited from A/c no. XX123456 on SAMPLE GRILL 04-12-2026 13:00:00 IST. Avl bal: INR 10,000.00. Not you? SMS BLOCKCARD XX4321 to 9000000000 - Axis Bank",
   "expected": {
-    "canonical_text": "INR 209.00 debited from A/c no. XX312225 on SAMPLE GRILL 04-12-2026 13:13:27 IST. Avl bal: INR 10,000.00. Not you? SMS BLOCKCARD XX0023 to 9000000000 - Axis Bank",
+    "canonical_text": "INR 350.00 debited from A/c no. XX123456 on SAMPLE GRILL 04-12-2026 13:00:00 IST. Avl bal: INR 10,000.00. Not you? SMS BLOCKCARD XX4321 to 9000000000 - Axis Bank",
     "normalized_sender": "AXISBK",
     "attempts": [
       {
@@ -110,13 +110,13 @@
       "rail": "card",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "312225",
-        "amount": 20900,
+        "account_suffix": "123456",
+        "amount": 35000,
         "available_balance": 1000000,
-        "card_last4": "0023",
+        "card_last4": "4321",
         "merchant": "SAMPLE GRILL",
         "txn_date": "2026-12-04",
-        "txn_time": "13:13:27"
+        "txn_time": "13:00:00"
       }
     }
   }

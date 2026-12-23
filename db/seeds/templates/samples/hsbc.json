@@ -5,12 +5,12 @@
       "template_id": "hsbc-acct-transfer-credit-v1",
       "sender": "VM-HSBCIN-S",
       "received_at": "2026-11-27T06:34:00+05:30",
-      "sms": "HSBC: A/c 074-260***-006 is credited with INR 5000.00 on 27NOV at 06.33.02 with UTR SAMPH1000000000 as NEFT from SAMP A/c ***6983 of SAMPLE PERSON . Your Avl Bal is INR 15000.50.",
+      "sms": "HSBC: A/c 123-456***-001 is credited with INR 5000.00 on 27NOV at 09.15.00 with UTR SAMPH1000000000 as NEFT from SAMP A/c ***9999 of SAMPLE PERSON . Your Avl Bal is INR 15000.50.",
       "fields": {
-        "account_suffix": "006",
+        "account_suffix": "001",
         "amount": 500000,
         "txn_date": "2026-11-27",
-        "txn_time": "06:33:02",
+        "txn_time": "09:15:00",
         "txn_ref": "SAMPH1000000000",
         "available_balance": 1500050
       },
@@ -20,13 +20,13 @@
       "template_id": "hsbc-acct-payment-v1",
       "sender": "VM-HSBCIN-S",
       "received_at": "2026-12-20T10:00:00+05:30",
-      "sms": "HSBC: INR 1000.50 is paid from account XXXXXX4567 to SAMPLE ELECTRICITY BOARD on 20DEC with ref 622222222222. Your available bal is INR 8000.00.",
+      "sms": "HSBC: INR 1000.50 is paid from account XXXXXX4321 to SAMPLE ELECTRICITY BOARD on 20DEC with ref 612345678906. Your available bal is INR 8000.00.",
       "fields": {
         "amount": 100050,
-        "account_suffix": "4567",
+        "account_suffix": "4321",
         "merchant": "SAMPLE ELECTRICITY BOARD",
         "txn_date": "2026-12-20",
-        "txn_ref": "622222222222",
+        "txn_ref": "612345678906",
         "available_balance": 800000
       },
       "description": ""
@@ -35,11 +35,11 @@
       "template_id": "hsbc-cc-spend-v1",
       "sender": "VM-HSBCIN-S",
       "received_at": "2026-12-15T15:00:00+05:30",
-      "sms": "Your HSBC creditcard xxxxx1234 used at SAMPLE ONLINE MART for INR 305.00 on 15-12-26.",
+      "sms": "Your HSBC creditcard xxxxx1234 used at SAMPLE ONLINE MART for INR 300.00 on 15-12-26.",
       "fields": {
         "card_last4": "1234",
         "merchant": "SAMPLE ONLINE MART",
-        "amount": 30500,
+        "amount": 30000,
         "txn_date": "2026-12-15"
       },
       "description": ""
@@ -48,7 +48,7 @@
       "template_id": null,
       "sender": "VM-HSBCIN-S",
       "received_at": "2026-12-12T12:00:00+05:30",
-      "sms": "Thank you for using HSBC Debit Card XXXXX71xx at SAMPLE FURNITURE . for INR 49.00 on 12-12-26.",
+      "sms": "Thank you for using HSBC Debit Card XXXXX12xx at SAMPLE FURNITURE . for INR 99.00 on 12-12-26.",
       "description": "HSBC debit card alerts mask all but two card digits, so no instrument can be captured (GAPS.md); no template."
     }
   ]

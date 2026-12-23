@@ -175,9 +175,9 @@
   ],
   "sender": "TX-KOTAKB-S",
   "received_at": "2026-12-23T12:00:00+05:30",
-  "sms": "INR 1,999.00 spent on Kotak Credit Card x5236 on 23-DEC-2026 at SAMPLE.SHOP.IN. Avl limit INR 71734.02 Fraud? https://example.invalid/q",
+  "sms": "INR 1,249.00 spent on Kotak Credit Card x7788 on 23-DEC-2026 at SAMPLE.SHOP.IN. Avl limit INR 48751.00 Fraud? https://example.invalid/q",
   "expected": {
-    "canonical_text": "INR 1,999.00 spent on Kotak Credit Card x5236 on 23-DEC-2026 at SAMPLE.SHOP.IN. Avl limit INR 71734.02 Fraud? https://example.invalid/q",
+    "canonical_text": "INR 1,249.00 spent on Kotak Credit Card x7788 on 23-DEC-2026 at SAMPLE.SHOP.IN. Avl limit INR 48751.00 Fraud? https://example.invalid/q",
     "normalized_sender": "KOTAKB",
     "attempts": [
       {
@@ -209,9 +209,9 @@
       "rail": "card",
       "funding_source": "credit_card",
       "fields": {
-        "amount": 199900,
-        "available_limit": 7173402,
-        "card_last4": "5236",
+        "amount": 124900,
+        "available_limit": 4875100,
+        "card_last4": "7788",
         "merchant": "SAMPLE.SHOP.IN",
         "txn_date": "2026-12-23"
       }

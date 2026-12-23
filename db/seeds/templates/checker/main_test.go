@@ -106,6 +106,47 @@ func TestDetectsRealLookingNumber(t *testing.T) {
 	wantProblem(t, problemsFor(t, dir), "does not look synthetic")
 }
 
+func TestDetectsRealLookingReference(t *testing.T) {
+	// A 12-digit number that merely starts with 6, like a real UPI RRN.
+	dir := copyTree(t)
+	edit(t, filepath.Join(dir, "samples", "kotak.json"), "612345678911", "638903921672")
+	wantProblem(t, problemsFor(t, dir), "number 638903921672 does not look synthetic")
+}
+
+func TestDetectsUnapprovedCardDigits(t *testing.T) {
+	dir := copyTree(t)
+	path := filepath.Join(dir, "samples", "kotak.json")
+	edit(t, path, "Kotak Credit Card x7788 on 23-DEC-2026 at UPI", "Kotak Credit Card x5236 on 23-DEC-2026 at UPI")
+	errs := problemsFor(t, dir)
+	wantProblem(t, errs, "masked digits x5236 are not on the approved fake list")
+}
+
+func TestDetectsUnapprovedFieldDigits(t *testing.T) {
+	dir := copyTree(t)
+	edit(t, filepath.Join(dir, "samples", "sbi.json"), "SBI Debit Card 4321", "SBI Debit Card 6021")
+	edit(t, filepath.Join(dir, "samples", "sbi.json"), `"card_last4": "4321"`, `"card_last4": "6021"`)
+	wantProblem(t, problemsFor(t, dir), `card_last4 "6021" is not on the approved fake list`)
+}
+
+func TestIssuersMatchCatalog(t *testing.T) {
+	lib, errs := LoadLibrary(root, validator(t))
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	found, cerrs := CheckCatalogIssuers(&lib.Registry, filepath.Join(root, "..", "catalog", "catalog_seed.json"))
+	if !found {
+		t.Skip("catalog seed not present")
+	}
+	if len(cerrs) > 0 {
+		t.Fatal(cerrs)
+	}
+	// The pre-fix registry used its own ids for catalog banks; that must fail.
+	lib.Registry.Issuers[0].ID = "hdfc-bank"
+	lib.Registry.Issuers[0].Name = "HDFC Bank"
+	_, cerrs = CheckCatalogIssuers(&lib.Registry, filepath.Join(root, "..", "catalog", "catalog_seed.json"))
+	wantProblem(t, cerrs, `"HDFC Bank" is the catalog issuer "hdfc"`)
+}
+
 func TestDetectsTemplateWithoutSample(t *testing.T) {
 	dir := copyTree(t)
 	path := filepath.Join(dir, "samples", "au.json")

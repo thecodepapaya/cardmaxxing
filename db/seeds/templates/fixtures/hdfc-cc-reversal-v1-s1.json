@@ -196,9 +196,9 @@
   ],
   "sender": "AD-HDFCBK-S",
   "received_at": "2026-12-21T05:21:00+05:30",
-  "sms": "Transaction Reversed!On HDFC Bank CREDIT Card xx4821 Amt: Rs.862.16 By SAMPLE ONLINE STORE        000 On 2026-12-21:05:20:26",
+  "sms": "Transaction Reversed!On HDFC Bank CREDIT Card xx4821 Amt: Rs.499.00 By SAMPLE ONLINE STORE        000 On 2026-12-21:10:30:00",
   "expected": {
-    "canonical_text": "Transaction Reversed!On HDFC Bank CREDIT Card xx4821 Amt: Rs.862.16 By SAMPLE ONLINE STORE 000 On 2026-12-21:05:20:26",
+    "canonical_text": "Transaction Reversed!On HDFC Bank CREDIT Card xx4821 Amt: Rs.499.00 By SAMPLE ONLINE STORE 000 On 2026-12-21:10:30:00",
     "normalized_sender": "HDFCBK",
     "attempts": [
       {
@@ -234,11 +234,11 @@
       "rail": "card",
       "funding_source": "credit_card",
       "fields": {
-        "amount": 86216,
+        "amount": 49900,
         "card_last4": "4821",
         "merchant": "SAMPLE ONLINE STORE 000",
         "txn_date": "2026-12-21",
-        "txn_time": "05:20:26"
+        "txn_time": "10:30:00"
       }
     }
   }

@@ -5,13 +5,13 @@
       "template_id": "au-cc-spend-v1",
       "sender": "VM-AUBANK-S",
       "received_at": "2026-12-21T17:50:00+05:30",
-      "sms": "INR 259.90 spent at SAMPLE MESSENGER PREMIUM on AU Bank Credit Card x6610 21-12-2026 05:49:40 PM. Not you? Call 18000000000 or SMS PBLOCK 6610 to 9000000000",
+      "sms": "INR 749.00 spent at SAMPLE MESSENGER PREMIUM on AU Bank Credit Card x4821 21-12-2026 07:15:00 PM. Not you? Call 18000000000 or SMS PBLOCK 4821 to 9000000000",
       "fields": {
-        "amount": 25990,
+        "amount": 74900,
         "merchant": "SAMPLE MESSENGER PREMIUM",
-        "card_last4": "6610",
+        "card_last4": "4821",
         "txn_date": "2026-12-21",
-        "txn_time": "17:49:40"
+        "txn_time": "19:15:00"
       },
       "description": ""
     },
@@ -19,10 +19,10 @@
       "template_id": "au-acct-debit-v1",
       "sender": "VM-AUBANK",
       "received_at": "2026-12-01T09:00:00+05:30",
-      "sms": "Debited INR 165.00 from A/c X7013 on 01-DEC-2026\n",
+      "sms": "Debited INR 1,249.00 from A/c X1234 on 01-DEC-2026\n",
       "fields": {
-        "amount": 16500,
-        "account_suffix": "7013",
+        "amount": 124900,
+        "account_suffix": "1234",
         "txn_date": "2026-12-01"
       },
       "description": ""
@@ -31,10 +31,10 @@
       "template_id": "au-acct-debit-v1",
       "sender": "VM-AUBANK-S",
       "received_at": "2026-12-12T09:00:00+05:30",
-      "sms": "Dr INR 10.00 - AU A/c X4541 12-DEC-2026\n",
+      "sms": "Dr INR 25.00 - AU A/c X1111 12-DEC-2026\n",
       "fields": {
-        "amount": 1000,
-        "account_suffix": "4541",
+        "amount": 2500,
+        "account_suffix": "1111",
         "txn_date": "2026-12-12"
       },
       "description": "Shortest variant."
@@ -43,10 +43,10 @@
       "template_id": "au-acct-credit-v1",
       "sender": "VM-AUBANK-S",
       "received_at": "2026-12-12T09:00:00+05:30",
-      "sms": "Cr INR 5,000.00 to A/c X4541 12-DEC-2026\n",
+      "sms": "Cr INR 5,000.00 to A/c X1111 12-DEC-2026\n",
       "fields": {
         "amount": 500000,
-        "account_suffix": "4541",
+        "account_suffix": "1111",
         "txn_date": "2026-12-12"
       },
       "description": ""

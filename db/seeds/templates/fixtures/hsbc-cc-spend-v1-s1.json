@@ -115,9 +115,9 @@
   ],
   "sender": "VM-HSBCIN-S",
   "received_at": "2026-12-15T15:00:00+05:30",
-  "sms": "Your HSBC creditcard xxxxx1234 used at SAMPLE ONLINE MART for INR 305.00 on 15-12-26.",
+  "sms": "Your HSBC creditcard xxxxx1234 used at SAMPLE ONLINE MART for INR 300.00 on 15-12-26.",
   "expected": {
-    "canonical_text": "Your HSBC creditcard xxxxx1234 used at SAMPLE ONLINE MART for INR 305.00 on 15-12-26.",
+    "canonical_text": "Your HSBC creditcard xxxxx1234 used at SAMPLE ONLINE MART for INR 300.00 on 15-12-26.",
     "normalized_sender": "HSBCIN",
     "attempts": [
       {
@@ -141,7 +141,7 @@
       "rail": "card",
       "funding_source": "credit_card",
       "fields": {
-        "amount": 30500,
+        "amount": 30000,
         "card_last4": "1234",
         "merchant": "SAMPLE ONLINE MART",
         "txn_date": "2026-12-15"

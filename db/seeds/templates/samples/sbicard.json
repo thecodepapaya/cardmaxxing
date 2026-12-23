@@ -31,11 +31,11 @@
       "template_id": "sbicard-payment-received-v1",
       "sender": "JD-SBICRD-S",
       "received_at": "2026-12-16T10:00:00+05:30",
-      "sms": "Your payment of Rs.1,644.55 has been credited to your SBI Credit Card ending with 5667. Your available limit is Rs.48,355.45.",
+      "sms": "Your payment of Rs.1,500.00 has been credited to your SBI Credit Card ending with 5678. Your available limit is Rs.48,500.00.",
       "fields": {
-        "amount": 164455,
-        "card_last4": "5667",
-        "available_limit": 4835545
+        "amount": 150000,
+        "card_last4": "5678",
+        "available_limit": 4850000
       },
       "description": ""
     },

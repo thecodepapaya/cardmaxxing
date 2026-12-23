@@ -100,9 +100,9 @@
   ],
   "sender": "VM-AUBANK-S",
   "received_at": "2026-12-21T17:50:00+05:30",
-  "sms": "INR 259.90 spent at SAMPLE MESSENGER PREMIUM on AU Bank Credit Card x6610 21-12-2026 05:49:40 PM. Not you? Call 18000000000 or SMS PBLOCK 6610 to 9000000000",
+  "sms": "INR 749.00 spent at SAMPLE MESSENGER PREMIUM on AU Bank Credit Card x4821 21-12-2026 07:15:00 PM. Not you? Call 18000000000 or SMS PBLOCK 4821 to 9000000000",
   "expected": {
-    "canonical_text": "INR 259.90 spent at SAMPLE MESSENGER PREMIUM on AU Bank Credit Card x6610 21-12-2026 05:49:40 PM. Not you? Call 18000000000 or SMS PBLOCK 6610 to 9000000000",
+    "canonical_text": "INR 749.00 spent at SAMPLE MESSENGER PREMIUM on AU Bank Credit Card x4821 21-12-2026 07:15:00 PM. Not you? Call 18000000000 or SMS PBLOCK 4821 to 9000000000",
     "normalized_sender": "AUBANK",
     "attempts": [
       {
@@ -126,11 +126,11 @@
       "rail": "card",
       "funding_source": "credit_card",
       "fields": {
-        "amount": 25990,
-        "card_last4": "6610",
+        "amount": 74900,
+        "card_last4": "4821",
         "merchant": "SAMPLE MESSENGER PREMIUM",
         "txn_date": "2026-12-21",
-        "txn_time": "17:49:40"
+        "txn_time": "19:15:00"
       }
     }
   }

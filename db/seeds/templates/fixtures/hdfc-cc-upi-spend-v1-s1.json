@@ -327,9 +327,9 @@
   ],
   "sender": "AD-HDFCBK-S",
   "received_at": "2026-12-14T10:00:00+05:30",
-  "sms": "Sent Rs.35.00\nFrom HDFC Bank Card x7788\nTo SAMPLE TEA STALL\nOn 14/12/26\nRef 634512345678\nNot You?\nCall 18000000000/SMS BLOCK CC 7788 to 9000000000",
+  "sms": "Sent Rs.35.00\nFrom HDFC Bank Card x7788\nTo SAMPLE TEA STALL\nOn 14/12/26\nRef 612345678903\nNot You?\nCall 18000000000/SMS BLOCK CC 7788 to 9000000000",
   "expected": {
-    "canonical_text": "Sent Rs.35.00 From HDFC Bank Card x7788 To SAMPLE TEA STALL On 14/12/26 Ref 634512345678 Not You? Call 18000000000/SMS BLOCK CC 7788 to 9000000000",
+    "canonical_text": "Sent Rs.35.00 From HDFC Bank Card x7788 To SAMPLE TEA STALL On 14/12/26 Ref 612345678903 Not You? Call 18000000000/SMS BLOCK CC 7788 to 9000000000",
     "normalized_sender": "HDFCBK",
     "attempts": [
       {
@@ -385,7 +385,7 @@
         "card_last4": "7788",
         "merchant": "SAMPLE TEA STALL",
         "txn_date": "2026-12-14",
-        "upi_ref": "634512345678"
+        "upi_ref": "612345678903"
       }
     }
   }
