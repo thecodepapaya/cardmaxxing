@@ -37,6 +37,8 @@ data class CycleRow(
     val confidenceLevel: ConfidenceLevel = ConfidenceLevel.NoData,
     /** "High confidence", "Set by you", ... */
     val confidenceLabel: String = "",
+    /** "5th", or "Unknown". */
+    val statementDayShort: String = "Unknown",
 )
 
 /** Overall state of the template and catalog sync, which decides the glyph and colour of the Updates card. */
@@ -120,6 +122,7 @@ object SettingsPresenter {
                     ConfidenceLevel.Low -> "Low confidence"
                     ConfidenceLevel.NoData -> "No data yet"
                 },
+                statementDayShort = day?.let { Format.ordinalDay(it) } ?: "Unknown",
             )
         }
     }
@@ -140,7 +143,7 @@ object SettingsPresenter {
             running = s.running,
             health = health,
             headline = when (health) {
-                SyncHealth.Checking -> "Checking for updates"
+                SyncHealth.Checking -> "Looking for new cards and formats"
                 SyncHealth.Failed -> "Couldn't check for updates"
                 SyncHealth.NoCatalog -> "Card catalog not downloaded yet"
                 SyncHealth.NeverChecked -> "Not checked yet"
@@ -149,7 +152,7 @@ object SettingsPresenter {
             detail = when (health) {
                 SyncHealth.Failed -> "${s.lastError?.trimEnd('.')}. Nothing on this phone was lost."
                 SyncHealth.NoCatalog -> "Card names and benefits appear once it downloads. Needs an internet connection."
-                SyncHealth.Checking -> "Card catalog and SMS formats"
+                SyncHealth.Checking -> null
                 SyncHealth.NeverChecked -> "Card catalog and SMS formats are checked once a day."
                 SyncHealth.UpToDate -> null
             },

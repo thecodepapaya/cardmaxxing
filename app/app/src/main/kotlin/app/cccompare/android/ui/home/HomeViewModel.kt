@@ -3,28 +3,55 @@ package app.cccompare.android.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.cccompare.android.ui.source.UiEnv
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 
 class HomeViewModel(private val env: UiEnv) : ViewModel() {
     private val s = env.source
 
-    val state: StateFlow<HomeUiState> = combine(
-        s.catalog, s.instruments, s.events, s.balances, s.billingCycles, s.entitlements, s.reviewQueue,
-    ) { a ->
-        @Suppress("UNCHECKED_CAST")
-        HomePresenter.build(
-            catalog = a[0] as app.cccompare.core.model.catalog.CatalogSnapshot?,
-            instruments = a[1] as List<app.cccompare.core.model.Instrument>,
-            events = a[2] as List<app.cccompare.core.model.Event>,
-            balances = a[3] as List<app.cccompare.core.model.BalanceEstimate>,
-            cycles = a[4] as List<app.cccompare.core.model.BillingCycleEstimate>,
-            entitlements = a[5] as app.cccompare.core.model.EntitlementState?,
-            reviewCount = (a[6] as List<*>).size,
-            now = env.now(),
-            today = env.today(),
-        )
+    /** Bumped by [retry] to resubscribe to the sources after a failure. */
+    private val attempt = MutableStateFlow(0)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val state: StateFlow<HomeUiState> = attempt.flatMapLatest { n ->
+        combine(
+            s.catalog, s.instruments, s.events, s.balances, s.billingCycles, s.entitlements, s.reviewQueue,
+        ) { a ->
+            @Suppress("UNCHECKED_CAST")
+            HomePresenter.build(
+                catalog = a[0] as app.cccompare.core.model.catalog.CatalogSnapshot?,
+                instruments = a[1] as List<app.cccompare.core.model.Instrument>,
+                events = a[2] as List<app.cccompare.core.model.Event>,
+                balances = a[3] as List<app.cccompare.core.model.BalanceEstimate>,
+                cycles = a[4] as List<app.cccompare.core.model.BillingCycleEstimate>,
+                entitlements = a[5] as app.cccompare.core.model.EntitlementState?,
+                reviewCount = (a[6] as List<*>).size,
+                now = env.now(),
+                today = env.today(),
+            )
+        }
+            // A retry shows the skeleton again rather than leaving the error on screen.
+            .onStart { if (n > 0) emit(HomeUiState()) }
+            .catch { e ->
+                if (e is CancellationException) throw e
+                emit(HomeUiState(loading = false, error = LOAD_ERROR))
+            }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
+
+    /** Reloads after an error. */
+    fun retry() {
+        attempt.value += 1
+    }
+
+    companion object {
+        const val LOAD_ERROR = "Home could not load. Your messages and cards are safe on this phone."
+    }
 }

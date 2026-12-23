@@ -1,5 +1,6 @@
 package app.cccompare.android.ui.spend
 
+import androidx.compose.runtime.Immutable
 import app.cccompare.android.ui.common.Ledger
 import app.cccompare.android.ui.common.Names
 import app.cccompare.android.ui.format.Format
@@ -7,6 +8,7 @@ import app.cccompare.core.model.DateWindow
 import app.cccompare.core.model.Event
 import app.cccompare.core.model.Instrument
 import app.cccompare.core.model.InstrumentId
+import app.cccompare.core.model.InstrumentKind
 import app.cccompare.core.model.Paise
 import app.cccompare.core.model.Rail
 import app.cccompare.core.model.Refund
@@ -14,12 +16,16 @@ import app.cccompare.core.model.Spend
 import app.cccompare.core.model.catalog.CatalogSnapshot
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
 
-enum class SpendPeriod(val label: String) {
-    THIS_MONTH("This month"),
-    LAST_MONTH("Last month"),
-    LAST_3_MONTHS("Last 3 months"),
-    THIS_YEAR("This year"),
+enum class SpendPeriod(val label: String, /** Hero label: "Spent this month". */ val heroLabel: String) {
+    THIS_MONTH("This month", "Spent this month"),
+    LAST_MONTH("Last month", "Spent last month"),
+    LAST_3_MONTHS("Last 3 months", "Spent in the last 3 months"),
+    THIS_YEAR("This year", "Spent this year"),
     ;
 
     fun window(today: LocalDate): DateWindow {
@@ -41,10 +47,56 @@ data class SpendFilters(
     val rail: Rail? = null,
 )
 
-data class AmountRow(val key: String, val label: String, val amount: String, val fraction: Float)
+/**
+ * One line of a breakdown. [fraction] is relative to the largest line (bar length); [share] is the line's part of the
+ * total ("52%"). [seriesIndex] is stable per key, so a category or card keeps its colour across filters.
+ */
+@Immutable
+data class AmountRow(
+    val key: String,
+    val label: String,
+    val amount: String,
+    val fraction: Float,
+    val share: String = "",
+    val shareOfTotal: Float = 0f,
+    val seriesIndex: Int = 0,
+)
 
-data class SpendTxn(val title: String, val subtitle: String, val amount: String, val refund: Boolean)
+/**
+ * One spend or refund. [title] is the merchant; [subtitle] the category and card (or rail when one card is
+ * selected); [caption] the rail and time. [canRecategorise] is true when it has a merchant and a catalog with
+ * categories is installed.
+ */
+@Immutable
+data class SpendTxn(
+    val title: String,
+    val subtitle: String,
+    val amount: String,
+    val refund: Boolean,
+    val id: String = "",
+    val caption: String = "",
+    val categoryId: String? = null,
+    val categoryLabel: String = "",
+    val canRecategorise: Boolean = false,
+)
 
+/** The transactions of one India day, newest first, with the day's net spend ([credit] when refunds outweigh it). */
+@Immutable
+data class SpendDay(val key: String, val label: String, val total: String, val credit: Boolean, val transactions: List<SpendTxn>)
+
+/** A choice in the period sheet: "This month" with its window "1 – 23 Dec". */
+@Immutable
+data class PeriodChoice(val period: SpendPeriod, val label: String, val window: String)
+
+/** A choice in the card sheet. [last4] drives the card glyph; [account] is a bank account (no card face). */
+@Immutable
+data class CardChoice(val id: InstrumentId, val name: String, val last4: String, val account: Boolean)
+
+/** A category a transaction can be corrected to. */
+@Immutable
+data class CategoryChoice(val id: String, val label: String)
+
+@Immutable
 data class SpendUiState(
     val loading: Boolean = true,
     val filters: SpendFilters = SpendFilters(),
@@ -56,15 +108,84 @@ data class SpendUiState(
     val byRail: List<AmountRow> = emptyList(),
     val byCategory: List<AmountRow> = emptyList(),
     val transactions: List<SpendTxn> = emptyList(),
-)
+    /** "Spent this month". */
+    val heroLabel: String = filters.period.heroLabel,
+    /** "1 – 23 Dec · 5 spends, net of ₹560 refunded". */
+    val heroCaption: String = "",
+    /** [transactions] grouped by day, newest day first. */
+    val days: List<SpendDay> = emptyList(),
+    /** Transactions in the period beyond the [transactions] shown. */
+    val hiddenCount: Int = 0,
+    val periodChoices: List<PeriodChoice> = emptyList(),
+    val cardChoices: List<CardChoice> = emptyList(),
+    val railChoices: List<Rail> = RAILS,
+    val categoryChoices: List<CategoryChoice> = emptyList(),
+    /** Chip labels: "All cards" or the selected card's name; "All rails" or the rail. */
+    val cardLabel: String = "All cards",
+    val railLabel: String = "All rails",
+    /** No catalog yet: card names and categories fill in once it downloads; totals are already right. */
+    val catalogMissing: Boolean = false,
+    /** Any spend or refund at all, in any period: false shows the first-run empty state. */
+    val hasAnyActivity: Boolean = false,
+    /** Loading the data failed; the screen offers a retry. */
+    val error: Boolean = false,
+    /** One-off message for a snackbar (category corrected, or failed). */
+    val message: String? = null,
+) {
+    val filtered: Boolean get() = filters.instrumentId != null || filters.rail != null
+
+    companion object {
+        val RAILS: List<Rail> = listOf(Rail.CARD, Rail.UPI, Rail.BANK_TRANSFER, Rail.ATM, Rail.OTHER)
+    }
+}
 
 object SpendPresenter {
+    /** How many transactions the list shows; the rest are counted in [SpendUiState.hiddenCount]. */
+    const val MAX_TRANSACTIONS = 100
 
-    private fun rows(map: Map<String, Long>, label: (String) -> String): List<AmountRow> {
+    private val INDIA: ZoneId = ZoneId.of("Asia/Kolkata")
+    private val dayLabel: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH)
+    private val dayLabelYear: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)
+    private val time: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
+    private val dayOnly: DateTimeFormatter = DateTimeFormatter.ofPattern("d", Locale.ENGLISH)
+    private val dayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+    private val dayMonthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+
+    /** "1 – 23 Dec", "1 Nov – 23 Dec", "1 Dec 2025 – 3 Jan" (the year only where it differs from today's). */
+    fun windowLabel(start: LocalDate, end: LocalDate, today: LocalDate): String {
+        fun full(d: LocalDate) = if (d.year == today.year) d.format(dayMonth) else d.format(dayMonthYear)
+        return when {
+            start == end -> full(start)
+            start.year == end.year && start.month == end.month -> start.format(dayOnly) + " – " + full(end)
+            else -> full(start) + " – " + full(end)
+        }
+    }
+
+    private fun percent(part: Long, whole: Long): String {
+        if (whole <= 0) return ""
+        val p = part * 100.0 / whole
+        return when {
+            p > 0 && p < 1 -> "<1%"
+            else -> "${Math.round(p)}%"
+        }
+    }
+
+    private fun rows(map: Map<String, Long>, seriesOf: (String) -> Int, label: (String) -> String): List<AmountRow> {
         val positive = map.filterValues { it > 0 }
         val max = positive.values.maxOrNull() ?: return emptyList()
+        val sum = positive.values.sum()
         return positive.entries.sortedWith(compareByDescending<Map.Entry<String, Long>> { it.value }.thenBy { it.key })
-            .map { AmountRow(it.key, label(it.key), Format.money(Paise(it.value)), (it.value.toDouble() / max).toFloat()) }
+            .map {
+                AmountRow(
+                    key = it.key,
+                    label = label(it.key),
+                    amount = Format.money(Paise(it.value)),
+                    fraction = (it.value.toDouble() / max).toFloat(),
+                    share = percent(it.value, sum),
+                    shareOfTotal = (it.value.toDouble() / sum).toFloat(),
+                    seriesIndex = seriesOf(it.key),
+                )
+            }
     }
 
     /**
@@ -75,11 +196,15 @@ object SpendPresenter {
     fun build(catalog: CatalogSnapshot?, instruments: List<Instrument>, events: List<Event>, filters: SpendFilters, today: LocalDate): SpendUiState {
         val names = Names(catalog, instruments)
         val w = filters.period.window(today)
-        val categories = catalog?.spendCategories?.associate { it.id to it.name }.orEmpty()
+        val catalogCategories = catalog?.spendCategories.orEmpty()
+        val categories = catalogCategories.associate { it.id to it.name }
+        val categoryOrder = catalogCategories.withIndex().associate { it.value.id to it.index }
+        val active = instruments.filterNot { it.archived }
+        val instrumentOrder = active.sortedBy { names.of(it) }.withIndex().associate { it.value.id.value to it.index }
 
-        val selected = events.filter { e ->
-            (e is Spend || e is Refund) &&
-                Ledger.inWindow(e, filters.instrumentId, w, today) &&
+        val spendLike = events.filter { it is Spend || it is Refund }
+        val selected = spendLike.filter { e ->
+            Ledger.inWindow(e, filters.instrumentId, w, today) &&
                 (filters.rail == null || railOf(e) == filters.rail)
         }
         fun signed(e: Event): Long = when (e) { is Spend -> e.amount.value; is Refund -> -e.amount.value; else -> 0 }
@@ -88,27 +213,100 @@ object SpendPresenter {
         val byRail = selected.groupBy { railOf(it)!!.name }.mapValues { (_, es) -> es.sumOf(::signed) }
         val byCat = selected.groupBy { categoryOf(it) ?: "" }.mapValues { (_, es) -> es.sumOf(::signed) }
         val net = maxOf(0L, selected.sumOf(::signed))
+        val spends = selected.count { it is Spend }
+        val refunded = selected.filterIsInstance<Refund>().sumOf { it.amount.value }
+        val windowText = windowLabel(w.start, minOf(w.end, today), today)
+
+        fun categoryLabel(id: String?): String = when {
+            id.isNullOrEmpty() -> "Uncategorised"
+            else -> categories[id] ?: id.replaceFirstChar { it.uppercase() }
+        }
+
+        val sorted = selected.sortedWith(compareByDescending<Event> { it.occurredAt }.thenByDescending { it.id.value })
+        val txns = sorted.take(MAX_TRANSACTIONS).map { e ->
+            val merchant = (e as? Spend)?.merchantRaw ?: (e as? Refund)?.merchantRaw
+            val merchantKey = (e as? Spend)?.merchantKey ?: (e as? Refund)?.merchantKey
+            val category = categoryOf(e)
+            val cat = categoryLabel(category)
+            val rail = Format.rail(railOf(e))
+            val at = e.occurredAt.atZone(INDIA).format(time)
+            val card = names.of(e.instrumentId)
+            SpendTxn(
+                title = merchant?.let(::displayMerchant) ?: if (e is Refund) "Refund" else "Spend",
+                subtitle = if (filters.instrumentId == null) "$cat · $card" else "$cat · $rail",
+                amount = (if (e is Refund) "+" else "") + Format.money(Paise(abs(signed(e)))),
+                refund = e is Refund,
+                id = e.id.value,
+                caption = if (filters.instrumentId == null) "$rail · $at" else at,
+                categoryId = category,
+                categoryLabel = cat,
+                canRecategorise = merchantKey != null && catalogCategories.isNotEmpty(),
+            )
+        }
+        val days = sorted.take(MAX_TRANSACTIONS).zip(txns).groupBy { (e, _) -> e.occurredAt.atZone(INDIA).toLocalDate() }
+            .map { (date, pairs) ->
+                val dayNet = pairs.sumOf { signed(it.first) }
+                SpendDay(
+                    key = date.toString(),
+                    label = when (date) {
+                        today -> "Today"
+                        today.minusDays(1) -> "Yesterday"
+                        else -> date.format(if (date.year == today.year) dayLabel else dayLabelYear)
+                    },
+                    total = (if (dayNet < 0) "+" else "") + Format.money(Paise(abs(dayNet))),
+                    credit = dayNet < 0,
+                    transactions = pairs.map { it.second },
+                )
+            }
+
+        val selectedCard = filters.instrumentId?.let { id -> names.instrument(id)?.let { names.of(it) } ?: names.of(id) }
 
         return SpendUiState(
             loading = false,
             filters = filters,
             window = Format.date(w.start, today) + " – " + Format.date(minOf(w.end, today), today),
-            instrumentChoices = instruments.filterNot { it.archived }.map { it.id to names.of(it) }.sortedBy { it.second },
+            instrumentChoices = active.map { it.id to names.of(it) }.sortedBy { it.second },
             total = Format.money(Paise(net)),
-            count = selected.count { it is Spend },
-            byCard = rows(byCard) { names.of(InstrumentId(it)) },
-            byRail = rows(byRail) { Format.rail(Rail.valueOf(it)) },
-            byCategory = rows(byCat) { if (it.isEmpty()) "Uncategorised" else categories[it] ?: it },
-            transactions = selected.sortedWith(compareByDescending<Event> { it.occurredAt }.thenByDescending { it.id.value }).take(100).map { e ->
-                val merchant = (e as? Spend)?.merchantRaw ?: (e as? Refund)?.merchantRaw
-                SpendTxn(
-                    title = merchant ?: if (e is Refund) "Refund" else "Spend",
-                    subtitle = listOf(names.of(e.instrumentId), Format.rail(railOf(e)), Format.dateTime(e.occurredAt, today)).joinToString(" · "),
-                    amount = (if (e is Refund) "+" else "") + Format.money(Paise(kotlin.math.abs(signed(e)))),
-                    refund = e is Refund,
-                )
+            count = spends,
+            byCard = rows(byCard, { instrumentOrder[it] ?: 0 }) { names.of(InstrumentId(it)) },
+            byRail = rows(byRail, { Rail.valueOf(it).ordinal }) { Format.rail(Rail.valueOf(it)) },
+            byCategory = rows(byCat, { if (it.isEmpty()) 5 else categoryOrder[it] ?: 0 }) { categoryLabel(it) },
+            transactions = txns,
+            heroLabel = filters.period.heroLabel,
+            heroCaption = buildString {
+                append(windowText)
+                append(" · ")
+                append(if (spends == 1) "1 spend" else "$spends spends")
+                if (refunded > 0) append(", net of ${Format.money(Paise(refunded))} refunded")
             },
+            days = days,
+            hiddenCount = (sorted.size - MAX_TRANSACTIONS).coerceAtLeast(0),
+            periodChoices = SpendPeriod.entries.map { p ->
+                val pw = p.window(today)
+                PeriodChoice(p, p.label, windowLabel(pw.start, minOf(pw.end, today), today))
+            },
+            cardChoices = active.sortedBy { names.of(it) }.map {
+                CardChoice(it.id, names.of(it), it.last4, it.kind == InstrumentKind.BANK_ACCOUNT)
+            },
+            categoryChoices = catalogCategories.map { CategoryChoice(it.id, it.name) },
+            cardLabel = selectedCard ?: "All cards",
+            railLabel = filters.rail?.let { Format.rail(it) } ?: "All rails",
+            catalogMissing = catalog == null,
+            hasAnyActivity = spendLike.isNotEmpty(),
         )
+    }
+
+    /**
+     * Bank SMS give merchants in capitals ("BLUE KETTLE CAFE"); shown as "Blue Kettle Cafe". Mixed-case names are kept,
+     * and so are short or vowel-less words that read as acronyms ("SBI", "KFC").
+     */
+    fun displayMerchant(raw: String): String {
+        if (raw.any { it.isLowerCase() }) return raw
+        return raw.split(' ').joinToString(" ") { w ->
+            val letters = w.filter { it.isLetter() }
+            val acronym = letters.length <= 2 || letters.none { it in "AEIOU" } || w.any { it.isDigit() }
+            if (acronym) w else w.lowercase().replaceFirstChar { it.titlecase(Locale.ENGLISH) }
+        }
     }
 
     private fun railOf(e: Event): Rail? = when (e) { is Spend -> e.rail; is Refund -> e.rail; else -> null }

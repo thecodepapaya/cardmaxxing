@@ -8,39 +8,41 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -48,11 +50,35 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.cccompare.android.sms.SmsPermissionState
 import app.cccompare.android.sms.SmsPermissions
-import app.cccompare.android.ui.source.BackfillProgress
+import app.cccompare.android.theme.CcTheme
+import app.cccompare.android.theme.Motion
+import app.cccompare.android.theme.Spacing
+import app.cccompare.android.ui.design.Banner
+import app.cccompare.android.ui.design.CardGroup
+import app.cccompare.android.ui.design.CcCard
+import app.cccompare.android.ui.design.CcIcons
+import app.cccompare.android.ui.design.CcPreviews
+import app.cccompare.android.ui.design.AnimatedCount
+import app.cccompare.android.ui.design.Monogram
+import app.cccompare.android.ui.design.MoneyText
+import app.cccompare.android.ui.design.PointRow
+import app.cccompare.android.ui.design.PreviewSurface
+import app.cccompare.android.ui.design.PrimaryButton
+import app.cccompare.android.ui.design.ProgressBar
+import app.cccompare.android.ui.design.ScreenScaffold
+import app.cccompare.android.ui.design.SecondaryButton
+import app.cccompare.android.ui.design.SkeletonLine
+import app.cccompare.android.ui.design.SmsBubble
+import app.cccompare.android.ui.design.StatusChip
+import app.cccompare.android.ui.design.StatusGlyph
+import app.cccompare.android.ui.design.StepStatus
+import app.cccompare.android.ui.design.TextAction
+import app.cccompare.android.ui.design.Tone
+import app.cccompare.android.ui.design.gutter
+import app.cccompare.android.ui.design.sectionHeader
+import app.cccompare.android.ui.design.skeleton
 import app.cccompare.android.ui.source.LocalUiEnv
-import app.cccompare.android.ui.source.SetupProgress
 import app.cccompare.android.ui.source.envFactory
-import app.cccompare.android.theme.CcCompareTheme
 
 private fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -67,14 +93,14 @@ private fun SmsPermissionState.toUi(): PermissionStatus = when (this) {
     SmsPermissionState.PERMANENTLY_DENIED -> PermissionStatus.PERMANENTLY_DENIED
 }
 
-/** First launch: why SMS access is needed, the permission request, then catalog, template and backfill progress. */
+/** First launch: what the app does, the privacy promise, the SMS permission, then catalog, formats and backfill. */
 @Composable
 fun OnboardingRoute(onDone: () -> Unit) {
     val env = LocalUiEnv.current
     val vm: OnboardingViewModel = viewModel(factory = envFactory(env) { OnboardingViewModel(it) })
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var asked by remember { mutableStateOf(false) }
+    var asked by rememberSaveable { mutableStateOf(false) }
 
     fun refresh() {
         val activity = context.findActivity() ?: return
@@ -86,7 +112,7 @@ fun OnboardingRoute(onDone: () -> Unit) {
         refresh()
     }
     LaunchedEffect(Unit) { vm.startSync() }
-    // Re-check on every resume, so a permission granted in system settings (after "Open system settings") is picked
+    // Re-check on every resume, so a permission granted in system settings (after "Open app settings") is picked
     // up when the user comes back. Before the user has been asked, only GRANTED is adopted; NOT_GRANTED stays UNKNOWN.
     LifecycleResumeEffect(Unit) {
         context.findActivity()?.let { a ->
@@ -103,90 +129,255 @@ fun OnboardingRoute(onDone: () -> Unit) {
             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
         },
         onFinish = { vm.finish(onDone) },
+        onRetry = vm::retry,
     )
 }
 
+/**
+ * Two phases on one scaffold. Intro: a concrete example of what the app does, the privacy promise and the SMS
+ * request in the sticky bottom bar. Setup: the inbox import as the headline figure, then what is getting ready on
+ * the phone. Items are keyed, so moving between phases cross-fades rather than jumps.
+ */
 @Composable
 fun OnboardingScreen(
     state: OnboardingUiState,
     onRequestPermission: () -> Unit = {},
     onOpenSystemSettings: () -> Unit = {},
     onFinish: () -> Unit = {},
+    onRetry: () -> Unit = {},
+    listState: LazyListState = rememberLazyListState(),
 ) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    val dispatch: (OnboardingAction) -> Unit = { a ->
+        when (a) {
+            OnboardingAction.RequestPermission -> onRequestPermission()
+            OnboardingAction.OpenSettings -> onOpenSystemSettings()
+            OnboardingAction.Finish -> onFinish()
+            OnboardingAction.Retry -> onRetry()
+        }
+    }
+    ScreenScaffold(
+        title = state.title,
+        subtitle = state.subtitle,
+        listState = listState,
+        bottomBar = { BottomActions(state.primary, state.primaryEmphasis, state.secondary, dispatch) },
     ) {
-        Text("Track your cards from bank SMS", style = MaterialTheme.typography.headlineSmall)
-        Text("The app reads bank messages to work out spend, balances, due dates and which card benefits you have left.",
-            style = MaterialTheme.typography.bodyLarge)
-        OnboardingPresenter.permissionExplanation.forEach { line ->
-            Row {
-                Icon(Icons.Filled.Info, contentDescription = null, modifier = Modifier.size(18.dp).padding(top = 2.dp), tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(8.dp))
-                Text(line, style = MaterialTheme.typography.bodyMedium)
+        state.notice?.let { n ->
+            item(key = "notice", contentType = "notice") {
+                Banner(
+                    body = n.body,
+                    title = n.title,
+                    tone = n.tone,
+                    actionLabel = n.action?.label,
+                    onAction = n.action?.let { a -> { dispatch(a.action) } },
+                    modifier = Modifier.animateItem().gutter().padding(bottom = Spacing.md),
+                )
             }
         }
-
-        when (state.permission) {
-            PermissionStatus.GRANTED -> Text("SMS access granted.", color = MaterialTheme.colorScheme.tertiary)
-            PermissionStatus.RECEIVE_ONLY -> {
-                Text("New messages will be read, but past messages cannot be imported without inbox access.", style = MaterialTheme.typography.bodyMedium)
-                OutlinedButton(onClick = onRequestPermission) { Text("Allow inbox access") }
-            }
-            PermissionStatus.PERMANENTLY_DENIED -> {
-                Text("SMS access is turned off for this app. Turn it on in system settings to import messages.", style = MaterialTheme.typography.bodyMedium)
-                OutlinedButton(onClick = onOpenSystemSettings) { Text("Open system settings") }
-            }
-            PermissionStatus.UNKNOWN, PermissionStatus.NOT_GRANTED -> Button(onClick = onRequestPermission, modifier = Modifier.fillMaxWidth()) { Text("Allow SMS access") }
+        when (state.phase) {
+            OnboardingPhase.Intro -> introItems()
+            OnboardingPhase.Setup -> setupItems(state, dispatch)
         }
+    }
+}
 
-        Spacer(Modifier.height(8.dp))
-        Text("Setting up", style = MaterialTheme.typography.titleMedium)
-        state.steps.forEach { s -> StepRow(s) }
+private fun LazyListScope.introItems() {
+    item(key = "example", contentType = "example") { ExampleCard(OnboardingPresenter.example, Modifier.animateItem().gutter()) }
+    sectionHeader("privacy", "Private by design")
+    item(key = "privacy", contentType = "group") {
+        CardGroup(
+            OnboardingPresenter.privacyPoints,
+            Modifier.animateItem().gutter().padding(top = Spacing.sm),
+            dividerInset = PointDividerInset,
+        ) { p -> PointRow(p.icon.vector(), p.title, p.body) }
+    }
+    item(key = "permission-note", contentType = "footnote") {
+        Footnote(CcIcons.Info, OnboardingPresenter.PERMISSION_NOTE, Modifier.animateItem())
+    }
+}
 
-        Spacer(Modifier.height(8.dp))
-        Button(onClick = onFinish, enabled = state.canFinish, modifier = Modifier.fillMaxWidth()) { Text("Continue") }
-        if (!state.canFinish) {
-            TextButton(onClick = onFinish, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Continue in the background") }
+private fun LazyListScope.setupItems(state: OnboardingUiState, dispatch: (OnboardingAction) -> Unit) {
+    item(key = "inbox", contentType = "inbox") { InboxCard(state.inbox, dispatch, Modifier.animateItem().gutter()) }
+    sectionHeader("phone", "On this phone")
+    item(key = "phone", contentType = "group") {
+        CardGroup(
+            state.setupRows + listOfNotNull(state.llmRow) + if (state.llmRow == null) listOf(null) else emptyList(),
+            Modifier.animateItem().gutter().padding(top = Spacing.sm),
+            dividerInset = PointDividerInset,
+        ) { row ->
+            if (row == null) {
+                SkeletonPointRow()
+            } else {
+                PointRow(row.icon.vector(), row.title, row.body, tone = Tone.Neutral, trailing = { StatusGlyph(row.state.toStatus()) })
+            }
+        }
+    }
+    item(key = "footer", contentType = "footnote") { Footnote(CcIcons.Lock, OnboardingPresenter.FOOTER, Modifier.animateItem()) }
+}
+
+/** Hairlines in point groups start under the text, past the 40dp tile. */
+private val PointDividerInset = Spacing.lg + 40.dp + Spacing.md
+
+@Composable
+private fun ExampleCard(example: ExampleUi, modifier: Modifier = Modifier) {
+    CcCard(modifier, spacing = Spacing.md) {
+        Text("For example", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SmsBubble(sender = "NWBANK", text = example.sms)
+        Box(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "becomes" }, contentAlignment = Alignment.Center) {
+            Icon(CcIcons.ChevronDown, contentDescription = null, Modifier.size(20.dp), tint = CcTheme.colors.inkFaint)
+        }
+        Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+            Monogram(example.merchant)
+            Spacer(Modifier.width(Spacing.md))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(example.merchant, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(example.detail, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+            }
+            Spacer(Modifier.width(Spacing.md))
+            MoneyText(example.amount)
         }
     }
 }
 
 @Composable
-private fun StepRow(s: ProgressStep) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            when (s.state) {
-                StepState.DONE -> Icon(Icons.Filled.CheckCircle, contentDescription = "done", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp))
-                StepState.RUNNING -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                StepState.FAILED -> Icon(Icons.Filled.Warning, contentDescription = "failed", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
-                StepState.TODO, StepState.SKIPPED -> Spacer(Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(s.label, style = MaterialTheme.typography.bodyLarge)
-                s.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+private fun InboxCard(inbox: InboxUi, dispatch: (OnboardingAction) -> Unit, modifier: Modifier = Modifier) {
+    CcCard(modifier.semantics(mergeDescendants = inbox.action == null) {}, contentPadding = PaddingValues(Spacing.gutter), spacing = 0.dp) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Past bank SMS", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (inbox.kind == InboxKind.Loading) {
+                Box(Modifier.width(64.dp).height(24.dp).skeleton(RoundedCornerShape(percent = 50)))
+            } else {
+                StatusChip(inbox.status, tone = inbox.statusTone)
             }
         }
-        if (s.state == StepState.RUNNING && s.fraction != null) {
-            LinearProgressIndicator(progress = { s.fraction }, modifier = Modifier.fillMaxWidth().padding(start = 32.dp, top = 4.dp))
+        AnimatedContent(
+            targetState = inbox,
+            contentKey = { it.kind },
+            transitionSpec = { fadeIn(Motion.enter(Motion.MEDIUM, delay = 60)) togetherWith fadeOut(Motion.exit(60)) },
+            label = "inbox",
+        ) { s ->
+            Column(Modifier.fillMaxWidth()) {
+                when (s.kind) {
+                    InboxKind.Loading -> Column(Modifier.clearAndSetSemantics { contentDescription = "Loading" }) {
+                        Spacer(Modifier.height(Spacing.md))
+                        SkeletonLine(0.32f, height = 40.dp)
+                        Spacer(Modifier.height(Spacing.sm))
+                        SkeletonLine(0.55f, height = 14.dp)
+                        Spacer(Modifier.height(Spacing.lg))
+                        SkeletonLine(1f, height = 6.dp)
+                    }
+                    InboxKind.Running, InboxKind.Done -> {
+                        Spacer(Modifier.height(Spacing.sm))
+                        AnimatedCount(s.count.orEmpty(), style = CcTheme.numbers.hero, color = MaterialTheme.colorScheme.onSurface)
+                        s.countLabel?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        if (s.fraction != null) {
+                            Spacer(Modifier.height(Spacing.lg))
+                            ProgressBar(s.fraction, tone = if (s.kind == InboxKind.Done) Tone.Positive else Tone.Accent)
+                        }
+                        s.body?.let {
+                            Spacer(Modifier.height(Spacing.md))
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+                        }
+                    }
+                    else -> {
+                        Spacer(Modifier.height(Spacing.md))
+                        s.title?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface) }
+                        s.body?.let {
+                            Spacer(Modifier.height(Spacing.xs))
+                            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        s.action?.let { a ->
+                            Spacer(Modifier.height(Spacing.lg))
+                            SecondaryButton(
+                                a.label,
+                                { dispatch(a.action) },
+                                icon = if (a.action == OnboardingAction.Retry) CcIcons.Refresh else null,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
-@Preview(showBackground = true, heightDp = 900)
 @Composable
-private fun OnboardingPreview() {
-    CcCompareTheme(dynamicColor = false) {
-        OnboardingScreen(OnboardingPresenter.build(PermissionStatus.GRANTED, SetupProgress(true, false, BackfillProgress.Running(340, 1200))))
+private fun SkeletonPointRow() {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md).clearAndSetSemantics { contentDescription = "Checking on-device AI" },
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(Modifier.size(40.dp).skeleton(RoundedCornerShape(12.dp)))
+        Spacer(Modifier.width(Spacing.md))
+        Column(Modifier.weight(1f).padding(top = 3.dp), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            SkeletonLine(0.4f, height = 14.dp)
+            SkeletonLine(0.8f, height = 12.dp)
+        }
     }
 }
 
-@Preview(showBackground = true, heightDp = 900)
 @Composable
-private fun OnboardingFreshPreview() {
-    CcCompareTheme(dynamicColor = false) {
-        OnboardingScreen(OnboardingPresenter.build(PermissionStatus.UNKNOWN, null))
+private fun Footnote(icon: ImageVector, text: String, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().gutter().padding(top = Spacing.lg, start = Spacing.xs, end = Spacing.xs).semantics(mergeDescendants = true) {}) {
+        Icon(icon, contentDescription = null, Modifier.padding(top = 1.dp).size(16.dp), tint = CcTheme.colors.inkFaint)
+        Spacer(Modifier.width(Spacing.sm))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
     }
+}
+
+@Composable
+private fun BottomActions(primary: ActionUi, emphasis: Boolean, secondary: ActionUi?, dispatch: (OnboardingAction) -> Unit) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        AnimatedContent(
+            targetState = primary to emphasis,
+            transitionSpec = { fadeIn(Motion.enter(Motion.MEDIUM, delay = 60)) togetherWith fadeOut(Motion.exit(60)) },
+            label = "primaryAction",
+        ) { (action, filled) ->
+            if (filled) {
+                PrimaryButton(action.label, { dispatch(action.action) }, Modifier.fillMaxWidth(), icon = action.action.icon())
+            } else {
+                SecondaryButton(action.label, { dispatch(action.action) }, Modifier.fillMaxWidth())
+            }
+        }
+        secondary?.let { s ->
+            Spacer(Modifier.height(Spacing.xs))
+            TextAction(s.label, { dispatch(s.action) }, tone = Tone.Neutral)
+        }
+    }
+}
+
+private fun OnboardingAction.icon(): ImageVector? = when (this) {
+    OnboardingAction.RequestPermission -> CcIcons.Message
+    else -> null
+}
+
+private fun PointIcon.vector(): ImageVector = when (this) {
+    PointIcon.Lock -> CcIcons.Lock
+    PointIcon.Message -> CcIcons.Message
+    PointIcon.Send -> CcIcons.Send
+    PointIcon.Shield -> CcIcons.Shield
+    PointIcon.Catalog -> CcIcons.Cards
+    PointIcon.Formats -> CcIcons.Review
+    PointIcon.Llm -> CcIcons.Sparkle
+}
+
+private fun StepState.toStatus(): StepStatus = when (this) {
+    StepState.TODO -> StepStatus.Todo
+    StepState.RUNNING -> StepStatus.Running
+    StepState.DONE -> StepStatus.Done
+    StepState.FAILED -> StepStatus.Failed
+    StepState.SKIPPED -> StepStatus.Skipped
+}
+
+@CcPreviews
+@Preview(heightDp = 900)
+@Composable
+private fun OnboardingIntroPreview() {
+    PreviewSurface { OnboardingScreen(OnboardingSamples.intro) }
+}
+
+@CcPreviews
+@Preview(heightDp = 900)
+@Composable
+private fun OnboardingSetupPreview() {
+    PreviewSurface { OnboardingScreen(OnboardingSamples.running) }
 }

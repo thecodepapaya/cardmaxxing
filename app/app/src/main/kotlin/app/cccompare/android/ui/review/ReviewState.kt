@@ -29,11 +29,21 @@ data class ReviewRow(
     val statusTone: Tone = Tone.Neutral,
     /** One line under the message: the reason, plus how many times it was tried when that helps. */
     val detail: String = reason,
+    /** Sender and time under the headline: "NWBANK · 22 Dec, 1:30 pm". */
+    val meta: String = "$senderName · $received",
 )
 
 /** The scrubbed preview the user approves. [text] is exactly what would be sent; [unsafe] blocks sending. */
 @Immutable
-data class ScrubPreview(val id: RawSmsId, val original: String, val text: String, val placeholders: Int, val unsafe: Boolean)
+data class ScrubPreview(val id: RawSmsId, val original: String, val text: String, val placeholders: Int, val unsafe: Boolean) {
+    /** Legend under the scrubbed text. */
+    val replacedSummary: String
+        get() = when (placeholders) {
+            0 -> "Nothing was replaced. Check that nothing of yours is left."
+            1 -> "1 detail replaced, highlighted above. Check that nothing of yours is left."
+            else -> "$placeholders details replaced, highlighted above. Check that nothing of yours is left."
+        }
+}
 
 @Immutable
 data class ReviewUiState(

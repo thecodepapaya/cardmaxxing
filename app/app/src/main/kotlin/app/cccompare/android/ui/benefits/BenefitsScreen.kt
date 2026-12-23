@@ -1,112 +1,205 @@
 package app.cccompare.android.ui.benefits
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import app.cccompare.android.ui.carddetail.BenefitCard
-import app.cccompare.android.ui.common.EmptyNote
-import app.cccompare.android.ui.common.Loading
-import app.cccompare.android.ui.common.SectionHeader
-import app.cccompare.android.ui.preview.FakeData
+import app.cccompare.android.theme.Spacing
+import app.cccompare.android.ui.design.Banner
+import app.cccompare.android.ui.design.CcIcons
+import app.cccompare.android.ui.design.CcPreviews
+import app.cccompare.android.ui.design.EmptyState
+import app.cccompare.android.ui.design.ErrorState
+import app.cccompare.android.ui.design.GroupPosition
+import app.cccompare.android.ui.design.InlineEmpty
+import app.cccompare.android.ui.design.PreviewSurface
+import app.cccompare.android.ui.design.ScreenScaffold
+import app.cccompare.android.ui.design.SearchField
+import app.cccompare.android.ui.design.StatTile
+import app.cccompare.android.ui.design.StatTileRow
+import app.cccompare.android.ui.design.Tone
+import app.cccompare.android.ui.design.groupedItem
+import app.cccompare.android.ui.design.gutter
+import app.cccompare.android.ui.design.sectionHeader
+import app.cccompare.android.ui.design.tile
+import app.cccompare.android.ui.preview.BenefitsPreviewData
 import app.cccompare.android.ui.source.LocalUiEnv
 import app.cccompare.android.ui.source.envFactory
-import app.cccompare.android.theme.CcCompareTheme
 import app.cccompare.core.model.BenefitType
 import app.cccompare.core.model.InstrumentId
 
+/**
+ * Benefits tab. [onOpenCards] opens the Cards tab, where cards are matched to catalog products; when null (the shell
+ * does not pass it yet) the "match your cards" prompts show without an action.
+ */
 @Composable
-fun BenefitsRoute() {
+fun BenefitsRoute(onOpenCards: (() -> Unit)? = null) {
     val env = LocalUiEnv.current
     val vm: BenefitsViewModel = viewModel(factory = envFactory(env) { BenefitsViewModel(it) })
     val state by vm.state.collectAsStateWithLifecycle()
-    BenefitsScreen(state, onQuery = vm::setQuery, onLog = vm::logVisit, onMessageShown = vm::messageShown)
+    BenefitsScreen(
+        state,
+        onQuery = vm::setQuery,
+        onLog = vm::logVisit,
+        onMessageShown = vm::messageShown,
+        onRetry = vm::retry,
+        onOpenCards = onOpenCards,
+    )
 }
 
+/**
+ * Every entitlement across the user's cards with the engine's reason for it, the lounges those cards open, and a
+ * one-tap log of a lounge visit (D24). Reading order, top to bottom: what is available now (tiles), each lounge
+ * benefit by card, other benefits, then the lounge directory, which is the longest and least urgent.
+ */
 @Composable
 fun BenefitsScreen(
     state: BenefitsUiState,
     onQuery: (String) -> Unit = {},
     onLog: (InstrumentId, BenefitType, String) -> Unit = { _, _, _ -> },
     onMessageShown: () -> Unit = {},
+    onRetry: () -> Unit = {},
+    onOpenCards: (() -> Unit)? = null,
+    listState: LazyListState = rememberLazyListState(),
 ) {
-    if (state.loading) return Loading()
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(state.message) {
         state.message?.let { snackbar.showSnackbar(it); onMessageShown() }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize()) {
-            item { SectionHeader("Lounge visits") }
-            if (state.loungeEntitlements.isEmpty()) item { EmptyNote("None of your mapped cards includes lounge access.") }
-            items(state.loungeEntitlements, key = { it.benefit.ruleId + it.instrumentId.value }) { row ->
-                Column {
-                    Text(row.cardName, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 20.dp, top = 8.dp))
-                    BenefitCard(row.benefit) { type -> onLog(row.instrumentId, type, row.cardName) }
+    ScreenScaffold(title = "Benefits", listState = listState, snackbarHostState = snackbar) {
+        when {
+            state.loading -> item(key = "loading", contentType = "loading") { BenefitsSkeleton() }
+            state.error -> item(key = "error", contentType = "state") {
+                ErrorState(
+                    "Couldn't load your benefits",
+                    "Something went wrong reading the data on this phone. Nothing was lost.",
+                    Modifier.padding(top = Spacing.xxl),
+                    onRetry = onRetry,
+                )
+            }
+            !state.catalogReady -> item(key = "no-catalog", contentType = "state") {
+                EmptyState(
+                    "Card catalog on its way",
+                    "Lounge visits, milestones and fee waivers appear once the card catalog downloads. It downloads in the background on the next sync.",
+                    Modifier.padding(top = Spacing.xxl),
+                    icon = CcIcons.Refresh,
+                )
+            }
+            state.isEmpty -> item(key = "empty", contentType = "state") {
+                val unmatched = state.unmappedCards > 0
+                EmptyState(
+                    if (unmatched) "Match your cards to see benefits" else "No benefits yet",
+                    if (unmatched) "Choose which card each of yours is. Its lounge visits, milestones and fee waivers then show up here."
+                    else "Cards appear once a bank SMS mentions them. Their lounge visits, milestones and fee waivers then show up here.",
+                    Modifier.padding(top = Spacing.xxl),
+                    icon = CcIcons.Benefits,
+                    actionLabel = if (unmatched && onOpenCards != null) "Open Cards" else null,
+                    onAction = onOpenCards,
+                )
+            }
+            else -> content(state, onQuery, onLog, onOpenCards)
+        }
+    }
+}
+
+private fun LazyListScope.content(
+    state: BenefitsUiState,
+    onQuery: (String) -> Unit,
+    onLog: (InstrumentId, BenefitType, String) -> Unit,
+    onOpenCards: (() -> Unit)?,
+) {
+    if (state.unmappedCards > 0) {
+        item(key = "unmapped", contentType = "banner") {
+            Banner(
+                body = if (state.unmappedCards == 1) "Its benefits aren't counted until you choose which card it is."
+                else "Their benefits aren't counted until you choose which cards they are.",
+                title = if (state.unmappedCards == 1) "1 card isn't matched yet" else "${state.unmappedCards} cards aren't matched yet",
+                tone = Tone.Warning,
+                actionLabel = if (onOpenCards != null) "Match" else null,
+                onAction = onOpenCards,
+                modifier = Modifier.animateItem().gutter().padding(bottom = Spacing.lg),
+            )
+        }
+    }
+
+    if (state.summary.isNotEmpty()) {
+        item(key = "summary", contentType = "summary") {
+            StatTileRow(Modifier.animateItem()) {
+                state.summary.forEach { s ->
+                    StatTile(s.label, s.value, tile(), supporting = s.supporting, tone = if (s.available) Tone.Accent else Tone.Neutral)
                 }
             }
+        }
+    }
 
-            item { SectionHeader("Lounges your cards get you into") }
-            item {
-                OutlinedTextField(
-                    value = state.query, onValueChange = onQuery, singleLine = true,
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    placeholder = { Text("City, airport or station code") },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                )
-            }
-            if (state.lounges.isEmpty()) item { EmptyNote(if (state.query.isBlank()) "No lounges linked to your cards in the catalog." else "No lounge matches \"${state.query}\".") }
-            items(state.lounges, key = { it.id }) { l ->
-                ListItem(
-                    headlineContent = { Text(l.name) },
-                    overlineContent = { Text(l.place) },
-                    supportingContent = {
-                        Column {
-                            l.access.forEach { a ->
-                                val left = a.available?.let { if (it == 1) " · 1 visit left" else " · $it visits left" }.orEmpty()
-                                Text("${a.cardName} via ${a.programme}$left", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    },
-                )
-            }
+    if (state.entitlementsPending) {
+        sectionHeader("visits", "Lounge visits")
+        item(key = "visits-pending", contentType = "loading") { PendingBenefits() }
+    } else if (state.loungeEntitlements.isNotEmpty()) {
+        sectionHeader("visits", "Lounge visits")
+        items(state.loungeEntitlements, key = { it.key }, contentType = { "benefit" }) { row ->
+            LoungeVisitCard(row, onLog, Modifier.animateItem().gutter().padding(bottom = Spacing.md))
+        }
+    }
 
-            if (state.otherBenefits.isNotEmpty()) {
-                item { SectionHeader("Other benefits") }
-                items(state.otherBenefits, key = { "o" + it.ruleId + it.explanation.hashCode() }) { BenefitCard(it, null) }
+    if (state.otherBenefits.isNotEmpty()) {
+        sectionHeader("other", "Other benefits")
+        items(state.otherBenefits, key = { it.key }, contentType = { "benefit" }) { row ->
+            OtherBenefitCard(row, Modifier.animateItem().gutter().padding(bottom = Spacing.md))
+        }
+    }
+
+    if (state.loungeTotal > 0) {
+        sectionHeader("lounges", "Lounges your cards open")
+        if (state.loungeTotal > SEARCH_FROM || state.query.isNotEmpty()) {
+            item(key = "lounge-search", contentType = "search") {
+                SearchField(state.query, onQuery, "City, airport or station code", Modifier.gutter().padding(top = Spacing.xs, bottom = Spacing.xs))
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        if (state.loungeGroups.isEmpty()) {
+            item(key = "lounge-none", contentType = "inline-empty") {
+                InlineEmpty("No lounge matches \u201c${state.query.trim()}\u201d. Try a city, an airport code such as BLR, or a station code.",
+                    Modifier.animateItem().gutter().padding(top = Spacing.sm))
+            }
+        }
+        state.loungeGroups.forEach { group ->
+            item(key = "lounge-group-${group.key}", contentType = "group-label") {
+                LoungeGroupLabel(group.title, group.rows.size, Modifier.animateItem())
+            }
+            itemsIndexed(group.rows, key = { _, row -> "lounge-" + row.id }, contentType = { _, _ -> "lounge" }) { i, row ->
+                LoungeListRow(row, Modifier.animateItem().gutter().groupedItem(GroupPosition.of(i, group.rows.size), dividerInset = LOUNGE_DIVIDER_INSET))
+            }
+        }
     }
 }
 
-@Preview(showBackground = true, heightDp = 1400)
+/** The search field appears once the lounge list is longer than this. */
+private const val SEARCH_FROM = 4
+
+@CcPreviews
 @Composable
-private fun BenefitsPreview() {
-    CcCompareTheme(dynamicColor = false) {
-        BenefitsScreen(BenefitsPresenter.build(FakeData.catalog, FakeData.instruments, FakeData.entitlements, "", FakeData.TODAY))
-    }
-}
+private fun BenefitsPreview() = PreviewSurface { BenefitsScreen(BenefitsPreviewData.populated) }
+
+@CcPreviews
+@Composable
+private fun BenefitsLoadingPreview() = PreviewSurface { BenefitsScreen(BenefitsUiState()) }
+
+@CcPreviews
+@Composable
+private fun BenefitsPartialPreview() = PreviewSurface { BenefitsScreen(BenefitsPreviewData.pending) }
+
+@CcPreviews
+@Composable
+private fun BenefitsEmptyPreview() = PreviewSurface { BenefitsScreen(BenefitsPreviewData.noCards) }

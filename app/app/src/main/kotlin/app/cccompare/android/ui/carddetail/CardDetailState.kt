@@ -1,5 +1,6 @@
 package app.cccompare.android.ui.carddetail
 
+import androidx.compose.runtime.Immutable
 import app.cccompare.android.ui.common.BalanceRow
 import app.cccompare.android.ui.common.Bills
 import app.cccompare.android.ui.common.GateRow
@@ -30,7 +31,30 @@ import app.cccompare.core.model.catalog.EarnUnit
 import app.cccompare.core.model.serialization.indiaDate
 import java.time.Instant
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 
+/** How the current bill stands, which decides the chip and colour of the payment card. */
+enum class PaymentStanding {
+    /** No statement yet: the next bill is forecast. */
+    PREDICTED,
+    /** Statement seen, nothing paid yet, due date not passed. */
+    UNPAID,
+    /** Something paid, less than the minimum. */
+    PART_PAID,
+    /** At least the minimum paid, some balance left. */
+    MINIMUM_PAID,
+    /** A payment was seen but the statement never stated the amount. */
+    PAYMENT_SEEN,
+    /** Due date passed without the minimum being paid. */
+    OVERDUE,
+}
+
+/** How soon the due date is: drives amber (0 to 3 days) and red (overdue) per ui-design.md 2.2. */
+enum class DueUrgency { CALM, SOON, OVERDUE }
+
+@Immutable
 data class CycleSection(
     val window: String,
     val spendThisCycle: String,
@@ -43,8 +67,22 @@ data class CycleSection(
     val dueWhen: String?,
     val dueAmount: String?,
     val minimumDue: String?,
+    /** "13 days left", "Statement today". */
+    val daysLeft: String = "",
+    /** Share of the cycle that has passed, 0..1. */
+    val cycleFraction: Float = 0f,
+    /** Day of month and short month of the due date, for the date badge. */
+    val dueDay: String? = null,
+    val dueMonth: String? = null,
+    val standing: PaymentStanding = PaymentStanding.PREDICTED,
+    val urgency: DueUrgency = DueUrgency.CALM,
+    /** Payments that belong to the stated bill, "₹10,000". Null when nothing was paid or the bill is predicted. */
+    val paidSoFar: String? = null,
+    /** The stated statement total, "₹18,450". */
+    val statementTotal: String? = null,
 )
 
+@Immutable
 data class BenefitRow(
     val ruleId: String,
     val title: String,
@@ -60,13 +98,20 @@ data class BenefitRow(
     val earnFraction: Float?,
     val period: String?,
     val canLogUse: Boolean,
+    /** Big count for quota benefits that can be used now ("1"), with its words ("of 2 visits left"). */
+    val headline: String? = null,
+    val headlineCaption: String? = null,
 )
 
-data class TxnRow(val title: String, val subtitle: String, val amount: String, val credit: Boolean)
+@Immutable
+data class TxnRow(val title: String, val subtitle: String, val amount: String, val credit: Boolean, val key: String = title + subtitle + amount)
 
+@Immutable
 data class CardDetailUiState(
     val loading: Boolean = true,
     val notFound: Boolean = false,
+    /** Reading the phone's data failed; the screen offers a retry. */
+    val error: Boolean = false,
     val id: InstrumentId? = null,
     val name: String = "",
     val subtitle: String = "",
@@ -76,22 +121,38 @@ data class CardDetailUiState(
     val cycle: CycleSection? = null,
     /** Shown instead of [cycle] on a credit card whose statement day is unknown. */
     val cycleMissingHint: String? = null,
-    /** Debit cards and accounts: spend this calendar month. */
+    /** Debit cards, accounts, and credit cards without a known cycle: spend this calendar month. */
     val monthSpend: String? = null,
     val benefits: List<BenefitRow> = emptyList(),
     val recent: List<TxnRow> = emptyList(),
     /** One-off feedback for a snackbar, such as a logged visit or a failed write. */
     val message: String? = null,
-)
+    /** Screen title: the name without the masked digits ("Northwind Aurora Credit"). */
+    val title: String = "",
+    val kind: InstrumentKind? = null,
+    /** "1 – 23 Dec", the window behind [monthSpend]. */
+    val monthWindow: String? = null,
+    /** The card catalog has not downloaded yet, so product names and benefits are not known. */
+    val catalogMissing: Boolean = false,
+) {
+    val isCreditCard: Boolean get() = kind == InstrumentKind.CREDIT_CARD
+    /** Bank accounts have no benefits section. */
+    val showsBenefits: Boolean get() = kind != InstrumentKind.BANK_ACCOUNT
+}
 
 object CardDetailPresenter {
 
+    private val shortMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
+
     fun benefitRow(e: Entitlement, title: String, today: LocalDate): BenefitRow {
         val earnText = e.earn?.let { p ->
-            fun u(v: Long) = if (p.unit == EarnUnit.PAISE) Format.money(app.cccompare.core.model.Paise(v)) else Format.points(v)
+            fun u(v: Long) = if (p.unit == EarnUnit.PAISE) Format.money(Paise(v)) else Format.points(v)
             if (p.cap != null) "${u(p.earned)} of ${u(p.cap!!)} cap" else "${u(p.earned)} earned"
         }
         val earnFraction = e.earn?.let { p -> p.cap?.takeIf { it > 0 }?.let { (p.earned.toDouble() / it).coerceIn(0.0, 1.0).toFloat() } }
+        val usable = e.quota != null && e.available != null &&
+            (e.status == EntitlementStatus.UNLOCKED || e.status == EntitlementStatus.EXHAUSTED)
+        val unit = if (Format.isLounge(e.benefitType)) "visit" else "use"
         return BenefitRow(
             ruleId = e.ruleId,
             title = title,
@@ -105,19 +166,46 @@ object CardDetailPresenter {
             earnFraction = earnFraction,
             period = e.period?.let { Format.date(it.start, today) + " – " + Format.date(it.end, today) },
             canLogUse = Format.isLounge(e.benefitType) && e.status == EntitlementStatus.UNLOCKED,
+            headline = if (usable) e.available.toString() else null,
+            headlineCaption = if (usable) "of ${e.quota} ${unit}${if (e.quota == 1) "" else "s"} left" else null,
         )
+    }
+
+    /** Order on the card screen: what can be used now first, then what is close, then the rest. */
+    private fun rank(s: EntitlementStatus): Int = when (s) {
+        EntitlementStatus.UNLOCKED, EntitlementStatus.EARNING -> 0
+        EntitlementStatus.NEEDS_SETUP -> 1
+        EntitlementStatus.IN_PROGRESS, EntitlementStatus.LOCKED -> 2
+        EntitlementStatus.ACHIEVED, EntitlementStatus.CAPPED, EntitlementStatus.EXHAUSTED -> 3
+        EntitlementStatus.INFO, EntitlementStatus.MISSED -> 4
     }
 
     fun txnRow(e: Event, names: Names, today: LocalDate): TxnRow? {
         val whenText = Format.dateTime(e.occurredAt, today)
+        val key = e.id.value
         return when (e) {
-            is Spend -> TxnRow(e.merchantRaw ?: "Spend", "${Format.rail(e.rail)} · $whenText", Format.money(e.amount), false)
-            is Refund -> TxnRow(e.merchantRaw ?: if (e.isReversal) "Reversal" else "Refund", "${Format.rail(e.rail)} · $whenText", Format.money(e.amount), true)
-            is PaymentReceived -> TxnRow("Payment received", "${Format.rail(e.rail)} · $whenText", Format.money(e.amount), true)
-            is FeeCharged -> TxnRow("Fee: " + e.feeKind.name.lowercase().replace('_', ' '), whenText, Format.money(e.amount), false)
-            is EmiConversion -> TxnRow("Converted to EMI" + (e.tenureMonths?.let { " ($it months)" } ?: ""), whenText, Format.money(e.amount), false)
+            is Spend -> TxnRow(e.merchantRaw ?: "Spend", "${Format.rail(e.rail)} · $whenText", Format.money(e.amount), false, key)
+            is Refund -> TxnRow(e.merchantRaw ?: if (e.isReversal) "Reversal" else "Refund", "${Format.rail(e.rail)} · $whenText", Format.money(e.amount), true, key)
+            is PaymentReceived -> TxnRow("Payment received", "${Format.rail(e.rail)} · $whenText", Format.money(e.amount), true, key)
+            is FeeCharged -> TxnRow("Fee: " + e.feeKind.name.lowercase().replace('_', ' '), whenText, Format.money(e.amount), false, key)
+            is EmiConversion -> TxnRow("Converted to EMI" + (e.tenureMonths?.let { " ($it months)" } ?: ""), whenText, Format.money(e.amount), false, key)
             else -> null
         }
+    }
+
+    private fun standing(s: DueStatus): PaymentStanding = when (s) {
+        DueStatus.PREDICTED, DueStatus.NOTHING_DUE, DueStatus.PAID -> PaymentStanding.PREDICTED
+        DueStatus.UPCOMING -> PaymentStanding.UNPAID
+        DueStatus.PARTIALLY_PAID -> PaymentStanding.PART_PAID
+        DueStatus.MINIMUM_PAID -> PaymentStanding.MINIMUM_PAID
+        DueStatus.PAYMENT_SEEN -> PaymentStanding.PAYMENT_SEEN
+        DueStatus.OVERDUE -> PaymentStanding.OVERDUE
+    }
+
+    private fun daysLeftText(days: Long): String = when {
+        days <= 0L -> "Statement today"
+        days == 1L -> "1 day left"
+        else -> "$days days left"
     }
 
     fun build(
@@ -147,6 +235,9 @@ object CardDetailPresenter {
                 val stated = due?.takeIf { it.status != DueStatus.PREDICTED }
                 val dueDate = due?.dueDate ?: f.dueDate ?: estimate?.nextDueDate
                 val unbilled = f.unbilledActivity.net.let { if (it.value > 0) it else Paise.ZERO }
+                val totalDays = ChronoUnit.DAYS.between(f.cycle.start, f.cycle.end) + 1
+                val elapsed = ChronoUnit.DAYS.between(f.cycle.start, today) + 1
+                val daysToDue = dueDate?.let { ChronoUnit.DAYS.between(today, it) }
                 cycle = CycleSection(
                     window = Format.date(f.cycle.start, today) + " – " + Format.date(f.cycle.end, today),
                     spendThisCycle = Format.money(f.unbilledActivity.spend),
@@ -158,13 +249,26 @@ object CardDetailPresenter {
                     dueWhen = dueDate?.let { Format.dueIn(it, today) },
                     dueAmount = stated?.let(Bills::remaining)?.let(Format::money),
                     minimumDue = stated?.minimumDue?.let(Format::money),
+                    daysLeft = daysLeftText(ChronoUnit.DAYS.between(today, f.statementDate)),
+                    cycleFraction = if (totalDays <= 0) 0f else (elapsed.toFloat() / totalDays).coerceIn(0f, 1f),
+                    dueDay = dueDate?.dayOfMonth?.toString(),
+                    dueMonth = dueDate?.format(shortMonth),
+                    standing = stated?.let { standing(it.status) } ?: PaymentStanding.PREDICTED,
+                    urgency = when {
+                        stated == null || daysToDue == null -> DueUrgency.CALM
+                        stated.status == DueStatus.OVERDUE || daysToDue < 0 -> DueUrgency.OVERDUE
+                        daysToDue <= 3 -> DueUrgency.SOON
+                        else -> DueUrgency.CALM
+                    },
+                    paidSoFar = stated?.paid?.takeIf { it.value > 0 }?.let(Format::money),
+                    statementTotal = stated?.totalDue?.let(Format::money),
                 )
             } else {
                 hint = "Statement day not known yet. It is estimated from statement SMS, or you can set it in Settings › Advanced."
             }
-        } else {
-            monthSpend = Format.money(Ledger.totals(events, id, Ledger.month(today), today).net)
         }
+        val month = Ledger.month(today)
+        if (cycle == null) monthSpend = Format.money(Ledger.totals(events, id, month, today).net)
 
         val recent = events.asSequence()
             .filter { it.instrumentId == id && !it.occurredAt.indiaDate().isAfter(today) }
@@ -172,20 +276,26 @@ object CardDetailPresenter {
             .mapNotNull { txnRow(it, names, today) }
             .take(20).toList()
 
+        val name = names.of(i)
         return CardDetailUiState(
             loading = false,
             id = id,
-            name = names.of(i),
-            subtitle = listOfNotNull(Format.instrumentKind(i.kind), names.issuerName(i)).joinToString(" · "),
+            name = name,
+            title = name.removeSuffix(" x${i.last4}"),
+            subtitle = listOfNotNull(Format.instrumentKind(i.kind), names.issuerName(i), "•• ${i.last4}").joinToString(" · "),
             productName = product?.name,
-            needsMapping = i.isCard && i.productId == null,
+            needsMapping = catalog != null && i.isCard && i.productId == null,
             balances = balances.filter { it.anchor.instrumentId == id }.sortedBy { it.anchor.kind }.map { balanceRow(it, names, now) },
             cycle = cycle,
             cycleMissingHint = hint,
             monthSpend = monthSpend,
+            monthWindow = if (cycle == null) Format.date(month.start, today).substringBefore(' ') + " – " + Format.date(today, today) else null,
             benefits = entitlements?.entitlements.orEmpty().filter { it.instrumentId == id }
-                .map { benefitRow(it, titles[it.ruleId] ?: Format.benefitType(it.benefitType), today) },
+                .map { benefitRow(it, titles[it.ruleId] ?: Format.benefitType(it.benefitType), today) }
+                .sortedBy { rank(it.status) },
             recent = recent,
+            kind = i.kind,
+            catalogMissing = catalog == null,
         )
     }
 }

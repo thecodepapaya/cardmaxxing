@@ -1,5 +1,6 @@
 package app.cccompare.android.ui.home
 
+import androidx.compose.runtime.Immutable
 import app.cccompare.android.ui.common.BalanceRow
 import app.cccompare.android.ui.common.DueRow
 import app.cccompare.android.ui.common.GateRow
@@ -18,10 +19,15 @@ import app.cccompare.core.model.Instrument
 import app.cccompare.core.model.InstrumentId
 import app.cccompare.core.model.RuleShape
 import app.cccompare.core.model.catalog.CatalogSnapshot
+import app.cccompare.core.model.catalog.GateMeasuredOver
+import app.cccompare.core.model.catalog.PeriodType
 import java.time.Instant
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** One benefit type summed across cards, with the per-card reasons. */
+@Immutable
 data class BenefitTotalRow(
     val type: BenefitType,
     val title: String,
@@ -29,13 +35,47 @@ data class BenefitTotalRow(
     /** The engine's explanation, verbatim (catalog-schema.md 4.10). */
     val explanation: String,
     val byCard: List<ContributionRow>,
+    /** What [available] counts, agreeing with it in number: `domestic airport lounge visits`, `use`. */
+    val unit: String = "",
+    /** One line under the headline count: `Across 3 cards`, `None available right now`. */
+    val summary: String = "",
 )
 
-data class ContributionRow(val instrumentId: InstrumentId, val cardName: String, val available: Int, val until: String, val why: String)
+@Immutable
+data class ContributionRow(
+    val instrumentId: InstrumentId,
+    val cardName: String,
+    val available: Int,
+    val until: String,
+    /** The engine's explanation of this card's share, verbatim. */
+    val why: String,
+    val last4: String = "",
+    /** [cardName] without the trailing ` x1234`, for rows whose card glyph already shows the digits. */
+    val shortName: String = cardName,
+    /** The part of [why] after the card (catalog-schema.md 4.9 templates), capitalised: `Included with the card`. */
+    val reason: String = why,
+)
 
 /** A gated benefit still to be unlocked, so the user sees how far they are. */
-data class GateWatchRow(val instrumentId: InstrumentId, val title: String, val cardName: String, val gate: GateRow, val explanation: String)
+@Immutable
+data class GateWatchRow(
+    val instrumentId: InstrumentId,
+    val title: String,
+    val cardName: String,
+    val gate: GateRow,
+    val explanation: String,
+    val type: BenefitType = BenefitType.OTHER,
+    /** What meeting the gate gives: `Unlocks 1 visit this quarter`. */
+    val unlocks: String? = null,
+)
 
+/** Something on Home the user should act on. */
+enum class AttentionKind { NEW_CARD, REVIEW, NEEDS_SETUP }
+
+@Immutable
+data class AttentionRow(val kind: AttentionKind, val title: String, val body: String)
+
+@Immutable
 data class HomeUiState(
     val loading: Boolean = true,
     val benefitTotals: List<BenefitTotalRow> = emptyList(),
@@ -45,9 +85,25 @@ data class HomeUiState(
     val unmappedCards: Int = 0,
     val reviewCount: Int = 0,
     val needsSetupCount: Int = 0,
+    /** `Wednesday, 23 December`: the large title's subtitle. */
+    val dateLine: String = "",
+    /** False until the first catalog snapshot is installed; benefits cannot be computed before that. */
+    val catalogReady: Boolean = true,
+    /** At least one active card or account is known. False means the whole screen shows its empty state. */
+    val hasInstruments: Boolean = false,
+    /** The benefit type with the most available now, shown as the screen's headline. Null when there is none. */
+    val headline: BenefitTotalRow? = null,
+    /** Other benefit types with something available, below the headline. */
+    val moreAvailable: List<BenefitTotalRow> = emptyList(),
+    /** New cards, review-queue items and benefits that need setup, in that order. */
+    val attention: List<AttentionRow> = emptyList(),
+    /** Set when the screen could not load; the screen shows an error state with a retry. */
+    val error: String? = null,
 )
 
 object HomePresenter {
+    private val dateLine: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)
+
     fun build(
         catalog: CatalogSnapshot?,
         instruments: List<Instrument>,
@@ -64,27 +120,62 @@ object HomePresenter {
         val ruleTitles = catalog?.benefitRules?.associate { it.id to it.title }.orEmpty()
 
         val totals = entitlements?.totals.orEmpty().map { t ->
+            val cards = t.contributions.map { c ->
+                val why = ents.firstOrNull { it.instrumentId == c.instrumentId && it.ruleId == c.ruleId }?.explanation.orEmpty()
+                val name = names.of(c.instrumentId)
+                val last4 = names.instrument(c.instrumentId)?.last4.orEmpty()
+                ContributionRow(
+                    instrumentId = c.instrumentId,
+                    cardName = name,
+                    available = c.available,
+                    until = "until " + Format.date(c.periodEnd, today),
+                    why = why,
+                    last4 = last4,
+                    shortName = if (last4.isNotEmpty()) name.removeSuffix(" x$last4") else name,
+                    reason = reasonOf(why),
+                )
+            }
             BenefitTotalRow(
                 type = t.benefitType,
                 title = Format.benefitType(t.benefitType),
                 available = t.available,
                 explanation = t.explanation,
-                byCard = t.contributions.map { c ->
-                    val why = ents.firstOrNull { it.instrumentId == c.instrumentId && it.ruleId == c.ruleId }?.explanation.orEmpty()
-                    ContributionRow(c.instrumentId, names.of(c.instrumentId), c.available, "until " + Format.date(c.periodEnd, today), why)
+                byCard = cards,
+                unit = noun(t.benefitType, t.available),
+                summary = when {
+                    t.available <= 0 -> "None available right now"
+                    cards.size == 1 -> "On 1 card"
+                    else -> "Across ${cards.size} cards"
                 },
             )
         }
 
-        val gates = ents.filter {
-            it.gate != null && !it.gate!!.met &&
-                (it.status == EntitlementStatus.LOCKED || it.status == EntitlementStatus.IN_PROGRESS) &&
-                it.gate!!.measuredOver == app.cccompare.core.model.catalog.GateMeasuredOver.CURRENT_PERIOD
-        }.mapNotNull { e ->
-            gateRow(e, today)?.let { GateWatchRow(e.instrumentId, ruleTitles[e.ruleId] ?: Format.benefitType(e.benefitType), names.of(e.instrumentId), it, e.explanation) }
+        val gated = ents.filter {
+            val g = it.gate
+            g != null && !g.met && g.measuredOver == GateMeasuredOver.CURRENT_PERIOD &&
+                (it.status == EntitlementStatus.LOCKED || it.status == EntitlementStatus.IN_PROGRESS)
+        }
+        val gates = gated.mapNotNull { e ->
+            gateRow(e, today)?.let {
+                GateWatchRow(
+                    instrumentId = e.instrumentId,
+                    title = ruleTitles[e.ruleId] ?: Format.benefitType(e.benefitType),
+                    cardName = names.of(e.instrumentId),
+                    gate = it,
+                    explanation = e.explanation,
+                    type = e.benefitType,
+                    unlocks = e.quota?.takeIf { q -> q > 0 }?.let { q ->
+                        "Unlocks $q ${noun(e.benefitType, q)}" + (e.period?.type?.let { p -> " " + thisPeriod(p) } ?: "")
+                    },
+                )
+            }
         }
 
         val active = instruments.filterNot { it.archived }
+        val unmapped = active.filter { it.isCard && it.productId == null }
+        val needsSetup = ents.count { it.status == EntitlementStatus.NEEDS_SETUP && it.shape != RuleShape.INFO }
+        val ranked = totals.sortedByDescending { it.available }
+        val headline = ranked.firstOrNull()
         return HomeUiState(
             loading = false,
             benefitTotals = totals,
@@ -93,9 +184,65 @@ object HomePresenter {
                 .sortedWith(compareBy({ names.of(it.anchor.instrumentId) }, { it.anchor.kind }))
                 .map { balanceRow(it, names, now) },
             dues = upcomingDues(active, events, cycles, names, today),
-            unmappedCards = active.count { it.isCard && it.productId == null },
+            unmappedCards = unmapped.size,
             reviewCount = reviewCount,
-            needsSetupCount = ents.count { it.status == EntitlementStatus.NEEDS_SETUP && it.shape != RuleShape.INFO },
+            needsSetupCount = needsSetup,
+            dateLine = today.format(dateLine),
+            catalogReady = catalog != null,
+            hasInstruments = active.isNotEmpty(),
+            headline = headline,
+            moreAvailable = ranked.drop(1).filter { it.available > 0 },
+            attention = attention(unmapped.map { names.of(it) }, reviewCount, needsSetup),
         )
+    }
+
+    private fun attention(newCards: List<String>, reviewCount: Int, needsSetup: Int): List<AttentionRow> = buildList {
+        if (newCards.isNotEmpty()) add(
+            AttentionRow(
+                AttentionKind.NEW_CARD,
+                if (newCards.size == 1) "New card detected" else "${newCards.size} new cards detected",
+                if (newCards.size == 1) "${newCards.single()} · choose which card it is" else "Choose which cards they are to see their benefits",
+            ),
+        )
+        if (reviewCount > 0) add(
+            AttentionRow(
+                AttentionKind.REVIEW,
+                if (reviewCount == 1) "1 message to review" else "$reviewCount messages to review",
+                "Bank SMS the phone could not read yet",
+            ),
+        )
+        if (needsSetup > 0) add(
+            AttentionRow(
+                AttentionKind.NEEDS_SETUP,
+                if (needsSetup == 1) "1 benefit needs setup" else "$needsSetup benefits need setup",
+                "Add a card detail so they can be tracked",
+            ),
+        )
+    }
+
+    /** The reason part of an entitlement explanation (`… on {card}: {reason}`), capitalised; the whole text otherwise. */
+    internal fun reasonOf(explanation: String): String {
+        val i = explanation.indexOf(": ")
+        val reason = if (i < 0) explanation else explanation.substring(i + 2)
+        return reason.replaceFirstChar { it.uppercase() }
+    }
+
+    /** `noun(type, n)` of catalog-schema.md 4.9. */
+    internal fun noun(type: BenefitType, n: Int): String {
+        val base = when (type) {
+            BenefitType.DOMESTIC_AIRPORT_LOUNGE -> "domestic airport lounge visit"
+            BenefitType.INTERNATIONAL_AIRPORT_LOUNGE -> "international airport lounge visit"
+            BenefitType.RAILWAY_LOUNGE -> "railway lounge visit"
+            else -> "use"
+        }
+        return if (n == 1) base else base + "s"
+    }
+
+    private fun thisPeriod(p: PeriodType): String = when (p) {
+        PeriodType.CALENDAR_MONTH -> "this month"
+        PeriodType.CALENDAR_QUARTER -> "this quarter"
+        PeriodType.CALENDAR_YEAR -> "this year"
+        PeriodType.STATEMENT_CYCLE -> "this statement cycle"
+        PeriodType.CARD_ANNIVERSARY_YEAR -> "this card year"
     }
 }

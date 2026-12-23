@@ -1,44 +1,70 @@
 package app.cccompare.android.ui.settings
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import app.cccompare.android.ui.common.EmptyNote
-import app.cccompare.android.ui.common.LabelValue
-import app.cccompare.android.ui.common.Loading
-import app.cccompare.android.ui.common.SectionCard
-import app.cccompare.android.ui.common.SectionHeader
-import app.cccompare.android.ui.preview.FakeData
-import app.cccompare.android.ui.source.SyncStatus
+import app.cccompare.android.theme.CcTheme
+import app.cccompare.android.theme.Spacing
+import app.cccompare.android.ui.design.ActionRow
+import app.cccompare.android.ui.design.CardGlyph
+import app.cccompare.android.ui.design.CcBottomSheet
+import app.cccompare.android.ui.design.CcCard
+import app.cccompare.android.ui.design.CcIcons
+import app.cccompare.android.ui.design.Hairline
+import app.cccompare.android.ui.design.IconTile
+import app.cccompare.android.ui.design.InlineEmpty
+import app.cccompare.android.ui.design.KeyValueRow
+import app.cccompare.android.ui.design.ListRow
+import app.cccompare.android.ui.design.NoteRow
+import app.cccompare.android.ui.design.PreviewSurface
+import app.cccompare.android.ui.design.PrimaryButton
+import app.cccompare.android.ui.design.ProgressBar
+import app.cccompare.android.ui.design.ScreenScaffold
+import app.cccompare.android.ui.design.SecondaryButton
+import app.cccompare.android.ui.design.SheetContent
+import app.cccompare.android.ui.design.SkeletonLine
+import app.cccompare.android.ui.design.SkeletonRow
+import app.cccompare.android.ui.design.StackedValue
+import app.cccompare.android.ui.design.StatusChip
+import app.cccompare.android.ui.design.SwitchRow
+import app.cccompare.android.ui.design.TextAction
+import app.cccompare.android.ui.design.Tone
+import app.cccompare.android.ui.design.gutter
+import app.cccompare.android.ui.design.sectionHeader
 import app.cccompare.android.ui.source.LocalUiEnv
 import app.cccompare.android.ui.source.envFactory
-import app.cccompare.android.theme.CcCompareTheme
 import app.cccompare.core.model.InstrumentId
+import app.cccompare.core.ports.LlmAvailability
 
 @Composable
 fun SettingsRoute(onOpenReview: () -> Unit = {}) {
@@ -56,6 +82,12 @@ fun parseOverride(text: String): Result<Int?> {
     return if (n in 1..31) Result.success(n) else Result.failure(IllegalArgumentException("Enter a day from 1 to 31"))
 }
 
+/**
+ * Settings (ui-design.md). What the eye lands on first is the user's data: what is waiting for review and the promise
+ * that messages stay on the phone. Then the health of the catalog and format updates, then one switch that reveals
+ * the advanced settings: billing cycles with their confidence (the only place it appears, D23) and manual override,
+ * sync versions, and the on-device model.
+ */
 @Composable
 fun SettingsScreen(
     state: SettingsUiState,
@@ -64,108 +96,300 @@ fun SettingsScreen(
     onSyncNow: () -> Unit = {},
     onRefreshLlm: () -> Unit = {},
     onOpenReview: () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
-    if (state.loading) return Loading()
-    var editing by remember { mutableStateOf<CycleRow?>(null) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
 
-    LazyColumn(Modifier.fillMaxSize()) {
-        item { SectionHeader("Data and sync") }
-        state.sync?.let { s ->
-            item {
-                SectionCard {
-                    LabelValue("SMS formats", s.templates)
-                    LabelValue("Card catalog", s.catalog)
-                    Text(s.lastSync, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    s.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-                    OutlinedButton(onClick = onSyncNow, enabled = !s.running) { Text(if (s.running) "Checking…" else "Check for updates") }
-                }
+    ScreenScaffold(title = "Settings", modifier = modifier) {
+        if (state.loading) {
+            item(key = "loading", contentType = "loading") { SettingsSkeleton() }
+            return@ScreenScaffold
+        }
+
+        sectionHeader("data", "Your data")
+        item(key = "data", contentType = "card") {
+            DataCard(state.reviewCount, onOpenReview, Modifier.animateItem().gutter())
+        }
+
+        state.sync?.let { sync ->
+            sectionHeader("updates", "Updates")
+            item(key = "updates", contentType = "card") { UpdatesCard(sync, onSyncNow, Modifier.animateItem().gutter()) }
+        }
+
+        item(key = "advanced-toggle", contentType = "card") {
+            CcCard(
+                Modifier.animateItem().gutter().padding(top = Spacing.xl),
+                contentPadding = PaddingValues(vertical = Spacing.xs),
+                spacing = 0.dp,
+            ) {
+                SwitchRow(
+                    title = "Advanced settings",
+                    supporting = "Billing cycles, sync versions and the on-device model",
+                    checked = state.showAdvanced,
+                    onCheckedChange = onAdvanced,
+                )
             }
         }
-        item { SectionHeader("Privacy") }
-        item {
-            ListItem(
-                headlineContent = { Text("Messages to review") },
-                supportingContent = { Text("Messages the app could not read on its own, and what would be sent for each") },
-                modifier = Modifier.clickable(onClick = onOpenReview),
+
+        if (state.showAdvanced) advancedItems(state, onOverride, onRefreshLlm, onEdit = { editingId = it.instrumentId.value })
+    }
+
+    val editing = remember(editingId, state.cycles) { editingId?.let { id -> state.cycles.firstOrNull { it.instrumentId.value == id } } }
+    if (editing != null) {
+        CcBottomSheet(onDismiss = { editingId = null }) {
+            StatementDaySheet(
+                row = editing,
+                onSave = { day -> onOverride(editing.instrumentId, day); editingId = null },
+                onUseEstimate = { onOverride(editing.instrumentId, null); editingId = null },
             )
         }
-        item {
-            SectionCard {
-                Text("SMS are read and stored on this phone only, in an encrypted database. Only the scrubbed text of a message the app cannot read is ever sent, and only after you see it.",
-                    style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-        item {
-            ListItem(
-                headlineContent = { Text("Advanced settings") },
-                supportingContent = { Text("Billing cycles, sync details, on-device model") },
-                trailingContent = { Switch(checked = state.showAdvanced, onCheckedChange = onAdvanced) },
+    }
+}
+
+private fun LazyListScope.advancedItems(
+    state: SettingsUiState,
+    onOverride: (InstrumentId, Int?) -> Unit,
+    onRefreshLlm: () -> Unit,
+    onEdit: (CycleRow) -> Unit,
+) {
+    sectionHeader("cycles", "Billing cycles")
+    item(key = "cycles-intro", contentType = "intro") {
+        Text(
+            "How sure the app is of each card's statement day. If one looks wrong, set it yourself.",
+            Modifier.animateItem().gutter().padding(bottom = Spacing.md),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (state.cycles.isEmpty()) {
+        item(key = "cycles-empty", contentType = "empty") {
+            InlineEmpty(
+                "Each credit card the app finds in your SMS gets its billing cycle here.",
+                Modifier.animateItem().gutter(),
             )
         }
-        if (state.showAdvanced) {
-            item { SectionHeader("On-device model") }
-            item {
-                SectionCard {
-                    Text(state.llm, style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = onRefreshLlm) { Text("Check again") }
-                }
-            }
-            item { SectionHeader("Billing cycles") }
-            if (state.cycles.isEmpty()) item { EmptyNote("No credit cards yet.") }
-            items(state.cycles, key = { it.instrumentId.value }) { c ->
-                SectionCard {
-                    Text(c.cardName, style = MaterialTheme.typography.titleSmall)
-                    LabelValue("Statement day", c.statementDay)
-                    LabelValue("Source", c.method)
-                    LabelValue("Confidence", c.confidence)
-                    Text(c.evidence, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    c.nextStatement?.let { LabelValue("Next statement", it) }
-                    c.nextDue?.let { LabelValue("Next due", it) }
-                    c.graceDays?.let { LabelValue("Grace period", it) }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { editing = c }) { Text(if (c.overrideDay == null) "Set statement day" else "Change override") }
-                        if (c.overrideDay != null) TextButton(onClick = { onOverride(c.instrumentId, null) }) { Text("Use estimate") }
-                    }
-                }
+    }
+    items(state.cycles, key = { "cycle-${it.instrumentId.value}" }, contentType = { "cycle" }) { c ->
+        CycleCard(
+            c,
+            onEdit = { onEdit(c) },
+            onUseEstimate = { onOverride(c.instrumentId, null) },
+            modifier = Modifier.animateItem().gutter().padding(bottom = Spacing.md),
+        )
+    }
+
+    state.sync?.let { sync ->
+        sectionHeader("versions", "Sync versions")
+        item(key = "versions", contentType = "card") {
+            CcCard(Modifier.animateItem().gutter()) {
+                KeyValueRow("SMS formats", sync.templates)
+                KeyValueRow("Card catalog", sync.catalog)
             }
         }
     }
 
-    editing?.let { c ->
-        var text by remember(c.instrumentId) { mutableStateOf(c.overrideDay?.toString().orEmpty()) }
-        val parsed = parseOverride(text)
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            title = { Text("Statement day for ${c.cardName}") },
-            text = {
-                OutlinedTextField(
-                    value = text, onValueChange = { text = it.filter(Char::isDigit).take(2) }, singleLine = true,
-                    label = { Text("Day of month (1–31)") },
-                    isError = parsed.isFailure,
-                    supportingText = { Text(parsed.exceptionOrNull()?.message ?: "Months shorter than this use their last day. Leave blank to use the estimate.") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                )
-            },
-            confirmButton = {
-                TextButton(enabled = parsed.isSuccess, onClick = { onOverride(c.instrumentId, parsed.getOrNull()); editing = null }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
+    sectionHeader("llm", "On-device model")
+    item(key = "llm", contentType = "card") { LlmCard(state.llmRow, onRefreshLlm, Modifier.animateItem().gutter()) }
+}
+
+// ----- Sections --------------------------------------------------------------------------------------------------------
+
+/** Inset that lines a divider up with the text column of rows that have a 40dp leading tile. */
+private val TileInset = Spacing.lg + 40.dp + Spacing.md
+
+@Composable
+private fun DataCard(reviewCount: Int, onOpenReview: () -> Unit, modifier: Modifier = Modifier) {
+    CcCard(modifier, contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
+        ListRow(
+            headline = "Messages to review",
+            supporting = if (reviewCount > 0) "SMS the app couldn't read on its own" else "Nothing waiting",
+            leading = { IconTile(CcIcons.Review, tone = if (reviewCount > 0) Tone.Accent else Tone.Neutral) },
+            trailing = if (reviewCount > 0) ({ StatusChip("$reviewCount waiting", tone = Tone.Accent) }) else null,
+            showChevron = true,
+            onClick = onOpenReview,
+            onClickLabel = "Open review",
+        )
+        Hairline(Modifier.padding(start = TileInset, end = Spacing.lg))
+        NoteRow(
+            title = "Stored only on this phone",
+            body = "Your SMS are kept here, encrypted. Only the scrubbed text of a message the app can't read is ever sent, and only after you see it.",
+            leading = { IconTile(CcIcons.Lock, tone = Tone.Positive) },
         )
     }
 }
 
-@Preview(showBackground = true, heightDp = 1400)
 @Composable
-private fun SettingsPreview() {
-    CcCompareTheme(dynamicColor = false) {
-        SettingsScreen(
-            SettingsUiState(
-                loading = false, showAdvanced = true,
-                cycles = SettingsPresenter.cycleRows(FakeData.catalog, FakeData.instruments, FakeData.cycles, FakeData.TODAY),
-                sync = SettingsPresenter.syncRow(SyncStatus(120, 36, 42, FakeData.NOW.minusSeconds(4 * 3600), null, false), FakeData.NOW, FakeData.TODAY),
-                llm = "Not available; unmatched SMS use server templates",
-            ),
+private fun UpdatesCard(sync: SyncRow, onSyncNow: () -> Unit, modifier: Modifier = Modifier) {
+    val (icon, tone) = when (sync.health) {
+        SyncHealth.UpToDate -> CcIcons.CheckCircle to Tone.Positive
+        SyncHealth.Checking -> CcIcons.Refresh to Tone.Accent
+        SyncHealth.Failed -> CcIcons.Alert to Tone.Negative
+        SyncHealth.NoCatalog -> CcIcons.Alert to Tone.Warning
+        SyncHealth.NeverChecked -> CcIcons.Info to Tone.Neutral
+    }
+    CcCard(modifier, contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
+        NoteRow(
+            title = sync.headline,
+            body = sync.detail,
+            caption = sync.lastSync,
+            leading = { IconTile(icon, tone = tone) },
+        )
+        Hairline(Modifier.padding(start = TileInset, end = Spacing.lg))
+        ActionRow(
+            label = if (sync.health == SyncHealth.Failed) "Try again" else "Check for updates",
+            icon = CcIcons.Refresh,
+            onClick = onSyncNow,
+            busy = sync.running,
+            busyLabel = "Checking…",
         )
     }
+}
+
+@Composable
+private fun CycleCard(c: CycleRow, onEdit: () -> Unit, onUseEstimate: () -> Unit, modifier: Modifier = Modifier) {
+    val userSet = c.confidenceLevel == ConfidenceLevel.UserSet
+    val chipTone = when (c.confidenceLevel) {
+        ConfidenceLevel.UserSet -> Tone.Accent
+        ConfidenceLevel.Low, ConfidenceLevel.NoData -> Tone.Warning
+        else -> null
+    }
+    val barTone = when (c.confidenceLevel) {
+        ConfidenceLevel.High -> Tone.Positive
+        ConfidenceLevel.Medium -> Tone.Accent
+        else -> Tone.Warning
+    }
+    CcCard(modifier, spacing = Spacing.md) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CardGlyph(c.last4, seed = c.instrumentId.value)
+            Spacer(Modifier.width(Spacing.md))
+            Text(
+                c.cardName,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (chipTone != null) {
+                Spacer(Modifier.width(Spacing.sm))
+                StatusChip(c.confidenceLabel, tone = chipTone)
+            }
+        }
+
+        Row(Modifier.padding(top = Spacing.xs), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+            StackedValue("Statement day", c.statementDayShort, Modifier.weight(1f))
+            if (userSet) StackedValue("Source", "Set by you", Modifier.weight(1f))
+            else StackedValue("Confidence", c.confidence, Modifier.weight(1f))
+        }
+        if (!userSet) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                ProgressBar(c.confidenceFraction, tone = barTone)
+                Text(
+                    if (c.confidenceLevel == ConfidenceLevel.NoData) c.evidence else "${c.evidence} · ${c.method}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CcTheme.colors.inkFaint,
+                )
+            }
+        } else {
+            Text(
+                "Your day is used instead of the estimate.",
+                style = MaterialTheme.typography.bodySmall,
+                color = CcTheme.colors.inkFaint,
+            )
+        }
+
+        if (c.nextStatement != null || c.nextDue != null || c.graceDays != null) {
+            Hairline(Modifier.padding(vertical = Spacing.xxs))
+            c.nextStatement?.let { KeyValueRow("Next statement", it) }
+            c.nextDue?.let { KeyValueRow("Next payment due", it) }
+            c.graceDays?.let { KeyValueRow("Grace period", it) }
+        }
+
+        // Text actions sit flush with the content edge: pull them left by their own inner padding.
+        Row(Modifier.offset(x = -Spacing.md), verticalAlignment = Alignment.CenterVertically) {
+            TextAction(if (userSet) "Change day" else "Set statement day", onEdit)
+            if (userSet) TextAction("Use estimate", onUseEstimate)
+        }
+    }
+}
+
+@Composable
+private fun LlmCard(llm: LlmRow, onRefresh: () -> Unit, modifier: Modifier = Modifier) {
+    val tone = when (llm.availability) {
+        LlmAvailability.AVAILABLE -> Tone.Positive
+        else -> Tone.Neutral
+    }
+    CcCard(modifier, contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
+        NoteRow(
+            title = llm.headline,
+            body = llm.detail,
+            leading = { IconTile(CcIcons.Sparkle, tone = tone) },
+        )
+        Hairline(Modifier.padding(start = TileInset, end = Spacing.lg))
+        ActionRow("Check again", CcIcons.Refresh, onRefresh, busy = llm.availability == null, busyLabel = "Checking…")
+    }
+}
+
+/** The override editor, in a bottom sheet. Blank means "use the estimate". */
+@Composable
+internal fun StatementDaySheet(row: CycleRow, onSave: (Int?) -> Unit, onUseEstimate: () -> Unit, modifier: Modifier = Modifier) {
+    var text by rememberSaveable(row.instrumentId.value) { mutableStateOf(row.overrideDay?.toString().orEmpty()) }
+    val parsed = remember(text) { parseOverride(text) }
+    SheetContent(
+        title = "Statement day",
+        supporting = "The day of the month your ${row.cardName} statement is generated. Months shorter than this use their last day.",
+        modifier = modifier,
+        actions = {
+            PrimaryButton("Save", onClick = { onSave(parsed.getOrNull()) }, Modifier.fillMaxWidth(), enabled = parsed.isSuccess)
+            if (row.overrideDay != null) SecondaryButton("Use the estimate instead", onUseEstimate, Modifier.fillMaxWidth())
+        },
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it.filter(Char::isDigit).take(2) },
+            singleLine = true,
+            label = { Text("Day of month") },
+            placeholder = { Text("1 to 31") },
+            isError = parsed.isFailure,
+            supportingText = {
+                Text(parsed.exceptionOrNull()?.message ?: if (row.overrideDay == null) "Leave blank to keep the estimate." else "Leave blank to go back to the estimate.")
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { if (parsed.isSuccess) onSave(parsed.getOrNull()) }),
+            shape = MaterialTheme.shapes.medium,
+            textStyle = CcTheme.numbers.row,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (!row.statementDayShort.equals("Unknown", ignoreCase = true) && row.overrideDay == null) {
+            KeyValueRow("Current estimate", "${row.statementDayShort} · ${row.confidence}")
+        }
+    }
+}
+
+/** Loading: the same blocks as the content, so nothing jumps when data arrives. */
+@Composable
+private fun SettingsSkeleton() {
+    Column(
+        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading settings" },
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        SkeletonLine(0.3f, Modifier.gutter().padding(top = Spacing.lg), height = 16.dp)
+        CcCard(Modifier.gutter(), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
+            SkeletonRow(seed = 0)
+            SkeletonRow(seed = 2)
+        }
+        SkeletonLine(0.24f, Modifier.gutter().padding(top = Spacing.lg), height = 16.dp)
+        CcCard(Modifier.gutter(), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
+            SkeletonRow(seed = 1)
+        }
+        CcCard(Modifier.gutter().padding(top = Spacing.lg), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
+            SkeletonRow(seed = 3)
+        }
+    }
+}
+
+@Preview(name = "Settings", widthDp = 360, heightDp = 1800)
+@Composable
+private fun SettingsPreview() {
+    PreviewSurface { SettingsScreen(SettingsPreviewStates.advanced) }
 }
