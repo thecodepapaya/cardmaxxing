@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -21,7 +20,6 @@ import app.cccompare.android.ui.design.CcIcons
 import app.cccompare.android.ui.design.CcPreviews
 import app.cccompare.android.ui.design.EmptyState
 import app.cccompare.android.ui.design.ErrorState
-import app.cccompare.android.ui.design.GroupPosition
 import app.cccompare.android.ui.design.InlineEmpty
 import app.cccompare.android.ui.design.PreviewSurface
 import app.cccompare.android.ui.design.ScreenScaffold
@@ -29,7 +27,7 @@ import app.cccompare.android.ui.design.SearchField
 import app.cccompare.android.ui.design.StatTile
 import app.cccompare.android.ui.design.StatTileRow
 import app.cccompare.android.ui.design.Tone
-import app.cccompare.android.ui.design.groupedItem
+import app.cccompare.android.ui.design.groupedItems
 import app.cccompare.android.ui.design.gutter
 import app.cccompare.android.ui.design.sectionHeader
 import app.cccompare.android.ui.design.tile
@@ -178,8 +176,8 @@ private fun LazyListScope.content(
             item(key = "lounge-group-${group.key}", contentType = "group-label") {
                 LoungeGroupLabel(group.title, group.rows.size, Modifier.animateItem())
             }
-            itemsIndexed(group.rows, key = { _, row -> "lounge-" + row.id }, contentType = { _, _ -> "lounge" }) { i, row ->
-                LoungeListRow(row, Modifier.animateItem().gutter().groupedItem(GroupPosition.of(i, group.rows.size), dividerInset = LOUNGE_DIVIDER_INSET))
+            groupedItems(group.rows, key = { "lounge-" + it.id }, contentType = "lounge", dividerInset = LOUNGE_DIVIDER_INSET) { row ->
+                LoungeListRow(row)
             }
         }
     }

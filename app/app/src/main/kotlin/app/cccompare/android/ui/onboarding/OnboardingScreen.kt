@@ -43,7 +43,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -200,7 +199,7 @@ private fun LazyListScope.setupItems(state: OnboardingUiState, dispatch: (Onboar
     sectionHeader("phone", "On this phone")
     item(key = "phone", contentType = "group") {
         CardGroup(
-            state.setupRows + listOfNotNull(state.llmRow) + if (state.llmRow == null) listOf(null) else emptyList(),
+            state.setupRows.ifEmpty { listOf(null, null) } + listOf(state.llmRow),
             Modifier.animateItem().gutter().padding(top = Spacing.sm),
             dividerInset = PointDividerInset,
         ) { row ->
@@ -303,7 +302,7 @@ private fun InboxCard(inbox: InboxUi, dispatch: (OnboardingAction) -> Unit, modi
 @Composable
 private fun SkeletonPointRow() {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md).clearAndSetSemantics { contentDescription = "Checking on-device AI" },
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md).clearAndSetSemantics { contentDescription = "Loading" },
         verticalAlignment = Alignment.Top,
     ) {
         Box(Modifier.size(40.dp).skeleton(RoundedCornerShape(12.dp)))
@@ -369,14 +368,12 @@ private fun StepState.toStatus(): StepStatus = when (this) {
 }
 
 @CcPreviews
-@Preview(heightDp = 900)
 @Composable
 private fun OnboardingIntroPreview() {
     PreviewSurface { OnboardingScreen(OnboardingSamples.intro) }
 }
 
 @CcPreviews
-@Preview(heightDp = 900)
 @Composable
 private fun OnboardingSetupPreview() {
     PreviewSurface { OnboardingScreen(OnboardingSamples.running) }

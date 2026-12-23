@@ -1,19 +1,18 @@
 package app.cccompare.android.ui.carddetail
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,134 +21,412 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import app.cccompare.android.ui.common.BalanceItem
-import app.cccompare.android.ui.common.EmptyNote
-import app.cccompare.android.ui.common.GateProgress
-import app.cccompare.android.ui.common.LabelValue
-import app.cccompare.android.ui.common.Loading
-import app.cccompare.android.ui.common.SectionCard
-import app.cccompare.android.ui.common.SectionHeader
-import app.cccompare.android.ui.preview.FakeData
+import app.cccompare.android.shell.LocalShellNavigator
+import app.cccompare.android.theme.CcTheme
+import app.cccompare.android.theme.Spacing
+import app.cccompare.android.ui.common.BalanceRow
+import app.cccompare.android.ui.design.BalanceLine
+import app.cccompare.android.ui.design.Banner
+import app.cccompare.android.ui.design.CardGroup
+import app.cccompare.android.ui.design.CcCard
+import app.cccompare.android.ui.design.CcIcons
+import app.cccompare.android.ui.design.CcPreviews
+import app.cccompare.android.ui.design.DateBadge
+import app.cccompare.android.ui.design.EmptyState
+import app.cccompare.android.ui.design.ErrorState
+import app.cccompare.android.ui.design.Hairline
+import app.cccompare.android.ui.design.IconTile
+import app.cccompare.android.ui.design.InlineEmpty
+import app.cccompare.android.ui.design.KeyValueRow
+import app.cccompare.android.ui.design.MoneyHeadline
+import app.cccompare.android.ui.design.PreviewSurface
+import app.cccompare.android.ui.design.ProgressBar
+import app.cccompare.android.ui.design.ScreenScaffold
+import app.cccompare.android.ui.design.ScreenSkeleton
+import app.cccompare.android.ui.design.SkeletonLine
+import app.cccompare.android.ui.design.StatTile
+import app.cccompare.android.ui.design.StatTileRow
+import app.cccompare.android.ui.design.StatusChip
+import app.cccompare.android.ui.design.ThresholdProgress
+import app.cccompare.android.ui.design.Tone
+import app.cccompare.android.ui.design.TransactionRow
+import app.cccompare.android.ui.design.colors
+import app.cccompare.android.ui.design.gap
+import app.cccompare.android.ui.design.groupedItems
+import app.cccompare.android.ui.design.gutter
+import app.cccompare.android.ui.design.icon
+import app.cccompare.android.ui.design.sectionHeader
+import app.cccompare.android.ui.design.tile
+import app.cccompare.android.ui.design.tone
+import app.cccompare.android.ui.preview.CardDetailSamples
 import app.cccompare.android.ui.source.LocalUiEnv
 import app.cccompare.android.ui.source.envFactory
-import app.cccompare.android.theme.CcCompareTheme
 import app.cccompare.core.model.BenefitType
 import app.cccompare.core.model.InstrumentId
+import app.cccompare.android.ui.design.BenefitCard as DesignBenefitCard
 
 @Composable
 fun CardDetailRoute(instrumentId: InstrumentId, onMapCard: () -> Unit) {
     val env = LocalUiEnv.current
+    val nav = LocalShellNavigator.current
     val vm: CardDetailViewModel = viewModel(key = "card-" + instrumentId.value, factory = envFactory(env) { CardDetailViewModel(it, instrumentId) })
     val state by vm.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(state.message) {
         state.message?.let { snackbar.showSnackbar(it); vm.messageShown() }
     }
-    Box(Modifier.fillMaxSize()) {
-        CardDetailScreen(state, onLogUse = vm::logUse, onMapCard = onMapCard)
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
-    }
+    CardDetailScreen(
+        state,
+        onLogUse = vm::logUse,
+        onMapCard = onMapCard,
+        onBack = nav.back,
+        onRetry = vm::retry,
+        snackbarHostState = snackbar,
+    )
 }
 
+/**
+ * One benefit of one card, as the Benefits tab shows it: gutter-padded [DesignBenefitCard] with its progress and, for
+ * an available lounge benefit, a "Log a visit" action.
+ */
 @Composable
 fun BenefitCard(row: BenefitRow, onLogUse: ((BenefitType) -> Unit)?) {
-    SectionCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(row.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            AssistChip(onClick = {}, enabled = false, label = { Text(row.statusLabel) })
-        }
-        Text(row.explanation, style = MaterialTheme.typography.bodyMedium)
-        row.usage?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
-        row.gate?.let { GateProgress(it) }
-        row.earn?.let { e ->
-            Text(e, style = MaterialTheme.typography.labelMedium)
-            row.earnFraction?.let { f -> LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth()) }
-        }
-        row.period?.let { Text("Period $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (row.canLogUse && onLogUse != null) {
-            FilledTonalButton(onClick = { onLogUse(row.type) }) { Text("Log a visit") }
+    BenefitBlock(row, onLogUse, Modifier.gutter().padding(vertical = 6.dp))
+}
+
+@Composable
+private fun BenefitBlock(row: BenefitRow, onLogUse: ((BenefitType) -> Unit)?, modifier: Modifier = Modifier) {
+    val gate = row.gate
+    val earn = row.earn
+    DesignBenefitCard(
+        title = row.title,
+        status = row.statusLabel,
+        explanation = row.explanation,
+        modifier = modifier,
+        statusTone = row.status.tone(),
+        icon = row.type.icon(),
+        subtitle = row.period,
+        headline = row.headline,
+        usage = row.headlineCaption,
+        progress = when {
+            gate != null -> {
+                { ThresholdProgress(gate.spent, gate.threshold, gate.fraction, gate.met, remaining = gate.remaining, window = gate.window) }
+            }
+            earn != null -> {
+                {
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        Text(earn, style = CcTheme.numbers.small, color = MaterialTheme.colorScheme.onSurface)
+                        row.earnFraction?.let { ProgressBar(it, tone = if (it >= 1f) Tone.Warning else Tone.Accent) }
+                    }
+                }
+            }
+            else -> null
+        },
+        actionLabel = if (row.canLogUse && onLogUse != null) "Log a visit" else null,
+        onAction = if (row.canLogUse && onLogUse != null) ({ onLogUse(row.type) }) else null,
+    )
+}
+
+/**
+ * One card or account in depth (ui-design.md patterns): the cycle's spend as the hero, unbilled and the predicted
+ * statement beside each other, the bill and how it stands, limit or balance with provenance, benefits with their
+ * explanations and progress, then recent activity. Loading, error and "gone" states keep the same frame.
+ */
+@Composable
+fun CardDetailScreen(
+    state: CardDetailUiState,
+    onLogUse: (BenefitType) -> Unit = {},
+    onMapCard: () -> Unit = {},
+    onBack: (() -> Unit)? = null,
+    onRetry: () -> Unit = {},
+    snackbarHostState: SnackbarHostState? = null,
+) {
+    val ready = !state.loading && !state.error && !state.notFound
+    ScreenScaffold(
+        // While nothing is known the large title is blank and the state below is drawn into its place.
+        title = if (ready) state.title.ifEmpty { state.name } else " ",
+        subtitle = if (ready) state.subtitle.takeIf { it.isNotEmpty() } else null,
+        onBack = onBack,
+        snackbarHostState = snackbarHostState,
+    ) {
+        when {
+            state.loading -> item(key = "loading", contentType = "loading") { CardDetailSkeleton(Modifier.intoTitleSlot()) }
+            state.error -> item(key = "error", contentType = "state") {
+                ErrorState(
+                    title = "Could not open this card",
+                    body = "Something went wrong reading it from this phone. Your messages and history are safe.",
+                    modifier = Modifier.intoTitleSlot().padding(top = Spacing.xxl),
+                    onRetry = onRetry,
+                )
+            }
+            state.notFound -> item(key = "not-found", contentType = "state") {
+                EmptyState(
+                    title = "This card is no longer here",
+                    body = "It may have been removed or merged with another card. Nothing else has changed.",
+                    modifier = Modifier.intoTitleSlot().padding(top = Spacing.xxl),
+                    icon = CcIcons.Cards,
+                    actionLabel = if (onBack != null) "Go back" else null,
+                    onAction = onBack,
+                )
+            }
+            else -> content(state, onLogUse, onMapCard)
         }
     }
 }
 
-@Composable
-fun CardDetailScreen(state: CardDetailUiState, onLogUse: (BenefitType) -> Unit = {}, onMapCard: () -> Unit = {}) {
-    if (state.loading) return Loading()
-    if (state.notFound) return EmptyNote("This card or account no longer exists.")
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            Column(Modifier.padding(16.dp)) {
-                Text(state.name, style = MaterialTheme.typography.headlineSmall)
-                Text(listOfNotNull(state.productName, state.subtitle).joinToString(" · "), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (state.needsMapping) FilledTonalButton(onClick = onMapCard, modifier = Modifier.padding(top = 8.dp)) { Text("Choose which card this is") }
+private fun LazyListScope.content(state: CardDetailUiState, onLogUse: (BenefitType) -> Unit, onMapCard: () -> Unit) {
+    notices(state, onMapCard)
+
+    val cycle = state.cycle
+    if (cycle != null) {
+        item(key = "hero", contentType = "hero") { CycleHero(cycle, Modifier.animateItem()) }
+        gap("hero", Spacing.xl)
+        item(key = "tiles", contentType = "tiles") {
+            Column(Modifier.animateItem()) {
+                StatTileRow {
+                    StatTile("Unbilled", cycle.unbilled, tile(), supporting = "Net of refunds, not yet on a statement")
+                    StatTile(
+                        "Next statement",
+                        cycle.predictedStatement,
+                        tile(),
+                        supporting = "Predicted for ${cycle.predictedStatementDate}",
+                        estimated = true,
+                    )
+                }
+                cycle.caveat?.let { Footnote(it, Modifier.gutter().padding(top = Spacing.md)) }
             }
         }
-        state.cycle?.let { c ->
-            item { SectionHeader("This statement cycle · ${c.window}") }
-            item {
-                SectionCard {
-                    LabelValue("Spent this cycle", c.spendThisCycle)
-                    LabelValue("Unbilled", c.unbilled)
-                    LabelValue("Predicted statement on ${c.predictedStatementDate}", "≈ " + c.predictedStatement, emphasise = true)
-                    c.caveat?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    c.dueDate?.let { d -> LabelValue("Due date", "$d · ${c.dueWhen}") }
-                    c.dueAmount?.let { LabelValue("Amount due", it) }
-                    c.minimumDue?.let { LabelValue("Minimum due", it) }
+        if (cycle.dueDate != null) {
+            sectionHeader("payment", "Payment")
+            item(key = "payment", contentType = "payment") { PaymentCard(cycle, Modifier.animateItem().gutter()) }
+        }
+    } else {
+        state.monthSpend?.let { spend ->
+            item(key = "hero", contentType = "hero") {
+                MoneyHeadline(
+                    label = "Spent this month",
+                    amount = spend,
+                    caption = state.monthWindow,
+                    modifier = Modifier.animateItem().gutter().padding(top = Spacing.sm),
+                )
+            }
+        }
+        state.cycleMissingHint?.let { hint ->
+            sectionHeader("cycle", "Statement cycle")
+            item(key = "cycle-hint", contentType = "note") {
+                NoteCard(CcIcons.Calendar, "Statement day not known yet", hint.substringAfter(". ").ifEmpty { hint }, Modifier.animateItem().gutter())
+            }
+        }
+    }
+
+    if (state.balances.isNotEmpty()) {
+        sectionHeader("balance", if (state.isCreditCard) "Credit limit" else "Balance")
+        item(key = "balances", contentType = "balances") { Balances(state.balances, Modifier.animateItem().gutter()) }
+    }
+
+    if (state.showsBenefits) {
+        sectionHeader("benefits", "Benefits")
+        if (state.benefits.isEmpty()) {
+            item(key = "benefits-empty", contentType = "inline-empty") {
+                InlineEmpty(
+                    when {
+                        state.catalogMissing -> "Benefits appear here once the card catalog has downloaded."
+                        state.needsMapping -> "Choose which card this is to see its lounge visits, milestones and fee waiver."
+                        else -> "The catalog lists no tracked benefits for this card."
+                    },
+                    Modifier.animateItem().gutter(),
+                )
+            }
+        } else {
+            state.benefits.forEachIndexed { i, row ->
+                item(key = "benefit-" + row.ruleId, contentType = "benefit") {
+                    BenefitBlock(row, onLogUse, Modifier.animateItem().gutter().padding(top = if (i == 0) 0.dp else Spacing.md))
                 }
             }
         }
-        state.cycleMissingHint?.let { item { SectionHeader("Statement cycle") }; item { EmptyNote(it) } }
-        state.monthSpend?.let { m -> item { SectionHeader("This month") }; item { SectionCard { LabelValue("Spent", m, emphasise = true) } } }
+    }
 
-        if (state.balances.isNotEmpty()) {
-            item { SectionHeader("Balance") }
-            item { SectionCard { state.balances.forEach { BalanceItem(it, showInstrument = false) } } }
+    sectionHeader("recent", "Recent activity")
+    if (state.recent.isEmpty()) {
+        item(key = "recent-empty", contentType = "inline-empty") {
+            InlineEmpty("Spends, refunds and payments on this card appear here as their SMS arrive.", Modifier.animateItem().gutter())
         }
-
-        item { SectionHeader("Benefits") }
-        if (state.benefits.isEmpty()) {
-            item { EmptyNote(if (state.needsMapping) "Choose the card product to see its benefits." else "No benefits in the catalog for this card.") }
+    } else {
+        groupedItems(state.recent, key = { "txn-" + it.key }, contentType = "txn") { t ->
+            TransactionRow(t.title, t.subtitle, t.amount, credit = t.credit)
         }
-        items(state.benefits, key = { it.ruleId }) { BenefitCard(it, onLogUse) }
+    }
+}
 
-        item { SectionHeader("Recent") }
-        if (state.recent.isEmpty()) item { EmptyNote("No transactions yet.") }
-        items(state.recent) { t ->
-            ListItem(
-                headlineContent = { Text(t.title) },
-                supportingContent = { Text(t.subtitle) },
-                trailingContent = {
-                    Text((if (t.credit) "+" else "") + t.amount,
-                        color = if (t.credit) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
-                },
+/** Setup notices that sit between the title and the figures. */
+private fun LazyListScope.notices(state: CardDetailUiState, onMapCard: () -> Unit) {
+    if (state.catalogMissing) {
+        item(key = "notice-catalog", contentType = "banner") {
+            Banner(
+                title = "Card catalog not downloaded yet",
+                body = "Card names and benefits fill in once it arrives. Spend and dues are already tracked.",
+                tone = Tone.Neutral,
+                icon = CcIcons.Info,
+                modifier = Modifier.animateItem().gutter().padding(bottom = Spacing.xl),
+            )
+        }
+    } else if (state.needsMapping) {
+        item(key = "notice-mapping", contentType = "banner") {
+            Banner(
+                title = "Which card is this?",
+                body = "Pick the product so its benefits can be tracked.",
+                tone = Tone.Warning,
+                actionLabel = "Choose",
+                onAction = onMapCard,
+                modifier = Modifier.animateItem().gutter().padding(bottom = Spacing.xl),
             )
         }
     }
 }
 
-@Preview(showBackground = true, heightDp = 1400)
+/** The hero: what this cycle has cost so far, with the cycle's dates and how much of it has run. */
 @Composable
-private fun CardDetailPreview() {
-    CcCompareTheme(dynamicColor = false) {
-        CardDetailScreen(
-            CardDetailPresenter.build(FakeData.AURORA, FakeData.catalog, FakeData.instruments, FakeData.events, FakeData.balances,
-                FakeData.cycles, FakeData.entitlements, FakeData.NOW, FakeData.TODAY),
+private fun CycleHero(cycle: CycleSection, modifier: Modifier = Modifier) {
+    Column(modifier.gutter().padding(top = Spacing.sm)) {
+        MoneyHeadline(label = "Spent this cycle", amount = cycle.spendThisCycle, caption = cycle.window + " · " + cycle.daysLeft)
+        Spacer(Modifier.height(Spacing.md))
+        ProgressBar(
+            cycle.cycleFraction,
+            Modifier.semantics { contentDescription = "Statement cycle, ${cycle.daysLeft.lowercase()}" },
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+            height = 4.dp,
         )
     }
 }
 
-@Preview(showBackground = true, heightDp = 900)
+/** The bill: when it is due, how it stands, and what is left to pay. */
+@Composable
+private fun PaymentCard(cycle: CycleSection, modifier: Modifier = Modifier) {
+    val urgencyTone = when (cycle.urgency) {
+        DueUrgency.CALM -> Tone.Neutral
+        DueUrgency.SOON -> Tone.Warning
+        DueUrgency.OVERDUE -> Tone.Negative
+    }
+    val (chip, chipTone) = when (cycle.standing) {
+        PaymentStanding.PREDICTED -> "Predicted" to Tone.Neutral
+        PaymentStanding.UNPAID -> "Not paid" to (if (urgencyTone == Tone.Neutral) Tone.Neutral else urgencyTone)
+        PaymentStanding.PART_PAID -> "Part paid" to (if (urgencyTone == Tone.Neutral) Tone.Neutral else urgencyTone)
+        PaymentStanding.MINIMUM_PAID -> "Minimum paid" to Tone.Neutral
+        PaymentStanding.PAYMENT_SEEN -> "Payment seen" to Tone.Neutral
+        PaymentStanding.OVERDUE -> "Overdue" to Tone.Negative
+    }
+    val predicted = cycle.standing == PaymentStanding.PREDICTED
+    val headline = (cycle.dueWhen ?: "").replaceFirstChar { it.uppercase() }
+    val headlineColor = if (urgencyTone == Tone.Neutral) MaterialTheme.colorScheme.onSurface else urgencyTone.colors().content
+    val support = when {
+        predicted -> "After the ${cycle.predictedStatementDate} statement"
+        cycle.statementTotal != null -> "Statement total ${cycle.statementTotal}"
+        else -> "Due ${cycle.dueDate}"
+    }
+    CcCard(modifier, spacing = Spacing.md) {
+        Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+            if (cycle.dueDay != null && cycle.dueMonth != null) {
+                DateBadge(cycle.dueDay, cycle.dueMonth, urgencyTone)
+                Spacer(Modifier.width(Spacing.md))
+            }
+            Column(Modifier.weight(1f).padding(end = Spacing.sm), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(headline, style = MaterialTheme.typography.titleSmall, color = headlineColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(support, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            StatusChip(chip, tone = chipTone, icon = if (cycle.standing == PaymentStanding.OVERDUE) CcIcons.Alert else null)
+        }
+        if (!predicted && (cycle.dueAmount != null || cycle.minimumDue != null || cycle.paidSoFar != null)) {
+            Hairline()
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                cycle.dueAmount?.let { KeyValueRow("Left to pay", it, emphasise = true) }
+                cycle.minimumDue?.let { KeyValueRow("Minimum due", it) }
+                cycle.paidSoFar?.let { KeyValueRow("Paid so far", it) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Balances(rows: List<BalanceRow>, modifier: Modifier = Modifier) {
+    CardGroup(rows, modifier) { b -> BalanceLine(b.label, b.amount, b.provenance, b.estimated) }
+}
+
+/** A quiet card for something that will fill in by itself: glyph tile, title, one or two sentences. */
+@Composable
+private fun NoteCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String, modifier: Modifier = Modifier) {
+    CcCard(modifier) {
+        Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
+            IconTile(icon)
+            Spacer(Modifier.width(Spacing.md))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** A small caveat under the figures it qualifies. */
+@Composable
+private fun Footnote(text: String, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
+        Icon(CcIcons.Info, contentDescription = null, Modifier.padding(top = 1.dp).size(14.dp), tint = CcTheme.colors.inkFaint)
+        Spacer(Modifier.width(Spacing.sm))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+    }
+}
+
+/** Loading: the title, hero, tiles and a card of rows as skeletons, where the real ones will appear. */
+@Composable
+private fun CardDetailSkeleton(modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading card" }) {
+        Column(Modifier.gutter().padding(top = Spacing.xs, bottom = Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            SkeletonLine(0.72f, height = 28.dp)
+            SkeletonLine(0.5f, height = 12.dp)
+        }
+        ScreenSkeleton(rows = 3, hero = true)
+    }
+}
+
+/**
+ * Draws a state into the space of the (blank) large title above it, so loading, error and "gone" states sit where the
+ * content would start instead of under an empty gap.
+ */
+@Composable
+private fun Modifier.intoTitleSlot(): Modifier {
+    val density = LocalDensity.current
+    val lineHeight = MaterialTheme.typography.headlineLarge.lineHeight
+    val pullPx = with(density) { (lineHeight.toDp() + Spacing.xs + Spacing.lg).roundToPx() }
+    return layout { measurable, constraints ->
+        val p = measurable.measure(constraints)
+        layout(p.width, (p.height - pullPx).coerceAtLeast(0)) { p.place(0, -pullPx) }
+    }
+}
+
+@CcPreviews
+@Composable
+private fun CardDetailPreview() {
+    PreviewSurface { Box(Modifier.height(1400.dp)) { CardDetailScreen(CardDetailSamples.credit, onBack = {}) } }
+}
+
+@Preview(widthDp = 360, heightDp = 1200)
 @Composable
 private fun CardDetailGatePreview() {
-    CcCompareTheme(dynamicColor = false) {
-        CardDetailScreen(
-            CardDetailPresenter.build(FakeData.HARBOR, FakeData.catalog, FakeData.instruments, FakeData.events, FakeData.balances,
-                FakeData.cycles, FakeData.entitlements, FakeData.NOW, FakeData.TODAY),
-        )
-    }
+    PreviewSurface { CardDetailScreen(CardDetailSamples.estimated, onBack = {}) }
+}
+
+@Preview(widthDp = 360, heightDp = 800)
+@Composable
+private fun CardDetailLoadingPreview() {
+    PreviewSurface { CardDetailScreen(CardDetailSamples.loading, onBack = {}) }
 }

@@ -1,0 +1,110 @@
+package app.cccompare.android.ui.spend
+
+import app.cccompare.android.ui.preview.FakeData
+import app.cccompare.android.ui.preview.SpendFakeData
+import app.cccompare.core.model.Rail
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SpendPresenterTest {
+    private val f = FakeData
+
+    private fun build(filters: SpendFilters = SpendFilters()) =
+        SpendPresenter.build(f.catalog, f.instruments, f.events, filters, f.TODAY)
+
+    @Test fun heroLabelAndCaptionSayPeriodCountAndRefunds() {
+        val s = build()
+        assertEquals("Spent this month", s.heroLabel)
+        assertEquals("1 – 23 Dec · 5 spends, net of ₹560 refunded", s.heroCaption)
+        assertEquals("Spent last month", build(SpendFilters(period = SpendPeriod.LAST_MONTH)).heroLabel)
+    }
+
+    @Test fun windowLabelsCollapseTheSharedMonthAndShowOtherYears() {
+        val today = LocalDate.of(2026, 12, 23)
+        assertEquals("1 – 23 Dec", SpendPresenter.windowLabel(LocalDate.of(2026, 12, 1), today, today))
+        assertEquals("1 Oct – 23 Dec", SpendPresenter.windowLabel(LocalDate.of(2026, 10, 1), today, today))
+        assertEquals("1 Dec 2025 – 3 Jan", SpendPresenter.windowLabel(LocalDate.of(2025, 12, 1), LocalDate.of(2026, 1, 3), today))
+        assertEquals("23 Dec", SpendPresenter.windowLabel(today, today, today))
+    }
+
+    @Test fun breakdownSharesAddUpAndSeriesColoursAreStablePerKey() {
+        val all = build()
+        assertEquals(listOf("52%", "48%"), all.byRail.map { it.share })
+        assertEquals(1f, all.byRail.sumOf { it.shareOfTotal.toDouble() }.toFloat(), 0.001f)
+        assertEquals(Rail.CARD.ordinal, all.byRail.first { it.key == "CARD" }.seriesIndex)
+        // A category keeps its colour when a filter changes its rank.
+        val travelAll = all.byCategory.first { it.key == "travel" }.seriesIndex
+        val travelUpi = build(SpendFilters(rail = Rail.UPI)).byCategory.first { it.key == "travel" }.seriesIndex
+        assertEquals(travelAll, travelUpi)
+    }
+
+    @Test fun transactionsGroupByDayNewestFirstWithNetTotals() {
+        val s = build()
+        assertEquals(listOf("Yesterday", "Mon, 21 Dec", "Sun, 20 Dec", "Wed, 16 Dec", "Mon, 14 Dec", "Tue, 8 Dec"), s.days.map { it.label })
+        assertEquals("Yesterday", s.days.first().label)
+        assertEquals(s.transactions, s.days.flatMap { it.transactions })
+        val refundDay = s.days.first { d -> d.transactions.any { it.refund } }
+        assertTrue(refundDay.credit)
+        assertEquals("+₹560", refundDay.total)
+    }
+
+    @Test fun transactionRowsShowMerchantCategoryCardRailAndTime() {
+        val s = build()
+        val cafe = s.transactions.first { it.id == "sms:a1:0" }
+        assertEquals("Blue Kettle Cafe", cafe.title)
+        assertEquals("Dining · Northwind Aurora Credit x4401", cafe.subtitle)
+        assertEquals("Card · 6:42 PM", cafe.caption)
+        assertEquals("dining", cafe.categoryId)
+        assertTrue(cafe.canRecategorise)
+        val person = s.transactions.first { it.id == "sms:u1:0" }
+        assertEquals("Uncategorised", person.categoryLabel)
+        // With one card selected the card name gives way to the rail.
+        val aurora = build(SpendFilters(instrumentId = f.AURORA)).transactions.first { it.id == "sms:a1:0" }
+        assertEquals("Dining · Card", aurora.subtitle)
+        assertEquals("6:42 PM", aurora.caption)
+    }
+
+    @Test fun merchantNamesReadAsWordsButAcronymsStay() {
+        assertEquals("Blue Kettle Cafe", SpendPresenter.displayMerchant("BLUE KETTLE CAFE"))
+        assertEquals("Spice Route KFC", SpendPresenter.displayMerchant("SPICE ROUTE KFC"))
+        assertEquals("Store 24X7", SpendPresenter.displayMerchant("STORE 24X7"))
+        assertEquals("Already Mixed", SpendPresenter.displayMerchant("Already Mixed"))
+    }
+
+    @Test fun filterLabelsAndChoices() {
+        val s = build(SpendFilters(instrumentId = f.HARBOR, rail = Rail.UPI))
+        assertEquals("Lakeshore Harbor Credit x7720", s.cardLabel)
+        assertEquals("UPI", s.railLabel)
+        assertTrue(s.filtered)
+        assertEquals(SpendPeriod.entries.size, s.periodChoices.size)
+        assertEquals("1 – 23 Dec", s.periodChoices.first().window)
+        assertEquals(listOf("dining", "groceries", "travel"), s.categoryChoices.map { it.id })
+        assertTrue(s.cardChoices.first { it.id == f.SAVINGS }.account)
+        assertFalse(build().filtered)
+    }
+
+    @Test fun noCatalogIsAPartialStateAndBlocksCorrections() {
+        val s = SpendPresenter.build(null, f.instruments, f.events, SpendFilters(), f.TODAY)
+        assertTrue(s.catalogMissing)
+        assertEquals("₹9,898", s.total)
+        assertTrue(s.categoryChoices.isEmpty())
+        assertTrue(s.transactions.none { it.canRecategorise })
+    }
+
+    @Test fun firstRunHasNoActivityButAQuietPeriodDoes() {
+        assertFalse(SpendPresenter.build(f.catalog, f.instruments, emptyList(), SpendFilters(), f.TODAY).hasAnyActivity)
+        val last = build(SpendFilters(period = SpendPeriod.LAST_MONTH))
+        assertTrue(last.hasAnyActivity)
+        assertTrue(last.days.isEmpty())
+    }
+
+    @Test fun busyMonthKeepsEveryTransactionAndFlagsNoneHidden() {
+        val s = SpendPresenter.build(SpendFakeData.catalog, f.instruments, SpendFakeData.events, SpendFilters(), f.TODAY)
+        assertEquals(0, s.hiddenCount)
+        assertEquals(s.days.sumOf { it.transactions.size }, s.transactions.size)
+        assertTrue(s.byCategory.size > 5)
+    }
+}

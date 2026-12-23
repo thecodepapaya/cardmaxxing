@@ -221,8 +221,8 @@ object OnboardingPresenter {
             steps = steps,
             canFinish = canFinish,
             phase = OnboardingPhase.Intro,
-            title = "Your cards, from bank SMS",
-            subtitle = "Spend, dues, balances and card benefits, worked out on this phone from the messages your bank already sends.",
+            title = "Track every card",
+            subtitle = "Spend, dues, balances and benefits, worked out on this phone from the SMS your bank already sends.",
             notice = notice,
             primary = primary,
             primaryEmphasis = true,
@@ -238,7 +238,7 @@ object OnboardingPresenter {
         llm: LlmAvailability?,
         syncError: String?,
     ): OnboardingUiState {
-        val (catalog, templates, _) = steps
+        val (catalog, templates, backfill) = steps
         val downloadsFailed = catalog.state == StepState.FAILED || templates.state == StepState.FAILED
         val notice = if (downloadsFailed) {
             NoticeUi(
@@ -273,15 +273,19 @@ object OnboardingPresenter {
             steps = steps,
             canFinish = canFinish,
             phase = OnboardingPhase.Setup,
-            title = if (canFinish) "You're all set" else "Setting up",
-            subtitle = if (canFinish) {
-                "From here on, new bank SMS are tracked as they arrive."
-            } else {
-                "This runs in the background, so you can carry on whenever you like."
+            title = when {
+                !canFinish -> "Setting up"
+                backfill.state == StepState.FAILED -> "Almost set"
+                else -> "You're all set"
+            },
+            subtitle = when {
+                !canFinish -> "This runs in the background, so you can carry on whenever you like."
+                backfill.state == StepState.FAILED -> "Past messages couldn't be read, but new bank SMS will still be tracked as they arrive."
+                else -> "From here on, new bank SMS are tracked as they arrive."
             },
             notice = notice,
             inbox = inbox(permission, progress),
-            setupRows = rows,
+            setupRows = if (progress == null) emptyList() else rows,
             llmRow = llmRow,
             primary = ActionUi(if (canFinish) "Start tracking" else "Continue in the background", OnboardingAction.Finish),
             primaryEmphasis = canFinish,
@@ -297,8 +301,8 @@ object OnboardingPresenter {
         if (permission == PermissionStatus.RECEIVE_ONLY && (progress?.backfill == null || progress.backfill == BackfillProgress.NotStarted)) {
             return InboxUi(
                 InboxKind.Skipped, "Not imported", Tone.Neutral,
-                title = "Past messages not imported",
-                body = "New bank SMS are tracked as they arrive. Allow inbox access to bring in your history too.",
+                title = "Only new messages for now",
+                body = "Allow inbox access to import the bank SMS already on this phone, so your history is counted too.",
                 action = ActionUi("Allow inbox access", OnboardingAction.RequestPermission),
             )
         }

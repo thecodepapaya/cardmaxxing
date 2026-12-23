@@ -1,0 +1,106 @@
+package app.cccompare.android.ui.spend
+
+import app.cccompare.android.ui.preview.FakeData
+import app.cccompare.android.ui.preview.FakeUiSource
+import app.cccompare.android.ui.source.UiEnv
+import app.cccompare.core.model.Event
+import app.cccompare.core.model.Rail
+import java.time.Clock
+import java.time.ZoneOffset
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SpendViewModelTest {
+    private val dispatcher = UnconfinedTestDispatcher()
+    private lateinit var source: FakeUiSource
+    private lateinit var env: UiEnv
+
+    @Before fun setUp() {
+        Dispatchers.setMain(dispatcher)
+        source = FakeUiSource()
+        env = UiEnv(source, Clock.fixed(FakeData.NOW, ZoneOffset.UTC))
+    }
+
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    private fun <T> TestScope.collect(flow: StateFlow<T>) {
+        backgroundScope.launch(dispatcher) { flow.collect {} }
+    }
+
+    @Test fun correctingACategoryRecategorisesTheMerchantAndSaysSo() = runTest(dispatcher) {
+        val vm = SpendViewModel(env)
+        collect(vm.state)
+        val acme = vm.state.value.transactions.first { it.id == "sms:a2:0" }
+        vm.setCategory(acme, "dining")
+        assertEquals("category sms:a2:0 dining", source.actions.last())
+        // The refund at the same merchant moved too, so groceries lost both.
+        assertTrue(vm.state.value.transactions.filter { it.title == "Acme Store" }.all { it.categoryId == "dining" })
+        assertEquals("Acme Store is now Dining, here and from now on", vm.state.value.message)
+        vm.messageShown()
+        assertNull(vm.state.value.message)
+    }
+
+    @Test fun sameCategoryOrNoMerchantDoesNothing() = runTest(dispatcher) {
+        val vm = SpendViewModel(env)
+        collect(vm.state)
+        val cafe = vm.state.value.transactions.first { it.id == "sms:a1:0" }
+        vm.setCategory(cafe, "dining")
+        vm.setCategory(cafe.copy(canRecategorise = false), "travel")
+        assertFalse(source.actions.any { it.startsWith("category") })
+    }
+
+    @Test fun aFailedCorrectionShowsAMessageInsteadOfCrashing() = runTest(dispatcher) {
+        val vm = SpendViewModel(env)
+        collect(vm.state)
+        source.writeError = IllegalStateException("disk full")
+        vm.setCategory(vm.state.value.transactions.first { it.id == "sms:a1:0" }, "travel")
+        assertEquals("Could not change the category; try again", vm.state.value.message)
+    }
+
+    @Test fun clearFiltersKeepsThePeriod() = runTest(dispatcher) {
+        val vm = SpendViewModel(env)
+        collect(vm.state)
+        vm.setPeriod(SpendPeriod.THIS_YEAR)
+        vm.setInstrument(FakeData.HARBOR)
+        vm.setRail(Rail.UPI)
+        assertTrue(vm.state.value.filtered)
+        vm.clearFilters()
+        assertEquals(SpendFilters(period = SpendPeriod.THIS_YEAR), vm.state.value.filters)
+    }
+
+    @Test fun aFailingSourceShowsTheErrorStateAndRetryRecovers() = runTest(dispatcher) {
+        var fail = true
+        val failing = object : app.cccompare.android.ui.source.UiSource by source {
+            override val events: Flow<List<Event>> = flow {
+                if (fail) throw IllegalStateException("database closed")
+                emitAll(source.events)
+            }
+        }
+        val vm = SpendViewModel(UiEnv(failing, Clock.fixed(FakeData.NOW, ZoneOffset.UTC)))
+        collect(vm.state)
+        assertTrue(vm.state.value.error)
+        assertFalse(vm.state.value.loading)
+        fail = false
+        vm.retry()
+        assertFalse(vm.state.value.error)
+        assertEquals("₹9,898", vm.state.value.total)
+    }
+}

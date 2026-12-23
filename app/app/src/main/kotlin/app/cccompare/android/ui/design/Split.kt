@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -145,7 +146,7 @@ fun SplitLegendRow(
 fun GroupLabel(label: String, modifier: Modifier = Modifier, trailing: String? = null, trailingCredit: Boolean = false) {
     Row(
         modifier.fillMaxWidth().heightIn(min = 36.dp).padding(start = Spacing.gutter + Spacing.xs, end = Spacing.gutter + Spacing.xs, top = Spacing.sm)
-            .semantics(mergeDescendants = true) { androidx.compose.ui.semantics.heading() },
+            .semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {

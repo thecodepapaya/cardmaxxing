@@ -26,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -46,6 +45,7 @@ import app.cccompare.android.ui.design.CcCard
 import app.cccompare.android.ui.design.CcIcons
 import app.cccompare.android.ui.design.ChipRow
 import app.cccompare.android.ui.design.ChoiceRow
+import app.cccompare.android.ui.design.PickerSheetContent
 import app.cccompare.android.ui.design.EmptyState
 import app.cccompare.android.ui.design.ErrorState
 import app.cccompare.android.ui.design.GroupLabel
@@ -345,48 +345,33 @@ private fun TxnRow(t: SpendTxn, onClick: (() -> Unit)?) {
 
 @Composable
 internal fun PeriodSheet(state: SpendUiState, onPick: (SpendPeriod) -> Unit) {
-    SheetContent(title = "Period") {
-        SheetChoices {
-            state.periodChoices.forEach { c ->
-                ChoiceRow(c.label, selected = state.filters.period == c.period, onClick = { onPick(c.period) }, supporting = c.window)
-            }
+    PickerSheetContent(title = "Period") {
+        items(state.periodChoices, key = { it.period.name }, contentType = { "choice" }) { c ->
+            ChoiceRow(c.label, selected = state.filters.period == c.period, onClick = { onPick(c.period) }, supporting = c.window)
         }
     }
 }
 
 @Composable
 internal fun CardSheet(state: SpendUiState, onPick: (InstrumentId?) -> Unit) {
-    SheetContent(title = "Card or account", supporting = "UPI paid from a credit card counts under that card.") {
-        SheetChoices {
-            ChoiceRow(
-                "All cards and accounts",
-                selected = state.filters.instrumentId == null,
-                onClick = { onPick(null) },
-                leading = { IconTile(CcIcons.Cards) },
-            )
-            state.cardChoices.forEach { c ->
-                ChoiceRow(
-                    c.name,
-                    selected = state.filters.instrumentId == c.id,
-                    onClick = { onPick(c.id) },
-                    leading = {
-                        if (c.account) IconTile(CcIcons.Bank)
-                        else Box(Modifier.size(40.dp), contentAlignment = androidx.compose.ui.Alignment.Center) { CardGlyph(c.last4, c.id.value) }
-                    },
-                )
-            }
+    PickerSheetContent(title = "Card or account", supporting = "UPI paid from a credit card counts under that card.") {
+        item(key = "all", contentType = "choice") {
+            ChoiceRow("All cards and accounts", selected = state.filters.instrumentId == null, onClick = { onPick(null) })
+        }
+        items(state.cardChoices, key = { it.id.value }, contentType = { "choice" }) { c ->
+            ChoiceRow(c.name, selected = state.filters.instrumentId == c.id, onClick = { onPick(c.id) })
         }
     }
 }
 
 @Composable
 internal fun RailSheet(state: SpendUiState, onPick: (Rail?) -> Unit) {
-    SheetContent(title = "Paid by") {
-        SheetChoices {
+    PickerSheetContent(title = "Paid by") {
+        item(key = "all", contentType = "choice") {
             ChoiceRow("All rails", selected = state.filters.rail == null, onClick = { onPick(null) }, supporting = "Every way you paid")
-            state.railChoices.forEach { r ->
-                ChoiceRow(Format.rail(r), selected = state.filters.rail == r, onClick = { onPick(r) }, supporting = railHint(r))
-            }
+        }
+        items(state.railChoices, key = { it.name }, contentType = { "choice" }) { r ->
+            ChoiceRow(Format.rail(r), selected = state.filters.rail == r, onClick = { onPick(r) }, supporting = railHint(r))
         }
     }
 }
@@ -399,33 +384,20 @@ private fun railHint(r: Rail): String = when (r) {
     Rail.OTHER -> "Anything else"
 }
 
-/** The category correction (P1): the current category is checked; picking one applies it to the whole merchant. */
+/** The category correction (P1): the current category is selected; picking one applies it to the whole merchant. */
 @Composable
 internal fun CategorySheet(txn: SpendTxn, choices: List<CategoryChoice>, onPick: (String?) -> Unit) {
-    SheetContent(
+    PickerSheetContent(
         title = txn.title,
-        supporting = "Choose a category. It applies to every ${txn.title} transaction, past and future, and stays on this phone.",
+        supporting = "Pick a category. It applies to every ${txn.title} transaction, past and future, and stays on this phone.",
     ) {
-        SheetChoices {
-            choices.forEach { c ->
-                ChoiceRow(c.label, selected = txn.categoryId == c.id, onClick = { onPick(c.id) })
-            }
+        items(choices, key = { it.id }, contentType = { "choice" }) { c ->
+            ChoiceRow(c.label, selected = txn.categoryId == c.id, onClick = { onPick(c.id) })
+        }
+        item(key = "none", contentType = "choice") {
             ChoiceRow("No category", selected = txn.categoryId == null, onClick = { onPick(null) }, supporting = "Counted as Uncategorised")
         }
     }
-}
-
-/** Choice rows bleed 12dp into the sheet padding so their text lines up with the title. */
-@Composable
-private fun SheetChoices(content: @Composable () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().padding(bottom = Spacing.sm).layout { measurable, constraints ->
-            val bleed = Spacing.md.roundToPx()
-            val wide = constraints.copy(minWidth = constraints.minWidth + 2 * bleed, maxWidth = constraints.maxWidth + 2 * bleed)
-            val p = measurable.measure(wide)
-            layout(constraints.maxWidth, p.height) { p.place(-bleed, 0) }
-        },
-    ) { content() }
 }
 
 // ----- Loading --------------------------------------------------------------------------------------------------------

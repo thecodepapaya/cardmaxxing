@@ -35,13 +35,16 @@ class SettingsScreenshotTest {
 
     @Test fun basic() = captureVariants("settings_basic") { SettingsScreen(s.basic) }
 
-    @Test fun advanced() = captureVariants("settings_advanced", heightDp = 2000) { SettingsScreen(s.advanced) }
+    @Config(qualifiers = TALL)
+    @Test fun advanced() = captureVariants("settings_advanced", heightDp = 1900) { SettingsScreen(s.advanced) }
 
-    @Test fun firstRun() = captureVariants("settings_first_run", heightDp = 1400) { SettingsScreen(s.firstRun) }
+    @Config(qualifiers = TALL)
+    @Test fun firstRun() = captureVariants("settings_first_run", heightDp = 1300) { SettingsScreen(s.firstRun) }
 
     @Test fun failed() = captureVariants("settings_failed") { SettingsScreen(s.failed) }
 
-    @Test fun checking() = captureVariants("settings_checking", heightDp = 2000) { SettingsScreen(s.checking) }
+    @Config(qualifiers = TALL)
+    @Test fun checking() = captureVariants("settings_checking", heightDp = 1900) { SettingsScreen(s.checking) }
 
     @Test fun overrideSheet() = captureVariants("settings_sheet", heightDp = 520) { Sheet(s.estimatedCycle) }
 
@@ -57,3 +60,6 @@ class SettingsScreenshotTest {
         }
     }
 }
+
+/** A tall window, so the long advanced states render in one image. */
+private const val TALL = "w360dp-h1900dp-xhdpi"
