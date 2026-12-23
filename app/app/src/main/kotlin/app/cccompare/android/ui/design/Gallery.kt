@@ -57,8 +57,8 @@ fun MoneyPage() = Page {
     )
     Spacer(Modifier.height(Spacing.xs))
     StatTileRow {
-        StatTile("Unbilled", "₹18,240", Modifier.tile(), supporting = "Statement on 14 Jan")
-        StatTile("Predicted bill", "₹42,300", Modifier.tile(), supporting = "Due 3 Feb", estimated = true)
+        StatTile("Unbilled", "₹18,240", tile(), supporting = "Statement on 14 Jan")
+        StatTile("Predicted bill", "₹42,300", tile(), supporting = "Due 3 Feb", estimated = true)
     }
     SectionTitle("Spend to unlock")
     CcCard(Modifier.gutter()) {
@@ -231,8 +231,8 @@ fun SampleScreen() {
         item(key = "tiles") {
             Column(Modifier.padding(top = Spacing.lg)) {
                 StatTileRow {
-                    StatTile("Lounge visits", "3", Modifier.tile(), supporting = "2 airport · 1 railway", tone = Tone.Accent)
-                    StatTile("Next due", "₹24,118", Modifier.tile(), supporting = "Aurora · in 3 days", tone = Tone.Warning)
+                    StatTile("Lounge visits", "3", tile(), supporting = "2 airport · 1 railway", tone = Tone.Accent)
+                    StatTile("Next due", "₹24,118", tile(), supporting = "Aurora · in 3 days", tone = Tone.Warning)
                 }
             }
         }

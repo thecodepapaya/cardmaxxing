@@ -1,38 +1,72 @@
 package app.cccompare.android.shell
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBox
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import app.cccompare.android.theme.Motion
+import app.cccompare.android.theme.Sizes
+import app.cccompare.android.theme.Spacing
+import app.cccompare.android.ui.design.CcIcons
+import app.cccompare.android.ui.design.Hairline
+import app.cccompare.android.ui.design.ScreenScaffold
 import kotlinx.serialization.Serializable
 
 /** Type-safe routes of the top-level destinations. */
@@ -53,15 +87,23 @@ import kotlinx.serialization.Serializable
 
 /**
  * The top-level destinations, in display order. Those with [inBottomBar] false are opened from other screens
- * (Review: from Home and Settings), keeping the bar within Material 3's three to five destinations.
+ * (Review: from Home and Settings), keeping the bar within Material 3's three to five destinations. They behave like
+ * detail screens: the bar hides and they slide in on the shared X axis.
  */
-enum class TopLevelDestination(val route: Any, val label: String, val icon: ImageVector, val summary: String, val inBottomBar: Boolean = true) {
-    HOME(HomeRoute, "Home", Icons.Filled.Home, "Benefits available, upcoming dues and balances."),
-    BENEFITS(BenefitsRoute, "Benefits", Icons.Filled.Star, "Lounge visits, milestones and rewards available across your cards."),
-    SPEND(SpendRoute, "Spend", Icons.Filled.ShoppingCart, "Spend by card, rail and category, built from your bank SMS."),
-    CARDS(CardsRoute, "Cards", Icons.Filled.AccountBox, "Cards and accounts found in SMS, and the catalog products they map to."),
-    REVIEW(ReviewRoute, "Review", Icons.Filled.Notifications, "Messages the app could not read on its own.", inBottomBar = false),
-    SETTINGS(SettingsRoute, "Settings", Icons.Filled.Settings, "Sync, privacy and billing-cycle overrides."),
+enum class TopLevelDestination(
+    val route: Any,
+    val label: String,
+    val icon: ImageVector,
+    val summary: String,
+    val inBottomBar: Boolean = true,
+    val selectedIcon: ImageVector = icon,
+) {
+    HOME(HomeRoute, "Home", CcIcons.Home, "Benefits available, upcoming dues and balances.", selectedIcon = CcIcons.HomeSelected),
+    BENEFITS(BenefitsRoute, "Benefits", CcIcons.Benefits, "Lounge visits, milestones and rewards available across your cards.", selectedIcon = CcIcons.BenefitsSelected),
+    SPEND(SpendRoute, "Spend", CcIcons.Spend, "Spend by card, rail and category, built from your bank SMS.", selectedIcon = CcIcons.SpendSelected),
+    CARDS(CardsRoute, "Cards", CcIcons.Cards, "Cards and accounts found in SMS, and the catalog products they map to.", selectedIcon = CcIcons.CardsSelected),
+    REVIEW(ReviewRoute, "Review", CcIcons.Review, "Messages the app could not read on its own.", inBottomBar = false),
+    SETTINGS(SettingsRoute, "Settings", CcIcons.Settings, "Sync, privacy and billing-cycle overrides.", selectedIcon = CcIcons.SettingsSelected),
 }
 
 /**
@@ -85,14 +127,55 @@ val LocalShellNavigator = staticCompositionLocalOf { ShellNavigator({}, {}, {}) 
 object DefaultScreens : ScreenProvider {
     @Composable
     override fun Content(destination: TopLevelDestination, modifier: Modifier) {
-        Column(modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(destination.label, style = MaterialTheme.typography.headlineMedium)
-            Text(destination.summary, style = MaterialTheme.typography.bodyLarge)
-        }
+        val nav = LocalShellNavigator.current
+        ScreenScaffold(
+            title = destination.label,
+            subtitle = destination.summary,
+            onBack = if (destination.inBottomBar) null else nav.back,
+            modifier = modifier,
+        ) {}
     }
 }
 
-/** Single-activity shell: Scaffold with a bottom navigation bar and one NavHost over [TopLevelDestination]. */
+private val barDestinations = TopLevelDestination.entries.filter { it.inBottomBar }
+
+private fun NavDestination?.isBarDestination(): Boolean =
+    this != null && barDestinations.any { d -> hierarchy.any { it.hasRoute(d.route::class) } }
+
+private fun NavBackStackEntry.isBarDestination(): Boolean = destination.isBarDestination()
+
+private fun NavHostController.openTab(dest: TopLevelDestination) {
+    navigate(dest.route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+// ----- Transitions (ui-design.md section 7) --------------------------------------------------------------------------
+// Between bar destinations: fade-through (old fades out fast, new fades and scales in after it).
+// Into and out of detail screens: shared X axis (slide a short distance plus fade). Navigation Compose drives the
+// pop transitions from the predictive back gesture, so the same specs serve predictive back.
+
+private fun fadeThroughIn(): EnterTransition =
+    fadeIn(Motion.enter(210, delay = 90)) + scaleIn(Motion.enter(210, delay = 90), initialScale = 0.97f)
+
+private fun fadeThroughOut(): ExitTransition = fadeOut(Motion.exit(90))
+
+private fun axisIn(forward: Boolean): EnterTransition =
+    slideInHorizontally(Motion.enter(Motion.LONG)) { w -> (if (forward) 1 else -1) * w / 10 } + fadeIn(Motion.enter(210, delay = 90))
+
+private fun axisOut(forward: Boolean): ExitTransition =
+    slideOutHorizontally(Motion.exit(Motion.LONG)) { w -> (if (forward) -1 else 1) * w / 10 } + fadeOut(Motion.exit(90))
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.betweenTabs(): Boolean =
+    initialState.isBarDestination() && targetState.isBarDestination()
+
+/**
+ * Single-activity shell: edge-to-edge Scaffold with the app's navigation bar and one NavHost over
+ * [TopLevelDestination] and card detail. Screens draw their own top bar through ScreenScaffold, which handles the
+ * status bar; the bar's height and the gesture inset are consumed here so screens never pad for them twice.
+ */
 @Composable
 fun AppShell(screens: ScreenProvider = DefaultScreens) {
     val navController = rememberNavController()
@@ -100,48 +183,108 @@ fun AppShell(screens: ScreenProvider = DefaultScreens) {
     val current = backStackEntry?.destination
     val navigator = remember(navController) {
         ShellNavigator(
-            openTab = { dest ->
-                navController.navigate(dest.route) {
-                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                    launchSingleTop = true
-                    restoreState = true
-                }
-            },
+            openTab = { dest -> if (dest.inBottomBar) navController.openTab(dest) else navController.navigate(dest.route) { launchSingleTop = true } },
             openCard = { id -> navController.navigate(CardDetailRoute(id)) },
             back = { navController.popBackStack() },
         )
     }
+    val showBar = current == null || current.isBarDestination()
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            NavigationBar {
-                TopLevelDestination.entries.filter { it.inBottomBar }.forEach { dest ->
-                    val selected = current?.hierarchy?.any { it.hasRoute(dest.route::class) } == true
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = {
-                            navController.navigate(dest.route) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(dest.icon, contentDescription = dest.label) },
-                        label = { Text(dest.label) },
-                    )
-                }
+            AnimatedVisibility(
+                visible = showBar,
+                enter = slideInVertically(Motion.enter(Motion.LONG)) { it } + fadeIn(Motion.enter()),
+                exit = slideOutVertically(Motion.exit(Motion.MEDIUM)) { it } + fadeOut(Motion.exit()),
+            ) {
+                AppNavigationBar(current, onSelect = navController::openTab)
             }
         },
     ) { padding ->
         CompositionLocalProvider(LocalShellNavigator provides navigator) {
-        NavHost(navController = navController, startDestination = HomeRoute, modifier = Modifier.padding(padding)) {
-            composable<HomeRoute> { screens.Content(TopLevelDestination.HOME, Modifier) }
-            composable<BenefitsRoute> { screens.Content(TopLevelDestination.BENEFITS, Modifier) }
-            composable<SpendRoute> { screens.Content(TopLevelDestination.SPEND, Modifier) }
-            composable<CardsRoute> { screens.Content(TopLevelDestination.CARDS, Modifier) }
-            composable<ReviewRoute> { screens.Content(TopLevelDestination.REVIEW, Modifier) }
-            composable<SettingsRoute> { screens.Content(TopLevelDestination.SETTINGS, Modifier) }
-            composable<CardDetailRoute> { entry -> screens.CardDetail(entry.toRoute<CardDetailRoute>().instrumentId, Modifier) }
+            NavHost(
+                navController = navController,
+                startDestination = HomeRoute,
+                modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+                enterTransition = { if (betweenTabs()) fadeThroughIn() else axisIn(forward = true) },
+                exitTransition = { if (betweenTabs()) fadeThroughOut() else axisOut(forward = true) },
+                popEnterTransition = { if (betweenTabs()) fadeThroughIn() else axisIn(forward = false) },
+                popExitTransition = { if (betweenTabs()) fadeThroughOut() else axisOut(forward = false) },
+            ) {
+                composable<HomeRoute> { Screen { screens.Content(TopLevelDestination.HOME, Modifier) } }
+                composable<BenefitsRoute> { Screen { screens.Content(TopLevelDestination.BENEFITS, Modifier) } }
+                composable<SpendRoute> { Screen { screens.Content(TopLevelDestination.SPEND, Modifier) } }
+                composable<CardsRoute> { Screen { screens.Content(TopLevelDestination.CARDS, Modifier) } }
+                composable<ReviewRoute> { Screen { screens.Content(TopLevelDestination.REVIEW, Modifier) } }
+                composable<SettingsRoute> { Screen { screens.Content(TopLevelDestination.SETTINGS, Modifier) } }
+                composable<CardDetailRoute> { entry -> Screen { screens.CardDetail(entry.toRoute<CardDetailRoute>().instrumentId, Modifier) } }
+            }
         }
+    }
+}
+
+/** Opaque background per destination so cross-fading screens never show each other through. */
+@Composable
+private fun Screen(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { content() }
+}
+
+/**
+ * The app's navigation bar (ui-design.md "Navigation bar"): background colour with a hairline on top, 64dp plus the
+ * gesture inset. The selected item gets a tinted pill behind a heavier glyph and an ink label; the others are muted.
+ */
+@Composable
+fun AppNavigationBar(current: NavDestination?, onSelect: (TopLevelDestination) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+        Hairline()
+        Row(
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).height(Sizes.navBar).selectableGroup(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            barDestinations.forEach { dest ->
+                val selected = current?.hierarchy?.any { it.hasRoute(dest.route::class) } == true
+                NavItem(dest, selected, onClick = { onSelect(dest) }, modifier = Modifier.weight(1f))
+            }
         }
+    }
+}
+
+@Composable
+private fun NavItem(dest: TopLevelDestination, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val s = MaterialTheme.colorScheme
+    val pill by animateFloatAsState(if (selected) 1f else 0f, Motion.standard(Motion.MEDIUM), label = "navPill")
+    val tint by animateColorAsState(if (selected) s.onPrimaryContainer else s.onSurfaceVariant, Motion.standard(Motion.SHORT), label = "navTint")
+    val labelColor by animateColorAsState(if (selected) s.onSurface else s.onSurfaceVariant, Motion.standard(Motion.SHORT), label = "navLabel")
+    Column(
+        modifier
+            .fillMaxHeight()
+            .selectable(
+                selected = selected,
+                onClick = onClick,
+                role = Role.Tab,
+                interactionSource = null,
+                indication = ripple(bounded = false, radius = 32.dp),
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(Modifier.size(width = 56.dp, height = 30.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.matchParentSize()
+                    .graphicsLayer { alpha = pill; scaleX = 0.6f + 0.4f * pill }
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(s.primaryContainer),
+            )
+            Icon(if (selected) dest.selectedIcon else dest.icon, contentDescription = null, Modifier.size(Sizes.icon), tint = tint)
+        }
+        Spacer(Modifier.height(Spacing.xs))
+        Text(
+            dest.label,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+            color = labelColor,
+            maxLines = 1,
+        )
     }
 }
