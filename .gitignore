@@ -1,0 +1,30 @@
+# Temporary project-local build tools (deleted at closure)
+.tools/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+local.properties
+
+# Build output
+build/
+.gradle/
+.kotlin/
+*.apk
+*.aab
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+/api/bin/
+*.test
+*.out
+
+# Editors and OS
+.DS_Store
+.idea/
+*.iml

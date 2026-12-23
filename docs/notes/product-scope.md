@@ -2,16 +2,19 @@
 
 Last updated: 2026-12-23
 
-A personal credit card tracker for India, Android only, for one user. It may be open-sourced later.
+A personal spend and card-benefits tracker for India, Android only, for one user. It may be open-sourced later. It covers credit cards, debit cards and UPI.
 
 ## Core features
 
 1. **Cards held.** The user picks their card products manually from a catalog.
 2. **Cards detected from SMS.** A bank SMS gives the bank and the last four digits, never the card variant. A newly seen card prompts the user to map it to a catalog product.
 3. **Spend tracking** per card, from SMS.
-4. **Billing date estimation** from SMS, and everything that follows from knowing the cycle (see below).
-5. **Cumulative benefits across cards.** Example: "3 airport and 1 railway lounge visits this month: 2 from card X, 1 from card Y, 1 railway visit unlocked by last quarter's spend."
-6. **Staying current.** Card rules update as banks devalue cards or change terms.
+   - **UPI spend** too, through the same SMS pipeline and templates.
+   - **Debit cards** are in scope: they have no billing cycle but do carry spend-gated benefits.
+4. **Balance tracking** for cards and UPI-linked accounts, kept locally from balance SMS and the transaction ledger.
+5. **Billing date estimation** from SMS, and everything that follows from knowing the cycle (see below).
+6. **Cumulative benefits across cards.** Example: "3 airport and 1 railway lounge visits this month: 2 from card X, 1 from card Y, 1 railway visit unlocked by last quarter's spend."
+7. **Staying current.** Card rules update as banks devalue cards or change terms.
 
 ## What follows from billing cycle estimation
 
@@ -31,12 +34,13 @@ A personal credit card tracker for India, Android only, for one user. It may be 
 - **Keep-or-cancel view:** value realised versus annual fee, per card.
 - **Reward points:** balance, expiry, best redemption or transfer value.
 - **Devaluation feed:** changes affecting the user's own cards, with before and after.
-- Forex markup comparison for travel, subscription detection, add-on cards, UPI spends on RuPay credit cards.
+- Forex markup comparison for travel, subscription detection, add-on cards.
 
 ## Known hard problems
 
 - Refunds, reversals and EMI conversions
-- Duplicate events if more than one channel is ever ingested
+- Duplicate events: one UPI payment can produce more than one SMS
+- UPI on a RuPay credit card is credit card spend, and must be attributed to the card, not the bank account
 - Merchant name normalisation
 - SMS carries no merchant category code, so categories must be inferred from the merchant name. Reward exclusions (rent, fuel, wallets, utilities) depend on the category.
 - Benefit periods differ by rule: calendar month, quarter, statement cycle, card anniversary year.
