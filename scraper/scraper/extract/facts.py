@@ -287,8 +287,10 @@ def normalise_lounge_name(name: str) -> str:
     every non-alphanumeric run -> one space, strip. Kept here (identical to the
     lounges stage's rule) so extract does not depend on that package."""
     decomposed = unicodedata.normalize("NFKD", name)
-    ascii_only = "".join(c for c in decomposed if not unicodedata.combining(c) and ord(c) < 128)
-    lowered = ascii_only.lower().replace("&", " and ")
+    # Only combining marks are dropped; any other non-ASCII character (a curly apostrophe,
+    # an en dash) is a separator like any other non-alphanumeric character.
+    unmarked = "".join(c for c in decomposed if not unicodedata.combining(c))
+    lowered = unmarked.lower().replace("&", " and ")
     return " ".join(re.sub(r"[^a-z0-9]+", " ", lowered).split())
 
 

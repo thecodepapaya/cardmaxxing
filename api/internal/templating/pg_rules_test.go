@@ -2,8 +2,16 @@ package templating
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"cccompare.app/api/internal/openrouter"
+	"cccompare.app/api/internal/platform"
 )
 
 // TestPGRepoDatabaseRefusesUnscrubbedText: the database repeats the
@@ -92,5 +100,69 @@ func TestPGRepoCompleteOnce(t *testing.T) {
 	}
 	if err := repo.Complete(ctx, id+1000, Completion{Error: "x"}); err == nil {
 		t.Fatal("Complete of a missing row succeeded")
+	}
+}
+
+// TestConcurrentGenerationSamePattern: phones of several banks' senders ask
+// at once for the same scrubbed text; every request succeeds with the one
+// stored template, which ends up listing every sender. (This raced into a
+// database deadlock before InsertCandidate retried in a fresh transaction.)
+func TestConcurrentGenerationSamePattern(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	senders := []string{"AUBANK", "SYNA01", "SYNA02", "SYNA03", "SYNA04", "SYNA05", "SYNA06", "SYNA07"}
+	for _, s := range senders[1:] {
+		if _, err := pool.Exec(ctx, `INSERT INTO senders (id, issuer_id, display_name) VALUES ($1, 'au-test', $1)`, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake := &openrouter.Fake{Func: func(ctx context.Context, req platform.ChatRequest) (platform.ChatResponse, error) {
+		return platform.ChatResponse{Content: auOutput(auPattern)}, nil
+	}}
+	mux := platform.Muxes{Public: http.NewServeMux(), Internal: http.NewServeMux()}
+	if err := Register(mux, platform.Deps{
+		Config: platform.Config{AppToken: testToken, TemplateRatePerMinute: 600, TemplateRateBurst: 100, TemplateDailyCap: 100},
+		DB:     pool, Now: func() time.Time { return time.Date(2026, 12, 23, 12, 0, 0, 0, ist) }, LLM: fake,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(mux.Public)
+	defer srv.Close()
+	var wg sync.WaitGroup
+	results := make(chan string, len(senders)*2)
+	for round := 0; round < 2; round++ {
+		for _, s := range senders {
+			wg.Add(1)
+			go func(s string) {
+				defer wg.Done()
+				req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/templates/generate", strings.NewReader(reqBody(s, auSample, "")))
+				req.Header.Set("X-App-Token", testToken)
+				res, err := http.DefaultClient.Do(req)
+				if err != nil {
+					results <- err.Error()
+					return
+				}
+				defer res.Body.Close()
+				results <- fmt.Sprintf("%d %s", res.StatusCode, readAll(t, res))
+			}(s)
+		}
+	}
+	wg.Wait()
+	close(results)
+	for r := range results {
+		if !strings.HasPrefix(r, "200 ") {
+			t.Errorf("request failed: %s", r)
+		}
+	}
+	var rows int
+	var got []string
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM sms_templates`).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("templates = %d, %v", rows, err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT senders FROM sms_templates`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(senders) {
+		t.Fatalf("senders = %v", got)
 	}
 }

@@ -28,9 +28,7 @@ POINTS = [
 ]
 BOUNDS: list[date | None] = [None, *POINTS]
 # Every non-empty half-open range over the points (None = unbounded at that end).
-RANGES = [
-    (f, t) for f, t in itertools.product(BOUNDS, BOUNDS) if f is None or t is None or f < t
-]
+RANGES = [(f, t) for f, t in itertools.product(BOUNDS, BOUNDS) if f is None or t is None or f < t]
 WINDOW = [POINTS[0] - timedelta(days=2) + timedelta(days=i) for i in range(36)]
 
 

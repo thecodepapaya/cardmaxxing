@@ -1,0 +1,51 @@
+# Seed data
+
+Last updated: 2026-12-23
+
+Public seed data for the server database: spend categories, issuers, card products, lounge programmes, the source registry, the merged lounge database, the SMS sender registry and curated SMS templates. No personal data; every sample SMS is synthetic. What is missing or unverified, by issuer: [GAPS.md](GAPS.md).
+
+## Layout
+
+The SQL that loaders apply sits at the top level and is generated. The hand-edited inputs live in one subdirectory per topic.
+
+| Top-level file (applied in this order) | Generated from | By |
+|---|---|---|
+| `0100_catalog_spend_categories.sql` … `0140_catalog_sources.sql` | `catalog/catalog_seed.json` | `catalog/seedtool.py generate` |
+| `0200_lounges.sql` | `lounges/sources.json`, `lounges/lists/*.csv` | `lounges/build_seed.py` |
+| `0300_sms_senders_templates.sql` | `templates/` (`senders.json`, `library/*.json`), `templates-more/banks/` and `templates-more/cards/` (`senders.json`, `templates/*.json`) | `build.py` |
+
+The order matters: the lounge seed needs the catalog's lounge programmes and sources, and the SMS seed needs the catalog's issuers. Each of them raises a clear error if loaded too early.
+
+| Other file | What it is |
+|---|---|
+| `build.py` | Regenerates every top-level SQL file (`python3 db/seeds/build.py`) or checks they are current (`--check`). Merges the three template libraries into one SMS seed: an issuer, sender or template shared by two libraries is emitted once, and the build fails if the copies disagree, if two libraries use the same template id, or if they use the same regex for the same event type. Several templates per sender are normal and kept. Also fails if any `.sql` file exists outside the generated set. |
+| `load.py`, `load.sh` | **The loader.** See below. |
+| `verify.sh` | Throwaway Postgres container: loads everything twice and proves the second load changed nothing. |
+| `tests/test_build.py` | Unit tests for the merge and the SQL it writes (`python3 -m unittest discover -s db/seeds/tests`). |
+| `GAPS.md` | Everything unverified or missing, grouped by issuer. |
+| `catalog/`, `lounges/`, `templates/`, `templates-more/banks/`, `templates-more/cards/` | Inputs, per-topic checkers (schema, samples, conformance fixtures) and their own READMEs. The JSON stays here because the app's conformance tests and `tools/spec-check` read it from these paths. |
+
+## Loading
+
+```sh
+DATABASE_URL=postgres://user:pass@host:5432/db db/seeds/load.sh            # a migrated database
+DATABASE_URL=postgres://user:pass@host:5432/db db/seeds/load.sh --migrate  # an empty one
+PSQL="docker exec -i <container> psql -U postgres -d <db>" db/seeds/load.sh --migrate   # no local psql or uv needed
+```
+
+`load.sh` checks the generated files are current (`build.py --check`; skip with `SEEDS_SKIP_CHECK=1`), then applies every top-level `NNNN_*.sql` in lexical order. Each file runs in one transaction together with its `schema_migrations` row, `seed:<file name without .sql>`, which is the name the API's migration runner records. With `--migrate` it first applies the pending `db/migrations/*.sql` the same way the API does. With `DATABASE_URL` the work is done by `load.py` through `uv` and psycopg; with `PSQL` it is piped through psql.
+
+**Idempotent.** Every insert skips rows that already exist, and filters them out before inserting, so a second load changes no row and draws no sequence value (no `sms_templates.version`, `sources.id` or `lounge_aliases.id` is used up). Unlike the API runner, which applies each seed file once, `load.sh` re-applies every file every time, so rows added to a file after it was first applied are picked up too.
+
+The same files reach the database through every other path, unchanged:
+
+- **The API** (`platform.Migrate`, server-interfaces.md 3.2) applies `SEEDS_DIR/*.sql`, default `db/seeds`, once each.
+- **The API image** (`deploy/api.Dockerfile`, seeds stage) copies the top-level files as they are; the per-topic subdirectories hold no SQL any more.
+- **`tools/spec-check -db`, `tests/e2e` and the scraper's test database** take the seed files the same way.
+- The per-topic `load.sh` and `verify.sh` scripts are kept for existing callers as thin wrappers over `load.sh` and `verify.sh`.
+
+## Changing seed data
+
+1. Edit the inputs in the topic directory and run that topic's checker (see its README).
+2. `python3 db/seeds/build.py`, then `db/seeds/verify.sh`.
+3. The API applies a seed file only once. Once a database has applied a file, a change to it reaches that database only through `db/seeds/load.sh` or a new numbered file (for example `0310_...sql`). Pick a number that keeps the dependency order above.

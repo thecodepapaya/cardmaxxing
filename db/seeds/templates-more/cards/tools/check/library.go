@@ -156,7 +156,7 @@ func (lib *Library) Check() []string {
 		// An unconfirmed header (no captured message behind it) may be
 		// registered, as in the sibling registries, but its notes must say so.
 		if !s.Confirmed && !strings.Contains(strings.ToLower(s.Notes), "unconfirmed") {
-			fail("registry: sender %s is unconfirmed; its notes must say so and GAPS.md must list it", s.Key)
+			fail("registry: sender %s is unconfirmed; its notes must say so and db/seeds/GAPS.md must list it", s.Key)
 		}
 		if len(s.SeenAs) == 0 {
 			fail("registry: sender %s needs seen_as", s.Key)

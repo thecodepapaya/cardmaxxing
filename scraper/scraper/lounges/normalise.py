@@ -14,8 +14,10 @@ def normalise_lounge_name(name: str) -> str:
     """server-interfaces.md 4.4: NFKD, drop non-ASCII marks, lowercase, '&' -> 'and',
     every non-alphanumeric run -> one space, strip."""
     decomposed = unicodedata.normalize("NFKD", name)
-    ascii_only = "".join(c for c in decomposed if not unicodedata.combining(c) and ord(c) < 128)
-    lowered = ascii_only.lower().replace("&", " and ")
+    # Only combining marks are dropped; any other non-ASCII character (a curly apostrophe,
+    # an en dash) is a separator like any other non-alphanumeric character.
+    unmarked = "".join(c for c in decomposed if not unicodedata.combining(c))
+    lowered = unmarked.lower().replace("&", " and ")
     return " ".join(re.sub(r"[^a-z0-9]+", " ", lowered).split())
 
 
@@ -35,6 +37,10 @@ def normalise_terminal(raw: str | None) -> str | None:
     if m:
         return "T" + (m.group(1) or m.group(2))
     cleaned = re.sub(r"[^A-Z0-9]+", "", text)
+    # '1-A', '1 A' and 'Terminal 2 D' are spellings of '1A' and '2D': same label, same result.
+    m = _TERMINAL_RE.match(cleaned)
+    if m:
+        return "T" + (m.group(1) or m.group(2))
     if not cleaned or len(cleaned) > 8 or not any(ch.isdigit() for ch in cleaned):
         return None  # words such as "Domestic" or a lone "T" are not terminal labels
     return cleaned

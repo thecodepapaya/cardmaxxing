@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import random
 import re
+from pathlib import Path
 
 import pytest
 
@@ -74,7 +75,9 @@ def test_name_output_shape_and_idempotence() -> None:
         ("\uff34\uff11 Lounge", "T1 Lounge"),  # full-width folds to ASCII
         ("\ufb01rst Lounge", "first lounge"),  # ligature folds
         ("Sky\u00a0Lounge", "Sky Lounge"),
-        ("Sky\u2013Lounge", "Sky Lounge"),
+        ("Sky\u2013Lounge", "Sky Lounge"),  # an en dash separates words like a hyphen
+        ("O\u2019Vetra Lounge", "O'Vetra Lounge"),  # curly and straight apostrophes agree
+        ("O\u2019Vetra Lounge", "o vetra lounge"),
     ],
 )
 def test_spellings_of_one_name_normalise_together(a, b) -> None:
@@ -83,7 +86,11 @@ def test_spellings_of_one_name_normalise_together(a, b) -> None:
 
 @pytest.mark.parametrize(
     ("a", "b"),
-    [("Sky Lounge 1", "Sky Lounge 2"), ("Sky Lounge", "Sky Lounges"), ("Sky Lounge", "Skye Lounge")],
+    [
+        ("Sky Lounge 1", "Sky Lounge 2"),
+        ("Sky Lounge", "Sky Lounges"),
+        ("Sky Lounge", "Skye Lounge"),
+    ],
 )
 def test_different_names_stay_different(a, b) -> None:
     assert normalise_lounge_name(a) != normalise_lounge_name(b)
@@ -119,3 +126,31 @@ def test_lounge_ids_are_catalog_ids() -> None:
         assert len(lounge_id) <= 80
         assert ID_RE.match(lounge_id), lounge_id
         assert lounge_id.startswith(f"{code.lower()}-{(terminal or 'x').lower()}-")
+
+
+@pytest.mark.db
+def test_seeded_lounges_and_aliases_use_the_same_rule(pg_conn) -> None:
+    """The seed data was normalised per the spec; the scraper's rule must reproduce it, or
+    tonight's listings would miss the seeded aliases and duplicate the lounges."""
+    seeds = sorted((Path(__file__).resolve().parents[3] / "db" / "seeds").glob("*.sql"))
+    if not seeds:
+        pytest.skip("no seeds in db/seeds")
+    for seed in seeds:  # public catalog data only; applied the way the API's runner does
+        pg_conn.execute(seed.read_text(encoding="utf-8"))
+    lounges = pg_conn.execute("SELECT id, name, normalised_name FROM lounges").fetchall()
+    aliases = pg_conn.execute(
+        "SELECT lounge_id, raw_name, normalised_name FROM lounge_aliases"
+    ).fetchall()
+    pg_conn.rollback()
+    if not lounges:
+        pytest.skip("no lounge seeds in db/seeds")
+    wrong = [
+        (r["id"], r["name"], r["normalised_name"])
+        for r in lounges
+        if normalise_lounge_name(r["name"]) != r["normalised_name"]
+    ] + [
+        (r["lounge_id"], r["raw_name"], r["normalised_name"])
+        for r in aliases
+        if normalise_lounge_name(r["raw_name"]) != r["normalised_name"]
+    ]
+    assert wrong == []

@@ -103,7 +103,9 @@ def test_each_step_rejects(label, change, private, content, env) -> None:
     assert not verify_snapshot(content, bad, private.public_key(), KEY_ID), label
 
 
-@pytest.mark.parametrize("missing", ["format", "algorithm", "key_id", "size_bytes", "sha256", "signature"])
+@pytest.mark.parametrize(
+    "missing", ["format", "algorithm", "key_id", "size_bytes", "sha256", "signature"]
+)
 def test_missing_field_rejects_without_raising(missing, private, content, env) -> None:
     bad = {k: v for k, v in env.items() if k != missing}
     assert not verify_snapshot(content, bad, private.public_key(), KEY_ID)

@@ -285,13 +285,12 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"build.py: wrote {SMS_SQL.name}")
 
-    expected = {*(f"{n}" for n in (
-        "0100_catalog_spend_categories.sql", "0110_catalog_issuers.sql", "0120_catalog_card_products.sql",
-        "0130_catalog_lounge_programmes.sql", "0140_catalog_sources.sql", "0200_lounges.sql", SMS_SQL.name))}
+    # Loaders apply only top-level NNNN_*.sql files. SQL anywhere else would be applied by
+    # some loaders (the API image flattens listed subdirectories) and missed by others.
     stray = sorted(str(p.relative_to(HERE)) for p in HERE.rglob("*.sql")
-                   if p.parent != HERE or p.name not in expected)
+                   if p.parent != HERE or not p.name[:4].isdigit())
     if stray:
-        print("build.py: SQL files outside the generated set (loaders would apply or miss them):",
+        print("build.py: SQL files outside the top-level NNNN_*.sql set (loaders would disagree on them):",
               *stray, sep="\n  ", file=sys.stderr)
         failed = True
     return 1 if failed else 0

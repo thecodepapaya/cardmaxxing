@@ -131,7 +131,26 @@ const maxSenders = 50
 // InsertCandidate stores t as a candidate (Version and Status are ignored). If
 // a row with the same event_type and pattern exists it is returned with
 // existed = true; the lookup, insert and sender append share one transaction.
+//
+// An insert that loses a race on the pattern index is retried in a fresh
+// transaction rather than locking the winner's row in the same one: the
+// versioning trigger has already taken its advisory lock for the failed
+// insert, and waiting for a row lock while holding it deadlocks against a
+// concurrent sender append, which takes the row lock first.
 func (s *Store) InsertCandidate(ctx context.Context, t Template) (Template, bool, error) {
+	for attempt := 0; ; attempt++ {
+		got, existed, err := s.insertCandidateOnce(ctx, t)
+		if errors.Is(err, errInsertConflict) && attempt < 2 {
+			continue
+		}
+		if errors.Is(err, errInsertConflict) {
+			return Template{}, false, fmt.Errorf("templates: id %q is already used by a different template", t.ID)
+		}
+		return got, existed, err
+	}
+}
+
+func (s *Store) insertCandidateOnce(ctx context.Context, t Template) (Template, bool, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return Template{}, false, err
@@ -146,6 +165,9 @@ func (s *Store) InsertCandidate(ctx context.Context, t Template) (Template, bool
 	}
 	return got, existed, nil
 }
+
+// errInsertConflict reports that the insert hit the pattern index or the id.
+var errInsertConflict = errors.New("templates: insert conflicted")
 
 func insertCandidateTx(ctx context.Context, q queryer, t Template) (Template, bool, error) {
 	if existing, err := byPattern(ctx, q, t.EventType, t.Pattern, true); err == nil {
@@ -184,17 +206,9 @@ func insertCandidateTx(ctx context.Context, q queryer, t Template) (Template, bo
 		got, err := scan(q.QueryRow(ctx, `SELECT `+columns+` FROM sms_templates WHERE id = $1`, t.ID))
 		return got, false, err
 	}
-	// Conflict on the pattern index or the id. Under READ COMMITTED a
-	// concurrent winner is visible now.
-	existing, err := byPattern(ctx, q, t.EventType, t.Pattern, true)
-	if err == nil {
-		got, err := addSender(ctx, q, existing, t)
-		return got, true, err
-	}
-	if !errors.Is(err, ErrNotFound) {
-		return Template{}, false, err
-	}
-	return Template{}, false, fmt.Errorf("templates: id %q is already used by a different template", t.ID)
+	// Conflict on the pattern index or the id; the caller retries in a new
+	// transaction, whose first lookup sees a committed winner.
+	return Template{}, false, errInsertConflict
 }
 
 // addSender appends t.Senders[0] to an existing row that lacks it. The

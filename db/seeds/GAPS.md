@@ -1,0 +1,234 @@
+# Seed data: gaps and unverified items
+
+Last updated: 2026-12-23
+
+This is the one list of what the seed data in `db/seeds` does not cover, what it covers without confirmation, and what needs a person to check. It merges the separate lists the five seed sets kept (catalog, lounges, templates, templates-more/banks, templates-more/cards). Everything was researched on 2026-12-23. Nothing below was guessed into a figure, a sender header or a template.
+
+How to read it:
+
+- **Unverified** means it is in the seed but rests on one source, on a reconstruction, or on an assumption. Check it against a real source or a real (redacted) message.
+- **Missing** means it was looked for and left out.
+- `candidate` templates are stored and visible on the review page but never reach phones until someone confirms the wording and sets them `active` (template-format.md 10, 11).
+- "Seen" means the header or wording appeared in public material: news coverage of the TRAI header suffix rules, the public test fixtures of the open-source PennyWise AI and bank-sms-parser projects, and a published DLT header list (December 2022). That material may itself be edited, so even `active` templates need confirming against a real inbox. Every sample value in this repository is invented.
+
+Sections: [All issuers](#all-issuers) · [By issuer](#by-issuer) · [Card networks and lounge programmes](#card-networks-and-lounge-programmes) · [Spec and scraper gaps](#spec-and-scraper-gaps) · [Resolved in integration](#resolved-in-integration)
+
+## All issuers
+
+- **No statement, lounge or reward-points parsing reaches phones yet.** Every statement-generated template, the only lounge-voucher template and the only reward-points template are `candidate`. Due reminders are `active` only for Kotak. 15 templates are `candidate` in all; they are listed under their issuers below.
+- **Header suffix.** The DLT suffix convention (`-S` service, `-T` transactional, `-P` promotional, `-G` government, from 6 May 2025) is confirmed by several reports. Sources disagree on whether bank alerts carry `-S` or `-T`. Normalisation drops the suffix either way.
+- **Seeded lounges are not in the catalog until the scraper runs.** Every seeded `programme_lounges` row has `fact_id` NULL, and the snapshot keeps only lounges and programmes with a cited, published fact (server-interfaces.md 4.4). The 139 seeded lounges are a matching baseline for the lounges stage, not catalog content on their own.
+- **No `card_programmes` rows are seeded.** Which card uses which lounge list, and under which rule series, comes from `card_programme` facts. The Visa, SBI Card, RBL and BOBCARD programmes match no catalog card until such a fact exists. For example, whether HDFC Millennia, AU ixigo and HSBC (Visa cards) use Visa's list is not stated in any document read.
+- **Catalog modelling limits** (affect verified rules too):
+  1. "All spend except X" is not expressible, so every "1% on other spends" rule also matches the accelerated merchants (Amazon Pay, HDFC Millennia credit, HDFC UPI RuPay).
+  2. Mutually exclusive variants (Amazon Pay Prime against non-Prime) need a per-user variant field.
+  3. Domestic and international spend cannot be told apart, so no international earn rate is modelled.
+  4. Per-transaction bands (fuel waiver minimum and maximum, HDFC UPI CashPoints minimum ₹100) are not modelled.
+  5. One cap shared across several rules (HDFC Millennia debit) is not expressible.
+  6. `eligible_merchants` uses the phone's normalised merchant form; SMS strings such as `AMAZON PAY INDIA` need the phone's alias map to match `amazon`.
+  7. The engine's gate is "at least"; Coral's fee waiver says "over ₹1.5 lakh".
+- **Derived values** (verified, computed from the quote): ICICI grace days 18 and HDFC 20 are the low ends of the stated ranges (18–48, 20–50). The Coral milestone ladder is expanded from one sentence. Amazon Pay "1% on all other spends" is 1 point per ₹100. HDFC UPI RuPay "3% CashPoints" is 3 points per ₹100 (the issuer's worked example confirms it).
+- **Formats seen once.** Every template in `templates-more` rests on one source. Each has priority 100 (or 90) and can be withdrawn without affecting the others.
+
+## By issuer
+
+### Airtel Payments Bank
+
+- Sender `AIRBNK` registered, **unconfirmed** (named in a parser only). No templates: both known formats carry no account or card digits, so no instrument can be mapped.
+
+### American Express India
+
+- Senders `AMEXIN`, `MYAMEX` registered. **No templates.** Amex prints the last five digits of the card ("AMEX card ** 91234"), and `card_last4` must be exactly four digit-isolated digits (template-format.md 7.1). A spend template needs a spec change. Statement texts report spend, not a due amount.
+- Other DLT headers (AMEXBK, AMEXBP, AMEXBT, AMEXEP, AMEXSR, AXPOPS, AXPVPN, AEITSM, MIAMEX, EXCLCK) have no known purpose and are not registered.
+
+### AU Small Finance Bank (catalog: AU ixigo credit card)
+
+- **Missing (catalog):** domestic airport lounge rule (2 a quarter; spend threshold not published), railway lounge rule (8 a year; no per-period quota or gate figure), international lounge rule (1 a year via Priority Pass, Visa variant; period not stated, so no Priority Pass `card_programmes` row), MITC, KFS and terms PDF URLs, AU grace days. au.bank.in returned 403 to every page except one PDF.
+- **Unverified (catalog):** all `au-ixigo-credit.*` rules and fees. The source is the co-brand partner's site (ixigo.com), registered as tier 4 `community`: a change signal only, never a citation. The au.bank.in product page source is `blocked`.
+- **Missing (templates):** statement and due messages; account alerts with an unmasked account number (`A/c 1234567890`) are deliberately not matched.
+- **Lounges:** the DreamFolks railway page used for `au-railway` lists three Asansol lounges as Non-Operational; left out (RBL and ICICI still list them).
+
+### Axis Bank (catalog: Axis MY Zone credit card)
+
+- **Missing (catalog):** reward earn rate (EDGE REWARD points per spend); joining and annual fee for the Mastercard variant (only "₹NIL (Limited period offer on Visa Network)" is published); MITC PDF URL; Axis grace days.
+- **Unverified (catalog):** `axis-my-zone-credit.dom-lounge.v1`. Axis measures ₹50,000 over the previous three calendar months (rolling) and waives the gate for new cards; the seed models the previous calendar quarter.
+- **Candidate templates:** `axis-upi-debit-v1`, `axis-upi-credit-v1` (multi-line UPI debit and credit, reconstructed).
+- **Missing (templates):** statement and due messages; ATM withdrawals.
+- **Lounges:** Axis assigns each card to Set A (11 entries) or Set B (20 entries, a superset). The catalog has one programme, `axis-domestic-airport`, so the union is loaded and each row's note says which set. A Set A card is shown 9 lounges too many until the programme is split. The Olympus, Primus and Horizon footnote (an 080 lounge at Bengaluru T1 instead of the BLR Domestic Lounge) is not modelled. Axis's Mastercard list is marked "Valid till 31st December 2024" and was not used.
+
+### Bandhan Bank, Bank of India, Canara Bank, Central Bank of India, Equitas, Indian Bank, Punjab National Bank, UCO Bank, Union Bank of India
+
+All templates for these banks rest on one source each. Statement, due-reminder, balance-enquiry and refund wordings were found for none of them. Specific items:
+
+- **Bank of India, Union Bank, Bandhan:** headers `BOIBNK`, `UBOI`, `BANDHN` are accepted by a parser's sender check but were never seen on a message. Not registered.
+- **Central Bank of India (`CENTBK`):** the one sample seen printed the amount as `Rs. 5.000` (three decimals), probably a masking artefact. The template accepts normal amounts; confirm with a real message.
+- **Indian Bank (`INDBNK`):** ATM withdrawal ("Rs. 700 withdrawn from ATM at ...") carries no account or card digits; the credit format that shows 8 account digits (`A/c XXX00001234`) cannot be templated (long account numbers, below).
+- **Punjab National Bank (`PNBSMS`):** the ATM-withdrawal and debit-card formats (`Rs.700.00,02-12-2026 ...`) fail digit isolation, so no template can read them (spec issue below). The `XXXXXXXX00001234` account form cannot be templated; the `XX1234` form is. The autopay mandate notice is a negative sample. `PNBBNK` is not registered (parser only).
+- **UCO Bank (`UCOBNK`):** `Rs..50` (no integer part) is rejected by the amount type; kept as a negative sample.
+
+### Bank of Maharashtra
+
+- **Missing:** no sender header or wording found (bank pages confirm SMS alerts exist). Not registered; no templates.
+
+### BOBCARD
+
+- **Missing (templates):** statement ("BOBCARD **NNNN statement ... is ready", seen only as a regex rule in another project, not as message text) and due reminders.
+- **Unverified:** UPI spends on a RuPay BOBCARD send the same text as card spends, so `bobcard-cc-spend-v1` records both as rail `card`. If UPI earns differently, a UPI spend may get the wrong reward result.
+- **Lounges:** the RuPay IRCTC BOBCARD railway list mentions covid-era takeaway rules and may be older than it looks; undated.
+
+### CSB Bank (Jupiter Edge credit card)
+
+- Sender `JTEDGE` is confirmed and has one template, `jupiter-edge-cc-upi-spend-v1` ("Rs.X debited to your Edge CSB Bank RuPay Credit Card ending NNNN ...").
+- **Missing (templates):** the other spend wording, "₹100.00 paid from your Edge CSB Bank RuPay Credit Card to MERCHANT on ...", prints no card digits, and `spend` requires an instrument (spec gap below). Payment, statement and due messages: no text found.
+
+### DBS Bank India
+
+- **Missing:** a parser accepts any sender containing "DBS" and shows only fragments. Not registered; no templates.
+
+### Federal Bank (with Fi, Jupiter and Scapia)
+
+- `FEDBNK` is registered once (the banks and cards libraries both listed it with identical values).
+- **Missing (templates):** UPI debit without account digits (negative sample); ATM withdrawal ("Rs 1500 withdrawn@ ...", no digits); the NEFT debit "Debited Rs X from a/c XXNNNN ... via NEFT" (deliberately left out: Federal also sends "PAYEE has received Rs X ..." for the same transfer, which is templated, and only UPI events are deduplicated by reference); statement, due and balance replies (the missed-call balance reply was seen only masked, with an `SBA` prefix of unknown digit count).
+- **Unverified:** a truncated UPI handle (`sampleshop@o`) is captured as `merchant`, not `vpa`.
+- **Fi:** header `FEDFIB` appears in a parser's list with no message, "FIMONY" only in an unverified list. Not registered. Fi account alerts are covered only if they come from `FEDBNK`.
+- **Jupiter savings accounts:** no Jupiter-specific account header confirmed; covered only if alerts come from `FEDBNK`.
+- **Scapia Federal credit card (`FEDSCP`):** registered, no template. Spend and payment texts print no card digits.
+
+### HDFC Bank (catalog: Millennia credit, Millennia debit, UPI RuPay credit)
+
+- **Missing (catalog):** HDFC UPI RuPay joining and renewal fee (only the waiver threshold is seeded); HDFC Millennia debit fees (the page states an annual fee of ₹500 but no joining fee, and a `card_product` fee fact needs both) and the 5% PayZapp/SmartBuy rate (portal-only, invisible in SMS).
+- **Unverified (catalog):** `hdfc-millennia-debit.cashback-*` (the 400-point cap is shared across features; 1 point = ₹1 is inferred from "up to ₹4,800 a year").
+- **Candidate templates:** `hdfc-cc-upi-spend-v1` (UPI spend on the HDFC Bank UPI Credit Card, reconstructed from memory; one co-branded HDFC RuPay format, `hdfc-cc-upi-txn-v1`, was seen and is active), `hdfc-cc-payment-received-v1`, `hdfc-cc-statement-v1`, `hdfc-cc-due-reminder-v1`, `hdfc-cc-reward-points-v1`.
+- **Missing (templates):** debit card spends; ATM withdrawals; fee, EMI and terms-change notices.
+- **Senders:** `HDFC-BK` style headers (`JM-HDFC-BK`, seen once) normalise to `HDFC-BK`, which fails `^[A-Z0-9]{2,20}$`, so such messages are treated as from an invalid sender (spec gap). `HDFCCC` (informal) not registered.
+- **Lounges:** the HDFC debit page's Chennai T1 Travel Club row does not say which of the two T1 Travel Club lounges (A or B) it means; left out.
+
+### HSBC India (catalog: HSBC Advance debit card)
+
+- **Missing (catalog):** every benefit and fee. No Advance page exists on hsbc.bank.in. The network (Visa) is cited from HSBC's general debit card page; worth a glance at the physical card.
+- **Missing (templates):** debit card spends (the alert masks all but two card digits, `XXXXX12xx`, so no instrument; a negative sample documents it); statement and due messages.
+
+### ICICI Bank (catalog: Amazon Pay credit, Coral RuPay credit)
+
+- **Missing (catalog):** Amazon Pay's 2% on digitally fulfilled categories (depends on how a payment is made inside Amazon).
+- **Unverified (catalog):** `icici-amazon-pay-credit.amazon-prime.v1` (figure confirmed, but it overlaps the non-Prime series; swap the flags for a Prime member). `icici-coral-rupay-credit.dom-lounge.v1`, `.fee-waiver.v1`, `.milestone-*` assume UPI spend counts toward the gates (ICICI says only that UPI earns points). `icici-coral-rupay-credit.fuel-surcharge.v1` is HPCL-only, on ICICI machines, for ₹400 to ₹4,000; modelled as all fuel. No rupee value per point is stated, so no paise rate is claimed.
+- **Candidate templates:** `icici-acct-upi-credit-v1`, `icici-cc-statement-v1`, `icici-cc-due-reminder-v1`, `icici-cc-lounge-voucher-v1`.
+- **Missing (templates):** reward points; lounge notices other than the candidate.
+- **Senders:** `ICICIC` (informal) not registered.
+- **Lounges:** four ICICI rows marked `*` are complimentary only for Diamant, Emeralde Private Metal and Times Black (080 VIP Lounge ×3 at Bengaluru, Prive Lounge at Delhi T1); loaded under `icici-domestic-airport` with the restriction in the note. ICICI's list gives a month, no day. Rows that contradict themselves are loaded as the terminal or zone column states, with a note: Calicut (column T1, address T2), Lucknow Budweiser (column International, address Domestic), Siliguri Take Off Bar (column Domestic, address International), Delhi Prive Lounge (column T1, address T2), Noida international (address repeats the domestic text). ICICI marks Mumbai T1C Travel Club temporarily closed; still `active`.
+
+### IDBI Bank
+
+- **Missing (templates):** the AutoPay mandate debit carries no account digits (negative sample); no text found for debit card, ATM, NEFT/IMPS or credit card alerts. `IDBIDL` (DLT list) has no known purpose; not registered.
+
+### IDFC FIRST Bank
+
+- **Missing (templates):** statement and due messages. Issuer website not recorded.
+
+### India Post Payments Bank
+
+- Sender `IPBMSG` registered, **unconfirmed**. Only fragments of the wording were found; no templates.
+
+### Indian Overseas Bank
+
+- Sender `IOBCHN` registered, **unconfirmed** (parser list only). No templates: the one known format masks the account to two digits (`XXXXX00`) and gives no card digits.
+
+### IndusInd Bank
+
+- **Missing (templates):** statement and due messages. `INDUSIND` (8 characters, seen once as `AD-INDUSIND-S`) not registered; bank headers are normally 6 characters. Issuer website not recorded.
+
+### Kotak Mahindra Bank
+
+- **Missing (templates):** statement messages. `KOTAKC` (informal) not registered. Lounge visits are visible only as a small verification charge and its refund (`kotak-cc-refund-v1` covers "from Airport Lounge refunded").
+
+### OneCard
+
+- **Candidate template:** `onecard-cc-card-ending-v1` ("You've made a booking of Rs. X on MERCHANT on card ending XXNNNN"), known only from a parser's documentation comments.
+- **Missing:** payment received and reversals print no card digits (negative samples).
+
+### Paytm Payments Bank
+
+- **Missing:** headers PAYTMB, PYTMBK, IPAYTM appear only in unverified hobby repositories. Not registered. The bank stopped taking deposits in 2024.
+
+### RBL Bank
+
+- **Unverified:** `RBLCRD` as the card-alert header rests on press reports of BP-RBLCRD (2021); the spend template also lists `RBLBNK`. Only one masked spend message was found.
+- **Missing (templates):** payment received, statement, due reminder, UPI-on-RuPay-card spend.
+- **Lounges:** the RBL IRCTC list's Bhopal Platform 1 row is left out (Bhopal has two major stations, and ICICI's only Bhopal Platform 1 entry has a different name). The list is undated.
+
+### SBI (State Bank of India)
+
+- Sender `SBIUPI` registered, **unconfirmed** (widely reported, not seen in a public source).
+- **Candidate template:** `sbi-upi-debit-v1` ("Dear UPI user").
+- **Missing (templates):** ATM withdrawals; statement and due messages. `SBIPSG`, `SBMSMS` (informal) not registered.
+
+### SBI Card
+
+- `SBICRD` and the `sbi-card` issuer are registered once (the templates and cards libraries both listed them with identical values). Spend, payment-received and statement templates live in `templates/library/sbicard.json`; `templates-more/cards` adds only the reversal.
+- **Candidate template:** `sbicard-statement-v1`.
+- **Missing (templates):** BBPS and RuPay-debit payments ("credited to your SBI Credit Card", no card digits; negative sample); "payment ... successfully processed" (no digits); Bill Pay alerts for linked billers (not a card statement); spend alerts sent over RCS in Unicode "Mathematical Sans-Serif" letters (the canonical text is not Unicode-normalised, so the ASCII pattern cannot match).
+- **Lounges:** SBI Card's domestic list is dated "w.e.f. 10 Jan'26". The railway FAQ gives no platform for Madurai; PF1 comes from the RBL, ICICI and DreamFolks lists (`inferred`).
+
+### slice
+
+- Sender `SLCBNK` registered, **unconfirmed** (one parser's sender rule only).
+- **Missing (templates):** the RTGS credit (seen once, different word order); card repayment, autopay bill paid, and transfers from the slice account to the card (no card digits, or not a modelled event).
+
+### Standard Chartered
+
+- `SCBANK` registered for accounts. **Missing:** no Indian card SMS text found (only Pakistan card SMS); no UPI credit, debit card or balance alert text. `FROMSC` (DLT list) has unknown use; not registered.
+- **Lounges:** loaded from the "Domestic Lounge Programme StandardChartered Bank" table of Visa's PDF (58 of 60; two arrival lounges left out, see Visa).
+
+### Ujjivan Small Finance Bank
+
+- **Missing:** only unverified third-party sender lists. Not registered; no templates.
+
+### YES BANK and Uni Card
+
+- **Missing (catalog):** every Uni Card rule, fee and grace day. uni.cards refused fetches and yes.bank.in timed out; third-party sites disagree on the fee (₹399 or ₹499). The uni.cards KFS source is `blocked`.
+- **Missing (senders):** Uni Card alerts may come from `YESBNK` or from Uni's own header; neither is confirmed. **This is one of the user's cards: capture a real alert.**
+- **Candidate template:** `yes-cc-due-reminder-v1` (seen only as a negative example in a parser's tests).
+- **Missing (templates):** statement messages.
+
+### Payment apps (PhonePe, Google Pay, Paytm, BHIM, Amazon Pay, CRED)
+
+- Not registered. They do not send UPI transaction SMS; the debited bank does. PhonePe's wallet SMS carry no card or account digits, so they cannot satisfy the instrument rule (template-format.md 3) and would only fail in backend templating.
+
+## Card networks and lounge programmes
+
+| Programme | Gap |
+|---|---|
+| Visa | No India lounge page exists, so no network programme row is in the catalog seed. The lounge seed uses Visa's participating-lounges PDF (undated): 80 of 83 rows in the main table, 58 of 60 in the Standard Chartered table. Left out: `BLR12` (080 Arrival, Bengaluru T2) and `BOM07`/`BOM08` (Aviserv East/West, Mumbai T2), whose zone is not stated. `JAI01` is T2 in the main table and T1 in the Standard Chartered table (loaded as T2). `MAA02` and `DEL02` terminal columns contradict the name or address (loaded as T2). `GOI02` repeats the domestic lounge's address. |
+| Mastercard | mastercard.co.in returned 403; the lounge finder needs a login. No current Mastercard India list; bank-hosted copies are old (Axis to 2024, IndusInd 2020–21, Bandhan's 2025 URL is a 404). |
+| RuPay (`rupay-lounge`) | rupay.co.in returned 403 for the lounges page and terms PDF (sources `blocked`). Bank-hosted RuPay lists predate the April 2026 changes. |
+| Priority Pass (`priority-pass`) | The lounge finder is script-driven, with no downloadable list. |
+| DreamFolks | Not a programme here: it left domestic airport lounges in September 2025. It appears only as the operator of railway programmes. |
+| Visa Airport Companion, Mastercard Travel Pass, other international programmes | Not researched. |
+| IRCTC railway lounges | New Delhi Platform 1 is "temporary closed for maintenance from 20-Jan-26"; still `active`. Station codes assigned from general knowledge and not checked against an official list: `BYNR`, `CHI`, `KHED`, `KRMI`, `THVM`, `UD`, `DWK` (a wrong code only sends a later scraped listing to review). Sealdah Platform 8 (ICICI, RBL, DreamFolks) and Platform 1 (BOBCARD) are kept apart. |
+
+**Possible duplicate lounges kept apart** (no list says they are one room; a reviewer can merge any pair with a `manual` alias): ICICI's Kolkata Travel Club lounges in T2 against Visa's and SBI's in T1; ICICI's O’Vetra International at Trichy T1 against Visa's at T2; ICICI's two domestic Elysian lounges in Pune against Visa's and SBI's single Elysian Lounge; ICICI's "Adani lounge - Premium Loyalty" against Visa's Adani Lounge at Ahmedabad T1; ICICI's Adani Silver Lounge against Visa's Adani Lounge at Navi Mumbai; SBI's "Adani East Lounge" against Visa's "Adani Silver Lounge" at Mumbai T2.
+
+**Merges made on judgement** are flagged `name` or `terminal` in the `inferred` column of `lounges/merged-lounges.csv`, with the reason in the note. Delhi T3 domestic "Encalm Lounge" rows from SBI, ICICI, Axis and HDFC are matched to Visa's departure lounge (`DEL03`), not the arrival lounge (`DEL05`); the scraper's matcher sends these listings to review, correctly.
+
+## Spec and scraper gaps
+
+For the spec and scraper owners; nothing here was worked around in the seed.
+
+1. **Digit isolation against `amount,date`** (template-format.md 7.1). PNB prints `Rs.700.00,02-12-2026`; the amount is never digit-isolated. Suggestion: treat `,` as a group separator only when followed by exactly 2 or 3 digits and then a non-digit.
+2. **Long account numbers.** Several banks print 8 or more digits after a mask (`XXXXXXXX00001234`); `account_suffix` allows 3 to 6 and digit isolation forbids capturing the tail.
+3. **Five-digit card suffixes** (Amex): `card_last4` cannot express them.
+4. **Messages with no instrument.** `spend`, `refund` and `payment_received` require one; Scapia, Jupiter Edge, OneCard payments and SBI Card BBPS payments print none, so they always fall through to the LLM or review.
+5. **Sender normalisation** (5.1): `JM-HDFC-BK` normalises to `HDFC-BK`, which fails the sender pattern.
+6. **Section 9.2 example class** `[A-Za-z0-9._-]` breaks the 6.1 grammar (an unescaped `-` that is not a range). The conformance fixtures correctly use `[A-Za-z0-9._\-]`.
+7. **Unicode letters** (5.2): canonical text is not Unicode-normalised, so RCS messages in "Mathematical Sans-Serif" letters need separate templates.
+8. **Citations for seeded lounges** (server-interfaces.md 4.4): seeded lounges stay out of snapshots until a fact cites them. One option is to cite a seeded `programme_lounges` row from its programme's seed `sources` row.
+9. **Lounge identity has no zone.** `lounges_identity_uq`, `lounge_aliases_identity_uq` and the stage's lookup ignore zone, which forces "(International)" renaming and zone qualifiers on aliases.
+10. **Railway platforms.** The schema has no platform field; the seed writes `PF<n>` as the terminal. The scraper's `normalise_terminal("Platform 16")` returns None, so a railway listing matches only if extraction writes `PF16`.
+11. **Lounge name normaliser** (`scraper/scraper/lounges/normalise.py`) drops non-ASCII characters (`O’Vetra` → `ovetra`); the spec and the seed turn them into a space (`o vetra`). Shared test vector: `"O\u2019Vetra Domestic Lounge"` → `"o vetra domestic lounge"`.
+12. **Seeds run once** (server-interfaces.md 3.2). After a database has applied a seed file, the API never re-applies it, so a later edit to a seed needs a new numbered file (`db/seeds/load.sh` re-applies every file, so it does pick up additions).
+
+## Resolved in integration
+
+- **Seed placement.** Every set used to keep its SQL in a subdirectory, which the API runner (top-level `SEEDS_DIR/*.sql` only) never applies. All seed SQL is now generated at the top level of `db/seeds` (`0100`–`0140` catalog, `0200` lounges, `0300` SMS), and `db/seeds/load.sh` is the single loader. See README.md.
+- **Duplicates across the template libraries.** Issuers `sbi-card` and `federal`, senders `SBICRD` and `FEDBNK`, and the six catalog banks' issuer rows were listed in two places; each is now emitted once. `build.py` fails if two copies ever disagree, or if two libraries carry the same template id or the same regex for the same event type. No template was a duplicate; several live templates per sender are kept.
+- **Issuer ids.** All sets use the catalog's ids and names for the six catalog banks (`hdfc`, `icici`, `axis`, `au`, `yes`, `hsbc`); `build.py` checks it.

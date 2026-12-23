@@ -107,7 +107,9 @@ def test_series_versions_overlap_on_inclusive_dates(doc, v1_to, v2_from, overlap
 def test_two_quota_series_for_one_benefit_must_not_overlap(doc, first_to, second_from, overlap):
     """Rule 4: two different series granting the same lounge quota on one product."""
     second = copy.deepcopy(_rule(doc, DOM2))
-    second.update(id="nwb-aurora-credit.dom-lounge-alt.v1", series="nwb-aurora-credit.dom-lounge-alt")
+    second.update(
+        id="nwb-aurora-credit.dom-lounge-alt.v1", series="nwb-aurora-credit.dom-lounge-alt"
+    )
     second["effective_from"] = second_from
     doc["benefit_rules"] = [r for r in doc["benefit_rules"] if r["id"] != DOM2]
     _rule(doc, DOM1)["effective_to"] = first_to

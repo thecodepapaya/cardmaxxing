@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"reflect"
 	"sync"
 	"testing"
 )
@@ -63,7 +64,7 @@ func TestSyncPagingProperty(t *testing.T) {
 				t.Fatal(err)
 			}
 			again, _ := s.Sync(ctx, since, limit)
-			if fmt.Sprint(again) != fmt.Sprint(p) {
+			if !reflect.DeepEqual(again, p) {
 				t.Fatalf("Sync(%d,%d) not repeatable", since, limit)
 			}
 			if len(p.Templates) > limit {

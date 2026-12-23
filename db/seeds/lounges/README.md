@@ -2,7 +2,7 @@
 
 Seed data for the merged lounge database (decision D8): airport and railway lounges in India, which access programmes admit each one, and where every list came from. Shaped for the lounge tables in `db/migrations/0001_init.sql` (`lounge_programmes`, `sources`, `lounges`, `lounge_aliases`, `programme_lounges`) and the lounge section of `docs/specs/catalog-schema.md`.
 
-All lists were read on **2026-12-23**. Gaps and open questions are in [GAPS.md](GAPS.md).
+All lists were read on **2026-12-23**. Gaps and open questions are in [db/seeds/GAPS.md](../GAPS.md).
 
 ## What this seed is, and what it is not
 
@@ -16,7 +16,7 @@ What the seed does give (decision P3, "a starting point before the scraper has r
 
 `ScraperCompatibilityTest` in `test_build_seed.py` checks point 2 against the scraper's own matcher (see "Matching the scraper" below).
 
-Making seeded lounges visible before any scraper run would need a spec change: a citation built from a seed's `sources` row (url, sha256 and read date passed through as data). That is not done here. See GAPS.md, "Spec gaps".
+Making seeded lounges visible before any scraper run would need a spec change: a citation built from a seed's `sources` row (url, sha256 and read date passed through as data). That is not done here. See ../GAPS.md, "Spec and scraper gaps".
 
 ## Files
 
@@ -25,10 +25,10 @@ Making seeded lounges visible before any scraper run would need a spec change: a
 | `sources.json` | Programmes this seed defines, programmes it uses from `db/seeds/catalog` (`external_programmes`), and one entry per published list: URL, date read, sha256 of the bytes read, effective date, whether it is a primary source, and who registers the source document (`source_owner`) |
 | `lists/*.csv` | One row per listing, transcribed from the source document. Columns: `ref` (row number or lounge code in the source), `raw_name`, `raw_terminal` (the source's own terminal or platform text, nothing added), `kind`, `location_code`, `location_name`, `city`, `terminal` (normalised: `T1`, `T1B`, `PF16`, or empty), `zone`, `canonical_name` (only when the merged name differs from `raw_name`), `inferred`, `note` |
 | `build_seed.py` | Validates the inputs, merges listings into lounges, writes the two outputs below. Standard library only |
-| `lounges_seed.sql` | Generated. The SQL to load. Never edit by hand |
+| `../0200_lounges.sql` | Generated, at the top level of `db/seeds`. The SQL to load. Never edit by hand |
 | `merged-lounges.csv` | Generated. The merged lounge database, for review, with an `inferred` column per lounge |
-| `load.sh` | Applies `lounges_seed.sql` to a database in one transaction |
-| `verify.sh` | Starts a throwaway Postgres container and applies `db/migrations`. Checks that the seed refuses to load without the catalog seed, then applies `db/seeds/catalog`. Loads this seed twice, checks counts and constraints, and removes the container |
+| `load.sh` | Kept for existing callers: checks the outputs are current, then loads every seed through `db/seeds/load.sh` |
+| `verify.sh` | Starts a throwaway Postgres container and applies `db/migrations`. Checks that `0200_lounges.sql` refuses to load without the catalog seed, then loads every seed twice through `db/seeds/load.sh`, checks counts and constraints, and removes the container |
 | `test_build_seed.py` | Unit tests for the builder, invariants of the committed data, and the scraper compatibility test |
 
 ## Use
@@ -44,9 +44,9 @@ DATABASE_URL=postgres://... ./load.sh   # load into a real database
 
 The seed is safe to apply more than once: every insert skips rows that already exist. It contains no `BEGIN`/`COMMIT`, so it can run inside the API runner's transaction.
 
-**Order: after `db/seeds/catalog`.** Five of the lists belong to programmes and documents that the catalog seed registers (`icici-domestic-airport`, `icici-railway`, `axis-domestic-airport`, `au-railway`, `hdfc-debit-airport`). This seed does not redefine them. Its first statement raises `lounge seed: apply db/seeds/catalog first` if they are missing.
+**Order: after the catalog seed.** Five of the lists belong to programmes and documents that the catalog seed registers (`icici-domestic-airport`, `icici-railway`, `axis-domestic-airport`, `au-railway`, `hdfc-debit-airport`). This seed does not redefine them. Its first statement raises `lounge seed: apply db/seeds/catalog first` if they are missing.
 
-**Wiring into the API:** the API runner applies `SEEDS_DIR/*.sql` only, not subdirectories (server-interfaces.md 3.2). It will not pick up `db/seeds/lounges/lounges_seed.sql`, and it does not pick up `db/seeds/catalog/*.sql` either. Integration has to choose one of two fixes. One is a runner that reads subdirectories in sorted order (`catalog` sorts before `lounges`). The other is a top-level copy that sorts after the catalog seed, for example `db/seeds/0150_lounges.sql`. Until then, run `load.sh` once after the catalog seed. Not resolved here; see GAPS.md.
+**Loading.** The SQL is `db/seeds/0200_lounges.sql`, at the top level where the API's migration runner applies it, after the catalog seed (`0100`–`0140`) and before the SMS seed (`0300`). Load everything with `db/seeds/load.sh`.
 
 ## Sources
 
@@ -72,9 +72,9 @@ Corroborating documents read the same day (not loaded as lists): IRCTC's press r
 Every list here is the card network's or the issuer's own document, or the page the issuer points to, so nothing is marked unverified at list level. Facts that a list does not state are flagged per row:
 
 - **`inferred` column.** A `;` list of `terminal`, `zone`, `name` and `location_code`. Each one names a field of the row that the source does not state, or contradicts, so that we chose the value. The `note` says where the value came from. `merged-lounges.csv` carries the flags into its own `inferred` column (`<programme> <ref>: <fields>`). Typical cases: a list gives "Terminal 1" where the other lists give no terminal number for a one-terminal airport, so the row is kept with no terminal to merge (`terminal`). A list calls a lounge "080 Lounge" and we merged it with "080 Domestic Lounge" (`name`). RBL gives only the city, and the station comes from the ICICI and DreamFolks lists (`location_code`).
-- **Location codes.** The lists name cities, airports and stations, not codes. We assigned every IATA and station code. The Visa lounge codes (`BLR9`, `DEL01`, …) start with the IATA code in almost every case, which corroborates them. Station codes are standard Indian Railways codes but were not checked against an official list. The low-confidence ones are named in GAPS.md.
+- **Location codes.** The lists name cities, airports and stations, not codes. We assigned every IATA and station code. The Visa lounge codes (`BLR9`, `DEL01`, …) start with the IATA code in almost every case, which corroborates them. Station codes are standard Indian Railways codes but were not checked against an official list. The low-confidence ones are named in ../GAPS.md.
 - **Bhogapuram (`VTZ`).** The Visa list uses lounge codes `VOX01`/`VOX02`. The IATA code `VTZ` moved to the new Bhogapuram airport in August 2026. That comes from press reports and airline releases, so it is unverified.
-- **Arrival lounges with no zone.** Visa lists Bengaluru `BLR12` ("International/ Domestic Arrival") and Mumbai `BOM07`/`BOM08` ("Arrival"). The schema needs domestic or international, and the zone decides which quota the phone charges. They are **left out** (GAPS.md) rather than given a guessed zone.
+- **Arrival lounges with no zone.** Visa lists Bengaluru `BLR12` ("International/ Domestic Arrival") and Mumbai `BOM07`/`BOM08` ("Arrival"). The schema needs domestic or international, and the zone decides which quota the phone charges. They are **left out** (../GAPS.md) rather than given a guessed zone.
 
 Lists found but not loaded because they are out of date: Axis Bank's Mastercard list ("Valid till 31st December 2024"), RBL's debit card lounge list ("Updated as on 1st September 2025", before DreamFolks left domestic airport lounges), and IDFC FIRST's RuPay domestic list (it names Plaza Premium lounges at Hyderabad and gives a Hyderabad address for a Bengaluru lounge).
 
@@ -92,7 +92,7 @@ Checked on 2026-12-23. Where only press reports support a point, it says so.
 
 Merging follows server-interfaces.md 4.4: the same lounge across lists is matched on kind, location code, terminal and `normalise_lounge_name(name)`. Lounge ids are `<code>-<terminal or x>-<normalised name>`. Choices beyond the spec, each visible in the data:
 
-1. **Same name, same terminal, different zone.** The table's identity (`lounges_identity_uq`) has no zone. Yet Hyderabad T1, Delhi T3, Goa (Mopa) T1, Bhogapuram, Pune, Chandigarh, Bengaluru T2 (080 VIP), Kolkata T2, Noida and Srinagar each have a domestic and an international lounge under one name. The builder names the international one `<name> (International)`. Its aliases keep the raw name (`match_method = 'manual'`). The stage compares a listing with every alias name of a lounge and rejects a lounge in another zone, so an international listing under the raw name matches the renamed lounge (tested). The rename can go once zone is part of the identity (GAPS.md).
+1. **Same name, same terminal, different zone.** The table's identity (`lounges_identity_uq`) has no zone. Yet Hyderabad T1, Delhi T3, Goa (Mopa) T1, Bhogapuram, Pune, Chandigarh, Bengaluru T2 (080 VIP), Kolkata T2, Noida and Srinagar each have a domestic and an international lounge under one name. The builder names the international one `<name> (International)`. Its aliases keep the raw name (`match_method = 'manual'`). The stage compares a listing with every alias name of a lounge and rejects a lounge in another zone, so an international listing under the raw name matches the renamed lounge (tested). The rename can go once zone is part of the identity (../GAPS.md).
 2. **Two outlets with one name in one zone**: Amritsar's two domestic Costa Coffee outlets, Guwahati's two "The Lounge" rooms, Delhi T3's Encalm arrival lounge, and ICICI's two domestic Elysian lounges in Pune. Each gets a qualifier taken from the source's own address column, set in `canonical_name`.
 3. **Terminals as the source writes them.** Mumbai `T1B`/`T1C` stay `T1B`/`T1C`, as the scraper's `normalise_terminal` reads them. "Domestic Terminal", "Main Terminal", "NA" and similar become no terminal. A few rows contradict themselves (terminal column against name or address). The fix is flagged `terminal` in `inferred`, with the reason in the row's `note`.
 4. **Railway platforms are terminals written `PF<n>`** (`PF1`, `PF16`). New Delhi has two IRCTC lounges (Platforms 1 and 16) that would otherwise collide. "Platform 6 -7" (Chennai Central) and "NA" give no terminal. A list may say only "Executive lounge" at a station where IRCTC confirms its own lounge. Such a listing is mapped to "IRCTC Executive Lounge" and flagged `name`.
@@ -103,7 +103,7 @@ Merging follows server-interfaces.md 4.4: the same lounge across lists is matche
 
 ## Matching the scraper
 
-`ScraperCompatibilityTest` loads the seed into the scraper's `LoungeIndex` the way `stage._load_index` does. It then plans every seeded listing as an extracted fact, with the terminal written the way the extract prompt asks (`"T1"`). All of them match their own seeded lounge, with two exceptions. Listings the source names identically to another outlet in the same place go to review, which is the right answer (Costa Coffee, The Lounge, Elysian and Delhi T3 Encalm above). The O’Vetra lounges go to review because of a scraper normaliser difference (GAPS.md). The test also checks that wherever the scraper can read a source's terminal text, it reads it as the seed does.
+`ScraperCompatibilityTest` loads the seed into the scraper's `LoungeIndex` the way `stage._load_index` does. It then plans every seeded listing as an extracted fact, with the terminal written the way the extract prompt asks (`"T1"`). All of them match their own seeded lounge, with two exceptions. Listings the source names identically to another outlet in the same place go to review, which is the right answer (Costa Coffee, The Lounge, Elysian and Delhi T3 Encalm above). The O’Vetra lounges go to review because of a scraper normaliser difference (../GAPS.md). The test also checks that wherever the scraper can read a source's terminal text, it reads it as the seed does.
 
 ## Relation to the rest of the system
 
