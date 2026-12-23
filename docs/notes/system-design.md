@@ -104,7 +104,9 @@ flowchart TD
     E -- "no" --> H["Scrub on device"]
     H --> HC{"User allows upload<br/>after preview?"}
     HC -- "no, or ask later" --> Q
-    HC -- "yes" --> I["Go API returns a template"]
+    HC -- "yes" --> SC{"Passes the scrubbed-text check?<br/>(same rule file as the server)"}
+    SC -- "no" --> Q
+    SC -- "yes" --> I["Go API checks again,<br/>returns a template"]
     I --> J{"Template passes test<br/>against the original SMS?"}
     J -- "yes" --> T["Store template, re-parse<br/>other waiting messages"]
     T --> P

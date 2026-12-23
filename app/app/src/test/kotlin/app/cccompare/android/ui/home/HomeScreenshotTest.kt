@@ -1,9 +1,9 @@
 package app.cccompare.android.ui.home
 
+import app.cccompare.android.ui.design.ScreenshotTest
 import android.app.Application
 import androidx.compose.foundation.lazy.rememberLazyListState
 import app.cccompare.android.ui.design.PHONE_QUALIFIERS
-import app.cccompare.android.ui.design.captureVariants
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -19,7 +19,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = PHONE_QUALIFIERS, application = Application::class)
-class HomeScreenshotTest {
+class HomeScreenshotTest : ScreenshotTest() {
 
     @Test fun populatedFirstScreen() = captureVariants("home_populated") { HomeScreen(HomePreviewStates.populated()) }
 

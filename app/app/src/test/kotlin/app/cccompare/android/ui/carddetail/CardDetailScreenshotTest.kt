@@ -1,7 +1,7 @@
 package app.cccompare.android.ui.carddetail
 
+import app.cccompare.android.ui.design.ScreenshotTest
 import android.app.Application
-import app.cccompare.android.ui.design.captureVariants
 import app.cccompare.android.ui.preview.CardDetailSamples
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,7 +18,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 // A tall phone so whole screens fit in one image; width stays 360dp.
 @Config(qualifiers = "w360dp-h2000dp-xhdpi", application = Application::class)
-class CardDetailScreenshotTest {
+class CardDetailScreenshotTest : ScreenshotTest() {
 
     private fun shot(name: String, height: Int, state: CardDetailUiState) =
         captureVariants("carddetail_$name", heightDp = height) { CardDetailScreen(state, onBack = {}) }

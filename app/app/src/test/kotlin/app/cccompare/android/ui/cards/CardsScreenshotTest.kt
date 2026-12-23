@@ -1,5 +1,6 @@
 package app.cccompare.android.ui.cards
 
+import app.cccompare.android.ui.design.ScreenshotTest
 import android.app.Application
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -19,7 +20,6 @@ import app.cccompare.android.theme.CcTheme
 import app.cccompare.android.theme.Radii
 import app.cccompare.android.theme.Spacing
 import app.cccompare.android.ui.design.PHONE_QUALIFIERS
-import app.cccompare.android.ui.design.captureVariants
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -34,7 +34,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = PHONE_QUALIFIERS, application = Application::class)
-class CardsScreenshotTest {
+class CardsScreenshotTest : ScreenshotTest() {
 
     @Test fun populated() = captureVariants("cards_populated") { CardsScreen(CardsPreviewStates.populated) }
 

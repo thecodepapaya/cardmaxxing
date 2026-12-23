@@ -1,5 +1,6 @@
 package app.cccompare.android.ui.spend
 
+import app.cccompare.android.ui.design.ScreenshotTest
 import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -7,7 +8,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.cccompare.android.theme.CcTheme
 import app.cccompare.android.ui.design.PHONE_QUALIFIERS
-import app.cccompare.android.ui.design.captureVariants
 import app.cccompare.android.ui.preview.FakeData
 import app.cccompare.android.ui.preview.SpendFakeData
 import app.cccompare.core.model.Rail
@@ -24,7 +24,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = PHONE_QUALIFIERS, application = Application::class)
-class SpendScreenshotTest {
+class SpendScreenshotTest : ScreenshotTest() {
     private fun build(filters: SpendFilters = SpendFilters(), catalog: Boolean = true, events: List<app.cccompare.core.model.Event> = SpendFakeData.events) =
         SpendPresenter.build(if (catalog) SpendFakeData.catalog else null, FakeData.instruments, events, filters, FakeData.TODAY)
 

@@ -19,6 +19,7 @@ Every component is built and tested: the Go API, the Python scraper, Postgres mi
 - Build: `make api-build` (writes `api/bin/server`). Run: `make api-run` (needs the env in `deploy/.env.example`).
 - Lint: `cd api && go vet ./...` (golangci-lint is not set up).
 - Test: `make api-test`, or `cd api && go test ./...`. One test: `cd api && go test ./internal/ratelimit -run TestBurstThenRefill`.
+- The scrubbed-text rules are embedded from a copy: after editing `docs/specs/scrub-check/scrub-check.json`, run `cd api && go generate ./internal/scrubcheck` (a test and spec-check fail while the copy differs). The app's generated fixture is refreshed with `UPDATE_SCRUB_FIXTURES=1 ./gradlew --no-daemon :app:testDebugUnitTest --tests '*ScrubbedPayloadGuardRulesTest*'` (see docs/specs/scrub-check.md).
 - Database tests use `TEST_DATABASE_URL` (a superuser URL; each test makes its own database). Without it they start a `postgres:18` container through Docker, and without Docker they skip. `REQUIRE_DB=1` (or `CI`) makes the `catalog` and `templates` packages fail instead of skipping.
 
 ### Python scraper (`scraper/`)
@@ -64,7 +65,7 @@ export JAVA_HOME=/Users/ashutosh/cc_compare/.tools/jdk/Contents/Home \
 
 Design and reasons are in [docs/notes/architecture.md](docs/notes/architecture.md); diagrams in [docs/notes/system-design.md](docs/notes/system-design.md).
 
-**Contracts come first.** [docs/specs/](docs/specs/) is binding: `server-interfaces.md`, `catalog-schema.md` and `catalog.schema.json`, `template-format.md` and `template.schema.json`, `phone-data-model.md`, `ui-design.md`, plus `api/openapi.yaml`, `db/migrations/` and shared fixtures in `docs/specs/fixtures/`. Change the spec first, then the code; `tools/spec-check` fails on drift.
+**Contracts come first.** [docs/specs/](docs/specs/) is binding: `server-interfaces.md`, `catalog-schema.md` and `catalog.schema.json`, `template-format.md` and `template.schema.json`, `scrub-check.md` and `scrub-check/scrub-check.json` (the scrubbed-text rules both the phone and the server load), `phone-data-model.md`, `ui-design.md`, plus `api/openapi.yaml`, `db/migrations/` and shared fixtures in `docs/specs/fixtures/`. Change the spec first, then the code; `tools/spec-check` fails on drift.
 
 **Components.**
 

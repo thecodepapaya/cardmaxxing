@@ -1,9 +1,9 @@
 package app.cccompare.android.ui.benefits
 
+import app.cccompare.android.ui.design.ScreenshotTest
 import android.app.Application
 import androidx.compose.foundation.lazy.rememberLazyListState
 import app.cccompare.android.ui.design.PHONE_QUALIFIERS
-import app.cccompare.android.ui.design.captureVariants
 import app.cccompare.android.ui.preview.BenefitsPreviewData
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,7 +19,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = PHONE_QUALIFIERS, application = Application::class)
-class BenefitsScreenshotTest {
+class BenefitsScreenshotTest : ScreenshotTest() {
     // Tall cases render the whole scrolling list: the Robolectric window must be as tall as the capture.
 
 

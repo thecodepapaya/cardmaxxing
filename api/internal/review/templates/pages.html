@@ -6,6 +6,7 @@
 <tr><th>Open conflicts</th><td><a href="/conflicts">{{.D.OpenConflicts}}</a></td></tr>
 <tr><th>Facts awaiting review (no decision yet)</th><td>{{.D.AwaitingReview}}</td></tr>
 <tr><th>Candidate templates</th><td><a href="/templates">{{.D.Candidates}}</a></td></tr>
+<tr><th>Seeded lounge rows awaiting owner review</th><td><a href="/seeded">{{.D.SeededUnreviewed}}</a></td></tr>
 <tr><th>Latest snapshot</th><td>{{with .D.SnapshotVersion}}<a href="/snapshots">v{{.}}</a> {{tsp $.D.SnapshotAt}}{{else}}none yet{{end}}</td></tr>
 <tr><th>Last pipeline run</th><td>{{with .D.RunStatus}}<a href="/runs">{{date $.D.RunDate}}: {{.}}</a>, started {{tsp $.D.RunStarted}}{{else}}none yet{{end}}</td></tr>
 </table>
@@ -47,6 +48,14 @@
 <p><select name="lounge_id" required><option value="">Choose a lounge</option>{{range $.Lounges}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select></p>
 <p><input type="text" name="note" placeholder="Note (optional)" size="50"></p>
 <button class="approve" type="submit">Add alias and resolve</button>
+</form>
+{{else if eq .Kind "owner_review_disagrees"}}
+<h2>Decide</h2>
+<p class="muted">This published fact disagrees with an owner decision on a seeded row (see <a href="/seeded">Seeded</a>). Approving applies the fact to that row now and clears the owner decision; rejecting keeps the owner decision. Either way it reaches phones with the next nightly snapshot.</p>
+<form method="post" action="/conflicts/{{.ID}}/resolve">
+<p><input type="text" name="note" placeholder="Note (optional)" size="50"></p>
+<button class="approve" type="submit" name="resolution" value="accept_new">Apply the fact</button>
+<button class="reject" type="submit" name="resolution" value="keep_existing">Keep the owner decision</button>
 </form>
 {{else}}
 <h2>Decide</h2>
@@ -129,4 +138,60 @@
 {{if not .Rows}}<p>No snapshots yet.</p>{{else}}
 <table><tr><th>Version</th><th>Created</th><th>Schema</th><th>Size</th><th>Changes</th><th>Key</th><th>Lineage</th><th>SHA-256</th></tr>
 {{range .Rows}}<tr><td>v{{.Version}}</td><td>{{ts .CreatedAt}}</td><td>{{.Schema}}</td><td>{{.Size}}</td><td>{{.Changes}}</td><td>{{.KeyID}}</td><td>{{with .RollbackOf}}rollback of v{{.}}{{else}}{{with .RunID}}run {{.}}{{end}}{{end}}</td><td><code>{{.SHA}}</code></td></tr>{{end}}</table>{{end}}
+{{template "foot"}}{{end}}
+
+{{define "seeded"}}{{template "head" .}}
+<h1>Seeded, unconfirmed</h1>
+<p>Seeded lounge memberships have no scraped fact, so they stay out of the catalog until you confirm them here. A confirmed row is published in the next nightly snapshot, cited from the seed list it was transcribed from (the quote below), and the change ledger records it as owner review. Rejected rows never reach phones. Undo withdraws a decision. Rows already backed by a published fact are listed for context and take no decision.</p>
+<p><b>{{.Unreviewed}}</b> rows await review.</p>
+{{if not .Programmes}}<p>No seeded rows.</p>{{end}}
+<table>
+<tr><th>Programme</th><th>Unreviewed</th><th>Confirmed</th><th>Rejected</th><th>Backed by a fact</th><th>Bulk</th></tr>
+{{range .Programmes}}
+<tr><td><a href="#p-{{.ID}}">{{.Name}}</a><br><code>{{.ID}}</code></td><td>{{.Unreviewed}}</td><td>{{.Confirmed}}</td><td>{{.Rejected}}</td><td>{{.Cited}}</td>
+<td>{{if .Unreviewed}}<form class="inline" method="post" action="/seeded/programmes/{{.ID}}/confirm"><button class="approve" type="submit">Confirm all {{.Unreviewed}}</button></form>{{end}}
+{{if or .Confirmed .Rejected}}<form class="inline" method="post" action="/seeded/programmes/{{.ID}}/undo"><button type="submit">Undo all decisions</button></form>{{end}}</td></tr>
+{{end}}
+</table>
+{{range .Programmes}}
+<details id="p-{{.ID}}"{{if .Open}} open{{end}} class="card"><summary><b>{{.Name}}</b> <span class="muted">{{len .Rows}} rows: {{.Unreviewed}} unreviewed, {{.Confirmed}} confirmed, {{.Rejected}} rejected, {{.Cited}} backed by a fact</span></summary>
+{{if .Uncitable}}<p class="bad">{{.Uncitable}} rows have no seed document to cite and cannot be published even when confirmed.</p>{{end}}
+<table>
+<tr><th>Lounge</th><th>Where</th><th>Seed list says</th><th>Status</th><th>Actions</th></tr>
+{{range .Rows}}
+<tr><td>{{.Name}}<br><code>{{.LoungeID}}</code></td>
+<td>{{.Code}}{{with .Terminal}} {{.}}{{end}}, {{.City}}<br><span class="muted">{{.Kind}}{{with .Zone}}, {{.}}{{end}}{{with date .From}}, from {{.}}{{end}}{{with date .To}}, until {{.}}{{end}}</span></td>
+<td>{{with .Quote}}<blockquote>{{.}}</blockquote>{{else}}<span class="bad">no seed document</span>{{end}}{{with .SourceURL}}<span class="muted">{{.}}</span>{{end}}</td>
+<td>{{if .FactID}}<span class="tag ok">fact {{.FactID}}</span>{{end}}{{with .Decision}}<span class="tag">{{.}}</span>{{else}}{{if not .FactID}}<span class="tag">unreviewed</span>{{end}}{{end}} <span class="muted">{{tsp .DecidedAt}}</span></td>
+<td>{{if not .FactID}}
+<form class="inline" method="post" action="/seeded/lounges/{{.ID}}/confirm"><button class="approve" type="submit">Confirm</button></form>
+<form class="inline" method="post" action="/seeded/lounges/{{.ID}}/reject"><button class="reject" type="submit">Reject</button></form>
+{{if .Decision}}<form class="inline" method="post" action="/seeded/lounges/{{.ID}}/undo"><button type="submit">Undo</button></form>{{end}}
+{{end}}</td></tr>
+{{end}}
+</table>
+</details>
+{{end}}
+
+<h2>Which programme each card's lounge rule uses</h2>
+<p>Pick a published lounge rule series of a card and the programme whose lounges it covers. The mapping is published with the citations of that rule; the ledger records the programme link as owner review. A card programme whose rule series is not in the snapshot stays out (catalog rule 9).</p>
+{{if .Rules}}
+<form method="post" action="/seeded/card-programmes">
+<p><select name="rule" required><option value="">Card lounge rule</option>{{range .Rules}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select>
+<select name="programme" required><option value="">Programme</option>{{range .AllProgrammes}}<option value="{{.ID}}">{{.Label}} ({{.ID}})</option>{{end}}</select></p>
+<p><input type="text" name="note" placeholder="Note (optional)" size="50"> <button class="approve" type="submit">Set and confirm</button></p>
+</form>
+{{else}}<p class="muted">No published lounge rule yet; a mapping needs one.</p>{{end}}
+{{if .Cards}}
+<table>
+<tr><th>Card</th><th>Programme</th><th>Rule series</th><th>Status</th><th>Actions</th></tr>
+{{range .Cards}}
+<tr><td><code>{{.Product}}</code></td><td><code>{{.Programme}}</code></td><td><code>{{deref .Series}}</code></td>
+<td>{{with .Decision}}<span class="tag">{{.}}</span>{{else}}<span class="tag">unreviewed</span>{{end}} <span class="muted">{{tsp .DecidedAt}}</span></td>
+<td><form class="inline" method="post" action="/seeded/card-programmes/{{.ID}}/confirm"><button class="approve" type="submit">Confirm</button></form>
+<form class="inline" method="post" action="/seeded/card-programmes/{{.ID}}/reject"><button class="reject" type="submit">Reject</button></form>
+{{if .Decision}}<form class="inline" method="post" action="/seeded/card-programmes/{{.ID}}/undo"><button type="submit">Undo</button></form>{{end}}</td></tr>
+{{end}}
+</table>
+{{end}}
 {{template "foot"}}{{end}}

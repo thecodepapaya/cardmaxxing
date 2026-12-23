@@ -1,8 +1,8 @@
 package app.cccompare.android.ui.onboarding
 
+import app.cccompare.android.ui.design.ScreenshotTest
 import android.app.Application
 import app.cccompare.android.ui.design.PHONE_QUALIFIERS
-import app.cccompare.android.ui.design.captureVariants
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -17,7 +17,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = PHONE_QUALIFIERS, application = Application::class)
-class OnboardingScreenshotTest {
+class OnboardingScreenshotTest : ScreenshotTest() {
 
     @Test
     fun allStates() {

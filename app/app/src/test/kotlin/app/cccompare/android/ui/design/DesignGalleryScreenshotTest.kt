@@ -18,8 +18,9 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = PHONE_QUALIFIERS, application = Application::class)
-class DesignGalleryScreenshotTest {
+class DesignGalleryScreenshotTest : ScreenshotTest() {
 
+    @Config(qualifiers = "w360dp-h1000dp-xhdpi")
     @Test
     fun galleryPages() {
         DesignGallery.pages.forEach { (name, page) -> captureVariants("gallery_$name", heightDp = if (name == "8_screen") 800 else 1000) { page() } }

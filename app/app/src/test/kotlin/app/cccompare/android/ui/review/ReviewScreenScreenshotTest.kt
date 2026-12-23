@@ -1,5 +1,6 @@
 package app.cccompare.android.ui.review
 
+import app.cccompare.android.ui.design.ScreenshotTest
 import android.app.Application
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -19,7 +20,6 @@ import app.cccompare.android.theme.CcTheme
 import app.cccompare.android.theme.Radii
 import app.cccompare.android.theme.Spacing
 import app.cccompare.android.ui.design.PHONE_QUALIFIERS
-import app.cccompare.android.ui.design.captureVariants
 import app.cccompare.android.ui.preview.FakeData
 import app.cccompare.android.ui.preview.ReviewFakeData
 import app.cccompare.core.model.RawSmsId
@@ -37,7 +37,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = PHONE_QUALIFIERS, application = Application::class)
-class ReviewScreenScreenshotTest {
+class ReviewScreenScreenshotTest : ScreenshotTest() {
     private val full = ReviewPresenter.build(ReviewFakeData.queue, FakeData.TODAY)
     private val short = ReviewPresenter.build(FakeData.review, FakeData.TODAY)
 
@@ -57,10 +57,12 @@ class ReviewScreenScreenshotTest {
 
     @Test fun error() = captureVariants("review_error") { ReviewScreen(ReviewUiState(loading = false, loadFailed = true), onBack = {}) }
 
+    @Config(qualifiers = "w360dp-h900dp-xhdpi")
     @Test fun sheet() = captureVariants("review_sheet", heightDp = 900) {
         SheetOver(ScrubPreview(short[0].id, short[0].body, ReviewFakeData.SCRUBBED, 5, unsafe = false), sending = false)
     }
 
+    @Config(qualifiers = "w360dp-h900dp-xhdpi")
     @Test fun sheetUnsafe() = captureVariants("review_sheet_unsafe", heightDp = 900) {
         val row = full.first { it.id == RawSmsId("r3") }
         SheetOver(ScrubPreview(row.id, row.body, ReviewFakeData.SCRUBBED_UNSAFE, 4, unsafe = true), sending = false)

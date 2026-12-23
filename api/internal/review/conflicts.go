@@ -266,6 +266,20 @@ func (s *server) resolveConflict(r *http.Request) (string, error) {
 	if kind == "lounge_match_ambiguous" {
 		return "", badRequest("ambiguous lounge matches are resolved by mapping the lounge")
 	}
+	if kind == "owner_review_disagrees" {
+		// The fact is already published; only the link row and the owner's
+		// decision are in question, so the decision takes effect now.
+		if err := s.resolveOwnerConflict(ctx, tx, id, factID, resolution, note); err != nil {
+			return "", err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return "", err
+		}
+		if resolution == "accept_new" {
+			return "/conflicts?msg=owner_replaced", nil
+		}
+		return "/conflicts?msg=owner_kept", nil
+	}
 	now := s.now()
 	if _, err := tx.Exec(ctx, `UPDATE conflicts SET status = 'resolved', resolution = $2, resolved_at = $3, resolution_note = $4
 WHERE id = $1`, id, resolution, now, note); err != nil {

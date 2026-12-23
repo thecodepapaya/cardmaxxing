@@ -434,7 +434,7 @@ A date or time keeps its shape in the format, so a template can be written for i
 
 Only `DATE` and `TIME` take a format, and they require a valid one (7.2, 7.3). `{DATE}`, `{DATE:}`, a `DATE` or `TIME` format that fails rule T08, and a format on any other name (`{AMT:x}`, `{NUM:}`) are malformed: rehydration (9.3) fails with rule T10. Braces around anything that is not one of the names above (`{FOO}`, `{amt}`) are not a placeholder and are plain text.
 
-After scrubbing, the text must contain no run of 4 or more ASCII digits; the server rejects such text unseen (see [server-interfaces.md](server-interfaces.md)). Any longer digit run the scrubber cannot classify becomes `{NUM}`.
+After scrubbing, the text must contain no run of 4 or more digits. Any longer digit run the scrubber cannot classify becomes `{NUM}`. The full check that scrubbed text must pass, on the phone before upload and again on the server, is the shared rule set of [scrub-check.md](scrub-check.md).
 
 How the scrubber decides between `{AMT}` and `{BAL}`, or recognises names, belongs to the scrubber's own spec; this section fixes only the vocabulary and the meaning. Text that only looks like a placeholder in the original SMS is left alone; it is too rare to handle.
 

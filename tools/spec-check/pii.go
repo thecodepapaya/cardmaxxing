@@ -152,7 +152,7 @@ var textExts = map[string]bool{".json": true, ".sql": true, ".csv": true, ".txt"
 
 // CheckPII scans fixture and seed directories.
 func CheckPII(rep *Report, root string) {
-	dirs := []string{templateFixtures, catalogFixtures, benefitsFixtures, seedsDir}
+	dirs := []string{templateFixtures, catalogFixtures, benefitsFixtures, scrubFixtures, seedsDir}
 	for _, d := range dirs {
 		dir := filepath.Join(root, d)
 		if !dirExists(dir) {

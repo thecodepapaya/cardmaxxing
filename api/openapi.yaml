@@ -240,8 +240,10 @@ paths:
         The server rejects text containing any run of 4 or more digits (422,
         code `unscrubbed_text`) and never forwards it. The same code is used
         for text that still holds a value template-format.md 9.1 requires a
-        placeholder for: a currency marker followed by a digit, an email or
-        UPI id, or a link.
+        placeholder for (a currency marker followed by a digit, an email or
+        UPI id, or a link), for text that is only spaces, and for text with a
+        line break or a space other than U+0020. The rules are the shared set
+        of docs/specs/scrub-check.md, which the phone applies before upload.
 
         The returned template has status `candidate` (or `active`, when an
         identical template was already reviewed). Before returning it the
@@ -288,7 +290,7 @@ paths:
           description: |
             Well-formed but unacceptable. `code` is one of:
             `unknown_sender` (sender_id not an active row of the sender registry),
-            `unscrubbed_text` (contains a run of 4+ digits, or an unscrubbed amount, email, UPI id or link),
+            `unscrubbed_text` (fails docs/specs/scrub-check.md: a run of 4+ digits, an unscrubbed amount, email, UPI id or link, only spaces, or a non-canonical space),
             `text_too_long` (over 2000 characters).
           content:
             application/json:

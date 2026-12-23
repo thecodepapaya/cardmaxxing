@@ -13,8 +13,9 @@ Binding contracts between components. The design and its reasons live in [docs/n
 | [../../db/migrations/0001_init.sql](../../db/migrations/0001_init.sql) | Postgres schema |
 | [catalog-schema.md](catalog-schema.md), [catalog.schema.json](catalog.schema.json) | Catalog snapshot document, signature envelope, changelog entries, benefits engine semantics and explanation strings |
 | [template-format.md](template-format.md), [template.schema.json](template.schema.json) | SMS template object, regex dialect, event types, sender normalisation, field conversion, scrubbing placeholders, template lifetime and delta-sync semantics, validator rules T01 to T11 |
+| [scrub-check.md](scrub-check.md), [scrub-check/scrub-check.json](scrub-check/scrub-check.json), [scrub-check.schema.json](scrub-check.schema.json) | The one "is this text really scrubbed?" rule set, loaded by both the phone's last check before upload and the server's check on `POST /v1/templates/generate` (D68) |
 | [phone-data-model.md](phone-data-model.md) | Kotlin core model types (mirrors of both JSON schemas), interfaces between phone modules, parse order, balance and billing-cycle rules, Room entities |
-| [fixtures/](fixtures/) | Shared test fixtures: `benefits/` (benefits engine vectors), `catalog/` (signed sample snapshot, tampered copy, test key), `templates/` (conformance cases, `invalid/` validator cases). All synthetic |
+| [fixtures/](fixtures/) | Shared test fixtures: `benefits/` (benefits engine vectors), `catalog/` (signed sample snapshot, tampered copy, test key), `templates/` (conformance cases, `invalid/` validator cases), `scrub/` (scrubbed-text check cases, run by the Go and Kotlin tests). All synthetic |
 
 Precedence: a spec owns the shapes listed against it. Where two specs disagree, the owner of that shape wins and the other is fixed.
 
@@ -27,6 +28,7 @@ One object, one definition:
 | Normalised sender id `^[A-Z0-9]{2,20}$` | template-format.md 5.1 | template `senders`, catalog `sender.key`, `senders.id`, openapi `sender_id` |
 | Catalog snapshot | catalog.schema.json + catalog-schema.md | Kotlin `CatalogSnapshot`; built from the database per server-interfaces.md 4.4 |
 | Signature envelope | catalog-schema.md 6 | openapi `SignatureEnvelope` and `CatalogMeta`, `catalog_snapshots` columns, Kotlin `SignatureEnvelope` |
+| Scrubbed-text check rules | scrub-check/scrub-check.json + scrub-check.md | `api/internal/scrubcheck/scrub-check.json` (byte copy for `go:embed`, checked by test and spec-check), app Java resource `scrub-check.json` (packaged from docs/specs at build time) |
 | Changelog entry | catalog.schema.json `$defs/changelog_entry` | openapi `ChangelogEntry.changes`, `catalog_snapshots.changelog`, Kotlin `ChangelogEntry` |
 
 ## Directory ownership

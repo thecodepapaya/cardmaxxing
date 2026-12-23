@@ -16,7 +16,10 @@ var messagePrinter = message.NewPrinter(language.English)
 // Schema wraps a compiled JSON Schema.
 type Schema struct{ s *jsonschema.Schema }
 
-func LoadSchema(path string) (*Schema, error) {
+func LoadSchema(path string) (*Schema, error) { return LoadSchemaRef(path, "") }
+
+// LoadSchemaRef compiles the sub-schema at fragment (such as "#/$defs/x") of the schema file at path.
+func LoadSchemaRef(path, fragment string) (*Schema, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -30,7 +33,7 @@ func LoadSchema(path string) (*Schema, error) {
 	if err := c.AddResource(url, doc); err != nil {
 		return nil, err
 	}
-	s, err := c.Compile(url)
+	s, err := c.Compile(url + fragment)
 	if err != nil {
 		return nil, fmt.Errorf("%s does not compile as a JSON Schema: %w", path, err)
 	}

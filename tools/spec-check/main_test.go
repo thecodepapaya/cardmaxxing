@@ -665,3 +665,44 @@ func TestDialectRepeatedGroupRule(t *testing.T) {
 		t.Errorf("a fixed count still counts towards the rule 3 product (100*11 > 1000)")
 	}
 }
+
+// TestScrubCheckDrift: the scrub-check checks catch a stale API copy, a pattern
+// outside the dialect, a fixture naming an unknown rule and a rule no fixture covers.
+func TestScrubCheckDrift(t *testing.T) {
+	real := repoRoot(t)
+	read := func(p string) string {
+		b, err := os.ReadFile(filepath.Join(real, p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	rules := read(scrubRulesPath)
+	setup := func(rulesText, copyText, fixture string) *Report {
+		root := t.TempDir()
+		write(t, root, scrubSchemaPath, read(scrubSchemaPath))
+		write(t, root, scrubRulesPath, rulesText)
+		write(t, root, "api/go.mod", "module x\n")
+		write(t, root, scrubAPICopyPath, copyText)
+		write(t, root, scrubFixtures+"/a.json", fixture)
+		rep := &Report{}
+		CheckScrub(rep, root)
+		return rep
+	}
+	if rep := setup(rules, rules, read(scrubFixtures+"/reject.json")); len(rep.Fails) != 0 {
+		t.Fatalf("real files fail: %v", rep.Fails)
+	}
+	expect := func(rep *Report, want string) {
+		t.Helper()
+		if !strings.Contains(strings.Join(rep.Fails, "\n"), want) {
+			t.Errorf("want a failure containing %q, got %v", want, rep.Fails)
+		}
+	}
+	expect(setup(rules, rules+" ", read(scrubFixtures+"/reject.json")), "go generate")
+	bad := strings.Replace(rules, `"pattern": "[0-9]{4}"`, `"pattern": "\\d{4}"`, 1)
+	expect(setup(bad, bad, read(scrubFixtures+"/reject.json")), "outside the dialect")
+	fx := `{"fixture_format":1,"name":"a","description":"d","cases":[{"text":"x","expect":"reject","rule":"nope","reason":"unscrubbed_text"}]}`
+	rep := setup(rules, rules, fx)
+	expect(rep, `unknown rule "nope"`)
+	expect(rep, `no fixture is refused by rule "digit_run"`)
+}

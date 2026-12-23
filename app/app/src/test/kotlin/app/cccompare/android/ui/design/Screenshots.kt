@@ -1,52 +1,135 @@
 package app.cccompare.android.ui.design
 
+import android.app.Application
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.cccompare.android.theme.CcCompareTheme
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import javax.imageio.ImageIO
 
 /**
- * Renders [content] on the JVM to PNGs, the way a phone would show it (ui-design.md section 10):
- * 360x[heightDp]dp at 2x density, in three variants:
+ * Base class for the JVM screenshot tests (ui-design.md section 10). Renders content to PNGs the way a phone shows
+ * it: 360dp wide at 2x density, in three variants:
  *
  * - `<name>_light.png`
  * - `<name>_dark.png`
  * - `<name>_light_font130.png` (font scale 1.3, the accessibility check)
  *
- * Files land in `app/build/outputs/roborazzi/`. Only written when recording:
- * `./gradlew :app:recordRoborazziDebug` (or `--tests` to narrow it). A plain `testDebugUnitTest` runs the same code
- * without writing files, so the test also guards against crashes in composition.
+ * Files land in `app/build/outputs/roborazzi/`. Only written when recording: `./gradlew :app:recordRoborazziDebug`
+ * (or `--tests` to narrow it). A plain `testDebugUnitTest` runs the same code without writing files, so the tests
+ * also guard every state against crashes in composition.
  *
- * Call from a Robolectric test annotated like [DesignGalleryScreenshotTest]. Motion is reduced so skeletons and
- * number rolls are static.
+ * Why a compose test rule: rendering through Roborazzi's composable overload (a fresh activity per capture, with no
+ * Compose idling) came out fully transparent for about a sixth of the images whenever several tests ran in one JVM.
+ * The rule drives Compose's frame clock itself and waits for idle before every capture, which made it deterministic.
+ * Every capture is then checked: a blank (fully transparent or single-colour) image fails the test, so a broken
+ * render can never be reviewed by mistake.
+ *
+ * Usage: extend this class, call [captureVariants] once or more per test. The Robolectric window is
+ * [PHONE_QUALIFIERS] (360x800dp); a taller capture needs a taller window, set on the test method with
+ * `@Config(qualifiers = "w360dp-h<height>dp-xhdpi")`. Motion is reduced so skeletons and number rolls are static.
  */
-fun captureVariants(name: String, heightDp: Int = 800, content: @Composable () -> Unit) {
-    variants.forEach { v ->
-        captureRoboImage(filePath = "$OUTPUT_DIR/${name}_${v.suffix}.png") {
-            CcCompareTheme(darkTheme = v.dark, reduceMotion = true) {
-                val density = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(density.density, v.fontScale)) {
-                    Box(Modifier.size(360.dp, heightDp.dp).background(MaterialTheme.colorScheme.background)) {
-                        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) { content() }
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = PHONE_QUALIFIERS, application = Application::class)
+abstract class ScreenshotTest {
+
+    @get:Rule val composeRule = createComposeRule()
+
+    private var scene: Scene? by mutableStateOf(null)
+    private var started = false
+    private var serial = 0
+
+    /** Captures [content] in the three variants. [heightDp] defaults to the window height and must not exceed it. */
+    fun captureVariants(name: String, heightDp: Int? = null, content: @Composable () -> Unit) {
+        if (!started) {
+            started = true
+            composeRule.setContent {
+                val s = scene ?: return@setContent
+                val windowHeight = LocalConfiguration.current.screenHeightDp
+                val height = s.heightDp ?: windowHeight
+                check(height <= windowHeight) {
+                    "${s.name}: a ${height}dp capture needs @Config(qualifiers = \"w360dp-h${height}dp-xhdpi\") on the test (window is ${windowHeight}dp)"
+                }
+                key(s.serial) {
+                    CcCompareTheme(darkTheme = s.variant.dark, reduceMotion = true) {
+                        val density = LocalDensity.current
+                        CompositionLocalProvider(LocalDensity provides Density(density.density, s.variant.fontScale)) {
+                            Box(Modifier.testTag(ROOT_TAG).requiredSize(360.dp, height.dp).background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopStart) {
+                                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) { s.content() }
+                            }
+                        }
                     }
                 }
             }
         }
+        variants.forEach { v ->
+            scene = Scene(serial++, name, heightDp, v, content)
+            composeRule.waitForIdle()
+            val node = composeRule.onNodeWithTag(ROOT_TAG)
+            val file = File("$OUTPUT_DIR/${name}_${v.suffix}.png")
+            val before = if (file.exists()) file.lastModified() else -1L
+            node.captureRoboImage(file.path)
+            if (file.exists() && file.lastModified() != before) {
+                assertNotBlank("${file.name} (recorded)", ImageIO.read(file).let { img -> IntArray(img.width * img.height).also { img.getRGB(0, 0, img.width, img.height, it, 0, img.width) } })
+            } else {
+                assertNotBlank("${name}_${v.suffix}", node.captureToImage().argb())
+            }
+        }
     }
+
+    private class Scene(val serial: Int, val name: String, val heightDp: Int?, val variant: Variant, val content: @Composable () -> Unit)
+}
+
+/**
+ * Fails when an image has no visible content: every pixel fully transparent, or every pixel the same colour (only the
+ * background drew). Public so the gallery test can check images it writes itself.
+ */
+fun assertNotBlank(label: String, argb: IntArray) {
+    check(argb.isNotEmpty()) { "$label: empty image" }
+    val first = argb[0]
+    check(argb.any { (it ushr 24) != 0 }) { "$label: blank screenshot (fully transparent)" }
+    check(argb.any { it != first }) { "$label: blank screenshot (a single colour, nothing drew)" }
+}
+
+private fun ImageBitmap.argb(): IntArray {
+    val map = toPixelMap()
+    return IntArray(width * height) { i -> map[i % width, i / width].toArgb() }
 }
 
 const val OUTPUT_DIR = "build/outputs/roborazzi"
 
-/** Robolectric device for [captureVariants]: a 360x800dp phone at xhdpi (2x). */
+private const val ROOT_TAG = "screenshot-root"
+
+/** Robolectric device for [ScreenshotTest]: a 360x800dp phone at xhdpi (2x). */
 const val PHONE_QUALIFIERS = "w360dp-h800dp-xhdpi"
 
 private class Variant(val suffix: String, val dark: Boolean, val fontScale: Float)

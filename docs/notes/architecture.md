@@ -116,11 +116,13 @@ SMS carries no merchant category code, so `app/core-merchant` normalises merchan
 
 For phones with no on-device LLM, and for anything the local model cannot parse.
 
-1. The phone scrubs the SMS: amounts, card and account digits, reference numbers, dates, balances, names, UPI IDs and merchant names become placeholders. If any run of four or more digits survives, nothing is sent.
+1. The phone scrubs the SMS: amounts, card and account digits, reference numbers, dates, balances, names, UPI IDs and merchant names become placeholders. Then the scrubbed text must pass the scrubbed-text check, or nothing is sent. The check refuses a run of four or more digits in any script, an amount after `Rs`/`INR`/`₹`, an e-mail or UPI id, a link, and any line break or unusual space.
 2. The user sees the scrubbed preview and allows or refuses the upload; a refusal or "ask later" puts the message in the review queue, the latter as awaiting consent. Only after consent does the phone send the scrubbed text, the sender id and a hint to the Go API.
 3. The backend asks the LLM, through OpenRouter, for a template and returns it.
 4. The phone tests the template against the original SMS, then stores it and parses locally, and re-parses other waiting messages with it. A failed test sends the SMS to the review queue and the template is not stored.
 5. The template is saved in the server database as a candidate for the shared set, so each new format is solved once.
+
+One check, two places (D68): the phone runs the scrubbed-text check before upload, and the server runs it again before storing or forwarding anything. Both load the same rule file, [docs/specs/scrub-check/scrub-check.json](../specs/scrub-check/scrub-check.json): ordered regex rules in the shared template dialect, plus a few declarative steps. Each side has only a small generic interpreter, so the two cannot drift. Shared fixtures in `docs/specs/fixtures/scrub/` run in both test suites. Details: [scrub-check.md](../specs/scrub-check.md).
 
 Scrubbing accuracy: pattern rules catch numbers and dates reliably but can miss free-text names. The app starts with rules plus the preview.
 

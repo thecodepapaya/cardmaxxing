@@ -1,7 +1,10 @@
 // Package review serves the internal review page: server-rendered HTML on the
-// internal listener only. It never publishes facts and never writes the change
-// ledger; decisions on facts are recorded here and applied by the nightly
-// publish stage (docs/specs/server-interfaces.md section 3.5).
+// internal listener only. It never publishes facts; decisions on facts are
+// recorded here and applied by the nightly publish stage. The one exception to
+// "the ledger is written by publish" is owner review of seeded lounge data
+// (seeded.go), which has no fact to publish: those actions write their own
+// change_ledger rows with reason owner_review (docs/specs/server-interfaces.md
+// section 3.5).
 package review
 
 import (
@@ -98,6 +101,11 @@ func Register(m platform.Muxes, d platform.Deps) error {
 	mux.Handle("POST /templates/{id}/activate", s.post(s.setTemplateStatus("active")))
 	mux.Handle("POST /templates/{id}/withdraw", s.post(s.setTemplateStatus("withdrawn")))
 	mux.Handle("POST /templates/{id}/senders", s.post(s.setSenders))
+	mux.Handle("GET /seeded", s.page(s.seeded))
+	mux.Handle("POST /seeded/programmes/{programme}/{action}", s.post(s.programmeBulk))
+	mux.Handle("POST /seeded/lounges/{id}/{action}", s.post(s.loungeRowAction))
+	mux.Handle("POST /seeded/card-programmes", s.post(s.setCardProgramme))
+	mux.Handle("POST /seeded/card-programmes/{id}/{action}", s.post(s.cardRowAction))
 	mux.Handle("GET /ledger", s.page(s.ledger))
 	mux.Handle("GET /runs", s.page(s.runs))
 	mux.Handle("GET /signals", s.page(s.signals))
@@ -221,11 +229,20 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name
 
 // Flash messages travel as short codes in the query string, never as free text.
 var messages = map[string]string{
-	"resolved":  "Conflict resolved. The decision takes effect at the next nightly publish.",
-	"mapped":    "Lounge alias added and conflict resolved.",
-	"activated": "Template activated.",
-	"withdrawn": "Template withdrawn.",
-	"senders":   "Senders updated.",
+	"resolved":       "Conflict resolved. The decision takes effect at the next nightly publish.",
+	"mapped":         "Lounge alias added and conflict resolved.",
+	"activated":      "Template activated.",
+	"withdrawn":      "Template withdrawn.",
+	"senders":        "Senders updated.",
+	"confirmed":      "Confirmed by owner review. It is published in the next nightly snapshot.",
+	"rejected":       "Rejected by owner review. It stays out of the snapshot.",
+	"undoed":         "Owner decision withdrawn. The next nightly snapshot follows.",
+	"bulk_confirm":   "Every unreviewed row of the programme confirmed. Published in the next nightly snapshot.",
+	"bulk_undo":      "Every owner decision of the programme withdrawn.",
+	"card_set":       "Card lounge programme set and confirmed. Published in the next nightly snapshot if its rule series is.",
+	"unchanged":      "Nothing to change.",
+	"owner_kept":     "Owner decision kept; the fact does not change the row.",
+	"owner_replaced": "Fact applied to the row; the owner decision is cleared. The next nightly snapshot follows.",
 }
 
 func messageText(code string) string { return messages[code] }

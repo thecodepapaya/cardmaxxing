@@ -12,7 +12,7 @@ Where this file and one of those specs disagree about a shape they own, that spe
 ## 1. Product rules the server enforces
 
 1. The server stores no personal data. No accounts, no device ids. Request bodies, scrubbed text, client addresses and the app token are never logged.
-2. The only SMS-derived input is scrubbed text on `POST /v1/templates/generate`. Text with any run of 4 or more ASCII digits is rejected (HTTP 422) and never sent to the model; the database repeats the check as a CHECK constraint.
+2. The only SMS-derived input is scrubbed text on `POST /v1/templates/generate`. Text that fails the shared scrubbed-text check ([scrub-check.md](scrub-check.md); among others, any run of 4 or more digits) is rejected (HTTP 422) and never sent to the model; the database repeats the digit-run check as a CHECK constraint.
 3. Tier 4 (community) sources are a "something changed" signal only. They never produce facts (enforced by CHECK and trigger).
 4. A fact publishes automatically only when it is tier 1, its citation is verified, and reconcile found no conflict. Everything else waits for review.
 5. Snapshots are signed by the scraper at build time. The API serves the stored bytes and signature envelope unchanged.
@@ -236,7 +236,7 @@ var ErrNotFound = errors.New("template not found")
 **templating** — `POST /v1/templates/generate`. Handler order:
 
 1. `RequireAppToken` (401) → rate limit by client key (429 `rate_limited`, `Retry-After`) → `LimitBody(8 KiB)` (413) → decode JSON, unknown fields rejected (400).
-2. `sender_id` must be an `active` row in `senders` (422 `unknown_sender`). Text longer than 2000 code points → 422 `text_too_long`. Any `[0-9]{4,}` → 422 `unscrubbed_text`.
+2. `sender_id` must be an `active` row in `senders` (422 `unknown_sender`). Then the shared scrubbed-text check of [scrub-check.md](scrub-check.md) (`internal/scrubcheck`): rule `too_long` (over 2000 code points) → 422 `text_too_long`; any other rule (empty, digit run, non-canonical space, amount, e-mail or UPI id, link) → 422 `unscrubbed_text`.
 3. Cache: if an earlier `succeeded` request has the same `sender_id` and `scrubbed_sha256` (sha256 of the UTF-8 text) and its template is not `withdrawn`, insert a request row with `served_from_cache = true`, `status = 'succeeded'`, and return that template with `cached: true`.
 4. Daily cap: count of rows today (Asia/Kolkata) with `served_from_cache = false` ≥ `TemplateDailyCap` → 429 `daily_cap_reached`.
 5. `Deps.LLM == nil` → 503 `llm_unavailable`.
