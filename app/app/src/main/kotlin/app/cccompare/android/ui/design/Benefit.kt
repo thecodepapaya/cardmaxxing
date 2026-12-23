@@ -26,7 +26,7 @@ import app.cccompare.core.model.EntitlementStatus
  * The app's one benefit card (ui-design.md "Benefit card"): one benefit on one card, drawn the same on Home, Benefits
  * and Card detail. Top to bottom:
  *
- * - Header: [icon] tile (tinted by [statusTone]), [title] (up to two lines) with [cardName] under it (up to two lines,
+ * - Header: [icon] tile (tinted by [statusTone]), [title] (up to three lines) with [cardName] under it (up to two lines,
  *   so the last four digits are never cut; the presenter joins them to the word before with a no-break space), and
  *   the [status] chip on the right. Leave [cardName] null where the screen is already about one card.
  * - Count line, when [count] is set: a large rolling [AnimatedCount] and its [countCaption] ("of 2 visits left this
@@ -63,7 +63,8 @@ fun BenefitCard(
             IconTile(icon, tone = statusTone)
             Spacer(Modifier.width(Spacing.md))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // Three lines: "Domestic airport lounge access" beside the chip needs them at font scale 1.3 on 360dp.
+                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 cardName?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }

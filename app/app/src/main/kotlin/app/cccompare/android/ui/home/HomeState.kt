@@ -238,7 +238,8 @@ object HomePresenter {
                 GateWatchRow(
                     instrumentId = e.instrumentId,
                     title = ruleTitles[e.ruleId] ?: Format.benefitType(e.benefitType),
-                    cardName = keepLast4(compactName(e.instrumentId, names.of(e.instrumentId), names)),
+                    // The full name, as Benefits draws the same card; it may wrap to two lines.
+                    cardName = keepLast4(names.of(e.instrumentId)),
                     gate = it,
                     explanation = e.explanation,
                     type = e.benefitType,

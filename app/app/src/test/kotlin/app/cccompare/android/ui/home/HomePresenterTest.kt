@@ -56,7 +56,7 @@ class HomePresenterTest {
         val g = full().gatesInProgress.single()
         assertEquals(BenefitType.RAILWAY_LOUNGE, g.type)
         assertEquals("Unlocks 1 railway lounge visit this quarter", g.unlocks)
-        assertEquals("Harbor Credit${nbsp}x7720", g.cardName)
+        assertEquals("Lakeshore Harbor Credit${nbsp}x7720", g.cardName)
     }
 
     @Test fun duesUseCompactNamesSoTheDigitsStayVisible() {

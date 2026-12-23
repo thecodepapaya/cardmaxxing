@@ -130,6 +130,7 @@ that stay, `Decelerate (0.05, 0.7, 0.1, 1)` for entering, `Accelerate (0.3, 0, 0
 | Predictive back | Navigation Compose drives the pop transition from the gesture; no extra work |
 | Navigation bar on detail screens | Slides down out of view (220ms), back in on return (320ms) |
 | Amount that changes on screen | `AnimatedMoneyText`: digits roll vertically, 500ms |
+| Count that changes on screen | `AnimatedCount` (the only one; takes presenter-formatted text): each digit rolls up when it grows, down when it shrinks, keyed from the right, 500ms |
 | Progress change | `ProgressBar` animates the fill, 500ms standard. First composition draws the final value |
 | List items appearing or moving | `Modifier.animateItem()` on items with stable keys |
 | Loading | Skeleton shimmer, 1.2s linear sweep, low contrast |
@@ -177,16 +178,24 @@ never a "corrected" or "changed" marker.
 **Due** (`DueLine`). Date badge, card name, "Due in 3 days" (amber at 0 to 3 days, red when overdue), amount, "Min
 ₹1,210" or "Predicted".
 
-**Progress toward a threshold** (`ThresholdProgress`). "₹42,300 of ₹50,000" on the left, "₹7,700 to go" (accent) or a
-"Met" chip on the right, 6dp pill bar (accent, green when met), "Counted 1 Jan – 31 Mar" caption. Plain `ProgressBar`
-for other fractions (earn caps), with an optional marker tick.
+**Progress toward a threshold** (`ThresholdProgress`, the only one). "₹42,300 of ₹50,000" on the left, "₹7,700 to go"
+(accent) or a "Met" chip on the right, 6dp pill bar (accent, green when met), "Counted 1 Jan – 31 Mar" caption. When
+the top line does not fit (360dp at font scale 1.3 with lakh amounts) the right part drops to its own line. One
+TalkBack stop. Earn caps use `EarnCapProgress` ("₹320 of ₹500 cap" over a bar, amber once capped); plain
+`ProgressBar` for other fractions, with an optional marker tick.
 
 **Breakdown** (`BreakdownRow` in a `CardGroup`). Series dot, label, optional share, amount, 4dp bar in the series
 colour. Same category keeps the same colour across filters.
 
-**Benefit card** (`BenefitCard`). Header: glyph tile, title, card name, status chip (`EntitlementStatus.tone()`).
-Optional headline count ("2" + "of 4 visits left"), the engine's explanation verbatim, optional progress slot, period
-caption, at most one action ("Log a visit", secondary button).
+**Benefit card** (`BenefitCard`, the only one). One benefit on one card, identical on Home ("Spend to unlock"),
+Benefits and Card detail; screens draw it through `BenefitRowCard` from the one `BenefitRow` that
+`CardDetailPresenter.benefitRow` builds, so nothing is formatted or parsed while drawing. Top to bottom: header with
+glyph tile (`BenefitType.icon()`, tinted by `EntitlementStatus.tone()`), title (up to 3 lines), card name under it
+(up to 2 lines, no-break space before "x4401"; left out on Card detail), status chip on the right of the header;
+count line (rolling `AnimatedCount` + "of 4 visits left this quarter"), the engine's explanation, progress slot
+(`ThresholdProgress` for a gate not yet met, else `EarnCapProgress`; a met gate is not drawn, the chip says it),
+caption ("Valid till 31 Dec" beside a count, else "1 of 2 used · Period 1 Oct – 31 Dec"), at most one action ("Log a
+visit", secondary button, TalkBack names the card). "Needs setup" is always the Warning chip from `tone()`.
 
 **Chip.** `StatusChip`: 24dp pill tinted by tone, not interactive. Interactive chips share one pill (`Sizes.chip`
 36dp, inside a 48dp target; solid ink with a check when on, outlined card colour when off): `SelectChip` picks one of a
