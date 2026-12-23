@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -133,11 +135,14 @@ fun SectionTitle(
         modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = Spacing.gutter, end = Spacing.gutter - Spacing.sm, top = Spacing.xl - Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // The brand's slanted tick leads every section (the signature, D84); decorative.
+        SlantTick(height = Sizes.tick - Spacing.xxs)
+        Spacer(Modifier.width(Spacing.sm))
         Text(
             title.uppercase(),
             Modifier.weight(1f).clearAndSetSemantics { heading(); text = AnnotatedString(title) }.padding(end = Spacing.sm),
             style = Overline,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )

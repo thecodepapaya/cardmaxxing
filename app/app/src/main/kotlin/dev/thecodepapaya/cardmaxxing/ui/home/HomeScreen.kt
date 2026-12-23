@@ -261,7 +261,7 @@ private fun DuesHero(total: DuesTotal?, modifier: Modifier = Modifier) {
         when {
             total?.amount != null -> MoneyHeadline(label = "Upcoming dues", amount = total.amount, caption = total.caption, estimated = total.estimated)
             else -> {
-                Text("Upcoming dues", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                HeroLabel("Upcoming dues")
                 Spacer(Modifier.height(Spacing.xs))
                 Text(
                     if (total == null) "Nothing due" else "Amounts not stated",

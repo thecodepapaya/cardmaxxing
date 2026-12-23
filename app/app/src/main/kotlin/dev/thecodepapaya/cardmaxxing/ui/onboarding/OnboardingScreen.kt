@@ -82,6 +82,8 @@ import dev.thecodepapaya.cardmaxxing.ui.design.PreviewSurface
 import dev.thecodepapaya.cardmaxxing.ui.design.PrimaryButton
 import dev.thecodepapaya.cardmaxxing.ui.design.ProgressBar
 import dev.thecodepapaya.cardmaxxing.ui.design.BrandMark
+import dev.thecodepapaya.cardmaxxing.ui.design.LevelMeter
+import dev.thecodepapaya.cardmaxxing.ui.design.HeroLabel
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenScaffold
 import dev.thecodepapaya.cardmaxxing.ui.design.SecondaryButton
 import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonLine
@@ -271,10 +273,11 @@ private fun ExamplePage(state: OnboardingUiState, dispatch: (OnboardingAction) -
         subtitle = state.subtitle,
         bottomBar = { BottomActions(OnboardingPresenter.next, true, null, dispatch) },
         eyebrow = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BrandMark(height = 20.dp)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                BrandMark(height = Sizes.icon - Spacing.xxs)
                 Spacer(Modifier.width(Spacing.sm))
-                Text("CardMaxxing", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                Text("CardMaxxing", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                PageMeter(PAGE_EXAMPLE)
             }
         },
     ) {
@@ -289,6 +292,23 @@ private fun ExamplePage(state: OnboardingUiState, dispatch: (OnboardingAction) -
     }
 }
 
+/**
+ * Where the flow is, as the brand meter: one bar per page, lit up to this one (the top lit bar iris), with "1 of 3"
+ * beside it. Lights bar by bar as a page enters. One TalkBack stop.
+ */
+@Composable
+private fun PageMeter(page: Int) {
+    val label = PAGE_LABELS[page]
+    Row(Modifier.clearAndSetSemantics { contentDescription = "Step $label" }, verticalAlignment = Alignment.CenterVertically) {
+        LevelMeter(page + 1, PAGE_COUNT, height = Sizes.tick + Spacing.xs)
+        Spacer(Modifier.width(Spacing.sm))
+        Text(label, style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum, lnum"), color = CcTheme.colors.inkFaint, maxLines = 1)
+    }
+}
+
+private const val PAGE_COUNT = 3
+private val PAGE_LABELS = listOf("1 of 3", "2 of 3", "3 of 3")
+
 /** Share of the window height the example page's hero area takes at least. */
 private const val HERO_SHARE = 0.56f
 
@@ -299,6 +319,7 @@ private fun PrivacyPage(state: OnboardingUiState, dispatch: (OnboardingAction) -
         subtitle = OnboardingPresenter.PRIVACY_SUBTITLE,
         onBack = onBack,
         bottomBar = { BottomActions(state.primary, state.primaryEmphasis, state.secondary, dispatch) },
+        eyebrow = { PageMeter(PAGE_PRIVACY) },
     ) {
         noticeItem(state, dispatch)
         item(key = "privacy", contentType = "group") {
@@ -320,6 +341,7 @@ private fun SetupPage(state: OnboardingUiState, dispatch: (OnboardingAction) -> 
         title = state.title,
         subtitle = state.subtitle,
         bottomBar = { BottomActions(state.primary, state.primaryEmphasis, state.secondary, dispatch) },
+        eyebrow = { PageMeter(PAGE_SETUP) },
     ) {
         noticeItem(state, dispatch)
         if (state.inbox.kind == InboxKind.Loading) {
@@ -379,7 +401,7 @@ private fun InboxHero(inbox: InboxUi, modifier: Modifier = Modifier) {
     val done = inbox.kind == InboxKind.Done
     Column(modifier.fillMaxWidth().padding(top = Spacing.sm).semantics(mergeDescendants = true) {}) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(OnboardingPresenter.INBOX_LABEL, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            HeroLabel(OnboardingPresenter.INBOX_LABEL, Modifier.weight(1f))
             StatusChip(inbox.status, Modifier.then(if (done) Modifier.popIn() else Modifier), tone = inbox.statusTone, icon = if (done) CcIcons.Check else null)
         }
         Spacer(Modifier.height(Spacing.sm))
@@ -388,7 +410,7 @@ private fun InboxHero(inbox: InboxUi, modifier: Modifier = Modifier) {
         inbox.fraction?.let { f ->
             Spacer(Modifier.height(Spacing.xl))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ProgressBar(f, Modifier.weight(1f), tone = if (done) Tone.Positive else Tone.Accent)
+                ProgressBar(f, Modifier.weight(1f), tone = if (done) Tone.Positive else Tone.Accent, segmented = true)
                 inbox.percent?.let {
                     Spacer(Modifier.width(Spacing.md))
                     Text(it, style = CcTheme.numbers.small, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)

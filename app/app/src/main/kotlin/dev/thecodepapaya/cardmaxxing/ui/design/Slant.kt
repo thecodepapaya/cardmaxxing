@@ -4,36 +4,48 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import dev.thecodepapaya.cardmaxxing.R
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
 import dev.thecodepapaya.cardmaxxing.theme.Motion
+import dev.thecodepapaya.cardmaxxing.theme.Sizes
+import dev.thecodepapaya.cardmaxxing.theme.Spacing
 import kotlin.math.abs
+import kotlin.math.ceil
 
 // =====================================================================================================================
-// The slant motif (ui-design.md section 6, "Slant", D80): the app's mark is four italic bars stepping up like a level
-// meter at max, the last one lit in iris. The same lean appears, with restraint, on progress bars, the split bar,
-// the selection indicators and the level meter below. Everything here is drawn in the draw phase.
+// The slant motif (ui-design.md section 6, "Slant", D80/D84): the app's mark is four italic bars stepping up like a
+// level meter at max, the last one lit in iris. It is the app's signature and appears in exactly these forms:
+//
+//   SlantTick      the small iris tick that leads every section header and hero label
+//   LevelMeter     "x of y" counts as stepped bars (benefit quotas, the Benefits hero, Home's headline)
+//   segmented bar  progress toward a threshold or cap as a row of slanted segments, lit grey → ink → iris tip
+//   MeterGlyph     empty (dim bars), error (last bar red) and done (the full mark) states
+//   BrandMark      the mark itself, drawn from theme tokens so it holds up in both themes
+//
+// Everything here is drawn in the draw phase from theme tokens.
 // =====================================================================================================================
 
 /** The lean of the brand bars: tan 13°, horizontal offset per unit of height for tall bars (the level meter). */
@@ -44,6 +56,10 @@ const val SLANT = 0.23f
  * a 6dp bar, so flat bars cut their ends at a steeper, still clearly italic angle.
  */
 const val FLAT_SLANT = 0.8f
+
+/** Bar width and gap of a meter as fractions of its height: the brand mark's proportions. */
+private const val BAR_W = 0.2f
+private const val BAR_GAP_F = 0.11f
 
 /**
  * Fills the parallelogram whose bottom edge runs from [left] to [right] at [bottom] and whose top edge is the same
@@ -60,26 +76,84 @@ fun DrawScope.drawSlantBar(path: Path, color: Color, left: Float, right: Float, 
     drawPath(path, color, alpha = alpha)
 }
 
+/** Height of bar [i] of [bars] as a fraction of the meter: steps up linearly from 30% to full, like the mark. */
+internal fun meterBarHeight(i: Int, bars: Int): Float = if (bars <= 1) 1f else 0.3f + 0.7f * i / (bars - 1)
+
+/** The colours a meter is drawn with, read from the theme once per composition. */
+@Immutable
+internal class MeterColors(val track: Color, val low: Color, val ink: Color, val accent: Color)
+
+@Composable
+internal fun meterColors(): MeterColors = MeterColors(
+    track = CcTheme.colors.track,
+    low = MaterialTheme.colorScheme.outline,
+    ink = MaterialTheme.colorScheme.onSurface,
+    accent = MaterialTheme.colorScheme.primary,
+)
+
+/** Colour of lit bar [i] when [litBars] are lit: grey stepping up to ink, the top one iris (or [top]). */
+internal fun MeterColors.lit(i: Int, litBars: Int, top: Color = accent): Color = when {
+    i >= litBars - 1 -> top
+    litBars <= 2 -> ink
+    else -> lerp(low, ink, i / (litBars - 2).toFloat())
+}
+
+/**
+ * Draws a stepped meter of [bars] bars filling the canvas height, [shown] of them lit (fractional: the partly lit bar
+ * fades in). [litBars] decides the colour steps; [top] colours the top lit bar.
+ */
+internal fun DrawScope.drawMeter(path: Path, c: MeterColors, bars: Int, shown: Float, litBars: Int, barWidth: Float, gap: Float, top: Color = c.accent) {
+    for (i in 0 until bars) {
+        val h = size.height * meterBarHeight(i, bars)
+        val barTop = size.height - h
+        val left = i * (barWidth + gap)
+        drawSlantBar(path, c.track, left, left + barWidth, barTop, size.height, h * SLANT)
+        val on = (shown - i).coerceIn(0f, 1f)
+        if (on > 0f) drawSlantBar(path, c.lit(i, litBars, top), left, left + barWidth, barTop, size.height, h * SLANT, alpha = on)
+    }
+}
+
+/** Width of a meter of [bars] bars at [height]. */
+internal fun meterWidth(bars: Int, height: Dp): Dp = height * (BAR_W * bars + BAR_GAP_F * (bars - 1) + SLANT)
+
 /**
  * A level meter (ui-design.md "Level meter"): [of] slanted bars stepping up in height, lit up to [level]. Lit bars
  * step from grey to ink and the top lit bar is iris, exactly like the brand mark; unlit bars are the track colour.
- * For "x of y" counts (visits left, onboarding steps). Bars light one by one: on a change the lit edge travels bar
- * by bar (60ms a bar, linear, so each bar visibly takes its turn), and during an entrance burst it counts up from
- * empty. Snaps when animations are off. More than [MAX_BARS] steps are drawn as [MAX_BARS] bars, lit in proportion.
- * One TalkBack stop ([description], with the range).
+ * Bar width and gap follow the mark's proportions at any [height]. For "x of y" counts (visits left). Bars light one
+ * by one: on a change the lit edge travels bar by bar (60ms a bar, linear, so each bar visibly takes its turn), and
+ * during an entrance burst it counts up from empty. Snaps when animations are off. More than [MAX_BARS] steps are
+ * drawn as [MAX_BARS] bars, lit in proportion. One TalkBack stop ([description], with the range).
  */
 @Composable
 fun LevelMeter(
     level: Int,
     of: Int,
     modifier: Modifier = Modifier,
-    height: Dp = 24.dp,
-    barWidth: Dp = 5.dp,
-    gap: Dp = 3.dp,
+    height: Dp = Sizes.meter,
     description: String? = null,
 ) {
     val bars = of.coerceIn(1, MAX_BARS)
     val lit = if (of <= MAX_BARS) level.coerceIn(0, bars).toFloat() else (level.toFloat() / of * bars).coerceIn(0f, bars.toFloat())
+    val shown = rememberLitEdge(lit)
+    val colors = meterColors()
+    val path = remember { Path() }
+    Canvas(
+        modifier.width(meterWidth(bars, height)).height(height).clearAndSetSemantics {
+            description?.let { contentDescription = it }
+            progressBarRangeInfo = ProgressBarRangeInfo(level.toFloat().coerceIn(0f, of.toFloat()), 0f..of.toFloat().coerceAtLeast(1f), steps = (of - 1).coerceAtLeast(0))
+        },
+    ) {
+        val litBars = ceil(lit).toInt().coerceAtLeast(1)
+        drawMeter(path, colors, bars, shown.value, litBars, size.height * BAR_W, size.height * BAR_GAP_F)
+    }
+}
+
+/**
+ * The lit edge of a meter as an animated value: travels bar by bar ([BAR_MS] a bar, linear) on a change and counts up
+ * from empty during an entrance burst, after the card it sits in has started to rise. Read it only in the draw phase.
+ */
+@Composable
+internal fun rememberLitEdge(lit: Float): Animatable<Float, *> {
     val reduce = LocalReduceMotion.current
     val entrance = LocalEntrance.current
     val shown = remember { Animatable(if (!reduce && entrance?.isOpen() == true) 0f else lit) }
@@ -91,58 +165,105 @@ fun LevelMeter(
             shown.animateTo(lit, tween((steps * BAR_MS).toInt().coerceAtLeast(1), delayMillis = delay, easing = LinearEasing))
         }
     }
-    val track = CcTheme.colors.track
-    val low = MaterialTheme.colorScheme.outline
-    val ink = MaterialTheme.colorScheme.onSurface
-    val accent = MaterialTheme.colorScheme.primary
-    val path = remember { Path() }
-    val totalW = barWidth * bars + gap * (bars - 1) + height * SLANT
-    Canvas(
-        modifier.width(totalW).height(height).clearAndSetSemantics {
-            description?.let { contentDescription = it }
-            progressBarRangeInfo = ProgressBarRangeInfo(level.toFloat().coerceIn(0f, of.toFloat()), 0f..of.toFloat().coerceAtLeast(1f), steps = (of - 1).coerceAtLeast(0))
-        },
-    ) {
-        val w = barWidth.toPx()
-        val g = gap.toPx()
-        val v = shown.value
-        val litBars = kotlin.math.ceil(lit).toInt().coerceAtLeast(1)
-        for (i in 0 until bars) {
-            val h = size.height * (0.3f + 0.7f * (i + 1) / bars)
-            val top = size.height - h
-            val left = i * (w + g)
-            drawSlantBar(path, track, left, left + w, top, size.height, h * SLANT)
-            val on = (v - i).coerceIn(0f, 1f)
-            if (on > 0f) {
-                // The top lit bar is iris; those under it step from grey up to ink, as in the mark.
-                val color = when {
-                    i >= litBars - 1 -> accent
-                    litBars <= 2 -> ink
-                    else -> lerp(low, ink, i / (litBars - 2).toFloat())
-                }
-                drawSlantBar(path, color, left, left + w, top, size.height, h * SLANT, alpha = on)
-            }
-        }
-    }
+    return shown
 }
 
 /** The most bars a [LevelMeter] draws; longer scales are shown in proportion. */
 const val MAX_BARS = 8
 
-/** How long the lit edge of a [LevelMeter] takes per bar. */
-private const val BAR_MS = 60f
+/** How long the lit edge of a meter takes per bar. */
+internal const val BAR_MS = 60f
+
+/** What a [MeterGlyph] says. */
+enum class MeterMood {
+    /** Nothing yet: four dim bars. */
+    Empty,
+    /** Something failed: dim bars, the last one red. */
+    Error,
+    /** All done: the full mark, lit bar by bar. */
+    Done,
+}
 
 /**
- * The brand mark (ui-design.md "Brand mark", D79): the four Slant Meter bars from `res/drawable/ic_brand_mark.xml`
- * at [height] (its 52:42 proportions kept). Decorative: the app name beside it carries the meaning.
+ * The brand bars standing in for an empty, error or done state (ui-design.md "Empty state", "Error state"): four
+ * slanted bars stepping up. Empty: all track. Error: track with the top bar in the danger colour. Done: the full mark,
+ * lit bar by bar as it appears. Decorative: the title beside it carries the meaning.
  */
 @Composable
-fun BrandMark(modifier: Modifier = Modifier, height: Dp = 28.dp) {
-    Image(
-        painterResource(R.drawable.ic_brand_mark),
-        contentDescription = null,
-        modifier = modifier.height(height).width(height * (52f / 42f)),
-    )
+fun MeterGlyph(mood: MeterMood, modifier: Modifier = Modifier, height: Dp = Sizes.meterGlyph) {
+    val colors = meterColors()
+    val danger = MaterialTheme.colorScheme.error
+    val target = when (mood) {
+        MeterMood.Empty -> 0f
+        MeterMood.Error -> 1f
+        MeterMood.Done -> GLYPH_BARS.toFloat()
+    }
+    val shown = rememberLitEdge(target)
+    val path = remember { Path() }
+    Canvas(modifier.width(meterWidth(GLYPH_BARS, height)).height(height)) {
+        val w = size.height * BAR_W
+        val g = size.height * BAR_GAP_F
+        if (mood == MeterMood.Error) {
+            // Only the top bar lights, in red: the meter that stopped short.
+            drawMeter(path, colors, GLYPH_BARS, 0f, 1, w, g)
+            val i = GLYPH_BARS - 1
+            val left = i * (w + g)
+            drawSlantBar(path, danger, left, left + w, 0f, size.height, size.height * SLANT, alpha = shown.value.coerceIn(0f, 1f))
+        } else {
+            drawMeter(path, colors, GLYPH_BARS, shown.value, GLYPH_BARS, w, g)
+        }
+    }
+}
+
+private const val GLYPH_BARS = 4
+
+/**
+ * The brand mark (ui-design.md "Brand mark", D79): the four Slant Meter bars at [height], drawn from theme tokens
+ * (outline, faint ink, ink, iris) so the short bars stay visible on the light canvas too. Decorative: the app name
+ * beside it carries the meaning.
+ */
+@Composable
+fun BrandMark(modifier: Modifier = Modifier, height: Dp = Sizes.icon) {
+    val low = MaterialTheme.colorScheme.outline
+    val mid = CcTheme.colors.inkFaint
+    val ink = MaterialTheme.colorScheme.onSurface
+    val accent = MaterialTheme.colorScheme.primary
+    val path = remember { Path() }
+    Canvas(modifier.width(meterWidth(GLYPH_BARS, height)).height(height)) {
+        val w = size.height * BAR_W
+        val g = size.height * BAR_GAP_F
+        val fills = arrayOf(low, mid, ink, accent)
+        for (i in 0 until GLYPH_BARS) {
+            val h = size.height * meterBarHeight(i, GLYPH_BARS)
+            val left = i * (w + g)
+            drawSlantBar(path, fills[i], left, left + w, size.height - h, size.height, h * SLANT)
+        }
+    }
+}
+
+/**
+ * The small slanted tick that leads a section header or a hero label (ui-design.md "Section header"): one iris bar
+ * at the brand lean, [height] tall. Decorative.
+ */
+@Composable
+fun SlantTick(modifier: Modifier = Modifier, height: Dp = Sizes.tick, color: Color = MaterialTheme.colorScheme.primary) {
+    val path = remember { Path() }
+    Canvas(modifier.width(height * (BAR_W * 1.4f + SLANT)).height(height)) {
+        drawSlantBar(path, color, 0f, size.height * BAR_W * 1.4f, 0f, size.height, size.height * SLANT)
+    }
+}
+
+/**
+ * The label over a screen's hero figure, led by the [SlantTick] (ui-design.md "Amount display"): every hero on every
+ * screen opens the same way.
+ */
+@Composable
+fun HeroLabel(text: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.labelLarge) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        SlantTick()
+        Spacer(Modifier.width(Spacing.sm))
+        Text(text, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 /** Draws a thin slanted tick at [x] across the height (a marker on a slanted bar). */

@@ -219,7 +219,7 @@ fun MoneyHeadline(
     tag: (@Composable () -> Unit)? = null,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        HeroLabel(label)
         Spacer(Modifier.height(Spacing.xxs))
         AnimatedMoneyText(amount, style = CcTheme.numbers.hero, estimated = estimated, countUp = true)
         if (caption != null || tag != null) {
