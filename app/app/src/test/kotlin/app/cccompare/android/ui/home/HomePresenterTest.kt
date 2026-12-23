@@ -31,7 +31,7 @@ class HomePresenterTest {
     @Test fun contributionRowsCarryGlyphDigitsAndTheEngineReason() {
         val rows = full().headline!!.byCard
         assertEquals(listOf("4401", "5566", "7720"), rows.map { it.last4 })
-        assertEquals("Northwind Aurora Credit", rows[0].shortName)
+        assertEquals(listOf("Aurora Credit", "Compass Debit", "Harbor Credit"), rows.map { it.shortName })
         assertEquals("Included with the${nbsp}card", rows[0].reason)
         assertEquals("1 of 2 used", rows[0].usage)
         assertNull(rows[1].usage)
@@ -55,7 +55,15 @@ class HomePresenterTest {
         val g = full().gatesInProgress.single()
         assertEquals(BenefitType.RAILWAY_LOUNGE, g.type)
         assertEquals("Unlocks 1 railway lounge visit this quarter", g.unlocks)
-        assertEquals("Lakeshore Harbor Credit${nbsp}x7720", g.cardName)
+        assertEquals("Harbor Credit${nbsp}x7720", g.cardName)
+    }
+
+    @Test fun duesUseCompactNamesSoTheDigitsStayVisible() {
+        val s = full()
+        assertEquals(listOf("Aurora Credit${nbsp}x4401", "Harbor Credit${nbsp}x7720"), s.dues.map { it.instrumentName })
+        // Without a catalog there is no product name to shorten.
+        val bare = HomePresenter.build(null, f.instruments, f.events, f.balances, f.cycles, null, 0, f.NOW, f.TODAY)
+        assertTrue(bare.dues.first().instrumentName.endsWith("x4401"))
     }
 
     @Test fun dateLineAndInstrumentsFlag() {

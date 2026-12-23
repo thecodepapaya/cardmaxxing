@@ -64,4 +64,3 @@ func collectLeaves(ve *jsonschema.ValidationError, sb *strings.Builder) {
 		collectLeaves(c, sb)
 	}
 }
-

@@ -11,7 +11,9 @@ Conclusions from idea, context and brainstorming sessions. Skim these to get up 
 | [architecture.md](architecture.md) | How the system is put together, and why |
 | [decisions.md](decisions.md) | What is decided, what is only proposed, what is still open |
 | [existing-apps.md](existing-apps.md) | Apps that already cover parts of this, and the gap |
-| [user-cards.md](user-cards.md) | The cards the user holds, which seed the catalog |
+| [user-cards.md](user-cards.md) | The cards the user holds, which seed the catalog. Real data: remove before open-sourcing (decisions.md Q3) |
+
+Binding contracts between components are not notes: they live in [docs/specs/](../specs/README.md).
 
 ## Conventions
 

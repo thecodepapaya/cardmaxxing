@@ -52,7 +52,7 @@ data class ContributionRow(
     /** The engine's explanation of this card's share, verbatim. */
     val why: String,
     val last4: String = "",
-    /** [cardName] without the trailing ` x1234`, for rows whose card glyph already shows the digits. */
+    /** Compact [cardName] without the trailing ` x1234` (`Aurora Credit`), for rows whose card glyph shows the digits. */
     val shortName: String = cardName,
     /** The part of [why] after the card (catalog-schema.md 4.9 templates), capitalised: `Included with the card`. */
     val reason: String = why,
@@ -140,7 +140,7 @@ object HomePresenter {
                     until = "until " + Format.date(c.periodEnd, today),
                     why = why,
                     last4 = last4,
-                    shortName = if (last4.isNotEmpty()) name.removeSuffix(" x$last4") else name,
+                    shortName = if (last4.isNotEmpty()) compactName(c.instrumentId, name, names).removeSuffix(" x$last4") else name,
                     reason = noWidow(reasonOf(why).substringBefore(" (")),
                     usage = usageOf(why),
                 )
@@ -176,7 +176,7 @@ object HomePresenter {
                 GateWatchRow(
                     instrumentId = e.instrumentId,
                     title = ruleTitles[e.ruleId] ?: Format.benefitType(e.benefitType),
-                    cardName = keepLast4(names.of(e.instrumentId)),
+                    cardName = keepLast4(compactName(e.instrumentId, names.of(e.instrumentId), names)),
                     gate = it,
                     explanation = e.explanation,
                     type = e.benefitType,
@@ -198,8 +198,8 @@ object HomePresenter {
             gatesInProgress = gates,
             balances = balances.filter { b -> active.any { it.id == b.anchor.instrumentId } }
                 .sortedWith(compareBy({ names.of(it.anchor.instrumentId) }, { it.anchor.kind }))
-                .map { balanceRow(it, names, now).let { r -> r.copy(instrumentName = keepLast4(r.instrumentName)) } },
-            dues = upcomingDues(active, events, cycles, names, today).map { it.copy(instrumentName = keepLast4(it.instrumentName)) },
+                .map { balanceRow(it, names, now).let { r -> r.copy(instrumentName = keepLast4(compactName(r.instrumentId, r.instrumentName, names))) } },
+            dues = upcomingDues(active, events, cycles, names, today).map { it.copy(instrumentName = keepLast4(compactName(it.instrumentId, it.instrumentName, names))) },
             unmappedCards = unmapped.size,
             reviewCount = reviewCount,
             needsSetupCount = needsSetup,
@@ -246,6 +246,18 @@ object HomePresenter {
         val i = name.lastIndexOf(" x")
         if (i <= 0 || name.length == i + 2 || name.substring(i + 2).any { !it.isDigit() }) return name
         return name.substring(0, i) + NBSP + name.substring(i + 1)
+    }
+
+    /**
+     * `Aurora Credit x4401` for `Northwind Aurora Credit x4401`: drops the issuer when the product name starts with it,
+     * for rows that share their width with an amount. Nicknames and generic names are returned unchanged.
+     */
+    internal fun compactName(id: InstrumentId, name: String, names: Names): String {
+        val i = names.instrument(id) ?: return name
+        val product = names.product(i.productId)?.shortName ?: return name
+        val issuer = names.issuer(i.issuerId)?.shortName ?: return name
+        if (name != "$product x${i.last4}" || !product.startsWith("$issuer ")) return name
+        return product.removePrefix("$issuer ") + " x" + i.last4
     }
 
     /** The reason part of an entitlement explanation (`… on {card}: {reason}`), capitalised; the whole text otherwise. */

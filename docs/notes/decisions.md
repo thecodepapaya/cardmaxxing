@@ -87,6 +87,22 @@ D38 to D40 were accepted on trust ("haven't checked but assuming correct"), so t
 | D56 | Implementation is done by many parallel subagents, each reviewed by an Opus review agent as it finishes. The main session orchestrates and is the final gate for checks and adherence to these decisions. |
 | D57 | After the build finishes: a further pass adds tests where coverage is thin, and GitHub Actions automation is added for continuous integration (build, lint and test each component) and delivery (build images, deploy). |
 
+## Decided during implementation
+
+Settled in the code and specs on 2026-12-23 while building, each checked against the code. They refine decisions above; the user has not reviewed them one by one, so they are fair to revisit.
+
+| # | Decision | Where |
+|---|---|---|
+| D59 | Refines D9. A raw document is stored under the sha256 of its exact bytes, so every citation points at exact bytes. For HTML sources a second hash of the normalised main text (`sources.last_text_sha256`) decides whether a fetch counts as new; it is used for nothing else. PDFs are judged by their byte hash. | `db/migrations/0002_sources_text_hash.sql`, `scraper/scraper/fetch/stage.py` |
+| D60 | Seed layout: the SQL that gets loaded is generated into the top level of `db/seeds/` by `build.py`; hand-edited inputs live in subdirectories. One loader (`db/seeds/load.sh`), and loading twice changes nothing. The API applies each top-level file once at start-up. | `db/seeds/README.md` |
+| D61 | The catalog public keys are a build-time input to the app (Gradle property `ccCatalogKeys`, env `CC_CATALOG_KEYS`). Debug builds default to the published test key; a release build fails without a real key and refuses the test key at run time. Two keys can ship at once for rotation. | `app/README.md`, `app/app/build.gradle.kts`, `net/CatalogKeys.kt` |
+| D62 | A card programme whose rule series has no published rule of that product in the snapshot is left out of the snapshot (catalog rule 9). Unverified rules never reach the phone through a programme. | `server-interfaces.md` 4.4, `scraper/scraper/publish/snapshot.py` |
+| D63 | Rate limiting keys on the client address. When the connecting peer is loopback or private (the Caddy proxy), it keys on the last `X-Forwarded-For` entry instead, which Caddy sets. | `api/internal/ratelimit/ratelimit.go` |
+| D64 | Refines P1. A user's merchant category correction is stored on the phone (`category_overrides`, Room database version 2) and, in the same transaction, re-categorises that merchant's stored SMS-derived spends and refunds. Manual entries are left alone. | `data/repository/CategoryOverrideRepository.kt`, `data/AppDatabase.kt` |
+| D65 | Refines D54. A template fetched directly from the backend for one message also triggers the re-parse of other messages that are unparsed or in the review queue. | `sms/RepositoryStores.kt` (`DirectTemplateReparseTrigger`) |
+| D66 | Snapshot and template JSON is decoded strictly on the phone: unknown keys are an error and every value must have its declared JSON type (no number read from a quoted string). API envelopes around them are decoded leniently so additive server changes do not break old phones. | `core-model` `CoreJson`, `net/JsonTypeCheck.kt`, `net/ApiModels.kt` |
+| D67 | The VM's nightly scraper runs the image the CD deploy pulled and retagged (`cardcatalog-scraper:latest`); it never rebuilds on the VM. | `deploy/scripts/nightly.sh`, `.github/workflows/cd.yml` |
+
 ## Reversed
 
 | # | Was | Now | Date |
@@ -110,6 +126,9 @@ Added by the main session on 2026-12-23 to use spare build capacity when the use
 | # | Question | Why it matters |
 |---|---|---|
 | Q1 | Where is the six-month clock for D50 kept? Working assumption: on the phone, since the server never learns which templates matched. The server keeps every template; the phone stops trying one after six months without a match but keeps it for re-parsing old messages. | The user has not confirmed this reading. |
+| Q2 | Seeded lounges (P3) do not reach the phone until the scraper has published lounge listing facts for them, because the snapshot leaves out anything without a citation. Keep this strict, or publish seeded lounges marked unverified? | Until then the phone shows no lounges for a programme the scraper has not yet read. |
+| Q3 | [user-cards.md](user-cards.md) lists the user's real card holdings. It must be removed (and kept out of history) before the repo is open-sourced. When, and should it move out of the repo now? | Conflicts with "no personal data in the repo". |
+| Q4 | Open check: does Google's ML Kit GenAI library (`com.google.mlkit:genai-prompt`, used for the on-device LLM) send its own usage data to Google? Not verified. | SMS text must not leave the phone except as D32 allows. |
 
 ## Resolved questions
 

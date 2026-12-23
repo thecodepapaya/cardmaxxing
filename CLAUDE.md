@@ -4,7 +4,80 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-No code exists yet. The project is in the architecture phase, so there are no build, lint or test commands. Add them here when the first component is scaffolded.
+Every component is built and tested: the Go API, the Python scraper, Postgres migrations and seeds, the Android app, Docker Compose deploy files, CI/CD in `.github/`, the contract checker and the end-to-end harness.
+
+- The UI is being redesigned against [docs/specs/ui-design.md](docs/specs/ui-design.md).
+- Deployment to the Oracle VM is scripted but waits on the user's infrastructure and secrets (D13, `.github/README.md`).
+- Open questions and unconfirmed proposals are in [docs/notes/decisions.md](docs/notes/decisions.md).
+
+## Commands
+
+`make help` lists the top-level targets. `make build` and `make test` cover the API, scraper and app.
+
+### Go API (`api/`)
+
+- Build: `make api-build` (writes `api/bin/server`). Run: `make api-run` (needs the env in `deploy/.env.example`).
+- Lint: `cd api && go vet ./...` (golangci-lint is not set up).
+- Test: `make api-test`, or `cd api && go test ./...`. One test: `cd api && go test ./internal/ratelimit -run TestBurstThenRefill`.
+- Database tests use `TEST_DATABASE_URL` (a superuser URL; each test makes its own database). Without it they start a `postgres:18` container through Docker, and without Docker they skip. `REQUIRE_DB=1` (or `CI`) makes the `catalog` and `templates` packages fail instead of skipping.
+
+### Python scraper (`scraper/`)
+
+- Build: `make scraper-build` (`uv sync`). Run one nightly pipeline: `make scraper-run` (needs `DATABASE_URL`, `OPENROUTER_API_KEY`, `SNAPSHOT_SIGNING_KEY`, `SNAPSHOT_KEY_ID`).
+- Lint: `cd scraper && uv run ruff check . && uv run ruff format --check .`
+- Test: `make scraper-test`. One test: `cd scraper && uv run pytest tests/fetch/test_stage.py -k <name>`.
+- Database tests start a throwaway Postgres through Docker, or use `SCRAPER_TEST_DATABASE_URL` (`EXTRACT_TEST_DATABASE_URL` for `tests/extract`).
+
+### Android app (`app/`)
+
+Gradle needs the project-local toolchain. The Makefile sets it; by hand, export:
+
+```sh
+export JAVA_HOME=/Users/ashutosh/cc_compare/.tools/jdk/Contents/Home \
+  ANDROID_HOME=/Users/ashutosh/cc_compare/.tools/android-sdk \
+  GRADLE_USER_HOME=/Users/ashutosh/cc_compare/.tools/gradle-home \
+  PATH=/Users/ashutosh/cc_compare/.tools/jdk/Contents/Home/bin:$PATH
+```
+
+- Build: `make app-build`, or `cd app && ./gradlew :app:assembleDebug`.
+- Lint: `./gradlew :app:lintDebug`.
+- Test: `make app-test` (`./gradlew test`, every JVM unit test). One test: `./gradlew :core-parsing:test --tests 'app.cccompare.core.parsing.detect.SenderKeysTest'`; app module: `./gradlew :app:testDebugUnitTest --tests '<class>'`.
+- Screenshots: `./gradlew :app:recordRoborazziDebug`.
+- Release: `./gradlew :app:assembleRelease -PccApiBaseUrl=https://... -PccAppToken=... -PccCatalogKeys='<keyId>=<base64 public key>'`. `ccCatalogKeys` (env fallback `CC_CATALOG_KEYS`) is required: a release without a real key, or with the test key, fails. Debug builds default to the test key. Details: [app/README.md](app/README.md).
+- Instrumented tests on the emulator (`./gradlew :app:connectedDebugAndroidTest`): follow [app/app/src/androidTest/README.md](app/app/src/androidTest/README.md). It keeps the emulator, AVD and adb state inside `.tools/`.
+
+### Seeds (`db/seeds/`)
+
+- Regenerate the top-level SQL from the inputs: `python3 db/seeds/build.py`. Check it is current: `python3 db/seeds/build.py --check`.
+- Unit tests: `python3 -m unittest discover -s db/seeds/tests`.
+- Load twice into a throwaway Postgres and prove the second load changes nothing: `db/seeds/verify.sh` (Docker).
+- Load into a database: `DATABASE_URL=... db/seeds/load.sh` (add `--migrate` for an empty database).
+
+### Cross-component checks
+
+- Contract checker: `cd tools/spec-check && go run .`. With `SPEC_CHECK_DATABASE_URL` (or `-db URL`) it also applies migrations and seeds to a scratch schema.
+- Tool tests: `go test ./...` in `tools/spec-check` and `tools/fake-openrouter`.
+- End-to-end (scraper → Postgres → API, fake model, synthetic documents): `tests/e2e/run.sh` (needs Docker, Go, uv; `--keep` leaves it running).
+- Compose smoke test of the deployed stack, removed afterwards: `make smoke`. `make compose-config` validates the Compose file.
+
+## Architecture in the code
+
+Design and reasons are in [docs/notes/architecture.md](docs/notes/architecture.md); diagrams in [docs/notes/system-design.md](docs/notes/system-design.md).
+
+**Contracts come first.** [docs/specs/](docs/specs/) is binding: `server-interfaces.md`, `catalog-schema.md` and `catalog.schema.json`, `template-format.md` and `template.schema.json`, `phone-data-model.md`, `ui-design.md`, plus `api/openapi.yaml`, `db/migrations/` and shared fixtures in `docs/specs/fixtures/`. Change the spec first, then the code; `tools/spec-check` fails on drift.
+
+**Components.**
+
+- `api/`: one Go module. `cmd/server` wires feature packages in `internal/` (`catalog`, `templates`, `templating`, `review`, `ratelimit`, `openrouter`), each with a `Register` function; `internal/platform` holds config, the database pool, the migrations runner and HTTP helpers. Public API on `:8080`; the review page on `127.0.0.1:8081` only.
+- `scraper/`: one uv project. `scraper run` runs the stages in order: `fetch`, `extract`, `reconcile`, `publish`, `lounges`, `snapshot` (the last is in `scraper/publish`). `scraper/core` holds config, db, the OpenRouter client, keys and the CLI.
+- `app/`: one Gradle build. Plain JVM modules `core-model` (types, ports, JSON), `core-parsing`, `core-domain` (balances, billing cycles, UPI dedup, spend), `core-benefits`, `core-merchant`; the Android module `app` has packages `data`, `sms`, `llm`, `net`, `ui`.
+- `deploy/`: Compose (db, api, Caddy for TLS, scraper under profile `jobs`), Dockerfiles, nightly/backup/smoke/keygen scripts. `.github/` builds images to GHCR and deploys over SSH.
+
+**Catalog snapshot flow.** The scraper turns cited facts into a snapshot, signs it with Ed25519 (`SNAPSHOT_SIGNING_KEY`, scraper only) and stores bytes plus signature envelope in `catalog_snapshots`. The API checks the signature against `SNAPSHOT_PUBLIC_KEY` and serves the bytes unchanged (`GET /v1/catalog/*`). The app's daily `DailySyncWorker` downloads it, `SignedSnapshotVerifier` checks key id, size, SHA-256 and signature against the keys built in through `ccCatalogKeys`, then the schema and cross-reference rules, and only then installs it.
+
+**SMS flow on the phone.** `SmsReceiver` and `InboxBackfillWorker` feed `DefaultParsePipeline` (`core-parsing`): sender filter, templates, event detector, store the raw SMS, on-device LLM (ML Kit GenAI) with the literal-presence guard, then scrub, user consent and `POST /v1/templates/generate`, testing the returned template against the original; anything left goes to the review queue. Parsed fields become events through the event factory, which uses `core-merchant` for spend categories. Templates sync daily (delta by version); new templates, synced or fetched directly, trigger a re-parse of waiting messages.
+
+**Seeds.** `db/seeds/*.sql` at the top level is generated by `db/seeds/build.py` and is the only SQL anything loads; the subdirectories (`catalog/`, `lounges/`, `templates/`, `templates-more/`) hold the hand-edited inputs. The API applies migrations and then these files once each at start-up (`seed:<name>` in `schema_migrations`); `db/seeds/load.sh` is the standalone loader and is idempotent. See [db/seeds/README.md](db/seeds/README.md).
 
 ## Temporary build tools (remove at closure)
 

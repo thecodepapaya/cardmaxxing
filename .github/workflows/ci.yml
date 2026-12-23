@@ -106,6 +106,30 @@ jobs:
       - run: go vet ./...
       - run: go test -race -count=1 ./...
 
+  lint:
+    name: Lint (golangci-lint, ${{ matrix.module }})
+    needs: changes
+    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.contracts == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [api, tools/spec-check, tools/fake-openrouter]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          # fake-openrouter has no go.sum; key the cache on go.mod too.
+          cache-dependency-path: ${{ matrix.module }}/go.*
+      # Default linters (errcheck, govet, ineffassign, staticcheck, unused), no config file.
+      - uses: golangci/golangci-lint-action@v10.0.0
+        with:
+          version: v2.16.0
+          working-directory: ${{ matrix.module }}
+
   python:
     name: Python (scraper)
     needs: changes

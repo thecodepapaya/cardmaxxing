@@ -28,3 +28,8 @@ __pycache__/
 .DS_Store
 .idea/
 *.iml
+
+# compiled Go binaries
+/tools/spec-check/spec-check
+/tools/fake-openrouter/fake-openrouter
+/api/server

@@ -18,10 +18,12 @@ flowchart LR
     OR["OpenRouter<br/>gpt-6-luna"]
 
     subgraph VM["Oracle free-tier VM, Docker Compose"]
-        SCR["Python scraper<br/>nightly cron"]
+        SCR["Python scraper<br/>nightly host cron"]
+        SEED["db/seeds<br/>catalog, lounges, senders, templates"]
         PG[("Postgres<br/>raw docs, facts, staging,<br/>ledger, snapshots, SMS templates")]
         API["Go API"]
-        REV["Internal review page<br/>conflicts and change ledger"]
+        CAD["Caddy<br/>TLS"]
+        REV["Internal review page<br/>loopback only"]
     end
 
     OBJ[("Oracle object storage<br/>nightly database dump")]
@@ -30,8 +32,8 @@ flowchart LR
         CAT["Catalog store<br/>rules, lounges, senders, templates"]
         ING["SMS ingestion and parsing"]
         DB[("Encrypted event store<br/>SQLCipher")]
-        ENG["Derived views<br/>spend, balances, billing cycles,<br/>benefits engine"]
-        UI["Screens"]
+        ENG["Derived views<br/>merchant categories, spend, balances,<br/>billing cycles, benefits engine"]
+        UI["Screens<br/>per docs/specs/ui-design.md"]
     end
 
     T1 --> SCR
@@ -39,15 +41,17 @@ flowchart LR
     T3 --> SCR
     T4 --> SCR
     SCR -- "extract facts with citations" --> OR
-    SCR --> PG
+    SCR -- "facts, ledger,<br/>Ed25519-signed snapshot" --> PG
+    SEED -- "applied by the API at start-up" --> PG
     PG --> API
     API --> REV
+    API --- CAD
     PG -. "nightly dump" .-> OBJ
 
-    API -- "signed catalog snapshot, SMS templates<br/>first launch, then daily check" --> CAT
-    ING -- "scrubbed unmatched SMS" --> API
+    CAD -- "signed catalog snapshot, SMS templates<br/>first launch, then daily check" --> CAT
+    ING -- "scrubbed unmatched SMS,<br/>after user consent" --> CAD
     API -- "write template" --> OR
-    API -- "new template" --> ING
+    CAD -- "new template" --> ING
 
     CAT --> ING
     ING --> DB
@@ -58,7 +62,7 @@ flowchart LR
 
 What crosses the phone boundary:
 
-- **Down:** the signed catalog snapshot and the SMS templates, fetched on first launch and checked once a day by a WorkManager job. A template written for an unmatched message also comes back directly.
+- **Down:** the signed catalog snapshot and the SMS templates, fetched on first launch and checked once a day by a WorkManager job. A template written for an unmatched message also comes back directly. The scraper signs the snapshot; the API checks the signature and serves the bytes unchanged; the app verifies them against public keys built into it (`ccCatalogKeys`) before installing.
 - **Up:** scrubbed text of messages no template matched. Nothing else.
 
 ## Nightly pipeline
@@ -66,10 +70,10 @@ What crosses the phone boundary:
 ```mermaid
 flowchart TD
     A["Source registry<br/>with authority tiers"] --> B["Fetch document"]
-    B --> C{"Content hash<br/>changed?"}
+    B --> D["Store raw document<br/>under sha256 of its bytes"]
+    D --> C{"Changed?<br/>PDF: byte hash<br/>HTML: normalised-text hash"}
     C -- "no" --> Z["Stop"]
-    C -- "yes" --> D["Store raw document"]
-    D --> E["Extract facts with citations<br/>via OpenRouter"]
+    C -- "yes" --> E["Extract facts with citations<br/>via OpenRouter"]
     E --> F{"Quoted citation appears<br/>literally in the document?"}
     F -- "no" --> R["Internal review page"]
     F -- "yes" --> G["Reconcile against existing facts<br/>by tier and effective date"]
@@ -78,7 +82,8 @@ flowchart TD
     H -- "yes" --> I["Auto-publish"]
     R -- "approved" --> I
     I --> J["Write change ledger<br/>what, which night, why"]
-    J --> K["Build versioned, signed snapshot"]
+    J --> L["Lounges stage<br/>merge listings into one lounge database"]
+    L --> K["Build versioned snapshot, leave out<br/>uncited items and rule-9 failures,<br/>sign with Ed25519"]
 ```
 
 ## SMS parsing on the phone
@@ -96,10 +101,13 @@ flowchart TD
     F --> G{"Values appear literally<br/>in the SMS?"}
     G -- "yes" --> P
     G -- "no" --> H
-    E -- "no" --> H["Scrub on device,<br/>user can preview"]
-    H --> I["Go API returns a template"]
+    E -- "no" --> H["Scrub on device"]
+    H --> HC{"User allows upload<br/>after preview?"}
+    HC -- "no, or ask later" --> Q
+    HC -- "yes" --> I["Go API returns a template"]
     I --> J{"Template passes test<br/>against the original SMS?"}
-    J -- "yes" --> P
+    J -- "yes" --> T["Store template, re-parse<br/>other waiting messages"]
+    T --> P
     J -- "no" --> Q["Manual review queue"]
     P --> S[("Encrypted event store<br/>raw SMS plus parser version")]
     S --> V["Spend, balances, billing cycles, benefits"]

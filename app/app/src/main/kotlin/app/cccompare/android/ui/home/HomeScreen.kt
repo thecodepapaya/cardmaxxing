@@ -42,7 +42,6 @@ import app.cccompare.android.ui.design.BalanceLine
 import app.cccompare.android.ui.design.Banner
 import app.cccompare.android.ui.design.CardGlyph
 import app.cccompare.android.ui.design.CardGroup
-import app.cccompare.android.ui.design.CardShape
 import app.cccompare.android.ui.design.CcCard
 import app.cccompare.android.ui.design.CcIcons
 import app.cccompare.android.ui.design.DueLine
@@ -326,9 +325,9 @@ private fun GateCard(g: GateWatchRow, onClick: () -> Unit, modifier: Modifier = 
             IconTile(g.type.icon())
             Spacer(Modifier.width(Spacing.md))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(g.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(g.unlocks?.let { "$it · ${g.cardName}" } ?: g.cardName, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(g.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                Text(g.cardName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                g.unlocks?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
             }
         }
         ThresholdProgress(

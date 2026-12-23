@@ -16,7 +16,7 @@ See [system-design.md](system-design.md) for the diagrams.
 
 ## Stack
 
-- **Monorepo.** Layout: `app/` (Kotlin), `api/` (Go), `scraper/` (Python), `db/` (migrations), `deploy/` (Compose), `docs/`.
+- **Monorepo.** Layout: `app/` (Kotlin), `api/` (Go), `scraper/` (Python), `db/` (migrations and seeds), `deploy/` (Compose), `docs/`. Also `tools/` (contract checker, fake OpenRouter), `tests/e2e/` and `.github/` (CI/CD). Binding contracts between components are in `docs/specs/`; change them first.
 - **Go API:** a single service.
 - **Python scraper:** a microservice run by nightly cron.
 - **Postgres** for the catalog, raw document index, staging and ledger.
@@ -26,11 +26,12 @@ See [system-design.md](system-design.md) for the diagrams.
 
 ### What the Go API does
 
-- Serves the catalog snapshot and changelog to the phone.
-- Serves SMS templates to the phone.
-- Generates an SMS template from a scrubbed message, through OpenRouter.
-- Backs the internal review page and the change ledger.
-- Owns and applies database migrations, since two services share one database.
+- Serves the catalog snapshot and changelog to the phone. It checks each snapshot's signature with the public key, then serves the stored bytes unchanged; it never signs.
+- Serves SMS templates to the phone, as a delta by version.
+- Generates an SMS template from a scrubbed message, through OpenRouter. The endpoint needs the app token and is rate limited per client plus a daily cap on model calls.
+- Backs the internal review page and the change ledger. The page listens on the VM's loopback only.
+- Owns and applies database migrations and then the seed files at start-up, since two services share one database.
+- Sits behind Caddy, which terminates TLS.
 
 ## Catalog pipeline
 
@@ -39,14 +40,20 @@ See [system-design.md](system-design.md) for the diagrams.
    2. Issuer product web pages
    3. Card network and lounge programme pages
    4. Community sites, as a "something changed" signal only, never as data
-2. **Fetch.** Store each raw document by content hash. Unchanged hash means stop.
+2. **Fetch.** Store each raw document under the sha256 of its exact bytes, so citations point at exact bytes. Whether a document is new is decided by the byte hash for PDFs, and for HTML by a hash of the normalised main text (`sources.last_text_sha256`), because pages change bytes nightly without changing content. Not new means stop.
 3. **Extract.** PDF or HTML to text and tables, then an LLM fills the catalog schema. Calls go through OpenRouter to OpenAI's latest Luna tier, `gpt-6-luna` as of 2026-12-23. Every fact carries a citation: document, page, quoted text.
 4. **Reconcile.** Each fact is stored with source, tier and effective dates. Devaluations are announced before they apply, so rules must be dated.
 5. **Publish.** Tier-1 changes publish automatically. Conflicts wait on the internal review page, which runs on the VM only for now.
 6. **Ledger.** Every change is recorded: what changed, on which night, and why (source, citation, tier).
-7. **Snapshot.** Versioned and signed, with a changelog.
+7. **Snapshot.** Versioned and signed, with a changelog. The scraper builds it from the database and signs it with Ed25519 (the private key is given to the scraper only). Anything without a citation is left out, and so is a card programme whose rule series has no published rule (catalog rule 9). A change to seed-owned tables also triggers a build.
+
+The scraper's stages run in this order: fetch, extract, reconcile, publish, lounges, snapshot.
 
 Safety for auto-publish: a fact publishes only if its quoted citation appears literally in the source document, and any snapshot version can be rolled back.
+
+### Seed data
+
+Issuers, card products, lounge programmes, the source registry, spend categories, the sender registry, curated SMS templates and a starting lounge list come from `db/seeds/`, not from the scraper. The SQL that is loaded is generated into the top level of `db/seeds/`; hand-edited inputs live in its subdirectories. The API applies each file once at start-up; the standalone loader `db/seeds/load.sh` is idempotent. Seeded lounges reach the phone only once the scraper has published a cited listing for them (open question Q2).
 
 ### What the catalog contains
 
@@ -67,6 +74,20 @@ Safety for auto-publish: a fact publishes only if its quoted citation appears li
 3. **LLM guard.** An extracted amount or card number is accepted only if it appears literally in the SMS text.
 4. **Rebuildable store.** Raw SMS is kept encrypted along with the parser version. Everything else is derived, so history can be re-parsed when templates improve.
 
+In the code the order is: sender filter, templates, event detector (not an event: dropped, nothing stored), store the raw SMS, on-device LLM, backend templating, review queue (`DefaultParsePipeline` in `app/core-parsing`, phone-data-model.md 8.1).
+
+The UI follows `docs/specs/ui-design.md` and is being redesigned against it; this note does not describe screens.
+
+### Catalog on the phone
+
+- The daily job downloads a newer snapshot and verifies it before installing: key id, size, SHA-256, Ed25519 signature, then the schema and cross-reference rules. The bytes are not parsed before the signature verifies.
+- The public keys are built into the app (Gradle property `ccCatalogKeys`). Debug builds default to the published test key; a release build fails without a real key and refuses the test key. Two keys can ship at once while the signing key rotates.
+- Snapshot and template JSON is decoded strictly: unknown keys and wrongly typed values are errors. The API envelopes around them are decoded leniently.
+
+### Merchants and spend categories
+
+SMS carries no merchant category code, so `app/core-merchant` normalises merchant text to a key and assigns a spend category from the installed catalog's categories (proposal P1). Until a catalog is installed every merchant is uncategorised. A user's correction is stored on the phone (`category_overrides`, Room database version 2) and re-categorises that merchant's stored SMS-derived spends and refunds in the same transaction; manual entries are left alone.
+
 ### Template sync
 
 - Templates live in the server database.
@@ -74,7 +95,7 @@ Safety for auto-publish: a fact publishes only if its quoted citation appears li
 - A once-a-day WorkManager job checks for newer templates.
 - Templates are versioned separately from the card-rules snapshot, and the app fetches only what is newer than its version.
 - The same daily job checks for a newer catalog snapshot.
-- Newly arrived templates are re-run over stored messages that are unparsed or waiting in the review queue.
+- Newly arrived templates are re-run over stored messages that are unparsed or waiting in the review queue. This applies both to templates from the daily sync and to a template fetched directly for one message. A re-parse never calls the backend.
 - A template written for one phone returns to it at once, but reaches other phones only after review.
 
 ### Template lifetime
@@ -86,7 +107,7 @@ Safety for auto-publish: a fact publishes only if its quoted citation appears li
 
 ### LLM use
 
-- **On-device model** where the phone has one (Gemini Nano on the Pixel 10; confirm the API before building on it).
+- **On-device model** where the phone has one: Gemini Nano through Google's ML Kit GenAI Prompt API (`com.google.mlkit:genai-prompt`). A phone without it reports the model unavailable and falls through to backend templating. Whether the library sends its own usage data to Google is not yet checked (Q4).
 - **When:** both on arrival and as a background batch, and only for messages detected as one of the event types.
 - **Detecting the type without the LLM:** sender and keyword rules to start, behind an interface so a small bundled model can take over later.
 - **No user-supplied provider key.** That option was dropped.
@@ -95,17 +116,17 @@ Safety for auto-publish: a fact publishes only if its quoted citation appears li
 
 For phones with no on-device LLM, and for anything the local model cannot parse.
 
-1. The phone scrubs the SMS: amounts, card and account digits, reference numbers, dates, balances, names, UPI IDs and merchant names become placeholders. The user can preview the result.
-2. The phone sends the scrubbed text to the Go API.
+1. The phone scrubs the SMS: amounts, card and account digits, reference numbers, dates, balances, names, UPI IDs and merchant names become placeholders. If any run of four or more digits survives, nothing is sent.
+2. The user sees the scrubbed preview and allows or refuses the upload; a refusal or "ask later" puts the message in the review queue, the latter as awaiting consent. Only after consent does the phone send the scrubbed text, the sender id and a hint to the Go API.
 3. The backend asks the LLM, through OpenRouter, for a template and returns it.
-4. The phone tests the template against the original SMS, then parses locally. A failed test sends the SMS to the review queue.
+4. The phone tests the template against the original SMS, then stores it and parses locally, and re-parses other waiting messages with it. A failed test sends the SMS to the review queue and the template is not stored.
 5. The template is saved in the server database as a candidate for the shared set, so each new format is solved once.
 
 Scrubbing accuracy: pattern rules catch numbers and dates reliably but can miss free-text names. The app starts with rules plus the preview.
 
 Room for a model later: scrubbing and likely-event detection each sit behind an interface, so a small on-device model (TensorFlow Lite, now LiteRT, or similar) can replace or assist the rules without changing the rest of the pipeline.
 
-The endpoint spends the owner's OpenRouter key, so it gets a rate limit and app token before the project is opened.
+The endpoint spends the owner's OpenRouter key, so it requires the app token and is rate limited: a per-client token bucket plus a daily cap on model calls. Behind Caddy the client is the last `X-Forwarded-For` entry; otherwise the connection address.
 
 ### Encryption
 
@@ -154,11 +175,12 @@ Spend, refund or reversal, payment received, statement generated, due reminder, 
 
 ## Hosting notes
 
-- Free-tier VMs can be reclaimed, so Postgres is dumped nightly to Oracle object storage.
-- If the VM is ARM-based, container images must be built for ARM.
-- The internal review page is not exposed outside the VM yet. The user will set up infrastructure and access later.
+- Compose runs Postgres, the API, Caddy (TLS in front of the API) and the scraper (profile `jobs`, never started by `up`).
+- Free-tier VMs can be reclaimed, so Postgres is dumped nightly to Oracle object storage. Host cron runs `deploy/scripts/nightly.sh`: the scraper, then the backup, which runs even if the scraper failed.
+- Images are built for both arm64 and amd64. CD pushes them to GHCR and deploys over SSH; the VM retags the pulled images, and the nightly scraper runs that image without rebuilding.
+- The internal review page is not exposed outside the VM yet (published on loopback, reached by SSH tunnel). The user will set up infrastructure and access later.
 
 ## Open-sourcing later
 
-- No personal data in the repo. Test fixtures use anonymised SMS.
+- No personal data in the repo. Test fixtures use anonymised SMS. [user-cards.md](user-cards.md) lists real card holdings and must go first (Q3).
 - Play Store restricts SMS permissions, which only matters if the app is distributed there.
