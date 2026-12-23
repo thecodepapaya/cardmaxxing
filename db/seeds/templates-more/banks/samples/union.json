@@ -2,13 +2,13 @@
   {
     "template_id": "union-acct-debit-ref-v1",
     "sender": "VM-UNIONB-S",
-    "received_at": "2026-12-11T18:28:30+05:30",
-    "sms": "A/c *5810 Debited for Rs:100.00 on 11-12-2026 18:28:02 by Mob Bk ref no 600112342001 Avl Bal Rs:12345.67",
+    "received_at": "2026-12-11T17:46:40+05:30",
+    "sms": "A/c *4362 Debited for Rs:100.00 on 11-12-2026 17:46:19 by Mob Bk ref no 600112342001 Avl Bal Rs:12345.67",
     "expected_fields": {
-      "account_suffix": "5810",
+      "account_suffix": "4362",
       "amount": 10000,
       "txn_date": "2026-12-11",
-      "txn_time": "18:28:02",
+      "txn_time": "17:46:19",
       "txn_ref": "600112342001",
       "available_balance": 1234567
     },
@@ -17,16 +17,16 @@
   {
     "template_id": "union-acct-dr-short-v1",
     "sender": "JX-UNIONB-S",
-    "received_at": "2026-12-15T21:26:30+05:30",
-    "sms": "Union Bank of India A/c*5810 Dr Rs166.00 on 15-12-26 21:26 by MB 6600000000 SAMPLE STORE, Bal Rs137.57 Not U?Call 1800000000/SMS BLOCK 5810 to 9000000000",
+    "received_at": "2026-12-15T20:53:30+05:30",
+    "sms": "Union Bank of India A/c*4362 Dr Rs212.00 on 15-12-26 20:53 by MB 6600000000 SAMPLE STORE, Bal Rs288.40 Not U?Call 1800000000/SMS BLOCK 4362 to 9000000000",
     "expected_fields": {
-      "account_suffix": "5810",
-      "amount": 16600,
+      "account_suffix": "4362",
+      "amount": 21200,
       "txn_date": "2026-12-15",
-      "txn_time": "21:26:00",
+      "txn_time": "20:53:00",
       "txn_ref": "6600000000",
       "merchant": "SAMPLE STORE",
-      "available_balance": 13757
+      "available_balance": 28840
     },
     "description": "Short-form debit."
   },
@@ -34,15 +34,15 @@
     "template_id": "union-acct-cr-short-v1",
     "sender": "JX-UNIONB-S",
     "received_at": "2026-12-15T10:05:30+05:30",
-    "sms": "Union Bank of India A/c*5810 Cr Rs500.00 on 15-12-26 10:05 by MB 6600000001 SAMPLE SENDER, Bal Rs637.57 Not U?Call 1800000000",
+    "sms": "Union Bank of India A/c*4362 Cr Rs500.00 on 15-12-26 10:05 by MB 6600000001 SAMPLE SENDER, Bal Rs788.40 Not U?Call 1800000000",
     "expected_fields": {
-      "account_suffix": "5810",
+      "account_suffix": "4362",
       "amount": 50000,
       "txn_date": "2026-12-15",
       "txn_time": "10:05:00",
       "txn_ref": "6600000001",
       "merchant": "SAMPLE SENDER",
-      "available_balance": 63757
+      "available_balance": 78840
     },
     "description": "Short-form credit."
   },
@@ -50,7 +50,7 @@
     "template_id": null,
     "sender": "JX-UNIONB-S",
     "received_at": "2026-12-15T10:05:30+05:30",
-    "sms": "OTP 123456 for A/c*5810 Dr Rs166.00. Do not share.",
+    "sms": "OTP 123456 for A/c*4362 Dr Rs212.00. Do not share.",
     "expected_fields": null,
     "description": "OTP quoting a debit."
   },

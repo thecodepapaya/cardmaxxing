@@ -7,11 +7,12 @@ COMPOSE        = docker compose -f deploy/docker-compose.yml --env-file deploy/.
 PLATFORMS      ?= linux/arm64,linux/amd64
 
 .PHONY: help build test run api-build api-test api-run scraper-build scraper-test scraper-run \
-        app-build app-test db-up db-down images images-multiarch up down logs nightly backup keygen compose-config
+        app-build app-test db-up db-down seeds images images-multiarch up down down-volumes logs \
+        scraper-once nightly backup keygen compose-config smoke
 
 help:
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/' || true
-	@echo "Targets: build test run | api-{build,test,run} | scraper-{build,test,run} | app-{build,test} | images images-multiarch up down logs nightly backup keygen compose-config"
+	@echo "Targets: build test run | api-{build,test,run} | scraper-{build,test,run} | app-{build,test} | db-up db-down seeds | images images-multiarch up down down-volumes logs scraper-once nightly backup keygen compose-config smoke"
 
 build: api-build scraper-build app-build  ## build every component
 test: api-test scraper-test app-test      ## run every component's tests
@@ -22,8 +23,8 @@ api-build:                                ## build api/bin/server
 	cd api && go build -o bin/server ./cmd/server
 api-test:
 	cd api && go test ./...
-api-run:                                  ## run API locally; needs env (see deploy/.env.example) e.g. `set -a; . deploy/.env; set +a`
-	cd api && go run ./cmd/server
+api-run: seeds                            ## run API locally; needs env (see deploy/.env.example) e.g. `set -a; . deploy/.env; set +a`
+	cd api && SEEDS_DIR=$(SEEDS_FLAT) go run ./cmd/server
 
 # ---- Python scraper ----
 scraper-build:
@@ -45,6 +46,14 @@ db-up:                                    ## throwaway Postgres on localhost:543
 db-down:
 	-docker rm -f cardcatalog-dev-db
 
+# The API applies SEEDS_DIR/*.sql only (no subdirectories); db/seeds keeps SQL in
+# per-topic subdirectories. This writes the same flattened set the API image uses.
+SEEDS_FLAT     ?= $(CURDIR)/deploy/build/seeds
+seeds:                                    ## flatten db/seeds/**.sql into deploy/build/seeds (what the API image bakes in)
+	rm -rf $(SEEDS_FLAT)
+	docker build -q -f deploy/api.Dockerfile --target seeds-export --output type=local,dest=$(SEEDS_FLAT) . >/dev/null
+	@ls -1 $(SEEDS_FLAT)
+
 # ---- Docker / deploy ----
 compose-config:                           ## validate the Compose file
 	$(COMPOSE) --profile jobs config -q
@@ -58,9 +67,15 @@ up:
 	$(COMPOSE) --profile jobs build scraper
 	$(COMPOSE) up -d --build db api caddy
 down:
-	$(COMPOSE) down
+	$(COMPOSE) --profile jobs down
+down-volumes:                             ## stop the stack AND delete its database volume
+	$(COMPOSE) --profile jobs down -v
 logs:
 	$(COMPOSE) logs -f api
+scraper-once:                             ## one nightly scraper run in its container, no backup
+	$(COMPOSE) --profile jobs run --build --rm scraper run
+smoke:                                    ## local end-to-end check of the Compose stack with a fake model; removes everything after
+	deploy/scripts/smoke.sh
 nightly:                                  ## scraper run + backup (what host cron calls)
 	deploy/scripts/nightly.sh
 backup:

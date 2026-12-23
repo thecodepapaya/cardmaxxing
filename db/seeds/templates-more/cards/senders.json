@@ -1,31 +1,97 @@
 {
   "registry_format": 1,
-  "description": "Sender registry for the credit card issuers and card-first brands covered by db/seeds/templates-more/cards. Keys are normalised sender ids (template-format.md 5.1). Evidence names where the header was seen; headers that could not be confirmed are listed in GAPS.md, not here. FEDBNK and the issuer 'federal' are also in db/seeds/templates-more/banks/senders.json with identical values; they are repeated here because federal.json in this directory uses FEDBNK, and the generated SQL inserts both with ON CONFLICT DO NOTHING.",
+  "updated": "2026-12-23",
+  "header_convention": {
+    "summary": "Same convention as db/seeds/templates/senders.json: ids are normalised per template-format.md 5.1 (JD-SBICRD-S, VM-BOBCRD and BOBCRD all become the id without prefix and suffix).",
+    "shared_entries": "SBICRD with issuer sbi-card is also in db/seeds/templates/senders.json, and FEDBNK with issuer federal is also in db/seeds/templates-more/banks/senders.json. They are repeated here with the same issuer, display name and kind because templates in this directory use them and cards.sql must load on its own; every insert is ON CONFLICT DO NOTHING.",
+    "sources": [
+      "Public test fixtures and parser sources of the open-source PennyWise AI SMS parser (github.com/sarim2000/pennywiseai-tracker) and bank-sms-parser (github.com/akhilnarang/bank-sms-parser), read for header and message shapes only.",
+      "A published list of DLT sender headers per Indian bank entity (gist abhishekjnvk/ad596df86a22291ccd76cf29af52b656, updated December 2022), for RBL, American Express, Standard Chartered and IDBI header ownership.",
+      "A user-submitted, already-masked RBL credit card SMS in the TU-Expense-Manager issue tracker (github.com/Jayachandran-jayy/TU-Expense-Manager issue 105), and press reports of BP-RBLCRD as RBL's card-alert header.",
+      "Samples reproduce an issuer's fixed wording only as far as the template needs it; every value in them (digits, names, merchants, references, VPAs, phone numbers, links) is invented."
+    ]
+  },
   "issuers": [
-    { "id": "sbicard", "name": "SBI Cards and Payment Services", "short_name": "SBI Card" },
-    { "id": "amex", "name": "American Express Banking Corp.", "short_name": "Amex" },
-    { "id": "rbl", "name": "RBL Bank", "short_name": "RBL" },
-    { "id": "scb", "name": "Standard Chartered Bank", "short_name": "StanChart" },
+    { "id": "sbi-card", "name": "SBI Card", "short_name": "SBI Card", "website": "https://www.sbicard.com" },
+    { "id": "american-express", "name": "American Express Banking Corp.", "short_name": "Amex" },
+    { "id": "rbl-bank", "name": "RBL Bank", "short_name": "RBL" },
+    { "id": "standard-chartered", "name": "Standard Chartered Bank", "short_name": "StanChart" },
     { "id": "bobcard", "name": "BOBCARD", "short_name": "BOBCARD" },
-    { "id": "federal", "name": "The Federal Bank", "short_name": "Federal Bank" },
-    { "id": "idbi", "name": "IDBI Bank", "short_name": "IDBI" },
-    { "id": "onecard", "name": "OneCard (FPL Technologies)", "short_name": "OneCard" },
+    { "id": "federal", "name": "Federal Bank", "short_name": "Federal Bank" },
+    { "id": "idbi-bank", "name": "IDBI Bank", "short_name": "IDBI" },
+    { "id": "onecard", "name": "OneCard", "short_name": "OneCard" },
     { "id": "slice", "name": "slice Small Finance Bank", "short_name": "slice" }
   ],
   "senders": [
-    { "key": "SBICRD", "issuer_id": "sbicard", "display_name": "SBI Card", "kind": "transactional", "evidence": "credit card spend, payment-received and reversal alerts seen as SBICRD, JD-SBICRD-S and AD-SBICRD-S in open-source parser test suites" },
-    { "key": "AMEXIN", "issuer_id": "amex", "display_name": "American Express India", "kind": "transactional", "evidence": "card spend alerts seen as TX-AMEXIN-S and AD-AMEXIN-S; header listed for American Express Banking Corp. in a published DLT header list. No template, see GAPS.md" },
-    { "key": "MYAMEX", "issuer_id": "amex", "display_name": "American Express India", "kind": "transactional", "evidence": "SafeKey OTP seen as TX-MYAMEX-S; header listed for American Express Banking Corp. in a published DLT header list. No template, see GAPS.md" },
-    { "key": "RBLCRD", "issuer_id": "rbl", "display_name": "RBL Bank Credit Card", "kind": "transactional", "evidence": "credit card alerts reported as BP-RBLCRD; header listed for RBL Bank Limited in a published DLT header list" },
-    { "key": "RBLBNK", "issuer_id": "rbl", "display_name": "RBL Bank", "kind": "transactional", "evidence": "OTP and bank alerts reported as VK-RBLBNK; header listed for RBL Bank Limited in a published DLT header list" },
-    { "key": "SCBANK", "issuer_id": "scb", "display_name": "Standard Chartered Bank", "kind": "transactional", "evidence": "account UPI debit and NEFT/RTGS/IMPS credit alerts seen as VM-SCBANK-S, VD-SCBANK-S, JK-SCBANK-S, AX-SCBANK-T; header listed for Standard Chartered Bank in a published DLT header list" },
-    { "key": "BOBCRD", "issuer_id": "bobcard", "display_name": "BOBCARD", "kind": "transactional", "evidence": "BOBCARD spend, payment-received and statement alerts seen as VM-BOBCRD-S" },
-    { "key": "FEDBNK", "issuer_id": "federal", "display_name": "Federal Bank", "kind": "transactional", "evidence": "debit card and cash deposit alerts seen as AD-FEDBNK, AD-FEDBNK-S, AX-FEDBNK-S; also registered by db/seeds/templates-more/banks" },
-    { "key": "FEDSMS", "issuer_id": "federal", "display_name": "Federal Bank", "kind": "transactional", "evidence": "account credit alert seen as AX-FEDSMS-S and AD-FEDSMS-S in an open-source parser test suite" },
-    { "key": "IDBIBK", "issuer_id": "idbi", "display_name": "IDBI Bank", "kind": "transactional", "evidence": "UPI debit, UPI credit and account credit alerts seen as BZ-IDBIBK-S, JD-IDBIBK-S, VM-IDBIBK; header listed for IDBI Bank Limited in a published DLT header list" },
-    { "key": "ONECRD", "issuer_id": "onecard", "display_name": "OneCard", "kind": "transactional", "evidence": "OneCard spend, statement and payment alerts seen as CP-OneCrd-S, AX-OneCrd-S and CP-ONECRD-S" },
-    { "key": "SLCEIT", "issuer_id": "slice", "display_name": "slice", "kind": "transactional", "evidence": "credit card and account alerts seen as AD-SLCEIT-S and JD-SLCEIT-S" },
-    { "key": "SLICEIT", "issuer_id": "slice", "display_name": "slice", "kind": "transactional", "evidence": "alerts seen as AX-SLICEIT-S, VM-SLICEIT-S and JK-SLICEIT" },
-    { "key": "SLCBNK", "issuer_id": "slice", "display_name": "slice Small Finance Bank", "kind": "transactional", "evidence": "slice small finance bank alerts seen as VA-SLCBNK-S" }
+    {
+      "id": "SBICRD", "issuer_id": "sbi-card", "display_name": "SBI Card alerts", "kind": "transactional",
+      "confirmed": true, "seen_as": ["JD-SBICRD-S", "AD-SBICRD-S", "SBICRD"],
+      "notes": "Shared with db/seeds/templates (which holds the SBI Card spend, payment and statement templates). This directory adds only the reversal/cashback credit."
+    },
+    {
+      "id": "AMEXIN", "issuer_id": "american-express", "display_name": "American Express India", "kind": "transactional",
+      "confirmed": true, "seen_as": ["TX-AMEXIN-S", "AD-AMEXIN-S"],
+      "notes": "Card spend alerts. Also listed for American Express Banking Corp. in the DLT header list. No template: spend alerts mask the card as '** 91234' (five digits), which card_last4 cannot capture; see GAPS.md."
+    },
+    {
+      "id": "MYAMEX", "issuer_id": "american-express", "display_name": "American Express India", "kind": "transactional",
+      "confirmed": true, "seen_as": ["TX-MYAMEX-S"],
+      "notes": "SafeKey OTPs. Listed for American Express Banking Corp. in the DLT header list. No template."
+    },
+    {
+      "id": "RBLCRD", "issuer_id": "rbl-bank", "display_name": "RBL Bank credit card alerts", "kind": "transactional",
+      "confirmed": true, "seen_as": ["BP-RBLCRD"],
+      "notes": "Credit card alerts. Listed for RBL Bank Limited in the DLT header list."
+    },
+    {
+      "id": "RBLBNK", "issuer_id": "rbl-bank", "display_name": "RBL Bank", "kind": "transactional",
+      "confirmed": true, "seen_as": ["VK-RBLBNK"],
+      "notes": "OTPs and bank alerts. Listed for RBL Bank Limited in the DLT header list. The RBL card spend template also accepts this header in case card alerts arrive from it."
+    },
+    {
+      "id": "SCBANK", "issuer_id": "standard-chartered", "display_name": "Standard Chartered Bank", "kind": "transactional",
+      "confirmed": true, "seen_as": ["VM-SCBANK-S", "VD-SCBANK-S", "JK-SCBANK-S", "AX-SCBANK-T", "SCBANK"],
+      "notes": "Account UPI debits and NEFT/RTGS/IMPS credits. Listed for Standard Chartered Bank in the DLT header list. Credit card alert formats not confirmed; see GAPS.md."
+    },
+    {
+      "id": "BOBCRD", "issuer_id": "bobcard", "display_name": "BOBCARD", "kind": "transactional",
+      "confirmed": true, "seen_as": ["VM-BOBCRD-S"],
+      "notes": "BOBCARD (Bank of Baroda credit cards) spends, payments and statements."
+    },
+    {
+      "id": "FEDBNK", "issuer_id": "federal", "display_name": "Federal Bank", "kind": "transactional",
+      "confirmed": true, "seen_as": ["AD-FEDBNK", "AD-FEDBNK-S", "AX-FEDBNK-S"],
+      "notes": "Shared with db/seeds/templates-more/banks, which holds most Federal Bank templates. This directory adds the debit card purchase and cash deposit machine formats."
+    },
+    {
+      "id": "FEDSMS", "issuer_id": "federal", "display_name": "Federal Bank", "kind": "transactional",
+      "confirmed": true, "seen_as": ["AX-FEDSMS-S", "AD-FEDSMS-S"],
+      "notes": "Account credit alerts."
+    },
+    {
+      "id": "IDBIBK", "issuer_id": "idbi-bank", "display_name": "IDBI Bank", "kind": "transactional",
+      "confirmed": true, "seen_as": ["BZ-IDBIBK-S", "JD-IDBIBK-S", "AD-IDBIBK-S", "VM-IDBIBK", "IDBIBK"],
+      "notes": "UPI debits and credits, account credits, AutoPay debits, OTPs and offers. Listed for IDBI Bank Limited in the DLT header list."
+    },
+    {
+      "id": "ONECRD", "issuer_id": "onecard", "display_name": "OneCard", "kind": "transactional",
+      "confirmed": true, "seen_as": ["CP-OneCrd-S", "AX-OneCrd-S", "CP-ONECRD-S"],
+      "notes": "OneCard spends, bills and payments for every partner bank (BOBCARD, Federal Bank and others). The issuing bank is printed in the SMS, not encoded in the header."
+    },
+    {
+      "id": "SLCEIT", "issuer_id": "slice", "display_name": "slice", "kind": "transactional",
+      "confirmed": true, "seen_as": ["AD-SLCEIT-S", "JD-SLCEIT-S"],
+      "notes": "slice credit card and savings account alerts."
+    },
+    {
+      "id": "SLICEIT", "issuer_id": "slice", "display_name": "slice", "kind": "transactional",
+      "confirmed": true, "seen_as": ["AX-SLICEIT-S", "VM-SLICEIT-S", "JK-SLICEIT"],
+      "notes": "slice credit card and savings account alerts."
+    },
+    {
+      "id": "SLCBNK", "issuer_id": "slice", "display_name": "slice Small Finance Bank", "kind": "transactional",
+      "confirmed": true, "seen_as": ["VA-SLCBNK-S"],
+      "notes": "slice small finance bank alerts; header known from an open-source parser's sender rule, see GAPS.md."
+    }
   ]
 }

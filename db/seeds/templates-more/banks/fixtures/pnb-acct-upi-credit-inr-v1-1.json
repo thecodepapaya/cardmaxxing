@@ -40,9 +40,9 @@
   "mode": "new",
   "sender": "VM-PNBSMS-S",
   "received_at": "2026-12-04T19:45:00+05:30",
-  "sms": "A/c X3310 credited INR 1,200.00 From Sample Person/UPI:600112340004. Bal INR 8855.50-PNB",
+  "sms": "A/c X1907 credited INR 1,200.00 From Sample Person/UPI:600112340004. Bal INR 8855.50-PNB",
   "expected": {
-    "canonical_text": "A/c X3310 credited INR 1,200.00 From Sample Person/UPI:600112340004. Bal INR 8855.50-PNB",
+    "canonical_text": "A/c X1907 credited INR 1,200.00 From Sample Person/UPI:600112340004. Bal INR 8855.50-PNB",
     "normalized_sender": "PNBSMS",
     "attempts": [
       {
@@ -58,7 +58,7 @@
       "rail": "upi",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "3310",
+        "account_suffix": "1907",
         "amount": 120000,
         "available_balance": 885550,
         "merchant": "Sample Person",

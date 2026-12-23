@@ -44,9 +44,9 @@
   "mode": "new",
   "sender": "JM-CANBNK-S",
   "received_at": "2026-12-18T18:00:00+05:30",
-  "sms": "Dear Customer, Acct XX123 Dr. ₹80.00 on 18/12/2026 to M. K. STORES; UPI: 600112341003; Bal INR 3,669.50. Not you? SMS BLOCKUPI to 9000000000-CanaraBank",
+  "sms": "Dear Customer, Acct XX123 Dr. ₹64.00 on 18/12/2026 to M. K. STORES; UPI: 600112341003; Bal INR 4,215.40. Not you? SMS BLOCKUPI to 9000000000-CanaraBank",
   "expected": {
-    "canonical_text": "Dear Customer, Acct XX123 Dr. ₹80.00 on 18/12/2026 to M. K. STORES; UPI: 600112341003; Bal INR 3,669.50. Not you? SMS BLOCKUPI to 9000000000-CanaraBank",
+    "canonical_text": "Dear Customer, Acct XX123 Dr. ₹64.00 on 18/12/2026 to M. K. STORES; UPI: 600112341003; Bal INR 4,215.40. Not you? SMS BLOCKUPI to 9000000000-CanaraBank",
     "normalized_sender": "CANBNK",
     "attempts": [
       {
@@ -63,8 +63,8 @@
       "funding_source": "bank_account",
       "fields": {
         "account_suffix": "123",
-        "amount": 8000,
-        "available_balance": 366950,
+        "amount": 6400,
+        "available_balance": 421540,
         "merchant": "M. K. STORES",
         "txn_date": "2026-12-18",
         "upi_ref": "600112341003"

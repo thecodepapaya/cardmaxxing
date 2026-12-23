@@ -1,0 +1,60 @@
+{
+  "fixture_format": 1,
+  "name": "onecard-cc-card-ending-fuel",
+  "description": "Older OneCard wording: fuel.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "onecard-cc-card-ending-v1",
+      "version": 1,
+      "senders": [
+        "ONECRD"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^You[’']ve (?:made a [a-z]{3,20} of|[a-z][a-z \\-]{1,30}? for) Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) (?:on|at) (?<merchant>.+?) on card ending [Xx]{0,4}(?<card>[0-9]{4})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        }
+      },
+      "priority": 90,
+      "status": "active",
+      "origin": "curated",
+      "description": "Older OneCard spend wording: 'You've made a booking of Rs. X on MERCHANT on card ending XXNNNN', 'You've fueled up for Rs. X at MERCHANT on card ending XXNNNN'. Known only from an open-source parser's documentation; see GAPS.md."
+    }
+  ],
+  "sender": "CP-ONECRD-S",
+  "received_at": "2026-12-07T18:00:00+05:30",
+  "sms": "You've fueled up for Rs. 500.00 at TEST FUEL STATION on card ending XX5521",
+  "expected": {
+    "canonical_text": "You've fueled up for Rs. 500.00 at TEST FUEL STATION on card ending XX5521",
+    "normalized_sender": "ONECRD",
+    "attempts": [
+      {
+        "template_id": "onecard-cc-card-ending-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "onecard-cc-card-ending-v1",
+      "template_version": 1,
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 50000,
+        "card_last4": "5521",
+        "merchant": "TEST FUEL STATION"
+      }
+    }
+  }
+}

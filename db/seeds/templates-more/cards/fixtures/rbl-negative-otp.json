@@ -1,0 +1,56 @@
+{
+  "fixture_format": 1,
+  "name": "rbl-negative-otp",
+  "description": "Synthetic OTP quoting an amount must not match.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "rbl-cc-spend-v1",
+      "version": 1,
+      "senders": [
+        "RBLCRD",
+        "RBLBNK"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^INR ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) spent at (?<merchant>.+?) on RBL Bank credit card \\((?<card>[0-9]{4})\\) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\\.(?: ?AVL limit- ?INR ?(?<limit>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?))?",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "limit"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "RBL Bank credit card spend: 'INRX spent at MERCHANT on RBL Bank credit card (NNNN) on dd-mm-yyyy.AVL limit- INRY.' Also covers RBL co-brand cards that use the same RBL text."
+    }
+  ],
+  "sender": "VK-RBLBNK-S",
+  "received_at": "2026-12-14T20:05:00+05:30",
+  "sms": "000000 is the OTP for INR 350.00 at BLUE KETTLE CAFE on your RBL Bank credit card (2846). Do not share it with anyone.",
+  "expected": {
+    "canonical_text": "000000 is the OTP for INR 350.00 at BLUE KETTLE CAFE on your RBL Bank credit card (2846). Do not share it with anyone.",
+    "normalized_sender": "RBLBNK",
+    "attempts": [
+      {
+        "template_id": "rbl-cc-spend-v1",
+        "outcome": "no_pattern_match"
+      }
+    ],
+    "match": false
+  }
+}

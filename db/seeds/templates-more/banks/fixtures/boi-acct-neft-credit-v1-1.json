@@ -44,9 +44,9 @@
   "mode": "new",
   "sender": "JX-BOIIND-S",
   "received_at": "2026-12-04T12:00:00+05:30",
-  "sms": "BOI - Rs 15,000.00 Credited in your Ac XX5468 on 04-12-2026 By NEFTINWARD TEST00000000001/ACME MUTUAL F .Avl Bal 18679.91",
+  "sms": "BOI - Rs 15,000.00 Credited in your Ac XX7046 on 04-12-2026 By NEFTINWARD TEST00000000001/ACME MUTUAL F .Avl Bal 16204.37",
   "expected": {
-    "canonical_text": "BOI - Rs 15,000.00 Credited in your Ac XX5468 on 04-12-2026 By NEFTINWARD TEST00000000001/ACME MUTUAL F .Avl Bal 18679.91",
+    "canonical_text": "BOI - Rs 15,000.00 Credited in your Ac XX7046 on 04-12-2026 By NEFTINWARD TEST00000000001/ACME MUTUAL F .Avl Bal 16204.37",
     "normalized_sender": "BOIIND",
     "attempts": [
       {
@@ -62,9 +62,9 @@
       "rail": "bank_transfer",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "5468",
+        "account_suffix": "7046",
         "amount": 1500000,
-        "available_balance": 1867991,
+        "available_balance": 1620437,
         "merchant": "ACME MUTUAL F",
         "txn_date": "2026-12-04",
         "txn_ref": "TEST00000000001"

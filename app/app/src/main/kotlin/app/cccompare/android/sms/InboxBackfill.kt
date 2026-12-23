@@ -1,8 +1,10 @@
 package app.cccompare.android.sms
 
+import android.util.Log
 import app.cccompare.core.ports.ParseMode
 import app.cccompare.core.ports.ParseOutcome
 import app.cccompare.core.ports.SenderFilter
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.withContext
 
 /**
@@ -23,6 +25,8 @@ class InboxBackfill(
     private val pipeline: SmsPipeline,
     private val cursor: BackfillCursorStore,
     private val derived: DerivedViewsRefresher,
+    /** Keys the filter accepts now ([SenderRegistry.acceptedSenderKeys]); null while no catalog is loaded. */
+    private val acceptedSenderKeys: () -> Set<String>?,
     private val batchSize: Int = DEFAULT_BATCH,
 ) {
     init {
@@ -32,8 +36,29 @@ class InboxBackfill(
     /**
      * Runs until the inbox is exhausted or [shouldStop] returns true between messages. Returns this run's counts;
      * [onBatch] receives the cumulative counts (all runs) after each batch.
+     *
+     * Returns null, touching nothing, while no sender registry is loaded: with an empty filter every row would be
+     * rejected and the cursor would move past the whole inbox. The caller should try again later.
+     *
+     * When the registry accepts a sender key the cursor was not advanced under (a newer catalog added a sender),
+     * the cursor goes back to the start so older rows from that sender are imported; rows already stored come back
+     * as ALREADY_STORED from the pipeline.
+     *
+     * A message the pipeline throws on is counted in [BackfillStats.failed] and skipped, so one bad row cannot pin
+     * the cursor and fail every later run. Only the exception type is logged.
      */
-    suspend fun run(shouldStop: () -> Boolean = { false }, onBatch: suspend (BackfillStats) -> Unit = {}): BackfillStats {
+    suspend fun run(shouldStop: () -> Boolean = { false }, onBatch: suspend (BackfillStats) -> Unit = {}): BackfillStats? {
+        val keys = acceptedSenderKeys() ?: return null
+        val prior = cursor.senderKeys()
+        val rescan = if (prior == null) cursor.lastRowId() > 0 else !prior.containsAll(keys)
+        if (rescan) {
+            cursor.setLastRowId(0)
+            // Parsed and queued totals stay right (re-read rows that were stored are not counted again); the rest
+            // are recounted by the rescan.
+            cursor.setStats(cursor.stats().copy(read = 0, accepted = 0, failed = 0, finished = false))
+        }
+        if (prior != keys) cursor.setSenderKeys(keys)
+
         var run = BackfillStats()
         while (!shouldStop()) {
             val batch = reader.readBatch(cursor.lastRowId(), batchSize)
@@ -50,10 +75,19 @@ class InboxBackfill(
                     delta = delta.copy(read = delta.read + 1)
                     if (senderFilter.accept(m.sms.senderHeader) != null) {
                         delta = delta.copy(accepted = delta.accepted + 1)
-                        when (pipeline.process(m.sms, ParseMode.BACKFILL)) {
+                        val outcome = try {
+                            pipeline.process(m.sms, ParseMode.BACKFILL)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w(TAG, "backfill message failed: ${e.javaClass.simpleName}")
+                            delta = delta.copy(failed = delta.failed + 1)
+                            null
+                        }
+                        when (outcome) {
                             is ParseOutcome.Parsed -> delta = delta.copy(parsed = delta.parsed + 1)
                             is ParseOutcome.Queued -> delta = delta.copy(queued = delta.queued + 1)
-                            is ParseOutcome.Ignored -> Unit
+                            is ParseOutcome.Ignored, null -> Unit
                         }
                     }
                     lastHandled = m.rowId
@@ -71,5 +105,6 @@ class InboxBackfill(
 
     companion object {
         const val DEFAULT_BATCH = 200
+        private const val TAG = "InboxBackfill"
     }
 }

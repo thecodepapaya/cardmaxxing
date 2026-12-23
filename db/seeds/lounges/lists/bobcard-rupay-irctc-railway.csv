@@ -1,7 +1,7 @@
-ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,note
-1,IRCTC Executive Lounge,Agra Cantonment Railway Station | Platform 1,railway,AGC,Agra Cantt,Agra,PF1,,,station code AGC assigned by us
-2,IRCTC Executive Lounge,Jaipur Railway Station | Platform 1,railway,JP,Jaipur Junction,Jaipur,PF1,,,station code JP assigned by us
-3,IRCTC Executive Lounge,New Delhi Railway Station | Platform 1,railway,NDLS,New Delhi Railway Station,New Delhi,PF1,,,"station code NDLS assigned by us; IRCTC's New Delhi FAQ (read 2026-12-23) says the PF-1 lounge is temporarily closed for maintenance from 20-Jan-26"
-4,IRCTC Executive Lounge,New Delhi Railway Station | Platform 16,railway,NDLS,New Delhi Railway Station,New Delhi,PF16,,,station code NDLS assigned by us
-5,IRCTC Executive Lounge,Kalupur Railway Station | Platform 1,railway,ADI,Ahmedabad Junction (Kalupur),Ahmedabad,PF1,,,station code ADI assigned by us
-6,IRCTC Executive Lounge,Sealdah Railway Station | Platform 1,railway,SDAH,Sealdah,Kolkata,PF1,,,station code SDAH assigned by us
+ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,inferred,note
+1,IRCTC Executive Lounge,Platform 1,railway,AGC,Agra Cantt,Agra,PF1,,,,station code AGC assigned by us
+2,IRCTC Executive Lounge,Platform 1,railway,JP,Jaipur Junction,Jaipur,PF1,,,,station code JP assigned by us
+3,IRCTC Executive Lounge,Platform 1,railway,NDLS,New Delhi Railway Station,New Delhi,PF1,,,,station code NDLS assigned by us; IRCTC's New Delhi FAQ (read 2026-12-23) says the PF-1 lounge is temporarily closed for maintenance from 20-Jan-26
+4,IRCTC Executive Lounge,Platform 16,railway,NDLS,New Delhi Railway Station,New Delhi,PF16,,,,station code NDLS assigned by us
+5,IRCTC Executive Lounge,Platform 1,railway,ADI,Ahmedabad Junction (Kalupur),Ahmedabad,PF1,,,,station code ADI assigned by us
+6,IRCTC Executive Lounge,Platform 1,railway,SDAH,Sealdah,Kolkata,PF1,,,,station code SDAH assigned by us

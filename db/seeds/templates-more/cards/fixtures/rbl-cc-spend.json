@@ -1,0 +1,70 @@
+{
+  "fixture_format": 1,
+  "name": "rbl-cc-spend",
+  "description": "RBL credit card spend with the limit glued to the date's full stop.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "rbl-cc-spend-v1",
+      "version": 1,
+      "senders": [
+        "RBLCRD",
+        "RBLBNK"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^INR ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) spent at (?<merchant>.+?) on RBL Bank credit card \\((?<card>[0-9]{4})\\) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\\.(?: ?AVL limit- ?INR ?(?<limit>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?))?",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "limit"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "RBL Bank credit card spend: 'INRX spent at MERCHANT on RBL Bank credit card (NNNN) on dd-mm-yyyy.AVL limit- INRY.' Also covers RBL co-brand cards that use the same RBL text."
+    }
+  ],
+  "sender": "BP-RBLCRD-S",
+  "received_at": "2026-11-02T14:10:00+05:30",
+  "sms": "INR1,470.08 spent at SAMPLE AGENCIES on RBL Bank credit card (2846) on 02-11-2026.AVL limit- INR38,529.92. Not you? Call 00000000000",
+  "expected": {
+    "canonical_text": "INR1,470.08 spent at SAMPLE AGENCIES on RBL Bank credit card (2846) on 02-11-2026.AVL limit- INR38,529.92. Not you? Call 00000000000",
+    "normalized_sender": "RBLCRD",
+    "attempts": [
+      {
+        "template_id": "rbl-cc-spend-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "rbl-cc-spend-v1",
+      "template_version": 1,
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 147008,
+        "available_limit": 3852992,
+        "card_last4": "2846",
+        "merchant": "SAMPLE AGENCIES",
+        "txn_date": "2026-11-02"
+      }
+    }
+  }
+}

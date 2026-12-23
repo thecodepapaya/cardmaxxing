@@ -2,6 +2,7 @@ package app.cccompare.android.ui.review
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.cccompare.android.ui.common.attempt
 import app.cccompare.android.ui.source.UiEnv
 import app.cccompare.core.model.RawSmsId
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,7 +25,7 @@ class ReviewViewModel(private val env: UiEnv) : ViewModel() {
     fun openPreview(id: RawSmsId) {
         viewModelScope.launch {
             val body = state.value.items.firstOrNull { it.id == id }?.body.orEmpty()
-            val r = s.scrubPreview(id)
+            val r = attempt { s.scrubPreview(id) }.getOrNull()
             preview.value = if (r == null) {
                 message.value = "Could not prepare a preview for this message"
                 null
@@ -44,24 +45,25 @@ class ReviewViewModel(private val env: UiEnv) : ViewModel() {
             return
         }
         viewModelScope.launch {
-            s.approveUpload(p.id)
+            val result = attempt { s.approveUpload(p.id) }
             preview.value = null
-            message.value = "Sent the scrubbed text; the message will be re-read when a template comes back"
+            message.value = result.fold(ReviewPresenter::uploadMessage) { "Could not send the scrubbed text; the message stays in review" }
         }
     }
 
     fun decline() {
         val p = preview.value ?: return
         viewModelScope.launch {
-            s.declineUpload(p.id)
+            attempt { s.declineUpload(p.id) }.onFailure { message.value = "Could not update the message; try again" }
             preview.value = null
         }
     }
 
     fun dismiss(id: RawSmsId) {
         viewModelScope.launch {
-            s.dismissReview(id)
-            if (preview.value?.id == id) preview.value = null
+            attempt { s.dismissReview(id) }
+                .onSuccess { if (preview.value?.id == id) preview.value = null }
+                .onFailure { message.value = "Could not dismiss the message; try again" }
         }
     }
 

@@ -84,21 +84,6 @@
       ]
     },
     {
-      "product_id": "hdfc-millennia-debit",
-      "field": "fees.annual_paise",
-      "value": 50000,
-      "verified": true,
-      "citations": [
-        {
-          "url": "https://www.hdfc.bank.in/debit-cards/millennia-debit-card",
-          "source_type": "issuer_page",
-          "tier": 2,
-          "page": null,
-          "quote": "Annual fee per Card ₹500 + applicable taxes"
-        }
-      ]
-    },
-    {
       "product_id": "au-ixigo-credit",
       "joining_paise": 0,
       "annual_paise": 0,
@@ -120,25 +105,126 @@
       "product_id": "icici-coral-rupay-credit",
       "programme_id": "icici-domestic-airport",
       "rule_series": "icici-coral-rupay-credit.dom-lounge",
-      "verified": true
+      "effective_from": null,
+      "effective_to": null,
+      "fact": {
+        "entity_type": "card_programme",
+        "entity_id": "icici-coral-rupay-credit:icici-domestic-airport",
+        "field": "rule_series",
+        "value": "icici-coral-rupay-credit.dom-lounge",
+        "effective_from": null,
+        "effective_to": null
+      },
+      "verified": true,
+      "verification_note": "Start date unknown (rendered as the open start).",
+      "citations": [
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/domestic_consolidated_lounge_list-1.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 7,
+          "quote": "ICICI bank Coral RuPay Credit Card"
+        }
+      ]
     },
     {
       "product_id": "icici-coral-rupay-credit",
       "programme_id": "icici-railway",
       "rule_series": "icici-coral-rupay-credit.railway-lounge",
-      "verified": true
+      "effective_from": null,
+      "effective_to": null,
+      "fact": {
+        "entity_type": "card_programme",
+        "entity_id": "icici-coral-rupay-credit:icici-railway",
+        "field": "rule_series",
+        "value": "icici-coral-rupay-credit.railway-lounge",
+        "effective_from": null,
+        "effective_to": null
+      },
+      "verified": true,
+      "verification_note": "Start date unknown. The list names the Coral card without a network, so it covers the RuPay variant.",
+      "citations": [
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/icici-assets/personal-banking/railway-lounge-programme.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 3,
+          "quote": "Railway lounge access is available to the following credit cards:"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/icici-assets/personal-banking/railway-lounge-programme.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 3,
+          "quote": "ICICI Bank Coral Credit Card"
+        }
+      ]
     },
     {
       "product_id": "hdfc-millennia-debit",
       "programme_id": "hdfc-debit-airport",
       "rule_series": "hdfc-millennia-debit.dom-lounge",
-      "verified": true
+      "effective_from": "2026-01-10",
+      "effective_to": null,
+      "fact": {
+        "entity_type": "card_programme",
+        "entity_id": "hdfc-millennia-debit:hdfc-debit-airport",
+        "field": "rule_series",
+        "value": "hdfc-millennia-debit.dom-lounge",
+        "effective_from": "2026-01-10",
+        "effective_to": null
+      },
+      "verified": true,
+      "verification_note": "Starts with the voucher programme (dom-lounge.v2). No programme is recorded for the swipe era (v1, to 9 Jan 2026), whose lounge list was not found.",
+      "citations": [
+        {
+          "url": "https://www.hdfc.bank.in/debit-cards/millennia-debit-card",
+          "source_type": "issuer_page",
+          "tier": 2,
+          "page": null,
+          "quote": "Yes, the Millennia Debit Card offers complimentary lounge access as one of its perks."
+        },
+        {
+          "url": "https://www.hdfc.bank.in/debit-cards/millennia-debit-card",
+          "source_type": "issuer_page",
+          "tier": 2,
+          "page": null,
+          "quote": "Click here for Airport-Lounge-Access-on-Debit-Cards"
+        }
+      ]
     },
     {
       "product_id": "axis-my-zone-credit",
       "programme_id": "axis-domestic-airport",
       "rule_series": "axis-my-zone-credit.dom-lounge",
-      "verified": true
+      "effective_from": "2024-05-01",
+      "effective_to": null,
+      "fact": {
+        "entity_type": "card_programme",
+        "entity_id": "axis-my-zone-credit:axis-domestic-airport",
+        "field": "rule_series",
+        "value": "axis-my-zone-credit.dom-lounge",
+        "effective_from": "2024-05-01",
+        "effective_to": null
+      },
+      "verified": true,
+      "verification_note": "Dated from the programme document's 1 May 2024 spend criteria, the same start as the rule series.",
+      "citations": [
+        {
+          "url": "https://www.axis.bank.in/docs/default-source/default-document-library/axis-bank-airport-lounge-access-program.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 1,
+          "quote": "Axis Bank My Zone Credit Card (1 complimentary lounge access per quarter)"
+        },
+        {
+          "url": "https://www.axis.bank.in/docs/default-source/default-document-library/axis-bank-airport-lounge-access-program.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": null,
+          "quote": "Effective 1st May 2024, access to domestic airport lounges is based on a minimum eligible spend of Rs. 50,000 in"
+        }
+      ]
     }
   ],
   "benefit_rules": [
@@ -1378,6 +1464,13 @@
           "tier": 2,
           "page": null,
           "quote": "Under the current process, customers who meet the quarterly spends criteria of Rs. 5,000 become eligible for the lounge benefits in the following quarter and can avail the benefits by swiping the physical debit card at the lounge."
+        },
+        {
+          "url": "https://www.hdfc.bank.in/debit-cards/millennia-debit-card",
+          "source_type": "issuer_page",
+          "tier": 2,
+          "page": null,
+          "quote": "Get 1 complimentary lounge visits per calendar quarter at select airports across India."
         }
       ]
     },
@@ -1884,14 +1977,15 @@
         "id": "icici-amazon-pay-credit.amazon-non-prime.v1",
         "series": "icici-amazon-pay-credit.amazon-non-prime",
         "product_id": "icici-amazon-pay-credit",
-        "benefit_type": "cashback",
-        "title": "3% back on Amazon.in (non-Prime)",
+        "benefit_type": "reward_rate",
+        "title": "3 points per Rs 100 on Amazon.in (non-Prime)",
         "period": "statement_cycle",
         "quota": null,
         "spend_gate": null,
         "earn": {
-          "unit": "paise",
-          "rate_bp": 300
+          "unit": "points",
+          "points": 3,
+          "per_spend_paise": 10000
         },
         "cap": null,
         "eligible_categories": [],
@@ -1911,14 +2005,15 @@
         "field": "rule",
         "value": {
           "product_id": "icici-amazon-pay-credit",
-          "benefit_type": "cashback",
-          "title": "3% back on Amazon.in (non-Prime)",
+          "benefit_type": "reward_rate",
+          "title": "3 points per Rs 100 on Amazon.in (non-Prime)",
           "period": "statement_cycle",
           "quota": null,
           "spend_gate": null,
           "earn": {
-            "unit": "paise",
-            "rate_bp": 300
+            "unit": "points",
+            "points": 3,
+            "per_spend_paise": 10000
           },
           "cap": null,
           "eligible_categories": [],
@@ -1934,8 +2029,15 @@
         "effective_to": null
       },
       "verified": true,
-      "verification_note": "Alternative to the amazon-prime series for card members without Prime.",
+      "verification_note": "The default of the two exclusive variants (see amazon-prime). Modelled in points per Rs 100, as the product page states it; the rupee value of a point is not stated, so no paise rate is claimed.",
       "citations": [
+        {
+          "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/amazon-pay-credit-card",
+          "source_type": "issuer_page",
+          "tier": 2,
+          "page": null,
+          "quote": "Earn Points on every ₹100 spend 5 Prime Member 3 Non- Prime Member"
+        },
         {
           "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/tc-for-amazon-pay-credit-card.pdf",
           "source_type": "issuer_document",
@@ -1950,14 +2052,15 @@
         "id": "icici-amazon-pay-credit.amazon-prime.v1",
         "series": "icici-amazon-pay-credit.amazon-prime",
         "product_id": "icici-amazon-pay-credit",
-        "benefit_type": "cashback",
-        "title": "5% back on Amazon.in (Prime members)",
+        "benefit_type": "reward_rate",
+        "title": "5 points per Rs 100 on Amazon.in (Prime members)",
         "period": "statement_cycle",
         "quota": null,
         "spend_gate": null,
         "earn": {
-          "unit": "paise",
-          "rate_bp": 500
+          "unit": "points",
+          "points": 5,
+          "per_spend_paise": 10000
         },
         "cap": null,
         "eligible_categories": [],
@@ -1977,14 +2080,15 @@
         "field": "rule",
         "value": {
           "product_id": "icici-amazon-pay-credit",
-          "benefit_type": "cashback",
-          "title": "5% back on Amazon.in (Prime members)",
+          "benefit_type": "reward_rate",
+          "title": "5 points per Rs 100 on Amazon.in (Prime members)",
           "period": "statement_cycle",
           "quota": null,
           "spend_gate": null,
           "earn": {
-            "unit": "paise",
-            "rate_bp": 500
+            "unit": "points",
+            "points": 5,
+            "per_spend_paise": 10000
           },
           "cap": null,
           "eligible_categories": [],
@@ -1999,9 +2103,16 @@
         "effective_from": null,
         "effective_to": null
       },
-      "verified": true,
-      "verification_note": "Applies only to Amazon Prime members; the non-Prime rate is the amazon-non-prime series. Keep exactly one of the two for a given user. Reward points are credited as Amazon Pay balance; 1 point = Rs 1 is assumed from the rate being stated as a percentage of the transaction amount.",
+      "verified": false,
+      "verification_note": "The figure is confirmed by the issuer, but this series is the Prime variant and excludes the amazon-non-prime series, which runs over the same dates. The catalog has no variant field (GAPS.md), so only the non-Prime series is seeded as verified. Mark this one verified, and the non-Prime one unverified, for a Prime member.",
       "citations": [
+        {
+          "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/amazon-pay-credit-card",
+          "source_type": "issuer_page",
+          "tier": 2,
+          "page": null,
+          "quote": "Earn Points on every ₹100 spend 5 Prime Member 3 Non- Prime Member"
+        },
         {
           "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/tc-for-amazon-pay-credit-card.pdf",
           "source_type": "issuer_document",
@@ -2082,14 +2193,15 @@
         "id": "icici-amazon-pay-credit.other-spends.v1",
         "series": "icici-amazon-pay-credit.other-spends",
         "product_id": "icici-amazon-pay-credit",
-        "benefit_type": "cashback",
-        "title": "1% back on other spends",
+        "benefit_type": "reward_rate",
+        "title": "1 point per Rs 100 on other spends",
         "period": "statement_cycle",
         "quota": null,
         "spend_gate": null,
         "earn": {
-          "unit": "paise",
-          "rate_bp": 100
+          "unit": "points",
+          "points": 1,
+          "per_spend_paise": 10000
         },
         "cap": null,
         "eligible_categories": [],
@@ -2114,14 +2226,15 @@
         "field": "rule",
         "value": {
           "product_id": "icici-amazon-pay-credit",
-          "benefit_type": "cashback",
-          "title": "1% back on other spends",
+          "benefit_type": "reward_rate",
+          "title": "1 point per Rs 100 on other spends",
           "period": "statement_cycle",
           "quota": null,
           "spend_gate": null,
           "earn": {
-            "unit": "paise",
-            "rate_bp": 100
+            "unit": "points",
+            "points": 1,
+            "per_spend_paise": 10000
           },
           "cap": null,
           "eligible_categories": [],
@@ -2142,8 +2255,15 @@
         "effective_to": null
       },
       "verified": true,
-      "verification_note": "The catalog cannot say 'every merchant except Amazon', so Amazon spend also matches this rule; the 2% rate on digitally fulfilled categories via Amazon Pay and the exclusion of international spend are not modelled. 'utilities' is excluded only outside Amazon; 'government' stands for tax payments.",
+      "verification_note": "The page states earn as points per Rs 100 (5 and 3 for what the terms call 5% and 3%), so the terms' '1% Reward Points' is 1 point per Rs 100. The catalog cannot say 'every merchant except Amazon', so Amazon spend also matches this rule; the 2% rate on digitally fulfilled categories via Amazon Pay and the exclusion of international spend are not modelled. 'utilities' is excluded only outside Amazon; 'government' stands for tax payments.",
       "citations": [
+        {
+          "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/amazon-pay-credit-card",
+          "source_type": "issuer_page",
+          "tier": 2,
+          "page": null,
+          "quote": "Unlimited reward points of 1% on all other spends"
+        },
         {
           "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/tc-for-amazon-pay-credit-card.pdf",
           "source_type": "issuer_document",
@@ -2217,8 +2337,8 @@
         "effective_from": null,
         "effective_to": null
       },
-      "verified": true,
-      "verification_note": "Primary cardholder only. Whether UPI spend counts toward the gate is not stated; true is assumed because the page says UPI spends earn reward points.",
+      "verified": false,
+      "verification_note": "Quota and threshold are confirmed by the issuer (primary cardholder only). Unverified because upi_spend_counts is assumed: the issuer does not say whether UPI spend counts toward the gate; true is assumed because UPI spends earn reward points.",
       "citations": [
         {
           "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/coral-credit-card",
@@ -2286,8 +2406,8 @@
         "effective_from": null,
         "effective_to": null
       },
-      "verified": true,
-      "verification_note": "The issuer says 'over Rs 1.5 lakh'; the engine treats the gate as 'at least'.",
+      "verified": false,
+      "verification_note": "Threshold confirmed by the issuer. Unverified because upi_spend_counts is assumed (the issuer does not say whether UPI spend counts toward the waiver), and the issuer says 'over Rs 1.5 lakh' while the engine's gate is 'at least'.",
       "citations": [
         {
           "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/coral-credit-card",
@@ -2414,8 +2534,8 @@
         "effective_from": null,
         "effective_to": null
       },
-      "verified": true,
-      "verification_note": "Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
+      "verified": false,
+      "verification_note": "Thresholds and points confirmed by the issuer. Unverified because upi_spend_counts is assumed: the issuer does not say whether UPI spend counts toward the milestones. Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
       "citations": [
         {
           "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/coral-credit-card",
@@ -2476,8 +2596,8 @@
         "effective_from": null,
         "effective_to": null
       },
-      "verified": true,
-      "verification_note": "Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
+      "verified": false,
+      "verification_note": "Thresholds and points confirmed by the issuer. Unverified because upi_spend_counts is assumed: the issuer does not say whether UPI spend counts toward the milestones. Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
       "citations": [
         {
           "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/coral-credit-card",
@@ -2538,8 +2658,8 @@
         "effective_from": null,
         "effective_to": null
       },
-      "verified": true,
-      "verification_note": "Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
+      "verified": false,
+      "verification_note": "Thresholds and points confirmed by the issuer. Unverified because upi_spend_counts is assumed: the issuer does not say whether UPI spend counts toward the milestones. Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
       "citations": [
         {
           "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/coral-credit-card",
@@ -2600,8 +2720,8 @@
         "effective_from": null,
         "effective_to": null
       },
-      "verified": true,
-      "verification_note": "Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
+      "verified": false,
+      "verification_note": "Thresholds and points confirmed by the issuer. Unverified because upi_spend_counts is assumed: the issuer does not say whether UPI spend counts toward the milestones. Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
       "citations": [
         {
           "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/coral-credit-card",
@@ -2662,8 +2782,8 @@
         "effective_from": null,
         "effective_to": null
       },
-      "verified": true,
-      "verification_note": "Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
+      "verified": false,
+      "verification_note": "Thresholds and points confirmed by the issuer. Unverified because upi_spend_counts is assumed: the issuer does not say whether UPI spend counts toward the milestones. Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
       "citations": [
         {
           "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/coral-credit-card",
@@ -2724,8 +2844,8 @@
         "effective_from": null,
         "effective_to": null
       },
-      "verified": true,
-      "verification_note": "Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
+      "verified": false,
+      "verification_note": "Thresholds and points confirmed by the issuer. Unverified because upi_spend_counts is assumed: the issuer does not say whether UPI spend counts toward the milestones. Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
       "citations": [
         {
           "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/coral-credit-card",
@@ -2786,8 +2906,8 @@
         "effective_from": null,
         "effective_to": null
       },
-      "verified": true,
-      "verification_note": "Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
+      "verified": false,
+      "verification_note": "Thresholds and points confirmed by the issuer. Unverified because upi_spend_counts is assumed: the issuer does not say whether UPI spend counts toward the milestones. Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
       "citations": [
         {
           "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/coral-credit-card",
@@ -2848,8 +2968,8 @@
         "effective_from": null,
         "effective_to": null
       },
-      "verified": true,
-      "verification_note": "Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
+      "verified": false,
+      "verification_note": "Thresholds and points confirmed by the issuer. Unverified because upi_spend_counts is assumed: the issuer does not say whether UPI spend counts toward the milestones. Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
       "citations": [
         {
           "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/coral-credit-card",
@@ -2910,8 +3030,8 @@
         "effective_from": null,
         "effective_to": null
       },
-      "verified": true,
-      "verification_note": "Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
+      "verified": false,
+      "verification_note": "Thresholds and points confirmed by the issuer. Unverified because upi_spend_counts is assumed: the issuer does not say whether UPI spend counts toward the milestones. Expanded from the stepped milestone: 2,000 points at Rs 2 lakh, then 1,000 per further Rs 1 lakh, up to 10,000 points a card year.",
       "citations": [
         {
           "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/coral-credit-card",
@@ -2980,11 +3100,88 @@
     },
     {
       "rule": {
+        "id": "icici-coral-rupay-credit.reward-points-utility.v1",
+        "series": "icici-coral-rupay-credit.reward-points-utility",
+        "product_id": "icici-coral-rupay-credit",
+        "benefit_type": "reward_rate",
+        "title": "1 reward point per Rs 100 on utilities and insurance",
+        "period": "statement_cycle",
+        "quota": null,
+        "spend_gate": null,
+        "earn": {
+          "unit": "points",
+          "points": 1,
+          "per_spend_paise": 10000
+        },
+        "cap": null,
+        "eligible_categories": [
+          "insurance",
+          "utilities"
+        ],
+        "eligible_merchants": [],
+        "excluded_categories": [],
+        "upi_spend_counts": true,
+        "delivery": "reward_points",
+        "reward_description": null,
+        "effective_from": null,
+        "effective_to": null
+      },
+      "fact": {
+        "entity_type": "benefit_rule",
+        "entity_id": "icici-coral-rupay-credit.reward-points-utility",
+        "field": "rule",
+        "value": {
+          "product_id": "icici-coral-rupay-credit",
+          "benefit_type": "reward_rate",
+          "title": "1 reward point per Rs 100 on utilities and insurance",
+          "period": "statement_cycle",
+          "quota": null,
+          "spend_gate": null,
+          "earn": {
+            "unit": "points",
+            "points": 1,
+            "per_spend_paise": 10000
+          },
+          "cap": null,
+          "eligible_categories": [
+            "insurance",
+            "utilities"
+          ],
+          "eligible_merchants": [],
+          "excluded_categories": [],
+          "upi_spend_counts": true,
+          "delivery": "reward_points",
+          "reward_description": null
+        },
+        "effective_from": null,
+        "effective_to": null
+      },
+      "verified": true,
+      "verification_note": null,
+      "citations": [
+        {
+          "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/coral-credit-card",
+          "source_type": "issuer_page",
+          "tier": 2,
+          "page": null,
+          "quote": "Earn Points on every ₹100 spend 2 On Retail Spend 1 On Utility and Insurance Spend"
+        },
+        {
+          "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/rupay-credit-card",
+          "source_type": "issuer_page",
+          "tier": 2,
+          "page": null,
+          "quote": "UPI spends earn reward points as per the reward structure of your Card variant."
+        }
+      ]
+    },
+    {
+      "rule": {
         "id": "icici-coral-rupay-credit.reward-points.v1",
         "series": "icici-coral-rupay-credit.reward-points",
         "product_id": "icici-coral-rupay-credit",
         "benefit_type": "reward_rate",
-        "title": "2 reward points per Rs 100 (domestic)",
+        "title": "2 reward points per Rs 100 on retail spend",
         "period": "statement_cycle",
         "quota": null,
         "spend_gate": null,
@@ -2996,7 +3193,10 @@
         "cap": null,
         "eligible_categories": [],
         "eligible_merchants": [],
-        "excluded_categories": [],
+        "excluded_categories": [
+          "insurance",
+          "utilities"
+        ],
         "upi_spend_counts": true,
         "delivery": "reward_points",
         "reward_description": null,
@@ -3010,7 +3210,7 @@
         "value": {
           "product_id": "icici-coral-rupay-credit",
           "benefit_type": "reward_rate",
-          "title": "2 reward points per Rs 100 (domestic)",
+          "title": "2 reward points per Rs 100 on retail spend",
           "period": "statement_cycle",
           "quota": null,
           "spend_gate": null,
@@ -3022,7 +3222,10 @@
           "cap": null,
           "eligible_categories": [],
           "eligible_merchants": [],
-          "excluded_categories": [],
+          "excluded_categories": [
+            "insurance",
+            "utilities"
+          ],
           "upi_spend_counts": true,
           "delivery": "reward_points",
           "reward_description": null
@@ -3031,14 +3234,14 @@
         "effective_to": null
       },
       "verified": true,
-      "verification_note": "International spend earns 4 points per Rs 100; the catalog cannot tell domestic from international spend, so only the domestic rate is modelled. Category exclusions were not found.",
+      "verification_note": "Retail spend: everything except utilities and insurance, which earn 1 point (reward-points-utility). The catalog cannot tell domestic from international spend, so no international rate is modelled.",
       "citations": [
         {
           "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/coral-credit-card",
           "source_type": "issuer_page",
           "tier": 2,
           "page": null,
-          "quote": "Earn Points on every ₹100 spend"
+          "quote": "Earn Points on every ₹100 spend 2 On Retail Spend"
         },
         {
           "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/rupay-credit-card",
@@ -3046,6 +3249,29 @@
           "tier": 2,
           "page": null,
           "quote": "UPI spends earn reward points as per the reward structure of your Card variant."
+        }
+      ]
+    }
+  ],
+  "product_networks": [
+    {
+      "product_id": "hsbc-advance-debit",
+      "network": "visa",
+      "verification_note": "user-cards.md leaves the network blank. HSBC India's debit card page, which covers Advance Platinum Debit cardholders, describes HSBC debit cards as Visa cards. (The Visa Platinum and RuPay Platinum cards on that page are credit cards, in the site menu.)",
+      "citations": [
+        {
+          "url": "https://www.hsbc.bank.in/accounts/products/debit-card/",
+          "source_type": "issuer_page",
+          "tier": 2,
+          "page": null,
+          "quote": "Your HSBC debit card can be used as an ATM card at any HSBC or Visa / Plus ATM across the world"
+        },
+        {
+          "url": "https://www.hsbc.bank.in/accounts/products/debit-card/",
+          "source_type": "issuer_page",
+          "tier": 2,
+          "page": null,
+          "quote": "on behalf of Advance Platinum Debit Cardholders"
         }
       ]
     }

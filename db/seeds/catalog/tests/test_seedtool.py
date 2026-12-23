@@ -107,6 +107,73 @@ def test_card_programme_must_point_at_a_lounge_series(seed):
     assert any("not a lounge series" in e for e in errors_of(bad))
 
 
+def test_verified_card_programme_needs_a_citation(seed):
+    bad = copy.deepcopy(seed)
+    bad["card_programmes"][0]["citations"] = []
+    assert any("card programme" in e and "citation" in e for e in errors_of(bad))
+
+
+def test_card_programme_dates_are_required_and_checked(seed):
+    bad = copy.deepcopy(seed)
+    del bad["card_programmes"][0]["effective_to"]
+    bad["card_programmes"][1]["effective_from"] = "2026-13-01"
+    errs = errors_of(bad)
+    assert any("effective_from and effective_to are required" in e for e in errs)
+    assert any("bad date" in e for e in errs)
+
+
+def test_card_programmes_render_to_the_snapshot_shape(seed):
+    sources = {s["key"]: s for s in seed["sources"]}
+    validator = seedtool._rule_schema_validator("card_programme")
+    for cp in seed["card_programmes"]:
+        assert cp["citations"], cp
+        validator.validate(seedtool.card_programme_shaped(cp, sources))
+
+
+def test_partial_fee_facts_are_rejected(seed):
+    bad = copy.deepcopy(seed)
+    next(p for p in bad["products"] if p["id"] == "hdfc-millennia-debit")["fee_facts"] = [
+        {"field": "fees.annual_paise", "value": 50000, "verified": True, "citations": []}]
+    assert any("fee_facts" in e for e in errors_of(bad))
+
+
+def test_exclusive_amazon_variants_are_not_both_verified(seed):
+    verified = {r["rule"]["series"] for r in seed["benefit_rules"] if r["verified"]}
+    assert "icici-amazon-pay-credit.amazon-non-prime" in verified
+    assert "icici-amazon-pay-credit.amazon-prime" not in verified
+
+
+def test_coral_earns_less_on_utilities_and_insurance(seed):
+    retail = rule(seed, "icici-coral-rupay-credit.reward-points.v1")["rule"]
+    utility = rule(seed, "icici-coral-rupay-credit.reward-points-utility.v1")["rule"]
+    assert retail["earn"]["points"] == 2 and set(retail["excluded_categories"]) == {"utilities", "insurance"}
+    assert utility["earn"]["points"] == 1 and set(utility["eligible_categories"]) == {"utilities", "insurance"}
+
+
+def test_every_verified_figure_appears_in_a_quote(seed):
+    """D38 for the seed itself: a verified earn rate or quota must appear literally in a quote."""
+    for entry in seed["benefit_rules"]:
+        if not entry["verified"]:
+            continue
+        r = entry["rule"]
+        quotes = " ".join(c["quote"] for c in entry["citations"])
+        figures = []
+        if r["earn"] and r["earn"]["unit"] == "points":
+            figures.append(str(r["earn"]["points"]))
+        if r["earn"] and r["earn"]["unit"] == "paise":
+            figures.append(f"{r['earn']['rate_bp'] / 100:g}%")
+        if r["quota"] is not None:
+            figures.append(str(r["quota"]))
+        for fig in figures:
+            assert fig in quotes, (r["id"], fig)
+
+
+def test_record_names_match_the_runner_convention():
+    assert seedtool.record_name("0100_catalog_spend_categories.sql") == "seed:catalog/0100_catalog_spend_categories"
+    # Catalog records must sort before the lounge seed, which relies on rupay-lounge and priority-pass.
+    assert seedtool.record_name(seedtool.SQL_FILES[-1]) < "seed:lounges/"
+
+
 def test_sql_literals_escape_quotes():
     assert seedtool.q("Rs 1,000 O'Brien") == "'Rs 1,000 O''Brien'"
     assert seedtool.q(None) == "NULL"
@@ -124,17 +191,44 @@ def test_no_digit_runs_that_look_like_card_numbers(seed):
 DB_URL = os.environ.get("SEED_TEST_DATABASE_URL")
 
 
+@pytest.fixture()
+def fresh_db_url():
+    """A new database on the test server with db/migrations applied and nothing seeded."""
+    import uuid
+
+    import psycopg
+    from psycopg import conninfo, sql
+
+    name = f"seedtest_{uuid.uuid4().hex[:12]}"
+    with psycopg.connect(DB_URL, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+    url = conninfo.make_conninfo(DB_URL, dbname=name)
+    try:
+        with psycopg.connect(url) as conn:
+            for mig in sorted((seedtool.REPO / "db" / "migrations").glob("*.sql")):
+                conn.execute(mig.read_text(encoding="utf-8"))
+            conn.commit()
+        yield url
+    finally:
+        with psycopg.connect(DB_URL, autocommit=True) as admin:
+            admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
+
+
 @pytest.mark.skipif(not DB_URL, reason="SEED_TEST_DATABASE_URL not set")
-def test_load_into_migrated_database_is_idempotent(seed):
+def test_load_into_migrated_database_is_idempotent(seed, fresh_db_url):
     import psycopg
 
-    first = seedtool.load(DB_URL, seed)
-    second = seedtool.load(DB_URL, seed)
-    assert set(first) == set(seedtool.SQL_FILES)
-    assert all(v == 0 for v in second.values())
-    with psycopg.connect(DB_URL) as conn:
-        n_products = conn.execute("SELECT count(*) FROM card_products").fetchone()[0]
-        assert n_products >= len(seed["products"])
+    with psycopg.connect(fresh_db_url) as conn:
+        assert conn.execute("SELECT count(*) FROM card_products").fetchone()[0] == 0
+    first = seedtool.load(fresh_db_url, seed)
+    second = seedtool.load(fresh_db_url, seed)
+    assert list(first) == seedtool.SQL_FILES
+    assert all(v == 1 for v in first.values()), first
+    assert all(v == 0 for v in second.values()), second
+    with psycopg.connect(fresh_db_url) as conn:
+        records = {r[0] for r in conn.execute("SELECT name FROM schema_migrations WHERE name LIKE 'seed:%'")}
+        assert records == {seedtool.record_name(n) for n in seedtool.SQL_FILES}
+        assert conn.execute("SELECT count(*) FROM card_products").fetchone()[0] == len(seed["products"])
         tiers = dict(conn.execute(
             "SELECT url, tier FROM sources WHERE url = ANY(%s)", ([s["url"] for s in seed["sources"]],)).fetchall())
         assert len(tiers) == len(seed["sources"])

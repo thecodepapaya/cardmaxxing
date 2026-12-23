@@ -54,6 +54,9 @@ class SmsModule(
     val cursor = PrefsBackfillCursorStore(appContext)
     val queries: BacklogQueries = RepositoryBacklogQueries(data)
 
+    /** Messages the receiver or a consent retry is processing; the charging batch skips them. */
+    val inFlight = InFlightIds()
+
     val corePipeline = DefaultParsePipeline(
         senderFilter = senders.filter,
         templateEngine = engine,
@@ -73,21 +76,36 @@ class SmsModule(
 
     val derived = DerivedViewsRefresher(RepositoryDerivedStore(data), DefaultUpiDeduplicator(), DefaultBalanceTracker())
 
-    val ingestion = SmsIngestion(senders.filter, pipeline, derived, gatedConsent) { id ->
-        queries.raw(id)?.let { scrubber.scrub(engine.canonicalText(it.body)).scrubbedText }
-    }
+    val ingestion = SmsIngestion(
+        senderFilter = senders.filter,
+        pipeline = pipeline,
+        derived = derived,
+        consent = gatedConsent,
+        scrubbedPreview = { id -> queries.raw(id)?.let { scrubber.scrub(engine.canonicalText(it.body)).scrubbedText } },
+        inFlight = inFlight,
+    )
 
-    val backfill = InboxBackfill(ContentResolverInboxReader(appContext.contentResolver), senders.filter, pipeline, cursor, derived)
-    val backlog = SmsBacklogProcessor(pipeline, queries, backfill, derived)
+    val backfill = InboxBackfill(
+        ContentResolverInboxReader(appContext.contentResolver),
+        senders.filter,
+        pipeline,
+        cursor,
+        derived,
+        acceptedSenderKeys = senders::acceptedSenderKeys,
+    )
+    val backlog = SmsBacklogProcessor(pipeline, queries, backfill, derived, inFlight = inFlight)
 
-    /** Messages the receiver just got. */
-    suspend fun onArrival(messages: List<IncomingSms>): List<ParseOutcome> {
+    /** Messages the receiver just got. [ArrivalResult.failed] > 0 means a batch run should follow. */
+    suspend fun onArrival(messages: List<IncomingSms>): ArrivalResult {
         senders.refresh()
         return ingestion.onArrival(messages)
     }
 
-    /** Inbox backfill (templates only; slow stages deferred). Needs READ_SMS. */
-    suspend fun runBackfill(shouldStop: () -> Boolean, onBatch: suspend (BackfillStats) -> Unit): BackfillStats {
+    /**
+     * Inbox backfill (templates only; slow stages deferred). Needs READ_SMS. Null when no sender registry is loaded
+     * yet (no catalog installed, or its snapshot failed to load): nothing was read and the caller should retry later.
+     */
+    suspend fun runBackfill(shouldStop: () -> Boolean, onBatch: suspend (BackfillStats) -> Unit): BackfillStats? {
         senders.refresh()
         return backfill.run(shouldStop, onBatch)
     }

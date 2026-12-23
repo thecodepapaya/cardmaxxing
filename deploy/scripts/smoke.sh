@@ -25,7 +25,23 @@ pass() { printf 'PASS  %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*"; FAILS=$((FAILS + 1)); }
 step() { printf '\n== %s\n' "$*"; }
 
-free_port() { python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()'; }
+# A random port outside the OS ephemeral range that is free on all interfaces
+# (Docker binds 0.0.0.0 for caddy), not already handed out by this script.
+USED_PORTS=" "
+free_port() {
+  local p
+  while :; do
+    p="$(python3 -c 'import random,socket
+p=random.randint(20000,29999)
+for a in ("0.0.0.0","127.0.0.1"):
+    s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 0)
+    try: s.bind((a,p))
+    except OSError: p=0
+    finally: s.close()
+print(p)')"
+    if [ "$p" != 0 ] && [[ "$USED_PORTS" != *" $p "* ]]; then USED_PORTS="$USED_PORTS$p "; echo "$p"; return; fi
+  done
+}
 
 DC=(docker compose -p "$PROJECT" -f deploy/docker-compose.yml -f deploy/compose.smoke.yml --env-file "$ENV_FILE")
 
@@ -44,12 +60,16 @@ trap cleanup EXIT
 step "build images"
 docker build -q -f deploy/api.Dockerfile -t cardcatalog-api:latest . >/dev/null
 docker build -q -f deploy/scraper.Dockerfile -t cardcatalog-scraper:latest . >/dev/null
+docker build -q -f deploy/api.Dockerfile --target seeds-export --output "type=local,dest=$WORK/seeds" . >/dev/null
 pass "cardcatalog-api:latest and cardcatalog-scraper:latest built"
 
 step "throwaway settings"
 KEY_JSON="$(docker run --rm cardcatalog-scraper:latest keygen --key-id smoke-local)"
 key_field() { printf '%s' "$KEY_JSON" | python3 -c "import json,sys;print(json.load(sys.stdin)['$1'])"; }
-PUBLIC_PORT="$(free_port)"; REVIEW_PORT="$(free_port)"; HTTP_PORT="$(free_port)"; HTTPS_PORT="$(free_port)"
+free_port >"$WORK/p"; PUBLIC_PORT="$(cat "$WORK/p")"
+free_port >"$WORK/p"; REVIEW_PORT="$(cat "$WORK/p")"
+free_port >"$WORK/p"; HTTP_PORT="$(cat "$WORK/p")"
+free_port >"$WORK/p"; HTTPS_PORT="$(cat "$WORK/p")"
 APP_TOKEN="$(openssl rand -hex 24)"
 umask 077
 cat >"$ENV_FILE" <<EOF
@@ -84,9 +104,15 @@ http_code() { curl -s -o /dev/null -w '%{http_code}' "$@" || true; }
 step "migrations and seeds"
 APPLIED="$(psql_q -c "SELECT name FROM schema_migrations ORDER BY name")"
 printf '%s\n' "$APPLIED" | sed 's/^/      /'
-printf '%s\n' "$APPLIED" | grep -qx '0001_init' && pass "0001_init applied" || fail "0001_init not applied"
-for pat in 'seed:10_catalog_' 'seed:20_lounges_' 'seed:40_templates-more-banks_'; do
-  printf '%s\n' "$APPLIED" | grep -q "^$pat" && pass "seed $pat* applied" || fail "seed $pat* not applied"
+for f in db/migrations/*.sql; do
+  n="$(basename "$f" .sql)"
+  printf '%s\n' "$APPLIED" | grep -qx "$n" && pass "migration $n applied" || fail "migration $n not applied"
+done
+# The seed files baked into the API image (flattened by the seeds stage of api.Dockerfile).
+SEEDS="$(ls -1 "$WORK/seeds")"
+[ -n "$SEEDS" ] || fail "no seed files in the image"
+for f in $SEEDS; do
+  printf '%s\n' "$APPLIED" | grep -qx "seed:${f%.sql}" && pass "seed $f applied" || fail "seed $f not applied"
 done
 for t in issuers card_products spend_categories lounge_programmes sources lounges senders sms_templates; do
   n="$(psql_q -c "SELECT count(*) FROM $t")"

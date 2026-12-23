@@ -342,7 +342,14 @@ func (lib *library) sql() []byte {
 -- sms_templates.version is assigned by the sms_templates_versioning trigger.
 
 `)
-	b.WriteString("INSERT INTO issuers (id, name, short_name) VALUES\n")
+	b.WriteString(`-- Issuers are inserted only when no issuer with the same id exists and none
+-- carries this name as its name or short name, so an issuer seeded earlier
+-- (catalog or db/seeds/templates) under another id wins. Names use the short
+-- form of db/seeds/templates/senders.json ("Federal Bank", not the legal name).
+INSERT INTO issuers (id, name, short_name)
+SELECT v.id, v.name, v.short_name
+  FROM (VALUES
+`)
 	for i, is := range lib.registry.Issuers {
 		sep := ","
 		if i == len(lib.registry.Issuers)-1 {
@@ -350,16 +357,23 @@ func (lib *library) sql() []byte {
 		}
 		fmt.Fprintf(&b, "    (%s, %s, %s)%s\n", sqlString(is.ID), sqlString(is.Name), sqlString(is.ShortName), sep)
 	}
-	b.WriteString("ON CONFLICT DO NOTHING;\n\n")
+	b.WriteString(`  ) AS v(id, name, short_name)
+ WHERE NOT EXISTS (SELECT 1 FROM issuers i
+                    WHERE i.id = v.id OR lower(i.name) = lower(v.name) OR lower(i.short_name) = lower(v.name))
+ON CONFLICT DO NOTHING;
+
+`)
 
 	names := map[string]string{}
 	for _, is := range lib.registry.Issuers {
 		names[is.ID] = is.Name
 	}
-	b.WriteString(`-- An issuer seeded elsewhere under another id but the same name wins.
+	b.WriteString(`-- A sender's issuer resolves by id first, then by name, then by short name.
 INSERT INTO senders (id, issuer_id, display_name, kind)
 SELECT v.id,
-       coalesce((SELECT i.id FROM issuers i WHERE lower(i.name) = lower(v.issuer_name) ORDER BY i.id LIMIT 1), v.issuer_id),
+       (SELECT i.id FROM issuers i
+         WHERE i.id = v.issuer_id OR lower(i.name) = lower(v.issuer_name) OR lower(i.short_name) = lower(v.issuer_name)
+         ORDER BY (i.id = v.issuer_id) DESC, (lower(i.name) = lower(v.issuer_name)) DESC, i.id LIMIT 1),
        v.display_name, v.kind
   FROM (VALUES
 `)

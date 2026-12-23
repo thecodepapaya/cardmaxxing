@@ -1,6 +1,6 @@
-ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,note
-1,Refreshing Lounge,Asansol | Platform 5,railway,ASN,Asansol Junction,Asansol,PF5,,,station code ASN assigned by us
-2,Beverage Lounge,Asansol | Platform 5,railway,ASN,Asansol Junction,Asansol,PF5,,,station code ASN assigned by us
-3,Premium Lounge,Asansol | Platform 2,railway,ASN,Asansol Junction,Asansol,PF2,,,station code ASN assigned by us
-6,IRCTC Executive Lounge,Jaipur | Platform 1,railway,JP,Jaipur Junction,Jaipur,PF1,,,station code JP assigned by us
-8,IRCTC Executive Lounge,Madurai | Platform 1,railway,MDU,Madurai Junction,Madurai,PF1,,,station code MDU assigned by us
+ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,inferred,note
+1,Refreshing Lounge,Platform 5,railway,ASN,Asansol Junction,Asansol,PF5,,,,station code ASN assigned by us
+2,Beverage Lounge,Platform 5,railway,ASN,Asansol Junction,Asansol,PF5,,,,station code ASN assigned by us
+3,Premium Lounge,Platform 2,railway,ASN,Asansol Junction,Asansol,PF2,,,,station code ASN assigned by us
+6,IRCTC Executive Lounge,Platform 1,railway,JP,Jaipur Junction,Jaipur,PF1,,,,station code JP assigned by us
+8,IRCTC Executive Lounge,Platform 1,railway,MDU,Madurai Junction,Madurai,PF1,,,,station code MDU assigned by us

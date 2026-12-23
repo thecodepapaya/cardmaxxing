@@ -1,6 +1,6 @@
-ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,note
-Delhi,Executive lounge,"Platform No. 16, New Station Building, Ajmeri Gate side, New Delhi Railway Station",railway,NDLS,New Delhi Railway Station,New Delhi,PF16,,IRCTC Executive Lounge,IRCTC operates the executive lounge at New Delhi Platform 16 (IRCTC press release); station code NDLS assigned by us
-Jaipur,Executive lounge,"Platform no. 1, Near 1st Class Waiting Room at Jaipur Jn Railway Station",railway,JP,Jaipur Junction,Jaipur,PF1,,IRCTC Executive Lounge,station code JP assigned by us
-Agra,Executive lounge,"Platform no. 1 at Agra Cantt, Near Second Class Waiting Room",railway,AGC,Agra Cantt,Agra,PF1,,IRCTC Executive Lounge,station code AGC assigned by us
-Ahmedabad,Executive lounge,"Platform No-1, Ahmedabad Railway Station",railway,ADI,Ahmedabad Junction (Kalupur),Ahmedabad,PF1,,IRCTC Executive Lounge,station code ADI assigned by us
-Madurai,Executive lounge,"Madurai Railway Junction, Railway Junction Road, Madurai Main",railway,MDU,Madurai Junction,Madurai,PF1,,IRCTC Executive Lounge,"platform not stated in this list; the RBL list gives Platform 1 for the Madurai IRCTC Executive Lounge; station code MDU assigned by us"
+ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,inferred,note
+Delhi,Executive lounge,"Platform No. 16, New Station Building, Ajmeri Gate side, New Delhi Railway Station",railway,NDLS,New Delhi Railway Station,New Delhi,PF16,,IRCTC Executive Lounge,name,IRCTC operates the executive lounge at New Delhi Platform 16 (IRCTC press release); station code NDLS assigned by us
+Jaipur,Executive lounge,"Platform no. 1, Near 1st Class Waiting Room at Jaipur Jn Railway Station",railway,JP,Jaipur Junction,Jaipur,PF1,,IRCTC Executive Lounge,name,station code JP assigned by us
+Agra,Executive lounge,"Platform no. 1 at Agra Cantt, Near Second Class Waiting Room",railway,AGC,Agra Cantt,Agra,PF1,,IRCTC Executive Lounge,name,station code AGC assigned by us
+Ahmedabad,Executive lounge,"Platform No-1, Ahmedabad Railway Station",railway,ADI,Ahmedabad Junction (Kalupur),Ahmedabad,PF1,,IRCTC Executive Lounge,name,station code ADI assigned by us
+Madurai,Executive lounge,"Madurai Railway Junction, Railway Junction Road, Madurai Main",railway,MDU,Madurai Junction,Madurai,PF1,,IRCTC Executive Lounge,name;terminal,platform not stated in this list; the RBL list gives Platform 1 for the Madurai IRCTC Executive Lounge; station code MDU assigned by us

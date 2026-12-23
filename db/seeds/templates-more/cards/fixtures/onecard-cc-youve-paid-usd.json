@@ -1,0 +1,64 @@
+{
+  "fixture_format": 1,
+  "name": "onecard-cc-youve-paid-usd",
+  "description": "OneCard foreign currency spend on a different partner bank's card.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "onecard-cc-youve-spent-v1",
+      "version": 1,
+      "senders": [
+        "ONECRD"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^(?:[^!]{1,40}! )?You[’']ve (?:spent|paid) (?<cur>Rs\\.?|INR|[A-Z]{3}) ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) at (?<merchant>.+?) with your [A-Za-z][A-Za-z ]{0,40}? One Credit Card (?:ending in )?[Xx]{2,4}(?<card>[0-9]{4})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "currency": {
+          "group": "cur"
+        },
+        "merchant": {
+          "group": "merchant"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "OneCard spend: '[Catchphrase! ]You've spent Rs. X at MERCHANT with your <partner bank> One Credit Card ending in XXNNNN', and the foreign-currency form 'You've paid USD X at ...'."
+    }
+  ],
+  "sender": "CP-ONECRD-S",
+  "received_at": "2026-12-04T02:30:00+05:30",
+  "sms": "You've paid USD 42.50 at OffshoreVendor Pte. Ltd. with your Federal Bank One Credit Card ending in XX5521 and earned reward points! To dispute this payment, visit: https://example.invalid/z",
+  "expected": {
+    "canonical_text": "You've paid USD 42.50 at OffshoreVendor Pte. Ltd. with your Federal Bank One Credit Card ending in XX5521 and earned reward points! To dispute this payment, visit: https://example.invalid/z",
+    "normalized_sender": "ONECRD",
+    "attempts": [
+      {
+        "template_id": "onecard-cc-youve-spent-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "onecard-cc-youve-spent-v1",
+      "template_version": 1,
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 4250,
+        "card_last4": "5521",
+        "currency": "USD",
+        "merchant": "OffshoreVendor Pte. Ltd."
+      }
+    }
+  }
+}

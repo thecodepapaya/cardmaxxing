@@ -44,9 +44,9 @@
   "mode": "new",
   "sender": "VM-PNBSMS-S",
   "received_at": "2026-12-07T17:30:00+05:30",
-  "sms": "Ac XX4417 Debited by INR 640.00 thru Debitcard XXXX8812 at ACME STORE on 07-12-2026. Aval Bal INR 17700.55-PNB",
+  "sms": "Ac XX6630 Debited by INR 585.00 thru Debitcard XXXX4069 at ACME STORE on 07-12-2026. Aval Bal INR 16335.45-PNB",
   "expected": {
-    "canonical_text": "Ac XX4417 Debited by INR 640.00 thru Debitcard XXXX8812 at ACME STORE on 07-12-2026. Aval Bal INR 17700.55-PNB",
+    "canonical_text": "Ac XX6630 Debited by INR 585.00 thru Debitcard XXXX4069 at ACME STORE on 07-12-2026. Aval Bal INR 16335.45-PNB",
     "normalized_sender": "PNBSMS",
     "attempts": [
       {
@@ -62,10 +62,10 @@
       "rail": "card",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "4417",
-        "amount": 64000,
-        "available_balance": 1770055,
-        "card_last4": "8812",
+        "account_suffix": "6630",
+        "amount": 58500,
+        "available_balance": 1633545,
+        "card_last4": "4069",
         "merchant": "ACME STORE",
         "txn_date": "2026-12-07"
       }

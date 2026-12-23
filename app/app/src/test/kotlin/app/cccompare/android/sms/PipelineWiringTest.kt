@@ -120,7 +120,7 @@ class PipelineWiringTest {
 
     @Test
     fun `a template match on arrival stores the raw sms with its parser version, creates the card and its event`() = runTest {
-        val out = ingestion.onArrival(listOf(incoming(MATCHING_BODY)))
+        val out = ingestion.onArrival(listOf(incoming(MATCHING_BODY))).outcomes
         val parsed = out.single() as ParseOutcome.Parsed
         assertEquals(ParsedBy.TEMPLATE, parsed.by)
 
@@ -163,8 +163,8 @@ class PipelineWiringTest {
     @Test
     fun `backfill defers the llm, then the charging batch runs it`() = runTest {
         val cursor = MemoryCursor()
-        val backfill = InboxBackfill(FakeInbox(listOf(InboxMessage(1, incoming(UNMATCHED_BODY)))), senderFilter(), pipeline, cursor, derived)
-        val stats = backfill.run()
+        val backfill = InboxBackfill(FakeInbox(listOf(InboxMessage(1, incoming(UNMATCHED_BODY)))), senderFilter(), pipeline, cursor, derived, { ACCEPTED_KEYS })
+        val stats = backfill.run()!!
 
         assertEquals(1, stats.queued)
         assertEquals(0, llm.extractCalls)
@@ -208,7 +208,7 @@ class PipelineWiringTest {
             raws.raws[id]?.let { scrubber.scrub(engine.canonicalText(it.body)).scrubbedText }
         }
 
-        val queued = ing.onArrival(listOf(incoming(UNMATCHED_BODY))).single() as ParseOutcome.Queued
+        val queued = ing.onArrival(listOf(incoming(UNMATCHED_BODY))).outcomes.single() as ParseOutcome.Queued
         assertEquals(ReviewReason.AWAITING_UPLOAD_CONSENT, queued.item.reason)
         assertTrue(backend.requests.isEmpty())
 

@@ -47,10 +47,10 @@
   ],
   "mode": "new",
   "sender": "VA-PNBCCD-S",
-  "received_at": "2026-12-08T20:44:30+05:30",
-  "sms": "PNB Credit Card 5521 debited with Rs.1,499 [CODE:TS0001] at merchant01@ybl on 08-12-2026 20:44 through UPI: 600112340007 Avl limit Rs. 48501.5. -PNB",
+  "received_at": "2026-12-08T19:26:30+05:30",
+  "sms": "PNB Credit Card 2847 debited with Rs.1,275 [CODE:TS0001] at merchant01@ybl on 08-12-2026 19:26 through UPI: 600112340007 Avl limit Rs. 48725.5. -PNB",
   "expected": {
-    "canonical_text": "PNB Credit Card 5521 debited with Rs.1,499 [CODE:TS0001] at merchant01@ybl on 08-12-2026 20:44 through UPI: 600112340007 Avl limit Rs. 48501.5. -PNB",
+    "canonical_text": "PNB Credit Card 2847 debited with Rs.1,275 [CODE:TS0001] at merchant01@ybl on 08-12-2026 19:26 through UPI: 600112340007 Avl limit Rs. 48725.5. -PNB",
     "normalized_sender": "PNBCCD",
     "attempts": [
       {
@@ -66,12 +66,12 @@
       "rail": "upi",
       "funding_source": "credit_card",
       "fields": {
-        "amount": 149900,
-        "available_limit": 4850150,
-        "card_last4": "5521",
+        "amount": 127500,
+        "available_limit": 4872550,
+        "card_last4": "2847",
         "merchant": "merchant01@ybl",
         "txn_date": "2026-12-08",
-        "txn_time": "20:44:00",
+        "txn_time": "19:26:00",
         "upi_ref": "600112340007"
       }
     }

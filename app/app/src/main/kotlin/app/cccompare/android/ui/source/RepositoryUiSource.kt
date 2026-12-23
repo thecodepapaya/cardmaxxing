@@ -1,12 +1,5 @@
 package app.cccompare.android.ui.source
 
-import app.cccompare.android.data.repository.DerivedCacheRepository
-import app.cccompare.android.data.repository.EventRepository
-import app.cccompare.android.data.repository.InstrumentRepository
-import app.cccompare.android.data.repository.RawSmsRepository
-import app.cccompare.android.data.repository.ReviewQueueRepository
-import app.cccompare.android.data.repository.SyncStateRepository
-import app.cccompare.android.data.repository.TemplateRepository
 import app.cccompare.core.model.BalanceEstimate
 import app.cccompare.core.model.BenefitType
 import app.cccompare.core.model.BenefitUsageLogged
@@ -19,28 +12,36 @@ import app.cccompare.core.model.EventSource
 import app.cccompare.core.model.Instrument
 import app.cccompare.core.model.InstrumentId
 import app.cccompare.core.model.ManualEntry
-import app.cccompare.core.model.ParseStatus
 import app.cccompare.core.model.RawSmsId
 import app.cccompare.core.model.ReviewReason
-import app.cccompare.core.model.ReviewResolution
 import app.cccompare.core.model.catalog.CatalogSnapshot
 import app.cccompare.core.model.serialization.INDIA
 import app.cccompare.core.ports.BalanceTracker
 import app.cccompare.core.ports.BenefitsEngine
+import app.cccompare.core.ports.BillingCycleEstimator
 import app.cccompare.core.ports.LlmAvailability
 import app.cccompare.core.ports.OnDeviceLlm
+import app.cccompare.core.ports.ParseOutcome
 import app.cccompare.core.ports.ScrubResult
 import app.cccompare.core.ports.Scrubber
 import app.cccompare.core.ports.TemplateEngine
 import app.cccompare.core.ports.UpiDeduplicator
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 
 /**
  * The parts of the app the screens need that live outside the data package: the verified catalog, WorkManager
@@ -64,68 +65,82 @@ interface UiHooks {
      * The user approved the previewed scrubbed text (D42): re-run this stored message through the pipeline with
      * consent ALLOW, so its scrubbed text goes to the backend and the returned template is tested locally (D43).
      */
-    suspend fun retryWithConsent(id: RawSmsId)
+    suspend fun retryWithConsent(id: RawSmsId): ParseOutcome?
 }
 
 /** Events after UPI deduplication, plus the balance readings the removed duplicates carried (phone-data-model 8.2). */
 internal data class DedupedLedger(val counted: List<Event>, val forBalances: List<Event>)
 
 /**
- * [UiSource] over the data package's repositories and the pure core ports. Derived views (deduplicated events,
- * balance estimates, entitlements) are recomputed from the event table whenever it changes; nothing derived is
- * written back except through the repositories' own write paths.
+ * [UiSource] over the app's storage ([UiStore], normally [RepositoryUiStore]) and the pure core ports. Derived views
+ * are recomputed from the event table whenever it changes: deduplicated events, balance estimates, billing-cycle
+ * estimates (BillingCycleEstimator, the user's override included) and entitlements. Nothing derived is written back.
+ *
+ * The derived flows are shared in [scope] while anything collects them (5 s grace), so one database change runs
+ * deduplication, cycle estimation and the benefits engine once however many screens listen. [today] re-emits at
+ * India midnight, so the cycle estimates and entitlements move to the new date without a database change.
  */
 class RepositoryUiSource(
-    private val instrumentRepo: InstrumentRepository,
-    private val eventRepo: EventRepository,
-    private val rawSmsRepo: RawSmsRepository,
-    private val reviewRepo: ReviewQueueRepository,
-    private val derivedRepo: DerivedCacheRepository,
-    private val syncStateRepo: SyncStateRepository,
-    private val templateRepo: TemplateRepository,
+    private val store: UiStore,
     private val hooks: UiHooks,
     private val deduplicator: UpiDeduplicator,
     private val balanceTracker: BalanceTracker,
+    private val cycleEstimator: BillingCycleEstimator,
     private val benefitsEngine: BenefitsEngine,
     private val templateEngine: TemplateEngine,
     private val scrubber: Scrubber,
     private val onDeviceLlm: OnDeviceLlm,
+    scope: CoroutineScope,
     private val clock: Clock = Clock.system(INDIA),
+    today: Flow<LocalDate> = indiaDates(clock),
 ) : UiSource {
 
-    override val instruments: Flow<List<Instrument>> = instrumentRepo.observeAll()
-    override val catalog: Flow<CatalogSnapshot?> = hooks.catalog
+    private val sharing = SharingStarted.WhileSubscribed(5_000)
+    private fun <T> Flow<T>.shared(scope: CoroutineScope): Flow<T> = shareIn(scope, sharing, replay = 1)
 
-    private val ledger: Flow<DedupedLedger> = combine(eventRepo.observeAll(), instruments) { all, inst ->
+    private val today: Flow<LocalDate> = today.distinctUntilChanged().shared(scope)
+
+    override val instruments: Flow<List<Instrument>> = store.observeInstruments().shared(scope)
+    override val catalog: Flow<CatalogSnapshot?> = hooks.catalog.shared(scope)
+
+    private val ledger: Flow<DedupedLedger> = combine(store.observeEvents(), instruments) { all, inst ->
         val r = deduplicator.dedupe(all, inst)
         DedupedLedger(r.kept, r.kept + r.readingsFromRemoved)
-    }
+    }.shared(scope)
 
     override val events: Flow<List<Event>> = ledger.map { it.counted }
 
     override val balances: Flow<List<BalanceEstimate>> = combine(ledger, instruments) { l, inst ->
         balanceTracker.estimateAll(inst.filterNot { it.archived }, l.forBalances)
-    }
+    }.shared(scope)
 
-    override val billingCycles: Flow<List<BillingCycleEstimate>> = derivedRepo.observeBillingCycles()
+    override val billingCycles: Flow<List<BillingCycleEstimate>> = combine(instruments, events, catalog, this.today) { inst, ev, cat, day ->
+        estimateCycles(cycleEstimator, inst, ev, cat, day)
+    }.shared(scope)
 
     override val entitlements: Flow<EntitlementState?> =
-        combine(hooks.catalog, instruments, events, billingCycles) { cat, inst, ev, cycles ->
-            cat?.let { benefitsEngine.evaluate(it, inst, statementDays(inst, cycles), ev, LocalDate.ofInstant(clock.instant(), INDIA)) }
-        }
+        combine(catalog, instruments, events, billingCycles, this.today) { cat, inst, ev, cycles, day ->
+            cat?.let { benefitsEngine.evaluate(it, inst, statementDays(inst, cycles), ev, day) }
+        }.shared(scope)
 
-    override val reviewQueue: Flow<List<ReviewEntry>> = reviewRepo.observeOpen().map { items ->
-        val sms = rawSmsRepo.getMany(items.map { it.rawSmsId }).associateBy { it.id }
+    override val reviewQueue: Flow<List<ReviewEntry>> = store.observeOpenReview().map { items ->
+        val sms = store.rawSms(items.map { it.rawSmsId }).associateBy { it.id }
         items.mapNotNull { item -> sms[item.rawSmsId]?.let { ReviewEntry(item, it) } }
     }
 
+    /**
+     * Bumped after anything here that can store a template (an approved upload). Templates otherwise change only
+     * through the daily sync, which updates the last-sync time; the data package has no template-count flow.
+     */
+    private val templatesTouched = MutableStateFlow(0)
+
     override val syncStatus: Flow<SyncStatus> = combine(
-        syncStateRepo.observeLastDailySyncAt(), hooks.syncRunning, hooks.lastSyncError, hooks.catalog,
-    ) { last, running, error, _ ->
+        store.observeLastDailySyncAt(), hooks.syncRunning, hooks.lastSyncError, catalog, templatesTouched,
+    ) { last, running, error, _, _ ->
         SyncStatus(
-            templateSetVersion = syncStateRepo.templateSetVersion(),
-            templateCount = templateRepo.all().size,
-            catalogVersion = syncStateRepo.catalogVersion(),
+            templateSetVersion = store.templateSetVersion(),
+            templateCount = store.templateCount(),
+            catalogVersion = store.catalogVersion(),
             lastSyncAt = last,
             lastError = error,
             running = running,
@@ -137,42 +152,37 @@ class RepositoryUiSource(
 
     override suspend fun llmAvailability(): LlmAvailability = onDeviceLlm.availability()
 
-    override suspend fun mapInstrument(id: InstrumentId, productId: String?) {
-        instrumentRepo.setProduct(id, productId)
-    }
+    override suspend fun mapInstrument(id: InstrumentId, productId: String?) = store.setProduct(id, productId)
 
     override suspend fun renameInstrument(id: InstrumentId, nickname: String?) {
-        instrumentRepo.get(id)?.let { instrumentRepo.save(it.copy(nickname = nickname)) }
+        store.instrument(id)?.let { store.saveInstrument(it.copy(nickname = nickname)) }
     }
 
     override suspend fun setStatementDayOverride(id: InstrumentId, day: Int?) {
-        instrumentRepo.get(id)?.let { instrumentRepo.save(it.copy(statementDayOverride = day)) }
+        store.instrument(id)?.let { store.saveInstrument(it.copy(statementDayOverride = day)) }
     }
 
-    override suspend fun archiveInstrument(id: InstrumentId, archived: Boolean) {
-        instrumentRepo.setArchived(id, archived)
-    }
+    override suspend fun archiveInstrument(id: InstrumentId, archived: Boolean) = store.setArchived(id, archived)
 
     override suspend fun logBenefitUse(id: InstrumentId, type: BenefitType, at: Instant) {
-        eventRepo.saveManual(manualUse(id, type, at, UUID.randomUUID().toString()))
+        store.saveManual(manualUse(id, type, at, UUID.randomUUID().toString()))
     }
 
     override suspend fun scrubPreview(id: RawSmsId): ScrubResult? {
-        val sms = rawSmsRepo.get(id) ?: return null
+        val sms = store.rawSms(id) ?: return null
         return scrubber.scrub(templateEngine.canonicalText(sms.body))
     }
 
-    override suspend fun approveUpload(id: RawSmsId) = hooks.retryWithConsent(id)
-
-    override suspend fun declineUpload(id: RawSmsId) {
-        val item = reviewRepo.get(id) ?: return
-        reviewRepo.enqueue(item.copy(reason = ReviewReason.UPLOAD_DECLINED))
+    override suspend fun approveUpload(id: RawSmsId): UploadResult {
+        val outcome = hooks.retryWithConsent(id)
+        templatesTouched.value++
+        return uploadResult(outcome)
     }
 
-    override suspend fun dismissReview(id: RawSmsId) {
-        reviewRepo.resolve(id, ReviewResolution.DISMISSED, clock.instant())
-        rawSmsRepo.get(id)?.let { rawSmsRepo.update(it.copy(status = ParseStatus.DISMISSED)) }
-    }
+    /** The message stays in review as declined; declining is the user's choice, not a failed parse attempt. */
+    override suspend fun declineUpload(id: RawSmsId) = store.setReviewReason(id, ReviewReason.UPLOAD_DECLINED)
+
+    override suspend fun dismissReview(id: RawSmsId) = store.dismiss(id, clock.instant())
 
     override fun startFirstLaunchSync() = hooks.startFirstLaunchSync()
     override fun startBackfill() = hooks.startBackfill()
@@ -180,6 +190,36 @@ class RepositoryUiSource(
     override suspend fun completeOnboarding() = hooks.completeOnboarding()
 
     companion object {
+        /** Today's India date now, then again just after each India midnight. */
+        fun indiaDates(clock: Clock): Flow<LocalDate> = flow {
+            while (true) {
+                val now = clock.instant()
+                val today = LocalDate.ofInstant(now, INDIA)
+                emit(today)
+                val nextMidnight = today.plusDays(1).atStartOfDay(INDIA).toInstant()
+                delay(Duration.between(now, nextMidnight).toMillis().coerceAtLeast(0) + 1_000)
+            }
+        }
+
+        /** One estimate per instrument (phone-data-model 8.3), with the issuer's typical grace days from the catalog. */
+        fun estimateCycles(
+            estimator: BillingCycleEstimator,
+            instruments: List<Instrument>,
+            events: List<Event>,
+            catalog: CatalogSnapshot?,
+            today: LocalDate,
+        ): List<BillingCycleEstimate> {
+            val issuers = catalog?.issuers?.associateBy { it.id }.orEmpty()
+            return instruments.filterNot { it.archived }.map { i -> estimator.estimate(i, events, i.issuerId?.let(issuers::get), today) }
+        }
+
+        fun uploadResult(outcome: ParseOutcome?): UploadResult = when (outcome) {
+            is ParseOutcome.Parsed -> UploadResult.PARSED
+            is ParseOutcome.Queued ->
+                if (outcome.item.reason == ReviewReason.BACKEND_UNAVAILABLE) UploadResult.BACKEND_UNAVAILABLE else UploadResult.STILL_QUEUED
+            is ParseOutcome.Ignored, null -> UploadResult.NOT_PROCESSED
+        }
+
         /** The benefits engine's statement days: the user's override wins, else any estimate with a method (8.3). */
         fun statementDays(instruments: List<Instrument>, cycles: List<BillingCycleEstimate>): Map<InstrumentId, Int> {
             val byId = cycles.associateBy { it.instrumentId }

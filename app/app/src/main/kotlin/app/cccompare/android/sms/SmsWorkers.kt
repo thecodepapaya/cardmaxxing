@@ -33,7 +33,7 @@ class InboxBackfillWorker(context: Context, params: WorkerParameters) : Coroutin
             val module = applicationContext.appContainer.sms ?: return Result.retry()
             val run = module.runBackfill(shouldStop = { isStopped }) { total ->
                 setProgress(total.toData())
-            }
+            } ?: return Result.retry() // No sender registry yet: reading now would skip the whole inbox.
             SmsWork.enqueueBatch(applicationContext)
             Result.success(run.toData())
         } catch (e: CancellationException) {
@@ -166,6 +166,7 @@ internal fun BackfillStats.toData(): Data = workDataOf(
     "parsed" to parsed,
     "queued" to queued,
     "finished" to finished,
+    "failed" to failed,
 )
 
 internal fun Data.toStatsOr(fallback: BackfillStats): BackfillStats =
@@ -178,5 +179,6 @@ internal fun Data.toStatsOr(fallback: BackfillStats): BackfillStats =
             parsed = getInt("parsed", 0),
             queued = getInt("queued", 0),
             finished = getBoolean("finished", false),
+            failed = getInt("failed", 0),
         )
     }

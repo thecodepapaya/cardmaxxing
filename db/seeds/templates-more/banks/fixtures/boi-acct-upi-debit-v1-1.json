@@ -41,9 +41,9 @@
   "mode": "new",
   "sender": "JM-BOIIND-S",
   "received_at": "2026-12-23T09:00:00+05:30",
-  "sms": "Rs.200.00 debited A/cXX5468 and credited to TEST USER via UPI Ref No 600112343001 on 23Dec26. Call 1800000000, if not done by you. -BOI",
+  "sms": "Rs.340.00 debited A/cXX7046 and credited to TEST USER via UPI Ref No 600112343001 on 23Dec26. Call 1800000000, if not done by you. -BOI",
   "expected": {
-    "canonical_text": "Rs.200.00 debited A/cXX5468 and credited to TEST USER via UPI Ref No 600112343001 on 23Dec26. Call 1800000000, if not done by you. -BOI",
+    "canonical_text": "Rs.340.00 debited A/cXX7046 and credited to TEST USER via UPI Ref No 600112343001 on 23Dec26. Call 1800000000, if not done by you. -BOI",
     "normalized_sender": "BOIIND",
     "attempts": [
       {
@@ -59,8 +59,8 @@
       "rail": "upi",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "5468",
-        "amount": 20000,
+        "account_suffix": "7046",
+        "amount": 34000,
         "merchant": "TEST USER",
         "txn_date": "2026-12-23",
         "upi_ref": "600112343001"

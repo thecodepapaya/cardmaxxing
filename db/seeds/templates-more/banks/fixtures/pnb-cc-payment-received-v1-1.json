@@ -34,9 +34,9 @@
   "mode": "new",
   "sender": "VA-PNBCCD-S",
   "received_at": "2026-12-09T13:00:00+05:30",
-  "sms": "Thank you Rs.2,668.79/- has been received as payment towards your PNB credit card  XX5521 via Online Payment. Your available credit limit is Rs.50000. - PNB",
+  "sms": "Thank you Rs.3,140.25/- has been received as payment towards your PNB credit card  XX2847 via Online Payment. Your available credit limit is Rs.50000. - PNB",
   "expected": {
-    "canonical_text": "Thank you Rs.2,668.79/- has been received as payment towards your PNB credit card XX5521 via Online Payment. Your available credit limit is Rs.50000. - PNB",
+    "canonical_text": "Thank you Rs.3,140.25/- has been received as payment towards your PNB credit card XX2847 via Online Payment. Your available credit limit is Rs.50000. - PNB",
     "normalized_sender": "PNBCCD",
     "attempts": [
       {
@@ -52,9 +52,9 @@
       "rail": "other",
       "funding_source": "credit_card",
       "fields": {
-        "amount": 266879,
+        "amount": 314025,
         "available_limit": 5000000,
-        "card_last4": "5521"
+        "card_last4": "2847"
       }
     }
   }

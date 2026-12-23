@@ -2,7 +2,9 @@
 
 The nightly card-catalog pipeline. It fetches issuer and network documents, extracts cited facts through OpenRouter, reconciles them by source tier, publishes them, merges lounge lists, and builds a signed catalog snapshot. The contract is [docs/specs/server-interfaces.md](../docs/specs/server-interfaces.md) section 4.
 
-Python 3.12, managed with [uv](https://docs.astral.sh/uv/). The Go API owns database migrations; the scraper refuses to run until `0001_init` is recorded in `schema_migrations`.
+Python 3.12, managed with [uv](https://docs.astral.sh/uv/). The Go API owns database migrations; the scraper refuses to run until `0002_sources_text_hash` (and so `0001_init`) is recorded in `schema_migrations`.
+
+Fetch stores every raw document, PDF or HTML, exactly as served under the sha256 of its bytes, so citations always point at exact bytes. For HTML it also records the sha256 of the page's normalised main text in `sources.last_text_sha256` (migration `0002`); that hash alone decides whether the page counts as `new`, so navigation or timestamp noise does not trigger re-extraction. Noisy-but-unchanged bytes are still stored and recorded in `source_fetches`, while `sources.last_sha256` keeps naming the document the current facts came from. Tier 4 (community) pages are never stored: a stub holding the URL and the text hash stands in for them.
 
 ## Layout
 

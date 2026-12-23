@@ -1,0 +1,75 @@
+{
+  "fixture_format": 1,
+  "name": "bobcard-cc-spend-short",
+  "description": "BOBCARD spend without 'is' and without limit.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "bobcard-cc-spend-v1",
+      "version": 1,
+      "senders": [
+        "BOBCRD"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^ALERT: INR ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) (?:is )?spent on your BOBCARD ending (?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})(?: (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}))?\\.(?: Available credit limit is Rs\\.? ?(?<limit>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)(?:, Current outstanding is Rs\\.? ?(?<out>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?))?)?",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_limit": {
+          "group": "limit"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "total_outstanding": {
+          "group": "out"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm:ss"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "BOBCARD credit card spend: 'ALERT: INR X [is] spent on your BOBCARD ending NNNN at MERCHANT on dd-mm-yyyy[ HH:mm:ss].' with optional available limit and current outstanding. UPI spends on a RuPay BOBCARD use the same text, so they are recorded as rail card."
+    }
+  ],
+  "sender": "VM-BOBCRD-S",
+  "received_at": "2026-11-26T21:00:00+05:30",
+  "sms": "ALERT: INR 250.50 spent on your BOBCARD ending 3307 at SAMPLE FOODS on 26-11-2026. -Bank of Baroda",
+  "expected": {
+    "canonical_text": "ALERT: INR 250.50 spent on your BOBCARD ending 3307 at SAMPLE FOODS on 26-11-2026. -Bank of Baroda",
+    "normalized_sender": "BOBCRD",
+    "attempts": [
+      {
+        "template_id": "bobcard-cc-spend-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "bobcard-cc-spend-v1",
+      "template_version": 1,
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 25050,
+        "card_last4": "3307",
+        "merchant": "SAMPLE FOODS",
+        "txn_date": "2026-11-26"
+      }
+    }
+  }
+}

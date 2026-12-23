@@ -1,0 +1,64 @@
+{
+  "fixture_format": 1,
+  "name": "onecard-cc-youve-spent",
+  "description": "OneCard 'You've spent' wording; 'Rs.' maps to INR.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "onecard-cc-youve-spent-v1",
+      "version": 1,
+      "senders": [
+        "ONECRD"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^(?:[^!]{1,40}! )?You[’']ve (?:spent|paid) (?<cur>Rs\\.?|INR|[A-Z]{3}) ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) at (?<merchant>.+?) with your [A-Za-z][A-Za-z ]{0,40}? One Credit Card (?:ending in )?[Xx]{2,4}(?<card>[0-9]{4})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "currency": {
+          "group": "cur"
+        },
+        "merchant": {
+          "group": "merchant"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "OneCard spend: '[Catchphrase! ]You've spent Rs. X at MERCHANT with your <partner bank> One Credit Card ending in XXNNNN', and the foreign-currency form 'You've paid USD X at ...'."
+    }
+  ],
+  "sender": "AX-OneCrd-S",
+  "received_at": "2026-12-03T11:00:00+05:30",
+  "sms": "Fresh picks! You've spent Rs. 1,234.00 at QuickGroceries Marketplace with your BOBCARD One Credit Card ending in XX5521. Reward points are now in your basket. To dispute this payment, click: https://example.invalid/y",
+  "expected": {
+    "canonical_text": "Fresh picks! You've spent Rs. 1,234.00 at QuickGroceries Marketplace with your BOBCARD One Credit Card ending in XX5521. Reward points are now in your basket. To dispute this payment, click: https://example.invalid/y",
+    "normalized_sender": "ONECRD",
+    "attempts": [
+      {
+        "template_id": "onecard-cc-youve-spent-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "onecard-cc-youve-spent-v1",
+      "template_version": 1,
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 123400,
+        "card_last4": "5521",
+        "currency": "INR",
+        "merchant": "QuickGroceries Marketplace"
+      }
+    }
+  }
+}

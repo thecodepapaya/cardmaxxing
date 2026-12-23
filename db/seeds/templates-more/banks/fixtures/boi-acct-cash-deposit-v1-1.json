@@ -38,9 +38,9 @@
   "mode": "new",
   "sender": "JM-BOIIND-S",
   "received_at": "2026-12-14T12:00:00+05:30",
-  "sms": "BOI -  Cash Rs. 500 deposited in your account XX5468 from Cash Acceptor Machine T0000001 at  SAMPLE MAIN ROAD ON 14-12-2026. Available balance Rs. 20100.81",
+  "sms": "BOI -  Cash Rs. 500 deposited in your account XX7046 from Cash Acceptor Machine T0000001 at  SAMPLE MAIN ROAD ON 14-12-2026. Available balance Rs. 16704.37",
   "expected": {
-    "canonical_text": "BOI - Cash Rs. 500 deposited in your account XX5468 from Cash Acceptor Machine T0000001 at SAMPLE MAIN ROAD ON 14-12-2026. Available balance Rs. 20100.81",
+    "canonical_text": "BOI - Cash Rs. 500 deposited in your account XX7046 from Cash Acceptor Machine T0000001 at SAMPLE MAIN ROAD ON 14-12-2026. Available balance Rs. 16704.37",
     "normalized_sender": "BOIIND",
     "attempts": [
       {
@@ -56,9 +56,9 @@
       "rail": "other",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "5468",
+        "account_suffix": "7046",
         "amount": 50000,
-        "available_balance": 2010081,
+        "available_balance": 1670437,
         "txn_date": "2026-12-14"
       }
     }

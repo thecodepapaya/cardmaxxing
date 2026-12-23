@@ -38,9 +38,9 @@
   "mode": "new",
   "sender": "VM-PNBSMS-S",
   "received_at": "2026-12-06T11:00:00+05:30",
-  "sms": "Your a/c no XX582 is credited by Rs 2750.00 on 06-12-2026 (IMPS Ref no 600112340006)-PNB",
+  "sms": "Your a/c no XX736 is credited by Rs 2310.00 on 06-12-2026 (IMPS Ref no 600112340006)-PNB",
   "expected": {
-    "canonical_text": "Your a/c no XX582 is credited by Rs 2750.00 on 06-12-2026 (IMPS Ref no 600112340006)-PNB",
+    "canonical_text": "Your a/c no XX736 is credited by Rs 2310.00 on 06-12-2026 (IMPS Ref no 600112340006)-PNB",
     "normalized_sender": "PNBSMS",
     "attempts": [
       {
@@ -56,8 +56,8 @@
       "rail": "bank_transfer",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "582",
-        "amount": 275000,
+        "account_suffix": "736",
+        "amount": 231000,
         "txn_date": "2026-12-06",
         "txn_ref": "600112340006"
       }

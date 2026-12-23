@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.cccompare.android.sms.SmsPermissionState
@@ -84,10 +85,15 @@ fun OnboardingRoute(onDone: () -> Unit) {
         asked = true
         refresh()
     }
-    LaunchedEffect(Unit) {
-        vm.startSync()
-        // Only adopt an already granted permission on entry; NOT_GRANTED stays UNKNOWN until the user acts.
-        context.findActivity()?.let { a -> SmsPermissions.state(a, false).takeIf { it == SmsPermissionState.GRANTED }?.let { vm.onPermission(it.toUi()) } }
+    LaunchedEffect(Unit) { vm.startSync() }
+    // Re-check on every resume, so a permission granted in system settings (after "Open system settings") is picked
+    // up when the user comes back. Before the user has been asked, only GRANTED is adopted; NOT_GRANTED stays UNKNOWN.
+    LifecycleResumeEffect(Unit) {
+        context.findActivity()?.let { a ->
+            val current = SmsPermissions.state(a, asked)
+            if (asked || current == SmsPermissionState.GRANTED) vm.onPermission(current.toUi())
+        }
+        onPauseOrDispose { }
     }
 
     OnboardingScreen(

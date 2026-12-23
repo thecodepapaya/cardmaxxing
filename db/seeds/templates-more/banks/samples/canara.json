@@ -33,14 +33,14 @@
     "template_id": "canara-acct-upi-debit-yyyy-v1",
     "sender": "JM-CANBNK-S",
     "received_at": "2026-12-18T18:00:00+05:30",
-    "sms": "Dear Customer, Acct XX123 Dr. ₹80.00 on 18/12/2026 to M. K. STORES; UPI: 600112341003; Bal INR 3,669.50. Not you? SMS BLOCKUPI to 9000000000-CanaraBank",
+    "sms": "Dear Customer, Acct XX123 Dr. ₹64.00 on 18/12/2026 to M. K. STORES; UPI: 600112341003; Bal INR 4,215.40. Not you? SMS BLOCKUPI to 9000000000-CanaraBank",
     "expected_fields": {
       "account_suffix": "123",
-      "amount": 8000,
+      "amount": 6400,
       "txn_date": "2026-12-18",
       "merchant": "M. K. STORES",
       "upi_ref": "600112341003",
-      "available_balance": 366950
+      "available_balance": 421540
     },
     "description": "UPI debit with four-digit year and rupee sign."
   },
@@ -93,14 +93,14 @@
     "template_id": "canara-acct-rtgs-credit-long-v1",
     "sender": "VA-CANBNK-S",
     "received_at": "2026-12-02T11:00:00+05:30",
-    "sms": "An amount of INR 3,30,614.75 has been credited to XXXX6785 on 02/12/2026 towards RTGS by Sender ACME MUTUAL FUND REDEMPTION, IFSC TEST0000001, Sender A/c XXXX0001, TEST BANK, SAMPLE BRANCH, UTR TESTR72026120200000001, Total Avail. Bal INR 679815.88- Canara Bank",
+    "sms": "An amount of INR 2,14,380.25 has been credited to XXXX2209 on 02/12/2026 towards RTGS by Sender ACME MUTUAL FUND REDEMPTION, IFSC TEST0000001, Sender A/c XXXX0001, TEST BANK, SAMPLE BRANCH, UTR TESTR72026120200000001, Total Avail. Bal INR 352104.60- Canara Bank",
     "expected_fields": {
-      "amount": 33061475,
-      "account_suffix": "6785",
+      "amount": 21438025,
+      "account_suffix": "2209",
       "txn_date": "2026-12-02",
       "merchant": "ACME MUTUAL FUND REDEMPTION",
       "txn_ref": "TESTR72026120200000001",
-      "available_balance": 67981588
+      "available_balance": 35210460
     },
     "description": "Long-form RTGS credit."
   },

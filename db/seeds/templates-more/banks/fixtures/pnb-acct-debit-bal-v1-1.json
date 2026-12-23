@@ -41,10 +41,10 @@
   ],
   "mode": "new",
   "sender": "VM-PNBSMS-S",
-  "received_at": "2026-12-14T10:21:30+05:30",
-  "sms": "Ac XX4417 Debited with Rs.1250.00, 14-12-2026 10:21:07. Aval Bal Rs.18340.55 CR. Helpline 1800000000/1800000001-PNB",
+  "received_at": "2026-12-14T11:38:05+05:30",
+  "sms": "Ac XX6630 Debited with Rs.1180.00, 14-12-2026 11:37:44. Aval Bal Rs.16920.45 CR. Helpline 1800000000/1800000001-PNB",
   "expected": {
-    "canonical_text": "Ac XX4417 Debited with Rs.1250.00, 14-12-2026 10:21:07. Aval Bal Rs.18340.55 CR. Helpline 1800000000/1800000001-PNB",
+    "canonical_text": "Ac XX6630 Debited with Rs.1180.00, 14-12-2026 11:37:44. Aval Bal Rs.16920.45 CR. Helpline 1800000000/1800000001-PNB",
     "normalized_sender": "PNBSMS",
     "attempts": [
       {
@@ -60,11 +60,11 @@
       "rail": "other",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "4417",
-        "amount": 125000,
-        "available_balance": 1834055,
+        "account_suffix": "6630",
+        "amount": 118000,
+        "available_balance": 1692045,
         "txn_date": "2026-12-14",
-        "txn_time": "10:21:07"
+        "txn_time": "11:37:44"
       }
     }
   }

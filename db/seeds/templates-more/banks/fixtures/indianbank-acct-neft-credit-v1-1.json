@@ -47,10 +47,10 @@
   ],
   "mode": "new",
   "sender": "BV-INDBNK-S",
-  "received_at": "2026-12-20T21:06:30+05:30",
-  "sms": "Rs. 21,000 credited to A/c XX1234 on 20/12/2026 at 21:06:00 UTR:TESTN00000000001/NEFT/ACME TECH / Avl Bal- Rs. 21,532.08 CR -Indian Bank",
+  "received_at": "2026-12-20T20:41:30+05:30",
+  "sms": "Rs. 18,400 credited to A/c XX1234 on 20/12/2026 at 20:41:00 UTR:TESTN00000000001/NEFT/ACME TECH / Avl Bal- Rs. 19,047.36 CR -Indian Bank",
   "expected": {
-    "canonical_text": "Rs. 21,000 credited to A/c XX1234 on 20/12/2026 at 21:06:00 UTR:TESTN00000000001/NEFT/ACME TECH / Avl Bal- Rs. 21,532.08 CR -Indian Bank",
+    "canonical_text": "Rs. 18,400 credited to A/c XX1234 on 20/12/2026 at 20:41:00 UTR:TESTN00000000001/NEFT/ACME TECH / Avl Bal- Rs. 19,047.36 CR -Indian Bank",
     "normalized_sender": "INDBNK",
     "attempts": [
       {
@@ -67,12 +67,12 @@
       "funding_source": "bank_account",
       "fields": {
         "account_suffix": "1234",
-        "amount": 2100000,
-        "available_balance": 2153208,
+        "amount": 1840000,
+        "available_balance": 1904736,
         "merchant": "ACME TECH",
         "txn_date": "2026-12-20",
         "txn_ref": "TESTN00000000001",
-        "txn_time": "21:06:00"
+        "txn_time": "20:41:00"
       }
     }
   }

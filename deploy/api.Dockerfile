@@ -29,6 +29,11 @@ RUN set -eu; mkdir -p /out; i=10; \
     find /in -maxdepth 1 -type f -name '*.sql' -exec cp {} /out/ \; ; \
     ls -1 /out
 
+# `docker build -f deploy/api.Dockerfile --target seeds-export --output <dir> .`
+# writes just the flattened seed files (make seeds; used for a bare-process API).
+FROM scratch AS seeds-export
+COPY --from=seeds /out /
+
 FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 COPY --from=build /out/server /app/server

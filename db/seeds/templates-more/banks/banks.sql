@@ -6,7 +6,13 @@
 -- exist, so it is safe next to db/seeds/templates and the catalog seeds.
 -- sms_templates.version is assigned by the sms_templates_versioning trigger.
 
-INSERT INTO issuers (id, name, short_name) VALUES
+-- Issuers are inserted only when no issuer with the same id exists and none
+-- carries this name as its name or short name, so an issuer seeded earlier
+-- (catalog or db/seeds/templates) under another id wins. Names use the short
+-- form of db/seeds/templates/senders.json ("Federal Bank", not the legal name).
+INSERT INTO issuers (id, name, short_name)
+SELECT v.id, v.name, v.short_name
+  FROM (VALUES
     ('pnb', 'Punjab National Bank', 'PNB'),
     ('canara', 'Canara Bank', 'Canara'),
     ('unionbank', 'Union Bank of India', 'Union Bank'),
@@ -15,18 +21,23 @@ INSERT INTO issuers (id, name, short_name) VALUES
     ('centralbank', 'Central Bank of India', 'Central Bank'),
     ('uco', 'UCO Bank', 'UCO'),
     ('iob', 'Indian Overseas Bank', 'IOB'),
-    ('bandhan', 'Bandhan Bank Limited', 'Bandhan'),
-    ('equitas', 'Equitas Small Finance Bank Limited', 'Equitas'),
-    ('federal', 'The Federal Bank Limited', 'Federal Bank'),
-    ('csb', 'CSB Bank Limited', 'CSB'),
-    ('airtel-payments-bank', 'Airtel Payments Bank Limited', 'Airtel PB'),
-    ('ippb', 'India Post Payments Bank Limited', 'IPPB')
+    ('bandhan', 'Bandhan Bank', 'Bandhan'),
+    ('equitas', 'Equitas Small Finance Bank', 'Equitas'),
+    ('federal', 'Federal Bank', 'Federal Bank'),
+    ('csb', 'CSB Bank', 'CSB'),
+    ('airtel-payments-bank', 'Airtel Payments Bank', 'Airtel PB'),
+    ('ippb', 'India Post Payments Bank', 'IPPB')
+  ) AS v(id, name, short_name)
+ WHERE NOT EXISTS (SELECT 1 FROM issuers i
+                    WHERE i.id = v.id OR lower(i.name) = lower(v.name) OR lower(i.short_name) = lower(v.name))
 ON CONFLICT DO NOTHING;
 
--- An issuer seeded elsewhere under another id but the same name wins.
+-- A sender's issuer resolves by id first, then by name, then by short name.
 INSERT INTO senders (id, issuer_id, display_name, kind)
 SELECT v.id,
-       coalesce((SELECT i.id FROM issuers i WHERE lower(i.name) = lower(v.issuer_name) ORDER BY i.id LIMIT 1), v.issuer_id),
+       (SELECT i.id FROM issuers i
+         WHERE i.id = v.issuer_id OR lower(i.name) = lower(v.issuer_name) OR lower(i.short_name) = lower(v.issuer_name)
+         ORDER BY (i.id = v.issuer_id) DESC, (lower(i.name) = lower(v.issuer_name)) DESC, i.id LIMIT 1),
        v.display_name, v.kind
   FROM (VALUES
     ('PNBSMS', 'pnb', 'Punjab National Bank', 'Punjab National Bank', 'transactional'),
@@ -38,13 +49,13 @@ SELECT v.id,
     ('CENTBK', 'centralbank', 'Central Bank of India', 'Central Bank of India', 'transactional'),
     ('UCOBNK', 'uco', 'UCO Bank', 'UCO Bank', 'transactional'),
     ('IOBCHN', 'iob', 'Indian Overseas Bank', 'Indian Overseas Bank', 'transactional'),
-    ('BDNSMS', 'bandhan', 'Bandhan Bank Limited', 'Bandhan Bank', 'transactional'),
-    ('EQUTAS', 'equitas', 'Equitas Small Finance Bank Limited', 'Equitas Small Finance Bank', 'transactional'),
-    ('FEDBNK', 'federal', 'The Federal Bank Limited', 'Federal Bank', 'transactional'),
-    ('FEDSCP', 'federal', 'The Federal Bank Limited', 'Scapia Federal Credit Card', 'transactional'),
-    ('JTEDGE', 'csb', 'CSB Bank Limited', 'Jupiter Edge CSB Bank RuPay Credit Card', 'transactional'),
-    ('AIRBNK', 'airtel-payments-bank', 'Airtel Payments Bank Limited', 'Airtel Payments Bank', 'transactional'),
-    ('IPBMSG', 'ippb', 'India Post Payments Bank Limited', 'India Post Payments Bank', 'transactional')
+    ('BDNSMS', 'bandhan', 'Bandhan Bank', 'Bandhan Bank', 'transactional'),
+    ('EQUTAS', 'equitas', 'Equitas Small Finance Bank', 'Equitas Small Finance Bank', 'transactional'),
+    ('FEDBNK', 'federal', 'Federal Bank', 'Federal Bank', 'transactional'),
+    ('FEDSCP', 'federal', 'Federal Bank', 'Scapia Federal Credit Card', 'transactional'),
+    ('JTEDGE', 'csb', 'CSB Bank', 'Jupiter Edge CSB Bank RuPay Credit Card', 'transactional'),
+    ('AIRBNK', 'airtel-payments-bank', 'Airtel Payments Bank', 'Airtel Payments Bank', 'transactional'),
+    ('IPBMSG', 'ippb', 'India Post Payments Bank', 'India Post Payments Bank', 'transactional')
   ) AS v(id, issuer_id, issuer_name, display_name, kind)
 ON CONFLICT DO NOTHING;
 

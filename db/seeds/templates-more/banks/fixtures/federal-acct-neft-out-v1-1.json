@@ -44,10 +44,10 @@
   ],
   "mode": "new",
   "sender": "AD-FEDBNK-S",
-  "received_at": "2026-12-10T12:06:30+05:30",
-  "sms": "ACME Gold Private Limited has received Rs 21.00 from your A/c 7990 via NEFT on 10-Dec-2026 12:06:17. Ref no. TEST260000000001 - Federal Bank",
+  "received_at": "2026-12-10T14:23:00+05:30",
+  "sms": "ACME Gold Private Limited has received Rs 315.00 from your A/c 3317 via NEFT on 10-Dec-2026 14:22:41. Ref no. TEST260000000001 - Federal Bank",
   "expected": {
-    "canonical_text": "ACME Gold Private Limited has received Rs 21.00 from your A/c 7990 via NEFT on 10-Dec-2026 12:06:17. Ref no. TEST260000000001 - Federal Bank",
+    "canonical_text": "ACME Gold Private Limited has received Rs 315.00 from your A/c 3317 via NEFT on 10-Dec-2026 14:22:41. Ref no. TEST260000000001 - Federal Bank",
     "normalized_sender": "FEDBNK",
     "attempts": [
       {
@@ -63,12 +63,12 @@
       "rail": "bank_transfer",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "7990",
-        "amount": 2100,
+        "account_suffix": "3317",
+        "amount": 31500,
         "merchant": "ACME Gold Private Limited",
         "txn_date": "2026-12-10",
         "txn_ref": "TEST260000000001",
-        "txn_time": "12:06:17"
+        "txn_time": "14:22:41"
       }
     }
   }

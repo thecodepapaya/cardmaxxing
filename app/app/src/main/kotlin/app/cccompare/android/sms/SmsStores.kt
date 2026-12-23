@@ -76,6 +76,15 @@ interface BackfillCursorStore {
     fun stats(): BackfillStats
 
     fun setStats(stats: BackfillStats)
+
+    /**
+     * Sender keys of the registry the cursor was last advanced under, or null before the first batch. Sender keys
+     * are public catalog data. When a newer catalog adds a key, rows already passed over may now be accepted, so
+     * [InboxBackfill] rescans from the start (RawSmsId dedup makes that safe).
+     */
+    fun senderKeys(): Set<String>?
+
+    fun setSenderKeys(keys: Set<String>)
 }
 
 /** Counts of what the backfill did so far. */
@@ -88,8 +97,27 @@ data class BackfillStats(
     /** Stored and queued: no template matched; the slow stages run later in the charging batch. */
     val queued: Int = 0,
     val finished: Boolean = false,
+    /** Messages the pipeline threw on. They were skipped so one bad row cannot stall the import. */
+    val failed: Int = 0,
 ) {
     /** Adds the counts; [finished] comes from [o]. */
     operator fun plus(o: BackfillStats) =
-        BackfillStats(read + o.read, accepted + o.accepted, parsed + o.parsed, queued + o.queued, o.finished)
+        BackfillStats(read + o.read, accepted + o.accepted, parsed + o.parsed, queued + o.queued, o.finished, failed + o.failed)
+}
+
+/**
+ * RawSmsIds being worked on right now by the receiver or a consent retry. The charging batch skips these, so the
+ * same message is not run through the slow stages (and uploaded) twice at once.
+ */
+class InFlightIds {
+    private val ids: MutableSet<RawSmsId> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** True when [id] was not in flight and now is; the caller must [release] it. */
+    fun tryAcquire(id: RawSmsId): Boolean = ids.add(id)
+
+    fun release(id: RawSmsId) {
+        ids.remove(id)
+    }
+
+    operator fun contains(id: RawSmsId): Boolean = id in ids
 }

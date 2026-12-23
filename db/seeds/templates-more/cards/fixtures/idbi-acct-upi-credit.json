@@ -1,0 +1,73 @@
+{
+  "fixture_format": 1,
+  "name": "idbi-acct-upi-credit",
+  "description": "IDBI UPI credit with available balance.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "idbi-acct-upi-credit-v1",
+      "version": 1,
+      "senders": [
+        "IDBIBK"
+      ],
+      "event_type": "payment_received",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^Dear Customer, Acct [Xx*]{1,12}(?<acct>[0-9]{3,6}) is credited with Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) from (?<merchant>.+?)\\. UPI:? ?(?<ref>[0-9]{12})(?: Avl Bal Rs\\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?))?",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MMM-yy"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "IDBI Bank UPI credit: 'Dear Customer, Acct XXNNNN is credited with Rs X on dd-Mon-yy from PAYER. UPI:N Avl Bal Rs Y-IDBI Bank'."
+    }
+  ],
+  "sender": "BZ-IDBIBK-S",
+  "received_at": "2026-11-24T17:00:00+05:30",
+  "sms": "Dear Customer, Acct XX5832 is credited with Rs 500.00 on 24-Nov-26 from TEST USER. UPI:600112340079 Avl Bal Rs 5000.00-IDBI Bank",
+  "expected": {
+    "canonical_text": "Dear Customer, Acct XX5832 is credited with Rs 500.00 on 24-Nov-26 from TEST USER. UPI:600112340079 Avl Bal Rs 5000.00-IDBI Bank",
+    "normalized_sender": "IDBIBK",
+    "attempts": [
+      {
+        "template_id": "idbi-acct-upi-credit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "idbi-acct-upi-credit-v1",
+      "template_version": 1,
+      "event_type": "payment_received",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "5832",
+        "amount": 50000,
+        "available_balance": 500000,
+        "merchant": "TEST USER",
+        "txn_date": "2026-11-24",
+        "upi_ref": "600112340079"
+      }
+    }
+  }
+}

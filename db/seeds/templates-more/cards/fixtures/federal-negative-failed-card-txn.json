@@ -1,0 +1,137 @@
+{
+  "fixture_format": 1,
+  "name": "federal-negative-failed-card-txn",
+  "description": "Declined debit card transaction must not match.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "federal-acct-cdm-credit-compact-v1",
+      "version": 1,
+      "senders": [
+        "FEDBNK"
+      ],
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^Hi, ?Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) ?credited in your A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}) using cash deposit machine(?: at [^.]{1,60})?\\.(?: Current Bal: ?Rs\\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?))?",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "ddMMMyyyy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm:ss"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Federal Bank cash deposit machine credit, compact wording: 'Hi,Rs.Xcredited in your A/c XXNNNN on 15JAN2026 HH:mm:ss using cash deposit machine at LOCATION. Current Bal: Rs.Y - Federal Bank'."
+    },
+    {
+      "format_version": 1,
+      "id": "federal-acct-cdm-deposit-v1",
+      "version": 1,
+      "senders": [
+        "FEDBNK"
+      ],
+      "event_type": "payment_received",
+      "rail": "other",
+      "funding_source": "bank_account",
+      "pattern": "^Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) deposited to your A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) via CDM on (?<date>[0-9]{2}[A-Za-z]{3}[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\\.(?: Bal:? ?Rs\\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?))?",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "ddMMMyyyy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm:ss"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Federal Bank cash deposit machine credit: 'Rs X deposited to your A/c XXNNNN via CDM on 19JAN2026 HH:mm:ss. Bal:Rs Y -Federal Bank'."
+    },
+    {
+      "format_version": 1,
+      "id": "federal-debitcard-spend-v1",
+      "version": 1,
+      "senders": [
+        "FEDBNK"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "bank_account",
+      "pattern": "^Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) debited via card [Xx*]{2,12}(?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4}) (?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})\\.(?: Current Bal: ?Rs\\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?))?",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        },
+        "txn_time": {
+          "group": "time",
+          "format": "HH:mm:ss"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Federal Bank debit card purchase: 'Rs X debited via card XX**NNNN at MERCHANT on dd-mm-yyyy HH:mm:ss. Current Bal: Rs.Y -Federal Bank'. Complements db/seeds/templates-more/banks/templates/federal.json, which does not cover this format."
+    }
+  ],
+  "sender": "AD-FEDBNK",
+  "received_at": "2026-12-14T15:40:00+05:30",
+  "sms": "Hi, txn of Rs. 1500.00 using card XX**7703 failed due to insufficient funds. Current Bal: Rs.250.75. Call 18000000000 if txn not initiated by you -Federal Bank",
+  "expected": {
+    "canonical_text": "Hi, txn of Rs. 1500.00 using card XX**7703 failed due to insufficient funds. Current Bal: Rs.250.75. Call 18000000000 if txn not initiated by you -Federal Bank",
+    "normalized_sender": "FEDBNK",
+    "attempts": [
+      {
+        "template_id": "federal-acct-cdm-credit-compact-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "federal-acct-cdm-deposit-v1",
+        "outcome": "no_pattern_match"
+      },
+      {
+        "template_id": "federal-debitcard-spend-v1",
+        "outcome": "no_pattern_match"
+      }
+    ],
+    "match": false
+  }
+}

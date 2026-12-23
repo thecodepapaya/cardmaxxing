@@ -1,0 +1,75 @@
+{
+  "fixture_format": 1,
+  "name": "slice-acct-imps-credit",
+  "description": "slice account IMPS credit with Indian grouping in the balance.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "slice-acct-transfer-credit-v1",
+      "version": 1,
+      "senders": [
+        "SLCEIT",
+        "SLICEIT",
+        "SLCBNK"
+      ],
+      "event_type": "payment_received",
+      "rail": "bank_transfer",
+      "funding_source": "bank_account",
+      "pattern": "^Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) received in (?:slice )?A/c [Xx*]{1,12}(?<acct>[0-9]{3,6}) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}) from (?<merchant>.+?) via (?:IMPS|NEFT|RTGS) \\(Ref ID: ?(?<ref>[A-Za-z0-9]{4,40})\\)\\.(?: Avl\\. Bal[.:]? Rs\\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?))?",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MMM-yy"
+        },
+        "txn_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "slice savings account IMPS/NEFT/RTGS credit: 'Rs. X received in A/c xxNNNN on dd-Mon-yy from PAYER via IMPS (Ref ID: N). Avl. Bal. Rs. Y - slice'."
+    }
+  ],
+  "sender": "AX-SLICEIT-S",
+  "received_at": "2026-12-11T14:00:00+05:30",
+  "sms": "Rs. 45,000 received in A/c xx8842 on 11-Dec-26 from SAMPLE PERSON via IMPS (Ref ID: 600112340103). Avl. Bal. Rs. 1,23,456.78 - slice",
+  "expected": {
+    "canonical_text": "Rs. 45,000 received in A/c xx8842 on 11-Dec-26 from SAMPLE PERSON via IMPS (Ref ID: 600112340103). Avl. Bal. Rs. 1,23,456.78 - slice",
+    "normalized_sender": "SLICEIT",
+    "attempts": [
+      {
+        "template_id": "slice-acct-transfer-credit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "slice-acct-transfer-credit-v1",
+      "template_version": 1,
+      "event_type": "payment_received",
+      "rail": "bank_transfer",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "8842",
+        "amount": 4500000,
+        "available_balance": 12345678,
+        "merchant": "SAMPLE PERSON",
+        "txn_date": "2026-12-11",
+        "txn_ref": "600112340103"
+      }
+    }
+  }
+}

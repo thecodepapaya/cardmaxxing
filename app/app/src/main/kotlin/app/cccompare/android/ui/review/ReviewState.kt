@@ -2,6 +2,7 @@ package app.cccompare.android.ui.review
 
 import app.cccompare.android.ui.format.Format
 import app.cccompare.android.ui.source.ReviewEntry
+import app.cccompare.android.ui.source.UploadResult
 import app.cccompare.core.model.RawSmsId
 import app.cccompare.core.model.ReviewReason
 import java.time.LocalDate
@@ -42,6 +43,14 @@ object ReviewPresenter {
     private val digitRun = Regex("[0-9]{4,}")
 
     fun isUploadSafe(scrubbed: String): Boolean = !digitRun.containsMatchIn(scrubbed)
+
+    /** What actually happened after the user approved sending the scrubbed text. */
+    fun uploadMessage(result: UploadResult): String = when (result) {
+        UploadResult.PARSED -> "Sent the scrubbed text; the message is now read"
+        UploadResult.STILL_QUEUED -> "Sent the scrubbed text, but the message still could not be read; it stays in review"
+        UploadResult.BACKEND_UNAVAILABLE -> "Could not reach the server; the message stays in review and is retried later"
+        UploadResult.NOT_PROCESSED -> "Nothing was sent: this message is no longer processed"
+    }
 
     fun build(entries: List<ReviewEntry>, today: LocalDate): List<ReviewRow> =
         entries.filter { it.item.resolvedAt == null }

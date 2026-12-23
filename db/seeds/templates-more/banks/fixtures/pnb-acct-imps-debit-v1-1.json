@@ -41,10 +41,10 @@
   ],
   "mode": "new",
   "sender": "VM-PNBSMS-S",
-  "received_at": "2026-12-05T03:15:10+05:30",
-  "sms": "Your a/c no XX582 is debited for Rs 4100 on 05-12-26 03:14:52 and a/c XX907 credited (IMPS Ref no 600112340005) .If not done by you, pl. forward this SMS from registered mobile to 9000000000 to report unauthorized txn & block IBS/MBS. Download PNB ONE.-PNB",
+  "received_at": "2026-12-05T15:42:40+05:30",
+  "sms": "Your a/c no XX736 is debited for Rs 3650 on 05-12-26 15:42:18 and a/c XX214 credited (IMPS Ref no 600112340005) .If not done by you, pl. forward this SMS from registered mobile to 9000000000 to report unauthorized txn & block IBS/MBS. Download PNB ONE.-PNB",
   "expected": {
-    "canonical_text": "Your a/c no XX582 is debited for Rs 4100 on 05-12-26 03:14:52 and a/c XX907 credited (IMPS Ref no 600112340005) .If not done by you, pl. forward this SMS from registered mobile to 9000000000 to report unauthorized txn & block IBS/MBS. Download PNB ONE.-PNB",
+    "canonical_text": "Your a/c no XX736 is debited for Rs 3650 on 05-12-26 15:42:18 and a/c XX214 credited (IMPS Ref no 600112340005) .If not done by you, pl. forward this SMS from registered mobile to 9000000000 to report unauthorized txn & block IBS/MBS. Download PNB ONE.-PNB",
     "normalized_sender": "PNBSMS",
     "attempts": [
       {
@@ -60,11 +60,11 @@
       "rail": "bank_transfer",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "582",
-        "amount": 410000,
+        "account_suffix": "736",
+        "amount": 365000,
         "txn_date": "2026-12-05",
         "txn_ref": "600112340005",
-        "txn_time": "03:14:52"
+        "txn_time": "15:42:18"
       }
     }
   }

@@ -32,6 +32,7 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
         parsed = prefs.getInt(K_PARSED, 0),
         queued = prefs.getInt(K_QUEUED, 0),
         finished = prefs.getBoolean(K_FINISHED, false),
+        failed = prefs.getInt(K_FAILED, 0),
     )
 
     override fun setStats(stats: BackfillStats) {
@@ -41,7 +42,14 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
             .putInt(K_PARSED, stats.parsed)
             .putInt(K_QUEUED, stats.queued)
             .putBoolean(K_FINISHED, stats.finished)
+            .putInt(K_FAILED, stats.failed)
             .apply()
+    }
+
+    override fun senderKeys(): Set<String>? = prefs.getStringSet(K_KEYS, null)?.toSet()
+
+    override fun setSenderKeys(keys: Set<String>) {
+        prefs.edit().putStringSet(K_KEYS, HashSet(keys)).apply()
     }
 
     /** True once a backfill has been started at least once (row cursor moved or a run finished). */
@@ -55,6 +63,8 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
         const val K_PARSED = "parsed"
         const val K_QUEUED = "queued"
         const val K_FINISHED = "finished"
+        const val K_FAILED = "failed"
+        const val K_KEYS = "sender_keys"
     }
 }
 

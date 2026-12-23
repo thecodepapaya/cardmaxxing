@@ -44,10 +44,10 @@
   ],
   "mode": "new",
   "sender": "VM-UNIONB-S",
-  "received_at": "2026-12-11T18:28:30+05:30",
-  "sms": "A/c *5810 Debited for Rs:100.00 on 11-12-2026 18:28:02 by Mob Bk ref no 600112342001 Avl Bal Rs:12345.67",
+  "received_at": "2026-12-11T17:46:40+05:30",
+  "sms": "A/c *4362 Debited for Rs:100.00 on 11-12-2026 17:46:19 by Mob Bk ref no 600112342001 Avl Bal Rs:12345.67",
   "expected": {
-    "canonical_text": "A/c *5810 Debited for Rs:100.00 on 11-12-2026 18:28:02 by Mob Bk ref no 600112342001 Avl Bal Rs:12345.67",
+    "canonical_text": "A/c *4362 Debited for Rs:100.00 on 11-12-2026 17:46:19 by Mob Bk ref no 600112342001 Avl Bal Rs:12345.67",
     "normalized_sender": "UNIONB",
     "attempts": [
       {
@@ -63,12 +63,12 @@
       "rail": "other",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "5810",
+        "account_suffix": "4362",
         "amount": 10000,
         "available_balance": 1234567,
         "txn_date": "2026-12-11",
         "txn_ref": "600112342001",
-        "txn_time": "18:28:02"
+        "txn_time": "17:46:19"
       }
     }
   }

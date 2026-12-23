@@ -2,6 +2,7 @@ package app.cccompare.android.ui.benefits
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.cccompare.android.ui.common.attempt
 import app.cccompare.android.ui.format.Format
 import app.cccompare.android.ui.source.UiEnv
 import app.cccompare.core.model.BenefitType
@@ -27,8 +28,10 @@ class BenefitsViewModel(private val env: UiEnv) : ViewModel() {
     /** One-tap manual log of a lounge visit (D24). The engine then counts it as one use of the quota. */
     fun logVisit(id: InstrumentId, type: BenefitType, cardName: String) {
         viewModelScope.launch {
-            s.logBenefitUse(id, type, env.now())
-            message.value = "Logged a ${Format.benefitType(type).lowercase()} visit on $cardName"
+            message.value = attempt { s.logBenefitUse(id, type, env.now()) }.fold(
+                { "Logged a ${Format.benefitType(type).lowercase()} visit on $cardName" },
+                { "Could not log the visit; try again" },
+            )
         }
     }
 

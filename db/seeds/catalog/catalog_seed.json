@@ -75,9 +75,7 @@
       "short_name": "HDFC Millennia Debit", "kind": "debit", "network": "visa", "digital_only": false,
       "upi_capable": false, "co_brand": null, "status": "active",
       "aliases": ["Millennia Debit", "HDFC Millennia Debit"],
-      "fees": null,
-      "fee_facts": [{"field": "fees.annual_paise", "value": 50000, "verified": true,
-                     "citations": [{"source": "hdfc-millennia-debit-page", "page": null, "quote": "Annual fee per Card ₹500 + applicable taxes"}]}]
+      "fees": null
     },
     {
       "id": "axis-my-zone-credit", "issuer_id": "axis", "name": "Axis Bank MY Zone Credit Card",
@@ -117,7 +115,11 @@
       "upi_capable": false, "co_brand": null, "status": "active",
       "aliases": ["HSBC Advance", "HSBC Advance Platinum Debit"],
       "fees": null,
-      "verification_note": "UNVERIFIED network. user-cards.md leaves it blank; HSBC India's debit card page lists Visa Platinum and RuPay Platinum cards. Visa is assumed; confirm from the physical card."
+      "verification_note": "user-cards.md leaves the network blank. HSBC India's debit card page, which covers Advance Platinum Debit cardholders, describes HSBC debit cards as Visa cards. (The Visa Platinum and RuPay Platinum cards on that page are credit cards, in the site menu.)",
+      "network_citations": [
+        {"source": "hsbc-debit-card-page", "page": null, "quote": "Your HSBC debit card can be used as an ATM card at any HSBC or Visa / Plus ATM across the world"},
+        {"source": "hsbc-debit-card-page", "page": null, "quote": "on behalf of Advance Platinum Debit Cardholders"}
+      ]
     }
   ],
   "lounge_programmes": [
@@ -176,10 +178,31 @@
     {"key": "priority-pass-home", "url": "https://www.prioritypass.com/", "source_type": "lounge_programme_page", "format": "html", "cadence": "monthly", "issuer_id": null, "card_product_id": null, "programme_id": "priority-pass", "url_status": "ok", "description": "Priority Pass programme home page"}
   ],
   "card_programmes": [
-    {"product_id": "icici-coral-rupay-credit", "programme_id": "icici-domestic-airport", "rule_series": "icici-coral-rupay-credit.dom-lounge", "verified": true},
-    {"product_id": "icici-coral-rupay-credit", "programme_id": "icici-railway", "rule_series": "icici-coral-rupay-credit.railway-lounge", "verified": true},
-    {"product_id": "hdfc-millennia-debit", "programme_id": "hdfc-debit-airport", "rule_series": "hdfc-millennia-debit.dom-lounge", "verified": true},
-    {"product_id": "axis-my-zone-credit", "programme_id": "axis-domestic-airport", "rule_series": "axis-my-zone-credit.dom-lounge", "verified": true}
+    {"product_id": "icici-coral-rupay-credit", "programme_id": "icici-domestic-airport", "rule_series": "icici-coral-rupay-credit.dom-lounge",
+     "effective_from": null, "effective_to": null, "verified": true,
+     "verification_note": "Start date unknown (rendered as the open start).",
+     "citations": [{"source": "icici-domestic-lounge-list", "page": 7, "quote": "ICICI bank Coral RuPay Credit Card"}]},
+    {"product_id": "icici-coral-rupay-credit", "programme_id": "icici-railway", "rule_series": "icici-coral-rupay-credit.railway-lounge",
+     "effective_from": null, "effective_to": null, "verified": true,
+     "verification_note": "Start date unknown. The list names the Coral card without a network, so it covers the RuPay variant.",
+     "citations": [
+       {"source": "icici-railway-lounge", "page": 3, "quote": "Railway lounge access is available to the following credit cards:"},
+       {"source": "icici-railway-lounge", "page": 3, "quote": "ICICI Bank Coral Credit Card"}
+     ]},
+    {"product_id": "hdfc-millennia-debit", "programme_id": "hdfc-debit-airport", "rule_series": "hdfc-millennia-debit.dom-lounge",
+     "effective_from": "2026-01-10", "effective_to": null, "verified": true,
+     "verification_note": "Starts with the voucher programme (dom-lounge.v2). No programme is recorded for the swipe era (v1, to 9 Jan 2026), whose lounge list was not found.",
+     "citations": [
+       {"source": "hdfc-millennia-debit-page", "page": null, "quote": "Yes, the Millennia Debit Card offers complimentary lounge access as one of its perks."},
+       {"source": "hdfc-millennia-debit-page", "page": null, "quote": "Click here for Airport-Lounge-Access-on-Debit-Cards"}
+     ]},
+    {"product_id": "axis-my-zone-credit", "programme_id": "axis-domestic-airport", "rule_series": "axis-my-zone-credit.dom-lounge",
+     "effective_from": "2024-05-01", "effective_to": null, "verified": true,
+     "verification_note": "Dated from the programme document's 1 May 2024 spend criteria, the same start as the rule series.",
+     "citations": [
+       {"source": "axis-lounge-programme", "page": 1, "quote": "Axis Bank My Zone Credit Card (1 complimentary lounge access per quarter)"},
+       {"source": "axis-lounge-programme", "page": null, "quote": "Effective 1st May 2024, access to domestic airport lounges is based on a minimum eligible spend of Rs. 50,000 in"}
+     ]}
   ],
   "benefit_rules": [
     {
@@ -309,7 +332,10 @@
       "rule": {"id": "hdfc-millennia-debit.dom-lounge.v1", "series": "hdfc-millennia-debit.dom-lounge", "product_id": "hdfc-millennia-debit", "benefit_type": "domestic_airport_lounge", "title": "Domestic airport lounge access", "period": "calendar_quarter", "quota": 1, "spend_gate": {"threshold_paise": 500000, "measured_over": "previous_period"}, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": false, "delivery": "swipe", "reward_description": null, "effective_from": null, "effective_to": "2026-01-09"},
       "verified": true,
       "verification_note": "The programme before the 10 Jan 2026 change. The quota of 1 per quarter is from the product page.",
-      "citations": [{"source": "hdfc-debit-lounge-page", "page": null, "quote": "Under the current process, customers who meet the quarterly spends criteria of Rs. 5,000 become eligible for the lounge benefits in the following quarter and can avail the benefits by swiping the physical debit card at the lounge."}]
+      "citations": [
+        {"source": "hdfc-debit-lounge-page", "page": null, "quote": "Under the current process, customers who meet the quarterly spends criteria of Rs. 5,000 become eligible for the lounge benefits in the following quarter and can avail the benefits by swiping the physical debit card at the lounge."},
+        {"source": "hdfc-millennia-debit-page", "page": null, "quote": "Get 1 complimentary lounge visits per calendar quarter at select airports across India."}
+      ]
     },
     {
       "rule": {"id": "hdfc-millennia-debit.dom-lounge.v2", "series": "hdfc-millennia-debit.dom-lounge", "product_id": "hdfc-millennia-debit", "benefit_type": "domestic_airport_lounge", "title": "Domestic airport lounge access", "period": "calendar_quarter", "quota": 1, "spend_gate": {"threshold_paise": 1000000, "measured_over": "current_period"}, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": [], "upi_spend_counts": false, "delivery": "voucher", "reward_description": null, "effective_from": "2026-01-10", "effective_to": null},

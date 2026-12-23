@@ -44,9 +44,9 @@
   "mode": "new",
   "sender": "AD-INDBNK-S",
   "received_at": "2026-12-17T13:00:00+05:30",
-  "sms": "Sent Rs.1,500.00 from A/c *4512 on 17-12-26 to ACME FOODS.RRN 600112344002.Avl Bal Rs.9585.65.Not you? SMS BLOCK to 9000000000-Indian Bank",
+  "sms": "Sent Rs.1,275.00 from A/c *6604 on 17-12-26 to ACME FOODS.RRN 600112344002.Avl Bal Rs.8310.20.Not you? SMS BLOCK to 9000000000-Indian Bank",
   "expected": {
-    "canonical_text": "Sent Rs.1,500.00 from A/c *4512 on 17-12-26 to ACME FOODS.RRN 600112344002.Avl Bal Rs.9585.65.Not you? SMS BLOCK to 9000000000-Indian Bank",
+    "canonical_text": "Sent Rs.1,275.00 from A/c *6604 on 17-12-26 to ACME FOODS.RRN 600112344002.Avl Bal Rs.8310.20.Not you? SMS BLOCK to 9000000000-Indian Bank",
     "normalized_sender": "INDBNK",
     "attempts": [
       {
@@ -62,9 +62,9 @@
       "rail": "upi",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "4512",
-        "amount": 150000,
-        "available_balance": 958565,
+        "account_suffix": "6604",
+        "amount": 127500,
+        "available_balance": 831020,
         "merchant": "ACME FOODS",
         "txn_date": "2026-12-17",
         "upi_ref": "600112344002"

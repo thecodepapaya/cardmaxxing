@@ -34,10 +34,10 @@
     "template_id": "federal-acct-received-v1",
     "sender": "AD-FEDBNK",
     "received_at": "2026-12-19T12:00:00+05:30",
-    "sms": "Test, you've received INR 10,509.09 in your Account XXXXXXXX1896. Woohoo! It was sent by SAMPLE PERSON on December 19, 2026. -Federal Bank",
+    "sms": "Test, you've received INR 6,842.30 in your Account XXXXXXXX0420. Woohoo! It was sent by SAMPLE PERSON on December 19, 2026. -Federal Bank",
     "expected_fields": {
-      "amount": 1050909,
-      "account_suffix": "1896",
+      "amount": 684230,
+      "account_suffix": "0420",
       "merchant": "SAMPLE PERSON",
       "txn_date": "2026-12-19"
     },
@@ -46,14 +46,14 @@
   {
     "template_id": "federal-acct-neft-out-v1",
     "sender": "AD-FEDBNK-S",
-    "received_at": "2026-12-10T12:06:30+05:30",
-    "sms": "ACME Gold Private Limited has received Rs 21.00 from your A/c 7990 via NEFT on 10-Dec-2026 12:06:17. Ref no. TEST260000000001 - Federal Bank",
+    "received_at": "2026-12-10T14:23:00+05:30",
+    "sms": "ACME Gold Private Limited has received Rs 315.00 from your A/c 3317 via NEFT on 10-Dec-2026 14:22:41. Ref no. TEST260000000001 - Federal Bank",
     "expected_fields": {
       "merchant": "ACME Gold Private Limited",
-      "amount": 2100,
-      "account_suffix": "7990",
+      "amount": 31500,
+      "account_suffix": "3317",
       "txn_date": "2026-12-10",
-      "txn_time": "12:06:17",
+      "txn_time": "14:22:41",
       "txn_ref": "TEST260000000001"
     },
     "description": "Outgoing NEFT."

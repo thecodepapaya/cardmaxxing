@@ -44,10 +44,10 @@
   ],
   "mode": "new",
   "sender": "VK-PNBSMS-S",
-  "received_at": "2026-12-11T08:53:40+05:30",
-  "sms": "Ac XX2096 Credited with Rs.3600.00 11-12-2026 08:53:21 thru UPI . Aval Bal Rs.41210.30 CR. (UPI Ref ID:600112340001) Helpline 1800000000/1800000001-PNB",
+  "received_at": "2026-12-11T09:14:55+05:30",
+  "sms": "Ac XX8053 Credited with Rs.2850.00 11-12-2026 09:14:36 thru UPI . Aval Bal Rs.33175.20 CR. (UPI Ref ID:600112340001) Helpline 1800000000/1800000001-PNB",
   "expected": {
-    "canonical_text": "Ac XX2096 Credited with Rs.3600.00 11-12-2026 08:53:21 thru UPI . Aval Bal Rs.41210.30 CR. (UPI Ref ID:600112340001) Helpline 1800000000/1800000001-PNB",
+    "canonical_text": "Ac XX8053 Credited with Rs.2850.00 11-12-2026 09:14:36 thru UPI . Aval Bal Rs.33175.20 CR. (UPI Ref ID:600112340001) Helpline 1800000000/1800000001-PNB",
     "normalized_sender": "PNBSMS",
     "attempts": [
       {
@@ -63,11 +63,11 @@
       "rail": "upi",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "2096",
-        "amount": 360000,
-        "available_balance": 4121030,
+        "account_suffix": "8053",
+        "amount": 285000,
+        "available_balance": 3317520,
         "txn_date": "2026-12-11",
-        "txn_time": "08:53:21",
+        "txn_time": "09:14:36",
         "upi_ref": "600112340001"
       }
     }

@@ -33,9 +33,9 @@
     "template_id": "equitas-acct-upi-debit-short-v1",
     "sender": "CP-EQUTAS-S",
     "received_at": "2026-12-20T12:00:00+05:30",
-    "sms": "INR 978.00 debited from Equitas-1234 via UPI -Ref:600112346003 to Blue Kettle Cafe Pvt on 20-12-26.Bal INR 25,000.00.Not U?SMS BLOCK UPI to 9000000000",
+    "sms": "INR 615.00 debited from Equitas-1234 via UPI -Ref:600112346003 to Blue Kettle Cafe Pvt on 20-12-26.Bal INR 25,000.00.Not U?SMS BLOCK UPI to 9000000000",
     "expected_fields": {
-      "amount": 97800,
+      "amount": 61500,
       "account_suffix": "1234",
       "upi_ref": "600112346003",
       "merchant": "Blue Kettle Cafe Pvt",
@@ -48,9 +48,9 @@
     "template_id": "equitas-acct-upi-debit-short-v1",
     "sender": "CP-EQUTAS-S",
     "received_at": "2026-12-20T12:00:00+05:30",
-    "sms": "INR 13,428.00 debited from Equitas-1234 via UPI -Ref:600112346004  on 20-12-26.Bal INR 10,000.00.Not U?SMS BLOCK UPI to 9000000000",
+    "sms": "INR 11,240.00 debited from Equitas-1234 via UPI -Ref:600112346004  on 20-12-26.Bal INR 10,000.00.Not U?SMS BLOCK UPI to 9000000000",
     "expected_fields": {
-      "amount": 1342800,
+      "amount": 1124000,
       "account_suffix": "1234",
       "upi_ref": "600112346004",
       "txn_date": "2026-12-20",

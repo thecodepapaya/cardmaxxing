@@ -1,6 +1,7 @@
 package app.cccompare.android.sms
 
 import app.cccompare.core.model.catalog.Sender
+import app.cccompare.core.model.catalog.SenderKind
 import app.cccompare.core.parsing.detect.RegistrySenderFilter
 import app.cccompare.core.parsing.detect.SenderLookup
 import app.cccompare.core.ports.SenderFilter
@@ -20,12 +21,22 @@ class SenderRegistry(
     private val installedVersion: suspend () -> Long?,
     private val loadSenders: suspend () -> List<Sender>?,
 ) {
-    @Volatile
-    private var current: RegistrySenderFilter = RegistrySenderFilter(emptyList())
+    /** The filter and the keys it accepts, swapped together so readers never see a mix of two catalogs. */
+    private class Loaded(val version: Long?, val filter: RegistrySenderFilter, val acceptedKeys: Set<String>?)
 
     @Volatile
-    private var loadedVersion: Long? = null
+    private var loaded = Loaded(null, RegistrySenderFilter(emptyList()), null)
+    private val current: RegistrySenderFilter get() = loaded.filter
     private val mutex = Mutex()
+
+    /** True once a registry has been loaded. Until then the filter rejects everything. */
+    val isLoaded: Boolean get() = loaded.version != null
+
+    /**
+     * Keys of the non-promotional senders the filter accepts, or null while no registry is loaded. The backfill
+     * must not advance its cursor while this is null, or it would skip the inbox for good.
+     */
+    fun acceptedSenderKeys(): Set<String>? = loaded.acceptedKeys
 
     /** Delegates to the registry as of the last [refresh]. Implements [SenderLookup] so promotional keys are told apart. */
     val filter: SenderFilter = object : SenderFilter, SenderLookup {
@@ -40,10 +51,10 @@ class SenderRegistry(
     suspend fun refresh() {
         mutex.withLock {
             val version = guarded { installedVersion() } ?: return
-            if (version == loadedVersion) return
+            if (version == loaded.version) return
             val senders = guarded { loadSenders() } ?: return
-            current = RegistrySenderFilter(senders)
-            loadedVersion = version
+            val keys = senders.filter { it.kind != SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key }
+            loaded = Loaded(version, RegistrySenderFilter(senders), keys)
         }
     }
 

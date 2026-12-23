@@ -41,7 +41,7 @@
     "template_id": null,
     "sender": "VM-UCOBNK-S",
     "received_at": "2026-12-21T12:00:00+05:30",
-    "sms": "Your UCO Bank A/c XX1234 has been Debited with Rs..50 by Transfer.Avl Bal in your A/c is Rs.2,992.54.",
+    "sms": "Your UCO Bank A/c XX1234 has been Debited with Rs..50 by Transfer.Avl Bal in your A/c is Rs.1,846.20.",
     "expected_fields": null,
     "description": "Sub-rupee transfer format has no template."
   }

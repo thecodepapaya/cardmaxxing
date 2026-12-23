@@ -1,0 +1,73 @@
+{
+  "fixture_format": 1,
+  "name": "idbi-acct-upi-debit-balance-first",
+  "description": "IDBI UPI debit with the balance before the payee.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "idbi-acct-upi-debit-v1",
+      "version": 1,
+      "senders": [
+        "IDBIBK"
+      ],
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "pattern": "^IDBI Bank Acct [Xx*]{1,12}(?<acct>[0-9]{3,6}) debited for Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) on (?<date>[0-9]{2}-[A-Za-z]{3}-[0-9]{2}); (?:Bal Rs\\.? ?(?<bal>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) )?(?<merchant>.+?) credited\\. UPI:? ?(?<ref>[0-9]{12})",
+      "fields": {
+        "account_suffix": {
+          "group": "acct"
+        },
+        "amount": {
+          "group": "amt"
+        },
+        "available_balance": {
+          "group": "bal"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MMM-yy"
+        },
+        "upi_ref": {
+          "group": "ref"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "IDBI Bank UPI debit: 'IDBI Bank Acct XXNNNN debited for Rs X on dd-Mon-yy; [Bal Rs Y ]PAYEE credited. UPI:N.' In the other ordering the balance comes after the UPI reference and is not captured."
+    }
+  ],
+  "sender": "BZ-IDBIBK-S",
+  "received_at": "2026-11-30T12:00:00+05:30",
+  "sms": "IDBI Bank Acct XX5832 debited for Rs 500.00 on 30-Nov-26; Bal Rs 50000.00 TEST MERCHANT credited. UPI:600112340077. To Block UPI send SMS UPIBLOCK <Mob. No> to 00000000000  or call 18000000000-IDBI Bank",
+  "expected": {
+    "canonical_text": "IDBI Bank Acct XX5832 debited for Rs 500.00 on 30-Nov-26; Bal Rs 50000.00 TEST MERCHANT credited. UPI:600112340077. To Block UPI send SMS UPIBLOCK <Mob. No> to 00000000000 or call 18000000000-IDBI Bank",
+    "normalized_sender": "IDBIBK",
+    "attempts": [
+      {
+        "template_id": "idbi-acct-upi-debit-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "idbi-acct-upi-debit-v1",
+      "template_version": 1,
+      "event_type": "spend",
+      "rail": "upi",
+      "funding_source": "bank_account",
+      "fields": {
+        "account_suffix": "5832",
+        "amount": 50000,
+        "available_balance": 5000000,
+        "merchant": "TEST MERCHANT",
+        "txn_date": "2026-11-30",
+        "upi_ref": "600112340077"
+      }
+    }
+  }
+}

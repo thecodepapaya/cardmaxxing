@@ -35,9 +35,9 @@
   "mode": "new",
   "sender": "INDBNK",
   "received_at": "2026-12-10T12:00:00+05:30",
-  "sms": "Rs. 5000.00 deposited to a/c *8175 on 10/12/2026.Indian Bank",
+  "sms": "Rs. 5000.00 deposited to a/c *0731 on 10/12/2026.Indian Bank",
   "expected": {
-    "canonical_text": "Rs. 5000.00 deposited to a/c *8175 on 10/12/2026.Indian Bank",
+    "canonical_text": "Rs. 5000.00 deposited to a/c *0731 on 10/12/2026.Indian Bank",
     "normalized_sender": "INDBNK",
     "attempts": [
       {
@@ -53,7 +53,7 @@
       "rail": "other",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "8175",
+        "account_suffix": "0731",
         "amount": 500000,
         "txn_date": "2026-12-10"
       }

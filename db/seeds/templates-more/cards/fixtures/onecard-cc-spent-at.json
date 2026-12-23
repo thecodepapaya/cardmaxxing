@@ -1,0 +1,60 @@
+{
+  "fixture_format": 1,
+  "name": "onecard-cc-spent-at",
+  "description": "OneCard spend with a catchphrase prefix and the xxXX mask.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "onecard-cc-spent-at-v1",
+      "version": 1,
+      "senders": [
+        "ONECRD"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^(?:[^!]{1,40}! )?Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) spent at (?<merchant>.+?) on your [A-Za-z][A-Za-z ]{0,40}? One Credit Card (?:ending in )?[Xx]{2,4}(?<card>[0-9]{4})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "OneCard spend: '[Catchphrase! ]Rs. X spent at MERCHANT on your <partner bank> One Credit Card xxXXNNNN.' The partner bank name (BOBCARD, Federal Bank, ...) varies."
+    }
+  ],
+  "sender": "CP-OneCrd-S",
+  "received_at": "2026-12-02T20:10:00+05:30",
+  "sms": "Tasty choice! Rs. 123.00 spent at SampleFoods on your BOBCARD One Credit Card xxXX5521. Reward points added. To dispute, click: https://example.invalid/x",
+  "expected": {
+    "canonical_text": "Tasty choice! Rs. 123.00 spent at SampleFoods on your BOBCARD One Credit Card xxXX5521. Reward points added. To dispute, click: https://example.invalid/x",
+    "normalized_sender": "ONECRD",
+    "attempts": [
+      {
+        "template_id": "onecard-cc-spent-at-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "onecard-cc-spent-at-v1",
+      "template_version": 1,
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 12300,
+        "card_last4": "5521",
+        "merchant": "SampleFoods"
+      }
+    }
+  }
+}

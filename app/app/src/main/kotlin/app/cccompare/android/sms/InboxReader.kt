@@ -43,21 +43,31 @@ class ContentResolverInboxReader(private val resolver: ContentResolver) : InboxR
                 val rowId = c.getLong(idCol)
                 val address = if (c.isNull(addrCol)) null else c.getString(addrCol)
                 val body = if (c.isNull(bodyCol)) null else c.getString(bodyCol)
-                val sent = if (c.isNull(sentCol)) 0L else c.getLong(sentCol)
-                val date = if (c.isNull(dateCol)) 0L else c.getLong(dateCol)
-                val millis = if (sent > 0) sent else date
-                if (address.isNullOrBlank() || body.isNullOrEmpty()) {
-                    // Keep the cursor moving past unusable rows by emitting nothing for them but remembering the id.
-                    out += InboxMessage(rowId, IncomingSms("", "", Instant.ofEpochMilli(millis)))
-                } else {
-                    out += InboxMessage(rowId, IncomingSms(address, body, Instant.ofEpochMilli(millis)))
-                }
+                val sent = if (c.isNull(sentCol)) null else c.getLong(sentCol)
+                val date = if (c.isNull(dateCol)) null else c.getLong(dateCol)
+                out += inboxRow(rowId, address, body, sent, date)
             }
         }
         return out
     }
 
     companion object {
+        /**
+         * One provider row as an [InboxMessage]. The time is `date_sent` when positive, else `date`. A row with no
+         * address or body still yields a message (blank header, rejected by the sender filter) so the cursor moves
+         * past it.
+         */
+        internal fun inboxRow(rowId: Long, address: String?, body: String?, dateSent: Long?, date: Long?): InboxMessage {
+            val sent = dateSent ?: 0L
+            val millis = if (sent > 0) sent else (date ?: 0L)
+            val at = Instant.ofEpochMilli(millis)
+            return if (address.isNullOrBlank() || body.isNullOrEmpty()) {
+                InboxMessage(rowId, IncomingSms("", "", at))
+            } else {
+                InboxMessage(rowId, IncomingSms(address, body, at))
+            }
+        }
+
         private val PROJECTION = arrayOf(
             Telephony.Sms._ID,
             Telephony.Sms.ADDRESS,

@@ -1,19 +1,26 @@
 package app.cccompare.android.sms
 
+import android.util.Log
 import app.cccompare.core.model.ParseStatus
 import app.cccompare.core.model.RawSmsId
 import app.cccompare.core.model.ReviewReason
 import app.cccompare.core.ports.ParseMode
 import app.cccompare.core.ports.ParseOutcome
+import kotlin.coroutines.cancellation.CancellationException
 
 /** What one batch run did. Counts only. */
 data class BacklogReport(
+    /** Null when the inbox could not be read or no sender registry is loaded yet. */
     val catchUp: BackfillStats?,
     val reparsed: Int,
     val retried: Int,
     val parsed: Int,
     val queued: Int,
     val stoppedEarly: Boolean,
+    /** Re-parses and retries that threw; they were skipped and are tried again on a later run. */
+    val failed: Int = 0,
+    /** Retries skipped because the receiver or a consent retry was working on the same message. */
+    val skippedInFlight: Int = 0,
 )
 
 /**
@@ -22,8 +29,15 @@ data class BacklogReport(
  * 2. when templates changed (D54, template-format.md 11): re-parse in mode REPARSE every stored message that is
  *    PENDING or IN_REVIEW, and every message parsed by a template that is now withdrawn;
  * 3. the slow stages (on-device LLM, then backend templating as consent allows) for messages left PENDING and for
- *    open review items that were deferred or hit an unavailable backend, at most [maxAttempts] attempts each.
+ *    open review items that were deferred or hit an unavailable backend.
  * Then the derived views are refreshed once.
+ *
+ * Retry limits: BACKEND_UNAVAILABLE is "Retried by the daily job" (phone-data-model.md, ReviewReason) with no cap,
+ * so it is retried on every run. AWAITING_UPLOAD_CONSENT is retried while attempts <= [maxAttempts]: the first
+ * queueing is usually the backfill's own deferral, not a real attempt, so it gets [maxAttempts] real ones.
+ *
+ * Each step is isolated per message: an exception from one message is counted in [BacklogReport.failed] and the
+ * run goes on. Messages in [inFlight] are skipped so the live path and the batch never work on one message at once.
  */
 class SmsBacklogProcessor(
     private val pipeline: SmsPipeline,
@@ -31,10 +45,13 @@ class SmsBacklogProcessor(
     private val backfill: InboxBackfill?,
     private val derived: DerivedViewsRefresher,
     private val maxAttempts: Int = DEFAULT_MAX_ATTEMPTS,
+    private val inFlight: InFlightIds = InFlightIds(),
 ) {
     suspend fun run(reparse: Boolean, canReadInbox: Boolean, shouldStop: () -> Boolean = { false }): BacklogReport {
         var parsed = 0
         var queued = 0
+        var failed = 0
+        var skipped = 0
         fun count(o: ParseOutcome?) {
             when (o) {
                 is ParseOutcome.Parsed -> parsed++
@@ -55,7 +72,17 @@ class SmsBacklogProcessor(
             }
             for (chunk in ids.chunked(CHUNK)) {
                 if (shouldStop()) break
-                pipeline.reparse(chunk).forEach(::count)
+                val outcomes = guarded { pipeline.reparse(chunk) }
+                if (outcomes != null) {
+                    outcomes.forEach(::count)
+                } else {
+                    // Find the bad message: one at a time, so the rest of the chunk is still re-parsed.
+                    for (id in chunk) {
+                        if (shouldStop()) break
+                        val one = guarded { pipeline.reparse(listOf(id)) }
+                        if (one == null) failed++ else one.forEach(::count)
+                    }
+                }
                 reparsed += chunk.size
             }
         }
@@ -65,22 +92,45 @@ class SmsBacklogProcessor(
             val ids = LinkedHashSet<RawSmsId>()
             queries.rawWithStatus(ParseStatus.PENDING).forEach { ids += it.id }
             queries.openReviewItems(*RETRY_REASONS)
-                .filter { it.attempts < maxAttempts }
+                .filter { it.reason == ReviewReason.BACKEND_UNAVAILABLE || it.attempts <= maxAttempts }
                 .forEach { ids += it.rawSmsId }
             for (id in ids) {
                 if (shouldStop()) break
-                count(pipeline.retry(id, ParseMode.BACKFILL))
+                if (!inFlight.tryAcquire(id)) {
+                    skipped++
+                    continue
+                }
+                try {
+                    val result = guarded { Ok(pipeline.retry(id, ParseMode.BACKFILL)) }
+                    if (result == null) failed++ else count(result.outcome)
+                } finally {
+                    inFlight.release(id)
+                }
                 retried++
             }
         }
 
         if (parsed + queued > 0) derived.refresh()
-        return BacklogReport(catchUp, reparsed, retried, parsed, queued, stoppedEarly = shouldStop())
+        return BacklogReport(catchUp, reparsed, retried, parsed, queued, stoppedEarly = shouldStop(), failed, skipped)
+    }
+
+    /** Wraps a nullable outcome so a null result can be told apart from a failure. */
+    private class Ok(val outcome: ParseOutcome?)
+
+    /** Null when [block] threw (other than cancellation). Logs the exception type only. */
+    private suspend fun <T : Any> guarded(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "backlog step failed: ${e.javaClass.simpleName}")
+        null
     }
 
     companion object {
         const val DEFAULT_MAX_ATTEMPTS = 3
         private const val CHUNK = 100
+        private const val TAG = "SmsBacklog"
 
         /**
          * Reasons a later run can still fix without the user: deferred by the backfill (queued awaiting consent before

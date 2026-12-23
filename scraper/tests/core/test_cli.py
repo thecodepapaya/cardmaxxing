@@ -176,6 +176,15 @@ def test_schema_not_ready_exit_1(pg_server):
     assert code == 1 and calls == []
 
 
+def test_missing_required_migration_exit_1(env, pg_conn):
+    """A database the API migrated only to 0001 is refused before any stage runs."""
+    pg_conn.execute("DELETE FROM schema_migrations WHERE name = %s", (cli.REQUIRED_MIGRATION,))
+    pg_conn.commit()
+    calls = []
+    code, _ = run_cli(["run"], env, stages=recording_stages(calls))
+    assert code == 1 and calls == []
+
+
 def test_keygen():
     code, out = run_cli(["keygen", "--key-id", "prod-2027-01"], {})
     assert code == 0

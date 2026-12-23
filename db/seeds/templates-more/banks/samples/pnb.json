@@ -2,28 +2,28 @@
   {
     "template_id": "pnb-acct-debit-bal-v1",
     "sender": "VM-PNBSMS-S",
-    "received_at": "2026-12-14T10:21:30+05:30",
-    "sms": "Ac XX4417 Debited with Rs.1250.00, 14-12-2026 10:21:07. Aval Bal Rs.18340.55 CR. Helpline 1800000000/1800000001-PNB",
+    "received_at": "2026-12-14T11:38:05+05:30",
+    "sms": "Ac XX6630 Debited with Rs.1180.00, 14-12-2026 11:37:44. Aval Bal Rs.16920.45 CR. Helpline 1800000000/1800000001-PNB",
     "expected_fields": {
-      "account_suffix": "4417",
-      "amount": 125000,
+      "account_suffix": "6630",
+      "amount": 118000,
       "txn_date": "2026-12-14",
-      "txn_time": "10:21:07",
-      "available_balance": 1834055
+      "txn_time": "11:37:44",
+      "available_balance": 1692045
     },
     "description": "Plain account debit with balance."
   },
   {
     "template_id": "pnb-acct-upi-credit-v1",
     "sender": "VK-PNBSMS-S",
-    "received_at": "2026-12-11T08:53:40+05:30",
-    "sms": "Ac XX2096 Credited with Rs.3600.00 11-12-2026 08:53:21 thru UPI . Aval Bal Rs.41210.30 CR. (UPI Ref ID:600112340001) Helpline 1800000000/1800000001-PNB",
+    "received_at": "2026-12-11T09:14:55+05:30",
+    "sms": "Ac XX8053 Credited with Rs.2850.00 11-12-2026 09:14:36 thru UPI . Aval Bal Rs.33175.20 CR. (UPI Ref ID:600112340001) Helpline 1800000000/1800000001-PNB",
     "expected_fields": {
-      "account_suffix": "2096",
-      "amount": 360000,
+      "account_suffix": "8053",
+      "amount": 285000,
       "txn_date": "2026-12-11",
-      "txn_time": "08:53:21",
-      "available_balance": 4121030,
+      "txn_time": "09:14:36",
+      "available_balance": 3317520,
       "upi_ref": "600112340001"
     },
     "description": "UPI credit, long form."
@@ -32,9 +32,9 @@
     "template_id": "pnb-acct-upi-debit-inr-v1",
     "sender": "VM-PNBSMS-S",
     "received_at": "2026-12-02T12:00:20+05:30",
-    "sms": "A/c X3310 debited INR 245.00 Dt 02-12-26 12:00:05 to ACME FOODS thru UPI:600112340002..Bal INR 7755.00-PNB",
+    "sms": "A/c X1907 debited INR 245.00 Dt 02-12-26 12:00:05 to ACME FOODS thru UPI:600112340002..Bal INR 7755.00-PNB",
     "expected_fields": {
-      "account_suffix": "3310",
+      "account_suffix": "1907",
       "amount": 24500,
       "txn_date": "2026-12-02",
       "txn_time": "12:00:05",
@@ -48,9 +48,9 @@
     "template_id": "pnb-acct-upi-debit-inr-v1",
     "sender": "VM-PNBSMS-S",
     "received_at": "2026-12-03T09:10:00+05:30",
-    "sms": "A/c X3310 debited ₹99.50 to Blue Kettle Cafe thru UPI:600112340003. Bal INR 7655.50-PNB",
+    "sms": "A/c X1907 debited ₹99.50 to Blue Kettle Cafe thru UPI:600112340003. Bal INR 7655.50-PNB",
     "expected_fields": {
-      "account_suffix": "3310",
+      "account_suffix": "1907",
       "amount": 9950,
       "merchant": "Blue Kettle Cafe",
       "upi_ref": "600112340003",
@@ -62,9 +62,9 @@
     "template_id": "pnb-acct-upi-credit-inr-v1",
     "sender": "VM-PNBSMS-S",
     "received_at": "2026-12-04T19:45:00+05:30",
-    "sms": "A/c X3310 credited INR 1,200.00 From Sample Person/UPI:600112340004. Bal INR 8855.50-PNB",
+    "sms": "A/c X1907 credited INR 1,200.00 From Sample Person/UPI:600112340004. Bal INR 8855.50-PNB",
     "expected_fields": {
-      "account_suffix": "3310",
+      "account_suffix": "1907",
       "amount": 120000,
       "merchant": "Sample Person",
       "upi_ref": "600112340004",
@@ -75,13 +75,13 @@
   {
     "template_id": "pnb-acct-imps-debit-v1",
     "sender": "VM-PNBSMS-S",
-    "received_at": "2026-12-05T03:15:10+05:30",
-    "sms": "Your a/c no XX582 is debited for Rs 4100 on 05-12-26 03:14:52 and a/c XX907 credited (IMPS Ref no 600112340005) .If not done by you, pl. forward this SMS from registered mobile to 9000000000 to report unauthorized txn & block IBS/MBS. Download PNB ONE.-PNB",
+    "received_at": "2026-12-05T15:42:40+05:30",
+    "sms": "Your a/c no XX736 is debited for Rs 3650 on 05-12-26 15:42:18 and a/c XX214 credited (IMPS Ref no 600112340005) .If not done by you, pl. forward this SMS from registered mobile to 9000000000 to report unauthorized txn & block IBS/MBS. Download PNB ONE.-PNB",
     "expected_fields": {
-      "account_suffix": "582",
-      "amount": 410000,
+      "account_suffix": "736",
+      "amount": 365000,
       "txn_date": "2026-12-05",
-      "txn_time": "03:14:52",
+      "txn_time": "15:42:18",
       "txn_ref": "600112340005"
     },
     "description": "IMPS transfer out."
@@ -90,10 +90,10 @@
     "template_id": "pnb-acct-imps-credit-v1",
     "sender": "VM-PNBSMS-S",
     "received_at": "2026-12-06T11:00:00+05:30",
-    "sms": "Your a/c no XX582 is credited by Rs 2750.00 on 06-12-2026 (IMPS Ref no 600112340006)-PNB",
+    "sms": "Your a/c no XX736 is credited by Rs 2310.00 on 06-12-2026 (IMPS Ref no 600112340006)-PNB",
     "expected_fields": {
-      "account_suffix": "582",
-      "amount": 275000,
+      "account_suffix": "736",
+      "amount": 231000,
       "txn_date": "2026-12-06",
       "txn_ref": "600112340006"
     },
@@ -103,30 +103,30 @@
     "template_id": "pnb-debitcard-merchant-spend-v1",
     "sender": "VM-PNBSMS-S",
     "received_at": "2026-12-07T17:30:00+05:30",
-    "sms": "Ac XX4417 Debited by INR 640.00 thru Debitcard XXXX8812 at ACME STORE on 07-12-2026. Aval Bal INR 17700.55-PNB",
+    "sms": "Ac XX6630 Debited by INR 585.00 thru Debitcard XXXX4069 at ACME STORE on 07-12-2026. Aval Bal INR 16335.45-PNB",
     "expected_fields": {
-      "account_suffix": "4417",
-      "amount": 64000,
-      "card_last4": "8812",
+      "account_suffix": "6630",
+      "amount": 58500,
+      "card_last4": "4069",
       "merchant": "ACME STORE",
       "txn_date": "2026-12-07",
-      "available_balance": 1770055
+      "available_balance": 1633545
     },
     "description": "Debit card purchase naming the merchant."
   },
   {
     "template_id": "pnb-cc-upi-spend-v1",
     "sender": "VA-PNBCCD-S",
-    "received_at": "2026-12-08T20:44:30+05:30",
-    "sms": "PNB Credit Card 5521 debited with Rs.1,499 [CODE:TS0001] at merchant01@ybl on 08-12-2026 20:44 through UPI: 600112340007 Avl limit Rs. 48501.5. -PNB",
+    "received_at": "2026-12-08T19:26:30+05:30",
+    "sms": "PNB Credit Card 2847 debited with Rs.1,275 [CODE:TS0001] at merchant01@ybl on 08-12-2026 19:26 through UPI: 600112340007 Avl limit Rs. 48725.5. -PNB",
     "expected_fields": {
-      "card_last4": "5521",
-      "amount": 149900,
+      "card_last4": "2847",
+      "amount": 127500,
       "merchant": "merchant01@ybl",
       "txn_date": "2026-12-08",
-      "txn_time": "20:44:00",
+      "txn_time": "19:26:00",
       "upi_ref": "600112340007",
-      "available_limit": 4850150
+      "available_limit": 4872550
     },
     "description": "RuPay credit card on UPI."
   },
@@ -134,10 +134,10 @@
     "template_id": "pnb-cc-payment-received-v1",
     "sender": "VA-PNBCCD-S",
     "received_at": "2026-12-09T13:00:00+05:30",
-    "sms": "Thank you Rs.2,668.79/- has been received as payment towards your PNB credit card  XX5521 via Online Payment. Your available credit limit is Rs.50000. - PNB",
+    "sms": "Thank you Rs.3,140.25/- has been received as payment towards your PNB credit card  XX2847 via Online Payment. Your available credit limit is Rs.50000. - PNB",
     "expected_fields": {
-      "amount": 266879,
-      "card_last4": "5521",
+      "amount": 314025,
+      "card_last4": "2847",
       "available_limit": 5000000
     },
     "description": "Credit card bill payment received; double space collapses."
@@ -146,7 +146,7 @@
     "template_id": null,
     "sender": "VM-PNBSMS-S",
     "received_at": "2026-12-10T10:00:00+05:30",
-    "sms": "Dear Customer, auto pay facility has been successfully activated on your Punjab National Bank Card XX8812 for Rs. 5000.00, from ACME CLOUD. An initial amount of Rs. 2.00 has been debited from your account.",
+    "sms": "Dear Customer, auto pay facility has been successfully activated on your Punjab National Bank Card XX4069 for Rs. 5000.00, from ACME CLOUD. An initial amount of Rs. 2.00 has been debited from your account.",
     "expected_fields": null,
     "description": "Mandate set-up notice must not match."
   }

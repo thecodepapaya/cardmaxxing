@@ -1,0 +1,60 @@
+{
+  "fixture_format": 1,
+  "name": "sbicard-cc-reversal",
+  "description": "SBI Card reversal credited to the card; the original transaction date is not captured.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "sbicard-cc-reversal-v1",
+      "version": 1,
+      "senders": [
+        "SBICRD"
+      ],
+      "event_type": "refund",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) has been credited to your SBI Credit Card [Xx*]{2,12}(?<card>[0-9]{4}), towards reversal/cashback from (?<merchant>.+?) for trxn\\. dated [0-9]{2}/[0-9]{2}/[0-9]{4}",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "SBI Card reversal or merchant cashback credited to the card. The date in the SMS is the original transaction's date, so it is not mapped to txn_date. The SBI Card spend, payment and statement templates live in db/seeds/templates/library/sbicard.json."
+    }
+  ],
+  "sender": "JD-SBICRD-S",
+  "received_at": "2026-12-05T13:40:00+05:30",
+  "sms": "Rs. 1200 has been credited to your SBI Credit Card xxxx4417, towards reversal/cashback from BLUE KETTLE CAFE for trxn. dated 01/12/2026",
+  "expected": {
+    "canonical_text": "Rs. 1200 has been credited to your SBI Credit Card xxxx4417, towards reversal/cashback from BLUE KETTLE CAFE for trxn. dated 01/12/2026",
+    "normalized_sender": "SBICRD",
+    "attempts": [
+      {
+        "template_id": "sbicard-cc-reversal-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "sbicard-cc-reversal-v1",
+      "template_version": 1,
+      "event_type": "refund",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 120000,
+        "card_last4": "4417",
+        "merchant": "BLUE KETTLE CAFE"
+      }
+    }
+  }
+}

@@ -50,6 +50,9 @@ val SENDERS = listOf(
 
 fun senderFilter() = RegistrySenderFilter(SENDERS)
 
+/** Keys [senderFilter] accepts, as SenderRegistry.acceptedSenderKeys reports them. */
+val ACCEPTED_KEYS: Set<String> = setOf(SENDER_KEY)
+
 val T0: Instant = Instant.parse("2026-12-20T09:15:00Z")
 
 /** Matches "Spent Rs.<amt> on Newbank Credit Card XX<card> at <merchant>." */
@@ -249,6 +252,11 @@ class MemoryBacklogQueries(
 class MemoryCursor : BackfillCursorStore {
     var row = 0L
     var saved = BackfillStats()
+    var keys: Set<String>? = null
+    override fun senderKeys() = keys
+    override fun setSenderKeys(keys: Set<String>) {
+        this.keys = keys
+    }
     override fun lastRowId() = row
     override fun setLastRowId(rowId: Long) {
         row = rowId

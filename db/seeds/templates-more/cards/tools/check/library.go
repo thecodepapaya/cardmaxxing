@@ -12,21 +12,25 @@ import (
 	"time"
 )
 
-// Registry is senders.json.
+// Registry is senders.json, in the shape of db/seeds/templates/senders.json.
 type Registry struct {
-	RegistryFormat int    `json:"registry_format"`
-	Description    string `json:"description"`
-	Issuers        []struct {
+	RegistryFormat   int             `json:"registry_format"`
+	Updated          string          `json:"updated"`
+	HeaderConvention json.RawMessage `json:"header_convention"`
+	Issuers          []struct {
 		ID        string `json:"id"`
 		Name      string `json:"name"`
 		ShortName string `json:"short_name"`
+		Website   string `json:"website,omitempty"`
 	} `json:"issuers"`
 	Senders []struct {
-		Key         string `json:"key"`
-		IssuerID    string `json:"issuer_id"`
-		DisplayName string `json:"display_name"`
-		Kind        string `json:"kind"`
-		Evidence    string `json:"evidence"`
+		Key         string   `json:"id"`
+		IssuerID    string   `json:"issuer_id"`
+		DisplayName string   `json:"display_name"`
+		Kind        string   `json:"kind"`
+		Confirmed   bool     `json:"confirmed"`
+		SeenAs      []string `json:"seen_as"`
+		Notes       string   `json:"notes"`
 	} `json:"senders"`
 }
 
@@ -146,8 +150,19 @@ func (lib *Library) Check() []string {
 		if s.Kind != "transactional" && s.Kind != "service" && s.Kind != "promotional" {
 			fail("registry: sender %s has bad kind %q", s.Key, s.Kind)
 		}
-		if strings.TrimSpace(s.DisplayName) == "" || strings.TrimSpace(s.Evidence) == "" {
-			fail("registry: sender %s needs display_name and evidence", s.Key)
+		if strings.TrimSpace(s.DisplayName) == "" || strings.TrimSpace(s.Notes) == "" {
+			fail("registry: sender %s needs display_name and notes", s.Key)
+		}
+		if !s.Confirmed {
+			fail("registry: sender %s is unconfirmed; unconfirmed headers belong in GAPS.md", s.Key)
+		}
+		if len(s.SeenAs) == 0 {
+			fail("registry: sender %s needs seen_as", s.Key)
+		}
+		for _, h := range s.SeenAs {
+			if n, ok := NormalizeSender(h); !ok || n != s.Key {
+				fail("registry: sender %s lists seen_as %q, which normalises elsewhere", s.Key, h)
+			}
 		}
 	}
 
@@ -312,14 +327,18 @@ func (lib *Library) SQL() (string, error) {
 	b.WriteString("-- seeds that register the same issuers or senders. sms_templates.version is assigned by trigger.\n\n")
 
 	issuerName := map[string]string{}
-	b.WriteString("INSERT INTO issuers (id, name, short_name) VALUES\n")
+	b.WriteString("INSERT INTO issuers (id, name, short_name, website) VALUES\n")
 	for i, is := range lib.Registry.Issuers {
 		issuerName[is.ID] = is.Name
 		sep := ",\n"
 		if i == len(lib.Registry.Issuers)-1 {
 			sep = "\n"
 		}
-		fmt.Fprintf(&b, "    (%s, %s, %s)%s", sqlQuote(is.ID), sqlQuote(is.Name), sqlQuote(is.ShortName), sep)
+		website := "NULL"
+		if is.Website != "" {
+			website = sqlQuote(is.Website)
+		}
+		fmt.Fprintf(&b, "    (%s, %s, %s, %s)%s", sqlQuote(is.ID), sqlQuote(is.Name), sqlQuote(is.ShortName), website, sep)
 	}
 	b.WriteString("ON CONFLICT DO NOTHING;\n\n")
 

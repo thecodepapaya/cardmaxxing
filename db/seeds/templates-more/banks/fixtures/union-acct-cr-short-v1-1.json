@@ -48,9 +48,9 @@
   "mode": "new",
   "sender": "JX-UNIONB-S",
   "received_at": "2026-12-15T10:05:30+05:30",
-  "sms": "Union Bank of India A/c*5810 Cr Rs500.00 on 15-12-26 10:05 by MB 6600000001 SAMPLE SENDER, Bal Rs637.57 Not U?Call 1800000000",
+  "sms": "Union Bank of India A/c*4362 Cr Rs500.00 on 15-12-26 10:05 by MB 6600000001 SAMPLE SENDER, Bal Rs788.40 Not U?Call 1800000000",
   "expected": {
-    "canonical_text": "Union Bank of India A/c*5810 Cr Rs500.00 on 15-12-26 10:05 by MB 6600000001 SAMPLE SENDER, Bal Rs637.57 Not U?Call 1800000000",
+    "canonical_text": "Union Bank of India A/c*4362 Cr Rs500.00 on 15-12-26 10:05 by MB 6600000001 SAMPLE SENDER, Bal Rs788.40 Not U?Call 1800000000",
     "normalized_sender": "UNIONB",
     "attempts": [
       {
@@ -66,9 +66,9 @@
       "rail": "other",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "5810",
+        "account_suffix": "4362",
         "amount": 50000,
-        "available_balance": 63757,
+        "available_balance": 78840,
         "merchant": "SAMPLE SENDER",
         "txn_date": "2026-12-15",
         "txn_ref": "6600000001",

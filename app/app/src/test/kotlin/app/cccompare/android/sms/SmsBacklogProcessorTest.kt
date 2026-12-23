@@ -60,20 +60,20 @@ class SmsBacklogProcessorTest {
     }
 
     @Test
-    fun `slow stages run for pending and deferred or backend-failed items under the attempt cap`() = runTest {
+    fun `slow stages run for pending, deferred and backend-failed items; backend failures have no attempt cap`() = runTest {
         val report = SmsBacklogProcessor(pipeline, queries, null, derived).run(reparse = false, canReadInbox = false)
 
-        assertEquals(ids("pending", "review-consent", "review-backend"), pipeline.retried.map { it.first })
+        assertEquals(ids("pending", "review-consent", "review-backend", "review-tired"), pipeline.retried.map { it.first })
         assertTrue(pipeline.retried.all { it.second == ParseMode.BACKFILL })
-        assertEquals(3, report.retried)
-        assertEquals(3, report.parsed)
+        assertEquals(4, report.retried)
+        assertEquals(4, report.parsed)
         assertFalse(report.stoppedEarly)
     }
 
     @Test
     fun `the catch-up runs first when the inbox can be read`() = runTest {
         val cursor = MemoryCursor()
-        val backfill = InboxBackfill(FakeInbox(listOf(InboxMessage(1, incoming(MATCHING_BODY)))), senderFilter(), pipeline, cursor, derived)
+        val backfill = InboxBackfill(FakeInbox(listOf(InboxMessage(1, incoming(MATCHING_BODY)))), senderFilter(), pipeline, cursor, derived, { ACCEPTED_KEYS })
         val report = SmsBacklogProcessor(pipeline, queries, backfill, derived).run(reparse = false, canReadInbox = true)
         assertEquals(1, report.catchUp?.accepted)
         assertEquals(1, pipeline.processed.size)

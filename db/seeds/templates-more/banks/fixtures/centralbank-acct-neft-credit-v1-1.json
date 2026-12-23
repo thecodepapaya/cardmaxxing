@@ -38,9 +38,9 @@
   "mode": "new",
   "sender": "JD-CENTBK-S",
   "received_at": "2026-12-12T12:00:00+05:30",
-  "sms": "Rs. 2,500.00 credited to your A/c xxxxxx7731 on 12/12/2026 through NEFT vide Ref No./XUTR/TEST00000000001 By.ACME PAYROLL SERVICES-CBoI",
+  "sms": "Rs. 2,500.00 credited to your A/c xxxxxx2958 on 12/12/2026 through NEFT vide Ref No./XUTR/TEST00000000001 By.ACME PAYROLL SERVICES-CBoI",
   "expected": {
-    "canonical_text": "Rs. 2,500.00 credited to your A/c xxxxxx7731 on 12/12/2026 through NEFT vide Ref No./XUTR/TEST00000000001 By.ACME PAYROLL SERVICES-CBoI",
+    "canonical_text": "Rs. 2,500.00 credited to your A/c xxxxxx2958 on 12/12/2026 through NEFT vide Ref No./XUTR/TEST00000000001 By.ACME PAYROLL SERVICES-CBoI",
     "normalized_sender": "CENTBK",
     "attempts": [
       {
@@ -56,7 +56,7 @@
       "rail": "bank_transfer",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "7731",
+        "account_suffix": "2958",
         "amount": 250000,
         "merchant": "ACME PAYROLL SERVICES",
         "txn_date": "2026-12-12"

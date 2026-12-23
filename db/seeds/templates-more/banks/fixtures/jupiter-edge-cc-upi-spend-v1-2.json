@@ -41,10 +41,10 @@
   ],
   "mode": "new",
   "sender": "VK-JTEDGE-S",
-  "received_at": "2026-12-03T00:15:30+05:30",
-  "sms": "Rs.1,040.00 debited to your Edge CSB Bank RuPay Credit Card ending 6788 on 12/3/26, 12:15 AM - (UPI Ref no.600112348002). To dispute, call 9000000000.",
+  "received_at": "2026-12-03T00:48:30+05:30",
+  "sms": "Rs.1,315.00 debited to your Edge CSB Bank RuPay Credit Card ending 7712 on 12/3/26, 12:48 AM - (UPI Ref no.600112348002). To dispute, call 9000000000.",
   "expected": {
-    "canonical_text": "Rs.1,040.00 debited to your Edge CSB Bank RuPay Credit Card ending 6788 on 12/3/26, 12:15 AM - (UPI Ref no.600112348002). To dispute, call 9000000000.",
+    "canonical_text": "Rs.1,315.00 debited to your Edge CSB Bank RuPay Credit Card ending 7712 on 12/3/26, 12:48 AM - (UPI Ref no.600112348002). To dispute, call 9000000000.",
     "normalized_sender": "JTEDGE",
     "attempts": [
       {
@@ -60,10 +60,10 @@
       "rail": "upi",
       "funding_source": "credit_card",
       "fields": {
-        "amount": 104000,
-        "card_last4": "6788",
+        "amount": 131500,
+        "card_last4": "7712",
         "txn_date": "2026-12-03",
-        "txn_time": "00:15:00",
+        "txn_time": "00:48:00",
         "upi_ref": "600112348002"
       }
     }

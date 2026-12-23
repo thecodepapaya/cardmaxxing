@@ -4,7 +4,7 @@
   "header_convention": {
     "summary": "Same convention as db/seeds/templates/senders.json: ids are normalised per template-format.md 5.1 (AD-CANBNK-S, VM-CANBNK and CANBNK all become CANBNK).",
     "sources": [
-      "Public test fixtures and sender lists of the open-source PennyWise AI SMS parser (github.com/sarim2000/pennywiseai-tracker), read for header and message shapes. Samples reproduce a bank's fixed wording only as far as the template needs it; every value in them (digits, names, merchants, references, VPAs, phone numbers, links) is invented."
+      "Public test fixtures and sender lists of the open-source PennyWise AI SMS parser (github.com/sarim2000/pennywiseai-tracker), read for header and message shapes. Samples reproduce a bank's fixed wording only as far as the template needs it; every value in them (digits, amounts, balances, times, names, merchants, references, VPAs, phone numbers, links) is invented and differs from the source messages."
     ]
   },
   "issuers": [
@@ -50,32 +50,32 @@
     },
     {
       "id": "bandhan",
-      "name": "Bandhan Bank Limited",
+      "name": "Bandhan Bank",
       "short_name": "Bandhan"
     },
     {
       "id": "equitas",
-      "name": "Equitas Small Finance Bank Limited",
+      "name": "Equitas Small Finance Bank",
       "short_name": "Equitas"
     },
     {
       "id": "federal",
-      "name": "The Federal Bank Limited",
+      "name": "Federal Bank",
       "short_name": "Federal Bank"
     },
     {
       "id": "csb",
-      "name": "CSB Bank Limited",
+      "name": "CSB Bank",
       "short_name": "CSB"
     },
     {
       "id": "airtel-payments-bank",
-      "name": "Airtel Payments Bank Limited",
+      "name": "Airtel Payments Bank",
       "short_name": "Airtel PB"
     },
     {
       "id": "ippb",
-      "name": "India Post Payments Bank Limited",
+      "name": "India Post Payments Bank",
       "short_name": "IPPB"
     }
   ],

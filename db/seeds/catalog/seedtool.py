@@ -57,6 +57,8 @@ SQL_FILES = [
     "0140_catalog_sources.sql",
 ]
 
+SEEDS_ROOT = REPO / "db" / "seeds"  # SEEDS_DIR default (server-interfaces.md 3.2)
+
 SNAPSHOT_OPEN_START = "2000-01-01"  # how the snapshot renders a NULL effective_from
 
 
@@ -110,7 +112,8 @@ def expand_coral_milestones(seed: dict[str, Any]) -> list[dict[str, Any]]:
                 "effective_to": None,
             },
             "verified": spec["verified"],
-            "verification_note": "Expanded from the stepped milestone: "
+            "verification_note": (spec.get("verification_note") or "") + (" " if spec.get("verification_note") else "")
+                                 + "Expanded from the stepped milestone: "
                                  f"{spec['first_points']:,} points at Rs {spec['first_threshold_rupees'] // 100000} lakh, "
                                  f"then {spec['step_points']:,} per further Rs {spec['step_rupees'] // 100000} lakh, "
                                  f"up to {spec['max_points']:,} points a card year.",
@@ -130,14 +133,14 @@ def all_rules(seed: dict[str, Any]) -> list[dict[str, Any]]:
 # Validation
 # ---------------------------------------------------------------------------
 
-def _rule_schema_validator():
+def _rule_schema_validator(definition: str = "benefit_rule"):
     import jsonschema  # imported lazily so `generate` output stays reviewable without it
 
     schema = json.loads(SCHEMA_FILE.read_text(encoding="utf-8"))
     sub = {
         "$schema": schema.get("$schema", "https://json-schema.org/draft/2020-12/schema"),
         "$defs": schema["$defs"],
-        "$ref": "#/$defs/benefit_rule",
+        "$ref": f"#/$defs/{definition}",
     }
     cls = jsonschema.validators.validator_for(sub)
     cls.check_schema(sub)
@@ -145,10 +148,15 @@ def _rule_schema_validator():
 
 
 def _snapshot_shaped(rule: dict[str, Any], citations: list[dict[str, Any]], sources: dict[str, dict]) -> dict:
-    """The rule as the snapshot builder would render it, with placeholder hashes."""
+    """The rule (or card programme) as the snapshot builder would render it, with placeholder hashes."""
     out = dict(rule)
     if out["effective_from"] is None:
         out["effective_from"] = SNAPSHOT_OPEN_START
+    out["citations"] = _snapshot_citations(citations, sources)
+    return out
+
+
+def _snapshot_citations(citations: list[dict[str, Any]], sources: dict[str, dict]) -> list[dict]:
     rendered = []
     for c in citations:
         src = sources.get(c["source"], {})
@@ -163,8 +171,15 @@ def _snapshot_shaped(rule: dict[str, Any], citations: list[dict[str, Any]], sour
         if c.get("page") is not None:
             cit["page"] = c["page"]
         rendered.append(cit)
-    out["citations"] = rendered
-    return out
+    return rendered
+
+
+CARD_PROGRAMME_FIELDS = ("product_id", "programme_id", "rule_series", "effective_from", "effective_to")
+
+
+def card_programme_shaped(cp: dict[str, Any], sources: dict[str, dict]) -> dict:
+    """A card programme as the snapshot renders it (catalog.schema.json $defs/card_programme)."""
+    return _snapshot_shaped({k: cp.get(k) for k in CARD_PROGRAMME_FIELDS}, cp.get("citations", []), sources)
 
 
 def _parse_date(value: str | None) -> dt.date | None:
@@ -257,14 +272,17 @@ def validate(seed: dict[str, Any], *, use_schema: bool = True) -> list[dict[str,
             errors.append(f"{where}: upi_capable is only allowed on RuPay credit products")
         if any(not a.strip() for a in p["aliases"]):
             errors.append(f"{where}: empty alias")
+        if p.get("network_citations") is not None:
+            _check_citations(f"{where} network", p["network_citations"], True, sources, errors)
+        if "fee_facts" in p:
+            # server-interfaces.md 4.4: a card_product fact has only field 'fees' = {joining_paise, annual_paise}.
+            errors.append(f"{where}: fee_facts is not a catalog field; give full fees or list the gap in GAPS.md")
         fees = p.get("fees")
         if fees is not None:
             for k in ("joining_paise", "annual_paise"):
                 if not isinstance(fees.get(k), int) or fees[k] < 0:
                     errors.append(f"{where}: fees.{k} must be a non-negative integer")
             _check_citations(f"{where} fees", fees["citations"], fees["verified"], sources, errors)
-        for f in p.get("fee_facts", []):
-            _check_citations(f"{where} {f['field']}", f["citations"], f["verified"], sources, errors)
         if p.get("digital_only_citations"):
             _check_citations(f"{where} digital_only", p["digital_only_citations"], True, sources, errors)
 
@@ -369,9 +387,25 @@ def validate(seed: dict[str, Any], *, use_schema: bool = True) -> list[dict[str,
                                  _parse_date(b["effective_from"]), _parse_date(b["effective_to"]))):
                 errors.append(f"rules {a['id']} and {b['id']}: two quota series for one product and type")
 
-    # Cross-reference rule 9.
+    # Cross-reference rule 9, plus the citation and date rules every fact follows (D10).
+    cp_validator = _rule_schema_validator("card_programme") if use_schema else None
     for cp in seed["card_programmes"]:
         where = f"card programme {cp['product_id']}/{cp['programme_id']}"
+        if not isinstance(cp.get("verified"), bool):
+            errors.append(f"{where}: verified must be true or false")
+        _check_citations(where, cp.get("citations", []), bool(cp.get("verified")), sources, errors)
+        try:
+            frm, to = _parse_date(cp.get("effective_from")), _parse_date(cp.get("effective_to"))
+            if frm and to and to < frm:
+                errors.append(f"{where}: effective_to before effective_from")
+        except ValueError:
+            errors.append(f"{where}: bad date")
+        if "effective_from" not in cp or "effective_to" not in cp:
+            errors.append(f"{where}: effective_from and effective_to are required (null for open)")
+        elif cp_validator is not None:
+            for err in cp_validator.iter_errors(card_programme_shaped(cp, sources)):
+                path = "/".join(str(x) for x in err.absolute_path)
+                errors.append(f"{where}: schema: {path}: {err.message}")
         if cp["product_id"] not in products:
             errors.append(f"{where}: unknown product")
         if cp["programme_id"] not in programmes:
@@ -496,19 +530,28 @@ def generate_facts(seed: dict[str, Any], rules: list[dict[str, Any]]) -> str:
             for i in seed["issuers"] if i.get("typical_grace_days")
         ],
         "product_fees": [],
-        "card_programmes": seed["card_programmes"],
+        "card_programmes": [
+            {**{k: cp[k] for k in CARD_PROGRAMME_FIELDS},
+             "fact": {"entity_type": "card_programme", "entity_id": f"{cp['product_id']}:{cp['programme_id']}",
+                      "field": "rule_series", "value": cp["rule_series"],
+                      "effective_from": cp["effective_from"], "effective_to": _half_open(cp["effective_to"])},
+             "verified": cp["verified"], "verification_note": cp.get("verification_note"),
+             "citations": cites(cp["citations"])}
+            for cp in seed["card_programmes"]
+        ],
         "benefit_rules": [],
     }
+    facts["product_networks"] = [
+        {"product_id": p["id"], "network": p["network"], "verification_note": p.get("verification_note"),
+         "citations": cites(p["network_citations"])}
+        for p in seed["products"] if p.get("network_citations")
+    ]
     for p in seed["products"]:
         if p.get("fees"):
             facts["product_fees"].append({
                 "product_id": p["id"], "joining_paise": p["fees"]["joining_paise"],
                 "annual_paise": p["fees"]["annual_paise"], "verified": p["fees"]["verified"],
                 "verification_note": p["fees"].get("verification_note"), "citations": cites(p["fees"]["citations"])})
-        for f in p.get("fee_facts", []):
-            facts["product_fees"].append({
-                "product_id": p["id"], "field": f["field"], "value": f["value"], "verified": f["verified"],
-                "citations": cites(f["citations"])})
     for entry in sorted(rules, key=lambda e: e["rule"]["id"]):
         facts["benefit_rules"].append({
             "rule": entry["rule"], "fact": rule_fact(entry["rule"]), "verified": entry["verified"],
@@ -520,12 +563,15 @@ def rule_fact(rule: dict[str, Any]) -> dict[str, Any]:
     """The extracted_facts row a rule becomes (server-interfaces.md 4.4): half-open dates."""
     value = {k: v for k, v in rule.items()
              if k not in ("id", "series", "effective_from", "effective_to", "citations")}
-    to = rule["effective_to"]
     return {
         "entity_type": "benefit_rule", "entity_id": rule["series"], "field": "rule", "value": value,
-        "effective_from": rule["effective_from"],
-        "effective_to": None if to is None else (dt.date.fromisoformat(to) + dt.timedelta(days=1)).isoformat(),
+        "effective_from": rule["effective_from"], "effective_to": _half_open(rule["effective_to"]),
     }
+
+
+def _half_open(inclusive_to: str | None) -> str | None:
+    """Snapshot dates are inclusive; database dates are half-open (effective_to exclusive)."""
+    return None if inclusive_to is None else (dt.date.fromisoformat(inclusive_to) + dt.timedelta(days=1)).isoformat()
 
 
 def expected_outputs(seed: dict[str, Any], rules: list[dict[str, Any]]) -> dict[Path, str]:
@@ -538,12 +584,21 @@ def expected_outputs(seed: dict[str, Any], rules: list[dict[str, Any]]) -> dict[
 # Loading into Postgres
 # ---------------------------------------------------------------------------
 
+def record_name(sql_file: str) -> str:
+    """schema_migrations name: 'seed:' + the path relative to SEEDS_DIR without '.sql'.
+
+    For a top-level file this is exactly the runner's 'seed:<filename>' (server-interfaces.md 3.2 step 4);
+    for these files it is 'seed:catalog/<name>', which is what a runner that walks subdirectories by
+    relative path would record. See README.md for the open question of how the runner reaches them."""
+    return "seed:" + (HERE / sql_file).relative_to(SEEDS_ROOT).with_suffix("").as_posix()
+
+
 MIGRATIONS_TABLE = """CREATE TABLE IF NOT EXISTS schema_migrations (
     name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"""
 
 
 def load(database_url: str, seed: dict[str, Any]) -> dict[str, int]:
-    """Apply each generated SQL file once (recorded as seed:catalog/<name>) and verify the rows."""
+    """Apply each generated SQL file once (recorded as record_name(file)) and verify the rows."""
     import psycopg
 
     applied: dict[str, int] = {}
@@ -553,7 +608,7 @@ def load(database_url: str, seed: dict[str, Any]) -> dict[str, int]:
             conn.execute(MIGRATIONS_TABLE)
         try:
             for name in SQL_FILES:
-                record = "seed:catalog/" + name.removesuffix(".sql")
+                record = record_name(name)
                 with conn.transaction():
                     done = conn.execute("SELECT 1 FROM schema_migrations WHERE name = %s", (record,)).fetchone()
                     if done:

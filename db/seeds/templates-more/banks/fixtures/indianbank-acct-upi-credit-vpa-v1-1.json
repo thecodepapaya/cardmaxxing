@@ -41,9 +41,9 @@
   "mode": "new",
   "sender": "BV-INDBNK-S",
   "received_at": "2026-12-07T12:00:00+05:30",
-  "sms": "Rs.2.00 credited to a/c *8175 on 07/12/2026 by a/c linked to VPA sample.payee-2@oksbi (UPI Ref no 600112344001).Indian Bank",
+  "sms": "Rs.45.00 credited to a/c *0731 on 07/12/2026 by a/c linked to VPA sample.payee-2@oksbi (UPI Ref no 600112344001).Indian Bank",
   "expected": {
-    "canonical_text": "Rs.2.00 credited to a/c *8175 on 07/12/2026 by a/c linked to VPA sample.payee-2@oksbi (UPI Ref no 600112344001).Indian Bank",
+    "canonical_text": "Rs.45.00 credited to a/c *0731 on 07/12/2026 by a/c linked to VPA sample.payee-2@oksbi (UPI Ref no 600112344001).Indian Bank",
     "normalized_sender": "INDBNK",
     "attempts": [
       {
@@ -59,8 +59,8 @@
       "rail": "upi",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "8175",
-        "amount": 200,
+        "account_suffix": "0731",
+        "amount": 4500,
         "txn_date": "2026-12-07",
         "upi_ref": "600112344001",
         "vpa": "sample.payee-2@oksbi"

@@ -230,3 +230,83 @@ func TestNoLongDigitRunsLookPersonal(t *testing.T) {
 		}
 	}
 }
+
+// TestAgainstSiblingLibraries runs this library's samples against the union
+// of these templates and the sibling seed libraries (read only, when
+// present), so a sibling template that shadows one of ours with different
+// fields, or a duplicate (event_type, pattern) pair that the database's
+// unique index would reject, is caught here.
+func TestAgainstSiblingLibraries(t *testing.T) {
+	lib, err := LoadLibrary(libRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var others []Template
+	for _, glob := range []string{
+		filepath.Join(libRoot, "..", "..", "templates", "library", "*.json"),
+		filepath.Join(libRoot, "..", "banks", "templates", "*.json"),
+	} {
+		files, _ := filepath.Glob(glob)
+		for _, f := range files {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				continue
+			}
+			var tpls []Template
+			if err := json.Unmarshal(b, &tpls); err != nil {
+				var doc struct {
+					Templates []Template `json:"templates"`
+				}
+				if err2 := json.Unmarshal(b, &doc); err2 != nil {
+					t.Logf("skipping unreadable sibling file %s: %v", f, err)
+					continue
+				}
+				tpls = doc.Templates
+			}
+			others = append(others, tpls...)
+		}
+	}
+	if len(others) == 0 {
+		t.Skip("no sibling libraries present")
+	}
+	mine := map[string]bool{}
+	keys := map[string]string{}
+	for _, tp := range lib.Templates {
+		mine[tp.ID] = true
+		keys[tp.EventType+"\x00"+tp.Pattern] = tp.ID
+	}
+	for _, o := range others {
+		if mine[o.ID] {
+			t.Errorf("template id %s is also used by a sibling library", o.ID)
+		}
+		if id, dup := keys[o.EventType+"\x00"+o.Pattern]; dup {
+			t.Errorf("template %s has the same event type and pattern as sibling %s", id, o.ID)
+		}
+	}
+	union := append(append([]Template{}, lib.Templates...), others...)
+	for _, s := range lib.Samples {
+		at, _ := time.Parse(time.RFC3339, s.ReceivedAt)
+		out, err := Process(union, s.Sender, s.SMS, at)
+		if err != nil {
+			t.Errorf("sample %s: %v", s.Name, err)
+			continue
+		}
+		if s.TemplateID == nil {
+			if out.Result != nil {
+				t.Errorf("negative sample %s matched sibling template %s", s.Name, out.Result.TemplateID)
+			}
+			continue
+		}
+		if out.Result == nil {
+			t.Errorf("sample %s matched nothing in the union", s.Name)
+			continue
+		}
+		if out.Result.TemplateID != *s.TemplateID {
+			if !reflect.DeepEqual(jsonNormalize(out.Result.Fields), jsonNormalize(s.ExpectedFields)) {
+				t.Errorf("sample %s: sibling template %s wins with different fields %v", s.Name, out.Result.TemplateID, out.Result.Fields)
+			} else {
+				t.Logf("sample %s: sibling template %s wins with the same fields", s.Name, out.Result.TemplateID)
+			}
+		}
+	}
+}

@@ -47,10 +47,10 @@
   ],
   "mode": "new",
   "sender": "JX-UNIONB-S",
-  "received_at": "2026-12-15T21:26:30+05:30",
-  "sms": "Union Bank of India A/c*5810 Dr Rs166.00 on 15-12-26 21:26 by MB 6600000000 SAMPLE STORE, Bal Rs137.57 Not U?Call 1800000000/SMS BLOCK 5810 to 9000000000",
+  "received_at": "2026-12-15T20:53:30+05:30",
+  "sms": "Union Bank of India A/c*4362 Dr Rs212.00 on 15-12-26 20:53 by MB 6600000000 SAMPLE STORE, Bal Rs288.40 Not U?Call 1800000000/SMS BLOCK 4362 to 9000000000",
   "expected": {
-    "canonical_text": "Union Bank of India A/c*5810 Dr Rs166.00 on 15-12-26 21:26 by MB 6600000000 SAMPLE STORE, Bal Rs137.57 Not U?Call 1800000000/SMS BLOCK 5810 to 9000000000",
+    "canonical_text": "Union Bank of India A/c*4362 Dr Rs212.00 on 15-12-26 20:53 by MB 6600000000 SAMPLE STORE, Bal Rs288.40 Not U?Call 1800000000/SMS BLOCK 4362 to 9000000000",
     "normalized_sender": "UNIONB",
     "attempts": [
       {
@@ -66,13 +66,13 @@
       "rail": "other",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "5810",
-        "amount": 16600,
-        "available_balance": 13757,
+        "account_suffix": "4362",
+        "amount": 21200,
+        "available_balance": 28840,
         "merchant": "SAMPLE STORE",
         "txn_date": "2026-12-15",
         "txn_ref": "6600000000",
-        "txn_time": "21:26:00"
+        "txn_time": "20:53:00"
       }
     }
   }

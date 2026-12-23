@@ -1,0 +1,62 @@
+{
+  "fixture_format": 1,
+  "name": "slice-cc-refund",
+  "description": "slice credit card refund.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "slice-cc-refund-v1",
+      "version": 1,
+      "senders": [
+        "SLCEIT",
+        "SLICEIT",
+        "SLCBNK"
+      ],
+      "event_type": "refund",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Refund of Rs\\.? ?(?<amt>[0-9]+(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?) from (?<merchant>.+?) has been successfully processed to your credit card [Xx*]{2,12}(?<card>[0-9]{4})",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "slice credit card refund: 'Refund of Rs. X from MERCHANT has been successfully processed to your credit card xxxxNNNN - slice'."
+    }
+  ],
+  "sender": "VM-SLICEIT-S",
+  "received_at": "2026-12-09T10:00:00+05:30",
+  "sms": "Refund of Rs. 500 from SampleMerchant has been successfully processed to your credit card xxxx6610 - slice",
+  "expected": {
+    "canonical_text": "Refund of Rs. 500 from SampleMerchant has been successfully processed to your credit card xxxx6610 - slice",
+    "normalized_sender": "SLICEIT",
+    "attempts": [
+      {
+        "template_id": "slice-cc-refund-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "slice-cc-refund-v1",
+      "template_version": 1,
+      "event_type": "refund",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 50000,
+        "card_last4": "6610",
+        "merchant": "SampleMerchant"
+      }
+    }
+  }
+}

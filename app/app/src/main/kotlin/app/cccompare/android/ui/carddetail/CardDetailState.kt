@@ -80,6 +80,8 @@ data class CardDetailUiState(
     val monthSpend: String? = null,
     val benefits: List<BenefitRow> = emptyList(),
     val recent: List<TxnRow> = emptyList(),
+    /** One-off feedback for a snackbar, such as a logged visit or a failed write. */
+    val message: String? = null,
 )
 
 object CardDetailPresenter {

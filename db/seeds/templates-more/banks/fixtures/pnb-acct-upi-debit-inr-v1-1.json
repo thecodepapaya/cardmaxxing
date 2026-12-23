@@ -48,9 +48,9 @@
   "mode": "new",
   "sender": "VM-PNBSMS-S",
   "received_at": "2026-12-02T12:00:20+05:30",
-  "sms": "A/c X3310 debited INR 245.00 Dt 02-12-26 12:00:05 to ACME FOODS thru UPI:600112340002..Bal INR 7755.00-PNB",
+  "sms": "A/c X1907 debited INR 245.00 Dt 02-12-26 12:00:05 to ACME FOODS thru UPI:600112340002..Bal INR 7755.00-PNB",
   "expected": {
-    "canonical_text": "A/c X3310 debited INR 245.00 Dt 02-12-26 12:00:05 to ACME FOODS thru UPI:600112340002..Bal INR 7755.00-PNB",
+    "canonical_text": "A/c X1907 debited INR 245.00 Dt 02-12-26 12:00:05 to ACME FOODS thru UPI:600112340002..Bal INR 7755.00-PNB",
     "normalized_sender": "PNBSMS",
     "attempts": [
       {
@@ -66,7 +66,7 @@
       "rail": "upi",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "3310",
+        "account_suffix": "1907",
         "amount": 24500,
         "available_balance": 775500,
         "merchant": "ACME FOODS",

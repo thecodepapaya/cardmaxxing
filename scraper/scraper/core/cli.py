@@ -44,6 +44,8 @@ PIPELINE: tuple[str, ...] = ("fetch", "extract", "reconcile", "publish", "lounge
 NEEDS_LLM = frozenset({"extract"})
 NEEDS_SIGNING_KEY = frozenset({"snapshot"})
 HTTP_TIMEOUT_S = 60.0
+# The newest migration the stages rely on (fetch writes sources.last_text_sha256).
+REQUIRED_MIGRATION = "0002_sources_text_hash"
 
 
 @dataclass
@@ -231,7 +233,7 @@ def main(
         return 1
     try:
         try:
-            require_schema(conn)
+            require_schema(conn, REQUIRED_MIGRATION)
         except SchemaNotReady as exc:
             log.error("db.schema_not_ready", extra={"error": str(exc)})
             return 1

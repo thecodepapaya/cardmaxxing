@@ -38,9 +38,9 @@
   "mode": "new",
   "sender": "AD-FEDBNK",
   "received_at": "2026-12-19T12:00:00+05:30",
-  "sms": "Test, you've received INR 10,509.09 in your Account XXXXXXXX1896. Woohoo! It was sent by SAMPLE PERSON on December 19, 2026. -Federal Bank",
+  "sms": "Test, you've received INR 6,842.30 in your Account XXXXXXXX0420. Woohoo! It was sent by SAMPLE PERSON on December 19, 2026. -Federal Bank",
   "expected": {
-    "canonical_text": "Test, you've received INR 10,509.09 in your Account XXXXXXXX1896. Woohoo! It was sent by SAMPLE PERSON on December 19, 2026. -Federal Bank",
+    "canonical_text": "Test, you've received INR 6,842.30 in your Account XXXXXXXX0420. Woohoo! It was sent by SAMPLE PERSON on December 19, 2026. -Federal Bank",
     "normalized_sender": "FEDBNK",
     "attempts": [
       {
@@ -56,8 +56,8 @@
       "rail": "other",
       "funding_source": "bank_account",
       "fields": {
-        "account_suffix": "1896",
-        "amount": 1050909,
+        "account_suffix": "0420",
+        "amount": 684230,
         "merchant": "SAMPLE PERSON",
         "txn_date": "2026-12-19"
       }
