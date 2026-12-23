@@ -6,7 +6,7 @@
     "normalisation": "template-format.md 5.1 drops the two-character prefix and the one-letter suffix, so AD-HDFCBK-S, VM-HDFCBK and HDFCBK all normalise to HDFCBK. Sender ids in this registry and in every template are the normalised form.",
     "sources": [
       "TRAI SMS header suffix rules as reported by zeebiz.com, indiatvnews.com, storyboard18.com and msg91.com help (2025)",
-      "Public test fixtures of the open-source PennyWise AI SMS parser (github.com/sarim2000/pennywiseai-tracker), read for header and message shapes only"
+      "Public test fixtures of the open-source PennyWise AI SMS parser (github.com/sarim2000/pennywiseai-tracker), used as a reference for headers and wording; every card or account digit, amount, time and reference in the samples here is invented (the checker enforces an approved fake list)"
     ]
   },
   "issuers": [

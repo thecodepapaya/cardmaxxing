@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-23
 
-What could not be confirmed while building this seed library. "Seen" means the header or wording appeared in public material read on 2026-12-23: news coverage of the TRAI header suffix rules, and the public test fixtures of the open-source PennyWise AI SMS parser. Those fixtures may themselves be edited or partly invented by their authors, so even `active` templates need confirming against a real inbox.
+What could not be confirmed while building this seed library. "Seen" means the header or wording appeared in public material read on 2026-12-23: news coverage of the TRAI header suffix rules, and the public test fixtures of the open-source PennyWise AI SMS parser. Those fixtures may themselves be edited or partly invented by their authors, so even `active` templates need confirming against a real inbox. Their wording was used as a reference only: an earlier version of the samples here reused some of their card digits, account fragments, references and amounts; all of those were replaced with invented values, and `go run . check` now rejects card or account digits outside an approved fake list and 12-digit references outside `6123456789NN` / `600000NNNNNN`.
 
 ## Senders
 
@@ -20,6 +20,8 @@ What could not be confirmed while building this seed library. "Seen" means the h
 The header suffix convention (`-S` service, `-T` transactional, `-P` promotional, `-G` government, added by DLT platforms from 6 May 2025) is confirmed by several reports. Sources disagree on whether bank alerts carry `-S` or `-T`; the samples here use both, and normalisation drops the suffix either way.
 
 ## Formats kept as `candidate` (reconstructed, unconfirmed)
+
+**Consequence for coverage:** candidates never reach phones (template-format.md 11). Every statement-generated template, the only lounge notice and the only reward-points notice are candidates, so this library gives phones **no** statement, lounge or reward-points parsing yet, and due reminders only for Kotak (`kotak-cc-due-reminder-v1`). The brief asked for that coverage; it reaches phones only after someone confirms each wording against a real (redacted) message and sets it `active`. They were not promoted because no real message was available to confirm them.
 
 | Template | Event |
 |---|---|
@@ -42,11 +44,11 @@ The header suffix convention (`-S` service, `-T` transactional, `-P` promotional
 - **Statement and due messages for Axis, AU, HSBC, Kotak (statement), IDFC FIRST, IndusInd**: no wording found.
 - **Lounge notices other than the ICICI candidate**: none found. Lounge visits are mostly visible as a small verification charge and its refund (`kotak-cc-refund-v1` covers Kotak's "from Airport Lounge refunded").
 - **Reward points for banks other than HDFC (candidate)**: none found.
-- **HSBC debit card spends**: the alert masks all but two card digits (`XXXXX71xx`), so no instrument can be captured; a negative sample documents this.
+- **HSBC debit card spends**: the alert masks all but two card digits (`XXXXX12xx` in the synthetic sample), so no instrument can be captured; a negative sample documents this.
 - **AU account alerts with an unmasked account number** (`A/c 1234567890`) are not matched: the instrument would be a full account number, which these templates deliberately do not capture.
 - **HDFC debit card spends, ATM withdrawals for banks other than ICICI, fee, EMI and terms-change notices**: not attempted in this first library.
 
 ## Spec notes
 
-- The API migration runner reads only top-level `db/seeds/*.sql`, so `db/seeds/templates/seed.sql` is not applied at start-up. A top-level seed file (or a runner change) is needed; until then use `load.sh`.
-- Issuer ids are not fixed by any spec. `seed.sql` adds issuers only when none with the same id or name exists, and senders attach by id, then by name, so a catalog seed with different ids still works as long as the names match.
+- The API migration runner reads only top-level `db/seeds/*.sql` (server-interfaces.md 3.2), so `db/seeds/templates/seed.sql` is not applied at start-up. `go run . generate -publish` writes the same SQL to `db/seeds/0150_sms_senders_templates.sql`, and `go run . check` then keeps it in step. This package may write only inside `db/seeds/templates/`, so the integration step must run `-publish` (or otherwise place the file). The catalog seed has the same placement issue (`db/seeds/catalog/*.sql`). Seeds run once, so a library change after deployment needs a new numbered file.
+- Issuer ids are not fixed by any spec. The six banks the catalog seed owns (`hdfc`, `icici`, `axis`, `au`, `yes`, `hsbc`) use the catalog's ids, names, short names and websites exactly; `go run . check` compares them with `db/seeds/catalog/catalog_seed.json`. This package adds only `sbi`, `sbi-card` (same values as `templates-more/cards`), `kotak`, `idfc-first` and `indusind`. The seed and the catalog seed load in either order without duplicates (`verify-postgres.sh` cases 2 and 3).

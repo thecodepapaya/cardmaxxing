@@ -59,9 +59,16 @@ urls = len({m["url"] for m in ds.owned_lists})
 print(f"{len(ds.programmes)} {urls} {len(ds.lounges)} {aliases} {links}")
 EOF
 )"
+own_ids="$(python3 - "$here" <<'EOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+import build_seed as bs
+print(",".join(f"'{p['id']}'" for p in bs.build().programmes))  # ids match ^[a-z0-9._-]+$
+EOF
+)"
 
-actual="$("${psql[@]}" -At -F ' ' <<'EOF'
-SELECT (SELECT count(*) FROM lounge_programmes),
+actual="$("${psql[@]}" -At -F ' ' <<EOF
+SELECT (SELECT count(*) FROM lounge_programmes WHERE id IN ($own_ids)),
        (SELECT count(*) FROM sources WHERE description LIKE '%Seeded by db/seeds/lounges.%'),
        (SELECT count(*) FROM lounges),
        (SELECT count(*) FROM lounge_aliases),

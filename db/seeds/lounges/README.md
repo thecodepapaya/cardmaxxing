@@ -4,79 +4,110 @@ Seed data for the merged lounge database (decision D8): airport and railway loun
 
 All lists were read on **2026-12-23**. Gaps and open questions are in [GAPS.md](GAPS.md).
 
+## What this seed is, and what it is not
+
+**Seeded lounges do not reach the phone by themselves.** The snapshot builder leaves out every lounge programme with no citation, and every lounge with no cited `programme_lounges` row (server-interfaces.md 4.4, "What is left out"). Citations come only from published facts. Every `programme_lounges` row here has `fact_id` NULL. So until the scraper has run, the catalog the phone receives has none of these lounges.
+
+What the seed does give (decision P3, "a starting point before the scraper has run"):
+
+1. **Source registration.** Every list is a `sources` row (or already one in `db/seeds/catalog`). The nightly fetch picks them up, and extract turns each lounge into a `lounge_listing` fact with a literal quote.
+2. **A matching baseline.** When those facts are published, the lounges stage matches each one against the seeded `lounges` and `lounge_aliases`. It then upserts the seeded `programme_lounges` row with the fact's id and dates, because the seeded row overlaps the fact's period (`stage._upsert_dated`). From then on the lounge carries a citation and is published. Without the seed, the stage would build the merged database from scratch on the first night, and every cross-list merge decision recorded here would be lost.
+3. **A reviewed merge.** `merged-lounges.csv` is the merged database for a person to read, with every judgement flagged.
+
+`ScraperCompatibilityTest` in `test_build_seed.py` checks point 2 against the scraper's own matcher (see "Matching the scraper" below).
+
+Making seeded lounges visible before any scraper run would need a spec change: a citation built from a seed's `sources` row (url, sha256 and read date passed through as data). That is not done here. See GAPS.md, "Spec gaps".
+
 ## Files
 
 | File | What it is |
 |---|---|
-| `sources.json` | Programmes, and one entry per published list: URL, date read, sha256 of the bytes read, effective date, whether it is a primary source |
-| `lists/*.csv` | One row per listing, transcribed from the source document. Columns: `ref` (row number or lounge code in the source), `raw_name`, `raw_terminal` (the source's own terminal/location text), `kind`, `location_code`, `location_name`, `city`, `terminal` (normalised: `T1`, `PF16`, or empty), `zone`, `canonical_name` (only when the merged name differs from `raw_name`), `note` |
+| `sources.json` | Programmes this seed defines, programmes it uses from `db/seeds/catalog` (`external_programmes`), and one entry per published list: URL, date read, sha256 of the bytes read, effective date, whether it is a primary source, and who registers the source document (`source_owner`) |
+| `lists/*.csv` | One row per listing, transcribed from the source document. Columns: `ref` (row number or lounge code in the source), `raw_name`, `raw_terminal` (the source's own terminal or platform text, nothing added), `kind`, `location_code`, `location_name`, `city`, `terminal` (normalised: `T1`, `T1B`, `PF16`, or empty), `zone`, `canonical_name` (only when the merged name differs from `raw_name`), `inferred`, `note` |
 | `build_seed.py` | Validates the inputs, merges listings into lounges, writes the two outputs below. Standard library only |
 | `lounges_seed.sql` | Generated. The SQL to load. Never edit by hand |
-| `merged-lounges.csv` | Generated. The merged lounge database, for review |
-| `load.sh` | Applies `lounges_seed.sql` to a migrated database in one transaction |
-| `verify.sh` | Starts a throwaway Postgres container, applies `db/migrations`, loads the seed twice, checks counts and constraints, removes the container |
-| `test_build_seed.py` | Unit tests for the builder and invariants of the committed data |
+| `merged-lounges.csv` | Generated. The merged lounge database, for review, with an `inferred` column per lounge |
+| `load.sh` | Applies `lounges_seed.sql` to a database in one transaction |
+| `verify.sh` | Starts a throwaway Postgres container and applies `db/migrations`. Checks that the seed refuses to load without the catalog seed, then applies `db/seeds/catalog`. Loads this seed twice, checks counts and constraints, and removes the container |
+| `test_build_seed.py` | Unit tests for the builder, invariants of the committed data, and the scraper compatibility test |
 
 ## Use
 
 ```sh
 cd db/seeds/lounges
 python3 build_seed.py                   # after editing sources.json or lists/
-python3 -m unittest test_build_seed     # tests
+python3 -m unittest test_build_seed     # tests (skips the scraper compatibility test)
+uv run --project ../../../scraper --frozen python -m unittest test_build_seed   # all tests
 ./verify.sh                             # needs Docker
 DATABASE_URL=postgres://... ./load.sh   # load into a real database
 ```
 
-The seed is safe to apply more than once: every insert skips rows that already exist. It contains no `BEGIN`/`COMMIT`, so it can run inside the API's migration runner transaction.
+The seed is safe to apply more than once: every insert skips rows that already exist. It contains no `BEGIN`/`COMMIT`, so it can run inside the API runner's transaction.
 
-**Wiring into the API:** the API's runner applies `SEEDS_DIR/*.sql` only, not subdirectories (server-interfaces.md 3.2), so it will not pick up `db/seeds/lounges/lounges_seed.sql` by itself. Either copy it to a top-level seed file (for example `db/seeds/30_lounges.sql`) or run `load.sh` once after migrations.
+**Order: after `db/seeds/catalog`.** Five of the lists belong to programmes and documents that the catalog seed registers (`icici-domestic-airport`, `icici-railway`, `axis-domestic-airport`, `au-railway`, `hdfc-debit-airport`). This seed does not redefine them. Its first statement raises `lounge seed: apply db/seeds/catalog first` if they are missing.
+
+**Wiring into the API:** the API runner applies `SEEDS_DIR/*.sql` only, not subdirectories (server-interfaces.md 3.2). It will not pick up `db/seeds/lounges/lounges_seed.sql`, and it does not pick up `db/seeds/catalog/*.sql` either. Integration has to choose one of two fixes. One is a runner that reads subdirectories in sorted order (`catalog` sorts before `lounges`). The other is a top-level copy that sorts after the catalog seed, for example `db/seeds/0150_lounges.sql`. Until then, run `load.sh` once after the catalog seed. Not resolved here; see GAPS.md.
 
 ## Sources
 
 | Programme id | List | Kind | Lounges | Verification |
 |---|---|---|---|---|
-| `visa-india-domestic-lounges` | [Visa India participating airport lounges PDF](https://www.visa.co.in/content/dam/VCOM/regional/ap/india/global-elements/documents/in-participating-airport-lounges.pdf), main "Domestic Lounge Programme" table | network | 83 | primary |
-| `visa-india-domestic-lounges-scb` | Same PDF, second table headed "Domestic Lounge Programme StandardChartered Bank" | network | 60 | primary |
+| `visa-india-domestic-lounges` | [Visa India participating airport lounges PDF](https://www.visa.co.in/content/dam/VCOM/regional/ap/india/global-elements/documents/in-participating-airport-lounges.pdf), main "Domestic Lounge Programme" table | network | 80 of 83 | primary |
+| `visa-india-domestic-lounges-scb` | Same PDF, second table headed "Domestic Lounge Programme StandardChartered Bank" | network | 58 of 60 | primary |
 | `sbi-card-domestic-lounges` | [SBI Card lounge benefits PDF](https://www.sbicard.com/sbi-card-en/assets/docs/pdf/lounge-benefits.pdf), "List of participating Domestic Airport Lounges - w.e.f. 10 Jan'26" | issuer | 16 | primary |
 | `sbi-card-irctc-railway-lounges` | [SBI Card railway lounge programme FAQ](https://www.sbicard.com/sbi-card-en/assets/docs/pdf/personal/cards/railway-lounge-programme-faq.pdf) | issuer | 5 | primary |
-| `rbl-irctc-executive-lounges` | [RBL Bank IRCTC Executive Lounge list](https://webassets.rbl.bank.in/document/credit-cards/irctc-executive-lounge-list.pdf) | issuer | 5 of 10 | primary |
+| `rbl-irctc-executive-lounges` | [RBL Bank IRCTC Executive Lounge list](https://webassets.rbl.bank.in/document/credit-cards/irctc-executive-lounge-list.pdf) | issuer | 9 of 10 | primary |
 | `bobcard-irctc-railway-lounges` | [RuPay IRCTC BOBCARD lounge program](https://media.bobcard.co.in/media/ur3maxhv/rupay-irctc-bobcard-lounge-program.pdf) | issuer | 6 | primary |
+| `icici-domestic-airport` (catalog) | [ICICI Bank consolidated domestic airport lounge list](https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/domestic_consolidated_lounge_list-1.pdf), "Last updated on November, 2026" | issuer | 86 | primary |
+| `icici-railway` (catalog) | [ICICI Bank Railway Lounge Programme](https://www.icici.bank.in/content/dam/icicibank/icici-assets/personal-banking/railway-lounge-programme.pdf), "Last updated on Dec, 2026" | issuer | 25 | primary |
+| `axis-domestic-airport` (catalog) | [Axis Bank domestic airport lounge access program](https://www.axis.bank.in/docs/default-source/default-document-library/axis-bank-airport-lounge-access-program.pdf), Sets A and B | issuer | 21 | primary |
+| `hdfc-debit-airport` (catalog) | [HDFC Bank airport lounge access on debit cards](https://www.hdfc.bank.in/debit-cards/services/airport-lounge-access-on-debit-cards) (HTML table) | issuer | 11 of 12 | primary |
+| `au-railway` (catalog) | [DreamFolks partner lounges page](https://info.dreamfolks.in/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09), linked as "All cards (Railways)" from [AU's railway lounge PDF](https://www.au.bank.in/pdf/ixigo-railway-lounge.pdf) | aggregator page named by the issuer | 6 of 9 | primary (the issuer's own pointer) |
 | `mastercard-india-lounges` | none: no current Mastercard-published list found | network | 0 | |
+
+"(catalog)" means the programme and its source document are registered by `db/seeds/catalog`. This seed only adds the lounges. The DreamFolks page is a new `sources` row (tier 3, `lounge_programme_page`), because AU's PDF lists no lounges itself.
 
 Corroborating documents read the same day (not loaded as lists): IRCTC's press release on executive lounges ([PDF](https://irctc.com/assets/images/Press%20Releas%20on%20Executive%20lounge%20_Eng.pdf), September 2021: executive lounges at New Delhi Platforms 1 and 16, Agra, Jaipur, Sealdah, Ahmedabad, Madurai), IRCTC's [New Delhi lounge FAQ](https://www.irctctourism.com/LoungeHTML/Lounge_FAQS_NDLS.htm) (Platform 1 lounge "temporary closed for maintenance from 20-Jan-26"), and RBL's [IRCTC lounge programme FAQ](https://webassets.rbl.bank.in/document/credit-cards/irctc-cc-complimentary-railway-lounge-access.pdf).
 
-Every list here is the card network's or the issuer's own document, so nothing is marked unverified at list level. Facts we added that the lists do not state are flagged in the row's `note`:
+Every list here is the card network's or the issuer's own document, or the page the issuer points to, so nothing is marked unverified at list level. Facts that a list does not state are flagged per row:
 
-- **Location codes.** The lists name cities and airports, not IATA or station codes. We assigned the codes. For the Visa list, the lounge codes (`BLR9`, `DEL01`, …) start with the IATA code in almost every case, which corroborates them. The station codes (`NDLS`, `JP`, `AGC`, `ADI`, `MDU`, `SDAH`, `ASN`) are standard Indian Railways codes but were not checked against an official Indian Railways list.
-- **Bhogapuram (`VTZ`).** The Visa list uses lounge codes `VOX01`/`VOX02`. The IATA code `VTZ` moved to the new Bhogapuram airport in August 2026; that comes from press reports and airline releases, so it is unverified.
+- **`inferred` column.** A `;` list of `terminal`, `zone`, `name` and `location_code`. Each one names a field of the row that the source does not state, or contradicts, so that we chose the value. The `note` says where the value came from. `merged-lounges.csv` carries the flags into its own `inferred` column (`<programme> <ref>: <fields>`). Typical cases: a list gives "Terminal 1" where the other lists give no terminal number for a one-terminal airport, so the row is kept with no terminal to merge (`terminal`). A list calls a lounge "080 Lounge" and we merged it with "080 Domestic Lounge" (`name`). RBL gives only the city, and the station comes from the ICICI and DreamFolks lists (`location_code`).
+- **Location codes.** The lists name cities, airports and stations, not codes. We assigned every IATA and station code. The Visa lounge codes (`BLR9`, `DEL01`, …) start with the IATA code in almost every case, which corroborates them. Station codes are standard Indian Railways codes but were not checked against an official list. The low-confidence ones are named in GAPS.md.
+- **Bhogapuram (`VTZ`).** The Visa list uses lounge codes `VOX01`/`VOX02`. The IATA code `VTZ` moved to the new Bhogapuram airport in August 2026. That comes from press reports and airline releases, so it is unverified.
+- **Arrival lounges with no zone.** Visa lists Bengaluru `BLR12` ("International/ Domestic Arrival") and Mumbai `BOM07`/`BOM08` ("Arrival"). The schema needs domestic or international, and the zone decides which quota the phone charges. They are **left out** (GAPS.md) rather than given a guessed zone.
 
-Lists found but not loaded because they are out of date: Axis Bank's Mastercard list ("Valid till 31st December 2024"), RBL's debit card lounge list ("Updated as on 1st September 2025", before DreamFolks left domestic airport lounges), and IDFC FIRST's RuPay domestic list (names Plaza Premium lounges at Hyderabad and gives a Hyderabad address for a Bengaluru lounge).
+Lists found but not loaded because they are out of date: Axis Bank's Mastercard list ("Valid till 31st December 2024"), RBL's debit card lounge list ("Updated as on 1st September 2025", before DreamFolks left domestic airport lounges), and IDFC FIRST's RuPay domestic list (it names Plaza Premium lounges at Hyderabad and gives a Hyderabad address for a Bengaluru lounge).
 
 ## What changed in 2025 and 2026
 
 Checked on 2026-12-23. Where only press reports support a point, it says so.
 
-- **DreamFolks left domestic airport lounges in September 2025.** DreamFolks told the stock exchanges that domestic airport lounge services to its clients were discontinued, a few days after Travel Food Services ended its contract (press reports, September 2025). Banks moved elsewhere: IDFC FIRST to Elite Assist (a Travel Food Services subsidiary) from mid-September 2025, and some issuers to Adani Digital at Adani-run airports (press reports). DreamFolks is still named in 2026 issuer terms for *railway* lounges: RBL's IRCTC terms say usage is recorded "via DreamFolks provided System", and IDFC FIRST's railway lounge terms authorise cards on "DreamFolks electronic terminals". So a card's railway access can still run through DreamFolks while its airport access does not.
-- **Networks and issuers now publish their own lists.** Visa India's list is organised by lounge operator rather than aggregator (Encalm, Travel Club, Adani, 080, Primus and others). SBI Card's list is stated to be "managed by network partners" (Mastercard, RuPay, Visa) and was cut to 16 lounges from 10 January 2026, together with a cut from 8 to 4 visits a year on its fee-1,499 cards.
-- **Voucher-based access.** HDFC Bank moved debit card lounge access from card swipes to digital vouchers from 10 January 2026 and raised the quarterly spend gate (press reports; the catalog seed cites HDFC's debit card lounge page for the voucher programme). HDFC's RuPay Platinum debit card FAQ describes spend-based vouchers from April 2026. Several HDFC credit cards (for example Millennia, per the catalog seed's sources) issue lounge vouchers on quarterly milestones. For the app this means the voucher SMS, not a small card swipe, is the signal of a lounge entitlement or visit (architecture.md event type "lounge voucher issued").
-- **RuPay Platinum debit cards.** Press reports say NPCI told issuers to end unconditional lounge access on RuPay Platinum debit cards from 1 April 2026; RuPay Select keeps it. rupay.co.in refused every automated request (HTTP 403), so this is not confirmed from NPCI directly.
-- **Railway lounges.** IRCTC runs executive lounges at a handful of stations; cards admit you through issuer programmes (IRCTC co-brand cards from SBI, RBL, BOBCARD, HDFC; ICICI and AU have their own lists in the catalog seed). New Delhi Platform 1 was closed for maintenance from 20 January 2026 per IRCTC's FAQ; the lounge is still seeded as `active`, because the closure is stated as temporary.
+- **DreamFolks left domestic airport lounges in September 2025.** DreamFolks told the stock exchanges that it had discontinued domestic airport lounge services to its clients, a few days after Travel Food Services ended its contract (press reports, September 2025). Banks moved elsewhere: IDFC FIRST to Elite Assist (a Travel Food Services subsidiary) from mid-September 2025, and some issuers to Adani Digital at Adani-run airports (press reports). DreamFolks still runs *railway* lounge programmes in 2026. AU's railway programme PDF points to a DreamFolks partner-lounge page as its list. RBL's IRCTC terms record usage "via DreamFolks provided System". IDFC FIRST's railway terms authorise cards on "DreamFolks electronic terminals". So a card's railway access can still run through DreamFolks while its airport access does not.
+- **Networks and issuers now publish their own lists.** Visa India's list is organised by lounge operator rather than aggregator (Encalm, Travel Club, Adani, 080, Primus and others). SBI Card's list is stated to be "managed by network partners" (Mastercard, RuPay, Visa). It was cut to 16 lounges from 10 January 2026, together with a cut from 8 to 4 visits a year on its fee-1,499 cards. ICICI publishes one consolidated list for Visa, Mastercard, Amex and RuPay variants (updated November 2026). Axis splits its lounges into Set A and Set B by card.
+- **Voucher-based access.** HDFC Bank moved debit card lounge access from card swipes to digital vouchers from 10 January 2026 (its own page: physical debit card access "will no longer be accepted", except RuPay debit cards; spend gate raised from Rs 5,000 to Rs 10,000 a quarter). HDFC's RuPay Platinum debit card FAQ describes spend-based vouchers from April 2026. Several HDFC credit cards (for example Millennia, per the catalog seed's sources) issue lounge vouchers on quarterly milestones. For the app, this means the voucher SMS is the signal of a lounge entitlement or visit, not a small card swipe (architecture.md event type "lounge voucher issued").
+- **RuPay Platinum debit cards.** Press reports say NPCI told issuers to end unconditional lounge access on RuPay Platinum debit cards from 1 April 2026, while RuPay Select keeps it. rupay.co.in refused every automated request (HTTP 403), so this is not confirmed from NPCI directly.
+- **Railway lounges.** IRCTC runs executive lounges at a handful of stations. Cards admit you through issuer programmes: IRCTC co-brand cards from SBI, RBL, BOBCARD and HDFC, plus the ICICI and AU lists loaded here. ICICI's list adds private operators (INEJ Digital Lounge, Namah, Konkan Railway station lounges). IRCTC's FAQ says New Delhi Platform 1 closed for maintenance from 20 January 2026. The lounge is still seeded as `active`, because the closure is stated as temporary. DreamFolks marks the three Asansol outlets Non-Operational for AU; RBL and ICICI still list them.
 
 ## Naming and merging
 
-Merging follows server-interfaces.md 4.4: the same lounge across lists is matched on kind, location code, terminal and `normalise_lounge_name(name)`, and lounge ids are `<code>-<terminal or x>-<normalised name>`. Three choices go beyond the spec; each is visible in the data:
+Merging follows server-interfaces.md 4.4: the same lounge across lists is matched on kind, location code, terminal and `normalise_lounge_name(name)`. Lounge ids are `<code>-<terminal or x>-<normalised name>`. Choices beyond the spec, each visible in the data:
 
-1. **Same name, same terminal, different zone.** The table's identity (`lounges_identity_uq`) has no zone, but Hyderabad T1, Delhi T3, Goa (Mopa) T1, Bhogapuram, Pune and Chandigarh each have a domestic and an international lounge under one name. The builder names the international one `<name> (International)`; its aliases keep the raw name with `match_method = 'manual'`.
-2. **Two outlets with one name in one zone** (Amritsar's two domestic Costa Coffee outlets, Guwahati's two "The Lounge" rooms, Delhi T3's Encalm arrival lounge) get a qualifier taken from the source's own address column, set in `canonical_name`.
-3. **Railway terminals are platforms**: `PF1`, `PF16`. New Delhi has two IRCTC lounges (Platforms 1 and 16) that would otherwise collide. Where a list says only "Executive lounge" at a station whose IRCTC lounge is confirmed by IRCTC, the listing is mapped to "IRCTC Executive Lounge" (`manual` alias).
+1. **Same name, same terminal, different zone.** The table's identity (`lounges_identity_uq`) has no zone. Yet Hyderabad T1, Delhi T3, Goa (Mopa) T1, Bhogapuram, Pune, Chandigarh, Bengaluru T2 (080 VIP), Kolkata T2, Noida and Srinagar each have a domestic and an international lounge under one name. The builder names the international one `<name> (International)`. Its aliases keep the raw name (`match_method = 'manual'`). The stage compares a listing with every alias name of a lounge and rejects a lounge in another zone, so an international listing under the raw name matches the renamed lounge (tested). The rename can go once zone is part of the identity (GAPS.md).
+2. **Two outlets with one name in one zone**: Amritsar's two domestic Costa Coffee outlets, Guwahati's two "The Lounge" rooms, Delhi T3's Encalm arrival lounge, and ICICI's two domestic Elysian lounges in Pune. Each gets a qualifier taken from the source's own address column, set in `canonical_name`.
+3. **Terminals as the source writes them.** Mumbai `T1B`/`T1C` stay `T1B`/`T1C`, as the scraper's `normalise_terminal` reads them. "Domestic Terminal", "Main Terminal", "NA" and similar become no terminal. A few rows contradict themselves (terminal column against name or address). The fix is flagged `terminal` in `inferred`, with the reason in the row's `note`.
+4. **Railway platforms are terminals written `PF<n>`** (`PF1`, `PF16`). New Delhi has two IRCTC lounges (Platforms 1 and 16) that would otherwise collide. "Platform 6 -7" (Chennai Central) and "NA" give no terminal. A list may say only "Executive lounge" at a station where IRCTC confirms its own lounge. Such a listing is mapped to "IRCTC Executive Lounge" and flagged `name`.
 
-Other normalisations: Mumbai `T1B`/`T1C` are recorded as `T1`; "Domestic Terminal", "Main Terminal", "NA" and similar become no terminal. A few rows in the Visa list contradict themselves (terminal column against name or address); the fix and the reason are in the row's `note`.
+**Aliases** store the source's terminal text in `raw_terminal`, and nothing else (for example `Terminal 1`, `Domestic Departure T1c`, `Platform 16`). The stage looks aliases up by (programme, location code, terminal, normalised name), and that lookup ignores zone. So where one programme's list has two listings with the same key, neither alias keeps the bare key: the key would be ambiguous and could send a listing to the wrong lounge. Both are qualified instead, with the zone (`Terminal 1 | international`) when that tells them apart, otherwise with the row ref (`Main Terminal | ref 75`). Their names still reach the stage's name comparison, which does check zone.
 
-Aliases store the source's raw terminal text in `raw_terminal` (for Visa rows: `Terminal 1 | Domestic | HYD01`, so the lounge code keeps every row distinct). `programme_lounges.effective_from` is the list's effective date where it states one (SBI: 2026-01-10), else NULL. `programme_lounges.fact_id` is NULL: these rows come from seeds, not from published facts.
+`programme_lounges.effective_from` is the list's effective date where it states a full one (SBI: 2026-01-10), else NULL. Dates given without a day, or for only part of a list (ICICI's "November, 2026", Axis's 1 June 2023 and 1 November 2024), are in the notes.
+
+## Matching the scraper
+
+`ScraperCompatibilityTest` loads the seed into the scraper's `LoungeIndex` the way `stage._load_index` does. It then plans every seeded listing as an extracted fact, with the terminal written the way the extract prompt asks (`"T1"`). All of them match their own seeded lounge, with two exceptions. Listings the source names identically to another outlet in the same place go to review, which is the right answer (Costa Coffee, The Lounge, Elysian and Delhi T3 Encalm above). The O’Vetra lounges go to review because of a scraper normaliser difference (GAPS.md). The test also checks that wherever the scraper can read a source's terminal text, it reads it as the seed does.
 
 ## Relation to the rest of the system
 
-- `lounge_programmes` and `sources` are seed-owned (server-interfaces.md 4.3), so this directory writing them is normal. The catalog seed (`db/seeds/catalog`) owns `rupay-lounge` and `priority-pass`; this seed does not redefine them.
-- `lounges`, `lounge_aliases` and `programme_lounges` are normally written by the scraper's lounges stage. Seeding them gives the database a starting state; the stage then matches new listings against these rows and aliases. The new `sources` rows point the nightly fetch at the same documents, with `last_sha256` left empty so the first fetch stores them.
-- No `card_programmes` rows: those link card products (another seed's data) to rule series. Card seeds can link to the programme ids above.
+- `lounge_programmes` and `sources` are seed-owned (server-interfaces.md 4.3), so this directory writing them is normal. The catalog seed (`db/seeds/catalog`) owns `rupay-lounge`, `priority-pass` and the five issuer programmes above. This seed does not redefine them.
+- `lounges`, `lounge_aliases` and `programme_lounges` are normally written by the scraper's lounges stage. See "What this seed is" above.
+- No `card_programmes` rows. Those link card products to rule series and are written by the lounges stage from `card_programme` facts.
 - No personal data anywhere: lounge names, operators, airports and stations only.

@@ -2,8 +2,10 @@
 # End-to-end check of seed.sql against a throwaway Postgres container:
 #  1. empty database: apply every db/migrations/*.sql in order, then seed.sql twice
 #     (idempotence), verifying every sender and template each time;
-#  2. a database where a catalog seed already created "HDFC Bank" under a
-#     different issuer id: the senders must attach to that existing issuer.
+#  2. migrations, then the real catalog seed (db/seeds/catalog/*.sql), then
+#     seed.sql through psql (no warnings allowed): no duplicate issuers, and
+#     every catalog bank's sender points at the catalog issuer id;
+#  3. the same with seed.sql applied before the catalog seed.
 # The container is removed on exit. Needs Docker and Go.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -33,15 +35,35 @@ pre=(); for m in "${migrations[@]}"; do pre+=(-pre "$m"); done
 go run . load -database-url "$(url fresh)" "${pre[@]}"
 go run . load -database-url "$(url fresh)"
 
-echo "== 2. issuer already present under another id"
+# Catalog issuer ids that the sender registry must attach to.
+catalog_check() {
+  local db="$1"
+  local dupes bad
+  dupes="$(psql_in -d "$db" -c "SELECT count(*) FROM issuers WHERE id IN ('hdfc-bank','icici-bank','axis-bank','au-small-finance-bank','yes-bank','hsbc-india')
+                                  OR lower(short_name) IN (SELECT lower(short_name) FROM issuers GROUP BY 1 HAVING count(*) > 1)")"
+  bad="$(psql_in -d "$db" -c "SELECT string_agg(id || '->' || issuer_id, ' ') FROM senders
+                               WHERE id IN ('HDFCBK','HDFCBN','ICICIT','ICICIB','ICICIS','AXISBK','AUBANK','YESBNK','HSBCIN','HSBCIM')
+                                 AND issuer_id NOT IN ('hdfc','icici','axis','au','yes','hsbc')")"
+  if [[ "$dupes" != "0" || -n "$bad" ]]; then
+    echo "FAIL ($db): duplicate issuers: $dupes; senders not on catalog issuers: $bad" >&2
+    exit 1
+  fi
+  psql_in -d "$db" -c "SELECT count(*) FROM issuers" | sed "s/^/issuers in $db: /"
+}
+catalog=("$here"/../catalog/*.sql)
+
+echo "== 2. migrations, the real catalog seed (db/seeds/catalog/*.sql), then seed.sql with psql"
+psql_in -c "CREATE DATABASE catalog_first" >/dev/null
+for m in "${migrations[@]}" "${catalog[@]}"; do docker exec -i "$name" psql -v ON_ERROR_STOP=1 -U postgres -d catalog_first -q < "$m"; done
+warn="$(docker exec -i "$name" psql -v ON_ERROR_STOP=1 -U postgres -d catalog_first -q < "$here/seed.sql" 2>&1)"
+if [[ -n "$warn" ]]; then echo "FAIL: psql printed: $warn" >&2; exit 1; fi
+go run . load -database-url "$(url catalog_first)"
+catalog_check catalog_first
+
+echo "== 3. seed.sql first, then the catalog seed"
 for m in "${migrations[@]}"; do docker exec -i "$name" psql -v ON_ERROR_STOP=1 -U postgres -d existing -q < "$m"; done
-psql_in -d existing -c "INSERT INTO issuers (id, name, short_name) VALUES ('hdfc', 'HDFC Bank', 'HDFC')" >/dev/null
 go run . load -database-url "$(url existing)"
-got="$(psql_in -d existing -c "SELECT issuer_id FROM senders WHERE id = 'HDFCBK'")"
-dupes="$(psql_in -d existing -c "SELECT count(*) FROM issuers WHERE lower(name) = 'hdfc bank'")"
-if [[ "$got" != "hdfc" || "$dupes" != "1" ]]; then
-  echo "FAIL: HDFCBK issuer is '$got', HDFC Bank issuer rows: $dupes" >&2
-  exit 1
-fi
-echo "HDFCBK attached to the existing issuer 'hdfc'; no duplicate issuer"
+for m in "${catalog[@]}"; do docker exec -i "$name" psql -v ON_ERROR_STOP=1 -U postgres -d existing -q < "$m"; done
+go run . load -database-url "$(url existing)"
+catalog_check existing
 echo "RESULT: OK"
