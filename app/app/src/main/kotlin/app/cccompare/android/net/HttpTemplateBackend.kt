@@ -36,7 +36,7 @@ class HttpTemplateBackend(
         }
         return when (r.status) {
             200 -> try {
-                val response = ApiClient.decode(r) { ApiJson.decodeFromString(GenerateTemplateResponse.serializer(), it) }
+                val response = ApiClient.decode(r) { JsonTypeCheck.decodeStrict(ApiJson, GenerateTemplateResponse.serializer(), it) }
                 TemplateBackendResult.Success(decodeTemplate(response.template))
             } catch (e: ApiProtocolException) {
                 TemplateBackendResult.Refused("malformed_response")
@@ -72,6 +72,8 @@ class HttpTemplateBackend(
 
     /** Strict decode: an unknown property or bad value fails (template rule T01). */
     private fun decodeTemplate(element: JsonElement): SmsTemplate = try {
+        // template.schema.json integers must be JSON numbers; the decoder alone would accept "version": "3".
+        JsonTypeCheck.firstProblem(SmsTemplate.serializer().descriptor, element)?.let { throw IllegalArgumentException(it) }
         CoreJson.decodeFromJsonElement(SmsTemplate.serializer(), element)
     } catch (e: SerializationException) {
         throw ApiProtocolException("template does not match template.schema.json", e)

@@ -65,7 +65,7 @@ class ApiClient(
         val r = send("GET", "v1/catalog/latest", maxBytes = config.maxJsonBytes)
         if (r.status == 404) return null
         ensureOk(r)
-        return decode(r) { ApiJson.decodeFromString(CatalogMeta.serializer(), it) }
+        return decode(r) { JsonTypeCheck.decodeStrict(ApiJson, CatalogMeta.serializer(), it) }
     }
 
     /** The exact bytes at [path] (the `url` of [CatalogMeta]), which must be a path on the API host. */
@@ -81,7 +81,7 @@ class ApiClient(
         require(sinceVersion >= 0) { "sinceVersion < 0" }
         val r = send("GET", "v1/templates", query = mapOf("since_version" to "$sinceVersion", "limit" to "$limit"), maxBytes = config.maxJsonBytes)
         ensureOk(r)
-        return decode(r) { ApiJson.decodeFromString(TemplateSyncPage.serializer(), it) }
+        return decode(r) { JsonTypeCheck.decodeStrict(ApiJson, TemplateSyncPage.serializer(), it) }
     }
 
     /**

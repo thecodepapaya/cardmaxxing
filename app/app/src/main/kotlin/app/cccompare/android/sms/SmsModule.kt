@@ -6,6 +6,7 @@ import app.cccompare.core.domain.DefaultBalanceTracker
 import app.cccompare.core.domain.DefaultUpiDeduplicator
 import app.cccompare.core.model.RawSmsId
 import app.cccompare.core.model.catalog.Sender
+import app.cccompare.core.model.template.SmsTemplate
 import app.cccompare.core.parsing.pipeline.DefaultParsePipeline
 import app.cccompare.core.ports.EventDetector
 import app.cccompare.core.ports.EventFactory
@@ -43,6 +44,11 @@ class SmsModule(
     /** The active, verified catalog's sender registry, or null when none is installed. */
     loadSenders: suspend () -> List<Sender>?,
     clock: Clock = Clock.systemUTC(),
+    /**
+     * D54 on the direct path: a template the backend wrote for one message was stored. The app wiring enqueues the
+     * same re-parse of unparsed and queued messages that the daily template sync starts.
+     */
+    onDirectTemplateStored: suspend (SmsTemplate) -> Unit = {},
 ) {
     private val appContext: Context = context.applicationContext
 
@@ -60,7 +66,7 @@ class SmsModule(
     val corePipeline = DefaultParsePipeline(
         senderFilter = senders.filter,
         templateEngine = engine,
-        templateRepository = RepositoryPipelineTemplateStore(data),
+        templateRepository = DirectTemplateReparseTrigger(RepositoryPipelineTemplateStore(data), onDirectTemplateStored),
         detector = detector,
         llm = GatedLlm(llm),
         guard = guard,

@@ -44,6 +44,10 @@ class SignedSnapshotVerifier(private val keys: CatalogKeys) : SnapshotVerifier {
         // 6. Only now parse; version must match the envelope and move forward.
         val (tree, snapshot) = try {
             val element: JsonElement = CoreJson.parseToJsonElement(bytes.toString(Charsets.UTF_8))
+            // A quoted number ("snapshot_version": "7") would decode; the schema says integer, so refuse it first.
+            JsonTypeCheck.firstProblem(CatalogSnapshot.serializer().descriptor, element)?.let {
+                return invalid("snapshot does not match the schema: $it")
+            }
             element to CoreJson.decodeFromJsonElement(CatalogSnapshot.serializer(), element)
         } catch (e: SerializationException) {
             return invalid("snapshot does not match the schema: ${e.message?.take(200)}")

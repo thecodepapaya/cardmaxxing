@@ -18,6 +18,7 @@ import app.cccompare.core.model.template.TemplateStatus
 import app.cccompare.core.parsing.pipeline.RawSmsStore
 import app.cccompare.core.parsing.pipeline.TemplateRepository
 import app.cccompare.core.ports.StoredTemplate
+import kotlin.coroutines.cancellation.CancellationException
 
 /*
  * The parse pipeline's stores (core-parsing PipelineStores.kt) and the sms package's own, over the data package
@@ -68,6 +69,28 @@ class RepositoryPipelineTemplateStore(private val data: DataModule) : TemplateRe
         data.database.withWriteTransaction {
             data.templates.upsert(listOf(template), state.firstSeenAt)
             state.lastMatchedAt?.let { data.templates.recordMatch(template.id, it) }
+        }
+    }
+}
+
+/**
+ * D54 for the direct path: the backend wrote a template for one message (D55, after the user approved its scrubbed
+ * preview, or a batch retry) and it passed the local test, so it was stored. Other stored messages that are
+ * unparsed or in review may be in the same format, so [onDirectTemplateStored] starts the same re-parse the daily
+ * template sync starts. Every other call goes straight to [delegate]. A failing hook never undoes the stored template.
+ */
+class DirectTemplateReparseTrigger(
+    private val delegate: TemplateRepository,
+    private val onDirectTemplateStored: suspend (SmsTemplate) -> Unit,
+) : TemplateRepository by delegate {
+    override suspend fun saveDirect(template: SmsTemplate, state: TemplateLocalState) {
+        delegate.saveDirect(template, state)
+        try {
+            onDirectTemplateStored(template)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The next daily template sync or charging batch still re-parses; the message itself is already parsed.
         }
     }
 }

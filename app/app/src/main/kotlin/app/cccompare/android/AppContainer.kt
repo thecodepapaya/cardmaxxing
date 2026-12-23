@@ -136,6 +136,8 @@ class AppContainer(context: Context) {
                     activeCatalog()?.also(merchants::update)?.senders
                 },
                 clock = clock,
+                // D54: a template the backend wrote for one message re-runs over the other waiting messages too.
+                onDirectTemplateStored = { SmsWork.enqueueReparse(appContext) },
             )
         }.onFailure { Log.e(TAG, "SMS processing unavailable: ${it.javaClass.simpleName}") }.getOrNull()
     }
