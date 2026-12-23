@@ -1,6 +1,9 @@
 package app.cccompare.android.ui.home
 
 import androidx.compose.foundation.background
+import app.cccompare.android.theme.Sizes
+import app.cccompare.android.ui.design.GlyphRowInset
+import app.cccompare.android.ui.design.TileRowInset
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -468,11 +471,11 @@ private fun Glyph(last4: String, id: InstrumentId) {
 }
 
 /** Every 44dp-wide leading item (card glyph, date badge) lines up; dividers start after it. */
-private val GlyphWidth = 44.dp
-private val WideDividerInset = Spacing.lg + GlyphWidth + Spacing.md
+private val GlyphWidth = Sizes.cardGlyph
+private val WideDividerInset = GlyphRowInset
 
 /** Dividers start after a 40dp icon tile. */
-private val TileDividerInset = Spacing.lg + 40.dp + Spacing.md
+private val TileDividerInset = TileRowInset
 
 private fun Modifier.clickableRow(onClick: () -> Unit, label: String): Modifier =
     clickable(onClickLabel = label, onClick = onClick).semantics(mergeDescendants = true) {}

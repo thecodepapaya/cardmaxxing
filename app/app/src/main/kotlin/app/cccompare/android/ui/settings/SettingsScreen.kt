@@ -1,6 +1,7 @@
 package app.cccompare.android.ui.settings
 
 import androidx.compose.animation.core.animateFloatAsState
+import app.cccompare.android.ui.design.TileRowInset
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -221,7 +222,7 @@ private fun LazyListScope.advancedItems(
 // ----- Sections --------------------------------------------------------------------------------------------------------
 
 /** Inset that lines a divider up with the text column of rows that have a 40dp leading tile. */
-private val TileInset = Spacing.lg + 40.dp + Spacing.md
+private val TileInset = TileRowInset
 
 @Composable
 private fun DataCard(reviewCount: Int, onOpenReview: () -> Unit, modifier: Modifier = Modifier) {

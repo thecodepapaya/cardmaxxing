@@ -1,6 +1,7 @@
 package app.cccompare.android.ui.onboarding
 
 import android.app.Activity
+import app.cccompare.android.ui.design.TileRowInset
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -214,7 +215,7 @@ private fun LazyListScope.setupItems(state: OnboardingUiState, dispatch: (Onboar
 }
 
 /** Hairlines in point groups start under the text, past the 40dp tile. */
-private val PointDividerInset = Spacing.lg + 40.dp + Spacing.md
+private val PointDividerInset = TileRowInset
 
 @Composable
 private fun ExampleCard(example: ExampleUi, modifier: Modifier = Modifier) {

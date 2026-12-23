@@ -80,9 +80,9 @@ class FormatBoundaryTest {
     @Test
     fun dateTimeIsShownInIndiaTimeWhateverTheInstant() {
         val today = LocalDate.of(2026, 12, 23)
-        assertEquals("31 Dec, 11:59 PM", Format.dateTime(Instant.parse("2026-12-31T18:29:00Z"), today))
-        assertEquals("1 Jan 2027, 12:00 AM", Format.dateTime(Instant.parse("2026-12-31T18:30:00Z"), today))
-        assertEquals("29 Feb 2028, 5:30 AM", Format.dateTime(Instant.parse("2028-02-29T00:00:00Z"), today))
+        assertEquals("31 Dec, 11:59\u00A0PM", Format.dateTime(Instant.parse("2026-12-31T18:29:00Z"), today))
+        assertEquals("1 Jan 2027, 12:00\u00A0AM", Format.dateTime(Instant.parse("2026-12-31T18:30:00Z"), today))
+        assertEquals("29 Feb 2028, 5:30\u00A0AM", Format.dateTime(Instant.parse("2028-02-29T00:00:00Z"), today))
     }
 
     @Test

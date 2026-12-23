@@ -304,7 +304,7 @@ fun CardGlyph(last4: String, id: InstrumentId, modifier: Modifier = Modifier, bl
     Box(
         modifier
             .clearAndSetSemantics { if (last4.isNotEmpty()) contentDescription = "ending " + last4.toCharArray().joinToString(" ") }
-            .size(width = 44.dp, height = 30.dp)
+            .size(width = Sizes.cardGlyph, height = 30.dp)
             .clip(shape)
             .then(face),
         contentAlignment = Alignment.BottomEnd,

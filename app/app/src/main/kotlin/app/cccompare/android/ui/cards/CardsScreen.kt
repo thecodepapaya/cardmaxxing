@@ -1,6 +1,7 @@
 package app.cccompare.android.ui.cards
 
 import androidx.compose.foundation.background
+import app.cccompare.android.ui.design.GlyphRowInset
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.CompositionLocalProvider
@@ -184,7 +185,7 @@ private fun LazyListScope.instrumentSection(key: String, title: String, rows: Li
     if (rows.isEmpty()) return
     sectionHeader(key, title)
     item(key = "group-$key", contentType = "instrument-group") {
-        CardGroup(rows, Modifier.animateItem().gutter(), dividerInset = Spacing.lg + 44.dp + Spacing.md) { row ->
+        CardGroup(rows, Modifier.animateItem().gutter(), dividerInset = GlyphRowInset) { row ->
             InstrumentRowView(row) { onOpen(row.id) }
         }
     }
@@ -195,7 +196,7 @@ private fun LazyListScope.hiddenSection(rows: List<InstrumentRow>, expanded: Boo
     sectionHeader("hidden", "Hidden · ${rows.size}", actionLabel = if (expanded) "Hide list" else "Show", onAction = onToggle)
     if (expanded) {
         item(key = "group-hidden", contentType = "hidden-group") {
-            CardGroup(rows, Modifier.animateItem().gutter(), dividerInset = Spacing.lg + 44.dp + Spacing.md) { row ->
+            CardGroup(rows, Modifier.animateItem().gutter(), dividerInset = GlyphRowInset) { row ->
                 ListRow(
                     headline = if (row.kind == InstrumentKind.BANK_ACCOUNT) row.name else row.title,
                     supporting = row.detail.ifBlank { null },
@@ -273,9 +274,9 @@ private fun NewCardRow(row: InstrumentRow, catalogReady: Boolean, onClick: () ->
  */
 @Composable
 private fun Leading(row: InstrumentRow, blank: Boolean = false) {
-    Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.width(Sizes.cardGlyph), contentAlignment = Alignment.Center) {
         if (row.kind == InstrumentKind.BANK_ACCOUNT) {
-            IconTile(CcIcons.Bank, Modifier.clearAndSetSemantics { contentDescription = "ending ${row.last4.toCharArray().joinToString(" ")}" }, size = 40.dp)
+            IconTile(CcIcons.Bank, Modifier.clearAndSetSemantics { contentDescription = "ending ${row.last4.toCharArray().joinToString(" ")}" }, size = Sizes.leading)
         } else {
             CardGlyph(row.last4, row.id, blank = blank)
         }

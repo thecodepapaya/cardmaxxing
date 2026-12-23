@@ -50,6 +50,8 @@ object Sizes {
     val icon: Dp = 22.dp
     /** Leading tile of a list row (icon in a rounded square). */
     val leading: Dp = 40.dp
+    /** A `CardGlyph` (card face) leading a row; 44dp wide so card and account rows line up. */
+    val cardGlyph: Dp = 44.dp
     /** Progress bar thickness. */
     val progress: Dp = 6.dp
     val hairline: Dp = 1.dp

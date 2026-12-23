@@ -1,6 +1,7 @@
 package app.cccompare.android.ui.benefits
 
 import androidx.compose.foundation.background
+import app.cccompare.android.ui.design.TileRowInset
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -51,7 +52,7 @@ import app.cccompare.core.model.catalog.LoungeKind
 private val PillShape = RoundedCornerShape(percent = 50)
 
 /** Lounge rows: divider starts under the text, past the 40dp tile and its 12dp gap. */
-internal val LOUNGE_DIVIDER_INSET = Spacing.lg + Sizes.leading + Spacing.md
+internal val LOUNGE_DIVIDER_INSET = TileRowInset
 
 /**
  * One benefit on one of the user's cards: the shared [BenefitRowCard] (the same card Card detail and Home draw) with

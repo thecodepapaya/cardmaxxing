@@ -78,6 +78,12 @@ fun <T> CardGroup(
 }
 
 /** 1dp separator in the hairline colour. */
+/** Divider inset in a [CardGroup] whose rows lead with a 40dp tile: dividers start under the text. */
+val TileRowInset = Spacing.lg + Sizes.leading + Spacing.md
+
+/** Divider inset in a [CardGroup] whose rows lead with a `CardGlyph`. */
+val GlyphRowInset = Spacing.lg + Sizes.cardGlyph + Spacing.md
+
 @Composable
 fun Hairline(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(Sizes.hairline).background(CcTheme.colors.hairline))

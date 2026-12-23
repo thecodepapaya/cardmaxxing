@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.cccompare.android.theme.CcTheme
@@ -73,9 +74,12 @@ fun Banner(
             .rowClick(onClick, null)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
             .padding(start = Spacing.lg, end = if (actionLabel != null) Spacing.xs else Spacing.lg, top = Spacing.md, bottom = Spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
     ) {
-        Icon(icon, contentDescription = null, Modifier.size(20.dp), tint = if (tone == Tone.Neutral) c.content else c.content)
+        // The glyph sits on the first line of text (the title, else the body), not in the middle of the block.
+        val firstLine = if (title != null) MaterialTheme.typography.titleSmall.lineHeight else MaterialTheme.typography.bodyMedium.lineHeight
+        val iconTop = with(LocalDensity.current) { ((firstLine.toDp() - BannerIcon) / 2).coerceAtLeast(0.dp) }
+        Icon(icon, contentDescription = null, Modifier.padding(top = iconTop).size(BannerIcon), tint = c.content)
         Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             title?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = fg) }
@@ -83,10 +87,12 @@ fun Banner(
         }
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.width(Spacing.xs))
-            TextAction(actionLabel, onAction, tone = if (tone == Tone.Neutral) Tone.Accent else tone)
+            TextAction(actionLabel, onAction, Modifier.align(Alignment.CenterVertically), tone = if (tone == Tone.Neutral) Tone.Accent else tone)
         }
     }
 }
+
+private val BannerIcon = 20.dp
 
 /**
  * A screen or section with nothing to show yet (ui-design.md "Empty state"): glyph tile, title, one or two sentences

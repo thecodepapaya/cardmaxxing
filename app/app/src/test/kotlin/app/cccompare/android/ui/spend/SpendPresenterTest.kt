@@ -69,7 +69,7 @@ class SpendPresenterTest {
         val cafe = s.transactions.first { it.id == "sms:a1:0" }
         assertEquals("Blue Kettle Cafe", cafe.title)
         assertEquals("Dining", cafe.subtitle)
-        assertEquals("Aurora x4401 · Card", cafe.caption)
+        assertEquals("Aurora Credit x4401 · Card", cafe.caption)
         assertEquals("dining", cafe.categoryId)
         assertTrue(cafe.canRecategorise)
         val person = s.transactions.first { it.id == "sms:u1:0" }

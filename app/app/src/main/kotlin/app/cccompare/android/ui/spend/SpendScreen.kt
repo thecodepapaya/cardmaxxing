@@ -1,6 +1,7 @@
 package app.cccompare.android.ui.spend
 
 import androidx.compose.animation.AnimatedVisibility
+import app.cccompare.android.ui.design.TileRowInset
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -121,7 +122,7 @@ private enum class SpendSheet { Period, Card, Rail, Category }
 private const val BREAKDOWN_PREVIEW = 5
 
 /** Transaction hairlines start under the text: row padding, the monogram, then the gap before the text. */
-private val TXN_DIVIDER_INSET = Spacing.lg + Sizes.leading + Spacing.md
+private val TXN_DIVIDER_INSET = TileRowInset
 
 /**
  * Spend by period, card, rail and category, then the transactions by day (ui-design.md). The total is the hero;
