@@ -34,7 +34,8 @@ A leftover fact from a document that is no longer its source's current one
    A benefit_rule of a series with nothing published that looks like the same
    benefit as another published or about-to-publish series of that product
    (``benefits.same_benefit``) -> ``conflict`` (``needs_review``, status_reason
-   ``duplicate_benefit``).
+   ``duplicate_benefit``). So does a new version of a published series that would
+   be a second quota series of its product and type (``benefits.quota_clash``).
 4. tier 1 -> stays ``staging``: it publishes tonight, even when it changes a
    published value.
 5. tier 2 or 3 -> ``conflict``, kind by comparison with the published fact P
@@ -68,7 +69,7 @@ from scraper.core.db import fetch_all, transaction
 from scraper.core.log import get_logger
 from scraper.core.models import ExtractedFactRow, ReconcileResult, Run
 from scraper.lounges.normalise import listing_entity_id
-from scraper.reconcile.benefits import engine_value, same_benefit
+from scraper.reconcile.benefits import engine_value, quota_clash, same_benefit
 from scraper.reconcile.periods import contains, facts_overlap
 
 log = get_logger(__name__)
@@ -235,7 +236,7 @@ def decide(
                     )
 
     _drop_repeats(live, verdicts, night)
-    _hold_duplicate_benefits(live, rules, verdicts)
+    _hold_duplicate_benefits(live, rules, verdicts, night)
 
     # Steps 4 and 5.
     for f in facts:
@@ -303,26 +304,35 @@ def _hold_duplicate_benefits(
     live: list[ExtractedFactRow],
     rules: Sequence[ExtractedFactRow],
     verdicts: dict[int, Verdict],
+    night: date,
 ) -> None:
-    """Send a new rule series that repeats a known benefit to review."""
+    """Send a new rule series that repeats a known benefit to review.
+
+    A new version of a published series is held only when it would put a second quota
+    series of its product and type in force, which no snapshot can carry."""
     known = list(rules)
     published_series = {p.entity_id for p in rules}
     pending = [f for f in live if f.entity_type == "benefit_rule" and f.id not in verdicts]
     for f in sorted(pending, key=lambda f: (f.tier, f.entity_id not in published_series, f.id)):
-        if f.entity_id not in published_series:
-            for other in known:
-                match = same_benefit(f, other) if facts_overlap(f, other) else None
-                if match is not None:
-                    prefix = "" if match == "duplicate" else "possible_"
-                    verdicts[f.id] = Verdict(
-                        "conflict",
-                        "needs_review",
-                        other.id,
-                        f"{prefix}{DUPLICATE_BENEFIT}: series {f.entity_id} looks like the same"
-                        f" benefit as series {other.entity_id} (fact {other.id})",
-                        DUPLICATE_BENEFIT,
-                    )
-                    break
+        for other in known:
+            if not facts_overlap(f, other):
+                continue
+            if f.entity_id in published_series and not (
+                quota_clash(f, other) and (other.effective_to is None or other.effective_to > night)
+            ):
+                continue
+            match = same_benefit(f, other)
+            if match is not None:
+                prefix = "" if match == "duplicate" else "possible_"
+                verdicts[f.id] = Verdict(
+                    "conflict",
+                    "needs_review",
+                    other.id,
+                    f"{prefix}{DUPLICATE_BENEFIT}: series {f.entity_id} looks like the same"
+                    f" benefit as series {other.entity_id} (fact {other.id})",
+                    DUPLICATE_BENEFIT,
+                )
+                break
         if f.tier == 1 and f.id not in verdicts:
             known.append(f)
 

@@ -136,7 +136,7 @@ Last results, all on 2026-12-24. The Go, contract, seed, scraper, end-to-end and
 | Go: vet, `REQUIRE_DB=1 go test ./...` | pass, 9 packages |
 | Contract checker | 688 checks pass (2026-12-25, with a database) |
 | Seeds: build check, unit tests, double-load verify | pass, 25 categories |
-| Scraper: ruff, pytest | clean, 1,419 passed (2026-12-25, after P32; the Go, contract, end-to-end and smoke checks were re-run then too) |
+| Scraper: ruff, pytest | clean, 1,450 passed (2026-12-25, after P32; the Go, contract, end-to-end and smoke checks were re-run then too) |
 | End-to-end (scraper → Postgres → API, fake model) | 43 of 43 |
 | Compose smoke test of the production stack | pass (re-run 2026-12-25, after P32) |
 | Kotlin unit tests, lint, debug build, screenshots | after the last SMS fix round (P30): 2,291 tests, 0 failed, 1 skipped (PRODUCTION build only); lint 0 errors, 13 warnings; 541 screenshots; instrumented tests compile |

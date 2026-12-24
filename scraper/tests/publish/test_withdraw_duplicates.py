@@ -110,6 +110,33 @@ def test_next_run_withdraws_the_later_duplicates(world, signing_key, production)
     assert result.withdrawn == 0 and snap is None
 
 
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        (("milestone-reward", {"spend_gate": {"threshold_paise": 5000000,
+                                              "measured_over": "current_period"}}),
+         ("spend-milestone", {"spend_gate": {"threshold_paise": 40000000,
+                                             "measured_over": "current_period"},
+                              "period": "card_anniversary_year"})),
+        (("milestone", {"reward_description": "Rs 500 voucher"}),
+         ("spend-milestone", {"reward_description": "Rs 5,000 voucher"})),
+        (("cashback", rule()),
+         ("cashback-offer", rule(earn={"unit": "paise", "rate_bp": 500},
+                                 eligible_categories=["dining"]))),
+        (("international", rule(title="1% international")), ("base", rule(title="1% base"))),
+        (("base", rule()), ("everything-else", rule(cap={"amount": 100000}))),
+    ],
+)  # fmt: skip
+def test_published_rules_that_differ_are_left_alone(world, a, b):
+    run = world.run(NIGHT)
+    for slug, v in (a, b):
+        world.fact(
+            run, {**MILESTONE, **v}, entity_type="benefit_rule", entity_id=f"{PRODUCT}.{slug}",
+            field="rule", status="published",
+        )  # fmt: skip
+    assert publish(world.conn, run, now=NOW).withdrawn == 0
+
+
 @pytest.mark.parametrize(("decision", "back"), [("approved", True), ("rejected", False)])
 def test_the_owner_has_the_last_word(world, signing_key, production, decision, back):
     night(world, signing_key, 1)

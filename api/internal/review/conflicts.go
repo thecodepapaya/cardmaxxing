@@ -280,6 +280,11 @@ func (s *server) resolveConflict(r *http.Request) (string, error) {
 		}
 		return "/conflicts?msg=owner_kept", nil
 	}
+	if resolution == "accept_new" {
+		if err := s.refuseSecondQuota(ctx, tx, factID); err != nil {
+			return "", err
+		}
+	}
 	now := s.now()
 	if _, err := tx.Exec(ctx, `UPDATE conflicts SET status = 'resolved', resolution = $2, resolved_at = $3, resolution_note = $4
 WHERE id = $1`, id, resolution, now, note); err != nil {
@@ -294,6 +299,36 @@ WHERE id = $1`, factID, decision, now, note); err != nil {
 		return "", err
 	}
 	return "/conflicts?msg=resolved", nil
+}
+
+// refuseSecondQuota refuses to approve a counted benefit rule (one with a quota)
+// while another series of the same product and benefit type is published, or
+// approved and waiting for publish, on an overlapping period. The catalog allows
+// one such series (catalog-schema.md 3, rule 4), so accepting it would fail every
+// later snapshot build.
+func (s *server) refuseSecondQuota(ctx context.Context, tx pgx.Tx, factID int64) error {
+	var otherID int64
+	var series string
+	err := tx.QueryRow(ctx, `
+SELECT o.id, o.entity_id
+FROM extracted_facts f JOIN extracted_facts o
+  ON o.entity_type = f.entity_type AND o.field = f.field AND o.entity_id <> f.entity_id
+ AND o.value->>'product_id' = f.value->>'product_id'
+ AND o.value->>'benefit_type' = f.value->>'benefit_type'
+WHERE f.id = $1 AND f.entity_type = 'benefit_rule'
+  AND f.value->>'quota' IS NOT NULL AND o.value->>'quota' IS NOT NULL
+  AND (o.status = 'published' OR (o.status IN ('staging', 'conflict') AND o.review_decision = 'approved'))
+  AND (o.effective_to IS NULL OR o.effective_to > $2::date)
+  AND daterange(o.effective_from, o.effective_to, '[)') && daterange(f.effective_from, f.effective_to, '[)')
+ORDER BY o.id LIMIT 1`, factID, s.night()).Scan(&otherID, &series)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return conflictErr("cannot accept: this card already has a counted benefit of the same type, %s (fact %d), "+
+		"and the catalog can hold only one. Nothing was changed; keep the existing one instead", series, otherID)
 }
 
 func (s *server) mapLounge(r *http.Request) (string, error) {
@@ -326,8 +361,8 @@ func (s *server) mapLounge(r *http.Request) (string, error) {
 	if !exists {
 		return "", badRequest("unknown or inactive lounge")
 	}
-	// lounge_listing entity id: <programme_id>:<location_code>:<normalised name>;
-	// value: {name, location_code, terminal, ...}.
+	// lounge_listing entity id: <programme_id>:<place>:<normalised name>, where place
+	// is <location_code>/<terminal>/<zone> (only the code in old facts); value: {name, location_code, terminal, ...}.
 	var entityType, entityID string
 	var name, locationCode, terminal *string
 	var sourceID int64

@@ -332,6 +332,52 @@ func TestResolveAcceptAndReject(t *testing.T) {
 	}
 }
 
+func TestSecondQuotaSeriesIsRefused(t *testing.T) {
+	const lounge = `{"product_id":"example-gold","benefit_type":"%s","quota":%s}`
+	for _, tc := range []struct {
+		name, kind, quota, otherStatus string
+		otherDecision, otherEnds       any
+		code                           int
+	}{
+		{"published", "domestic_airport_lounge", "2", "published", nil, nil, 409},
+		{"approved, waiting for publish", "domestic_airport_lounge", "2", "conflict", "approved", nil, 409},
+		{"waiting for review", "domestic_airport_lounge", "2", "conflict", nil, nil, 303},
+		{"already over", "domestic_airport_lounge", "2", "published", nil, "2020-01-01", 303},
+		{"other type", "international_airport_lounge", "2", "published", nil, nil, 303},
+		{"no quota", "domestic_airport_lounge", "null", "published", nil, nil, 303},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.seedBase()
+			other := e.addFact(1, "benefit_rule", "example-gold.lounge", "rule",
+				fmt.Sprintf(lounge, "domestic_airport_lounge", "4"), tc.otherStatus, "4 visits")
+			e.exec(`UPDATE extracted_facts SET review_decision = $2::text, reviewed_at = CASE WHEN $2::text IS NOT NULL THEN now() END, effective_to = $3::text::date WHERE id = $1`,
+				other, tc.otherDecision, tc.otherEnds)
+			f := e.addFact(1, "benefit_rule", "example-gold.airport-visits", "rule",
+				fmt.Sprintf(lounge, tc.kind, tc.quota), "conflict", "2 visits")
+			c := e.addConflict(f, &other, "needs_review")
+			path := fmt.Sprintf("/conflicts/%d/resolve", c)
+			r := e.post(path, url.Values{"resolution": {"accept_new"}})
+			if r.Code != tc.code {
+				t.Fatalf("accept: got %d, want %d: %s", r.Code, tc.code, r.Body)
+			}
+			if tc.code == 303 {
+				return
+			}
+			contains(t, r, "already has a counted benefit", "example-gold.lounge")
+			var untouched bool
+			e.queryOne(&untouched, `SELECT c.status = 'open' AND f.review_decision IS NULL
+FROM conflicts c JOIN extracted_facts f ON f.id = c.fact_id WHERE c.id = $1`, c)
+			if !untouched {
+				t.Error("a refused acceptance changed the conflict or the fact")
+			}
+			if r := e.post(path, url.Values{"resolution": {"keep_existing"}}); r.Code != 303 {
+				t.Errorf("keep_existing: %d", r.Code)
+			}
+		})
+	}
+}
+
 func TestResolveRejectsBadResolution(t *testing.T) {
 	e := newEnv(t)
 	e.seedBase()

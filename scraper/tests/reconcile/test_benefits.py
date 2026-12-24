@@ -8,7 +8,7 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from scraper.reconcile import reconcile
-from scraper.reconcile.benefits import engine_value, same_benefit
+from scraper.reconcile.benefits import engine_value, same_benefit, stated_numbers
 
 PRODUCT = "zzb-orbit-credit"
 
@@ -26,9 +26,9 @@ def earn(bp=100, kind="cashback", **over):
     return value(kind, earn={"unit": "paise", "rate_bp": bp}, **over)
 
 
-def gate(rupees, kind="milestone_reward", **over):
+def gate(rupees, kind="milestone_reward", period="calendar_quarter", **over):
     spend_gate = {"threshold_paise": rupees * 100, "measured_over": "current_period"}
-    return value(kind, spend_gate=spend_gate, period="calendar_quarter", **over)
+    return value(kind, spend_gate=spend_gate, period=period, **over)
 
 
 def rule(slug, v, doc="a"):
@@ -42,15 +42,39 @@ def rule(slug, v, doc="a"):
         (("other-spend-cashback", earn()), ("other-spends-cashback", earn(), "b"), "duplicate"),
         (("quarterly-milestone", gate(100000)),
          ("quarterly-spends-milestone", gate(100000), "b"), "duplicate"),
-        # ... also when one document was misread.
+        # One document may have been misread, or the two differ: the owner decides.
         (("quarterly-milestone", gate(100000)),
-         ("quarterly-spends-milestone", gate(10000), "b"), "duplicate"),
+         ("quarterly-spends-milestone", gate(10000), "b"), "possible"),
+        # One name, but another threshold and period, or another rate and scope.
+        (("milestone-reward", gate(50000)),
+         ("spend-milestone", gate(400000, period="card_anniversary_year"), "b"), "possible"),
+        (("cashback", earn()),
+         ("cashback-offer", earn(500, eligible_categories=["dining"]), "b"), "possible"),
+        # One name and gate, another reward.
+        (("milestone", gate(50000, reward_description="Rs 500 voucher")),
+         ("spend-milestone", gate(50000, reward_description="Rs 5,000 voucher"), "b"), "possible"),
+        # One rate on one scope, but something else the engine reads differs.
+        (("international", earn(title="1% international")),
+         ("base", earn(title="1% base"), "b"), "possible"),
+        (("base", earn()), ("everything-else", earn(cap={"amount": 5}), "b"), "possible"),
+        (("base", earn()),
+         ("everything-else", earn(excluded_categories=["fuel"]), "b"), "possible"),
+        (("base", earn()),
+         ("everything-else", earn(period="calendar_month"), "b"), "possible"),
         # Same rate on the same spend, unlike names.
         (("base", earn()), ("everything-else", earn(), "b"), "duplicate"),
         (("base", earn()), ("everything-else", earn(150), "b"), "possible"),
-        # One quota series per product and benefit type (catalog rule 4).
-        (("lounge", value("domestic_airport_lounge", quota=1)),
+        # One quota series per product and benefit type (catalog rule 4): always asks, but
+        # only equal ones are duplicates.
+        (("lounge", value("domestic_airport_lounge", quota=2)),
          ("airport-visits", value("domestic_airport_lounge", quota=2)), "duplicate"),
+        (("lounge", value("domestic_airport_lounge", quota=1)),
+         ("airport-visits", value("domestic_airport_lounge", quota=2)), "possible"),
+        (("lounge", value("domestic_airport_lounge", quota=2)),
+         ("airport-visits", value("domestic_airport_lounge", quota=2, period="calendar_year")),
+         "possible"),
+        (("lounge", value("domestic_airport_lounge", quota=2)),
+         ("intl-lounge", value("international_airport_lounge", quota=2)), None),
         # Genuinely different benefits of one type.
         (("dining", earn(500, eligible_categories=["dining"])),
          ("fuel", earn(500, eligible_categories=["fuel"]), "b"), None),
@@ -88,6 +112,39 @@ def test_engine_value_ignores_wording_and_list_order_only():
         "benefit_rule", {**a, "cap": {"amount": 1}}
     )
     assert engine_value("issuer", 20) == 20
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "same"),
+    [
+        ("Rs 500 voucher", "Voucher worth ₹500", True),
+        ("Rs 1.5 lakh", "INR 1,50,000/-", True),
+        ("Rs.10k", "10,000 rupees", True),
+        ("2 crore", "20000000", True),
+        ("5% back", "5 percent cashback", True),
+        ("Rs 500 voucher", "Rs 5,000 voucher", False),
+        ("Rs 500", "500 points", False),
+        ("5%", "5", False),
+        ("$100", "Rs 100", False),
+        ("2 ₹500 vouchers", "2 vouchers of Rs500", True),
+        ("1 voucher", "A voucher", False),
+        ("Lounge pass", None, True),
+    ],
+)
+def test_stated_numbers(a, b, same):
+    assert (stated_numbers(a) == stated_numbers(b)) is same
+
+
+def test_numbers_in_text_count_only_without_earn_and_quota():
+    def equal(make, **kw):
+        a, b = (make(reward_description=t, **kw) for t in ("Rs 500 off", "Rs 5,000 off"))
+        return engine_value("benefit_rule", a) == engine_value("benefit_rule", b)
+
+    assert equal(earn)
+    assert equal(value, quota=2)
+    assert not equal(value)
+    a, b = (gate(1000, title=t) for t in ("Rs 500 voucher", "Rs 5,000 voucher"))
+    assert engine_value("benefit_rule", a) != engine_value("benefit_rule", b)
 
 
 # --- against Postgres --------------------------------------------------------
@@ -176,6 +233,46 @@ def test_wording_never_makes_a_conflict(world):
     # Both tier 1 facts publish in order, so the newer wording stands.
     assert status(world, one) == status(world, two) == ("staging", None)
     assert status(world, page) == ("rejected", "wording_only")
+
+
+def reward(text):
+    return gate(100000, reward_description=text)
+
+
+@pg
+def test_held_facts_with_different_reward_amounts_stay_with_the_owner(world):
+    run = world.run()
+    a = add_rule(world, run, "milestone", reward("Rs 500 voucher"))
+    b = add_rule(world, run, "milestone", reward("Rs 5,000 voucher"))
+    hold(world, run, a, b)
+    result = reconcile(world.conn, run)
+    assert (result.released_conflicts, result.auto_publishable) == (0, 0)
+    assert status(world, a) == status(world, b) == ("conflict", "same_tier_disagrees")
+
+
+@pg
+def test_a_tier_2_reward_amount_that_differs_is_a_conflict(world):
+    run = world.run()
+    add_rule(world, run, "milestone", reward("Rs 500 voucher"), status="published")
+    changed = add_rule(world, run, "milestone", reward("Rs 5,000 voucher"), tier=2)
+    same = add_rule(world, run, "milestone", reward("Voucher of ₹500"), tier=2,
+                    doc=world.add_document("b"))  # fmt: skip
+    reconcile(world.conn, run)
+    assert status(world, changed) == ("conflict", "lower_tier_disagrees")
+    assert status(world, same) == ("rejected", "wording_only")
+
+
+@pg
+def test_a_new_version_never_makes_a_second_quota_series(world):
+    run = world.run()
+    add_rule(world, run, "lounge", value("domestic_airport_lounge", quota=2), status="published")
+    intl = value("international_airport_lounge", quota=4)
+    add_rule(world, run, "intl-lounge", intl, status="published")
+    ok = add_rule(world, run, "lounge", value("domestic_airport_lounge", quota=3))
+    mistyped = add_rule(world, run, "intl-lounge", value("domestic_airport_lounge", quota=4))
+    reconcile(world.conn, run)
+    assert status(world, ok) == ("staging", None)
+    assert status(world, mistyped) == ("conflict", "duplicate_benefit")
 
 
 @pg

@@ -13,7 +13,7 @@ As of 2026-12-24. History is in [handoff.md](handoff.md); decisions in [docs/not
 **Last verified, 2026-12-24:**
 
 - App: 2,291 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 541 screenshots.
-- Server side (2026-12-25, after the duplicate-benefit and lounge-id fixes, P32): scraper 1,419 tests, end-to-end 43 of 43, contract checker 688 (with a database), Go tests, Compose smoke. One production run has succeeded (snapshot v1), before these fixes; they have run against the fake model only.
+- Server side (2026-12-25, after the duplicate-benefit and lounge-id fixes, P32): scraper 1,450 tests, end-to-end 43 of 43, contract checker 688 (with a database), Go tests, Compose smoke. One production run has succeeded (snapshot v1), before these fixes; they have run against the fake model only.
 - GitHub Actions: CI and CD passed at `a38dbfc`, after the dependency bumps, and the three images were published.
 
 **Not verified:** the 12 instrumented emulator tests (not re-run since the UI rewrite); screens with data, haptics, TalkBack, 320dp width and font scale 2; anything on a physical phone; templates against a real inbox; the release app on a phone. `v0.1.0` is published as a beta pre-release (built by `app-release.yml`; its publish step was done by hand once and has since been fixed, not yet re-run for a real tag).
