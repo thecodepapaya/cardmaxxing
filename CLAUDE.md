@@ -4,11 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-Every component is built and tested: the Go API, the Python scraper, Postgres migrations and seeds, the Android app, Docker Compose deploy files, CI/CD in `.github/`, the contract checker and the end-to-end harness.
+Every component is built: the Go API, the Python scraper, Postgres migrations and seeds, the Android app, Docker Compose deploy files, CI/CD in `.github/`, the contract checker and the end-to-end harness. All are tested; the app's UI rewrite (below) is built and unit-tested but not device-verified with data.
 
 - The UI follows the design system in [docs/specs/ui-design.md](docs/specs/ui-design.md); change the spec first.
 - The launcher icon is Slant Meter (D79): vector layers in `app/app/src/main/res/drawable/ic_launcher_*.xml`, adaptive icons in `res/mipmap-anydpi/`; `ic_brand_mark.xml` is the bars alone as an asset (in the app, `BrandMark` draws the same bars from theme tokens; the slant motif is the UI signature, D84). Sources and the other concepts are in `design/icon-options/`.
-- Last full check, 2026-12-23: Go, scraper, Kotlin unit tests, lint, contract checker, end-to-end, Compose smoke and 12 emulator tests all passed. After that day's UI restyle (D80, D84) and server rename (D81), and the 2026-12-24 category work (D85 to D87), the server checks, Kotlin unit tests (2,100), lint, debug build and screenshots passed again; on 2026-12-24 a local release build (throwaway catalog key) and the 12 emulator tests also passed. Nothing has run on a physical phone, and CI/CD has never run on GitHub (no remote yet).
+- Last full check, 2026-12-23: Go, scraper, Kotlin unit tests, lint, contract checker, end-to-end, Compose smoke and 12 emulator tests all passed. After that day's UI restyle (D80, D84) and server rename (D81), and the 2026-12-24 category work (D85 to D87), the server checks, Kotlin unit tests (2,100), lint, debug build and screenshots passed again; on 2026-12-24 a local release build (throwaway catalog key) and the 12 emulator tests also passed. Later on 2026-12-24, after the server-side dependency updates (Go toolchain pin, psycopg 3.3.11, uv 0.14.0, Postgres 18 everywhere): `go vet` and tests (api, spec-check, fake-openrouter), scraper ruff and 1,337 tests, seed checks, contract checker, end-to-end, Compose smoke and actionlint passed; golangci-lint was not re-run. After the move to the installed Android toolchain (JDK 25, build-tools 36.1.0, D89) and the local dev stack (D88), the same day: 2,103 Kotlin unit tests (0 failed; 1 skipped, it applies only to a `PRODUCTION` build), lint (0 errors), debug build, a local release build with a throwaway key, 451 screenshots, the contract checker, the Compose smoke test and actionlint passed, and the app synced from the dev stack on an API 37 emulator. The 12 emulator tests were not re-run on it. Nothing has run on a physical phone, and CI/CD has never run on GitHub (no remote yet).
+- On 2026-12-24 the app's UI was rewritten: plain wording, four-tab navigation, new onboarding, adding a card by hand, and a polish pass on interaction details (D90, D91, P11 to P22 in [docs/notes/decisions.md](docs/notes/decisions.md)). It was written without building and integrated the same day; three agents then did a fix round, followed by a second integration pass. That pass: `:app:assembleDebug` passed, `./gradlew test` 2,181 tests (0 failed, 1 skipped), `:app:lintDebug` 0 errors and 14 warnings, 525 screenshots, `:app:compileDebugAndroidTestKotlin` passed, and the debug app cold-started on an emulator with no crash, showing the SMS-off empty Home. Not done since the rewrite: the 12 emulator tests, a release build, and device checks of screens with data, haptics, TalkBack, 320dp width and font scale 2. No dependency was added. An independent review of the fix round followed and its findings were fixed the same day (consent tied to one message and its exact text, one run per message at a time, UPI dedup and hidden cards, rotation, blank picker sheets). After that: `:app:assembleDebug` passed, `./gradlew test` 2,202 tests (0 failed, 1 skipped), `:app:lintDebug` 0 errors and 14 warnings, 525 screenshots with no blanks and no harness retry, `:app:compileDebugAndroidTestKotlin` passed, contract checker 673 checks, and the debug app cold-started on an emulator with no crash. A second review round the same day (a skip or "Not now" made while a run is working stands, the backfill takes part in one run per message, choices made while leaving a screen are saved in the app scope) ended with `./gradlew test` at 2,220 tests (0 failed, 1 skipped) and the other checks unchanged.
 - Deployment to the Oracle VM is production-ready in the repo (runbook and checklist: [deploy/README.md](deploy/README.md)) but waits on the user's infrastructure: Cloudflare, Nginx Proxy Manager proxy hosts, VM secrets, GitHub deploy secrets.
 - Open questions and unconfirmed proposals are in [docs/notes/decisions.md](docs/notes/decisions.md).
 
@@ -18,6 +19,7 @@ Every component is built and tested: the Go API, the Python scraper, Postgres mi
 
 ### Go API (`api/`)
 
+- Go toolchain: every `go.mod` pins `toolchain go1.27.5`; raise them by hand with the `golang` images (.github/README.md "Dependency upkeep", also for the uv, Postgres and Python pins).
 - Build: `make api-build` (writes `api/bin/server`). Run: `make api-run` (needs the env in docs/specs/server-interfaces.md section 2; secrets may come from `<NAME>_FILE`).
 - Lint: `cd api && go vet ./...` and `golangci-lint run` (v2; CI runs it on `api/` and both `tools/` modules).
 - Test: `make api-test`, or `cd api && go test ./...`. One test: `cd api && go test ./internal/ratelimit -run TestBurstThenRefill`.
@@ -33,18 +35,25 @@ Every component is built and tested: the Go API, the Python scraper, Postgres mi
 
 ### Android app (`app/`)
 
-Gradle needs JDK 21 and the Android SDK (platform and build-tools 37, platform-tools). They are not installed: the project-local `.tools/` was deleted on 2026-12-24 at the owner's request (see "Android build tools" below); install them again before any Gradle command. The Makefile defaults `JAVA_HOME`, `ANDROID_HOME` and `GRADLE_USER_HOME` to `.tools/` paths and takes overrides from the environment. By hand, export them first:
+Gradle uses the tools installed on the machine (D89); the versions are an agent's choice (decisions.md P10): Android Studio's bundled JDK 25, SDK platform 37.2, build-tools 36.1.0. The Makefile and `dev/dev.sh` find them through `dev/android-env.sh`, which honours `JAVA_HOME`/`ANDROID_HOME`, checks the versions and never installs anything. Versions: `app/gradle/libs.versions.toml` (SDK), `app/gradle/gradle-daemon-jvm.properties` (JDK, written by Android Studio). Gradle's cache is `~/.gradle`. Before calling `./gradlew` by hand, from the repo root:
 
 ```sh
-export JAVA_HOME=<jdk 21 home> ANDROID_HOME=<android sdk> GRADLE_USER_HOME=<gradle cache dir> PATH=$JAVA_HOME/bin:$PATH
+. dev/android-env.sh
 ```
 
 - Build: `make app-build`, or `cd app && ./gradlew :app:assembleDebug`.
 - Lint: `./gradlew :app:lintDebug`.
 - Test: `make app-test` (`./gradlew test`, every JVM unit test). One test: `./gradlew :core-parsing:test --tests 'dev.thecodepapaya.cardmaxxing.core.parsing.detect.SenderKeysTest'`; app module: `./gradlew :app:testDebugUnitTest --tests '<class>'`.
 - Screenshots: `./gradlew :app:recordRoborazziDebug` (PNGs in `app/app/build/outputs/roborazzi/`; a blank image fails the test). Test classes extend `ScreenshotTest`, see docs/specs/ui-design.md section 10.
-- Release: `./gradlew :app:assembleRelease -PccApiBaseUrl=https://... -PccAppToken=... -PccCatalogKeys='<keyId>=<base64 public key>'`. `ccCatalogKeys` (env fallback `CC_CATALOG_KEYS`) is required: a release without a real key, or with the test key, fails. Debug builds default to the test key. Details: [app/README.md](app/README.md).
-- Instrumented tests on the emulator (`./gradlew :app:connectedDebugAndroidTest`): follow [app/app/src/androidTest/README.md](app/app/src/androidTest/README.md). It keeps the emulator, AVD and adb state inside `.tools/`.
+- Release: `./gradlew :app:assembleRelease -PccApiBaseUrl=https://... -PccAppToken=... -PccCatalogKeys='<keyId>=<base64 public key>'`. `ccCatalogKeys` (env fallback `CC_CATALOG_KEYS`) is required: a release without a real key, or with the test key, fails. So does one without an https, non-local `ccApiBaseUrl`, or whose `ccAppToken` is blank or the committed local dev token. Details: [app/README.md](app/README.md).
+- Instrumented tests on the emulator (`./gradlew :app:connectedDebugAndroidTest`): follow [app/app/src/androidTest/README.md](app/app/src/androidTest/README.md). Any running API 37 emulator; the tests add SMS to it and uninstall the app.
+
+### Local dev from VS Code (`dev/`, `.vscode/`)
+
+- Start an emulator, then F5 on "Everything (API + scraper + app)", or `dev/dev.sh all`. It starts Postgres and the API in Docker, runs the scraper container once, builds and opens the app. Stop: task `dev: stop`, or `dev/dev.sh stop` (keeps the dev database). `dev/dev.sh down` also deletes it; then run `dev/dev.sh app-reset`. `dev/dev.sh` with no argument lists the commands.
+- Local or production API: `debugApiTarget` near the top of `app/app/build.gradle.kts`, `ApiTarget.LOCAL` (default) or `ApiTarget.PRODUCTION` (needs the three `cc*` properties). Release builds ignore it and refuse `localhost`, loopback and `10.0.2.2`. After switching: `dev/dev.sh app-reset`.
+- `dev/compose.yaml` is its own Compose project (`cardmaxxing-dev`), separate from production; it uses the published test signing key, a fake model and synthetic documents, and reads nothing from `deploy/.env` or `deploy/secrets`. Its token, key and port must match the `LOCAL` values in `build.gradle.kts` (`LocalStackContractTest`).
+- Details: [dev/README.md](dev/README.md) (stack and commands), [app/README.md](app/README.md#local-or-production) (the local/production switch).
 
 ### Seeds (`db/seeds/`)
 
@@ -86,12 +95,10 @@ Design and reasons are in [docs/notes/architecture.md](docs/notes/architecture.m
 
 **Seeds.** `db/seeds/*.sql` at the top level is generated by `db/seeds/build.py` and is the only SQL anything loads; the subdirectories (`catalog/`, `lounges/`, `templates/`, `templates-more/`) hold the hand-edited inputs. The API applies migrations and then these files once each at start-up (`seed:<name>` in `schema_migrations`); `db/seeds/load.sh` is the standalone loader and is idempotent. See [db/seeds/README.md](db/seeds/README.md). Seeded lounges reach phones only after the owner confirms them on the review page (`/seeded`, D70): the decision sits on the row, each action writes an `owner_review` ledger row, and the snapshot cites the row from `seed_documents`.
 
-## Android build tools (deleted 2026-12-24)
+## Android build tools
 
-The owner asked for `.tools/` (JDK 21, Gradle cache, Android SDK, emulator and AVD) to be removed once the release build and emulator tests had run; it was deleted on 2026-12-24 and nothing was left in the home folder.
-
-- To build again, reinstall into `.tools/` (gitignored): JDK 21, Android cmdline-tools, platform and build-tools 37, platform-tools; for emulator tests follow [app/app/src/androidTest/README.md](app/app/src/androidTest/README.md) (cmdline-tools 19 has no `pixel_8` device; `pixel_7` works). Point `HOME`, `TMPDIR`, `ANDROID_USER_HOME` and `GRADLE_USER_HOME` inside `.tools/` so nothing lands in the home folder. Ask the owner before reinstalling (about 13 GB).
-- The last debug build is kept at `dist/app-debug.apk` (gitignored) for installing on a phone with `adb install` or by copying it over.
+- The project-local `.tools/` (JDK 21, SDK, emulator) was deleted on 2026-12-24 at the owner's request; the build now uses the machine's own tools (see "Android app" above). Do not recreate `.tools/`, and ask the owner before installing any JDK or SDK package.
+- `dist/app-debug.apk` (gitignored) is the last debug build from before that change, for installing on a phone with `adb install` or by copying it over.
 
 ## Working style (set by the user)
 
@@ -101,7 +108,7 @@ The owner asked for `.tools/` (JDK 21, Gradle cache, Android SDK, emulator and A
 
 ## What this is
 
-The Android app is called CardMaxxing (package `dev.thecodepapaya.cardmaxxing`), and the server side uses the same name (Go module `thecodepapaya.dev/cardmaxxing/api`, images `cardmaxxing-api`/`cardmaxxing-scraper`, Compose project `cardmaxxing`, D81). Only the repo folder keeps its old working name, `cc_compare`. A personal spend and card-benefits tracker for India, Android only. It may be open-sourced later. It covers credit cards, debit cards and UPI, and it:
+The Android app is called CardMaxxing (package `dev.thecodepapaya.cardmaxxing`), and the server side uses the same name (Go module `thecodepapaya.dev/cardmaxxing/api`, images `cardmaxxing-api`/`cardmaxxing-scraper`, Compose project `cardmaxxing`, D81), as does the repo folder. A personal spend and card-benefits tracker for India, Android only. It may be open-sourced later. It covers credit cards, debit cards and UPI, and it:
 
 - tracks which card products the user holds (picked manually from a catalog)
 - detects cards and transactions from bank SMS

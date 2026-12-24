@@ -4,7 +4,7 @@ Last updated: 2026-12-24
 
 This is decided unless marked "(proposed)". See [decisions.md](decisions.md) for status.
 
-The Android app is CardMaxxing (`dev.thecodepapaya.cardmaxxing`, D73); the server side follows (Go module `thecodepapaya.dev/cardmaxxing/api`, images `cardmaxxing-api` and `cardmaxxing-scraper`, Compose project `cardmaxxing`, VM path `/opt/cardmaxxing`, D81). Only the repo folder keeps its old working name, `cc_compare`.
+The Android app is CardMaxxing (`dev.thecodepapaya.cardmaxxing`, D73); the server side follows (Go module `thecodepapaya.dev/cardmaxxing/api`, images `cardmaxxing-api` and `cardmaxxing-scraper`, Compose project `cardmaxxing`, VM path `/opt/cardmaxxing`, D81). The repo folder is `cardmaxxing` too.
 
 ## Constraints
 
@@ -78,12 +78,12 @@ Issuers, card products, lounge programmes, the source registry, spend categories
 
 In the code the order is: sender filter, templates, event detector (not an event: dropped, nothing stored), store the raw SMS, on-device LLM, backend templating, review queue (`DefaultParsePipeline` in `app/core-parsing`, phone-data-model.md 8.1).
 
-The UI follows `docs/specs/ui-design.md` and is being redesigned against it; this note does not describe screens.
+The UI follows `docs/specs/ui-design.md` and was rewritten against it on 2026-12-24, with a fix round after. It builds and its unit tests, lint and screenshots pass; it is not device-verified with data. Four tabs: Home, Spend, Benefits, Cards. Settings opens from Home, and the review queue, shown as "Messages we couldn't read", opens from Settings. This note does not describe screens further.
 
 ### Catalog on the phone
 
 - The daily job downloads a newer snapshot and verifies it before installing: key id, size, SHA-256, Ed25519 signature, then the schema and cross-reference rules. The bytes are not parsed before the signature verifies.
-- The public keys are built into the app (Gradle property `ccCatalogKeys`). Debug builds default to the published test key; a release build fails without a real key and refuses the test key. Two keys can ship at once while the signing key rotates.
+- The public keys are built into the app (Gradle property `ccCatalogKeys`). Debug builds talking to the local dev stack use the published test key; a release build fails without a real key and refuses the test key. Two keys can ship at once while the signing key rotates.
 - Snapshot and template JSON is decoded strictly: unknown keys and wrongly typed values are errors. The API envelopes around them are decoded leniently.
 
 ### Merchants and spend categories
@@ -119,7 +119,7 @@ SMS carries no merchant category code, so `app/core-merchant` normalises merchan
 For phones with no on-device LLM, and for anything the local model cannot parse.
 
 1. The phone scrubs the SMS: amounts, card and account digits, reference numbers, dates, balances, names, UPI IDs and merchant names become placeholders. Then the scrubbed text must pass the scrubbed-text check, or nothing is sent. The check refuses a run of four or more digits in any script, an amount after `Rs`/`INR`/`₹`, an e-mail or UPI id, a link, and any line break or unusual space.
-2. The user sees the scrubbed preview and allows or refuses the upload; a refusal or "ask later" puts the message in the review queue, the latter as awaiting consent. Only after consent does the phone send the scrubbed text, the sender id and a hint to the Go API.
+2. The user sees the scrubbed preview and allows or refuses the upload; a refusal or "ask later" puts the message in the review queue, the latter as awaiting consent. Only after consent does the phone send the scrubbed text, the sender id and a hint to the Go API. The approval is for one message and the exact text shown: it is checked again at the point of sending, any other text is refused, and another message that scrubs to the same text is not covered. While the message is already being processed (arrival or batch), the approved retry does not start and the user is asked to try again in a moment; a slower run can never replace a parsed result with a review item, undo a skip, or ask again after the user chose not to send (phone-data-model.md 8.1).
 3. The backend asks the LLM, through OpenRouter, for a template and returns it.
 4. The phone tests the template against the original SMS, then stores it and parses locally, and re-parses other waiting messages with it. A failed test sends the SMS to the review queue and the template is not stored.
 5. The template is saved in the server database as a candidate for the shared set, so each new format is solved once.
@@ -147,7 +147,7 @@ Spend, refund or reversal, payment received, statement generated, due reminder, 
 
 - UPI spend comes through the same pipeline and templates.
 - The payment rail (card swipe, UPI) is modelled separately from the funding source (credit card, bank account). UPI on a RuPay credit card is credit card spend, often with different reward rules.
-- UPI events are deduplicated by UPI reference number.
+- UPI events are deduplicated by UPI reference number. A copy on a hidden card is kept only when no visible card or account has one.
 - Debit cards have no billing cycle, but they do carry spend-gated benefits such as lounge access.
 
 ### Balance tracking
@@ -163,7 +163,7 @@ Spend, refund or reversal, payment received, statement generated, due reminder, 
 - Statement SMS arrival approximates the statement date. The due date is usually stated in the message.
 - Statement day is the most common day-of-month across cycles, tolerating a day or two of drift and month-end clamping.
 - Fallback with only a due reminder: due date minus the issuer's typical grace period.
-- Confidence is tracked internally and shown only in settings or advanced settings. Manual override is always available.
+- Confidence is tracked internally and shown only in Settings' diagnostics, in debug builds (D23, P15). Manual override is always available.
 
 ### Benefits engine
 
@@ -182,6 +182,7 @@ Full runbook and checklist: [deploy/README.md](../../deploy/README.md).
   - Postgres, on an internal network with no route out and no published port;
   - the API, which joins NPM's Docker network (`NPM_NETWORK`) and publishes no host port;
   - the scraper (profile `jobs`, never started by `up`).
+- **Local development** is a separate Compose project, `cardmaxxing-dev` (`dev/compose.yaml`, run by `dev/dev.sh` and the VS Code tasks, D88): the same two images built locally, a fake model and synthetic documents, ports on loopback. It shares no volume, network, image tag or secret with production. The app's `debugApiTarget` switch picks it or production.
 - **Containers:** non-root, read-only root filesystems, all capabilities dropped, `no-new-privileges`. CPU and memory limits are sized for the smallest Ampere shape, and logs rotate.
 - **Secrets** are files read through `<NAME>_FILE` (Compose secrets); the signing key is mounted only into the scraper (D75).
 - **Nightly:** a systemd timer (`Persistent=true`) runs `deploy/scripts/nightly.sh`: a locked scraper run with a timeout, then the backup, which runs even if the scraper failed (D76).

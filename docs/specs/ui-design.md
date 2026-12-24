@@ -1,10 +1,71 @@
 # UI design system
 
-Last updated: 2026-12-23 (dark-first redesign, sharpened to match the Slant Meter icon, D80; the slant as the app's signature, D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
+Last updated: 2026-12-24 (wording, navigation, Home, Spend, Cards, Benefits, onboarding, Settings and Review rewritten for an ordinary cardholder, D90; interaction details, D91, and the shared press, haptic, sheet, amount and scaffold behaviour as polished later that day; brought in line with the code after the fix round that followed). Status: the rewrite, polish and fix round are built, and the unit tests, lint and screenshot renders pass. The debug app has been seen on an emulator in empty states only; nothing has been verified with data on a device, with TalkBack or haptics, or at extreme sizes (320dp width, font scale 2). Before it: dark-first redesign, sharpened to match the Slant Meter icon (D80), the slant as the app's signature (D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
 `dev.thecodepapaya.cardmaxxing.ui.design` (components). If a screen needs something this document does not cover, add it to
 the design package first, then use it; do not hand-roll a one-off.
 
 The `Cc` prefix on design-system names (`CcCard`, `CcTheme`, `CcIcons`, ...) is an internal prefix kept from the working name; it is not renamed with the app (CardMaxxing, D73).
+
+## Voice and wording
+
+**The reader is an ordinary cardholder, not an engineer** (owner, 2026-12-24, D90). They want to know what they spent,
+what is due and what their cards give them. If a sentence describes what the app did, and not what the user has, owes
+or can get, it does not belong on a main screen.
+
+1. Plain everyday English, "you" and "we", sentence case, no exclamation marks.
+2. Short sentences, the fewest words that stay clear (owner, 2026-12-23). A second sentence only if it prevents a mistake.
+3. The benefit before the ask: "See what it gets you", then "Choose".
+4. No machinery words (the "never shown" rows below). A failure says what happened and what the user can do, never the cause.
+5. Never claim more than the code does: "Checked 2 hours ago", not "Up to date"; "was due 2 days ago", not "overdue", because
+   the app may not have seen the payment; no "nothing ever leaves your phone", because an approved copy does.
+6. Real and expected amounts are never added into one figure. A total that may be short says so nearby.
+7. An estimate is called "Expected" (a bill), "Estimated" (a balance, a date) or "About" (cashback, points), never "Predicted".
+8. Messages the app could not read are "Messages we couldn't read". They are optional and never a task or a warning.
+9. A notification says what was found and what a tap does. No amounts in it.
+
+| In the code and the other docs | What users see |
+|---|---|
+| dues, statement | Bills to pay, bill ("Bill of 5 Dec", "Bill details") |
+| predicted statement or due | "Expected bill" (on Home's bill rows "Expected"), with `≈`, on Home, Cards and Card detail |
+| domestic, international lounge (two benefit types) | "Domestic airport lounge", "International lounge" |
+| outstanding balance | "You owe" |
+| minimum due met | "Minimum paid" |
+| observed or estimated balance | "Updated 2 hours ago"; "Last bank update yesterday" with `≈` and "Estimated" |
+| unmapped card; map or match to a product | "Which card is this?", "Which Northwind card is this?" |
+| archive, restore | "Not my card, hide it", "Show again" |
+| masked digits | "ending 4401"; "Aurora ··4401" where space is tight (see "Card names" in section 8); asked for as "Last 4 digits" |
+| quota, entitlement | "of 2 visits left this quarter" |
+| log a benefit use | "Mark a visit used" |
+| gate, threshold | "Spend ₹14,000 more by 31 Dec to unlock 1 visit." The section is "Spend to unlock" on Home and Benefits |
+| earn cap | "About ₹320 of ₹500 this month" |
+| period end | "Use by 31 Dec" |
+| rule source, citation | "From Northwind's terms, checked 13 Dec. Confirm before you travel." (not a lounge: "Confirm with your bank."; a source other than the bank: "From published card terms") and "Read the full terms" |
+| needs setup | "Add bill date" for bill-cycle benefits, with "Set this card's bill date and we'll start counting." (no mention of Settings: Card detail has "Set bill date" itself); "Needs a detail" for the rest |
+| information-only benefit | no status label |
+| no catalog yet | "Connect to the internet to see your cards' benefits." |
+| bill forecast without a baseline | "Your actual bill may be higher." |
+| rail | "How you paid", "Any payment" |
+| no category | "Other" |
+| catalog | "The list of cards"; in Settings "Update card info" |
+| sync | "Update card info", "Checked 2 hours ago"; a failure is "Couldn't check. Tap to try again." (onboarding: "Can't connect right now"); offline, "You're offline. We'll check when you're connected." |
+| statement-day override | "Set by you" |
+| inbox backfill | "Finding your spending", "past spending" |
+| review queue | "Messages we couldn't read" |
+| scrubbed copy | "a copy with your personal details removed" |
+| placeholder | a tinted word where the detail was ("amount", "card number", "date"); the exact copy is one tap away, "See the exact text" |
+| upload consent | "Send copy"; in onboarding "Nothing is shared unless you say so" |
+| dismiss | "Skip" |
+| template, SMS format, parser, scrub, queue, snapshot, server, token, on-device model, confidence, versions, message counts, reasons and tries | never shown (diagnostics in debug builds excepted) |
+
+**Where the code does not follow this yet** (read on 2026-12-24):
+
+1. The benefits engine's own explanation strings (`core-benefits`) still write `x4401` and "domestic airport lounge
+   visit". No screen shows them: the screens write their own plain sentences (Home takes only the "used" count from them).
+2. The segmented control's selected block has about 1.2:1 contrast against its track in the dark theme. A visibly
+   lighter block is a design choice for the owner (decisions.md Q15).
+3. The Spend breakdown fades out and then in when a filter or the view changes (`ContentSwap`), not a true cross-fade.
+4. There are only six card face colours, so cards from two banks can share one.
+5. Benefits with no cards still says "Go to Cards"; other screens say "Add a card".
 
 ## 1. Principles
 
@@ -27,9 +88,9 @@ forms (section 6, "Slant"), never decoration for its own sake.
 5. **Physical motion.** Everything that changes moves with intent (section 7): presses sink and spring back, lists rise
    in once, numbers count, sheets and indicators move on springs. Motion is cheap (draw phase only) and switches off
    with the system's "Remove animations".
-6. **Honest.** An estimate always looks like an estimate (`≈` plus "Estimated" or "Predicted"). Provenance is always
-   one glance away. Re-anchoring a balance is never shown as an alert (D47). Billing-cycle confidence appears only in
-   advanced settings (D23). Scrubbed text is shown before anything is sent (D42).
+6. **Honest.** An estimate always looks like an estimate (`≈` plus "Estimated" or "Expected"). A real amount and an
+   expected one are never added into one figure. Where a benefit's terms come from is always one tap away. Re-anchoring a balance is never shown as an alert (D47). Billing-cycle confidence appears only in the diagnostics of debug builds (D23, P15).
+   The user can see the exact copy before anything is sent (D42).
 7. **Accessible by default.** 48dp touch targets, WCAG AA contrast, survives font scale 1.3 at 360dp width in both
    themes, sensible TalkBack order.
 
@@ -47,7 +108,8 @@ system setting). Stored as `theme_mode` (a `ThemeMode` name) in the `ui` SharedP
 
 - The manifest theme `Theme.CardMaxxing` is dark (window background `#060708`, dark API 31+ splash, light system-bar
   icons), so a dark launch has no light flash. If the choice resolves to light, `Theme.CardMaxxing.Light` is set before
-  any view exists.
+  any view exists. On API 31+ the splash is told the last theme used (`setSplashScreenTheme`), so the next cold start
+  matches it. The launch screen holds until the app knows whether to open onboarding or Home (at most 1s).
 - `enableEdgeToEdge` with transparent bars (`SystemBarStyle.dark` / `.light`) and the window background are re-applied
   whenever the resolved theme changes; the change is live, no restart.
 - Screens read the choice through `LocalThemeController` (only Settings writes it). Previews and screenshots see Dark.
@@ -65,33 +127,33 @@ system setting). Stored as `theme_mode` (a `ThemeMode` name) in the `ui` SharedP
 | surfaceContainerHighest (surface 4) | `#292A30` | `#D8D8DD` | Snackbar, segmented block |
 | `hairline` (outlineVariant) | `#1D1E23` | `#E4E4E8` | Dividers between rows inside a group only |
 | `edgeTop` → `edgeBottom` | white 9% → white 2% | `#E4E4E8` (solid) | The 1dp raised-surface edge (section 6) |
-| outline | `#5E616A` | `#8B8E96` | Input borders, radio rings, drag handle |
+| outline | `#5E616A` | `#85888F` | Input borders, radio rings, drag handle |
 | onSurface (ink) | `#F3F4F6` | `#0A0B0D` | Headlines, amounts, body |
 | onSurfaceVariant (muted) | `#A3A6AE` | `#55585F` | Labels, supporting text, section overlines |
-| `inkFaint` | `#878A93` | `#666970` | Captions: provenance, periods, timestamps (12sp+, on canvas, S1, S2 only) |
+| `inkFaint` | `#8E919A` | `#60636A` | Captions: provenance, periods, timestamps (12sp+, on canvas, S1, S2 only) |
 | primary (accent, "iris") | `#A39DFF` | `#4B3FD6` | Interactive text, selection, progress, "available" |
 | onPrimary | `#120D5C` | `#FFFFFF` | Text on accent fills |
 | primaryContainer / on | `#1F1D4D` / `#E1DEFF` | `#E7E4FC` / `#1C1470` | Accent chips and tiles, selected choice row, scrub placeholders |
 | `primaryAction` / `onPrimaryAction` | ink `#F3F4F6` / canvas | ink `#0A0B0D` / canvas | The primary button (inverted ink) |
-| `positive` | `#4ADE9B` | `#0A7A4B` | Money in (`+₹`), goal met, done |
+| `positive` | `#4ADE9B` | `#086C41` | Money in (`+₹`), goal met, done |
 | `positiveContainer` / on | `#0C2119` / `#BDF5D9` | `#DDF3E8` / `#05402A` | Positive chips and banners |
-| `warning` | `#FFB84D` | `#8A5300` | Due within 3 days, needs setup, cap reached |
+| `warning` | `#FFB84D` | `#895200` | Due within 3 days, needs setup, cap reached |
 | `warningContainer` / on | `#221A0E` / `#FFE2B3` | `#FAEED6` / `#4A2E00` | Warning chips and banners |
-| error (danger) | `#FF7A70` | `#C2342B` | Overdue, failure |
+| error (danger) | `#FF7A70` | `#B22C25` | Overdue, failure |
 | errorContainer / on | `#281316` / `#FFD3CE` | `#FBE3E0` / `#6E140E` | Error chips and banners |
-| `skeleton` / `skeletonHighlight` | `#17181C` / `#24252B` | `#ECECEF` / `#F8F8FA` | Loading placeholders and the shimmer band |
+| `skeleton` / `skeletonHighlight` | `#17181C` / `#24252B` | `#E3E3E7` / `#ECECEF` | Loading placeholders and the shimmer band |
 | `track` | `#1F2025` | `#ECECEF` | Progress track |
 | `pressOverlay` | white 6% | ink 6% | Drawn over a pressed surface |
 | scrim | black 70% | black 36% | Behind sheets |
 | `series[0..5]` | `#8E98FF #45CDBE #F0A25A #C89AF5 #74B4F7 #F28AB3` | `#4B53D9 #0C8A7D #B8610C #8840C2 #2F72CF #B83570` | Breakdown bars, monograms, swatches |
 | `cardFaces[0..5]` (light → deep) | `#6A71F0→#262A92`, `#22B3A4→#0A524C`, `#E08A38→#73390C`, `#A567E6→#462284`, `#4991EC→#15397F`, `#E05C93→#6F1B3F` | same | `CardGlyph` faces, index-aligned with the series |
 
-Contrast (WCAG 2.x, checked 2026-12-23). Dark: ink ≥ 13:1 on every surface; muted ≥ 5.9:1 on every surface; faint
-5.8 / 5.5 / 5.1 / 4.7:1 on canvas / S1 / S2 / S3 (never on S4); accent ≥ 6.2:1; positive and warning ≥ 8.3:1; danger
-≥ 5.6:1; every on-container pair ≥ 11.5:1; button ink on canvas 18:1. Light: ink ≥ 13.8:1; muted ≥ 5.0:1; faint 5.0 /
-5.5 / 4.7:1 on canvas / S1 / S2; accent ≥ 5.4:1 on canvas to S3; positive, warning and danger ≥ 4.5:1 on canvas, S1 and
-S2; on-container pairs ≥ 9.7:1. Body text therefore passes AA (4.5:1) wherever the roles are used as specified;
-outline is for non-text UI (3:1 on canvas).
+Contrast (WCAG 2.x, computed from the values above on 2026-12-24). Dark: ink ≥ 13:1 on every surface; muted ≥ 5.8:1;
+faint 6.4 / 6.0 / 5.6 / 5.2 / 4.5:1 on canvas / S1 / S2 / S3 / S4; accent ≥ 6.0:1; positive and warning ≥ 8.3:1; danger
+≥ 5.6:1; every on-container pair ≥ 12:1; button ink on canvas 18:1. Light: ink ≥ 13.8:1; muted ≥ 5.0:1; faint 5.4 /
+6.0 / 5.1 / 4.7:1 on canvas / S1 / S2 / S3; accent ≥ 4.9:1; positive, warning and danger ≥ 4.5:1 on every surface;
+on-container pairs ≥ 9.7:1. The listed text pairs therefore pass AA (4.5:1) except light faint on surface 4 (4.24:1),
+a pairing the code forbids. Outline is for non-text UI (3.2:1 on the light canvas, 3.2:1 on the dark one).
 
 ### 2.3 Tone
 
@@ -101,7 +163,7 @@ Components take a `Tone` instead of a colour: `Neutral`, `Accent`, `Positive`, `
 - Money in is `Positive` with a leading `+`.
 - `Warning` is for "act soon" (due in 0 to 3 days, needs setup, cap reached). `Negative` is for "already wrong"
   (overdue, failed, missed).
-- Colour is never the only signal: pair it with a word ("Overdue", "Met") or a glyph.
+- Colour is never the only signal: pair it with a word ("Was due 2 days ago", "Met") or a glyph.
 - The accent is rare: at most one accent element per card besides tone chips. Primary buttons are ink, not accent.
 - Entitlement statuses map through `EntitlementStatus.tone()`; benefit types to glyphs through `BenefitType.icon()`.
 
@@ -152,7 +214,7 @@ themes (section 10).
 - List rows: 16dp sides, 12dp top and bottom, min height 56dp (one line) or 64dp (two lines).
 - `Sizes`: touch target 48, primary button 52, top bar 56, navigation bar 68 (+ gesture inset), leading tile 40, card
   glyph 44 wide, chip 36, icon 22, progress 6; the slant motif: tick 12 (header and hero-label tick), meter 28 (a
-  level meter beside a count in a card), meterHero 44 (beside a hero count), meterGlyph 56 (empty, error, done),
+  level meter beside a count in a card; section headers draw their tick at 10), meterHero 44 (beside a hero count), meterGlyph 56 (empty, error, done),
   segmentTrack 12 (segmented progress).
 - Divider insets in a `CardGroup`: `TileRowInset` (rows led by a 40dp tile) and `GlyphRowInset` (rows led by a
   `CardGlyph`), so dividers start under the text on every screen.
@@ -169,7 +231,8 @@ Tight and precise (D80). `Radii` (`theme/Tokens.kt`):
 | `lg` | 12dp | Cards and grouped lists (`CardShape`) |
 | `xl` | 16dp | Bottom sheet top corners |
 
-Nothing is a pill or a circle, except the radio mark of a `ChoiceRow` (a convention people read). Card faces round
+Nothing is a pill or a circle, except the radio mark of a `ChoiceRow` and the 8dp dot on Home's Settings icon
+(conventions people read). Card faces round
 their corners at 6% of their width (ID-1 cards are nearly square-cornered). Never hard-code a shape in a screen: use
 `ControlShape`, `TileShape`, `CardShape` or a `Radii` token.
 
@@ -203,12 +266,13 @@ their corners at 6% of their width (ID-1 cards are nearly square-cornered). Neve
   theme tokens:
   1. `SlantTick`: a small iris bar (36% as wide as tall, the brand lean) that leads every section header and every
      hero label (`HeroLabel`). It grows with the text up to font scale 1.3, so it never reads as a stray "I".
-  2. `LevelMeter`: "x of y" counts as stepped bars, never fewer than four (section 8, "Level meter").
+  2. `LevelMeter`: "x of y" counts as stepped bars, exactly one per step; none for an unknown count or one over 8
+     (section 8, "Level meter").
   3. Segmented progress (`ProgressBar(segmented = true)`): a row of slanted segments, 12dp tall, 3dp apart, ending
      flush with the bar; accent progress lights them like the mark (grey stepping up to ink, the leading segment
      iris), another tone fills them in that tone (green when met, amber when capped). Used for spend to unlock
-     (`ThresholdProgress`), earn caps, the billing cycle on Card detail, the onboarding import and Settings'
-     cycle confidence. Thin data bars (breakdown, split, a running step) stay continuous parallelograms with slanted
+     (`ThresholdProgress`, Home's "Spend to unlock"), earn caps, the billing cycle on Card detail and the
+     cycle confidence in debug diagnostics. Thin data bars (breakdown, split, a running step) stay continuous parallelograms with slanted
      ends (`FLAT_SLANT`, steeper so it reads on a 4 to 6dp bar) and 3dp gaps (`BAR_GAP`), never round caps.
   4. `MeterGlyph(mood)`: empty (four dim bars), error (dim bars, the top one red), done (the full mark, lit bar by
      bar) states (section 8, "Empty state").
@@ -234,7 +298,8 @@ choreography everywhere; springs for anything the finger drives; tweens on the e
 time-boxed changes; **draw-phase only** (layer alpha/translation/scale, `drawBehind`, `drawWithContent`, colour
 producers), never relayout or recomposition per frame (the one exception is `AnimatedReveal`'s height change). All
 motion respects `LocalReduceMotion` (true when the system animator duration scale is 0, and in previews and
-screenshots): it snaps to the end state; Compose also scales its own animations by the system setting.
+screenshots): it snaps to the end state; Compose also scales its own animations by the system setting. The setting is
+followed live (`rememberSystemReduceMotion()`), so turning "Remove animations" on or off needs no restart.
 
 ### 7.1 Tokens (`Motion`, `theme/Tokens.kt`)
 
@@ -245,6 +310,10 @@ screenshots): it snaps to the end state; Compose also scales its own animations 
 | `LONG` | 400ms | Destination transitions |
 | `EMPHASIS` | 600ms | Counts and progress fills |
 | `ENTER` / `STAGGER` / `STAGGER_MAX` / `ENTER_RISE_DP` | 360ms / 35ms / 8 / 14dp | Staggered entrance |
+| `FOLLOW` | 60ms | Content that follows a surface, such as the text of an opening section |
+| `AXIS_DELAY` / `AXIS_FADE_OUT` | 50ms / 120ms | Shared X axis: the delay before the new page fades in, and the old page's fade (`sharedAxisIn/Out(forward)` in `MotionPrimitives.kt`, used by the shell and onboarding) |
+| `POP_DELAY` | 120ms | Delay before a pop-in |
+| `SHIMMER` | 1600ms | One sweep of the loading shimmer |
 | `Standard` | cubic (0.2, 0, 0, 1) | Things that move and stay |
 | `EmphasizedDecelerate` | cubic (0.05, 0.7, 0.1, 1) | Entering |
 | `EmphasizedAccelerate` | cubic (0.3, 0, 0.8, 0.15) | Leaving (always faster than entering) |
@@ -263,40 +332,98 @@ progress fills ~135ms after, so the eye lands on the figure as it settles. Leavi
 
 | What | Primitive | How a screen gets it |
 |---|---|---|
-| Press feedback | `CcPressIndication` (`theme/Press.kt`), installed as `LocalIndication` | Automatic on every `clickable`/`selectable`/`toggleable`: content sinks by 5dp on its longer side (max 4%), plus `pressOverlay`; firm spring in, overshooting spring out; a sub-frame tap still dips. Order: `clip(shape).clickable().background(color, shape)` so the fill sinks with the content (`Modifier.raisedSurface(onClick = …)` does this) |
-| Haptics | `rememberHaptics()` → `CcHaptics.tap() / toggle(on) / tick() / confirm() / reject()` | Built into `PrimaryButton`, `SecondaryButton`, clickable `CcCard`, `SwitchRow`, `SelectChip`, `PickerChip`, `SegmentedControl`, `ChoiceRow`, the navigation bar and sheet open. Screens call `confirm()` when a user action succeeds and `reject()` when it is refused |
+| Press feedback | `CcPressIndication` (`theme/Press.kt`), installed as `LocalIndication` | Automatic on every `clickable`/`selectable`/`toggleable`; the rule is under "Press feedback" below |
+| Haptics | `rememberHaptics()` → `CcHaptics.tap() / toggle(on) / tick() / confirm() / reject()` | A light haptic when a tap commits or changes something, none when it only goes somewhere or opens something; the rule is under "Haptics" below |
 | Staggered entrance | `EntranceState`, `LocalEntrance`, `Modifier.entrance()` | Automatic in `ScreenScaffold`: every item whose root modifier calls `Modifier.animateItem()` rises in, once on first draw and once when the `"loading"` item is replaced; items scrolled into view later just appear. Outside a list: `Modifier.entrance()` on a section (sheets do this for title, body, actions) |
 | Skeleton → content | `loadingItem()` / key `"loading"` + `animateItem()` | The skeleton item fades out (animateItem) while content enters (entrance burst reopens): a cross-fade, never a pop |
-| Number count | `AnimatedMoneyText(text, countUp)`, `AnimatedCount(text)` | Counts from the old value to the new one on change; `countUp = true` (MoneyHeadline, StatTile, AnimatedCount) also counts up from zero during an entrance burst. Drawn over one layout of the final text |
+| Number count | `AnimatedMoneyText(text, countUp)`, `AnimatedCount(text)` | Counts from the old value to the new one on change; `countUp = true` (MoneyHeadline, StatTile, AnimatedCount) also counts up from zero during an entrance burst. A value that changes again within 1s snaps, so a busy figure never keeps rolling. Drawn over one layout of the final text |
 | Rolling count | `RollingCount(text)` (`ui/design/RollingCount.kt`) | For small quotas that change one step at a time (visits left), where counting 2 → 1 would just switch: the old figure slides out and fades, the new one drops in from above going down (rises from below going up) on `snappy`, clipped to its line like an odometer. One text node, both figures drawn from cached layouts in the draw phase. Counts up on entrance exactly like `AnimatedCount`. Used by the Benefits hero and `BenefitItem` |
 | Progress | `ProgressBar` (and `ThresholdProgress`, `EarnCapProgress`) | Fills from empty during an entrance burst, then animates changes over `EMPHASIS` |
 | Shimmer | `Modifier.skeleton()` | One soft band, its edges at the brand's 13° lean, sweeps the whole screen every 1.6s (position-aware), static when reduced |
-| Expand / collapse | `AnimatedReveal(visible, joinEntrance = false)` | Height springs open (`gentle`), content fades in after; collapse fades first. Holds the list's `ListFold` (below). Content inside does not join the entrance burst (counts do not count up from zero when opened early) unless `joinEntrance` (Settings → Advanced reopens the burst on purpose) |
+| Expand / collapse | `AnimatedReveal(visible, joinEntrance = false)` | Height springs open (`gentle`), content fades in after; collapse fades first. Holds the list's `ListFold` (below). Content inside does not join the entrance burst (counts do not count up from zero when opened early) unless `joinEntrance` (Settings' Diagnostics, debug builds only, reopens the burst on purpose) |
 | In-place swap | `ContentSwap(targetState)` | Strictly in turn, never overlapping: the old fades out (90ms), the box then changes size (150ms standard curve, from 60ms), and the new fades in with a 2% scale-up from 170ms. Holds the list's `ListFold`. Filmstrip `content_swap` |
 | Height change inside a list | `ListFold`, `LocalListFold`, `FollowHeight(key)` | `ScreenScaffold` owns a `ListFold`. While it is held, every scaffold item's `animateItem()` drops its placement spring, so the items below an item that grows or shrinks follow its edge exactly instead of sliding over it; it ends 900ms (`FOLD_SETTLE_MS`) after the last change. `AnimatedReveal`, `ContentSwap` and Cards' form swap hold it themselves; `FollowHeight(key)` holds it for any other height change. Filmstrip `reveal_in_list` |
 | Fresh moment | `rememberReopenedEntrance(key)` | Reopens the entrance burst once per key while composing, so content that replaces other content (an emptied queue, a sheet's result) rises and pops in |
 | List reflow | `reflowItem()` (`ui/design/ListMotion.kt`) | Instead of a bare `animateItem()` on items a filter, a search or a switch rearranges in place (Spend, every picker sheet, the Cards mapping search): strictly in turn, leavers fade out in 90ms, then survivors slide (320ms standard curve, from 90ms) through empty space, then arrivals fade in from 160ms. Keeps the staggered entrance. Keep the `"loading"` item on plain `animateItem()` (its slower fade is the cross-fade) |
-| Grouped rows | `groupedItems`, `GroupSlice`, `Modifier.groupSlice` | A slice's corners round or square off over `MEDIUM` when its place in the group changes (a row above or below arrived or left), and its divider fades; a row clicked through the design system's row click (`LocalSlicePress`) sinks the slice's fill with it, on the press springs. Filmstrip `press_grouped_row` |
+| Grouped rows | `groupedItems`, `GroupSlice`, `Modifier.groupSlice` | A slice's corners round or square off over `MEDIUM` when its place in the group changes (a row above or below arrived or left), and its divider fades; a row clicked through the design system's row click (`LocalSlicePress`) tints its whole slice in the slice's own shape, on the press springs, and never shrinks, which would open a gap to its neighbours. Filmstrip `press_grouped_row` |
 | Level meter | `LevelMeter(level, of)`, segmented `ProgressBar`, `MeterGlyph` | The lit edge travels bar by bar (60ms a bar, linear) with the iris head riding it (the bar lighting or going out is the iris one); counts up from empty during an entrance burst, ~105ms after its card. No haptic of its own: the action that changed it already gives `confirm()`. Filmstrips `meter_fill`, `meter_step` |
 | Deal-in | `Modifier.dealIn()` (`CardPlate.kt`) | Once on attach during a burst: a card plate rises from 28dp below and 16dp left, turned −7° at 90% scale, and settles flat on `gentle` after 60ms. Against the shell's slide from the right it reads as the card being placed, and never crosses the text beside it. Card detail's header |
-| Disclosure | `DisclosureRow` (`Disclosure.kt`) + `AnimatedReveal` | Chevron turns over on `snappy`, toggle haptic; detail springs open below while the items below follow through the `ListFold` |
+| Disclosure | `DisclosureRow` (`Disclosure.kt`) + `AnimatedReveal` | Chevron turns over on `snappy`, toggle haptic; detail springs open below while the items below follow through the `ListFold`. A press only tints |
 | Pop-in | `Modifier.popIn()` | Once on attach during a burst: scale 0.6 → 1 on `bouncy`. Used by the empty and error state meters |
-| Chip selection | `SelectChip`, `PickerChip` | Colours cross-fade in the draw phase; the chip sinks; tick haptic |
+| Chip selection | `SelectChip`, `PickerChip` | Colours cross-fade in the draw phase; the chip sinks; `SelectChip` gives a tick haptic, `PickerChip` (it opens a sheet) none |
 | Segmented control | `SegmentedControl` | Raised block slides to the choice on `snappy` |
-| Sheets | `CcBottomSheet` / `SheetSurface` | Material's modal sheet motion, then title, body and actions enter in turn; tap haptic on open |
+| Sheets | `CcBottomSheet` / `SheetSurface` | Material's modal sheet motion, then title, body and actions enter in turn; no haptic on open |
 | Snackbars | `CcSnackbar` in `ScreenScaffold` | The host's fade and scale |
 | Theme change | `ThemeCrossfade` + `rememberThemeCrossfadeState()` (`ui/design/ThemeCrossfade.kt`) | `MainActivity` draws the app through one `GraphicsLayer`. A change that flips dark/light grabs the current frame as a bitmap, applies the theme, and fades the old frame out over `LONG` on `Standard`: a dissolve, never a flash. Changes that keep the resolved theme (Dark → System on a dark phone) apply at once; skipped when animations are off |
+
+**Press feedback.** One press effect per element, in the shape the user sees.
+
+- An element that is its own surface (button, chip, icon action, card, a sheet's choice row) **sinks** by 5dp on its
+  longer side (at most 4%), and its `pressOverlay` tint sinks with it in the same shape.
+- An element resting on a surface that stays put (a row in a card or group, a segment, a bottom-bar tab) is **only
+  tinted**, in its own shape: `ccPressIndication(shape, sink = false)`. A row in a `GroupSlice` (`groupedItems`) tints
+  its whole slice with the slice's own corner radii, full width including padding, with no gap at the dividers
+  (`rowClick` reports the press to the slice). A segment tints exactly the sliding block's shape; a tab tints only the
+  slanted selection block.
+- Firm spring in, overshooting spring out; a very short tap still dips. A press that turns into a scroll just lets go.
+- With animations off nothing sinks and the tint switches on and off.
+- Keyboard, D-pad and switch focus draws a 2dp accent outline; a hovering mouse shows half the tint.
+- A rounded surface passes its shape (`ccPressIndication(shape)`; the default is a rectangle). Order: `clip(shape)`,
+  `clickable`, `background(color, shape)`, so the fill sinks with the content (`Modifier.raisedSurface(onClick = …)`
+  does this). Where the visible shape is smaller than the touch target (a chip, a segment, a tab), the target passes
+  `indication = null` and the shape alone draws the press with `indication(source, …)`, sharing one interaction source.
+
+**Haptics.** A light haptic when a tap commits or changes something; none for navigation or opening things.
+
+- Built in: `tap` in `PrimaryButton`, `SecondaryButton` and `ActionRow`; `toggle` in `SwitchRow` and the disclosure rows;
+  `tick` in `SelectChip`, `SegmentedControl` and `ChoiceRow`, only when the choice changes. Spend's clear-filters
+  button calls `tap` itself.
+- None: rows (`ListRow` and the rows built on it), clickable cards, `TextAction`, `IconAction`, `PickerChip`,
+  bottom-bar tabs, opening a sheet.
+- `confirm()` / `reject()` report how something the user did ended. They accompany the snackbar on Spend, Benefits,
+  Cards, Card detail, "Messages we couldn't read" and Settings (the end of an update check, a date that could not be
+  saved, being offline). They also fire without a snackbar when a card is added or identified, a bill date is
+  saved, a copy is sent or fails, and on onboarding's outcomes. Home has none.
 
 ### 7.3 Navigation (shell)
 
 | Where | Transition |
 |---|---|
 | Between navigation-bar destinations | Fade-through: out 100ms accelerate; in 250ms fade + scale 0.97 → 1 (400ms) after 80ms; the new screen's items rise in through its entrance |
-| Into a detail screen (card detail, review) | Shared X axis: slide 1/8 width + fade in (400ms emphasized); the old screen slides the other way and fades in 120ms |
-| Back from a detail screen, and predictive back | The detail recedes to 94% scale, slides right and fades (250ms); Navigation Compose drives it from the back gesture, so it follows the finger |
-| Navigation bar on detail screens | Slides down out of view (250ms), back in on a `gentle` spring |
-| Navigation bar selection | A slanted surface-3 block (the brand lean) slides to the selected tab on `snappy` and stretches with its speed (draw phase); icon and label tint cross-fade; tick haptic |
+| Into a screen that is not a tab (card detail, Settings, "Messages we couldn't read") | Shared X axis: slide 1/8 width + fade in (400ms emphasized); the old screen slides the other way and fades in 120ms |
+| Back from one of those, and predictive back | The detail recedes to 94% scale, slides right and fades (250ms); Navigation Compose drives it from the back gesture, so it follows the finger |
+| Navigation bar on those screens | Slides down out of view (250ms), back in on a `gentle` spring |
+| Navigation bar selection | A slanted surface-3 block (the brand lean) slides to the selected tab on `snappy` and stretches with its speed (draw phase); icon and label tint cross-fade; no haptic (it is navigation). A press has exactly one effect, a tint in that slanted outline: the icon does not sink and the rest of the tab's cell stays still |
+| Tapping the current tab | The list scrolls to the top (`LocalTabReselects`; it jumps with animations off) |
+| Onboarding steps | Shared X axis; Back from a step shows a predictive-back preview (the page shifts and shrinks 6% with the finger) |
+| Onboarding → app | A 250ms cross-fade when setup is finished; instant with reduced motion. A launch with setup already done does not fade |
+| Tapped new-card notification | Always the Cards list itself, never a card left open on that tab (`ShellNavigator.openTabRoot`). `MainActivity` is `singleTop`, so an open app keeps its state; during onboarding the request waits |
 | Top bar | The collapsed title rises and fades in when the large title scrolls away; the scroll fade appears once content is under it |
+
+### 7.4 Interaction details
+
+Rules, not a record of what has been checked. The owner asked for these details to be consistent (2026-12-24, D91);
+they describe the code as polished that day. None of it has been verified on a device with data, with TalkBack or
+haptics, or at extreme sizes.
+
+1. **One press effect per element**, bounded to the shape the user sees. Surfaces of their own sink, rows and
+   tabs only tint (7.2). Tint and sink move together: no square tint over a rounded corner, no ghost of the old size,
+   never a second splash from a parent.
+2. **The same kind of control behaves the same everywhere**: one press look, at most one haptic per tap, one way to expand and
+   collapse, one chevron size for it.
+3. **Sheets reach the bottom edge** of the screen, behind the navigation bar, with their content padded above it and
+   above the keyboard. Every way of closing one slides it out, and a sheet that is sending (`busy`) cannot be closed
+   (section 8, "Bottom sheet").
+4. **Amounts shrink to fit and never clip**, wrap or ellipsize (`shrinkToFitWidth()` scales the whole figure down, with
+   no minimum size), up to crore amounts at font scale 1.3. The size stays the same while a figure counts.
+5. **No double submit.** While an action runs, a second tap does nothing. `rememberSingleTap` (500ms) is built into
+   `PrimaryButton`, `SecondaryButton`, `TextAction` and `ActionRow`; buttons take `loading` and `enabled`, `ListRow`
+   too, `ActionRow` takes `busy`. Logging a lounge visit is also guarded in the view models while the save runs, so a
+   fast double tap records one visit.
+6. **48dp touch targets**, even where the visible shape is smaller.
+7. **Reduced motion is respected** by every animation, including sizes and colours: it snaps to the end state.
+8. **Text may grow.** Containers of text use a minimum height, not a fixed one, so labels, badges and chips do not clip.
+9. **The keyboard hides nothing the user needs**, and its Search and Done keys do what they say.
 
 ## 8. Patterns
 
@@ -304,18 +431,32 @@ Every screen is built from these. Names are the composables in `ui.design`.
 
 **Screen scaffold** (`ScreenScaffold`). Every screen. Edge to edge: the `LazyColumn` scrolls under a pinned top bar
 that covers the status bar. First item is the `LargeTitle` (32sp display, optional subtitle; an optional `eyebrow`
-line above it holds the brand mark on the first onboarding page). Root (tab) screens have no back row: the title sits
-16dp under the status bar (plus its own 8dp), and the 56dp bar stays transparent until the title has scrolled away,
-then fills with the canvas and shows the collapsed title; while the title scrolls up it dissolves through a fade under
-the status bar. Detail screens pass `onBack` and keep the 56dp back row above the title. When the title scrolls away
-the title rises into the bar and a 16dp scroll fade appears under it. Content goes in as list items with stable keys, and each
-item's root modifier starts with `Modifier.animateItem()` (that is what gives it the staggered entrance); loading,
-empty and error states are items too, the loading one keyed `"loading"` (use `loadingItem()` or the same key). A `bottomBar` slot holds a sticky primary action (onboarding). Pass a `SnackbarHostState` for snackbars;
-they sit above the navigation bar. Never nest a vertically scrolling container inside the list.
+line above it holds the brand mark on the first onboarding page). While a title is not known yet, `""` gives no title
+row and `" "` keeps its space. Root (tab) screens have no back row: the title sits 16dp under the status bar (plus its
+own 8dp), and the 56dp bar stays transparent until the title has scrolled away, then fills with the canvas and shows the
+collapsed title; while the title scrolls up it dissolves through a fade under the status bar. Screens that are not tabs
+pass `onBack` and keep the 56dp back row above the title. Home puts one icon in the bar, Settings. When the title
+scrolls away it rises into the bar and a 16dp scroll fade appears under it. Content goes in as list items with stable
+keys, and each item's root modifier starts with `Modifier.animateItem()` (that is what gives it the staggered
+entrance); loading, empty and error states are items too, the loading one keyed `"loading"` (use `loadingItem()` or the
+same key). The entrance and the count-ups play on the first visit only, not after a rotation, Back or a return to the
+tab. After process death the scroll position is restored once loading ends. Content stays clear of the system bars, a
+display cutout, a side navigation bar and the keyboard, and an inset a parent already consumed is not added again. A
+`bottomBar` slot holds a sticky primary action (onboarding). Never nest a vertically scrolling container inside the
+list.
 
-**Navigation bar** (shell, `AppNavigationBar`). Home, Benefits, Spend, Cards, Settings. Canvas colour, 68dp, a 16dp
+**Snackbar** (`CcSnackbar`). Pass the scaffold a `SnackbarHostState`. It is the app's own row (surface 4, the raised
+edge, 8dp corners), with an optional `TextAction`. It sits above the bottom bar (16dp extra on tab screens) and above
+the keyboard.
+
+**Navigation bar** (shell, `AppNavigationBar`). Four tabs: Home, Spend, Benefits, Cards (P11). Canvas colour, 68dp, a 16dp
 fade above it instead of a line. Selected: a slanted surface-3 block (60x34dp, the brand lean) behind the bold glyph that slides between tabs,
-ink icon and label; others faint. Review and card detail hide the bar.
+ink icon and label; others faint. Each tab is one target (role Tab) with one press effect, a tint inside the block's outline. Tapping the current tab scrolls its screen to the top.
+Settings, "Messages we couldn't read" and card detail are not tabs: they slide in, hide the bar and have a back button.
+Settings opens from the icon in Home's top bar; the messages screen opens from Settings. An 8dp accent dot on the
+Settings icon means there are messages the app couldn't read (ones the user chose not to send are not counted);
+TalkBack hears "Settings, 2 bank messages we couldn't read". The dot sits in `IconAction`'s `badge` slot, so it sinks
+with the icon. A tapped new-card notification opens the Cards list (7.3).
 
 **Section header** (`SectionTitle`, or `sectionHeader(key, title)` in a list). An iris `SlantTick` (10dp), then the
 `Overline` style: 11sp tracked capitals in ink at the gutter, a heading for TalkBack, optional trailing text action
@@ -323,94 +464,103 @@ ink icon and label; others faint. Review and card detail hide the bar.
 text). The tick is decorative.
 
 **Card** (`CcCard`). Surface 1, 12dp corners, the raised-surface edge, 16dp padding. With `onClick` the whole card
-is one target that sinks when pressed (with a tap haptic). One idea per card. Any custom raised surface uses
+is one target that sinks when pressed (no haptic: cards open things). One idea per card. Any custom raised surface uses
 `Modifier.raisedSurface(shape, color, onClick)`, never its own border.
 
 **List row** (`ListRow`, grouped with `CardGroup`). Leading tile (`IconTile`, `Monogram`, `CardGlyph`, `DateBadge`),
-headline (bodyLarge), up to two supporting lines (bodyMedium muted, then bodySmall faint), trailing amount or chip, or
+headline (bodyLarge, two lines at most), up to two supporting texts (bodyMedium muted, three lines at most, then
+bodySmall faint, two), trailing amount or chip, or
 a chevron when it navigates. 2 to 8 rows go in a `CardGroup` with inset hairlines; longer lists are rows straight in
 the `LazyColumn`, or `groupedItems` (one `GroupSlice` per row: looks like a `CardGroup`, each row keyed and animated;
 see "Grouped rows" in 7.2). Specialised rows: `TransactionRow`, `BalanceLine`, `DueLine`, `KeyValueRow`, `SwitchRow`,
 `BreakdownRow`, `StepRow`.
 
 **Stat tile** (`StatTile` in a `StatTileRow`, modifier `tile()`). Label, large tabular value, one supporting line.
-Two per row on a phone, never three. Equal heights.
+Two per row on a phone, never three. Equal heights. No screen uses it now.
 
 **Amount display.** One hero per screen at most, and every hero opens the same way: a `HeroLabel` (the iris
 `SlantTick`, then the label in muted `labelLarge`) over the figure in `numbers.hero`. `MoneyHeadline` is that for an
-amount: label, hero figure that counts up on entrance, caption. Count heroes (Benefits' visits left, Review's queue,
-the onboarding import) use `HeroLabel` over `RollingCount` / `AnimatedCount`. Rows use
-`MoneyText` with `CcTheme.numbers.row`, right-aligned. Credits: `AmountTone.Credit` (green, `+`). Estimates:
-`estimated = true` (muted `≈`) plus "Estimated"/"Predicted" in words nearby.
+amount: label, hero figure that counts up on entrance, caption. Count heroes (Benefits' visits left) use `HeroLabel` over `RollingCount`. The first run's hero is an amount: `HeroLabel`
+over `AnimatedMoneyText`. Card detail's bill (below) has its label without the tick, inside a card. Rows use
+`MoneyText` with `CcTheme.numbers.row`, right-aligned. An amount too long for its place is drawn smaller (`shrinkToFitWidth()`); it is never cut, wrapped or ellipsized. Credits: `AmountTone.Credit` (green, `+`). Estimates:
+`estimated = true` (muted `≈`) plus "Estimated"/"Expected" in words nearby.
 
-**Balance** (`BalanceLine`, D46/D47), the balance row on Home and Card detail (Cards uses its object form, `CardBalanceRow`, below). Label, amount, and a
-provenance caption ("Observed 2 h ago" or "Last observed yesterday, 3 transactions since"). Estimated adds `≈` and an
+**Balance** (`BalanceLine`, D46/D47), the balance row on Card detail (Cards uses its object form, `CardBalanceRow`, below; Home shows no balances). Label, amount, and a
+provenance caption ("Updated 2 hours ago" or "Last bank update yesterday"). Estimated adds `≈` and an
 "Estimated" status chip under the amount; the caption does not repeat the word. In lists, pass `name` and `leading`
 (`CardGlyph` or bank tile): the name spans the full width above the label and amount, and the glyph top-aligns with
 it. Never alert colours, never a "corrected" or "changed" marker.
 
 **Card face and card balance row** (`ui.design/CardFaces.kt`). `CardFace(last4, id, width)` is `CardGlyph` at any
 size: same seed, jewel gradient and edge catch, the slant bands (section 6), ID-1 proportions, a faint contact-chip
-mark from 56dp, `••••` before the digits and the printed mark top-right from 88dp, pressed-in digits; `sheen = true` sweeps one band of light across it once as it appears during an entrance burst (new
+mark from 56dp, the printed mark top-right from 88dp, `••••` before the digits only from 120dp, pressed-in digits; `sheen = true` sweeps one band of light across it once as it appears during an entrance burst (new
 cards only). `CardBalanceRow` is the Cards list row that makes a card read as an object: a 56dp face (`CardFaceRow`;
 divider inset `CardFaceRowInset`) or bank tile, the name as the headline (titleMedium), then the balance as secondary
 lines: kind left, amount right (`AnimatedMoneyText`, counts on change; drops under the kind when both do not fit), the
 provenance across the full width with the "Estimated" chip at its end (or under it when they do not fit). Same honesty
-rules as `BalanceLine`. Without a balance the second line is issuer and network; an optional trailing slot holds
-"Restore" for hidden cards.
+rules as `BalanceLine`. Without a balance the second line is issuer and network. A tappable row with nothing else
+trailing ends in a chevron. A `footer` slot under those lines holds what matters about the card now (`CardGlance`), at
+most three lines, each only when true. They are drawn in this order: its bill ("₹8,450 due today", amber within 3 days,
+red once the date has passed; "Expected bill ≈ ₹4,500, due 1 Feb" when the bank has not billed yet; "Amount not known,
+due today"), what was spent ("₹4,809 spent since last bill", net of refunds, else "₹899 spent this month"; left out when
+the bill line already says the same figure), the limit left ("₹1,85,500 limit left", `≈` when estimated), and the best
+thing it gives ("2 domestic lounge visits left" in accent, else "Spend ₹14,000 more for railway lounge visits"). When
+more than three are true they are kept in this order: bill, limit, a benefit ready to use, spending, a benefit to
+unlock. A trailing slot holds "Show again" for hidden cards.
 
 **Card names** (`Names` in `ui.common`, one rule for every screen). Full name: nickname, else the catalog product
 name ("Northwind Aurora Credit"), else issuer and kind ("Northwind credit card"); used on Card detail, Cards, sheets,
 Settings and Benefits. Short name: the full name without the issuer prefix ("Aurora Credit"), for rows that share their
-width with an amount (Home, Spend). Next to a `CardGlyph` a name never repeats the digits; text with no glyph beside
-it appends them as `x4401` (`Format.last4`), the form the engine's explanation strings use. Where a name shares one line
-with other text and may run short of room (Spend's transaction line, a breakdown row), the presenter supplies the name
-and the digits separately and the row draws them with `NameWithDigits` (`ui/design/NameDigits.kt`): the name
-ellipsizes, `x4401` never does. Spend's transaction line ("Travel · Harbor Credit x7720") uses `LeadNameDigits`: one
+width with an amount (Home, Spend). Next to a `CardGlyph` a name never repeats the digits. Text with no glyph beside it
+says "Northwind Aurora Credit ending 4401" (`Names.withEnding`); `keepEnding` keeps "ending 4401" on one line. Where space is
+tight (bill rows, the payments list, Spend's card chip) the tight form is used, "Aurora ··4401" (`Names.tight`,
+`Format.tightLast4`), and TalkBack still hears "ending 4401". No other spelling (`x4401`, `•• 4401`, `XX4401`) outside a
+bank's own message text; the engine's explanation strings are the exception ("Voice and wording"). Where a name shares one line
+with other text and may run short of room (Spend's transaction line, a breakdown row), the presenter supplies the name and the digits separately and the row draws them with `NameWithDigits` (`ui/design/NameDigits.kt`): the name
+ellipsizes, the digits never do. Spend's transaction line ("Travel · Harbor ··7720") uses `LeadNameDigits`: one
 line while it fits, else the category keeps the first line and the card moves whole to a second, so the name gets
-the full width at font scale 1.3 (it ellipsizes only if even that line is short, the digits never). No other spelling (`··4401`,
-`•• 4401`, `XX4401`). Merchant names go through `Format.merchant` (SMS capitals to title case, acronyms kept) in the
+the full width at font scale 1.3. If the name would still lose more than a fifth of itself beside the digits, the
+digits take a third line (the name ellipsizes only if a whole line is too short, the digits never). Merchant names go through `Format.merchant` (SMS capitals to title case, acronyms kept) in the
 presenter, on every screen. Times are `Format.time` ("3:10 PM" with a no-break space, so AM/PM never wraps alone).
 
-**Due** (`DueLine`). Date badge, card name, "Due in 3 days" (amber at 0 to 3 days, red when overdue), amount, "Min
-₹1,210" or "Predicted". The name sits beside the amount column while it fits there on one line; when it would wrap
+**Due** (`DueLine`). Date badge, card name, "Due in 3 days" (amber at 0 to 3 days, red once the date has passed), amount, "Min ₹1,210" or "Minimum paid". A bill the
+app only expects reads "Around 1 Feb", with `≈` and "Expected" under the amount, and is never urgent. A date that has gone by
+reads "was due 2 days ago": the app may not have seen the payment, so it never says "overdue". The name sits beside the amount column while it fits there on one line; when it would wrap
 (font scale 1.3) it takes the full width and the "when" line and the amount share the line below
 (`NameBesideOrAbove`), so a name never breaks unevenly beside a figure.
 
 **Progress toward a threshold** (`ThresholdProgress`, the only one). "₹42,300 of ₹50,000" on the left, "₹7,700 to go"
-(accent) or a "Met" chip on the right, 6dp slanted bar (accent, green when met), "Counted 1 Jan – 31 Mar" caption. When
+(accent) or a "Met" chip on the right, 6dp slanted bar (accent, green when met), an optional "Counted 1 Jan – 31 Mar" caption (benefit cards leave it out). When
 the top line does not fit (360dp at font scale 1.3 with lakh amounts) the right part drops to its own line. One
-TalkBack stop. Earn caps use `EarnCapProgress` ("₹320 of ₹500 cap" over a bar, amber once capped); plain
+TalkBack stop. Earn caps use `EarnCapProgress` ("About ₹320 of ₹500 this month" over a bar, amber once capped); plain
 `ProgressBar` for other fractions, with an optional slanted marker tick. Every bar is slanted (section 6, "Slant"): a
-parallelogram fill, a 3dp gap, then the rest of the track; no round caps. `SplitBar` (Spend's card vs UPI) is the
-same: one parallelogram per part, 3dp apart.
+parallelogram fill, a 3dp gap, then the rest of the track; no round caps. `SplitBar` is the same: one parallelogram per part, 3dp apart (no screen uses it now).
 
-**Level meter** (`LevelMeter(level, of, height, minBars = 4)`, `ui/design/Slant.kt`). The brand mark as a component,
-for "x of y" counts: slanted bars stepping up in height (in the mark's steps, each bar 23% of the height taller than
-the one before; from five bars on they start at 30%), lit for `level` of `of`; lit bars step from grey to ink and the
-top lit bar is iris, unlit bars are the track. It always draws at least four bars (the mark's own silhouette), so a
-small quota never reads as a slash (`meterShape`): a quota of 4 to 8 gets one bar per step, lit exactly; a smaller or
-larger quota is mapped onto the bars in proportion, rounded to whole bars (1 of 1 lights all four, 1 of 2 two, 1 of 3
-one, 2 of 3 three; 6 of 12 four of eight), never all lit while some are left and never none lit while one is; 0 left
-lights none; an unknown or zero quota is four dim bars. TalkBack keeps the exact range ("1 of 2"). The onboarding page
-meter passes `minBars = 3`: there the three steps are the point. Bar width (20% of the height) and gap (11%) follow
-the mark at any height. The meter stands on the baseline of the figure it belongs to (`Modifier.alignBy {
-it.measuredHeight }`), right beside it, as the figure's picture. One TalkBack stop with the range. Used by: each
-benefit card's count (visits left of the quota, `BenefitRow.countTotal`, 28dp), Home's "Available now" headline
-(available of the contributing cards' quota, `BenefitTotalRow.quota`), the Benefits hero (visits left per kind of the
-period's visits, `LoungeSummary.quota`, 44dp; shown in both columns, dim when the quota is zero) and the onboarding
-page meter ("1 of 3" in each page's eyebrow). Loading states draw the meter's outline in the skeleton shimmer
-(`Modifier.skeleton(meterSkeletonShape())`, sized by `levelMeterWidth`), as the Benefits skeleton does in the hero and
-each card's count line.
+**Level meter** (`LevelMeter(level, of, height)`, `ui/design/Slant.kt`). The brand mark as a component, for "x of y"
+counts: slanted bars stepping up in height (in the mark's steps, each bar 23% of the height taller than the one before;
+from five bars on they start at 30%), lit for `level` of `of`; lit bars step from grey to ink and the top lit bar is iris,
+unlit bars are the track. **A count of N draws N bars** (`meterShape`), `level` of them lit, so 1 of 2 is two bars with
+one lit; 0 left lights none. **An unknown count, or one over 8 (`MAX_BARS`), draws none:** bars standing for something
+else would misstate it, and the number beside the meter says it (P16). A single step needs no meter either: every
+screen follows one rule, `Format.showsMeter(total)`, a total from 2 to 8. `minBars` no longer pads anything; it
+only sizes loading placeholders (`levelMeterWidth(0, …)`). TalkBack keeps the exact range ("1 of 2"). Bar width (20% of
+the height) and gap (11%) follow the mark at any height. The meter stands on the baseline of the figure it belongs to
+(`Modifier.alignBy { it.measuredHeight }`), right beside it, as the figure's picture; in a "Ready to use" row on Benefits
+it leads the line instead. One TalkBack stop with the range. Used by: each benefit card's count (visits left of the
+quota, `BenefitRow.countTotal`, 28dp), the "Ready to use" rows on Benefits (16dp), Home's "Ready to use" headline
+(`visitCount()`: cards with visits used up count, locked cards do not) and the Benefits hero (visits left of the visits
+these cards give now, `LoungeSummary.quota`, 44dp; visits still locked are not part of the scale).
+Loading states draw the meter's outline in the skeleton shimmer (`Modifier.skeleton(meterSkeletonShape())`, sized by
+`levelMeterWidth`).
 
 **Breakdown** (`BreakdownRow` in a `CardGroup`). Series mark (an 8dp square), label, optional share, amount, 4dp
-slanted bar in the series colour. Colours are series slots: hue `slot % 6`, group `slot / 6`, 30 slots in all, so no two rows in one breakdown ever share
+slanted bar in the series colour. Share and amount sit beside the label while its whole text fits there; otherwise
+they move to the line under it, at the end. Colours are series slots: hue `slot % 6`, group `slot / 6`, 30 slots in all, so no two rows in one breakdown ever share
 a colour (`seriesColor`). Group 0 is the six series colours; group 1 six in-between hues of the same weight (green,
 coral, yellow, cyan, magenta, slate); groups 2 to 4 are hand-set variants of the series hues. Beyond 30 rows the slots wrap and a colour can repeat (accepted; the catalog has 25 categories). No slot is near pure ink
 or the canvas and every pair is at least 30 apart in RGB (a unit test holds both, and checks the seed's category list fits). A category's slot comes from a fixed
 order: the common ones (telecom, transport, groceries, dining, online shopping, travel, fuel, utilities, pharmacy,
-rent, entertainment, insurance) take the first twelve, the clearest, then the rest in catalog order and "No category"
-last, so it keeps its colour across filters and while rows reorder. A card keeps its card face's hue; a second card of that hue takes the next group (2, 3, then 1), settled over all cards by id so it does not
+rent, entertainment, insurance) take the first twelve, the clearest, then the rest in catalog order and no category ("Other") last, so it keeps its colour across filters and while rows reorder. A card keeps its card face's hue; a second card of that hue takes the next group (2, 3, then 1), settled over all cards by id so it does not
 move with the filters. A card's row passes the name as
 `label` and its last four as `digits`, so the name ellipsizes and the digits never do.
 
@@ -421,130 +571,256 @@ is formatted or parsed while drawing. Top to bottom:
 1. Header: glyph tile (`BenefitType.icon()`, tinted by `EntitlementStatus.tone()`), `headline` (titleMedium, two lines
    at most) over the `supporting` line (bodySmall muted, two lines at most); on the item, a chevron that turns on
    `gentle`. No chip in the header, so the headline gets the full width.
-2. The figure: a `RollingCount`, then (when the quota is known) its `LevelMeter` right beside it on the same
-   baseline, then the caption ("of 4 visits left this quarter"; a used-up 0 is drawn muted); else the progress slot (`ThresholdProgress` for a
-   gate not yet met, else `EarnCapProgress`); else the status chip.
-3. Status line: the status chip (when a figure took its place) with the caption beside it, then the engine's
-   explanation.
-4. At most one action ("Log a visit", secondary button, TalkBack names the card) with the caption ("Valid till 31 Dec")
-   at the end of its line, or under the button, whole, when both do not fit.
+2. The figure: a `RollingCount`, then (quota 2 to 8) its `LevelMeter` on the same baseline, then the caption ("of 2
+   visits left this quarter"; a used-up 0 is drawn muted); else the progress slot (`ThresholdProgress` for spending that
+   still counts, else `EarnCapProgress`); else the status chip. A status is never written beside a figure that already
+   says it.
+3. `BenefitMore`: why it stands where it does ("Unlocked because you spent ₹61,000 last quarter."), how to use it ("Show
+   this card at the lounge."), then faint: where the terms come from and when they were checked ("From Northwind's
+   terms, checked 13 Dec. Confirm before you travel.") and "Read the full terms",
+   which opens the bank's page.
+4. At most one action ("Mark a visit used", secondary button, TalkBack names the card) with the caption ("Use by 31 Dec") at the
+   end of its line, or under the button, whole, when both do not fit.
 
-`BenefitCard` shows everything (Home "Spend to unlock", Card detail, through `BenefitRowCard`). `BenefitItem` keeps
-the status line and explanation behind a tap (`AnimatedReveal`; TalkBack "Show details" / "Hide details" plus the
-expanded state) and collapses its action row away once the action no longer applies; it is for screens that list many
-benefits across cards (Benefits). What leads is the screen's choice: where the screen is about one card (Card detail)
-or lists different benefits (Home), the benefit's title is the headline and the card the supporting line; in a
-Benefits section, where every row is the same kind ("Domestic airport lounge access" four times), the card is the
-headline (`CardBenefitRow.headline`) and the kind the supporting line (`kindLabel`). The explanation is shortened by
-`BenefitsPresenter.reason` where the card is already named. "Needs setup" is always the Warning chip from `tone()`.
+`BenefitCard` shows everything (no screen uses it now). `BenefitItem` keeps `BenefitMore` behind a tap (`AnimatedReveal`;
+TalkBack "Show details" / "Hide details" plus the expanded state) and collapses its action row away once the action no
+longer applies. Card detail and Benefits both draw `BenefitItem` through `BenefitRowItem`; Benefits' "Ready to use" lists
+the same facts as grouped rows, one per card under the benefit's name, with the same `BenefitMore` on a tap. The benefit
+is the headline; on Benefits the card is named under it. The engine's own explanation is not shown on these two screens:
+`CardDetailPresenter.benefitRow` writes plain sentences from the same figures. Spending that had to happen in a period
+already over is never drawn as progress.
+
+**Benefit order.** `BenefitRow.stage` puts what matters first: NOW (usable), CLOSE (more spending unlocks it), EARNED
+(cashback, points, goals reached), REST (used up, out of reach for now, only worth knowing). REST is quieter: no figure,
+its state in words.
+
+**Bill card** (Card detail). "Left to pay" with a chip on the label's line ("Not paid", "Part paid", "Minimum paid",
+"Payment received"; none once the date has passed, because the due line says it), the amount in `numbers.hero`, then date
+badge and "Due today" over "Bill of 5 Dec". "Bill details" opens total bill, minimum due and paid so far; it starts open
+once the date has passed. Before the bank has billed, the label is "Expected bill", the amount carries `≈`, and there is
+no chip. An unknown amount reads "Amount not known". Real and expected amounts are never added together.
+
+**Benefits layout** (`ui/benefits/BenefitsScreen.kt`). Hero "Lounge visits left": the airport and railway counts side by
+side, stacked when a count and its meter do not fit half the width; a "Find a lounge" row ("12 take your cards"); "1 new
+card found" with "Choose your card to see its benefits"; "Ready to use", grouped by kind with one row per card and "Mark a
+visit used" (spinner and no second tap while it saves); "Spend to unlock", closest first; "Earned from your spending";
+"N other benefits", folded.
+
+**Lounge finder** (`ui/benefits/LoungeFinder.kt`, P19). "Find a lounge" opens a sheet with a search ("City, airport or
+station") over the lounges the user's cards open, in "Airport lounges" and "Railway lounges" groups, with a chip per card
+that carries its last four digits and speaks up only when no visit is left. Closing it clears the search.
+
+**Add a card** (`AddCardSheet`, P14). From Cards: bank, then card, then last 4 digits, then the reveal. The bank and card
+steps are rows with a chevron, and a tap moves on. The digits are required: they are what a bank message names the card
+by, so a later SMS lands on the same card. Back goes one step (the system Back too). The digits field is numeric and takes
+at most 4; "Add card" is always enabled and checks on tap (or the keyboard's Done): short of 4, "Enter all 4 digits".
+"Which card is this?" (`MappingSheet`) asks the same of a card found in SMS and opens from Cards and from Card detail
+("Wrong card? Change it").
+
+**Card reveal** (`CardReveal`, P18). Adding a card and identifying one both end on it: the card face large, a check, its
+name, up to 5 of its benefits rising in one by one (then "And N more in Benefits"; with none, "We don't have benefits
+listed for this card yet."), and "Done".
+
+**Card detail** (`ui/carddetail`). Besides the bill card: what was spent since the last bill, the billing cycle, limit or
+balances, benefits, and recent activity (dates without times). While a credit card's bill date is unknown, "Set bill date"
+opens the same sheet as Settings (`StatementDaySheet`). A benefit that follows the card year has no action, because
+nothing can set a card year yet (decisions.md Q9).
 
 **Card glyph row** (`CardGlyphRow`, `ui/design/GlyphRow.kt`). A compact "these cards" summary: up to three
 `CardGlyph`s (`GlyphFace(last4, id)`) 4dp apart, never overlapping (so every card's digits stay readable), then a faint
 `+2` for the rest. One TalkBack stop ("3 cards"); the rows it summarises carry the detail. Used by Home's benefit
-headline on its folded "By card" row.
+headline on its folded "Which cards" row.
 
-**Home layout** (`ui/home/HomeScreen.kt`). The first screenful is the hero, the bills and the benefit headline. The
-hero is the dues `MoneyHeadline` straight on the canvas (no card); with no bills the same spot says "Nothing due" in
-`headlineSmall`. Bills follow as `groupedItems` (each bill its own item, so add and remove animate). "Available now"
-(section header with "See all" to Benefits) holds one headline card: benefit tile, then in one column the count in
-`numbers.large` with its level meter, the label (`titleMedium`) and the summary, so the label keeps the full width at
-font scale 1.3; with more than one contributing card the per-card rows (glyph, name, reason,
-count over its unit) fold under a "By card" row with a `CardGlyphRow`, opening through `AnimatedReveal`, the chevron
-turning on `gentle` and the faces fading (draw phase), with a toggle haptic. While it folds, the items below follow its
-height through the scaffold's `ListFold`, so they never slide over it. Then "Needs your attention",
-"Spend to unlock" (`BenefitCard`s) and balances. Filmstrips: `motion_home_breakdown_expand`,
-`motion_home_loading_to_content`.
+**Home layout** (`ui/home/HomeScreen.kt`, P12). Three answers, in order: what you spent, what is due, what your cards
+give you.
 
-**Disclosure** (`DisclosureRow`). Detail that most visits do not need (a bill's statement total, minimum and payments)
+1. Hero: "Spent this month", the same total Spend opens with, on the canvas. One caption: more or less than by this time
+   last month (only when the phone has messages from before last month began), else the dates covered, or that messages are
+   still being read (with a `WorkingBar`). "See where it went" opens Spend. Beside it, "2 messages not counted" when this
+   month has unread messages, declined ones included; it opens "Messages we couldn't read".
+2. SMS access off: a `Banner` with "Turn on SMS access". It asks Android; if Android no longer asks, it opens the app's
+   page in system settings.
+3. "Bills to pay" (only with a credit card): bills the bank has texted, soonest first, three then "See all". A bill the
+   app only expects follows in the same card as a quiet row, only when due within 21 days, at most two. The two are never
+   added together.
+4. "Ready to use" (only with a card; "See all" opens Benefits): one headline card with the count in `numbers.large`, its
+   level meter, label and summary, then up to two other benefits as rows. With several cards the per-card rows fold under a
+   "Which cards" row (`CardGlyphRow`, `AnimatedReveal`, toggle haptic; items below follow through `ListFold`). With no
+   known card it asks "See your cards' benefits", with "Choose your card".
+5. "Finish setting up": at most one row (which card is this, or add your bill date). "Spend to unlock": at most one card
+   (what to spend and by when, what it gives, the card, a bar), shown only from 80% of the spend needed.
+
+With SMS access off and no spending ever seen, there is no spend hero: the screen leads with the benefits, then the SMS
+banner. Balances live on Cards. Empty states: SMS off ("Turn on SMS access" and "Add a card"), still reading messages, no
+cards found. Filmstrips: `motion_home_breakdown_expand`, `motion_home_loading_to_content`.
+
+**Spend layout** (`ui/spend/SpendScreen.kt`). The total for the period and its dates; filter chips in the order clear,
+period, category, payment, card (category and payment only once picked); "Where it went", one breakdown with a Category /
+Card / Payment switch, five rows then "See all"; "All payments" by day; a footnote on what is left out (card bill
+payments, bank fees). Every breakdown row is tappable, ends in a chevron and narrows the screen to that one; a picked
+category adds a chip that opens the category sheet ("What you spent on"). A transaction's tile takes its category's
+colour. Hidden cards are left out of every total, list and choice; a UPI payment reported by both a hidden card and a visible account still counts once, on the visible one.
+
+**Disclosure** (`DisclosureRow`). Detail that most visits do not need (a bill's statement total, minimum and payments;
+the Cards list's "Hidden · 2" header)
 waits behind a 48dp row inside its card: muted `labelLarge` label, faint chevron, a hairline above it; the detail
-opens below in an `AnimatedReveal`. Caller owns the state with `rememberSaveable`; TalkBack hears a button with
-"Expanded"/"Collapsed".
+opens below in an `AnimatedReveal`. With `supporting` the row reads as a list row (ink title over a muted line, two-line
+height); `trailing` sits before the chevron; `contentPadding` and `shape` fit a row that fills its card edge to edge.
+A press only tints. Home's "Which cards", the licence rows and Diagnostics are the same component. Caller owns the
+state with `rememberSaveable`; TalkBack hears a button with "Expanded"/"Collapsed", and `expandLabel` /
+`collapseLabel` name the action.
 
 **Chip.** `StatusChip`: 24dp, 4dp corners, tinted by tone, not interactive. Interactive chips share one shape
 (`ControlShape`, `Sizes.chip` 36dp, inside a 48dp target; solid ink when on, a quiet surface-2 chip when off, hairline-outlined in light): `SelectChip` picks one of a
 few values in place (role tab); `PickerChip` is a filter that opens a picker sheet, showing the current value and a
 down chevron (role dropdown; "on" means a non-default value, such as one card instead of all; long labels ellipsize).
 Put either in a `ChipRow`: horizontally scrolling, aligned to the gutter, edges fading where more chips hide. Spend's
-three filters are `PickerChip`s. Do not use Material `AssistChip` or `FilterChip`.
+filters are `PickerChip`s: period and card always, category and "How you paid" only while one is picked. Do not use Material `AssistChip` or `FilterChip`.
 
 **Segmented control** (`SegmentedControl`). Two to four named values of one setting in a surface-2 track (4dp
-corners); the selected value sits on a raised surface-4 block (2dp corners) that slides on a spring. Each segment is a 48dp tab. Used by Settings →
+corners); the selected value sits on a raised surface-4 block (2dp corners) that slides on a spring. Each segment is a 48dp tab;
+a press only tints the block's shape, and a change gives a tick. Used by Settings →
 Theme.
 
-**Settings** (the layout of the Settings screen). Six groups in this order, one card each, consistent rows:
-Appearance (Theme segmented control with a one-line caption that cross-fades per choice), SMS and privacy (Messages to
-review, the on-device promise), Data and sync (status row that cross-fades on change, "Check for updates" action row
-that swaps to its spinner; the result lands with `confirm()` / `reject()`), Cards (each credit card's statement day
-in words with "Estimated" or "Set by you"; tap opens the statement-day sheet), Advanced (a "Diagnostics" disclosure
-row; `AnimatedReveal` springs open billing-cycle confidence, sync versions and the on-device model, and the screen's
-entrance burst reopens so they rise in and the confidence bars fill; confidence appears nowhere else, D23), About
-(app name CardMaxxing and version, and Open-source licences: a sheet with one disclosure row per bundled font whose
-OFL text, read from `assets/licenses/fonts/`, springs open). About leads with the brand mark. Items below the reveal
-follow its height through the scaffold's `ListFold`.
+**Settings** (the layout of the Settings screen). Opened from Home, with a back button. Only what a cardholder would
+change, one card per group, in this order: Your messages (SMS access as it stands, opening Android's settings;
+"Messages we couldn't read" with a quiet count; "Your messages stay on this phone"), Bill dates (each credit
+card's date in words with "Estimated" or "Set by you"; tap opens the bill date sheet, "What day does this bill arrive?"; with no credit card, "Your
+credit cards show here once you add them or we find them in your bank SMS."), Notifications (on or off,
+opening Android's settings), Appearance (Theme segmented control),
+About (brand mark, app name and version; an "Update card info" row with when it was last checked, which shows busy
+("Checking…") when tapped and ends with a snackbar and `confirm()` / `reject()`; offline it says "You're
+offline. We'll check when you're connected.", and after a failure the row says "Couldn't check. Tap to try again."; Open-source licences, a sheet with one
+disclosure row per bundled font whose OFL text, read from `assets/licenses/fonts/`, springs open). Say "Checked",
+never "Up to date": later checks may have failed unseen. A failure says what to do, never the cause.
+In debug builds only, seven taps on the version row (snackbar "Diagnostics on"; kept until the app's process ends) add a
+"Diagnostics" disclosure at the bottom (`SettingsUiState.showDiagnostics`, P15):
+billing-cycle confidence (nowhere else, D23), versions and the on-device model. `AnimatedReveal` springs it open and
+the entrance burst reopens. Items below the reveal follow its height through the scaffold's `ListFold`.
+
+**Review** (screen title "Messages we couldn't read"; opened from Settings or from Home's "not counted" note, with a back
+button). It is optional and says so: "It's fine to leave them." No hero count, no stage or number of tries, and no reason,
+except "We couldn't tell which card or account this is for." Order: the privacy line, "You can help with these" (messages
+where a copy could help), "We'll keep trying" (the rest), "You chose not to send" ("Send after all"). A card shows the
+sender, what the message looks like ("Looks like a refund"), the time, the message, and "Skip" beside "Help us read it". A
+long message scrolls inside its card (at most 220dp tall). "Help us read it" only opens the copy; it sends nothing. The
+send sheet cannot be dismissed while it is sending.
 
 **Banner** (`Banner`). Tinted container (8dp corners), glyph (top-aligned with the first line of text, not centred on
 the block), optional title, body, one text action: beside the text, centred, while that costs the text no extra line;
 otherwise (font scale 1.3, long copy) under the text, its label lined up with the text (`ActionBesideOrBelow`,
-`ui/design/AdaptiveRow.kt`, which Benefits' unmatched-cards row and Cards' "Restore" also use). For queue counts, new cards,
-sync failures. Not dismissible by swipe; never for balance re-anchoring.
+`ui/design/AdaptiveRow.kt`, which Benefits' new-card row and
+"Mark a visit used" also use). For things the user can act on, such as a new card, SMS access or no connection, and data still on
+its way. Unread messages are not a banner. Not dismissible by swipe; never for balance re-anchoring.
 
 **SMS bubble** (`SmsBubble`, `MarkedSmsBubble`). A bank SMS drawn as a received message: surface 2, sender caption,
 body text; only synthetic examples or the user's own messages on the phone. `MarkedSmsBubble` adds accent-container
 highlights on the character ranges the app reads (amount, card digits, merchant, date); they sweep in left to right,
 one after another, as its `progress` lambda goes 0 → 1 (draw phase only; omit it for the settled state). Onboarding
 uses it for the SMS → transaction moment: marks sweep, a 2dp accent line draws down to the transaction row, the row
-rises in, then the "Worked out on this phone" caption fades in (`ui/onboarding/SmsTransform.kt`, filmstrip
+rises in, then the "No sign-up. No bank login." caption fades in (`ui/onboarding/SmsTransform.kt`, filmstrip
 `motion_onboarding_sms_transform`).
+
+**First run** (`ui/onboarding`, P13). Each page has one idea and one thing to do. It never shows how the app works
+(downloads, message formats, the phone's AI model, message counts) and has no step counter.
+
+1. *Welcome*: "Your cards, in one place", the SMS → transaction moment, "Get started".
+2. *SMS access*: "Your bank's texts do the work", two privacy points (`PointRow`: nothing is shared unless you say so;
+   your messages stay on this phone), "Allow SMS access" or "Continue without SMS". Only SMS is requested here. A refusal
+   shows a warning `Banner` on this page.
+3. *Without SMS*, only if chosen: what still works (cards added in the Cards tab), what stays empty, and that SMS access
+   can be turned on from Home later. "Open the app", with the SMS request as the secondary action.
+4. *Finding your spending*: the hero is the user's own money. While messages are being read only this month's figure is
+   shown ("Spent this month"), with words until there is one; once everything is read it may be the latest month found
+   ("Spent in August 2026"). A thin moving bar (`WorkingBar`) runs while more may turn up. Below it, the cards found so far
+   (up to four, `CardGlyph` rows). Never a zero for a figure not found yet. A low battery is mentioned only when it is what
+   blocks the start. "Start now" is available throughout; when everything is in, the title becomes "You're all set" and the
+   button "See my spending" (or "Open the app" when no spending was found). Notifications are an optional card here, with
+   their reason.
+
+Onboarding runs outside `AppShell`, so `OnboardingScreen` provides `LocalContentColor` (`onBackground`) itself.
 
 **Bottom sheet** (`CcBottomSheet`). Replaces dialogs for choices and confirmations; opens fully, no half state. Its
 whole look comes from `SheetSurface`: surface 1 with the raised-surface edge, `Radii.xl` (16dp) top corners, one drag
-handle (40x4dp, 2dp corners, outline at 50%, 12dp above and 8dp below; TalkBack "close sheet" action), over the sheet scrim
-(36% light, 70% dark). Its title, body and actions enter in turn as it opens. Top corners 16dp, handle 2dp corners. Inside, one
-of two layouts, both with a semantic-heading title (headlineSmall) and optional supporting text:
+handle (40x4dp, 2dp corners, outline at 50%, 12dp above and 8dp below), over the sheet scrim (36% light, 70% dark), at
+most 640dp wide. The surface reaches the bottom edge of the screen; `SheetSurface` pads the content above the navigation
+bar and the keyboard. The handle is a "Close sheet" button. TalkBack announces the sheet's title as the pane's name. Its
+title, body and actions enter in turn as it opens.
+
+Three forms:
+
+| Form | Open while | Used by |
+|---|---|---|
+| `CcBottomSheet(onDismiss, busy, content)` | composed | Spend's period, card, way of paying, category and category filter sheets |
+| `CcBottomSheet(visible, onDismiss, busy, content)` | `visible` | "Add a card", "Find a lounge", Settings' licences |
+| `CcBottomSheet(item, onDismiss, busy, content)` | `item` is not null | "Which card is this?" (Cards and Card detail), Review's send sheet, the bill date (Settings and Card detail) |
+
+- With `visible` or `item`, the sheet must stay composed (never inside an `if` or `?.let`): when it closes it keeps its
+  last content and slides away.
+- With the `onDismiss`-only form, content that finishes on its own closes through `LocalSheetClose`; removing the sheet
+  from composition makes it vanish in one frame.
+- While `busy`, a swipe, the scrim, the handle and Back do nothing.
+
+Inside, one of two layouts, both with a semantic-heading title (headlineSmall) and optional supporting text:
 
 - `SheetContent`: scrolling body, actions stacked full width at the bottom (primary first). A hairline marks the
-  actions only while body content is scrolled under them. Used for confirmations and forms (scrub preview, statement
-  day). The scrub preview shows `ScrubbedText` exactly as it would be sent, placeholders highlighted, before Send.
-  In Review's scrub sheet, tapping "Send scrubbed copy" is the consent: one tap, enabled as soon as the copy is
-  safe, no switch (D80; no screen adds a confirmation toggle or an "are you sure" step beyond the one action). A copy
-  the scrub check refuses shows why and offers only "Keep in review". While sending, a progress row opens under the
-  preview (`AnimatedReveal`) and the primary button shows its spinner; the result (sent, still unread, unreachable,
-  failed) then swaps in for the whole sheet with a popping glyph and `confirm()` or `reject()`.
-- `PickerSheetContent`: pick one from a list that may be long. A fixed `header` (a `SearchField`), a lazy list of
+  actions only while body content is scrolled under them. Used for confirmations and forms (Review's copy, the bill date). In Review, "Send this copy?" shows the copy
+  in readable words, with a tinted word where each detail was hidden, then what else is sent (the sender's name and the
+  type of message), "See the exact text" (the exact text that would be sent, stand-ins highlighted, `CheckedScrubbedText`)
+  and the original message. The user is asked to check for their name, because the rules can miss one. The safety check is
+  the shared scrub rules (`ScrubRules`, D68). Tapping "Send copy" is the consent: one tap, no switch (D80; no screen
+  adds a confirmation toggle or an "are you sure" step beyond the one action), and it covers one attempt only. "Not now"
+  closes it. A copy that fails the check is titled "We can't send this one" and offers only "Close". While sending, the primary button
+  shows its spinner; the result then swaps in for the whole sheet with a popping glyph and `confirm()` or `reject()`. Outcomes include the phone
+  having read the message itself ("we didn't send the copy"), the message having changed ("Have another look before
+  sending.") and the app already reading that message in the background ("Still reading this one", "Try again in a
+  moment."; neutral, nothing was sent). If the message was read or skipped while the copy was on its way, it says "This one
+  is already sorted" and that the copy may already have been sent. Only the exact text on screen can be sent, and only for that message. The
+  result never claims that nothing was sent and never promises an automatic retry: the app cannot tell the first and does
+  not do the second.
+- `PickerSheetContent`: pick one from a list that may be long. A fixed `header` (a `SearchField`), a lazy list (its last
+  row fades out at the bottom while there is more below; no hairline; no `animateContentSize`, which with a search field
+  in the header left the sheet's first frame blank) of
   `ChoiceRow`s (radio mark, tinted when selected) under optional `pickerGroupLabel`s, optional actions under a
   hairline. `holdHeight` keeps the sheet at full height while a search is active. Used by every picker (Spend period,
-  card, rail and category; the Cards mapping sheet). Spend's category sheet lists the catalog's categories (23 today)
-  in two groups: "Used before" (categories the user's spends and refunds already carry, most used first, ties A to
-  Z) then "Other categories" (A to Z by name), then "No category". The labels show only when both groups have rows.
+  card, way of paying, category and category filter; "Find a lounge"; "Which card is this?"; the first two steps of "Add a card"). Spend's category sheet lists the catalog's categories (25 today)
+  in two groups: "Your categories" (categories the user's spends and refunds already carry, most used first, ties A to
+  Z) then "More categories" (A to Z by name), then "Other". The labels show only when both groups have rows.
+  Category names on screen come from `Format.spendCategory`, which words some catalog names more plainly ("Phone and internet").
   The order comes from all spends, not the filtered ones, so it does not move with the filters. Categories have no
   glyphs; a category's colour in the breakdown is its place in the catalog list (a series slot: hue and tone, never repeated).
 
-Content that finishes on its own (a success view's "Done", an auto-close) closes the sheet through `LocalSheetClose`, so it slides down before its `onDismiss` runs; removing a sheet from composition makes it vanish in one frame. It is null in `SheetPreview`; fall back to the caller's dismiss.
+Content that finishes on its own (a success view's "Done", a choice) closes the sheet through `LocalSheetClose`, so it
+slides down before its `onDismiss` runs. It is null in `SheetPreview`; fall back to the caller's dismiss.
 
 Previews, screenshots and the gallery draw an open sheet in place with `SheetPreview(behind = { screen }) { ... }`,
 which uses the same `SheetSurface` and scrim; never hand-draw a sheet frame.
 
 **Buttons.** `PrimaryButton` (inverted ink, 4dp corners, 52dp, one per screen or sheet), `SecondaryButton` (surface 3
 in dark, white with a hairline in light, 4dp corners, 48dp), `TextAction` (accent SemiBold text), `IconAction` (48dp
-target, 8dp-cornered press area, with description). All are built on `clickable` (no Material buttons), so they get the press sink; primary and secondary
-add a tap haptic.
+target, 8dp-cornered press area, with description). All are built on `clickable` (no Material buttons), so they get the
+press sink; primary and secondary add a tap haptic, text and icon actions none. All take `enabled` and `loading`; all
+but `IconAction` count a double tap once (7.4). `IconAction` has a `badge` slot drawn over the icon, which sinks with
+it. Disabled: the primary button is a 12% ink fill with a muted label; the secondary button's fill and edge fade to 0.38
+with a muted label; text actions are 70%; rows, icons and switches are 0.38.
 
-**Inputs.** `SearchField` (48dp, 4dp corners, container colour, clear button). Other text fields: Material
+**Inputs.** `SearchField` (48dp, 4dp corners, container colour, clear button; an accent edge when focused, and the
+keyboard's Search key puts the keyboard away). Other text fields: Material
 `OutlinedTextField` with `shape = MaterialTheme.shapes.medium`.
 
 **Empty state** (`EmptyState` for a whole screen or section, `InlineEmpty` for one sentence in a section). A 56dp
 `MeterGlyph` that pops in (`MeterMood.Empty`: four dim bars, the outline at 40%; `MeterMood.Done` for "All caught up": the full mark,
 lit bar by bar), `titleLarge` title, one short sentence that says what will appear, at most one secondary action.
 
-**Copy.** Short, not verbose (owner, 2026-12-23): the fewest words that stay clear; no explanatory second sentence
-unless it prevents a mistake. Error states say "Nothing was lost." rather than explaining storage.
+**Copy.** See "Voice and wording" at the top.
 
 **Error state** (`ErrorState`). A 56dp `MeterGlyph(MeterMood.Error)` that pops in (dim bars, the top one red: the
-meter that stopped short), plain title, what happened and that nothing was lost, "Try again".
+meter that stopped short), plain title, one short sentence on what to do (or that nothing was lost), "Try again".
 
 **Skeleton** (`ScreenSkeleton`, `SkeletonRow`, `SkeletonLine`, `Modifier.skeleton()`). Every loading state. Shapes
-match the content they replace. No centred spinners; a spinner appears only inside a button that is working or a
-running `StepRow`.
+match the content they replace. No centred spinners; a spinner appears only inside a button or row that is working or a
+running `StepRow`. Work of unknown length shows `WorkingBar`, a thin slanted bar whose lit stretch moves back and forth
+(still when motion is reduced): Home while messages are being read, and onboarding.
 
 ## 9. Accessibility and performance rules
 
@@ -552,7 +828,7 @@ running `StepRow`.
 - Headings: `LargeTitle`, `SectionTitle` and sheet titles are semantic headings.
 - Amounts read naturally ("about ₹42,300", "plus ₹50"); progress exposes `progressBarRangeInfo`.
 - Check layouts at 360dp width and font scale 1.3 (the screenshot helper renders both). Text may wrap to two lines;
-  amounts never wrap (`softWrap = false`), so give them room.
+  amounts never wrap (`softWrap = false`) and scale down when short of room, so give them room.
 - UI state classes are immutable `data class`es of display strings and primitives; formatting happens in presenters,
   not in composition. Lists are `List` built once per state.
 - Every lazy item has a stable `key` and a `contentType`. Use `derivedStateOf` for scroll-derived flags.
@@ -572,8 +848,7 @@ JVM rendering with Roborazzi 1.82 on Robolectric 4.18 native graphics (SDK 37), 
   window is 360x800dp (`PHONE_QUALIFIERS`); a taller capture needs a taller window on the test method,
   `@Config(qualifiers = "w360dp-h<height>dp-xhdpi")`, and fails with that hint otherwise.
 - Blank guard: every image is checked (the written PNG when recording, an in-memory capture otherwise). A fully
-  transparent or single-colour image is rendered again from scratch, up to 3 times, then fails the test, so nobody
-  reviews a blank render.
+  transparent or single-colour image fails the test at once, with no second try, so nobody reviews a blank render.
 - A modal sheet opens in its own window, which a JVM capture misses: render sheets with `SheetPreview` (see
   "Bottom sheet").
 - Render: `cd app && ./gradlew :app:recordRoborazziDebug` (narrow with `--tests '*YourScreenshotTest*'`).
@@ -592,5 +867,5 @@ at their times (`120L to { …performTouchInput { up() } }`). The design system'
 `meter_step`). A screen agent adding motion of its own adds a test to its screen's screenshot class that
 calls `captureFilmstrip`, opens the strip and checks: nothing appears or vanishes between two frames (no pop), most of
 the travel happens early (decelerating), leaving is faster than entering, and the last frame equals the static render.
-Settings adds `settings_advanced_reveal`, `settings_sync_result` and `settings_theme_crossfade` in
+Settings adds `settings_advanced_reveal` (from a state with `showDiagnostics = true`), `settings_sync_result` and `settings_theme_crossfade` in
 `SettingsScreenshotTest`. Modal sheet windows cannot be captured; `sheet_open` animates `SheetSurface` with the same springs instead.

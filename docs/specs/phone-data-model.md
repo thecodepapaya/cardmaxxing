@@ -1465,9 +1465,13 @@ enum class ParseMode {
 
 enum class ConsentDecision { ALLOW, DENY, ASK_LATER }
 
-/** D42: decides whether a scrubbed preview may be sent. ASK_LATER queues the message with AWAITING_UPLOAD_CONSENT. */
+/**
+ * D42: decides whether the scrubbed preview of message [id] may be sent. ASK_LATER queues the message with
+ * AWAITING_UPLOAD_CONSENT. An approval is for one message and one exact text, never for another message that happens
+ * to scrub to the same text.
+ */
 fun interface UploadConsent {
-    suspend fun decide(preview: ScrubResult, senderKey: String, mode: ParseMode): ConsentDecision
+    suspend fun decide(id: RawSmsId, preview: ScrubResult, senderKey: String, mode: ParseMode): ConsentDecision
 }
 
 /**
@@ -1606,7 +1610,9 @@ data class DedupResult(
 /**
  * D35: one UPI payment can produce several SMS. Pure. Groups Spend, Refund and PaymentReceived events that share
  * (upiRef, event type, amount), upiRef non-null. Keeps one per group: an event on a CREDIT_CARD instrument if there is
- * one (UPI on a RuPay credit card is card spend), else the earliest by (occurredAt, id).
+ * one (UPI on a RuPay credit card is card spend), else the earliest by (occurredAt, id). Events on archived (hidden)
+ * instruments are kept only when the whole group is on archived ones: hidden instruments are left out of every total,
+ * so keeping the hidden copy would lose a payment that a visible account also reported.
  * Each removed event that carried balanceAfter is re-emitted as a BalanceUpdate with id "<removed id>#balance".
  */
 fun interface UpiDeduplicator {
@@ -1656,8 +1662,17 @@ fun instrumentKindOf(fundingSource: FundingSource, fields: ParsedFields): Instru
 3. **Likely event?** `EventDetector`. Not an event (OTPs, offers): ignored, nothing stored.
 4. **Store** the `RawSms` (status `PENDING`).
 5. **On-device LLM** if `availability()` is `AVAILABLE`; `DOWNLOADABLE` counts as unavailable for this message. Output passes `ExtractionGuard` or is discarded.
-6. **Backend templating** (not in `REPARSE`): `Scrubber` on the canonical text; the pipeline refuses to upload if the scrubbed text fails the shared scrubbed-text check ([scrub-check.md](scrub-check.md)); `UploadConsent` (`ASK_LATER` queues with `AWAITING_UPLOAD_CONSENT`); `TemplateBackend.requestTemplate`; `TemplateEngine.test` against the original. A pass stores the template as returned (normally status `candidate`, D55) with fresh local state and parses; a fail queues with `TEMPLATE_TEST_FAILED`.
+6. **Backend templating** (not in `REPARSE`): `Scrubber` on the canonical text; the pipeline refuses to upload if the scrubbed text fails the shared scrubbed-text check ([scrub-check.md](scrub-check.md)); `UploadConsent`, asked with the message id and the exact text that would be sent (`ASK_LATER` queues with `AWAITING_UPLOAD_CONSENT`); `TemplateBackend.requestTemplate`; `TemplateEngine.test` against the original. A pass stores the template as returned (normally status `candidate`, D55) with fresh local state and parses; a fail queues with `TEMPLATE_TEST_FAILED`.
 7. **Review queue** otherwise, with the matching `ReviewReason`.
+
+One message is worked on by one run at a time (arrival, inbox backfill, consent retry, re-parse or batch retry): a run that finds the message taken leaves it alone, and a consent retry then tells the user to try again in a moment. The backfill waits for the message instead, because its cursor would otherwise move past it for good.
+
+As a second guard, both saves are a compare-and-set in one transaction. A refused save writes nothing and the outcome is `Ignored(ALREADY_STORED)`:
+
+- **Queueing** is refused when, after this run read the message, it was parsed or dismissed, or the user declined to send it (`UPLOAD_DECLINED`). So a slow run never replaces a parsed payment with a review item, and never asks again after "Not now". The daily retry also skips a message declined since the batch listed it.
+- **Saving a parse** is refused when, after this run read the message, the user dismissed it or entered it by hand. A newer parse may replace an older one. A saved parse resolves whatever review item is open for the message, also one this run never saw.
+
+Dismissing a message ("Skip") resolves its review item, sets `DISMISSED` and deletes the events derived from it, in one transaction, so a parse that landed just before the tap is not counted. The `RawSms` stays stored.
 
 After a parse: `InstrumentResolver` (null result queues with `INSTRUMENT_UNKNOWN`), then `EventFactory`. Every parsed `RawSms` records the `ParserVersion` (`pipeline` = the app's parser code version, `templateSet` = the template dataset version held at the time) and `parsedBy`, and template matches update `TemplateLocalState.matched(receivedAt)`.
 

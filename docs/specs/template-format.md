@@ -232,7 +232,7 @@ All checked by the validator, rule T02 unless stated:
 4. The pattern must not match the empty string (rule T11).
 5. The pattern must compile (rule T03). Each implementation checks with its own engine: the Go validator with `regexp.Compile`, the Kotlin engine with `Pattern.compile`. A grammar-conforming pattern always compiles in both; this rule guards against implementation slips.
 
-The fixtures were checked on the JVM (OpenJDK 21) and in Go. Android's ICU-backed `java.util.regex` is the reason for the stricter rules above. The Kotlin engine should also run the fixtures in an instrumented test on a device or emulator, because Robolectric and plain JVM unit tests use the OpenJDK engine, not ICU.
+The fixtures were checked on the JVM (OpenJDK 21 and 25) and in Go. Android's ICU-backed `java.util.regex` is the reason for the stricter rules above. The Kotlin engine should also run the fixtures in an instrumented test on a device or emulator, because Robolectric and plain JVM unit tests use the OpenJDK engine, not ICU.
 
 ### 6.3 How a pattern is applied
 

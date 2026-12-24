@@ -2,7 +2,7 @@
 
 State of the project as of 2026-12-24, written so a new person or agent can pick it up without the chat history. It covers what the project is, what exists, how it got here (the owner's requests in order, with what was done about each), what was checked, and what is still open.
 
-For day-to-day rules and commands read [CLAUDE.md](CLAUDE.md). For the design read [docs/notes/architecture.md](docs/notes/architecture.md). For what is decided, proposed or open read [docs/notes/decisions.md](docs/notes/decisions.md) (D1 to D87, Q1, Q4, P1 to P4). This file summarises them; where they disagree, they win.
+For day-to-day rules and commands read [CLAUDE.md](CLAUDE.md). For the design read [docs/notes/architecture.md](docs/notes/architecture.md). For what is decided, proposed or open read [docs/notes/decisions.md](docs/notes/decisions.md) (D1 to D91, Q1, Q4 to Q15, P1 to P17). This file summarises them; where they disagree, they win.
 
 ## 1. What it is
 
@@ -13,7 +13,7 @@ A personal spend and card-benefits tracker for India, Android only, for one user
 - It works out benefits across cards (for example lounge visits left this month, by card and by the spend criteria that unlocked them).
 - A server keeps card rules current by scraping issuer documents nightly.
 
-The app is called CardMaxxing, package `dev.thecodepapaya.cardmaxxing`. The server side uses the same name. Only the repo folder keeps the old working name `cc_compare`.
+The app is called CardMaxxing, package `dev.thecodepapaya.cardmaxxing`. The server side uses the same name, and so does the repo folder.
 
 ## 2. Rules that must hold
 
@@ -66,7 +66,7 @@ Server LLM calls go through OpenRouter. The scraper signs each catalog snapshot 
 
 ## 6. History: what the owner asked and what was done
 
-Two working days: 2026-12-23 (121 commits) and 2026-12-24 (6 commits). The owner's words are quoted as typed.
+Two working days: 2026-12-23 (121 commits) and 2026-12-24 (7 commits). The owner's words are quoted as typed.
 
 ### Brainstorm and architecture
 
@@ -111,6 +111,12 @@ Two working days: 2026-12-23 (121 commits) and 2026-12-24 (6 commits). The owner
     - D86: every seeded rule's cited document was read for the category terms it uses. Two keys added because documents treat them differently: `tax` (out of `government`) and `tolls` (out of `transport`). Fifteen rules corrected. The scraper now keeps a category term it has no key for and sends the fact to review; before, the whole fact was dropped.
 19. "run the release build and emulator tests" and "then remoe the tools dir once done". Both passed (section 7); `.tools/` deleted.
 
+### Local development (2026-12-24)
+
+20. "started an emulator, add vscode config to launcht the app, and backend api and cron docker simultaneously and add a code level toggle to test on local port or run production". Done as `.vscode/`, `dev/` and `debugApiTarget` in `app/app/build.gradle.kts` (D88).
+21. "the project shoudl build with the latest toolchains installed on this machine, migrate". The Android build moved from the deleted `.tools/` to the machine's own JDK and SDK (D89).
+22. "I just checked the UI and flow, it looks like you are trying to explain the app to a user as if the user is an engineer"; "that's neither good ui nor an enjoyable app"; "the ux and ui nitty gritties are also not taken care of". Every screen's wording, structure and navigation was rewritten (D90, P11 to P17), and a polish pass on interaction details followed (D91). "get the coed changes done by the agents swarms right now and we test them later": written without building, then built and tested in an integration pass the same day. A fix round by three agents and a second integration pass followed (section 7).
+
 ## 7. What was checked, and what was not
 
 Last results, all on 2026-12-24 unless noted.
@@ -122,13 +128,15 @@ Last results, all on 2026-12-24 unless noted.
 | Seeds: build check, unit tests, double-load verify | pass, 25 categories |
 | Scraper: ruff, pytest | clean, 1,337 passed |
 | End-to-end (scraper → Postgres → API, fake model) | 42 of 42 |
-| Compose smoke test of the production stack | 80 checks pass (2026-12-23, after the rename; not re-run after the category work) |
-| Kotlin unit tests, lint, debug build, screenshots | 2,100 tests, 0 failed; lint 0 errors |
+| Compose smoke test of the production stack | pass (re-run 2026-12-24 after the dependency update and the toolchain move) |
+| Kotlin unit tests, lint, debug build, screenshots | after the UI rewrite, fix round and two rounds of independent review fixes: 2,220 tests, 0 failed, 1 skipped (PRODUCTION build only); lint 0 errors, 14 warnings; debug build passes; 525 screenshots (no blanks, harness retry removed); instrumented tests compile |
 | Release build | pass, with a throwaway catalog key and placeholder API URL |
-| Emulator tests (API 37) | 12 of 12 |
+| Emulator tests (API 37) | 12 of 12, before the toolchain migration and the UI rewrite; since then compiled, not re-run |
+| Debug app on an emulator (Android 17, local dev stack) | installs and cold-starts, no crash; only empty states seen (SMS-off empty Home) |
 
 Not verified:
 
+0. The UI rewrite of 2026-12-24 (screens, navigation, onboarding, adding a card, polish pass) has not been seen with data on a device, and haptics, TalkBack, 320dp width and font scale 2 are unchecked. No release build since. The independent review of the fix round is done and its findings are fixed.
 1. Nothing has run on a physical phone: motion and haptics, Gemini Nano, real SMS, themed and round icon.
 2. CI/CD has never run on GitHub; there is no remote.
 3. Deployment has never run on the real VM or under systemd.
@@ -138,9 +146,10 @@ Not verified:
 
 ## 8. Current state of the machine and repo
 
-- Branch `main`, working tree clean at the time of writing, no remote.
-- The Android toolchain is not installed. `.tools/` (JDK 21, Android SDK, Gradle cache, emulator, about 13 GB) was deleted on 2026-12-24 at the owner's request. Nothing can be built or tested for Android until it is reinstalled; ask the owner first. CLAUDE.md says how.
-- `dist/app-debug.apk` (gitignored) is the last debug build, for installing on the Pixel.
+- Branch `main`, no remote. Uncommitted work from 2026-12-24 is in the working tree: the dependency update, the toolchain migration, the local dev stack, the local/production switch, and the UI rewrite (built and unit-tested, not device-verified with data).
+- The Android build uses the tools installed on the machine: Android Studio's JDK 25, SDK platform 37.2, build-tools 36.1.0 (D89). The old project-local `.tools/` was deleted on 2026-12-24 at the owner's request. Gradle's cache is `~/.gradle`.
+- `dev/dev.sh` and `.vscode/` start the API, the scraper and the app on an emulator together (D88).
+- `dist/app-debug.apk` (gitignored) is the last debug build from the old toolchain, so it predates the UI rewrite. The current debug build is `app/app/build/outputs/apk/debug/app-debug.apk`.
 - Screenshots from the last run are in `app/app/build/outputs/roborazzi/` (build output, not tracked).
 - Docker Desktop was left running; old local images named `cardcatalog-*` may remain.
 
@@ -150,7 +159,7 @@ From [docs/notes/decisions.md](docs/notes/decisions.md) and the last sessions. T
 
 1. **Q1:** where the six-month clock for retiring unused templates lives. Working assumption: on the phone.
 2. **Q4:** whether Google's ML Kit GenAI library sends its own usage data. Not verified.
-3. **P1 to P4:** additions built without being asked, awaiting confirmation: the merchant categoriser, templates for more banks, lounge seed data, the end-to-end harness and contract checker.
+3. **P1 to P22:** done without being asked, awaiting confirmation. Additions built (P1 to P4): the merchant categoriser, templates for more banks, lounge seed data, the end-to-end harness and contract checker. Choices made during a dependency update (P5 to P7): the Go toolchain pin, the uv version pin, and the Dependabot limits on Postgres and Python. Choices behind the local dev setup and toolchain move (P8 to P10): how the local/production switch works, the dev stack's published credentials, and build-tools 36.1.0 with JDK 25. Choices behind the UI rewrite (P11 to P17): four tabs, Home's new order, onboarding, adding a card by hand, diagnostics in debug builds only, the level-meter rule, the consent wording. Unasked-for choices (P18 to P22): the card reveal, the lounge finder sheet, the category filter, three lines per card, the 21-day expected bill.
 4. **Three readings from the D86 audit:**
    - HDFC "Govt related" and Axis "Government Institutions" are read as covering tax.
    - HDFC Millennia's 1% rule keeps gift cards eligible, because its terms contradict themselves and the newer page was followed.
@@ -158,11 +167,12 @@ From [docs/notes/decisions.md](docs/notes/decisions.md) and the last sessions. T
 5. **VM deploy inputs:** Cloudflare, Nginx Proxy Manager proxy hosts, VM secrets. Runbook: [deploy/README.md](deploy/README.md).
 6. **GitHub remote and deploy secrets**, for the first CI/CD run. Name the repo `cardmaxxing` so the image paths match.
 7. **Pixel 10 install** and a check of templates against the real inbox.
-8. **Whether to rename the repo folder** `cc_compare`.
-9. **Go module path** `thecodepapaya.dev/cardmaxxing/...` was chosen without asking; change it if wanted.
+8. **Go module path** `thecodepapaya.dev/cardmaxxing/...` was chosen without asking; change it if wanted.
+9. **Q5 to Q13 and Q15:** questions from the UI rewrite (scan order, notifications, undo, card year, catalog size, reminders, last-month comparison, sending rules, segmented control contrast). Listed in [docs/notes/decisions.md](docs/notes/decisions.md) under "Open questions".
 
 ## 10. Known leftovers
 
+0. The UI rewrite is built and unit-tested, but not device-verified with data and the fix round's independent review not finished: finish it, try it with real or synthetic SMS on an emulator, and re-run the 12 emulator tests. Known mismatches are listed in ui-design.md, "Voice and wording".
 1. Settings and Cards have no hero; their signature is slant ticks and card faces only.
 2. Very long card names shorten in Spend at large font size (digits are never cut).
 3. Unlit level-meter bars are faint in the light theme.
@@ -176,6 +186,6 @@ From [docs/notes/decisions.md](docs/notes/decisions.md) and the last sessions. T
 
 1. Read [CLAUDE.md](CLAUDE.md), then [docs/notes/README.md](docs/notes/README.md).
 2. Server work needs Docker, Go and uv; `make help` lists targets.
-3. App work needs the toolchain reinstalled first (ask the owner).
+3. App work needs Android Studio with SDK platform 37.2 and build-tools 36.1.0; `dev/dev.sh all` runs everything on an emulator.
 4. Change the spec before the code, and run `tools/spec-check`.
 5. Raise section 9 with the owner.
