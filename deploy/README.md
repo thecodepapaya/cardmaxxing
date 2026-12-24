@@ -17,6 +17,10 @@ phone ──https──> Cloudflare ──https──> Nginx Proxy Manager (alre
 
 Contents: [Files](#files) · [Commands](#commands) · [First deploy](#first-deploy) · [Review page login](#review-page-login) · [Nginx Proxy Manager](#nginx-proxy-manager) · [Cloudflare](#cloudflare) · [Origin lock-down](#origin-lock-down) · [Operations](#operations) · [Secret rotation](#secret-rotation) · [Production checklist](#production-checklist)
 
+## Local development (not this stack)
+
+To run the backend on your own machine for the emulator, use the separate dev stack, [dev/README.md](../dev/README.md). Everything else in this file is about production.
+
 ## Files
 
 | Path | What |
@@ -68,7 +72,7 @@ The VM already runs Docker and NPM. Shape assumption: Ampere A1, 1 OCPU, 6 GB RA
 5. **Secrets:** `OPENROUTER_API_KEY=... deploy/scripts/init-secrets.sh` (or run it with no variable and type the key when asked). Add `REVIEW_PASSWORD=...` (16 characters or more) to choose the review password now instead of the default.
    - It creates the five secret files: directory mode 0700, files 0640, group = your primary group. `review_password` gets the committed default unless `REVIEW_PASSWORD` is set ([Review page login](#review-page-login)).
    - It writes that group id to `deploy/.env` as `SECRETS_GID`. The containers get it as a supplementary group, so their non-root users can read the files.
-   - It prints the snapshot **public** key. Build the app with `-PccCatalogKeys='<key id>=<public key>'` and `-PccAppToken="$(cat deploy/secrets/app_token)"`.
+   - It prints the snapshot **public** key. Build the app with `-PccCatalogKeys='<key id>=<public key>'` and `-PccAppToken="$(cat deploy/secrets/app_token)"`. A debug build uses them only with `debugApiTarget` set to `PRODUCTION` ([app/README.md](../app/README.md#local-or-production)).
 6. **Start:** `make up`. On first start the API applies migrations and the seeds baked into its image. Check with `make status`. It shows `catalog: empty` and `no nightly run` until the first nightly run, which is expected.
 7. **Proxy:** set up the two NPM proxy hosts ([below](#nginx-proxy-manager)). Then do [Cloudflare](#cloudflare) and [Origin lock-down](#origin-lock-down).
 8. **First catalog:** `make nightly`, or wait for 03:00 IST. Then `make status` should say OK. Open `https://$REVIEW_HOST` (user `owner`, password in `deploy/secrets/review_password`, by default `cardmaxxing-review-default`) and confirm the seeded lounges on **Seeded**.
@@ -275,7 +279,7 @@ Each secret is a file in `deploy/secrets/`. Services read their secrets at start
 - [ ] NPM: two proxy hosts with the settings above, and an origin certificate.
 - [ ] VM: `bootstrap-vm.sh`, `deploy/.env`, `init-secrets.sh` (OpenRouter key), `make up`.
 - [ ] Review page: replace the committed default password before the repo is public ([Review page login](#review-page-login)).
-- [ ] App build: `ccApiBaseUrl=https://$API_HOST`, `ccAppToken`, `ccCatalogKeys` with the printed public key.
+- [ ] App build: `ccApiBaseUrl=https://$API_HOST`, `ccAppToken`, `ccCatalogKeys` with the printed public key; for a debug build also `debugApiTarget = ApiTarget.PRODUCTION` in `app/app/build.gradle.kts`.
 - [ ] GitHub, for CD:
   - secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, optionally `DEPLOY_PORT`;
   - variable `DEPLOY_PATH`;

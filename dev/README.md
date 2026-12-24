@@ -1,0 +1,40 @@
+# Local dev stack
+
+The backend on this machine for the app on the emulator. **Not production**: the repo-root `compose.yaml` is
+production; this is `dev/compose.yaml`, Compose project `cardmaxxing-dev`, with its own images, network and database
+volume. It never reads `deploy/.env` or `deploy/secrets/`, and every credential in it is a published development value.
+
+| Command | VS Code task (Terminal > Run Task) |
+|---|---|
+| `dev/dev.sh all` | `dev: start everything` |
+| `dev/dev.sh up` | `backend: start` |
+| `dev/dev.sh scrape` (or `run-scraper`) | `scraper: run once` |
+| `dev/dev.sh status` | `dev: status` |
+| `dev/dev.sh logs [service]` | `dev: logs` |
+| `dev/dev.sh app-build` | `app: build` |
+| `dev/dev.sh app-run` | `app: build, install and launch` |
+| `dev/dev.sh app-install` | `app: install and launch` |
+| `dev/dev.sh app-logs` | no task; the F5 configurations "App only" and "Everything" show it |
+| `dev/dev.sh app-reset` | `app: erase data and relaunch` |
+| `dev/dev.sh stop` | `dev: stop` (keeps the database) |
+| `dev/dev.sh down` | `dev: stop and delete the dev database` |
+
+In VS Code, **Run and Debug > "Everything (API + scraper + app)" > F5** starts the API, one scraper run and the app
+build together, installs and opens the app, then shows the API and app logs. It runs commands only: there is no
+Kotlin debugger (for breakpoints, use Android Studio's "Attach Debugger to Android Process"). Stopping the session
+stops the log terminals, not the containers.
+
+- API: `http://127.0.0.1:8080` (`http://10.0.2.2:8080` from the emulator). Review page: `http://127.0.0.1:8081`,
+  user `owner`, password `local-dev-review`.
+- The scraper is the nightly pipeline run once, on demand. It uses `tools/fake-openrouter` and the synthetic documents
+  in `tests/e2e/fixtures`; every seeded real-issuer source is switched off first. Snapshots are signed with the
+  published test key, which only debug builds that target `LOCAL` accept.
+- Needs Docker; the app commands also need an emulator that is already running (`dev/android-env.sh` finds the JDK
+  and SDK; `ANDROID_SERIAL` picks a device).
+- With several emulators the first ready one is used. A physical phone is used only when `ANDROID_SERIAL` is set, and
+  with a `LOCAL` build it cannot reach `10.0.2.2`.
+- `down` deletes the database, so snapshot numbers start again: run `app-reset`, or the app ignores the new ones.
+- Ports 8080 and 8081 are also the defaults of `make api-run`. To run both, give that one other ports
+  (`PUBLIC_ADDR=:18080 INTERNAL_ADDR=127.0.0.1:18081`). `make db-up` (port 5432), `tests/e2e/run.sh` and
+  `make smoke` (random ports) do not clash.
+- Local or production API: `debugApiTarget` in `app/app/build.gradle.kts` (see `app/README.md`).

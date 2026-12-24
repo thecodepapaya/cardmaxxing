@@ -6,6 +6,7 @@ on:
       - "api/**"
       - "scraper/**"
       - "app/**"
+      - "dev/**"
       - "db/**"
       - "docs/specs/**"
       - "tools/**"
@@ -16,6 +17,7 @@ on:
       - "api/**"
       - "scraper/**"
       - "app/**"
+      - "dev/**"
       - "db/**"
       - "docs/specs/**"
       - "tools/**"
@@ -65,7 +67,7 @@ jobs:
           out() { if has '^__ALL__$' || has '^(db|docs/specs|\.github/workflows/ci\.yml)/?' || has "$2"; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
           out api '^api/'
           out scraper '^scraper/'
-          out app '^app/'
+          out app '^(app|dev)/'
           out contracts '^tools/'
           out seeds '^db/seeds/'
           out e2e '^(tests|tools)/'
@@ -145,6 +147,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v10.4.2
         with:
+          version: "0.14.0" # same as deploy/scraper.Dockerfile
           enable-cache: true
           cache-dependency-glob: scraper/uv.lock
           python-version: "3.12"
@@ -169,7 +172,7 @@ jobs:
       - uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
       - uses: android-actions/setup-android@v4.0.4
       - uses: gradle/actions/setup-gradle@v6.5.0
         with:
@@ -260,6 +263,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v10.4.2
         with:
+          version: "0.14.0" # same as deploy/scraper.Dockerfile
           enable-cache: true
           cache-dependency-glob: scraper/uv.lock
           python-version: "3.12"
@@ -289,6 +293,7 @@ jobs:
           cache-dependency-path: api/go.sum
       - uses: astral-sh/setup-uv@v10.4.2
         with:
+          version: "0.14.0" # same as deploy/scraper.Dockerfile
           enable-cache: true
           cache-dependency-glob: scraper/uv.lock
           python-version: "3.12"

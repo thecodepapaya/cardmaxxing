@@ -1,0 +1,118 @@
+{
+  // Every task runs dev/dev.sh, so each works the same from a shell. The backend is the local dev stack
+  // (dev/compose.yaml, project cardmaxxing-dev), never production.
+  // Local or production API: debugApiTarget at the top of app/app/build.gradle.kts.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "dev: start everything",
+      "detail": "API + Postgres, one scraper run and the app build together, then install and launch on the emulator",
+      "dependsOn": ["dev: prepare", "app: install and launch"],
+      "dependsOrder": "sequence",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "dev: prepare",
+      "detail": "Backend with one scraper run, and the app build, in parallel",
+      "dependsOn": ["scraper: run once", "app: build"],
+      "dependsOrder": "parallel",
+      "hide": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "backend: start",
+      "detail": "Postgres and the API on http://127.0.0.1:8080 (review page on 8081)",
+      "type": "shell",
+      "command": "${workspaceFolder}/dev/dev.sh",
+      "args": ["up"],
+      "presentation": { "panel": "dedicated", "group": "dev" },
+      "problemMatcher": []
+    },
+    {
+      "label": "scraper: run once",
+      "detail": "One run of the nightly scraper container (starts the backend if needed; fake model, synthetic documents)",
+      "type": "shell",
+      "command": "${workspaceFolder}/dev/dev.sh",
+      "args": ["scrape"],
+      "presentation": { "panel": "dedicated", "group": "dev" },
+      "problemMatcher": []
+    },
+    {
+      "label": "app: build",
+      "detail": "Debug APK",
+      "type": "shell",
+      "command": "${workspaceFolder}/dev/dev.sh",
+      "args": ["app-build"],
+      "presentation": { "panel": "dedicated", "group": "dev" },
+      "problemMatcher": []
+    },
+    {
+      "label": "app: install and launch",
+      "detail": "gradlew :app:installDebug (quick after app: build) on the running emulator, then open the app",
+      "type": "shell",
+      "command": "${workspaceFolder}/dev/dev.sh",
+      "args": ["app-install"],
+      "presentation": { "panel": "dedicated", "group": "dev" },
+      "problemMatcher": []
+    },
+    {
+      "label": "app: build, install and launch",
+      "type": "shell",
+      "command": "${workspaceFolder}/dev/dev.sh",
+      "args": ["app-run"],
+      "presentation": { "panel": "dedicated", "group": "dev" },
+      "problemMatcher": []
+    },
+    {
+      "label": "app: erase data and relaunch",
+      "detail": "After switching local/production or deleting the dev database",
+      "type": "shell",
+      "command": "${workspaceFolder}/dev/dev.sh",
+      "args": ["app-reset"],
+      "presentation": { "panel": "dedicated", "group": "dev" },
+      "problemMatcher": []
+    },
+    {
+      "label": "dev: status",
+      "detail": "Containers, API health and newest catalog snapshot",
+      "type": "shell",
+      "command": "${workspaceFolder}/dev/dev.sh",
+      "args": ["status"],
+      "presentation": { "panel": "dedicated", "group": "dev" },
+      "problemMatcher": []
+    },
+    {
+      "label": "dev: logs",
+      "detail": "Follow the backend's logs (runs until you end the task)",
+      "type": "shell",
+      "command": "${workspaceFolder}/dev/dev.sh",
+      "args": ["logs"],
+      "isBackground": true,
+      "presentation": { "panel": "dedicated", "group": "dev" },
+      // Background with nothing to wait for: ready at the first output line, so a task that depends on it does not hang.
+      "problemMatcher": {
+        "pattern": { "regexp": "^(dev\\.sh): (.*)$", "file": 1, "message": 2 },
+        "background": { "activeOnStart": true, "beginsPattern": ".", "endsPattern": "." }
+      }
+    },
+    {
+      "label": "dev: stop",
+      "detail": "Stop and remove the dev containers; the dev database is kept",
+      "type": "shell",
+      "command": "${workspaceFolder}/dev/dev.sh",
+      "args": ["stop"],
+      "presentation": { "panel": "dedicated", "group": "dev" },
+      "problemMatcher": []
+    },
+    {
+      "label": "dev: stop and delete the dev database",
+      "detail": "Teardown: remove the dev containers, network and database",
+      "type": "shell",
+      "command": "${workspaceFolder}/dev/dev.sh",
+      "args": ["down"],
+      "presentation": { "panel": "dedicated", "group": "dev" },
+      "problemMatcher": []
+    }
+  ]
+}

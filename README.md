@@ -21,6 +21,7 @@ Design notes are in `docs/notes/`; binding contracts between components are in `
 | `db/` | Postgres migrations and seeds (both applied by the API at startup) |
 | `compose.yaml` | Production Compose entry point (includes `deploy/docker-compose.yml`) |
 | `deploy/` | Production deploy: Compose stack, Dockerfiles, runbook and checklist (`deploy/README.md`), scripts (secrets, deploy with rollback, nightly, backup, restore, status, smoke), systemd timer |
+| `dev/` | Local development stack (`compose.yaml`) and `dev.sh`, which the VS Code tasks call |
 | `tools/` | Go tools: `spec-check` (checks specs, fixtures, migrations and seeds against each other) and `fake-openrouter` (canned model replies for tests and the smoke test) |
 | `tests/` | End-to-end test (`tests/e2e/run.sh`: throwaway Postgres, fake model servers, the API and the scraper) |
 | `.github/` | CI, CD and Dependabot; see `.github/README.md` |
@@ -29,7 +30,9 @@ Design notes are in `docs/notes/`; binding contracts between components are in `
 
 ## Run locally
 
-Tools: Go 1.27, uv (Python 3.12), Docker, and for the app JDK 21 plus the Android SDK, by default looked for in `.tools/` (not kept in the repo; set `JAVA_HOME` and `ANDROID_HOME` to use others) (the Makefile sets it up for Gradle).
+Tools: Go 1.27, uv (Python 3.12), Docker, and for the app Android Studio (its bundled JDK 25) with SDK platform 37.2 and build-tools 36.1.0. The Makefile finds them in the standard places (`dev/android-env.sh`); `JAVA_HOME` and `ANDROID_HOME` override.
+
+The quickest way to run everything: start an emulator, then `dev/dev.sh all`, or F5 in VS Code ("Everything (API + scraper + app)"). It starts the API and Postgres in Docker, runs the scraper once against a fake model, and builds, installs and opens the app; `dev/dev.sh stop` stops it; `dev/dev.sh down` also deletes the dev database. Details: [dev/README.md](dev/README.md) (stack and commands), [app/README.md](app/README.md#local-or-production) (local or production API). The steps below run each part by hand instead.
 
 Start a throwaway database and export settings (the variables are in `docs/specs/server-interfaces.md` section 2; `deploy/scripts/gen-signing-key.sh` makes the key pair). `APP_TOKEN` and `SNAPSHOT_PUBLIC_KEY` have no default and are empty in the example file: set them yourself (`openssl rand -hex 24` for the token, `make keygen KEY_ID=dev-1` for the keys) or the API refuses to start. Every secret can also come from a file through `<NAME>_FILE`.
 

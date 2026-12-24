@@ -1,8 +1,6 @@
 # Top-level build/test/run targets. Run `make help`.
-JAVA_HOME      ?= $(CURDIR)/.tools/jdk/Contents/Home
-ANDROID_HOME   ?= $(CURDIR)/.tools/android-sdk
-GRADLE_USER_HOME ?= $(CURDIR)/.tools/gradle-home
-GRADLE_ENV     = JAVA_HOME=$(JAVA_HOME) ANDROID_HOME=$(ANDROID_HOME) GRADLE_USER_HOME=$(GRADLE_USER_HOME) PATH=$(JAVA_HOME)/bin:$$PATH
+# JAVA_HOME and ANDROID_HOME: from the environment, else Android Studio's JDK and the standard SDK location.
+ANDROID_ENV    = . ./dev/android-env.sh
 COMPOSE        = docker compose
 VCS_REF        ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 IMAGE_LABEL_ARGS = --build-arg VCS_REF=$(VCS_REF)
@@ -36,17 +34,17 @@ scraper-test:
 scraper-run:                              ## one nightly pipeline run against $$DATABASE_URL
 	cd scraper && uv run scraper run
 
-# ---- Android app (project-local JDK/SDK in .tools) ----
+# ---- Android app (the JDK and SDK installed on this machine: dev/android-env.sh) ----
 app-build:
-	cd app && $(GRADLE_ENV) ./gradlew assembleDebug
+	$(ANDROID_ENV) && cd app && ./gradlew assembleDebug
 app-test:
-	cd app && $(GRADLE_ENV) ./gradlew test
+	$(ANDROID_ENV) && cd app && ./gradlew test
 
 # ---- Local database for development ----
 db-up:                                    ## throwaway Postgres on localhost:5432 (user app, password dev, db catalog)
 	docker run -d --name cardmaxxing-dev-db -p 127.0.0.1:5432:5432 -e POSTGRES_USER=app -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=catalog postgres:18-alpine
 db-down:
-	-docker rm -f cardmaxxing-dev-db
+	-docker rm -f -v cardmaxxing-dev-db
 
 # The API applies SEEDS_DIR/*.sql only (no subdirectories). The seed SQL is generated
 # at the top level of db/seeds (db/seeds/README.md); this exports exactly the files the

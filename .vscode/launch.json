@@ -1,0 +1,57 @@
+{
+  // F5 on "Everything" starts the API, one scraper run and the app, then follows the API and app logs.
+  // Stopping the session only stops the logs; run the task "dev: stop" to stop the containers.
+  // "node-terminal" is VS Code's built-in way to run a command from the Run view; no extension is needed.
+  // Kotlin breakpoints need Android Studio (Attach Debugger to Android Process).
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Backend only (API + Postgres)",
+      "type": "node-terminal",
+      "request": "launch",
+      "preLaunchTask": "backend: start",
+      "command": "dev/dev.sh api-logs",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Scraper only (one nightly run)",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "dev/dev.sh scrape",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "App only (emulator)",
+      "type": "node-terminal",
+      "request": "launch",
+      "preLaunchTask": "app: build, install and launch",
+      "command": "dev/dev.sh app-logs",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "API log",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "dev/dev.sh api-logs",
+      "cwd": "${workspaceFolder}",
+      "presentation": { "hidden": true }
+    },
+    {
+      "name": "App log",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "dev/dev.sh app-logs",
+      "cwd": "${workspaceFolder}",
+      "presentation": { "hidden": true }
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Everything (API + scraper + app)",
+      "preLaunchTask": "dev: start everything",
+      "configurations": ["API log", "App log"],
+      "stopAll": true,
+      "presentation": { "order": 1 }
+    }
+  ]
+}

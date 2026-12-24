@@ -14,7 +14,9 @@ services:
     volumes:
       - ./smoke/npm-standin.conf:/etc/nginx/conf.d/default.conf:ro
     ports:
-      - "127.0.0.1:${NPM_STANDIN_PORT:?}:80"
+      # smoke.sh always sets the port. The default is for dev/compose.yaml, which extends the two fakes below:
+      # Compose interpolates this whole file for that.
+      - "127.0.0.1:${NPM_STANDIN_PORT:-0}:80"
     depends_on:
       api:
         condition: service_healthy

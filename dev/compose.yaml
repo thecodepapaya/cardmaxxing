@@ -1,0 +1,144 @@
+# LOCAL DEVELOPMENT stack for the app on the emulator. Not production: that is the repo-root compose.yaml.
+# Start and stop it through dev/dev.sh (or the VS Code tasks), which always passes this file and this project name.
+#
+# Its own project (cardmaxxing-dev), images (cardmaxxing-dev-*), volume and network, so nothing here can start,
+# replace or delete production state. It sits in its own directory so that Compose never reads deploy/.env, and it
+# reads nothing from deploy/secrets. Every credential below is a published development value, not a secret.
+#
+#   api       127.0.0.1:8080 public API (http://10.0.2.2:8080 from the emulator), 127.0.0.1:8081 review page
+#   scraper   the nightly pipeline, one run at a time (profile "jobs", as in production)
+#   fake-openrouter, fake-openrouter-api, docs   canned model replies and synthetic issuer documents
+#             (deploy/compose.smoke.yml, tests/e2e/fixtures): no real model, no real issuer
+#   synthetic-sources   turns every seeded real-issuer source off and adds the synthetic ones; the scraper cannot
+#             start before it has succeeded
+#
+# APP_TOKEN, SNAPSHOT_KEY_ID, SNAPSHOT_PUBLIC_KEY and the API port are what a debug build with the LOCAL toggle has
+# built in (app/app/build.gradle.kts); LocalStackContractTest fails when the two differ.
+name: cardmaxxing-dev
+
+services:
+  db:
+    image: postgres:18.7-alpine3.25@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: catalog
+      TZ: UTC
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d catalog"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+    networks: [egress]
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/api.Dockerfile
+    image: cardmaxxing-dev-api:latest
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+      fake-openrouter-api:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://app:dev@db:5432/catalog?sslmode=disable
+      PUBLIC_ADDR: ":8080"
+      INTERNAL_ADDR: ":8081"
+      APP_TOKEN: cardmaxxing-local-dev-app-token-not-a-secret
+      OPENROUTER_API_KEY: fake-key-for-local-dev-only
+      OPENROUTER_BASE_URL: http://fake-openrouter-api:9000
+      # The published test key pair: docs/specs/fixtures/catalog/test-signing-key.json.
+      SNAPSHOT_KEY_ID: test-2026-01
+      SNAPSHOT_PUBLIC_KEY: rfL/sxersEFvXr6Kdoo4YglODHBHcsRXqV9ZWrHLEbE=
+      REVIEW_USER: owner
+      REVIEW_PASSWORD: local-dev-review
+      LOG_LEVEL: debug
+    # Loopback only. The emulator's 10.0.2.2 is this machine's loopback.
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8081"
+    healthcheck:
+      test: ["CMD", "/app/server", "healthcheck"]
+      interval: 30s         # each check is a line in the API log
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+      start_interval: 1s
+    networks: [egress]
+
+  synthetic-sources:
+    image: postgres:18.7-alpine3.25@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    depends_on:
+      api:
+        condition: service_healthy   # migrations and seeds are in
+    environment:
+      PGHOST: db
+      PGUSER: app
+      PGPASSWORD: dev
+      PGDATABASE: catalog
+    volumes:
+      - ../tests/e2e/fixtures/e2e_seed.sql:/e2e_seed.sql:ro
+    tmpfs: [/var/lib/postgresql]   # client only; without this the image would leave an anonymous volume
+    entrypoint: ["/bin/sh", "-euc"]
+    # The seed file first turns every source off, on a repeat run the synthetic ones too: turn those back on.
+    command:
+      - |
+        { sed 's#{{DOCS_BASE_URL}}#http://docs:8000#g' /e2e_seed.sql
+          echo "UPDATE sources SET active = true WHERE url LIKE 'http://docs:8000/%';"
+        } | psql -v ON_ERROR_STOP=1 --single-transaction -q
+    networks: [egress]
+
+  scraper:
+    profiles: ["jobs"]
+    build:
+      context: ..
+      dockerfile: deploy/scraper.Dockerfile
+    image: cardmaxxing-dev-scraper:latest
+    init: true
+    depends_on:
+      synthetic-sources:
+        condition: service_completed_successfully
+      fake-openrouter:
+        condition: service_healthy
+      docs:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://app:dev@db:5432/catalog?sslmode=disable
+      OPENROUTER_API_KEY: fake-key-for-local-dev-only
+      OPENROUTER_BASE_URL: http://fake-openrouter:9000
+      # The PUBLISHED test signing key (docs/specs/fixtures/catalog/test-signing-key.json). Release builds refuse it.
+      SNAPSHOT_SIGNING_KEY: 6znYwnJCF3qOklbfqgPPRZ3tb8Lf2c1OZuTWEHaHj0c=
+      SNAPSHOT_KEY_ID: test-2026-01
+      LOG_LEVEL: info
+      HOME: /tmp
+    tmpfs: ["/tmp:mode=1777"]
+    networks: [egress]
+    command: ["run"]
+
+  fake-openrouter:
+    extends:
+      file: ../deploy/compose.smoke.yml
+      service: fake-openrouter
+
+  # The same fake with the API's canned template (tests/e2e/fixtures/model/api) for POST /v1/templates/generate.
+  fake-openrouter-api:
+    extends:
+      file: ../deploy/compose.smoke.yml
+      service: fake-openrouter
+    volumes:
+      - ../tests/e2e/fixtures/model/api:/responses:ro
+
+  docs:
+    extends:
+      file: ../deploy/compose.smoke.yml
+      service: docs
+
+networks:
+  egress: {}
+
+volumes:
+  pgdata:
