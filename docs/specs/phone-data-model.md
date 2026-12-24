@@ -1671,16 +1671,19 @@ fun instrumentKindOf(fundingSource: FundingSource, fields: ParsedFields): Instru
 6. **Backend templating** (not in `REPARSE`): `Scrubber` on the canonical text; the pipeline refuses to upload if the scrubbed text fails the shared scrubbed-text check ([scrub-check.md](scrub-check.md)); `UploadConsent`, asked with the message id and the exact text that would be sent (`ASK_LATER` queues with `AWAITING_UPLOAD_CONSENT`); `TemplateBackend.requestTemplate`; `TemplateEngine.test` against the original. A pass stores the template as returned (normally status `candidate`, D55) with fresh local state and parses; a fail queues with `TEMPLATE_TEST_FAILED`.
 7. **Review queue** otherwise, with the matching `ReviewReason`.
 
-One message is worked on by one run at a time (arrival, inbox backfill, consent retry, re-parse or batch retry): a run that finds the message taken leaves it alone, and a consent retry then tells the user to try again in a moment. An arrival that finds it taken also schedules a batch run, because the other run may fail before it stores the message. The backfill waits for the message instead of moving its cursor past it.
+One message is worked on by one run at a time (arrival, inbox backfill, consent retry, re-parse or batch retry): a run that finds the message taken leaves it alone, and a consent retry then tells the user to try again in a moment. An arrival that finds it taken also schedules a batch run, because the other run may fail before it stores the message. So does an arrival that was queued without the on-device model having tried it (step 5: not available, or no answer in time). The backfill waits for the message instead of moving its cursor past it.
 
 **A message that fails during the inbox backfill is tried again.** Raw SMS is what everything is rebuilt from, so an error before step 4 must not drop one:
 
 - The run goes on with the next message and saves the failed inbox row in a list of waiting rows: row id, counted attempts and when the last one was counted (nothing from the message, in the `sms_backfill` preferences, section 10a). The next run, from the import's own retry, "Try again" or the daily batch, first reads new rows and then tries each waiting row again, the least recently tried first.
-- A failed try counts as an attempt only if the same run also stored something (`Parsed` or `Queued`; `Ignored` proves nothing about writing), and at most once per row in 24 hours. After 3 counted attempts the row is given up. So an outage, however long, gives up nothing, and one bad message cannot hold up the import. While nothing new is stored, a bad row just keeps waiting.
+- A failed try counts as an attempt only if storing works, and at most once per row in 24 hours (a last attempt in the future, after the clock was set back, does not count as recent). After 3 counted attempts the row is given up.
+- Storing works if the run stored something (`Parsed` or `Queued`; `Ignored` proves nothing about writing) or the **storage check** passes: a row (`storage_check`) is written to `sync_state` in the encrypted database and deleted again. The check runs after 10 failures with nothing stored in between, when a failing row no longer fits on the list, and at the end of a run that had failures and stored nothing. The last check in a run decides.
+- So an outage gives up nothing, because the check fails too, and bad messages cannot hold up the import for good, however many there are: the check passes, the run goes on past them, and they are given up after three days with a run.
 - Given-up messages are counted. The setup screen and Settings say how many there were.
-- A run stops after 10 failures with nothing stored in between. The rest of the inbox is left for the next run.
-- At most 100 rows wait. When the list is full, the run stops before the next row that fails, so the cursor never passes a row that is not on the list.
-- The import's worker retries 3 times with growing delays (from 1 minute), then leaves the rest to the daily batch. It starts a charging batch only when something was stored or nothing is waiting.
+- A run stops when the storage check fails. The rest of the inbox is left for the next run.
+- At most 1,000 rows wait. When the list is full, reading new rows stops before the next one that fails, so the cursor never passes a row that is not on the list. The waiting rows are still tried, and those given up make room for the next run.
+- An inbox that cannot be read (the provider gives no cursor) is a failed run, tried again later. A waiting row is dropped as deleted only when the inbox was read and the row is not in it.
+- The import's worker retries 3 times with growing delays (from 1 minute), then leaves the rest to the daily batch. Runs that only waited for the card list or for the database to open are not counted. It starts a charging batch only when something was stored or nothing is waiting.
 - While a failed message waits, the backfill is not finished and setup does not show it as done.
 - A catalog that adds a sender rescans the whole inbox, given-up messages included.
 - One backfill runs at a time.
@@ -1773,7 +1776,7 @@ Storage conventions: instants as epoch milliseconds, dates as `YYYY-MM-DD` text,
 | `balance_anchors` | `BalanceAnchor` | Cache; recomputable from `events`. |
 | `billing_cycle_estimates` | `BillingCycleEstimate` | Cache; recomputable from `events`. |
 | `catalog_snapshots` | Verified snapshot bytes and envelope | The active snapshot and the one before it. |
-| `sync_state` | Template dataset version, catalog version, last sync time | Phone state. |
+| `sync_state` | Template dataset version, catalog version, last sync time; for a moment, the storage check's row (8.1) | Phone state. |
 | `category_overrides` | The user's spend-category corrections (core-merchant `CategoryOverride`), by merchant key | User data. Never rebuilt. Added in database version 2 (migration 1 to 2 creates the table). |
 
 Entitlement state is not stored: it is cheap to compute and depends on today's date.
@@ -1967,7 +1970,7 @@ data class CatalogSnapshotEntity(
     override fun hashCode(): Int = version.hashCode()
 }
 
-/** Small key/value state: "template_set_version", "catalog_version", "last_daily_sync_at". */
+/** Small key/value state: "template_set_version", "catalog_version", "last_daily_sync_at", "storage_check" (8.1). */
 @Entity(tableName = "sync_state")
 data class SyncStateEntity(
     @PrimaryKey val key: String,
@@ -2001,8 +2004,8 @@ personal data and are not rebuilt from raw SMS. Not backed up (D33 turns backup 
 | `theme_mode` | string | `Dark` (default when missing or unknown), `Light`, `System` (a `ThemeMode` name) | `ThemePreference.set`, from Settings → Appearance; read by `MainActivity` before the first frame (ui-design.md 2.1) |
 
 The inbox backfill keeps its place in a second file, `sms_backfill`: the last inbox row id handled, the failed rows that
-wait for another try (row id, counted attempts, time of the last counted one; at most 100), the sender keys it ran under
-(public catalog data) and running counts. Nothing from any message.
+wait for another try (row id, counted attempts, time of the last counted one; at most 1,000), the sender keys it ran under
+(public catalog data), running counts and how many worker runs only waited. Nothing from any message.
 
 ## 11. Deviations and open points
 

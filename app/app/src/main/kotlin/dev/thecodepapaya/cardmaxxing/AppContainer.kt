@@ -15,6 +15,7 @@ import dev.thecodepapaya.cardmaxxing.net.NetGraph
 import dev.thecodepapaya.cardmaxxing.net.RepositoryCatalogStore
 import dev.thecodepapaya.cardmaxxing.net.RepositorySyncStateStore
 import dev.thecodepapaya.cardmaxxing.net.RepositoryTemplateStore
+import dev.thecodepapaya.cardmaxxing.net.SyncCoordinator
 import dev.thecodepapaya.cardmaxxing.sms.CatalogMerchants
 import dev.thecodepapaya.cardmaxxing.sms.SmsModule
 import dev.thecodepapaya.cardmaxxing.sms.SmsWork
@@ -96,6 +97,9 @@ class AppContainer(context: Context, openDatabase: (Context) -> AppDatabase = { 
      * database does not open; the next use tries again.
      */
     val net: NetGraph? get() = netGraph.getOrNull()?.getOrNull()
+
+    /** Null while the encrypted database does not open. Throws when the build is misconfigured, which no retry can fix. */
+    fun syncCoordinator(): SyncCoordinator? = netGraph.getOrNull()?.getOrThrow()?.coordinator
 
     /** The inner result is the build's configuration, which cannot change; only opening [data] is tried again. */
     private val netGraph = KeptOnSuccess(TAG, "network sync") {

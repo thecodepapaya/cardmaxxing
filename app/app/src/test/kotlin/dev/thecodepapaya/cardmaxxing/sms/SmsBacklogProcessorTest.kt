@@ -74,7 +74,7 @@ class SmsBacklogProcessorTest {
     @Test
     fun `the catch-up runs first when the inbox can be read`() = runTest {
         val cursor = MemoryCursor()
-        val backfill = InboxBackfill(FakeInbox(listOf(InboxMessage(1, incoming(MATCHING_BODY)))), senderFilter(), pipeline, cursor, derived, { ACCEPTED_KEYS })
+        val backfill = InboxBackfill(FakeInbox(listOf(InboxMessage(1, incoming(MATCHING_BODY)))), senderFilter(), pipeline, cursor, derived, { ACCEPTED_KEYS }, { true })
         val report = SmsBacklogProcessor(pipeline, queries, backfill, derived).run(reparse = false, canReadInbox = true)
         assertEquals(1, report.catchUp?.accepted)
         assertEquals(1, pipeline.processed.size)
@@ -147,7 +147,7 @@ class SmsBacklogProcessorTest {
     fun `a backfill that throws on one row does not stop the batch`() = runTest {
         val cursor = MemoryCursor()
         val failing = FakePipeline { _, _ -> error("insert failed") }
-        val backfill = InboxBackfill(FakeInbox(listOf(InboxMessage(1, incoming(MATCHING_BODY)))), senderFilter(), failing, cursor, derived, { ACCEPTED_KEYS })
+        val backfill = InboxBackfill(FakeInbox(listOf(InboxMessage(1, incoming(MATCHING_BODY)))), senderFilter(), failing, cursor, derived, { ACCEPTED_KEYS }, { true })
         val report = SmsBacklogProcessor(pipeline, queries, backfill, derived).run(reparse = true, canReadInbox = true)
         assertEquals(1, report.catchUp?.failed)
         assertEquals(1L, cursor.row)
@@ -158,7 +158,7 @@ class SmsBacklogProcessorTest {
     @Test
     fun `no catch-up while no sender registry is loaded`() = runTest {
         val cursor = MemoryCursor()
-        val backfill = InboxBackfill(FakeInbox(listOf(InboxMessage(1, incoming(MATCHING_BODY)))), senderFilter(), pipeline, cursor, derived, { null })
+        val backfill = InboxBackfill(FakeInbox(listOf(InboxMessage(1, incoming(MATCHING_BODY)))), senderFilter(), pipeline, cursor, derived, { null }, { true })
         val report = SmsBacklogProcessor(pipeline, queries, backfill, derived).run(reparse = false, canReadInbox = true)
         assertNull(report.catchUp)
         assertEquals(0L, cursor.row)
@@ -193,5 +193,13 @@ class SmsBacklogProcessorTest {
         assertTrue(held.all { it })
         assertFalse(RawSmsId("pending") in inFlight)
         assertTrue(RawSmsId("review-consent") in inFlight)
+    }
+
+    @Test
+    fun `an inbox that cannot be read does not hold up the backlog, and the run is reported as failed`() = runTest {
+        val backfill = InboxBackfill({ _, _ -> error("no cursor") }, senderFilter(), pipeline, MemoryCursor(), derived, { ACCEPTED_KEYS }, { true })
+        val run = runCatching { SmsBacklogProcessor(pipeline, queries, backfill, derived).run(reparse = false, canReadInbox = true) }
+        assertEquals("no cursor", run.exceptionOrNull()?.message)
+        assertEquals(4, pipeline.retried.size)
     }
 }

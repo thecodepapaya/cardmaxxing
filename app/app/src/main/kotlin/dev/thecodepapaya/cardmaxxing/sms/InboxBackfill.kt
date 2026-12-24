@@ -25,11 +25,15 @@ import kotlinx.coroutines.withContext
  * same RawSmsId and is skipped by the pipeline.
  *
  * Nothing is lost when a message fails, for example because the disk is full: its row joins a list of waiting rows
- * ([BackfillCursorStore.failedRows]) that later runs try again, the least recently tried first. A failed try counts as
- * an attempt only when the same run also stored something, and once per [ATTEMPT_SPACING] at most, so an outage gives up
- * nothing. After [MAX_ATTEMPTS] counted attempts the row is given up and counted in [BackfillStats.missed]. A run stops
- * after [MAX_FAILURES_IN_A_ROW] failures with nothing stored in between, and before a failing row that no longer fits on
- * the list ([MAX_WAITING]). A run that leaves rows waiting is not finished.
+ * ([BackfillCursorStore.failedRows]) that later runs try again, the least recently tried first. After [MAX_ATTEMPTS]
+ * counted attempts the row is given up and counted in [BackfillStats.missed].
+ *
+ * A failed try counts only when storing works, so an outage gives up nothing, and once per [ATTEMPT_SPACING] at most.
+ * The run stored something, or [storageWorks] says so. It is asked after [MAX_FAILURES_IN_A_ROW] failures with nothing
+ * stored in between, when a failing row no longer fits on the list ([MAX_WAITING]), and at the end of a run with failures
+ * that stored nothing. Its last answer decides. When storing does not work the run stops; when it does, the messages
+ * are at fault and the run goes on, except that it never moves past a failing row the list has no room for. A run that
+ * leaves rows waiting is not finished.
  */
 class InboxBackfill(
     private val reader: InboxReader,
@@ -39,6 +43,8 @@ class InboxBackfill(
     private val derived: DerivedViewsRefresher,
     /** Keys the filter accepts now ([SenderRegistry.acceptedSenderKeys]); null while no catalog is loaded. */
     private val acceptedSenderKeys: () -> Set<String>?,
+    /** Writes to the encrypted database and deletes it again. False, or an exception, when that does not work. */
+    private val storageWorks: suspend () -> Boolean,
     private val batchSize: Int = DEFAULT_BATCH,
     /** Shared with [SmsIngestion] and [SmsBacklogProcessor], so no two runs work on one message at once. */
     private val inFlight: InFlightIds = InFlightIds(),
@@ -92,10 +98,28 @@ class InboxBackfill(
         private val waiting = LinkedHashMap<Long, FailedRow>().apply { cursor.failedRows().forEach { put(it.rowId, it) } }
         private val failedNow = LinkedHashSet<Long>()
         private var failuresInARow = 0
+
+        /** The last answer of [storageWorks] in this run; null while it was not asked. */
+        private var storageChecked: Boolean? = null
         private var total = BackfillStats()
 
         /** Counts since the last [save]. */
         private var delta = BackfillStats()
+
+        /** Asks [storageWorks]: the failure streak starts again when storing works and ends the run when it does not. */
+        private suspend fun checkStorage(): Boolean {
+            val works = try {
+                storageWorks()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "storage check failed: ${e.javaClass.simpleName}")
+                false
+            }
+            storageChecked = works
+            failuresInARow = if (works) 0 else MAX_FAILURES_IN_A_ROW
+            return works
+        }
 
         private fun stop() = failuresInARow >= MAX_FAILURES_IN_A_ROW || shouldStop()
 
@@ -141,7 +165,7 @@ class InboxBackfill(
                     for (rowId in chunk) {
                         if (stop()) break
                         val m = reader.readBatch(rowId - 1, 1).firstOrNull()?.takeIf { it.rowId == rowId }
-                        // Null: no longer in the inbox.
+                        // Null: no longer in the inbox. A read that fails throws instead, and the row keeps waiting.
                         if (m == null) waiting.remove(rowId) else if (!handle(m)) break
                     }
                 }
@@ -167,10 +191,14 @@ class InboxBackfill(
                 }
                 if (outcome == null) {
                     failuresInARow++
-                    if (m.rowId !in waiting && waiting.size >= MAX_WAITING) return false
+                    if (m.rowId !in waiting && waiting.size >= MAX_WAITING) {
+                        checkStorage()
+                        return false
+                    }
                     // Moved to the end: the others get their turn first next time.
                     waiting[m.rowId] = waiting.remove(m.rowId) ?: FailedRow(m.rowId, attempts = 0, lastAttemptAt = null)
                     failedNow += m.rowId
+                    if (failuresInARow >= MAX_FAILURES_IN_A_ROW) checkStorage()
                 }
                 when (outcome) {
                     is ParseOutcome.Parsed -> delta = delta.copy(parsed = delta.parsed + 1)
@@ -199,14 +227,17 @@ class InboxBackfill(
             onBatch(saved)
         }
 
-        /** Counts this run's failures as attempts if it proved that storing works. Returns how many rows were given up. */
-        private fun countAttempts(): Int {
-            if (total.stored == 0) return 0
+        /** Counts this run's failures as attempts if storing works. Returns how many rows were given up. */
+        private suspend fun countAttempts(): Int {
+            if (failedNow.none { it in waiting }) return 0
+            if (!(storageChecked ?: (total.stored > 0 || checkStorage()))) return 0
             val now = clock.instant()
             var givenUp = 0
             for (rowId in failedNow) {
                 val row = waiting[rowId] ?: continue
-                if (row.lastAttemptAt != null && now.isBefore(row.lastAttemptAt.plus(ATTEMPT_SPACING))) continue
+                // A time in the future (the clock was set back) does not hold the row up.
+                val last = row.lastAttemptAt?.takeIf { !it.isAfter(now) }
+                if (last != null && now.isBefore(last.plus(ATTEMPT_SPACING))) continue
                 if (row.attempts + 1 >= MAX_ATTEMPTS) {
                     waiting.remove(rowId)
                     givenUp++
@@ -227,11 +258,11 @@ class InboxBackfill(
         /** At most one attempt per row is counted in this time. */
         val ATTEMPT_SPACING: Duration = Duration.ofHours(24)
 
-        /** Failures with nothing stored in between that end a run: storing does not work now. */
+        /** Failures with nothing stored in between before a run checks that storing works, and stops if it does not. */
         const val MAX_FAILURES_IN_A_ROW = 10
 
         /** Failed rows remembered at once. */
-        const val MAX_WAITING = 100
+        const val MAX_WAITING = 1_000
         private const val TAG = "InboxBackfill"
     }
 }

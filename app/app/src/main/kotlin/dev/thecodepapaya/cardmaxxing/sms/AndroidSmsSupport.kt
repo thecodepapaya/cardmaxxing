@@ -74,6 +74,17 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
         }
     }
 
+    /** The import worker's run number [runAttempt] (0 for the first) only waited, for example for the card list. */
+    fun setWaited(runAttempt: Int) {
+        prefs.edit { putInt(K_WAITED_RUNS, runAttempt + 1) }
+    }
+
+    /** [runAttempt] without the runs up to the last one that only waited ([setWaited]). Run 0 starts a new count. */
+    fun countedAttempt(runAttempt: Int): Int {
+        if (runAttempt == 0) prefs.edit { remove(K_WAITED_RUNS) }
+        return (runAttempt - prefs.getInt(K_WAITED_RUNS, 0)).coerceAtLeast(0)
+    }
+
     /** True once a backfill has been started at least once (row cursor moved or a run finished). */
     fun everStarted(): Boolean = prefs.contains(K_ROW) || prefs.contains(K_FINISHED)
 
@@ -90,6 +101,7 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
         const val K_FAILED_ROWS = "failed_rows"
         const val K_OLD_FAILED_ROW = "failed_row_id"
         const val K_OLD_FAILED_ATTEMPTS = "failed_attempts"
+        const val K_WAITED_RUNS = "waited_runs"
         const val K_KEYS = "sender_keys"
     }
 }

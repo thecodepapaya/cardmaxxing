@@ -37,7 +37,7 @@ data class BacklogReport(
  * queueing is usually the backfill's own deferral, not a real attempt, so it gets [maxAttempts] real ones.
  *
  * Each step is isolated per message: an exception from one message is counted in [BacklogReport.failed] and the
- * run goes on. Messages in [inFlight] are skipped so the live path and the batch never work on one message at once.
+ * run goes on. An inbox that cannot be read does not hold up steps 2 and 3; [run] throws at the end, so the worker retries. Messages in [inFlight] are skipped so the live path and the batch never work on one message at once.
  */
 class SmsBacklogProcessor(
     private val pipeline: SmsPipeline,
@@ -60,7 +60,15 @@ class SmsBacklogProcessor(
             }
         }
 
-        val catchUp = if (canReadInbox && backfill != null) backfill.run(shouldStop) else null
+        var catchUpError: Exception? = null
+        val catchUp = try {
+            if (canReadInbox && backfill != null) backfill.run(shouldStop) else null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            catchUpError = e
+            null
+        }
 
         var reparsed = 0
         if (reparse && !shouldStop()) {
@@ -111,6 +119,7 @@ class SmsBacklogProcessor(
         }
 
         if (parsed + queued > 0) derived.refresh()
+        catchUpError?.let { throw it }
         return BacklogReport(catchUp, reparsed, retried, parsed, queued, stoppedEarly = shouldStop(), failed, skipped)
     }
 

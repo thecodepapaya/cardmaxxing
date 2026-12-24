@@ -34,4 +34,16 @@ class PrefsBackfillCursorStoreTest {
         store.setLastRowId(20)
         assertEquals(20L, store.lastRowId())
     }
+
+    @Test
+    fun `runs that only waited for the card list do not use up the retries`() {
+        val store = PrefsBackfillCursorStore(context)
+        for (run in 0..4) {
+            assertEquals(0, store.countedAttempt(run))
+            store.setWaited(run)
+        }
+        assertEquals(listOf(0, 1, 2, 3), (5..8).map { PrefsBackfillCursorStore(context).countedAttempt(it) })
+        // New work starts at run 0 with a new count.
+        assertEquals(listOf(0, 1), (0..1).map(store::countedAttempt))
+    }
 }

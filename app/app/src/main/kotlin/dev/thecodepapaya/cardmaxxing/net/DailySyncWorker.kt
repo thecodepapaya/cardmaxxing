@@ -14,13 +14,15 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import dev.thecodepapaya.cardmaxxing.llm.ModelDownloadWorker
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Implemented by the Application (or whatever object owns the app's dependency graph) so WorkManager-created
  * workers can reach the sync code without a DI framework.
  */
 interface SyncGraphProvider {
-    fun syncCoordinator(): SyncCoordinator
+    /** Null while the database does not open (try again later). Throws when this build has no usable API configuration. */
+    fun syncCoordinator(): SyncCoordinator?
 }
 
 /** The once-a-day job (D49, D53) and the first-launch run, which is the same work from version 0. */
@@ -32,22 +34,47 @@ class DailySyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 Log.e(TAG, "Application does not implement SyncGraphProvider; sync disabled")
                 return Result.failure()
             }
-        val outcome = provider.syncCoordinator().runOnce()
-        // Ids and versions only: nothing personal is ever logged here.
-        (outcome.templates as? TemplateSyncResult.Applied)?.conflicts?.takeIf { it.isNotEmpty() }?.let {
-            Log.w(TAG, "template records with changed immutable properties ignored: $it")
-        }
-        (outcome.catalog as? CatalogSyncResult.Rejected)?.let {
-            Log.w(TAG, "catalog snapshot ${it.version} rejected: ${it.reason}")
-        }
-        return if (outcome.shouldRetry && runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.success()
+        return run(provider, runAttemptCount)
     }
 
     companion object {
         private const val TAG = "DailySync"
-        private const val MAX_ATTEMPTS = 5
+        internal const val MAX_ATTEMPTS = 5
         const val DAILY_WORK = "net.daily-sync"
         const val FIRST_LAUNCH_WORK = "net.first-launch-sync"
+
+        /**
+         * One run. A build without a usable API configuration fails at once. A database that does not open, or fails
+         * during the sync, is tried again up to [MAX_ATTEMPTS] times.
+         */
+        internal suspend fun run(provider: SyncGraphProvider, attempt: Int): Result {
+            val coordinator = try {
+                provider.syncCoordinator()
+            } catch (e: Exception) {
+                Log.e(TAG, "sync disabled: ${e.javaClass.simpleName}")
+                return Result.failure()
+            }
+            val outcome = try {
+                coordinator?.runOnce()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "sync failed: ${e.javaClass.simpleName}")
+                null
+            } ?: return if (attempt < MAX_ATTEMPTS) Result.retry() else Result.failure()
+            report(outcome)
+            return if (outcome.shouldRetry && attempt < MAX_ATTEMPTS) Result.retry() else Result.success()
+        }
+
+        private fun report(outcome: DailySyncOutcome) {
+            // Ids and versions only: nothing personal is ever logged here.
+            (outcome.templates as? TemplateSyncResult.Applied)?.conflicts?.takeIf { it.isNotEmpty() }?.let {
+                Log.w(TAG, "template records with changed immutable properties ignored: $it")
+            }
+            (outcome.catalog as? CatalogSyncResult.Rejected)?.let {
+                Log.w(TAG, "catalog snapshot ${it.version} rejected: ${it.reason}")
+            }
+        }
 
         private val networkConstraint = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 

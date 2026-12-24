@@ -9,7 +9,9 @@ import dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
+import dev.thecodepapaya.cardmaxxing.llm.ModelRun
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.withContext
 
 /**
  * Entry points of SMS ingestion for the receiver and the review screen.
@@ -35,11 +37,13 @@ class SmsIngestion(
      * Messages that just arrived (ON_ARRIVAL; D22: the on-device LLM runs on arrival too). A message that throws is
      * skipped so the others still go through, and one another run is working on is left to it.
      * [ArrivalResult.needsBatch] then tells the caller to schedule a batch run, which retries anything stored as PENDING
-     * and catches up from the inbox. Only the exception type is logged.
+     * and catches up from the inbox. It does so too when a message was queued without the on-device model having tried it
+     * (not available, or no answer in time). Only the exception type is logged.
      */
     suspend fun onArrival(messages: List<IncomingSms>): ArrivalResult {
         var failed = 0
         var busy = 0
+        var modelMissed = 0
         val outcomes = messages.mapNotNull { sms ->
             if (!accepts(sms.senderHeader)) {
                 ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER)
@@ -51,7 +55,9 @@ class SmsIngestion(
                     return@mapNotNull ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
                 }
                 try {
-                    pipeline.process(sms, ParseMode.ON_ARRIVAL)
+                    val modelRun = ModelRun()
+                    withContext(modelRun) { pipeline.process(sms, ParseMode.ON_ARRIVAL) }
+                        .also { if (it is ParseOutcome.Queued && modelRun.missed) modelMissed++ }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -64,7 +70,7 @@ class SmsIngestion(
             }
         }
         if (outcomes.any { it.changesLedger() }) derived.refresh()
-        return ArrivalResult(outcomes, failed, busy)
+        return ArrivalResult(outcomes, failed, busy, modelMissed)
     }
 
     /**
@@ -109,11 +115,12 @@ sealed interface ConsentRetry {
 
 /**
  * What [SmsIngestion.onArrival] did: outcomes of the messages that did not throw, in order, how many threw, and how many
- * were [busy], taken by another run (reported in [outcomes] as ALREADY_STORED).
+ * were [busy], taken by another run (reported in [outcomes] as ALREADY_STORED). [modelMissed] counts the messages queued
+ * without the on-device model having tried them.
  */
-data class ArrivalResult(val outcomes: List<ParseOutcome>, val failed: Int, val busy: Int = 0) {
-    /** Some message may not be stored: a batch run should follow. */
-    val needsBatch: Boolean get() = failed > 0 || busy > 0
+data class ArrivalResult(val outcomes: List<ParseOutcome>, val failed: Int, val busy: Int = 0, val modelMissed: Int = 0) {
+    /** Some message may not be stored, or the on-device model has yet to try it: a batch run should follow. */
+    val needsBatch: Boolean get() = failed > 0 || busy > 0 || modelMissed > 0
 }
 
 /** Parsed and queued outcomes can add or remove events; ignored ones change nothing. */

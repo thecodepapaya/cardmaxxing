@@ -335,7 +335,18 @@ class SyncStateRepository(private val db: AppDatabase) {
 
     fun observeLastDailySyncAt(): Flow<Instant?> = dao.observe(KEY_LAST_SYNC).map { v -> v?.toLong()?.let(Instant::ofEpochMilli) }
 
+    /**
+     * Writes a row of a message's size or more and deletes it again. Throws when the database cannot be written, for
+     * example because the disk is full. A row left by a process killed in between is overwritten by the next check.
+     */
+    suspend fun checkWritable() {
+        dao.put(SyncStateEntity(KEY_STORAGE_CHECK, "0".repeat(STORAGE_CHECK_CHARS)))
+        check(dao.delete(KEY_STORAGE_CHECK) == 1) { "the storage check row was not stored" }
+    }
+
     companion object {
+        const val KEY_STORAGE_CHECK = "storage_check"
+        private const val STORAGE_CHECK_CHARS = 8_192
         const val KEY_TEMPLATE_SET = "template_set_version"
         const val KEY_CATALOG = "catalog_version"
         const val KEY_LAST_SYNC = "last_daily_sync_at"

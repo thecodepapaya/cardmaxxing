@@ -7,9 +7,15 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsIds
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
+import dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms
+import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.ScrubResult
+import dev.thecodepapaya.cardmaxxing.llm.GeminiNanoLlm
+import dev.thecodepapaya.cardmaxxing.llm.ModelStatus
+import dev.thecodepapaya.cardmaxxing.llm.PromptModel
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -143,5 +149,36 @@ class SmsIngestionTest {
         assertEquals(1 to 0, out.busy to out.failed)
         assertTrue(out.needsBatch)
         assertTrue(pipeline.processed.isEmpty())
+    }
+
+    @Test
+    fun `a message queued without the model having tried it asks for a batch, one it tried does not`() = runTest {
+        val model = object : PromptModel {
+            var state: suspend () -> ModelStatus = { ModelStatus.AVAILABLE }
+            var answer: suspend () -> String? = { null }
+            override suspend fun status() = state()
+            override suspend fun generate(systemInstruction: String, prompt: String, maxOutputTokens: Int) = answer()
+        }
+        val llm = GatedLlm(GeminiNanoLlm(model))
+        val asking = object : SmsPipeline by pipeline {
+            override suspend fun process(sms: IncomingSms, mode: ParseMode): ParseOutcome {
+                if (llm.availability() == LlmAvailability.AVAILABLE) llm.extract(sms.body, null)
+                val id = RawSmsId("q")
+                return if (sms.body == MATCHING_BODY) FakePipeline.parsed(id) else ParseOutcome.Queued(id, reviewItem("q", ReviewReason.AWAITING_UPLOAD_CONSENT))
+            }
+        }
+        val ing = SmsIngestion(senderFilter(), asking, derived, consent) { null }
+        suspend fun needsBatch(body: String = UNMATCHED_BODY) = ing.onArrival(listOf(incoming(body))).needsBatch
+
+        assertFalse("ran and found nothing", needsBatch())
+        model.answer = { awaitCancellation() }
+        assertTrue("no answer in time", needsBatch())
+        model.answer = { error("inference failed") }
+        assertTrue("failed", needsBatch())
+        model.state = { awaitCancellation() }
+        assertTrue("no status in time", needsBatch())
+        assertFalse("parsed anyway", needsBatch(MATCHING_BODY))
+        model.state = { ModelStatus.DOWNLOADING }
+        assertTrue("not downloaded yet", needsBatch())
     }
 }

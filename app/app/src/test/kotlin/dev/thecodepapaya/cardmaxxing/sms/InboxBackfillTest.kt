@@ -54,6 +54,10 @@ class InboxBackfillTest {
 
     private var keys: Set<String>? = ACCEPTED_KEYS
     private var now: Instant = T0
+
+    /** What the storage check says; false is an outage. */
+    private var storageWorks = false
+    private var storageChecks = 0
     private val clock = object : Clock() {
         override fun instant(): Instant = now
         override fun getZone(): ZoneId = ZoneOffset.UTC
@@ -61,7 +65,7 @@ class InboxBackfillTest {
     }
 
     private fun backfill(batch: Int = 2, filter: SenderFilter = senderFilter()) =
-        InboxBackfill(inbox, filter, pipeline, cursor, derived, { keys }, batch, clock = clock)
+        InboxBackfill(inbox, filter, pipeline, cursor, derived, { keys }, { storageChecks++; storageWorks }, batch, clock = clock)
 
     @Test
     fun `only registered senders reach the pipeline, in backfill mode with slow stages deferred`() = runTest {
@@ -100,7 +104,7 @@ class InboxBackfillTest {
 
     @Test
     fun `an empty inbox finishes at once`() = runTest {
-        val run = InboxBackfill(FakeInbox(emptyList()), senderFilter(), pipeline, cursor, derived, { keys }).run()!!
+        val run = InboxBackfill(FakeInbox(emptyList()), senderFilter(), pipeline, cursor, derived, { keys }, { true }).run()!!
         assertTrue(run.finished)
         assertTrue(pipeline.processed.isEmpty())
         assertEquals(0, derivedStore.refreshes)
@@ -266,7 +270,7 @@ class InboxBackfillTest {
         val count = InboxBackfill.MAX_WAITING + 25
         inbox.rows = (1L..count.toLong()).map { row(it, "good") }
         pipeline.onProcess = { _, _ -> error("disk full") }
-        repeat(20) { backfill().run() }
+        repeat(count / InboxBackfill.MAX_FAILURES_IN_A_ROW + 5) { backfill(batch = 50).run() }
         assertEquals(InboxBackfill.MAX_WAITING, cursor.failed.size)
         assertEquals(InboxBackfill.MAX_WAITING.toLong(), cursor.row)
         healthy()
@@ -334,7 +338,7 @@ class InboxBackfillTest {
             heldWhileProcessing += RawSmsIds.of(SENDER_KEY, sms.receivedAt, sms.body) in inFlight
             ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT)
         }
-        val job = launch { InboxBackfill(inbox, senderFilter(), pipeline, cursor, derived, { keys }, 2, inFlight).run() }
+        val job = launch { InboxBackfill(inbox, senderFilter(), pipeline, cursor, derived, { keys }, { true }, 2, inFlight).run() }
         advanceTimeBy(5_000)
         assertEquals(listOf(MATCHING_BODY), pipeline.processed.map { it.first.body })
         assertEquals("not moved past the busy message", 5L, cursor.row)
@@ -352,7 +356,7 @@ class InboxBackfillTest {
         val id = RawSmsIds.of(SENDER_KEY, T0, MATCHING_BODY)
         val inFlight = InFlightIds().apply { tryAcquire(id) }
         var stop = false
-        val backfill = InboxBackfill(inbox, senderFilter(), pipeline, cursor, derived, { keys }, 2, inFlight)
+        val backfill = InboxBackfill(inbox, senderFilter(), pipeline, cursor, derived, { keys }, { true }, 2, inFlight)
         val job = launch { backfill.run(shouldStop = { stop }) }
         advanceTimeBy(1_000)
         stop = true
@@ -398,5 +402,122 @@ class InboxBackfillTest {
         assertEquals(3, pipeline.processed.size)
         backfill().run()
         assertEquals(3, pipeline.processed.size)
+    }
+
+    @Test
+    fun `every second row bad - all good rows are imported and the bad ones given up after three spaced attempts`() = runTest {
+        healthy()
+        storageWorks = true
+        inbox.rows = (1L..400L).map { row(it, if (it % 2 == 0L) "bad" else "good") }
+        assertFalse(backfill(batch = 50).run()!!.finished)
+        assertEquals(200, cursor.saved.parsed)
+        assertEquals(200, cursor.failed.size)
+        later(25)
+        assertFalse(backfill(batch = 50).run()!!.finished)
+        assertEquals(0, cursor.saved.missed)
+        later(25)
+        assertTrue(backfill(batch = 50).run()!!.finished)
+        assertEquals(200 to 200, cursor.saved.parsed to cursor.saved.missed)
+    }
+
+    @Test
+    fun `more bad rows than the list holds do not block the good ones behind them`() = runTest {
+        healthy()
+        storageWorks = true
+        val bad = InboxBackfill.MAX_WAITING + 50
+        inbox.rows = (1L..bad.toLong()).map { row(it, "bad") } + row(bad + 1L, "good")
+        repeat(6) {
+            backfill(batch = 200).run()
+            assertTrue(cursor.failed.size <= InboxBackfill.MAX_WAITING)
+            later(25)
+        }
+        assertEquals(1 to bad, cursor.saved.parsed to cursor.saved.missed)
+        assertTrue(cursor.saved.finished)
+    }
+
+    @Test
+    fun `an outage that starts after something was stored counts no attempts and stops the run`() = runTest {
+        inbox.rows = (1L..40L).map { row(it, "good") }
+        var left = 5
+        pipeline.onProcess = { sms, _ -> if (left-- > 0) FakePipeline.parsed(RawSmsId(sms.body)) else error("disk full") }
+        backfill(batch = 50).run()
+        assertEquals(15, pipeline.processed.size)
+        assertEquals(1, storageChecks)
+        assertTrue(cursor.failed.all { it.attempts == 0 })
+    }
+
+    @Test
+    fun `one bad row is given up after three daily runs that store nothing themselves`() = runTest {
+        healthy()
+        storageWorks = true
+        inbox.rows = listOf(row(1, "good"), row(2, "bad"))
+        cursor.keys = ACCEPTED_KEYS
+        cursor.row = 2
+        cursor.failed = listOf(FailedRow(2, 0, null))
+        repeat(2) {
+            assertFalse(backfill().run()!!.finished)
+            later(25)
+        }
+        assertEquals(0, cursor.saved.parsed)
+        assertTrue(backfill().run()!!.finished)
+        assertTrue(cursor.saved.finished)
+        assertEquals(1, cursor.saved.missed)
+    }
+
+    @Test
+    fun `a storage check that throws counts as an outage`() = runTest {
+        healthy()
+        inbox.rows = listOf(row(1, "bad"))
+        InboxBackfill(inbox, senderFilter(), pipeline, cursor, derived, { keys }, { error("database is full") }, clock = clock).run()
+        assertEquals(listOf(FailedRow(1, 0, null)), cursor.failed)
+    }
+
+    @Test
+    fun `an attempt dated in the future, after the clock was set back, does not hold the row up`() = runTest {
+        healthy()
+        storageWorks = true
+        inbox.rows = listOf(row(1, "bad"))
+        cursor.keys = ACCEPTED_KEYS
+        cursor.row = 1
+        cursor.failed = listOf(FailedRow(1, 1, now.plus(Duration.ofDays(400))))
+        backfill().run()
+        assertEquals(listOf(FailedRow(1, 2, now)), cursor.failed)
+    }
+
+    @Test
+    fun `an inbox that cannot be read keeps the waiting rows and does not finish`() = runTest {
+        healthy()
+        cursor.keys = ACCEPTED_KEYS
+        cursor.row = 20
+        val waiting = listOf(FailedRow(15, 1, null))
+        // The first read fails; then the read of new rows works and the one of the waiting row fails.
+        for (goodReads in 0..1) {
+            cursor.failed = waiting
+            var reads = 0
+            val reader = InboxReader { _, _ -> if (reads++ < goodReads) emptyList() else error("no cursor") }
+            val run = runCatching { InboxBackfill(reader, senderFilter(), pipeline, cursor, derived, { keys }, { true }).run() }
+            assertTrue(run.isFailure)
+            assertEquals(waiting, cursor.failed)
+            assertFalse(cursor.saved.finished)
+        }
+    }
+
+    @Test
+    fun `failed rows are saved before the cursor moves past them`() = runTest {
+        val calls = mutableListOf<String>()
+        val recording = object : BackfillCursorStore by cursor {
+            override fun setFailedRows(rows: List<FailedRow>) {
+                calls += "waiting ${rows.map { it.rowId }}"
+                cursor.setFailedRows(rows)
+            }
+            override fun setLastRowId(rowId: Long) {
+                calls += "cursor $rowId"
+                cursor.setLastRowId(rowId)
+            }
+        }
+        healthy()
+        inbox.rows = listOf(row(1, "good"), row(2, "bad"))
+        InboxBackfill(inbox, senderFilter(), pipeline, recording, derived, { keys }, { true }).run()
+        assertEquals(listOf("waiting [2]", "cursor 2"), calls.take(2))
     }
 }

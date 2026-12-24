@@ -20,9 +20,8 @@ class CardMaxxingApplication : Application(), SyncGraphProvider, OnDeviceLlmProv
         container.appScope.launch(Dispatchers.IO) { container.sms }
     }
 
-    /** For DailySyncWorker. Throws (the worker then fails) when this build has no usable API configuration. */
-    override fun syncCoordinator(): SyncCoordinator =
-        checkNotNull(container.net) { "network sync is not configured in this build" }.coordinator
+    /** For DailySyncWorker. */
+    override fun syncCoordinator(): SyncCoordinator? = container.syncCoordinator()
 
     /** For ModelDownloadWorker. */
     override fun geminiNanoLlm(): GeminiNanoLlm = container.geminiNano

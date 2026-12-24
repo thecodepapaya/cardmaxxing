@@ -11,7 +11,7 @@ data class InboxMessage(val rowId: Long, val sms: IncomingSms)
 
 /** Reads historical SMS in ascending `_id` order, a batch at a time. */
 fun interface InboxReader {
-    /** Up to [limit] messages with `_id` greater than [afterRowId], ascending. Empty when there are no more. */
+    /** Up to [limit] messages with `_id` greater than [afterRowId], ascending. Empty when there are no more; throws when the inbox cannot be read. */
     fun readBatch(afterRowId: Long, limit: Int): List<InboxMessage>
 }
 
@@ -32,7 +32,8 @@ class ContentResolverInboxReader(private val resolver: ContentResolver) : InboxR
             putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
         }
         val out = ArrayList<InboxMessage>(limit)
-        resolver.query(Telephony.Sms.Inbox.CONTENT_URI, PROJECTION, args, null)?.use { c ->
+        val cursor = checkNotNull(resolver.query(Telephony.Sms.Inbox.CONTENT_URI, PROJECTION, args, null)) { "the SMS provider gave no cursor" }
+        cursor.use { c ->
             val idCol = c.getColumnIndexOrThrow(Telephony.Sms._ID)
             val addrCol = c.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
             val bodyCol = c.getColumnIndexOrThrow(Telephony.Sms.BODY)

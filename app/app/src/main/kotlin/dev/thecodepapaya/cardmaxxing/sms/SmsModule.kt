@@ -97,6 +97,10 @@ class SmsModule(
         cursor,
         derived,
         acceptedSenderKeys = senders::acceptedSenderKeys,
+        storageWorks = {
+            data.syncState.checkWritable()
+            true
+        },
         inFlight = inFlight,
         clock = clock,
     )

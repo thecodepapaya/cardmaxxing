@@ -39,7 +39,7 @@ class SmsReceiver : BroadcastReceiver() {
             try {
                 // Off the main thread: the first use opens the encrypted database.
                 val done = withTimeoutOrNull(ARRIVAL_BUDGET_MS) { container.sms?.onArrival(messages) }
-                // No SMS graph (the database did not open), timed out, a message threw, or another run has it and may fail: the batch retries what was stored and catches up from the inbox.
+                // No SMS graph (the database did not open), timed out, or see needsBatch: the batch retries what was stored and catches up from the inbox.
                 if (done == null || done.needsBatch) SmsWork.enqueueBatch(context.applicationContext)
             } catch (e: Exception) {
                 Log.w(TAG, "SMS ingestion failed: ${e.javaClass.simpleName}")

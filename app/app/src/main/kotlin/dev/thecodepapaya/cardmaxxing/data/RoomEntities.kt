@@ -184,7 +184,7 @@ data class CatalogSnapshotEntity(
     override fun hashCode(): Int = version.hashCode()
 }
 
-/** Small key/value state: "template_set_version", "catalog_version", "last_daily_sync_at". */
+/** Small key/value state: "template_set_version", "catalog_version", "last_daily_sync_at", "storage_check" (8.1). */
 @Entity(tableName = "sync_state")
 data class SyncStateEntity(
     @PrimaryKey val key: String,

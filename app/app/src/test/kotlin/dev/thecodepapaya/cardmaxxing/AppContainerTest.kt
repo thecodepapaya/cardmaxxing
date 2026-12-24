@@ -54,4 +54,11 @@ class AppContainerTest {
         assertEquals("built 3", kept.getOrNull())
         assertEquals("built 3", kept.getOrNull())
     }
+
+    @Test
+    fun `the sync coordinator is null while the database does not open, not an error`() {
+        failures = 1
+        assertNull(container.syncCoordinator())
+        assertNotNull(container.syncCoordinator())
+    }
 }

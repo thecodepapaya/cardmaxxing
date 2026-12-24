@@ -186,7 +186,7 @@ class PipelineWiringTest {
     @Test
     fun `backfill defers the llm, then the charging batch runs it`() = runTest {
         val cursor = MemoryCursor()
-        val backfill = InboxBackfill(FakeInbox(listOf(InboxMessage(1, incoming(UNMATCHED_BODY)))), senderFilter(), pipeline, cursor, derived, { ACCEPTED_KEYS })
+        val backfill = InboxBackfill(FakeInbox(listOf(InboxMessage(1, incoming(UNMATCHED_BODY)))), senderFilter(), pipeline, cursor, derived, { ACCEPTED_KEYS }, { true })
         val stats = backfill.run()!!
 
         assertEquals(1, stats.queued)

@@ -139,7 +139,7 @@ Last results, all on 2026-12-24. The Go, contract, seed, scraper, end-to-end and
 | Scraper: ruff, pytest | clean, 1,337 passed |
 | End-to-end (scraper → Postgres → API, fake model) | 42 of 42 |
 | Compose smoke test of the production stack | pass (re-run 2026-12-24 after the dependency update and the toolchain move) |
-| Kotlin unit tests, lint, debug build, screenshots | after the fifth fix round: 2,255 tests, 0 failed, 1 skipped (PRODUCTION build only); lint 0 errors, 13 warnings; 537 screenshots; instrumented tests compile |
+| Kotlin unit tests, lint, debug build, screenshots | after the sixth fix round: 2,273 tests, 0 failed, 1 skipped (PRODUCTION build only); lint 0 errors, 13 warnings; 537 screenshots; instrumented tests compile |
 | GitHub Actions | CI and CD passed at `a38dbfc`, after the dependency bumps (three images published) |
 | Release build | pass after the UI rewrite, signed with the release key (v2 signature, `apksigner verify`), with a throwaway catalog key and placeholder API URL; not installed anywhere |
 | Emulator tests (API 37) | 12 of 12, before the toolchain migration and the UI rewrite; since then compiled, not re-run |

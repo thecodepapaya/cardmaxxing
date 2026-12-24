@@ -4,8 +4,23 @@ import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.OnDeviceLlm
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Put in the coroutine context by a caller that wants to know whether the model really tried its message.
+ * [GeminiNanoLlm] sets [missed] when it was not available, took too long or failed; it stays false when the model
+ * answered, also when it found nothing.
+ */
+class ModelRun : AbstractCoroutineContextElement(ModelRun) {
+    @Volatile
+    var missed = false
+
+    companion object Key : CoroutineContext.Key<ModelRun>
+}
 
 /**
  * [OnDeviceLlm] on Gemini Nano (D15, D17). Inference runs on the device through [PromptModel]; this class makes no
@@ -18,7 +33,13 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class GeminiNanoLlm(private val model: PromptModel) : OnDeviceLlm {
 
-    override suspend fun availability(): LlmAvailability = try {
+    override suspend fun availability(): LlmAvailability = checkAvailability().also { if (it != LlmAvailability.AVAILABLE) missed() }
+
+    private suspend fun missed() {
+        currentCoroutineContext()[ModelRun]?.missed = true
+    }
+
+    private suspend fun checkAvailability(): LlmAvailability = try {
         map(status())
     } catch (e: CancellationException) {
         throw e
@@ -60,15 +81,20 @@ class GeminiNanoLlm(private val model: PromptModel) : OnDeviceLlm {
     override suspend fun extract(canonicalText: String, hint: EventType?): LlmExtraction? {
         if (canonicalText.isBlank()) return null
         if (availability() != LlmAvailability.AVAILABLE) return null
+        var answered = false
         val output = try {
             withTimeoutOrNull(GENERATE_TIMEOUT_MS) {
-                model.generate(LlmPrompt.SYSTEM, LlmPrompt.user(canonicalText, hint), LlmPrompt.MAX_OUTPUT_TOKENS)
+                model.generate(LlmPrompt.SYSTEM, LlmPrompt.user(canonicalText, hint), LlmPrompt.MAX_OUTPUT_TOKENS).also { answered = true }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return null
+            null
         } catch (e: LinkageError) {
+            null
+        }
+        if (!answered) {
+            missed()
             return null
         }
         return LlmOutputParser.parse(output)

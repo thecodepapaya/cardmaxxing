@@ -24,25 +24,32 @@ import kotlinx.coroutines.flow.map
  * Inbox backfill: imports historical SMS in batches through the fast stages (sender filter, templates, detection).
  * No charging requirement, so the ledger fills in soon after the user grants READ_SMS. When it finishes it
  * schedules [SmsBatchWorker] for the messages it deferred. While messages are waiting after a failure it retries, and
- * ends as failed when they still are after [MAX_ATTEMPTS] retries; the daily batch then goes on trying ([result]).
+ * ends as failed when they still are after [MAX_ATTEMPTS] retries; the daily batch then goes on trying ([result]). A run
+ * that could not start, because the database did not open or there is no card list yet, is tried again and not counted.
  */
 class InboxBackfillWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
         if (!SmsPermissions.canReadInbox(applicationContext)) return Result.failure()
+        val store = PrefsBackfillCursorStore(applicationContext)
+        val attempt = store.countedAttempt(runAttemptCount)
+        fun waitAndRetry(): Result {
+            store.setWaited(runAttemptCount)
+            return Result.retry()
+        }
         return try {
-            val module = applicationContext.appContainer.sms ?: return Result.retry()
+            val module = applicationContext.appContainer.sms ?: return waitAndRetry()
             val run = module.runBackfill(shouldStop = { isStopped }) { total ->
                 setProgress(total.toData())
-            } ?: return Result.retry() // No sender registry yet: reading now would skip the whole inbox.
+            } ?: return waitAndRetry() // No sender registry yet: reading now would skip the whole inbox.
             if (needsBatch(run)) SmsWork.enqueueBatch(applicationContext)
-            result(run, runAttemptCount)
+            result(run, attempt)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // Counts and exception type only: no message content is ever logged.
             Log.w(TAG, "backfill failed: ${e.javaClass.simpleName}")
-            if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
+            if (attempt < MAX_ATTEMPTS) Result.retry() else Result.failure()
         }
     }
 

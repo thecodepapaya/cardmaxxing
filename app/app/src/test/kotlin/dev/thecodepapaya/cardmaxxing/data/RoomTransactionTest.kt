@@ -2,6 +2,7 @@ package dev.thecodepapaya.cardmaxxing.data
 
 import android.content.ContextWrapper
 import androidx.room3.Room
+import androidx.room3.executeSQL
 import androidx.room3.withWriteTransaction
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
@@ -93,6 +94,19 @@ class RoomTransactionTest(private val path: String) {
     )
 
     private fun <T> run(block: suspend () -> T): T = runBlocking { block() }
+
+    @Test
+    fun theStorageCheckWritesARowAndLeavesNothingAndThrowsWhenTheDatabaseCannotBeWritten() = run {
+        data.syncState.setCatalogVersion(7)
+        data.syncState.checkWritable()
+        assertNull(db.syncStateDao().get("storage_check"))
+        assertEquals(7L, data.syncState.catalogVersion())
+
+        db.withWriteTransaction {
+            executeSQL("CREATE TRIGGER full BEFORE INSERT ON sync_state BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+        }
+        assertTrue(runCatching { data.syncState.checkWritable() }.isFailure)
+    }
 
     @Test
     fun onlyAnInstrumentWithNoEventsAndNoChangeByTheUserIsDeletedAsUnused() = run {
