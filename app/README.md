@@ -98,7 +98,7 @@ Do not generate a new keystore for an app that is already installed: its updates
 
 ### In CI
 
-`.github/workflows/app-release.yml` runs on a `v*` tag (or by hand with a tag name): it builds the APKs and then the bundle, checks the signatures, and publishes a GitHub release with the five APKs, the bundle as `cardmaxxing-<version>.aab` and `SHA256SUMS`. Before tagging, raise `versionCode` and set `versionName` to the tag without its `v`. The repository secrets and variables it needs are listed in [.github/README.md](../.github/README.md#secrets-and-variables). No release has been tagged yet (2026-12-24).
+`.github/workflows/app-release.yml` runs on a `v*` tag (or by hand with a tag name): it builds the APKs and then the bundle, checks the signatures, and publishes a GitHub release with the five APKs, the bundle as `cardmaxxing-<version>.aab` and `SHA256SUMS`. Before tagging, raise `versionCode` and set `versionName` to the tag without its `v`. The repository secrets and variables it needs are listed in [.github/README.md](../.github/README.md#secrets-and-variables).
 
 | Environment variable | Same as |
 |---|---|
