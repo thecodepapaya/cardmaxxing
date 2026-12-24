@@ -7,6 +7,13 @@ it does not matter, so a failed or interrupted extract resumes on the next run.
 Index sources (``role = 'index'``, an issuer's listing page) are the discover
 stage's and are never extracted.
 
+A card's own page (``role = 'product'``) waits while its card is not ``listed``:
+discover adds the page of a candidate to read its network from, but extract
+would drop every fact about a card nobody reviewed and mark the page extracted,
+so the page would never be read again once the owner confirms the card. Such a
+document is not pending, gets no ``document_extractions`` row and uses no
+attempt; it becomes pending the night after publish lists the card.
+
 Work order (server-interfaces.md 4.4, extract): ``sources.priority`` descending,
 then tier, then source id. The priority is recomputed here, in code, from what
 the database holds; there is no list of popular cards or banks anywhere.
@@ -75,7 +82,8 @@ def pending_documents(
     conn: psycopg.Connection, *, max_attempts: int = MAX_ATTEMPTS, recompute: bool = True
 ) -> list[ChangedDocument]:
     """Documents still to be extracted, in work order: priority descending, then
-    tier, then source id. The priorities are recomputed first (``recompute``)."""
+    tier, then source id. The priorities are recomputed first (``recompute``).
+    The own page of a card that is not listed is left out until the card is."""
     if recompute:
         recompute_priorities(conn)
     rows = conn.execute(
@@ -85,7 +93,9 @@ def pending_documents(
           JOIN raw_documents d ON d.sha256 = s.last_sha256
           LEFT JOIN document_extractions e
                  ON e.source_id = s.id AND e.document_sha256 = s.last_sha256
+          LEFT JOIN card_products p ON p.id = s.card_product_id
          WHERE s.active AND s.tier BETWEEN 1 AND 3 AND s.role <> 'index'
+           AND NOT (s.role = 'product' AND p.id IS NOT NULL AND p.lifecycle <> 'listed')
            AND (e.source_id IS NULL OR (e.status = 'failed' AND e.attempts < %s))
          ORDER BY s.priority DESC, s.tier, s.id
         """,

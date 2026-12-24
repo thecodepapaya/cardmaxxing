@@ -1,0 +1,19 @@
+{
+  "name": "northwind-private",
+  "match": ["E2E-DOC-NORTHWIND-PRIVATE"],
+  "kind": "extraction",
+  "content": {
+    "facts": [
+      {
+        "entity_type": "issuer",
+        "entity_id": "northwind-bank",
+        "field": "typical_grace_days",
+        "value_json": "45",
+        "effective_from": null,
+        "effective_to": null,
+        "page": 1,
+        "quote": "robots.txt disallows this path, so no test run"
+      }
+    ]
+  }
+}

@@ -363,3 +363,85 @@ func TestTemplateFieldsShapedAsArrayWhenAsked(t *testing.T) {
 		t.Fatalf("last field %v", last)
 	}
 }
+
+const discoverySchema = `{"type":"object","required":["cards"],"properties":{"cards":{"type":"array"}}}`
+
+func discoveryMessage(links ...string) string {
+	lines := []string{"Issuer: Northwind Bank", "Page: http://127.0.0.1:4000/cards.html (part 1 of 1)", "",
+		"Cards of this issuer already known (use the same spelling only when the page does):", "(none)", "",
+		"Links on this page (text | URL):"}
+	for _, l := range links {
+		lines = append(lines, "- a card | "+l)
+	}
+	if len(links) == 0 {
+		lines = append(lines, "(none)")
+	}
+	lines = append(lines, "", "Page text:", "[page 1]", "NW-LISTING Northwind Summit Credit Card", "Northwind Harbor Debit Card")
+	return strings.Join(lines, "\n")
+}
+
+func TestDiscoveryDefaultIsEmpty(t *testing.T) {
+	s, ts := newTestServer(t, ModeNormal, nil)
+	code, r := post(t, ts.URL, chatBody(t, "listed_cards", discoverySchema, "list cards", discoveryMessage()), true)
+	if code != 200 {
+		t.Fatalf("status %d", code)
+	}
+	if cards := content(t, r)["cards"].([]any); len(cards) != 0 {
+		t.Fatalf("want no cards, got %v", cards)
+	}
+	if got := s.log[0].Kind; got != KindDiscovery {
+		t.Fatalf("kind %q, want discovery", got)
+	}
+}
+
+func TestDiscoveryCannedProductURLIsChosenFromTheOfferedLinks(t *testing.T) {
+	canned := []Canned{{
+		Name: "listing", Match: []string{"NW-LISTING"}, Kind: KindDiscovery, Status: 200,
+		Content: json.RawMessage(`{"cards": [
+			{"name": "Northwind Summit Credit Card", "kind": "credit", "network": "visa", "co_brand": null,
+			 "quote": "Northwind Summit Credit Card", "product_url": "/summit.html"},
+			{"name": "Northwind Harbor Debit Card", "kind": "debit", "network": null, "co_brand": null,
+			 "quote": "Northwind Harbor Debit Card", "product_url": null},
+			{"name": "Northwind Gale Credit Card", "kind": "credit", "network": null, "co_brand": null,
+			 "quote": "x", "product_url": "/not-offered.html"},
+			{"name": "Northwind Mist Credit Card", "kind": "credit", "network": null, "co_brand": null,
+			 "quote": "x", "product_url": ".html"}]}`),
+	}}
+	_, ts := newTestServer(t, ModeNormal, canned)
+	msg := discoveryMessage("http://127.0.0.1:4000/summit.html", "http://127.0.0.1:4000/breeze.html")
+	code, r := post(t, ts.URL, chatBody(t, "listed_cards", discoverySchema, `Choose "product_url" from the list "Links on this page".`, msg), true)
+	if code != 200 {
+		t.Fatalf("status %d", code)
+	}
+	cards := content(t, r)["cards"].([]any)
+	got := make([]any, len(cards))
+	for i, c := range cards {
+		got[i] = c.(map[string]any)["product_url"]
+	}
+	// An ending one link has; null kept; an ending no link has; an ending two links have.
+	want := []any{"http://127.0.0.1:4000/summit.html", nil, nil, nil}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("product_url %d: got %v, want %v", i, got[i], want[i])
+		}
+	}
+	// An extraction request with the same text does not get the discovery reply.
+	code, r = post(t, ts.URL, chatBody(t, "facts", extractionSchema, "extract", msg), true)
+	if code != 200 || len(content(t, r)["facts"].([]any)) != 0 {
+		t.Fatalf("extraction request answered with the discovery reply (status %d)", code)
+	}
+}
+
+func TestDiscoveryFabricatedCitation(t *testing.T) {
+	canned := []Canned{{
+		Name: "listing", Match: []string{"NW-LISTING"}, Kind: KindDiscovery, Status: 200,
+		Content: json.RawMessage(`{"cards": [{"name": "Northwind Summit Credit Card", "kind": "credit",
+			"network": null, "co_brand": null, "quote": "Northwind Summit Credit Card", "product_url": null}]}`),
+	}}
+	_, ts := newTestServer(t, ModeFabricatedCitation, canned)
+	_, r := post(t, ts.URL, chatBody(t, "listed_cards", discoverySchema, "list cards", discoveryMessage()), true)
+	card := content(t, r)["cards"].([]any)[0].(map[string]any)
+	if card["quote"] != FabricatedQuote {
+		t.Fatalf("quote %q", card["quote"])
+	}
+}

@@ -14,8 +14,8 @@
 Starts everything it needs and removes it again:
 
   1. a throwaway Postgres container (docker, random loopback port);
-  2. a local HTTP server serving three synthetic issuer documents
-     (tests/e2e/fixtures/docs: two PDFs, one HTML page);
+  2. a local HTTP server serving synthetic issuer documents
+     (tests/e2e/fixtures/docs: two PDFs, HTML pages and a robots.txt);
   3. two fake OpenRouter servers (tools/fake-openrouter), one for the scraper
      and one for the API, with canned replies from tests/e2e/fixtures/model;
   4. the Go API (api/cmd/server), which applies db/migrations and db/seeds;
@@ -24,7 +24,18 @@ then loads synthetic entities and sources (fixtures/e2e_seed.sql), runs the
 scraper's nightly command twice, and checks the catalog, ledger, template and
 review behaviour end to end, including owner review of seeded lounges (a seeded lounge
 is absent until confirmed on the review page, then present, cited from its seed
-document, in a new signed snapshot). Nothing here calls a real model or a real issuer.
+document, in a new signed snapshot).
+
+Last it proves the path for a bank nobody typed a card for (P37, P38), with
+invented names only: a listing page of "Northwind Bank" (fixtures/
+e2e_discovery_seed.sql) -> discover proposes its cards -> the owner confirms the
+bank and the cards on /discovered (in bulk, and one by one) -> publish lists
+them -> the signed snapshot carries the bank, its senders and the cards by name
+with no rules -> a card's own page is read only once the card is listed. A URL
+robots.txt disallows is never requested. A sender the server has never seen gets
+a template, waits on /senders, and is in the next snapshot once assigned.
+
+Nothing here calls a real model or a real issuer.
 
 Usage:  tests/e2e/run.sh [--keep] [--allow-incomplete] [--pg-image IMAGE]
 
@@ -114,7 +125,24 @@ LOUNGE_RULE = {
     "delivery": "swipe", "reward_description": None,
 }
 REVIEW_PATHS = ["/", "/conflicts", "/ledger", "/runs", "/signals", "/snapshots",
-                "/templates?status=candidate", "/seeded"]
+                "/templates?status=candidate", "/seeded", "/discovered", "/senders"]
+# A retired header (fixtures/e2e_seed.sql): no template request for it is accepted.
+RETIRED_SENDER_ID = "E2ERTD"
+# The bank nobody typed a card for (fixtures/e2e_discovery_seed.sql, make_docs.py).
+NW_ISSUER = "northwind-bank"
+NW_INDEX = "northwind-cards.html"
+NW_SUMMIT_PAGE = "northwind-summit.html"
+NW_BREEZE_PAGE = "northwind-breeze.html"
+NW_PRIVATE = "private/northwind-offers.html"
+# The id code mints for the Breeze card; the canned extraction reply for its page names it
+# (fixtures/model/scraper/50-northwind-breeze.json).
+NW_BREEZE_ID = "northwind-bank-breeze-credit"
+# Two headers the server has never seen, and a scrubbed message for each.
+NW_SENDER, NW_SENDER_2 = "NWBANK", "NWCARD"
+NW_SCRUBBED = ("Northwind Bank: Rs.{AMT} spent on your card XX{CARD4} at {MERCHANT} "
+               "on {DATE:dd-MM-yyyy}.")
+NW_SCRUBBED_2 = ("Northwind Cards: Rs.{AMT} spent using card XX{CARD4} at {MERCHANT} "
+                 "on {DATE:dd-MM-yyyy}. Not you? Call the bank.")
 # The API runs with review auth on (REVIEW_PASSWORD), as in production; the
 # shared HTTP client sends these credentials on every request.
 REVIEW_USER = "owner"
@@ -196,7 +224,8 @@ def clean_env(**extra: str) -> dict[str, str]:
     """os.environ without anything that could point a component at real services."""
     drop = ("OPENROUTER_", "SNAPSHOT_", "DATABASE_", "APP_TOKEN", "PUBLIC_ADDR", "VIRTUAL_ENV",
             "INTERNAL_ADDR", "MIGRATIONS_DIR", "SEEDS_DIR", "TEMPLATE_", "PG", "REVIEW_",
-            "CLIENT_IP_HEADER", "STATUS_MAX_SNAPSHOT_AGE", "SHUTDOWN_TIMEOUT")
+            "CLIENT_IP_HEADER", "STATUS_MAX_SNAPSHOT_AGE", "SHUTDOWN_TIMEOUT",
+            "FETCH_", "DISCOVER_", "EXTRACT_", "LLM_", "SCRAPER_")
     env = {k: v for k, v in os.environ.items() if not k.startswith(drop)}
     env.update(extra)
     return env
@@ -319,7 +348,8 @@ def start_postgres(stack: Stack, image: str) -> str:
 
 class _DocsHandler(http.server.SimpleHTTPRequestHandler):
     extensions_map: ClassVar[dict[str, str]] = {
-        ".pdf": "application/pdf", ".html": "text/html; charset=utf-8", "": "application/octet-stream"}
+        ".pdf": "application/pdf", ".html": "text/html; charset=utf-8", ".txt": "text/plain",
+        "": "application/octet-stream"}
     hits: ClassVar[list[str]] = []
 
     def __init__(self, *a: Any, **kw: Any) -> None:
@@ -523,6 +553,7 @@ class Ctx:
     run1: dict = field(default_factory=dict)
     latest_version: int = 0
     generated: dict = field(default_factory=dict)
+    northwind: dict = field(default_factory=dict)  # state of the discovery phase
 
 
 def http_client(auth: bool = True) -> httpx.Client:
@@ -541,6 +572,8 @@ def run_scraper(ctx: Ctx, label: str, want_exit: int = 0) -> dict:
         SNAPSHOT_SIGNING_KEY=ctx.key["private_seed_base64"],
         SNAPSHOT_KEY_ID=ctx.key["key_id"],
         LOG_LEVEL="debug",
+        # One local document server: no need to wait between two requests to it.
+        FETCH_HOST_DELAY_S="0",
     )
     log_path = ctx.stack.tmp / f"scraper-{label}.log"
     with open(log_path, "wb") as fh:
@@ -569,7 +602,7 @@ def phase_infrastructure(ctx: Ctx) -> None:
         ctx.docs_base = start_docs_server(ctx.stack)
         for name in make_docs.build_all():
             ctx.doc_sha[name] = hashlib.sha256((DOCS_DIR / name).read_bytes()).hexdigest()
-    r.run("I2", "local issuer-document server serves 2 PDFs and 1 HTML page", docs)
+    r.run("I2", "local issuer-document server serves the synthetic documents and robots.txt", docs)
 
     def seeds() -> None:
         ctx.seeds_dir = flatten_seeds(ctx.stack)
@@ -1140,8 +1173,16 @@ def phase_api(ctx: Ctx) -> None:
 
     def gen_validation() -> None:
         with http_client() as c:
-            s.error(gen(c, SCRUBBED_SPEND, token=ctx.app_token, sender="NOSUCHBANK"), 422,
-                    "unknown_sender")
+            # A sender id that is no header at all, and a retired one. A well-formed id
+            # the server has never seen is accepted (P38): see A12b.
+            before = len(fake_requests(ctx.fake_api))
+            for bad in ("no such bank!", "nosuchbank", "12345678", "A", RETIRED_SENDER_ID):
+                s.error(gen(c, SCRUBBED_SPEND, token=ctx.app_token, sender=bad), 422,
+                        "unknown_sender")
+            check(len(fake_requests(ctx.fake_api)) == before,
+                  "a refused sender id produced a model call")
+            check(not q(ctx.dsn, "SELECT id FROM senders WHERE status = 'unverified'"),
+                  "a refused sender id was recorded as a sender")
             s.error(gen(c, "a" * 2001, token=ctx.app_token), 422, "text_too_long")
             s.error(gen(c, SCRUBBED_SPEND, token=ctx.app_token, extra={"device_id": "x"}), 400,
                     "bad_request")
@@ -1184,6 +1225,43 @@ def phase_api(ctx: Ctx) -> None:
         ctx.generated["template"] = t
     r.run("A12", "generate with scrubbed text returns a valid template, stored as a candidate",
           gen_ok, needs=api_needs)
+
+    def gen_unknown_sender() -> None:
+        before = len(fake_requests(ctx.fake_api))
+        ids = []
+        with http_client() as c:
+            for sender, text in ((NW_SENDER, NW_SCRUBBED), (NW_SENDER_2, NW_SCRUBBED_2)):
+                check(q1(ctx.dsn, "SELECT id FROM senders WHERE id = %s", (sender,)) is None,
+                      f"{sender} is already a sender; the check needs one the server never saw")
+                resp = gen(c, text, token=ctx.app_token, sender=sender)
+                check(resp.status_code == 200, f"generate for {sender} -> {resp.status_code} "
+                      f"{resp.text[:300]}")
+                out = resp.json()
+                s.component("GenerateTemplateResponse", out)
+                t = out["template"]
+                check(t["senders"] == [sender] and t["status"] == "candidate" and
+                      t["origin"] == "generated", f"{sender}: {t['senders']}/{t['status']}")
+                ids.append(t["id"])
+                row = q1(ctx.dsn, "SELECT * FROM senders WHERE id = %s", (sender,))
+                check(row is not None, f"no senders row for {sender}")
+                check((row["status"], row["issuer_id"], row["kind"], row["display_name"]) ==
+                      ("unverified", None, "transactional", sender), f"senders row {row}")
+            feed = c.get(ctx.public + "/v1/templates", params={"since_version": 0}).json()
+            page = c.get(ctx.internal + "/senders")
+            home = c.get(ctx.internal + "/")
+        check(len(fake_requests(ctx.fake_api)) == before + 2, "want one model call per sender")
+        check(not {x["id"] for x in feed["templates"]} & set(ids),
+              "a template of an unverified sender is in the shared feed before activation")
+        check(page.status_code == 200 and NW_SENDER in page.text and NW_SENDER_2 in page.text,
+              f"/senders -> {page.status_code}, the unverified senders are not listed")
+        check(home.status_code == 200, f"review home -> {home.status_code}")
+        if r.ok("A2"):
+            with http_client() as c:
+                doc = c.get(ctx.public + c.get(ctx.public + "/v1/catalog/latest").json()["url"]).json()
+            check(not {NW_SENDER, NW_SENDER_2} & {x["key"] for x in doc["senders"]},
+                  "an unverified sender is in the snapshot")
+    r.run("A12b", "a sender the server has never seen gets a template, is recorded as "
+          "unverified with no issuer, and waits on /senders", gen_unknown_sender, needs=api_needs)
 
     def gen_cached() -> None:
         t = ctx.generated["template"]
@@ -1316,24 +1394,30 @@ def phase_api(ctx: Ctx) -> None:
           needs=["I5"])
 
 
+def served_snapshot(ctx: Ctx, c: httpx.Client) -> tuple[dict, dict]:
+    """The latest snapshot as a phone gets it: size, sha256 and signature checked,
+    then the body validated against catalog.schema.json."""
+    meta = c.get(ctx.public + "/v1/catalog/latest").json()
+    resp = c.get(ctx.public + meta["url"])
+    body = resp.content
+    check(len(body) == meta["size_bytes"], "byte count != size_bytes")
+    digest = hashlib.sha256(body).digest()
+    check(digest.hex() == meta["sha256"], "sha256 of served bytes != envelope")
+    pk = Ed25519PublicKey.from_public_bytes(base64.b64decode(ctx.key["public_key_base64"]))
+    pk.verify(base64.b64decode(meta["signature"]), digest)  # raises if it does not verify
+    doc = json.loads(body)
+    assert ctx.schemas is not None
+    ctx.schemas.catalog(doc)
+    return meta, doc
+
+
 def phase_owner_review(ctx: Ctx) -> None:
     """Seeded lounges reach the snapshot only after the owner confirms them (D70)."""
     r = ctx.report
-    s = ctx.schemas
     pick: dict[str, Any] = {}
 
     def served_latest(c: httpx.Client) -> tuple[dict, dict]:
-        meta = c.get(ctx.public + "/v1/catalog/latest").json()
-        resp = c.get(ctx.public + meta["url"])
-        body = resp.content
-        check(len(body) == meta["size_bytes"], "byte count != size_bytes")
-        digest = hashlib.sha256(body).digest()
-        check(digest.hex() == meta["sha256"], "sha256 of served bytes != envelope")
-        pk = Ed25519PublicKey.from_public_bytes(base64.b64decode(ctx.key["public_key_base64"]))
-        pk.verify(base64.b64decode(meta["signature"]), digest)  # raises if it does not verify
-        doc = json.loads(body)
-        s.catalog(doc)
-        return meta, doc
+        return served_snapshot(ctx, c)
 
     def absent() -> None:
         row = q1(ctx.dsn, """
@@ -1399,6 +1483,384 @@ def phase_owner_review(ctx: Ctx) -> None:
           "version with the lounges, cited from their seed document", published, needs=["O2"])
 
 
+def phase_discovery(ctx: Ctx) -> None:
+    """A bank nobody typed a card for: listing page -> candidates -> owner review on
+    /discovered -> listed -> snapshot (P37); robots.txt; unverified senders (P38)."""
+    r = ctx.report
+    nw = ctx.northwind
+    index_sha = ctx.doc_sha.get(NW_INDEX, "")
+
+    def latest_run() -> dict:
+        return q1(ctx.dsn, "SELECT * FROM pipeline_runs ORDER BY id DESC LIMIT 1")
+
+    def version() -> int:
+        return q1(ctx.dsn, "SELECT coalesce(max(version), 0) AS v FROM catalog_snapshots")["v"]
+
+    def night(label: str) -> tuple[dict, list[str], list[dict]]:
+        """One more scraper run. Returns its pipeline_runs row, the document server
+        paths it requested and the model calls it made. It must end `succeeded`."""
+        hits_before = len(_DocsHandler.hits)
+        calls_before = len(fake_requests(ctx.fake_scraper))
+        run_scraper(ctx, label)
+        run = latest_run()
+        check(run["status"] == "succeeded",
+              f"{label}: pipeline_runs {run['status']} ({run['error']})")
+        hits = [h.split("?", 1)[0] for h in _DocsHandler.hits[hits_before:]]
+        nw["hits"] = nw.get("hits", []) + hits
+        return run, hits, fake_requests(ctx.fake_scraper)[calls_before:]
+
+    def cards() -> dict[str, dict]:
+        return {c["name"]: c for c in q(
+            ctx.dsn, "SELECT * FROM card_products WHERE issuer_id = %s ORDER BY id", (NW_ISSUER,))}
+
+    def source(name: str) -> dict | None:
+        return q1(ctx.dsn, "SELECT * FROM sources WHERE url = %s", (f"{ctx.docs_base}/{name}",))
+
+    def identity_facts(entity_type: str, entity_id: str) -> list[dict]:
+        return q(ctx.dsn, "SELECT * FROM extracted_facts WHERE entity_type = %s AND entity_id = %s "
+                 "AND field = 'identity' ORDER BY id", (entity_type, entity_id))
+
+    def extraction(name: str) -> dict | None:
+        return q1(ctx.dsn, "SELECT e.* FROM document_extractions e JOIN sources s "
+                  "ON s.id = e.source_id WHERE s.url = %s", (f"{ctx.docs_base}/{name}",))
+
+    def post(c: httpx.Client, path: str, data: dict | None = None, **kw: Any) -> httpx.Response:
+        return c.post(ctx.internal + path, data=data or {}, **kw)
+
+    def seed() -> None:
+        sql = (FIXTURES / "e2e_discovery_seed.sql").read_text()
+        with db(ctx.dsn) as c:
+            c.execute(sql.replace("{{DOCS_BASE_URL}}", ctx.docs_base))
+        idx, private = source(NW_INDEX), source(NW_PRIVATE)
+        check(idx is not None and idx["role"] == "index" and idx["active"], f"index source {idx}")
+        check(private is not None and private["active"] and private["fetch_state"] == "ok",
+              f"disallowed-page source {private}")
+        check(not cards(), "the seed must not type a card: discover proposes them")
+        check(not q(ctx.dsn, "SELECT id FROM senders WHERE issuer_id = %s", (NW_ISSUER,)),
+              "the seed must not type a sender")
+        active = q(ctx.dsn, "SELECT url FROM sources WHERE active")
+        check(all(a["url"].startswith(ctx.docs_base) for a in active),
+              "a non-test source is active")
+        nw["version"] = version()
+    r.run("D1", "an invented bank with a listing page and no cards or senders is loaded "
+          "(fixtures/e2e_discovery_seed.sql)", seed, needs=["I2", "I7"])
+
+    def first_night() -> None:
+        run, hits, calls = night("run-discover-a")
+        nw["run_a"], nw["hits_a"], nw["calls_a"] = run, hits, calls
+        check("/" + NW_INDEX in hits, f"the listing page was not fetched (paths: {hits})")
+    r.run("D2", "the next scraper run fetches the listing page and succeeds", first_night,
+          needs=["D1", "I3"])
+
+    def robots() -> None:
+        hits = nw["hits_a"]
+        check("/robots.txt" in hits, f"robots.txt was not requested (paths: {hits})")
+        check(hits.index("/robots.txt") < hits.index("/" + NW_INDEX),
+              f"a page was requested before robots.txt (paths: {hits})")
+        check(not [h for h in _DocsHandler.hits if h.startswith("/private/")],
+              "a URL robots.txt disallows was requested")
+        src = source(NW_PRIVATE)
+        check((src["fetch_state"], src["active"], src["last_sha256"]) == ("disallowed", False, None),
+              f"disallowed source: fetch_state {src['fetch_state']}, active {src['active']}, "
+              f"last_sha256 {src['last_sha256']}")
+        f = q1(ctx.dsn, "SELECT * FROM source_fetches WHERE run_id = %s AND source_id = %s",
+               (nw["run_a"]["id"], src["id"]))
+        check(f is not None and f["outcome"] == "skipped" and f["document_sha256"] is None,
+              f"source_fetches row of the disallowed source: {f}")
+        check(q1(ctx.dsn, "SELECT 1 AS x FROM raw_documents WHERE sha256 = %s",
+                 (ctx.doc_sha[NW_PRIVATE],)) is None, "the disallowed page was stored")
+        with http_client() as c:
+            page = c.get(ctx.internal + "/runs")
+        check(page.status_code == 200 and "disallowed" in page.text,
+              f"/runs -> {page.status_code}, does not show the disallowed source")
+    r.run("D3", "robots.txt is read first and obeyed: the disallowed URL is never requested, its "
+          "source is set disallowed and inactive, and /runs shows it", robots, needs=["D2"])
+
+    def candidates() -> None:
+        stats = nw["run_a"]["stats"]["discover"]
+        want = {"pages": 1, "calls": 1, "candidates": 3, "issuer_identities": 1, "dropped_items": 1}
+        got = {k: stats.get(k) for k in want}
+        check(got == want, f"stats.discover {got}, want {want}")
+        check(stats.get("partial_reason") is None, f"discover partial: {stats.get('partial_reason')}")
+        by_name = cards()
+        check(set(by_name) == {make_docs.SUMMIT_NAME, make_docs.HARBOR_NAME, make_docs.BREEZE_NAME},
+              f"cards of {NW_ISSUER}: {sorted(by_name)} (a card the page does not name must be "
+              "dropped)")
+        summit, harbor, breeze = (by_name[n] for n in (
+            make_docs.SUMMIT_NAME, make_docs.HARBOR_NAME, make_docs.BREEZE_NAME))
+        for c_ in by_name.values():
+            check(c_["lifecycle"] == "candidate", f"{c_['id']}: lifecycle {c_['lifecycle']}")
+            check(c_["id"].startswith(NW_ISSUER + "-") and c_["id"].endswith("-" + c_["card_kind"]),
+                  f"minted id {c_['id']}")
+        check((summit["card_kind"], summit["network"]) == ("credit", "visa"), f"Summit {summit}")
+        check((harbor["card_kind"], harbor["network"]) == ("debit", "rupay"), f"Harbor {harbor}")
+        check((breeze["card_kind"], breeze["network"]) == ("credit", None),
+              f"Breeze network {breeze['network']}: the listing states none")
+        check(breeze["id"] == NW_BREEZE_ID, f"Breeze id {breeze['id']}, want {NW_BREEZE_ID}")
+        check(summit["product_url"] == f"{ctx.docs_base}/{NW_SUMMIT_PAGE}" and
+              breeze["product_url"] == f"{ctx.docs_base}/{NW_BREEZE_PAGE}" and
+              harbor["product_url"] is None,
+              f"product urls {[c_['product_url'] for c_ in (summit, harbor, breeze)]}")
+        nw["ids"] = {"summit": summit["id"], "harbor": harbor["id"], "breeze": breeze["id"]}
+        # Every proposal is a cited fact waiting for the owner, never published by itself.
+        for etype, eid, quote in [("issuer", NW_ISSUER, make_docs.NORTHWIND_NAME)] + [
+                ("card_product", c_["id"], name) for name, c_ in by_name.items()]:
+            facts = identity_facts(etype, eid)
+            check(len(facts) == 1, f"{eid}: {len(facts)} identity facts")
+            f = facts[0]
+            check(f["tier"] == 2 and f["citation_verified"] and
+                  f["citation_document_sha256"] == index_sha and quote in f["citation_quote"],
+                  f"{eid}: identity fact tier {f['tier']}, quote {f['citation_quote']!r}")
+            check(f["status"] == "conflict" and f["review_decision"] is None,
+                  f"{eid}: identity fact {f['status']}/{f['review_decision']}, want it waiting")
+            conf = q(ctx.dsn, "SELECT kind FROM conflicts WHERE fact_id = %s AND status = 'open'",
+                     (f["id"],))
+            check([x["kind"] for x in conf] == ["needs_review"], f"{eid}: conflicts {conf}")
+        calls = nw["calls_a"]
+        check(len(calls) == 1 and calls[0]["kind"] == "discovery" and
+              calls[0]["schema_name"] == "listed_cards" and calls[0]["canned"] == "northwind-cards",
+              f"model calls {[(x['kind'], x['schema_name'], x['canned']) for x in calls]}")
+        check("E2E Test Bank" not in calls[0]["body"] and "Orbit" not in calls[0]["body"],
+              "the discovery message names another issuer's data")
+        # A candidate with no network gets its own page as a source (to read the network
+        # from); a candidate that has one waits until it is listed.
+        page = source(NW_BREEZE_PAGE)
+        check(page is not None and (page["role"], page["origin"], page["card_product_id"]) ==
+              ("product", "discovered", breeze["id"]), f"Breeze page source {page}")
+        check(source(NW_SUMMIT_PAGE) is None, "Summit's page became a source before it was listed")
+        # Candidates alone build no snapshot and reach no phone.
+        check(version() == nw["version"], "a night that only found candidates built a snapshot")
+        with http_client() as c:
+            _, doc = served_snapshot(ctx, c)
+        check(NW_ISSUER not in {i["id"] for i in doc["issuers"]} and
+              not [p_ for p_ in doc["products"] if p_["issuer_id"] == NW_ISSUER],
+              "an unreviewed bank or card is in the snapshot")
+    r.run("D4", "discover proposes the bank and its three cards from the listing page as cited "
+          "identity facts waiting for review; code mints the ids; nothing reaches a snapshot",
+          candidates, needs=["D2", "A2"])
+
+    def discovered_page() -> None:
+        with http_client() as c:
+            page = c.get(ctx.internal + "/discovered", params={"open": NW_ISSUER})
+            home = c.get(ctx.internal + "/")
+            conflicts = c.get(ctx.internal + "/conflicts")
+        check(page.status_code == 200, f"/discovered -> {page.status_code}")
+        for text in (make_docs.NORTHWIND_NAME, make_docs.SUMMIT_NAME, make_docs.HARBOR_NAME,
+                     make_docs.BREEZE_NAME, NW_INDEX):
+            check(text in page.text, f"/discovered does not show {text!r}")
+        check(home.status_code == 200 and conflicts.status_code == 200, "review pages")
+        check(make_docs.SUMMIT_NAME not in conflicts.text,
+              "an identity fact is listed on /conflicts; it belongs on /discovered only")
+    r.run("D5", "/discovered shows the bank, its cards and the listing page they were found on",
+          discovered_page, needs=["D4"])
+
+    def bulk_confirm() -> None:
+        ids = nw["ids"]
+        with http_client() as c:
+            forged = post(c, f"/discovered/issuers/{NW_ISSUER}/confirm-all",
+                          headers={"Origin": "http://evil.example"})
+            check(forged.status_code == 403, f"cross-origin confirm-all -> {forged.status_code}")
+            early = post(c, f"/discovered/products/{ids['breeze']}/confirm")
+            check(early.status_code == 409,
+                  f"confirming a card with no network -> {early.status_code}, want 409")
+            check(all(f["review_decision"] is None for f in identity_facts("issuer", NW_ISSUER)),
+                  "a refused request changed a decision")
+            resp = post(c, f"/discovered/issuers/{NW_ISSUER}/confirm-all", {"note": "e2e"})
+        check(resp.status_code == 303, f"confirm-all -> {resp.status_code} {resp.text[:200]}")
+        loc = resp.headers.get("location", "")
+        check("confirmed=2" in loc and "skipped=1" in loc, f"confirm-all redirect {loc}")
+        decided = {key: [f["review_decision"] for f in identity_facts("card_product", ids[key])]
+                   for key in ids}
+        check(decided == {"summit": ["approved"], "harbor": ["approved"], "breeze": [None]},
+              f"decisions {decided}")
+        check([f["review_decision"] for f in identity_facts("issuer", NW_ISSUER)] == ["approved"],
+              "the bank's identity fact was not approved")
+        check(all(c_["lifecycle"] == "candidate" for c_ in cards().values()),
+              "the review page listed a card itself; only publish does")
+    r.run("D6", "bulk confirm on /discovered approves the bank and the cards that have a network, "
+          "skips the one that has none; cross-origin POST refused", bulk_confirm, needs=["D5"])
+
+    def assign(sender: str) -> None:
+        with http_client() as c:
+            bad = post(c, f"/senders/{sender}/assign", {"issuer_id": "no-such-issuer"})
+            check(bad.status_code == 400, f"assign to an unknown issuer -> {bad.status_code}")
+            resp = post(c, f"/senders/{sender}/assign",
+                        {"issuer_id": NW_ISSUER, "kind": "transactional"})
+        check(resp.status_code == 303, f"assign {sender} -> {resp.status_code} {resp.text[:200]}")
+        row = q1(ctx.dsn, "SELECT * FROM senders WHERE id = %s", (sender,))
+        check((row["status"], row["issuer_id"]) == ("active", NW_ISSUER), f"senders row {row}")
+
+    r.run("D7", "the owner assigns an unverified sender to the bank on /senders",
+          lambda: assign(NW_SENDER), needs=["D1", "A12b"])
+
+    def snapshot_of(doc: dict) -> tuple[dict | None, dict[str, dict], set[str]]:
+        issuer = next((i for i in doc["issuers"] if i["id"] == NW_ISSUER), None)
+        products = {p_["id"]: p_ for p_ in doc["products"] if p_["issuer_id"] == NW_ISSUER}
+        senders = {x["key"] for x in doc["senders"] if x["issuer_id"] == NW_ISSUER}
+        return issuer, products, senders
+
+    def check_known_by_name(doc: dict, product: dict, name: str, kind: str, network: str) -> None:
+        check((product["name"], product["kind"], product["network"], product["status"]) ==
+              (name, kind, network, "active"), f"product {product}")
+        cites = product["citations"]
+        check(len(cites) == 1 and cites[0]["document_sha256"] == index_sha and
+              cites[0]["url"].endswith("/" + NW_INDEX) and name in cites[0]["quote"],
+              f"{product['id']}: citations {cites}, want only its identity on the listing page")
+        check("fees" not in product, f"{product['id']} has fees nobody reviewed")
+        rules = [b for b in doc["benefit_rules"] if b["product_id"] == product["id"]]
+        check(not rules, f"{product['id']} is known by name only but has rules: {rules}")
+        check(not [x for x in doc["card_programmes"] if x["product_id"] == product["id"]],
+              f"{product['id']} has card programmes")
+
+    def listed() -> None:
+        ids = nw["ids"]
+        run, hits, calls = night("run-discover-b")
+        with http_client() as c:
+            meta, doc = served_snapshot(ctx, c)
+        check(meta["snapshot_version"] == nw["version"] + 1,
+              f"snapshot version {meta['snapshot_version']}, want {nw['version'] + 1}")
+        nw["version"] = meta["snapshot_version"]
+        row = q1(ctx.dsn, "SELECT run_id FROM catalog_snapshots WHERE version = %s",
+                 (meta["snapshot_version"],))
+        check(row["run_id"] == run["id"], "the new snapshot is not from this run")
+        issuer, products, senders = snapshot_of(doc)
+        check(issuer is not None, f"issuer {NW_ISSUER} is not in the snapshot")
+        check((issuer["name"], issuer["short_name"]) == (make_docs.NORTHWIND_NAME, "Northwind"),
+              f"issuer {issuer}")
+        check(any(x["document_sha256"] == index_sha and x["url"].endswith("/" + NW_INDEX) and
+                  make_docs.NORTHWIND_NAME in x["quote"] for x in issuer["citations"]),
+              f"issuer citations {issuer['citations']}")
+        check(set(products) == {ids["summit"], ids["harbor"]},
+              f"products of {NW_ISSUER} in the snapshot: {sorted(products)}")
+        check_known_by_name(doc, products[ids["summit"]], make_docs.SUMMIT_NAME, "credit", "visa")
+        check_known_by_name(doc, products[ids["harbor"]], make_docs.HARBOR_NAME, "debit", "rupay")
+        by_name = cards()
+        check({n: c_["lifecycle"] for n, c_ in by_name.items()} == {
+            make_docs.SUMMIT_NAME: "listed", make_docs.HARBOR_NAME: "listed",
+            make_docs.BREEZE_NAME: "candidate"}, "lifecycles after publish")
+        for key in ("summit", "harbor"):
+            f = identity_facts("card_product", ids[key])[0]
+            check(f["status"] == "published", f"{ids[key]}: identity fact {f['status']}")
+            led = q(ctx.dsn, "SELECT snapshot_version FROM change_ledger WHERE fact_id = %s",
+                    (f["id"],))
+            check([x["snapshot_version"] for x in led] == [meta["snapshot_version"]],
+                  f"{ids[key]}: ledger rows {led}")
+        entries = {e["id"]: e for e in doc["changelog"] if e["entity"] == "product"}
+        check(ids["summit"] in entries and ids["harbor"] in entries,
+              f"changelog has no entry for the new cards: {sorted(entries)}")
+        nw["senders_b"] = senders
+        nw["hits_b"], nw["calls_b"] = hits, calls
+    r.run("D8", "after the next run the signed snapshot lists the bank and the confirmed cards "
+          "by name, cited from the listing page, with no fees, rules or programmes; it validates "
+          "against catalog.schema.json", listed, needs=["D6"])
+
+    def sender_in_snapshot() -> None:
+        check(nw["senders_b"] == {NW_SENDER},
+              f"senders of {NW_ISSUER} in the snapshot: {sorted(nw['senders_b'])}, want only the "
+              f"assigned {NW_SENDER} ({NW_SENDER_2} is still unverified)")
+    r.run("D9", "the snapshot carries the bank's assigned sender and not the unverified one",
+          sender_in_snapshot, needs=["D7", "D8"])
+
+    def candidate_page_waits() -> None:
+        # The same run fetched the Breeze page and read its network from it without a model.
+        check("/" + NW_BREEZE_PAGE in nw["hits_b"], f"Breeze page not fetched: {nw['hits_b']}")
+        breeze = cards()[make_docs.BREEZE_NAME]
+        check((breeze["lifecycle"], breeze["network"]) == ("candidate", "mastercard"),
+              f"Breeze {breeze['lifecycle']}/{breeze['network']}, want candidate/mastercard")
+        src = source(NW_BREEZE_PAGE)
+        check(src["last_sha256"] == ctx.doc_sha[NW_BREEZE_PAGE], "Breeze page not stored")
+        check(extraction(NW_BREEZE_PAGE) is None,
+              f"the page of a card that is not listed was extracted: {extraction(NW_BREEZE_PAGE)}")
+        check(not nw["calls_b"], "run B called the model: "
+              f"{[(x['kind'], x['canned']) for x in nw['calls_b']]}")
+        check(not q(ctx.dsn, "SELECT id FROM extracted_facts WHERE source_id = %s", (src["id"],)),
+              "facts were staged from a candidate's page")
+    r.run("D10", "a candidate's own page gives its network without a model and is not extracted "
+          "while the card is not listed (no model call, no attempt used, run not partial)",
+          candidate_page_waits, needs=["D8"])
+
+    def confirm_one() -> None:
+        ids = nw["ids"]
+        with http_client() as c:
+            resp = post(c, f"/discovered/products/{ids['breeze']}/confirm", {"note": "e2e"})
+        check(resp.status_code == 303, f"confirm -> {resp.status_code} {resp.text[:200]}")
+        check([f["review_decision"] for f in identity_facts("card_product", ids["breeze"])] ==
+              ["approved"], "Breeze identity fact not approved")
+        _run, _hits, calls = night("run-discover-c")
+        check(not [x for x in calls if x["canned"] == "northwind-breeze"],
+              "the page was extracted in the run that listed the card, before publish")
+        with http_client() as c:
+            meta, doc = served_snapshot(ctx, c)
+        check(meta["snapshot_version"] == nw["version"] + 1,
+              f"snapshot version {meta['snapshot_version']}, want {nw['version'] + 1}")
+        nw["version"] = meta["snapshot_version"]
+        _issuer, products, _senders = snapshot_of(doc)
+        check(set(products) == set(ids.values()), f"products in the snapshot: {sorted(products)}")
+        check_known_by_name(doc, products[ids["breeze"]], make_docs.BREEZE_NAME, "credit",
+                            "mastercard")
+        check(cards()[make_docs.BREEZE_NAME]["lifecycle"] == "listed", "Breeze is not listed")
+        page = source(NW_SUMMIT_PAGE)
+        check(page is not None and (page["role"], page["origin"], page["card_product_id"]) ==
+              ("product", "discovered", ids["summit"]),
+              f"a listed card's own page did not become a source: {page}")
+    r.run("D11", "a card confirmed one by one, once its network is known, is listed and in the "
+          "next snapshot; a listed card's own page becomes a source", confirm_one,
+          needs=["D10"])
+
+    def page_extracted() -> None:
+        ids = nw["ids"]
+        _run, hits, calls = night("run-discover-d")
+        ext = extraction(NW_BREEZE_PAGE)
+        check(ext is not None and ext["status"] == "succeeded",
+              f"Breeze page extraction after the card was listed: {ext}")
+        check([x["canned"] for x in calls if x["kind"] == "extraction" and x["canned"]] ==
+              ["northwind-breeze"], f"model calls {[(x['kind'], x['canned']) for x in calls]}")
+        facts = q(ctx.dsn, "SELECT * FROM extracted_facts WHERE source_id = %s",
+                  (source(NW_BREEZE_PAGE)["id"],))
+        check(len(facts) == 1, f"{len(facts)} facts from the Breeze page")
+        f = facts[0]
+        check((f["entity_type"], f["entity_id"], f["field"]) == ("card_product", ids["breeze"], "fees")
+              and f["value"] == {"joining_paise": 0, "annual_paise": 75000} and
+              f["citation_verified"] and f["citation_quote"] == make_docs.BREEZE_FEES_QUOTE,
+              f"fact {f['entity_id']}/{f['field']} {f['value']}")
+        check(f["tier"] == 2 and f["status"] == "conflict",
+              f"tier-2 fact {f['tier']}/{f['status']}, want it waiting for review")
+        # The listed Summit card's own page was fetched and read too; it states nothing.
+        check("/" + NW_SUMMIT_PAGE in hits, f"Summit page not fetched: {hits}")
+        ext = extraction(NW_SUMMIT_PAGE)
+        check(ext is not None and ext["status"] == "succeeded", f"Summit page extraction {ext}")
+        check(version() == nw["version"], "an unreviewed tier-2 fact built a snapshot")
+    r.run("D12", "the candidate's own page is extracted once the card is listed, and its facts "
+          "wait for review", page_extracted, needs=["D11"])
+
+    def second_sender() -> None:
+        assign(NW_SENDER_2)
+        night("run-discover-e")
+        with http_client() as c:
+            meta, doc = served_snapshot(ctx, c)
+        check(meta["snapshot_version"] == nw["version"] + 1,
+              f"assigning a sender built no new snapshot (version {meta['snapshot_version']})")
+        nw["version"] = meta["snapshot_version"]
+        _issuer, _products, senders = snapshot_of(doc)
+        check(senders == {NW_SENDER, NW_SENDER_2}, f"senders in the snapshot: {sorted(senders)}")
+        entry = next(x for x in doc["senders"] if x["key"] == NW_SENDER_2)
+        check(entry == {"key": NW_SENDER_2, "issuer_id": NW_ISSUER, "kind": "transactional"},
+              f"sender entry {entry}")
+    r.run("D13", "assigning the second sender, with nothing else changed, puts it in the next "
+          "snapshot", second_sender, needs=["D9", "D12"])
+
+    def never_requested() -> None:
+        check(not [h for h in _DocsHandler.hits if h.startswith("/private/")],
+              "a URL robots.txt disallows was requested during the test")
+        src = source(NW_PRIVATE)
+        check(not src["active"] and src["fetch_state"] == "disallowed", f"source {src}")
+        check(not [x for x in fake_requests(ctx.fake_scraper) if x["canned"] == "northwind-private"],
+              "the disallowed page reached the model")
+        check(nw["hits"].count("/robots.txt") >= 1, "robots.txt was not requested")
+    r.run("D14", "in five more runs the disallowed URL was never requested and its source "
+          "stayed off", never_requested, needs=["D3", "D12"])
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--keep", action="store_true", help="keep logs and binaries (not containers)")
@@ -1418,6 +1880,7 @@ def main(argv: list[str] | None = None) -> int:
         phase_nightly(ctx)
         phase_api(ctx)
         phase_owner_review(ctx)
+        phase_discovery(ctx)
     except KeyboardInterrupt:
         print("interrupted; cleaning up", file=sys.stderr)
         stack.close()

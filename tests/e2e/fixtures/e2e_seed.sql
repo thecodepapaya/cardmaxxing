@@ -16,8 +16,10 @@ VALUES ('e2e-test-bank-orbit-credit', 'e2e-test-bank', 'Orbit Credit Card', 'E2E
         'credit', 'rupay', false, true, NULL, 'active')
 ON CONFLICT (id) DO NOTHING;
 
+-- E2ERTD is a retired header: template generation refuses it (422 unknown_sender).
 INSERT INTO senders (id, issuer_id, display_name, kind, status)
-VALUES ('E2EBNK', 'e2e-test-bank', 'E2E Test Bank alerts', 'transactional', 'active')
+VALUES ('E2EBNK', 'e2e-test-bank', 'E2E Test Bank alerts', 'transactional', 'active'),
+       ('E2ERTD', 'e2e-test-bank', 'E2E Test Bank retired header', 'transactional', 'retired')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO sources (url, tier, source_type, format, cadence, issuer_id, card_product_id, description)

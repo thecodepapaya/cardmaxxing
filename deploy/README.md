@@ -78,7 +78,7 @@ The VM runs published images, so it needs no git checkout and builds nothing. It
 8. **First catalog:** `make nightly`, or wait for 03:00 IST. Then `make status` should say OK.
 9. **App release,** only once [TLS to the VM](#tls-to-the-vm) is done: set the secrets and variables in [.github/README.md](../.github/README.md#secrets-and-variables) and push a `v*` tag.
 
-The review page is not reachable from outside until it has its own proxy host, so that can wait. When you want it: a DNS record for `REVIEW_HOST`, the second proxy host, then confirm the seeded lounges on **Seeded**.
+The review page is not reachable from outside until it has its own proxy host, so that can wait. When you want it: a DNS record for `REVIEW_HOST`, the second proxy host, then confirm the seeded lounges on **Seeded**, the banks and cards the scraper found on **Discovered** (`/discovered`), and assign unverified senders on **Senders** (`/senders`).
 
 ## Review page login
 
@@ -227,9 +227,26 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
 
 - **Nightly:** `cardmaxxing-nightly.timer` runs `nightly.sh` at 21:30 UTC (03:00 IST). `Persistent=true` runs a missed night after a reboot.
   - Lock: `deploy/state/nightly.lock` uses `flock` on Linux. A second start exits 75 with a clear log line. A deploy holds the same lock: the nightly run waits for it, and a deploy waits for the nightly run.
-  - The scraper is stopped after `NIGHTLY_TIMEOUT` (default 3h). The backup runs even if the scraper failed.
+  - The scraper is stopped after `NIGHTLY_TIMEOUT` (default 5h; the systemd unit allows 6h30min in all). The backup runs even if the scraper failed.
+  - Stages: fetch, discover (cards from banks' listing pages), extract, reconcile, publish, lounges, snapshot. Exit 3 is a partial night: discover or extract left listing pages or documents for the next run. The nightly result is then `partial`, the job still exits 0, and `last_success` does not move.
   - Logs: `journalctl -u cardmaxxing-nightly`. The last result is in `deploy/state/nightly.status`.
   - Run it now: `sudo systemctl start cardmaxxing-nightly`. Timer state: `systemctl list-timers cardmaxxing-nightly.timer`.
+- **Nightly budgets** (`deploy/.env`, read by the scraper; defaults from docs/specs/server-interfaces.md section 2). Reaching one is not a failure: what is left is done on a later night.
+
+  | Setting | Default | Limits |
+  |---|---|---|
+  | `FETCH_MAX_REQUESTS` | 800 | HTTP requests a night to all sites, `robots.txt` included |
+  | `FETCH_MAX_PER_HOST` | 60 | requests a night to one host |
+  | `FETCH_HOST_DELAY_S` | 5 | seconds between two requests to one host |
+  | `DISCOVER_MAX_CALLS` | 30 | model calls a night for listing pages |
+  | `DISCOVER_MAX_SOURCES_PER_PRODUCT` | 12 | sources discover may add for one card |
+  | `EXTRACT_MAX_CALLS` | 150 | model calls a night for documents |
+  | `LLM_MAX_COST_USD` | 2.00 | model cost a night, discover and extract together |
+
+  - Time: fetch takes at most about `FETCH_MAX_REQUESTS` × `FETCH_HOST_DELAY_S` (67 minutes) when sites answer promptly, discover its 30 calls, and extract starts no document after 2 hours. `NIGHTLY_TIMEOUT` (5h) is above that sum; if you raise a budget, check it still is. A `deploy/.env` made before 2026-12-25 says `NIGHTLY_TIMEOUT=3h`: set it to `5h`, then run `deploy/scripts/bootstrap-vm.sh` for the longer unit timeout.
+  - Cost: `LLM_MAX_COST_USD` is a placeholder until real nights have been read. What a night used is in `pipeline_runs.stats` (`discover.model_usage`, `extract.model_usage`) and on the review page under Runs.
+  - Politeness: the scraper reads each site's `robots.txt` first and never requests a disallowed URL. Such a source is set `disallowed` and inactive; one refused 6 times in a row is set `blocked`. Both are listed under Runs and stay off until a seed file turns them on. Do not lower `FETCH_HOST_DELAY_S` for real sites.
+  - The first nights: about 70 listing pages are due at once and discover reads 30 a night, so the first nights end `partial` until every bank's page has been read. Cards found wait on the review page under **Discovered** (`/discovered`); senders phones asked a template for wait under **Senders** (`/senders`). Nothing found reaches a snapshot before you confirm it there.
 - **Noticing failure (no external services):** `make status` exits 1 and says why. It checks:
   - db and api health;
   - the API's `/status`, which is `stale` when the catalog has not been proven current within `STATUS_MAX_SNAPSHOT_AGE` (default 36h) and `failed` when the last run failed;

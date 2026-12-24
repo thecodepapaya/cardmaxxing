@@ -11,7 +11,8 @@ Type=oneshot
 User=@DEPLOY_USER@
 WorkingDirectory=@DEPLOY_ROOT@
 ExecStart=@DEPLOY_ROOT@/deploy/scripts/nightly.sh
-# nightly.sh has its own NIGHTLY_TIMEOUT for the scraper; this is the outer bound.
-TimeoutStartSec=4h
+# nightly.sh has its own NIGHTLY_TIMEOUT for the scraper (default 5h); this is the outer
+# bound: a wait for a running deploy (45m), the scraper, then the backup.
+TimeoutStartSec=6h30min
 Nice=10
 IOSchedulingClass=idle

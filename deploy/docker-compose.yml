@@ -176,6 +176,15 @@ services:
       SNAPSHOT_KEY_ID: ${SNAPSHOT_KEY_ID}
       SCRAPER_USER_AGENT: ${SCRAPER_USER_AGENT:-cardmaxxing-scraper/1.0}
       SCRAPER_ENABLE_PLAYWRIGHT: ${SCRAPER_ENABLE_PLAYWRIGHT:-}   # no effect unless playwright is added to the image
+      # Nightly budgets (docs/specs/server-interfaces.md section 2). What does not fit
+      # in a night stays for the next one; see deploy/README.md "Nightly budgets".
+      FETCH_MAX_REQUESTS: ${FETCH_MAX_REQUESTS:-800}
+      FETCH_MAX_PER_HOST: ${FETCH_MAX_PER_HOST:-60}
+      FETCH_HOST_DELAY_S: ${FETCH_HOST_DELAY_S:-5}
+      DISCOVER_MAX_CALLS: ${DISCOVER_MAX_CALLS:-30}
+      DISCOVER_MAX_SOURCES_PER_PRODUCT: ${DISCOVER_MAX_SOURCES_PER_PRODUCT:-12}
+      EXTRACT_MAX_CALLS: ${EXTRACT_MAX_CALLS:-150}
+      LLM_MAX_COST_USD: ${LLM_MAX_COST_USD:-2.00}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       HOME: /tmp
     # The signing private key is mounted here and nowhere else.

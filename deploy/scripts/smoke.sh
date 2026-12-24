@@ -14,11 +14,13 @@
 #   - hardening: no host ports, read-only root, cap_drop ALL, no-new-privileges,
 #     non-root users, secrets as files, the signing key only in the scraper
 #   - nightly.sh (scraper run with the fake model, backup), its lock, its status file
+#   - the new path for any bank: robots.txt obeyed, discover proposes an invented
+#     bank's cards from its listing page, and none of it reaches the snapshot unreviewed
 #   - restore.sh verify (restore into a scratch DB, row counts match)
 #   - the served snapshot verifies against the public key
 # and removes the stack, its volumes and the network. Nothing calls a real model
 # or a real issuer: the seeded real-issuer sources are deactivated in this
-# throwaway database (tests/e2e/fixtures/e2e_seed.sql).
+# throwaway database (tests/e2e/fixtures/e2e_seed.sql, e2e_discovery_seed.sql).
 #
 # Usage: deploy/scripts/smoke.sh [--keep]     (--keep leaves the stack running)
 set -euo pipefail
@@ -77,6 +79,7 @@ SNAPSHOT_KEY_ID=smoke-local
 CLIENT_IP_HEADER=CF-Connecting-IP
 TEMPLATE_RATE_BURST=3
 LOG_LEVEL=info
+FETCH_HOST_DELAY_S=0
 EOF
 # As on the VM: init-secrets.sh writes every secret file, a random review password
 # (no REVIEW_PASSWORD given), the key pair and SECRETS_GID.
@@ -217,7 +220,7 @@ for img in cardmaxxing-api:latest cardmaxxing-scraper:latest; do
 done
 
 step "nightly.sh (scraper run with the fake model, then backup) and its lock"
-sed 's#{{DOCS_BASE_URL}}#http://docs:8000#g' tests/e2e/fixtures/e2e_seed.sql | psql_q >/dev/null
+sed 's#{{DOCS_BASE_URL}}#http://docs:8000#g' tests/e2e/fixtures/e2e_seed.sql tests/e2e/fixtures/e2e_discovery_seed.sql | psql_q >/dev/null
 nact="$(psql_q -c "SELECT count(*) FROM sources WHERE active AND url NOT LIKE 'http://docs:8000/%'")"
 [ "$nact" = 0 ] && pass "only synthetic sources active" || fail "$nact real sources still active"
 deploy/scripts/nightly.sh >"$WORK/nightly1.log" 2>&1 &
@@ -231,6 +234,23 @@ grep -q '^last_result=ok' "$STATE_DIR/nightly.status" && pass "status file: $(tr
 RUN="$(psql_q -c "SELECT status FROM pipeline_runs ORDER BY id DESC LIMIT 1")"
 [ "$RUN" = succeeded ] && pass "pipeline_runs latest status succeeded" || fail "pipeline run status: $RUN"
 psql_q -c "SELECT 'published facts: '||count(*) FROM extracted_facts WHERE status='published'" | sed 's/^/      /'
+# The budgets reach the scraper container (deploy/docker-compose.yml); the smoke env sets only the delay.
+budgets="$("${DC[@]}" --profile jobs run --rm --no-deps -T --entrypoint sh scraper -c \
+  'echo "$FETCH_MAX_REQUESTS $FETCH_MAX_PER_HOST $FETCH_HOST_DELAY_S $DISCOVER_MAX_CALLS $DISCOVER_MAX_SOURCES_PER_PRODUCT $EXTRACT_MAX_CALLS $LLM_MAX_COST_USD"' 2>/dev/null || true)"
+[ "$budgets" = "800 60 0 30 12 150 2.00" ] && pass "scraper budgets set from the env ($budgets)" || fail "scraper budgets: '$budgets'"
+# Any bank, any card (P37): an invented bank with only a listing page.
+n="$(psql_q -c "SELECT count(*) FROM card_products WHERE issuer_id = 'northwind-bank' AND lifecycle = 'candidate'")"
+[ "$n" = 3 ] && pass "discover proposed 3 candidate cards from the listing page" || fail "candidate cards of northwind-bank: $n"
+n="$(psql_q -c "SELECT count(*) FROM extracted_facts WHERE field = 'identity' AND status = 'conflict' AND review_decision IS NULL")"
+[ "$n" = 4 ] && pass "the bank and its cards wait for owner review ($n identity facts)" || fail "identity facts waiting: $n"
+d="$(psql_q -c "SELECT fetch_state || ' ' || active || ' ' || (last_sha256 IS NULL) FROM sources WHERE url = 'http://docs:8000/private/northwind-offers.html'")"
+[ "$d" = "disallowed false true" ] && pass "robots.txt obeyed: the disallowed source is off and was never fetched" || fail "disallowed source: $d"
+"${DC[@]}" logs docs 2>/dev/null | grep -q 'GET /robots.txt' && pass "robots.txt was requested" || fail "robots.txt was not requested"
+"${DC[@]}" logs docs 2>/dev/null | grep -q 'GET /private/' && fail "a disallowed URL was requested" || pass "no request under /private/"
+c="$(code review -u "owner:$REVIEW_PW" "$PROXY/discovered")"; [ "$c" = 200 ] && pass "review page /discovered 200" || fail "/discovered -> $c"
+c="$(code review -u "owner:$REVIEW_PW" "$PROXY/senders")"; [ "$c" = 200 ] && pass "review page /senders 200" || fail "/senders -> $c"
+api "$PROXY$(api "$PROXY/v1/catalog/latest" | python3 -c 'import json,sys;print(json.load(sys.stdin)["url"])' 2>/dev/null)" | grep -q northwind \
+  && fail "an unreviewed bank or card is in the snapshot" || pass "nothing discovered is in the snapshot before review"
 [ "$(code api "$PROXY/v1/catalog/latest")" = 200 ] && pass "GET /v1/catalog/latest 200 after run" || fail "/v1/catalog/latest after run"
 st="$(review -u "owner:$REVIEW_PW" "$PROXY/status" | python3 -c 'import json,sys;print(json.load(sys.stdin)["status"])' 2>/dev/null || echo '?')"
 [ "$st" = ok ] && pass "/status reports ok after the run" || fail "/status after run: $st"

@@ -9,8 +9,9 @@
 #   scraper   the nightly pipeline, one run at a time (profile "jobs", as in production)
 #   fake-openrouter, fake-openrouter-api, docs   canned model replies and synthetic issuer documents
 #             (deploy/compose.smoke.yml, tests/e2e/fixtures): no real model, no real issuer
-#   synthetic-sources   turns every seeded real-issuer source off and adds the synthetic ones; the scraper cannot
-#             start before it has succeeded
+#   synthetic-sources   turns every seeded real-issuer source off and adds the synthetic ones (an issuer with a
+#             card and documents, and "Northwind Bank", which has only a listing page: discover proposes its cards);
+#             the scraper cannot start before it has succeeded
 #
 # APP_TOKEN, SNAPSHOT_KEY_ID, SNAPSHOT_PUBLIC_KEY and the API port are what a debug build with the LOCAL toggle has
 # built in (app/app/build.gradle.kts); LocalStackContractTest fails when the two differ.
@@ -82,13 +83,15 @@ services:
       PGDATABASE: catalog
     volumes:
       - ../tests/e2e/fixtures/e2e_seed.sql:/e2e_seed.sql:ro
+      - ../tests/e2e/fixtures/e2e_discovery_seed.sql:/e2e_discovery_seed.sql:ro
     tmpfs: [/var/lib/postgresql]   # client only; without this the image would leave an anonymous volume
     entrypoint: ["/bin/sh", "-euc"]
-    # The seed file first turns every source off, on a repeat run the synthetic ones too: turn those back on.
+    # The first seed file turns every source off, on a repeat run the synthetic ones too (and those discover added
+    # from the synthetic pages): turn those back on, except the one robots.txt disallows, which fetch switched off.
     command:
       - |
-        { sed 's#{{DOCS_BASE_URL}}#http://docs:8000#g' /e2e_seed.sql
-          echo "UPDATE sources SET active = true WHERE url LIKE 'http://docs:8000/%';"
+        { sed 's#{{DOCS_BASE_URL}}#http://docs:8000#g' /e2e_seed.sql /e2e_discovery_seed.sql
+          echo "UPDATE sources SET active = true WHERE url LIKE 'http://docs:8000/%' AND fetch_state = 'ok';"
         } | psql -v ON_ERROR_STOP=1 --single-transaction -q
     networks: [egress]
 
@@ -113,6 +116,9 @@ services:
       # The PUBLISHED test signing key (docs/specs/fixtures/catalog/test-signing-key.json). Release builds refuse it.
       SNAPSHOT_SIGNING_KEY: 6znYwnJCF3qOklbfqgPPRZ3tb8Lf2c1OZuTWEHaHj0c=
       SNAPSHOT_KEY_ID: test-2026-01
+      # One local document server: no wait between two requests to it. The other budgets (FETCH_MAX_*, DISCOVER_*,
+      # EXTRACT_MAX_CALLS, LLM_MAX_COST_USD) keep the scraper's defaults, which a synthetic run never reaches.
+      FETCH_HOST_DELAY_S: "0"
       LOG_LEVEL: info
       HOME: /tmp
     tmpfs: ["/tmp:mode=1777"]

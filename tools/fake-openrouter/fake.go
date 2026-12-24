@@ -9,16 +9,25 @@
 //  2. Canned responses. Files loaded from -responses (*.json, in file name
 //     order). The first whose "match" substrings all occur in the
 //     concatenated message contents, and whose "kind" fits, is used.
-//  3. Built-in defaults. Extraction requests get {"facts": []}. Template
-//     requests get a template derived deterministically from the scrubbed
-//     text found in the user message (see derive.go).
+//  3. Built-in defaults. Extraction requests get {"facts": []}. Discovery
+//     requests (the scraper's discover stage, schema "listed_cards") get
+//     {"cards": []}. Template requests get a template derived
+//     deterministically from the scrubbed text found in the user message
+//     (see derive.go).
+//
+// A discovery reply's "product_url" may be written as a URL ending (for
+// example "/summit.html"): it is replaced by the one link of the message's
+// "Links on this page" list that ends with it, or by null when no link or
+// more than one does. So a canned reply works whatever host and port the
+// test documents are served on, and, like a real model, the fake picks only
+// from the links it was given.
 //
 // Like OpenRouter, a request with provider.require_parameters true gets 404
 // when no endpoint of the model supports every parameter it sends (see
 // params.go). Without the flag, unsupported parameters are ignored.
 //
-// Mode "fabricated-citation" then rewrites every "quote" in an extraction
-// reply to a sentence that appears in no document. Mode "invalid-template"
+// Mode "fabricated-citation" then rewrites every "quote" in an extraction or
+// discovery reply to a sentence that appears in no document. Mode "invalid-template"
 // replaces a template reply with one that breaks the template rules (its
 // pattern contains a placeholder and a lookahead).
 //
@@ -60,6 +69,7 @@ const FabricatedQuote = "This sentence was invented by the fake model and appear
 // Request kinds.
 const (
 	KindExtraction = "extraction"
+	KindDiscovery  = "discovery"
 	KindTemplate   = "template"
 	KindOther      = "other"
 	KindAny        = "any"
@@ -73,7 +83,7 @@ var validModes = map[string]bool{
 type Canned struct {
 	Name    string          `json:"name"`
 	Match   []string        `json:"match"`
-	Kind    string          `json:"kind"`    // extraction | template | other | any (default any)
+	Kind    string          `json:"kind"`    // extraction | discovery | template | other | any (default any)
 	Content json.RawMessage `json:"content"` // returned as the assistant message (serialised JSON)
 	Status  int             `json:"status"`  // default 200; >= 400 returns an OpenRouter-style error
 	file    string
@@ -170,7 +180,7 @@ func LoadCanned(dir string) ([]Canned, error) {
 			c.Kind = KindAny
 		}
 		switch c.Kind {
-		case KindExtraction, KindTemplate, KindOther, KindAny:
+		case KindExtraction, KindDiscovery, KindTemplate, KindOther, KindAny:
 		default:
 			return nil, fmt.Errorf("%s: unknown kind %q", p, c.Kind)
 		}
@@ -320,6 +330,14 @@ func (s *Server) content(kind, mode string, msgs []RecordedMessage, all string, 
 		if mode == ModeFabricatedCitation {
 			fabricateQuotes(reply)
 		}
+	case KindDiscovery:
+		if reply == nil {
+			reply = map[string]any{"cards": []any{}}
+		}
+		resolveProductURLs(reply, all)
+		if mode == ModeFabricatedCitation {
+			fabricateQuotes(reply)
+		}
 	case KindTemplate:
 		if mode == ModeInvalidTemplate {
 			reply = invalidTemplate()
@@ -369,8 +387,8 @@ func (s *Server) match(kind, all string) *Canned {
 	return nil
 }
 
-// classify tells extraction from template generation by the structured-output
-// schema the caller asked for.
+// classify tells extraction, discovery and template generation apart by the
+// structured-output schema the caller asked for.
 func classify(name string, schema json.RawMessage) string {
 	lname := strings.ToLower(name)
 	var sc struct {
@@ -378,11 +396,14 @@ func classify(name string, schema json.RawMessage) string {
 	}
 	_ = json.Unmarshal(schema, &sc)
 	_, hasFacts := sc.Properties["facts"]
+	_, hasCards := sc.Properties["cards"]
 	_, hasPattern := sc.Properties["pattern"]
 	_, hasFields := sc.Properties["fields"]
 	switch {
 	case hasFacts || strings.Contains(lname, "fact"):
 		return KindExtraction
+	case hasCards || lname == "listed_cards":
+		return KindDiscovery
 	case (hasPattern && hasFields) || strings.Contains(lname, "template"):
 		return KindTemplate
 	default:
@@ -406,6 +427,64 @@ func fabricateQuotes(v any) {
 	case []any:
 		for _, x := range t {
 			fabricateQuotes(x)
+		}
+	}
+}
+
+// linksHeading is the line that starts the list of links in a discovery
+// message; each line after it is "- <text> | <URL>", up to the first line
+// that is not. (The instructions mention the list by name too, so the whole
+// line is matched, and the last one found is used.)
+const linksHeading = "\nLinks on this page (text | URL):\n"
+
+// offeredLinks returns the URLs listed under linksHeading, in order.
+func offeredLinks(all string) []string {
+	i := strings.LastIndex(all, linksHeading)
+	if i < 0 {
+		return nil
+	}
+	lines := strings.Split(strings.TrimPrefix(all[i:], "\n"), "\n")
+	var out []string
+	for _, line := range lines[1:] {
+		if !strings.HasPrefix(line, "- ") {
+			break
+		}
+		if j := strings.LastIndex(line, " | "); j >= 0 {
+			out = append(out, strings.TrimSpace(line[j+3:]))
+		}
+	}
+	return out
+}
+
+// resolveProductURLs replaces each card's "product_url" that is not already
+// one of the offered links by the single offered link ending with it, else
+// by null. The fake never returns a link it was not given.
+func resolveProductURLs(reply map[string]any, all string) {
+	cards, _ := reply["cards"].([]any)
+	links := offeredLinks(all)
+	for _, c := range cards {
+		card, ok := c.(map[string]any)
+		if !ok {
+			continue
+		}
+		want, ok := card["product_url"].(string)
+		if !ok {
+			continue
+		}
+		var found []string
+		for _, l := range links {
+			if l == want {
+				found = []string{l}
+				break
+			}
+			if want != "" && strings.HasSuffix(l, want) {
+				found = append(found, l)
+			}
+		}
+		if len(found) == 1 {
+			card["product_url"] = found[0]
+		} else {
+			card["product_url"] = nil
 		}
 	}
 }

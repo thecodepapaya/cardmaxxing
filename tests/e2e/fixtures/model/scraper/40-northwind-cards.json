@@ -1,0 +1,41 @@
+{
+  "name": "northwind-cards",
+  "match": ["E2E-DOC-NORTHWIND-CARDS"],
+  "kind": "discovery",
+  "content": {
+    "cards": [
+      {
+        "name": "Northwind Summit Credit Card",
+        "kind": "credit",
+        "network": "visa",
+        "co_brand": null,
+        "quote": "Northwind Summit Credit Card",
+        "product_url": "/northwind-summit.html"
+      },
+      {
+        "name": "Northwind Harbor Debit Card",
+        "kind": "debit",
+        "network": "rupay",
+        "co_brand": null,
+        "quote": "Northwind Harbor Debit Card",
+        "product_url": null
+      },
+      {
+        "name": "Northwind Breeze Credit Card",
+        "kind": "credit",
+        "network": null,
+        "co_brand": null,
+        "quote": "Northwind Breeze Credit Card",
+        "product_url": "/northwind-breeze.html"
+      },
+      {
+        "name": "Northwind Mirage Credit Card",
+        "kind": "credit",
+        "network": "visa",
+        "co_brand": null,
+        "quote": "Northwind Mirage Credit Card, a card the page does not name",
+        "product_url": "https://elsewhere.example/partner-card.html"
+      }
+    ]
+  }
+}

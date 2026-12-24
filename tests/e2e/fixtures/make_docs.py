@@ -1,7 +1,7 @@
 """Writes the synthetic issuer documents the e2e harness serves.
 
-Everything here is invented: "E2E Test Bank" and the "Orbit" card do not
-exist, and no text comes from a real document. The PDFs are minimal,
+Everything here is invented: "E2E Test Bank", "Northwind Bank" and their cards
+do not exist, and no text comes from a real document. The PDFs are minimal,
 hand-assembled PDF 1.4 files (Helvetica, one text line per Tj) so that the
 output is byte-for-byte deterministic and pypdf extracts the lines verbatim.
 
@@ -59,8 +59,94 @@ PRODUCT_HTML = f"""<!DOCTYPE html>
 <p>Synthetic product page for end-to-end tests. Page code E2E-DOC-PRODUCT.</p>
 <p>{PRODUCT_QUOTE}</p>
 <p>All names on this page are fictional.</p>
+<p>The Orbit Credit Card is an invented card of an invented bank. This paragraph exists so
+that the page has enough text to be read as a page and not as an empty script shell.</p>
 </main>
 <footer>E2E Test Bank is not a real bank.</footer>
+</body>
+</html>
+"""
+
+# --- Northwind Bank: an invented bank nobody typed a card for (P37). -------------------
+# Its listing page names three cards. The canned discovery reply
+# (fixtures/model/scraper/40-northwind-cards.json) copies these names; code mints the ids.
+NORTHWIND_NAME = "Northwind Bank"
+SUMMIT_NAME = "Northwind Summit Credit Card"  # Visa, has its own page
+HARBOR_NAME = "Northwind Harbor Debit Card"  # RuPay, no page of its own
+BREEZE_NAME = "Northwind Breeze Credit Card"  # the listing states no network; its page does
+BREEZE_FEES_QUOTE = "Annual fee: Rs. 750 plus taxes."
+
+NORTHWIND_CARDS_HTML = f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Cards - {NORTHWIND_NAME}</title></head>
+<body>
+<nav><a href="/">Home</a></nav>
+<main>
+<h1>{NORTHWIND_NAME} cards</h1>
+<p>Synthetic listing page for end-to-end tests. Page code E2E-DOC-NORTHWIND-CARDS.</p>
+<p>All names on this page are fictional. The bank and its cards do not exist.</p>
+<ul>
+<li><p><a href="/northwind-summit.html">{SUMMIT_NAME}</a></p>
+<p>On the Visa network, for people who travel.</p></li>
+<li><p>{HARBOR_NAME}</p>
+<p>On the RuPay network, for everyday spends.</p></li>
+<li><p><a href="/northwind-breeze.html">{BREEZE_NAME}</a></p>
+<p>No joining fee in the first year.</p></li>
+</ul>
+<p><a href="https://elsewhere.example/partner-card.html">A partner's card on another site</a></p>
+</main>
+<footer>{NORTHWIND_NAME} is not a real bank.</footer>
+</body>
+</html>
+"""
+
+NORTHWIND_SUMMIT_HTML = f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>{SUMMIT_NAME}</title></head>
+<body>
+<main>
+<h1>{SUMMIT_NAME}</h1>
+<p>Synthetic card page for end-to-end tests. Page code E2E-DOC-NORTHWIND-SUMMIT.</p>
+<p>All names on this page are fictional. The bank and the card do not exist.</p>
+<p>This page states no fee and no benefit, so reading it gives no facts. It exists to show
+that a card's own page becomes a source once the card is listed.</p>
+</main>
+</body>
+</html>
+"""
+
+NORTHWIND_BREEZE_HTML = f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>{BREEZE_NAME}</title></head>
+<body>
+<main>
+<h1>{BREEZE_NAME}</h1>
+<p>Synthetic card page for end-to-end tests. Page code E2E-DOC-NORTHWIND-BREEZE.</p>
+<p>All names on this page are fictional. The bank and the card do not exist.</p>
+<p>The card is issued on the Mastercard network.</p>
+<p>{BREEZE_FEES_QUOTE}</p>
+</main>
+</body>
+</html>
+"""
+
+# Served at /robots.txt: nothing under /private/ may be requested.
+ROBOTS_TXT = """User-agent: *
+Disallow: /private/
+"""
+
+# A page robots.txt forbids. The scraper must never ask for it; were it read, the
+# canned reply for its page code would show up as a fact.
+NORTHWIND_PRIVATE_HTML = f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Offers - {NORTHWIND_NAME}</title></head>
+<body>
+<main>
+<h1>{NORTHWIND_NAME} offers</h1>
+<p>Synthetic page for end-to-end tests. Page code E2E-DOC-NORTHWIND-PRIVATE.</p>
+<p>All names on this page are fictional. robots.txt disallows this path, so no test run
+may request it. A request for it is a failure of the fetch stage.</p>
+</main>
 </body>
 </html>
 """
@@ -114,12 +200,18 @@ def build_all() -> dict[str, bytes]:
         "orbit-terms.pdf": build_pdf(TERMS_PAGES),
         "orbit-fees.pdf": build_pdf(FEES_PAGES),
         "orbit-product.html": PRODUCT_HTML.encode("utf-8"),
+        "northwind-cards.html": NORTHWIND_CARDS_HTML.encode("utf-8"),
+        "northwind-summit.html": NORTHWIND_SUMMIT_HTML.encode("utf-8"),
+        "northwind-breeze.html": NORTHWIND_BREEZE_HTML.encode("utf-8"),
+        "private/northwind-offers.html": NORTHWIND_PRIVATE_HTML.encode("utf-8"),
+        "robots.txt": ROBOTS_TXT.encode("utf-8"),
     }
 
 
 def main() -> int:
     DOCS.mkdir(parents=True, exist_ok=True)
     for name, data in build_all().items():
+        (DOCS / name).parent.mkdir(parents=True, exist_ok=True)
         (DOCS / name).write_bytes(data)
         print(f"wrote {DOCS / name} ({len(data)} bytes)")
     return 0
