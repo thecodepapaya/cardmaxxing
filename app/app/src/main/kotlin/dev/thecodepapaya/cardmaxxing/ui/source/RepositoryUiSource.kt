@@ -354,7 +354,8 @@ class RepositoryUiSource(
         val name = typedName(details.cardName)
         return describe(id, details.bank) { card, _ ->
             requireCreditLimit(details.creditLimit, card.kind)
-            card.copy(cardName = name, network = details.network, creditLimit = details.creditLimit)
+            val bankName = if (details.clearBank && details.bank == null) null else card.bankName
+            card.copy(cardName = name, network = details.network, creditLimit = details.creditLimit, bankName = bankName)
         }
     }
 

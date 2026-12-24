@@ -207,7 +207,10 @@ class FakeUiSource(
         requireCreditLimit(details.creditLimit, card.kind)
         actions += "details ${id.value}"
         val now = applyBank(id, details.bank)
-        updateInstrument(now) { it.copy(cardName = name, network = details.network, creditLimit = details.creditLimit) }
+        updateInstrument(now) {
+            val bankName = if (details.clearBank && details.bank == null) null else it.bankName
+            it.copy(cardName = name, network = details.network, creditLimit = details.creditLimit, bankName = bankName)
+        }
         return now
     }
 

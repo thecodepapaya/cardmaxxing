@@ -1,7 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.cards
 
 import androidx.compose.runtime.Immutable
-import dev.thecodepapaya.cardmaxxing.ui.benefits.needsAnswer
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.BenefitRow
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.BenefitStage
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailPresenter
@@ -22,15 +21,14 @@ import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
-import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Product
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.ProductKind
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.ProductStatus
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.INDIA
 import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
+import dev.thecodepapaya.cardmaxxing.ui.source.MAX_TYPED_NAME
 import dev.thecodepapaya.cardmaxxing.ui.source.bankChoices
 import dev.thecodepapaya.cardmaxxing.ui.source.instrumentKind
 import dev.thecodepapaya.cardmaxxing.ui.source.nowListedOffers
@@ -232,28 +230,8 @@ data class CardsUiState(
     fun asking(id: String): InstrumentRow? = nowListed?.picker?.takeIf { it.id.value == id } ?: find(id)?.takeIf { it.needsMapping }
 }
 
-/**
- * The name a card the list does not have goes by ("Card names", ui-design.md): the bank and the name on the card (the
- * bank is not said twice), else the bank and the kind, else the kind alone.
- */
-internal fun describedName(bank: String?, cardName: String?, kind: InstrumentKind): String {
-    val b = bank?.trim()?.takeIf { it.isNotEmpty() }
-    val c = cardName?.trim()?.takeIf { it.isNotEmpty() }
-    val kindName = Format.instrumentKind(kind)
-    return when {
-        c != null && (b == null || c.startsWith(b, ignoreCase = true)) -> c
-        c != null -> "$b $c"
-        b != null -> "$b ${kindName.lowercase()}"
-        else -> kindName
-    }
-}
-
-/** A name the user is typing, cut to the [MAX_TYPED_NAME][dev.thecodepapaya.cardmaxxing.ui.source.MAX_TYPED_NAME] characters a name can have. */
-internal fun typedNameInput(raw: String): String {
-    val max = dev.thecodepapaya.cardmaxxing.ui.source.MAX_TYPED_NAME
-    val line = raw.replace('\n', ' ')
-    return if (line.codePointCount(0, line.length) <= max) line else line.substring(0, line.offsetByCodePoints(0, max))
-}
+/** A name the user is typing, on one line and cut to the [MAX_TYPED_NAME] characters a name can have. */
+internal fun typedNameInput(raw: String): String = Format.typedName(raw, MAX_TYPED_NAME)
 
 object CardsPresenter {
 
@@ -276,7 +254,7 @@ object CardsPresenter {
     }
 
     private fun productFacts(p: Product): List<String> = listOfNotNull(
-        networkName(p.network),
+        Format.network(p.network),
         "works with UPI".takeIf { p.upiCapable },
         "no longer issued".takeIf { p.status == ProductStatus.DISCONTINUED },
     )
@@ -304,13 +282,6 @@ object CardsPresenter {
         }
     }
 
-    /** The bank as the user knows it: the list's short name for it, else the name they typed. Never a guess from a sender. */
-    private fun bankOf(i: Instrument, names: Names): String? = names.issuerName(i) ?: i.bankName?.takeIf { it.isNotBlank() }
-
-    /** "From NWBANK messages", for a card found in messages whose bank nobody has named yet. */
-    private fun senderCaption(i: Instrument, names: Names): String? =
-        if (bankOf(i, names) != null) null else IssuerKeys.senderOf(i.issuerId)?.takeIf { it.isNotBlank() }?.let { "From $it messages" }
-
     /**
      * A card as the "Which card is this?" sheet needs it, whether or not one was chosen before. The sheet always has
      * an answer, with no cards to pick from and with no list at all, so this is null only for a bank account.
@@ -319,8 +290,8 @@ object CardsPresenter {
     fun pickerRow(i: Instrument, catalog: CatalogSnapshot?, instruments: List<Instrument>, today: LocalDate, offered: List<String> = emptyList()): InstrumentRow? {
         if (!i.isCard) return null
         val names = Names(catalog, instruments)
-        val bank = bankOf(i, names)
-        val needs = needsAnswer(i, catalog)
+        val bank = names.bankName(i)
+        val needs = names.needsAnswer(i)
         return InstrumentRow(
             id = i.id,
             name = names.withEnding(i),
@@ -335,7 +306,7 @@ object CardsPresenter {
             issuer = bank,
             foundCaption = if (needs) foundCaption(i, today) else null,
             productId = i.productId?.takeIf { names.product(it) != null },
-            senderCaption = senderCaption(i, names),
+            senderCaption = names.senderCaption(i),
             unlisted = i.unlisted,
             cardName = i.cardName,
             nicknamed = !i.nickname.isNullOrBlank(),
@@ -349,8 +320,7 @@ object CardsPresenter {
     private fun nowListed(catalog: CatalogSnapshot?, instruments: List<Instrument>, today: LocalDate): NowListedRow? {
         val offer = nowListedOffers(instruments, catalog).firstOrNull() ?: return null
         val picker = pickerRow(offer.card, catalog, instruments, today, offer.products.map { it.id }) ?: return null
-        val what = offer.bank?.let { "We now list ${it.shortName} cards." } ?: "We now list cards like yours."
-        return NowListedRow(offer.card.id, offer.card.last4, what, "Is yours one of them?", picker)
+        return NowListedRow(offer.card.id, offer.card.last4, Format.nowListed(offer.bank?.shortName), Format.NOW_LISTED_ASK, picker)
     }
 
     private fun foundCaption(i: Instrument, today: LocalDate): String =
@@ -376,7 +346,7 @@ object CardsPresenter {
             (if (it.basis == BalanceBasis.ESTIMATED) "≈\u00A0" else "") + Format.money(it.amount) + " limit left"
         }
         if (i.kind == InstrumentKind.CREDIT_CARD) {
-            val estimate = Bills.effectiveEstimate(i, cycles.firstOrNull { it.instrumentId == i.id }, names.issuer(i.issuerId)?.typicalGraceDays)
+            val estimate = Bills.effectiveEstimate(i, cycles.firstOrNull { it.instrumentId == i.id }, names.issuer(i.issuerId)?.typicalGraceDays, today)
             Bills.currentDue(i, events, estimate, today)?.let { due ->
                 val amount = Bills.remaining(due)
                 billed = amount
@@ -425,14 +395,6 @@ object CardsPresenter {
     private fun midSentence(row: BenefitRow): String =
         if (Format.isLounge(row.type) || row.type == BenefitType.FEE_WAIVER) row.title.replaceFirstChar(Char::lowercase) else row.title
 
-    fun networkName(n: Network): String = when (n) {
-        Network.VISA -> "Visa"
-        Network.MASTERCARD -> "Mastercard"
-        Network.RUPAY -> "RuPay"
-        Network.AMEX -> "Amex"
-        Network.DINERS -> "Diners Club"
-    }
-
     /** The balance with how fresh it is (D46); never a correction (D47). */
     fun balance(b: BalanceEstimate, now: Instant): BalanceUi = BalanceUi(
         label = Format.balanceKind(b.anchor.kind),
@@ -457,9 +419,9 @@ object CardsPresenter {
         val balanceBy = balances.groupBy { it.anchor.instrumentId }
         fun row(i: Instrument): InstrumentRow {
             val b = balanceBy[i.id]?.minByOrNull { it.anchor.kind }
-            val needs = needsAnswer(i, catalog)
-            val issuer = bankOf(i, names)
-            val sender = senderCaption(i, names)
+            val needs = names.needsAnswer(i)
+            val issuer = names.bankName(i)
+            val sender = names.senderCaption(i)
             val foundOn = Format.date(i.discoveredAt.atZone(INDIA).toLocalDate(), today)
             val subtitle = buildList {
                 add(Format.instrumentKind(i.kind))
@@ -469,10 +431,10 @@ object CardsPresenter {
             val product = names.product(i.productId)
             // Without a catalog the name already says only the kind; repeating it would read "Credit card / Credit card".
             val detail = when {
-                product != null -> listOfNotNull(issuer, networkName(product.network)).joinToString(" · ")
+                product != null -> listOfNotNull(issuer, Format.network(product.network)).joinToString(" · ")
                 i.kind == InstrumentKind.BANK_ACCOUNT -> ""
-                issuer != null -> listOfNotNull(issuer, i.network?.let(::networkName)).joinToString(" · ")
-                else -> listOfNotNull(sender, i.network?.let(::networkName)).joinToString(" · ")
+                issuer != null -> listOfNotNull(issuer, i.network?.let(Format::network)).joinToString(" · ")
+                else -> listOfNotNull(sender, i.network?.let(Format::network)).joinToString(" · ")
             }
             val name = names.withEnding(i)
             return InstrumentRow(
@@ -507,9 +469,9 @@ object CardsPresenter {
         val live = sorted.filterNot { it.archived }
         // One rule (ui-design.md "Cards layout"): only a card that still needs an answer is "new". Every other card,
         // listed or not, sits under its kind.
-        val newly = live.filter { needsAnswer(it, catalog) }.map(::row)
-        val credit = live.filter { it.kind == InstrumentKind.CREDIT_CARD && !needsAnswer(it, catalog) }.map(::row)
-        val debit = live.filter { it.kind == InstrumentKind.DEBIT_CARD && !needsAnswer(it, catalog) }.map(::row)
+        val newly = live.filter(names::needsAnswer).map(::row)
+        val credit = live.filter { it.kind == InstrumentKind.CREDIT_CARD && !names.needsAnswer(it) }.map(::row)
+        val debit = live.filter { it.kind == InstrumentKind.DEBIT_CARD && !names.needsAnswer(it) }.map(::row)
         val accounts = live.filter { it.kind == InstrumentKind.BANK_ACCOUNT }.map(::row)
         return CardsUiState(
             loading = false,

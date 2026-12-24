@@ -34,6 +34,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
@@ -53,6 +55,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.TextAction
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.design.reflowItem
 import dev.thecodepapaya.cardmaxxing.ui.design.rememberHaptics
+import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import kotlinx.coroutines.delay
 
 // The steps "Add a card" and "Which card is this?" share (ui-design.md): which bank, a bank that is not on the list,
@@ -218,7 +221,6 @@ internal fun BankNameStep(
  * (required, nothing chosen to start with) and the network (optional; a second tap takes the choice back).
  * [kindMissing] says the kind was asked for and not given.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DescribeCardStep(
     title: String,
@@ -244,17 +246,8 @@ internal fun DescribeCardStep(
             TextAction("Back", onBack, Modifier.fillMaxWidth(), tone = Tone.Neutral)
         },
     ) {
-        OutlinedTextField(
-            value = name,
-            onValueChange = { onName(typedNameInput(it)) },
-            singleLine = true,
-            label = { Text("Name on the card") },
-            supportingText = { Text("Optional. As printed, for example Summit") },
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { if (onKind == null) onNext() else defaultKeyboardAction(ImeAction.Done) }),
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        // With more to answer below, Done only puts the keyboard away.
+        CardNameField(name, onName, onDone = if (onKind == null) onNext else null)
         if (onKind != null) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 SegmentedControl(
@@ -273,15 +266,65 @@ internal fun DescribeCardStep(
                 }
             }
         }
-        if (onNetwork != null) {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-                Text("Network", Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    NETWORKS.forEach { (n, label) -> SelectChip(label, selected = network == n, onClick = { onNetwork(if (network == n) null else n) }) }
-                }
-            }
+        if (onNetwork != null) NetworkChoice(network, onNetwork)
+    }
+}
+
+// The fields "Add a card", "My card isn't listed" and "Card details" share, so each is worded and checked one way.
+
+/** "Name on the card": optional, one line. [onDone] is the keyboard's Done; null only puts the keyboard away. */
+@Composable
+internal fun CardNameField(name: String, onName: (String) -> Unit, modifier: Modifier = Modifier, imeAction: ImeAction = ImeAction.Done, onDone: (() -> Unit)? = null) {
+    OutlinedTextField(
+        value = name,
+        onValueChange = { onName(typedNameInput(it)) },
+        singleLine = true,
+        label = { Text("Name on the card") },
+        supportingText = { Text("Optional. As printed, for example Summit") },
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = imeAction),
+        keyboardActions = KeyboardActions(onDone = { if (onDone != null) onDone() else defaultKeyboardAction(ImeAction.Done) }),
+        shape = MaterialTheme.shapes.medium,
+        modifier = modifier.fillMaxWidth(),
+    )
+}
+
+/** "Network": optional chips, in the list's own order and words. A second tap on the chosen one takes it back. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun NetworkChoice(network: Network?, onNetwork: (Network?) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+        Text("Network", Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // Wraps at large font sizes.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Network.entries.forEach { n -> SelectChip(Format.network(n), selected = network == n, onClick = { onNetwork(if (network == n) null else n) }) }
         }
     }
+}
+
+/** The most digits a credit limit in whole rupees can have: up to ₹99,99,99,999. */
+internal const val MAX_LIMIT_DIGITS = 9
+
+/** A credit limit as it is typed: digits only, no leading zero, at most [MAX_LIMIT_DIGITS]. */
+internal fun creditLimitInput(raw: String): String = raw.filter { it in '0'..'9' }.trimStart('0').take(MAX_LIMIT_DIGITS)
+
+/** "Credit limit", in whole rupees, optional: [rupees] is the digits typed ([creditLimitInput]). */
+@Composable
+internal fun CreditLimitField(rupees: String, onRupees: (String) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, onDone: (() -> Unit)? = null) {
+    OutlinedTextField(
+        value = rupees,
+        onValueChange = { onRupees(creditLimitInput(it)) },
+        singleLine = true,
+        enabled = enabled,
+        label = { Text("Credit limit") },
+        prefix = { Text("₹") },
+        // The same figure with its commas, which a number being typed does not have.
+        supportingText = rupees.toLongOrNull()?.takeIf { it >= 1000 }?.let { r -> { Text(Format.money(Paise(r * 100))) } },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { if (onDone != null) onDone() else defaultKeyboardAction(ImeAction.Done) }),
+        shape = MaterialTheme.shapes.medium,
+        textStyle = CcTheme.numbers.row,
+        modifier = modifier.fillMaxWidth(),
+    )
 }
 
 /** Puts the cursor in a step's one field once the sheet has settled; not when the step is drawn in place for a preview. */
@@ -299,8 +342,3 @@ internal fun Modifier.focusWhenOpen(): Modifier {
 }
 
 private val CARD_KINDS = listOf(InstrumentKind.CREDIT_CARD to "Credit card", InstrumentKind.DEBIT_CARD to "Debit card")
-
-/** The chips of "Network", in the order and words of ui-design.md. */
-private val NETWORKS = listOf(
-    Network.VISA to "Visa", Network.MASTERCARD to "Mastercard", Network.RUPAY to "RuPay", Network.AMEX to "Amex", Network.DINERS to "Diners",
-)

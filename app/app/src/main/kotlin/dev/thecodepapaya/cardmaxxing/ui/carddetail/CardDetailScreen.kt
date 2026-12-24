@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.carddetail
 
+import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -102,14 +103,21 @@ import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 
+/**
+ * [onMoved] is told when the card this screen was opened for has become one with another, and which card it shows now
+ * (from, to), so whoever holds [instrumentId] can open the card that was kept next time.
+ */
 @Composable
-fun CardDetailRoute(instrumentId: InstrumentId, onMapCard: () -> Unit) {
+fun CardDetailRoute(instrumentId: InstrumentId, onMapCard: () -> Unit, onMoved: (InstrumentId, InstrumentId) -> Unit = { _, _ -> }) {
     val env = LocalUiEnv.current
     val nav = LocalShellNavigator.current
     val vm: CardDetailViewModel = viewModel(key = "card-" + instrumentId.value, factory = envFactory(env) { CardDetailViewModel(it, instrumentId) })
     val state by vm.state.collectAsStateWithLifecycle()
+    val shown by vm.shownId.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val haptics = rememberHaptics()
+    val moved by rememberUpdatedState(onMoved)
+    LaunchedEffect(shown) { if (shown != instrumentId) moved(instrumentId, shown) }
     LaunchedEffect(state.messageId, state.message) {
         state.message?.let {
             if (state.messageFailed) haptics.reject() else haptics.confirm()
@@ -172,27 +180,33 @@ fun CardDetailScreen(
     var hide by rememberSaveable { mutableStateOf(false) }
     var settingBillDay by rememberSaveable { mutableStateOf(false) }
     var editingDetails by rememberSaveable { mutableStateOf(false) }
-    // "My card isn't listed", as answered in the sheet; applied with the other outcomes once it has gone.
-    var notListed by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // "My card isn't listed", as answered in the sheet, in plain parts so the answer survives rotation; applied with
+    // the other outcomes once the sheet has gone.
+    var notListed by rememberSaveable { mutableStateOf(false) }
+    var notListedName by rememberSaveable { mutableStateOf<String?>(null) }
+    var notListedBankId by rememberSaveable { mutableStateOf<String?>(null) }
+    var notListedBankName by rememberSaveable { mutableStateOf<String?>(null) }
     // Product ids, one per line: a plain string survives a configuration change.
     var declined by rememberSaveable { mutableStateOf<String?>(null) }
     val haptics = rememberHaptics()
     val settle by rememberUpdatedState {
-        val unlisted = notListed
         when {
             chosen != null -> chosen?.let(onChoose)
-            unlisted != null -> unlisted()
+            notListed -> onNotListed(notListedName, notListedBankId?.let(BankRef::Listed) ?: notListedBankName?.let(BankRef::Typed))
             declined != null -> declined?.split('\n')?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }?.let(onNoneOfThese)
             hide -> onHide()
         }
         choosing = false
         chosen = null
-        notListed = null
+        notListed = false
+        notListedName = null
+        notListedBankId = null
+        notListedBankName = null
         declined = null
         hide = false
     }
     // Leaving the screen with a decision made but the sheet still open or closing: keep the decision.
-    OnLeave { if (chosen != null || notListed != null || declined != null || hide) settle() }
+    OnLeave { if (chosen != null || notListed || declined != null || hide) settle() }
     var expanded by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val pick = if (state.picker != null) ({ choosing = true }) else onMapCard
     val onToggle: (String) -> Unit = remember { { id -> expanded = if (id in expanded) expanded - id else expanded + id } }
@@ -238,7 +252,12 @@ fun CardDetailScreen(
         onConfirm = { chosen = it },
         onHide = { hide = true },
         perks = state.perks,
-        onUnlisted = { answer -> notListed = { onNotListed(answer.cardName, answer.bank) } },
+        onUnlisted = { answer ->
+            notListedName = answer.cardName
+            notListedBankId = (answer.bank as? BankRef.Listed)?.issuerId
+            notListedBankName = (answer.bank as? BankRef.Typed)?.name
+            notListed = true
+        },
         onNoneOfThese = { declined = state.picker?.offered.orEmpty().joinToString("\n") },
     )
     CcBottomSheet(item = state.billDate?.takeIf { settingBillDay }, onDismiss = { settingBillDay = false }) { row ->
@@ -406,15 +425,16 @@ private fun LazyListScope.notices(state: CardDetailUiState, onPick: () -> Unit, 
     if (state.catalogMissing) {
         item(key = "notice-catalog", contentType = "banner") {
             Banner(
-                body = "Connect to the internet to see your cards' benefits.",
+                body = Format.NO_CARD_LIST,
                 tone = Tone.Neutral,
                 icon = CcIcons.Info,
                 modifier = Modifier.animateItem().gutter().padding(bottom = Spacing.xl),
             )
         }
     }
-    // Shown only while the card needs an answer, with or without the list of cards: the sheet always has one.
-    if (state.needsMapping) {
+    // Shown only while the card needs an answer. With no list of cards there is nothing to choose from and no benefit
+    // to promise, so the notice above is the one message; the question waits for the list (ui-design.md "Card detail").
+    if (state.needsMapping && !state.catalogMissing) {
         item(key = "notice-mapping", contentType = "banner") {
             Banner(
                 title = state.issuer?.let { "Which $it card is this?" } ?: "Which card is this?",

@@ -263,8 +263,8 @@ class HomePresenterTest {
         assertNull(s.headline)
         assertTrue(s.unmappedCards > 0)
         assertTrue(s.attention.none { it.kind == AttentionKind.NEW_CARD })
-        // Before the catalog arrives the benefits card is not shown, so the attention row stays.
-        assertTrue(HomePreviewStates.catalogPending().attention.any { it.kind == AttentionKind.NEW_CARD })
+        // Before the list of cards arrives the benefits section says to connect, and that is the one message.
+        assertTrue(HomePreviewStates.catalogPending().attention.none { it.kind == AttentionKind.NEW_CARD })
     }
 
     @Test fun dateLineAndInstrumentsFlag() {
@@ -434,10 +434,11 @@ class HomePresenterTest {
         assertTrue(s.hasCards)
         assertTrue(s.hasActivity)
         assertNotEquals("₹0", s.spent!!.amount)
-        // Benefits wait for the list; the one card that needs an answer is asked about, the typed one is not.
+        // Benefits wait for the list, and the section says so: that is the one message. The card that needs an answer
+        // is still counted, and is asked about once there is a list to choose from.
         assertTrue(s.showBenefits)
         assertEquals(1, s.unmappedCards)
-        assertEquals(AttentionKind.NEW_CARD, s.attention.single().kind)
+        assertTrue(s.attention.isEmpty())
     }
 
     @Test fun noScreenTextSaysUnknown() {

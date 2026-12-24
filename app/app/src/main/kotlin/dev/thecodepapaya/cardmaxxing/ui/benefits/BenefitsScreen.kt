@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.benefits
 
+import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -113,7 +114,7 @@ fun BenefitsScreen(
             !state.catalogReady -> item(key = "no-catalog", contentType = "state") {
                 EmptyState(
                     "Your benefits are on their way",
-                    "Connect to the internet to see your cards' benefits.",
+                    Format.NO_CARD_LIST,
                     Modifier.animateItem().padding(top = Spacing.xxl),
                 )
             }

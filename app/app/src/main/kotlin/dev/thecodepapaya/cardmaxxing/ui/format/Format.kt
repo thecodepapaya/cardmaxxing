@@ -157,13 +157,23 @@ object Format {
      * gives it: never guessed from a sender. Never blank and never "Unknown".
      */
     fun cardBaseName(i: Instrument, productShortName: String?, bankName: String?): String {
-        val bank = bankName?.trim()?.takeIf { it.isNotEmpty() }
         i.nickname?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         productShortName?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-        i.cardName?.trim()?.takeIf { it.isNotEmpty() }?.let { typed ->
+        return describedCardName(bankName, i.cardName, i.kind)
+    }
+
+    /**
+     * The name of a card the list does not have, from what the user said about it, also while they are still saying
+     * it in a sheet: the bank and the name on the card ("Tidewater Summit"; the bank is not said twice), else the
+     * bank and the kind ("Tidewater debit card"), else the kind alone ("Credit card"). The last three steps of
+     * [cardBaseName].
+     */
+    fun describedCardName(bankName: String?, cardName: String?, kind: InstrumentKind): String {
+        val bank = bankName?.trim()?.takeIf { it.isNotEmpty() }
+        cardName?.trim()?.takeIf { it.isNotEmpty() }?.let { typed ->
             return if (bank == null || startsWithName(typed, bank)) typed else "$bank $typed"
         }
-        return if (bank != null) "$bank ${instrumentKind(i.kind).lowercase()}" else instrumentKind(i.kind)
+        return if (bank != null) "$bank ${instrumentKind(kind).lowercase()}" else instrumentKind(kind)
     }
 
     /** True when [text] begins with the whole word or words [name], whatever the capitals ("Tidewater Summit", "tidewater"). */
@@ -184,6 +194,21 @@ object Format {
      * [sender] is the sender as the phone's Messages app shows it.
      */
     fun fromSender(sender: String): String = "From $sender messages"
+
+    /** "Now listed" (ui-design.md): what the list has gained, for a card of [bankShortName] or, with null, of several banks. */
+    fun nowListed(bankShortName: String?): String = bankShortName?.let { "We now list $it cards." } ?: "We now list cards like yours."
+
+    /** The question that follows [nowListed]. */
+    const val NOW_LISTED_ASK = "Is yours one of them?"
+
+    /** The one sentence for "the list of cards is not on the phone yet" (ui-design.md "Voice and wording"). Only benefits wait for it. */
+    const val NO_CARD_LIST = "Connect to the internet to see your cards' benefits."
+
+    /** A name the user is typing (a bank, the name on a card): one line, at most [max] characters. */
+    fun typedName(raw: String, max: Int): String {
+        val line = raw.replace('\n', ' ')
+        return if (line.codePointCount(0, line.length) <= max) line else line.substring(0, line.offsetByCodePoints(0, max))
+    }
 
     /** A card network as its own name is written. */
     fun network(n: Network): String = when (n) {

@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.cards
 
+import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -215,7 +216,7 @@ fun MappingSheetContent(
                     when {
                         chosen != null -> row.mappingOptions.firstOrNull { it.productId == chosen }?.name ?: row.title
                         row.nicknamed -> row.title
-                        else -> describedName(saidBank ?: row.issuer, cardName, row.kind)
+                        else -> Format.describedCardName(saidBank ?: row.issuer, cardName, row.kind)
                     },
                     remember(perks, chosen) { chosen?.let { perks?.of(it) }.orEmpty() },
                     onDone = { finish() },
@@ -288,7 +289,7 @@ private fun MappingPicker(
     ) {
         when {
             !catalogReady -> item(key = "no-catalog", contentType = "notice") {
-                Notice("Connect to the internet to see your cards' benefits.", reflowItem())
+                Notice(Format.NO_CARD_LIST, reflowItem())
             }
             options.isEmpty() -> item(key = "no-options", contentType = "notice") {
                 Notice("We don't have any $kindWord cards to pick from yet.", reflowItem())

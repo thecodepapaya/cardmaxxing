@@ -110,13 +110,16 @@ sealed interface AddCardSpec {
 /**
  * What the user typed about a card, as "Card details" saves it: [cardName], [network] and [creditLimit] replace the
  * stored values (null clears one). [bank]: null leaves the bank as it is; [BankRef.Typed] stores the name;
- * [BankRef.Listed] says which listed bank the card is from, see [UiSource.setCardDetails].
+ * [BankRef.Listed] says which listed bank the card is from, see [UiSource.setCardDetails]. [clearBank], with no
+ * [bank], takes away a bank name typed before: the card keeps its place and everything else, and is named without a
+ * bank again.
  */
 data class CardDetails(
     val bank: BankRef? = null,
     val cardName: String?,
     val network: Network?,
     val creditLimit: Paise?,
+    val clearBank: Boolean = false,
 )
 
 /** One row of "Which bank is it from?": a bank on the list. [cardCount] can be 0 (a bank listed with no cards yet). */

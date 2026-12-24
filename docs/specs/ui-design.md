@@ -47,7 +47,7 @@ or can get, it does not belong on a main screen.
 | rule source, citation | "From Northwind's terms, checked 13 Dec. Confirm before you travel." (not a lounge: "Confirm with your bank."; a source other than the bank: "From published card terms") and "Read the full terms" |
 | needs setup | "Add bill date" for bill-cycle benefits, with "Set this card's bill date and we'll start counting." (no mention of Settings: Card detail has "Set bill date" itself); "Needs a detail" for the rest |
 | information-only benefit | no status label |
-| no catalog yet | "Connect to the internet to see your cards' benefits." It never blocks adding a card or reading messages: only benefits wait for it |
+| no catalog yet | "Connect to the internet to see your cards' benefits." (`Format.NO_CARD_LIST`, the same sentence on Home, Benefits, Cards, Card detail and in the sheets). It never blocks adding a card or reading messages: only benefits wait for it. Said once per screen: where a "Which card is this?" prompt would stand beside it (Home, Card detail), the prompt waits for the list, since there is nothing to choose from yet; Cards still shows the card under "New card found", where it can be answered |
 | bill forecast without a baseline | "Your actual bill may be higher." |
 | rail | "How you paid", "Any payment" |
 | no category | "Other" |
@@ -63,7 +63,7 @@ or can get, it does not belong on a main screen.
 | dismiss | "Skip" |
 | template, SMS format, parser, scrub, queue, snapshot, server, token, on-device model, confidence, versions, message counts (other than how far reading past messages is, and how many could not be read), reasons and tries | never shown (diagnostics in debug builds excepted) |
 
-**Where the code does not follow this yet** (read on 2026-12-24):
+**Where the code does not follow this yet** (read on 2026-12-25):
 
 1. The benefits engine's own explanation strings (`core-benefits`) still write `x4401` and "domestic airport lounge
    visit". No screen shows them: the screens write their own plain sentences (Home takes only the "used" count from them).
@@ -72,10 +72,11 @@ or can get, it does not belong on a main screen.
 3. The Spend breakdown fades out and then in when a filter or the view changes (`ContentSwap`), not a true cross-fade.
 4. There are only six card face colours, so cards from two banks can share one.
 5. Benefits with no cards still says "Go to Cards"; other screens say "Add a card".
-6. "Any bank, any card" (decisions.md P34 to P36, proposed 2026-12-25) is specified below and not built yet: "Cards
-   layout", "Now listed", the new "Add a card", "My card isn't listed", and the unlisted states of Card reveal, Card
-   detail, Benefits and Home. Until it lands, "Add a card" lists only banks that have a card on the list and ends in
-   "If it isn't here, we don't cover it yet."; a card with no match stays under "New card found" for good.
+6. At 320dp and font scale 2 two older layouts still cut text: Home's "Spend to unlock" card ends its first line in
+   an ellipsis ("Spend ₹14,000 more by 31 D…"), and "Which card is this?" keeps its card and search fixed above the
+   list, which leaves room for about one row at a time (it scrolls; nothing is lost).
+7. A sheet's own window is not drawn by the JVM tests, so "the row opens the sheet" is tested up to the request
+   (`CardsScreen(askAbout = …)`, `CardsUiState.asking`), not by looking at the open sheet.
 
 ## 1. Principles
 
@@ -526,7 +527,10 @@ bank name the user typed, else nothing: a bank is never guessed from a sender. A
 not hold counts as no product here (the stored id is kept). A card whose bank is not known yet carries one caption where
 its issuer line would be, "From NWBANK messages" (the sender exactly as the phone's Messages app shows it), until the
 user says which bank it is. No screen ever prints "Unknown". Used on Card detail, Cards, sheets,
-Settings and Benefits. Short name: the full name without the issuer prefix ("Aurora Credit"), for rows that share their
+Settings and Benefits. A card still being described in a sheet is named by the same last three steps
+(`Format.describedCardName`), so the sheet and the list never differ. One place each, used by every screen: a network's
+name (`Format.network`: Visa, Mastercard, RuPay, Amex, Diners), a typed name's length (`Format.typedName`), and the
+shared fields `CardNameField`, `NetworkChoice`, `CreditLimitField` (`ui/cards/CardSteps.kt`) and `BillDayField`. Short name: the full name without the issuer prefix ("Aurora Credit"), for rows that share their
 width with an amount (Home, Spend). Next to a `CardGlyph` a name never repeats the digits. Text with no glyph beside it
 says "Northwind Aurora Credit ending 4401" (`Names.withEnding`); `keepEnding` keeps "ending 4401" on one line. Where space is
 tight (bill rows, the payments list, Spend's card chip) the tight form is used, "Aurora ··4401" (`Names.tight`,
@@ -644,8 +648,9 @@ we'll find them.", "Add a card".
 **Now listed** (P36). When the list of cards gains something that could be one of the user's unlisted cards, one quiet
 row appears at the top of Cards and as Home's "Finish setting up" row: "We now list Northwind cards. Is yours one of
 them?" (`ListRow`, the card's glyph, a chevron; no banner, no notification, no badge; "We now list cards like yours."
-when the cards on offer are from more than one bank). It opens "Which card is this?"
-for that card. It is offered for a card when the list has a card of its bank and kind, or one whose name or other
+when the cards on offer are from more than one bank; `Format.nowListed`). It opens "Which card is this?"
+for that card: from Home the sheet opens over the Cards tab (`LocalCardQuestion` in `UiScreens.kt` carries the card's
+id to `CardsRoute(askAbout)`), because Cards is where every answer to it is saved. At large text the sentence wraps and is never cut. It is offered for a card when the list has a card of its bank and kind, or one whose name or other
 names contain the card name the user typed, that the user has not already said no to. Picking one keeps the card's
 name, digits, history, bill date and everything typed. "None of these" (the sheet's "My card isn't listed" row) is
 remembered for those cards, and the row comes back only when the list gains another. Never more than one such row on
@@ -667,11 +672,13 @@ cards downloaded and offline. Steps, each a picker with rows and a chevron, and 
    lands on the same card. The field is numeric and takes at most 4; "Add card" is always enabled and checks on tap (or
    the keyboard's Done): short of 4, "Enter all 4 digits".
 4. *Credit cards only, optional:* "A couple of details, if you know them": "Bill date" (opens the bill date question,
-   in this sheet and in the bill date sheet's words) and "Credit limit" (a rupee amount). "Skip" and "Done" both
+   in this sheet, with the bill date sheet's own title and field, `BillDayField`) and "Credit limit" (a rupee amount). "Skip" and "Done" both
    finish; the card is saved then, so Back still goes one step. Neither is asked for a card from the list, whose bill
    date is asked for where it matters.
 
-Then the reveal. Back goes one step (the system Back too). If the phone already knows a card with those digits that
+Then the reveal. Back goes one step (the system Back too). While the card is being saved the sheet cannot be closed
+(`busy`). Closed by a swipe, the scrim or the handle at any other time, it adds nothing and keeps nothing typed: no
+"are you sure" (D80). The same holds for "Card details", the bill date and "My card isn't listed": only their button saves. If the phone already knows a card with those digits that
 could be this one (found in messages, or added before), the sheet says "You already have this card", shows it, and
 "Open card" opens it instead of adding a second.
 
@@ -696,8 +703,16 @@ nothing can set a card year yet (decisions.md Q9). The benefits section is alway
 benefits on the list it is one line, "We don't have benefits listed for this card yet.", and, when the card is not
 listed, a text action "Is it listed now? Choose your card" (the "Which card is this?" sheet). The "Which Northwind card
 is this?" prompt shows only while the card needs an answer ("Cards layout"), and always opens the sheet, never the
-Cards tab. For a card the user added or described by hand, "Card details" opens a sheet to change what they typed: bank
-name, name on the card, network, credit limit. A typed credit limit shows as "Credit limit ₹2,00,000, set by you" beside
+Cards tab. With no list of cards on the phone the screen says only "Connect to the internet to see your cards'
+benefits."; the prompt appears once there is a list to choose from. For a card that is not on the list (added that way,
+or answered "My card isn't listed"), "Card details" opens a sheet to change what the user typed: bank name (only when
+the bank is not one on the list), name on the card, network, credit limit. A card from the list has no "Card details":
+the list supplies all of it, and "Wrong card? Change it" is its way to change. Every field is optional, and one left
+empty takes away what was typed before, the bank name included: the card keeps its place, its digits and its history,
+and is named without a bank again ("From NWBANK messages" if it was found in messages). When an answer here makes the
+card one with another the phone already has, the screen follows the card that was kept, and so does the back stack
+(`ShellNavigator.cardMoved`, kept in the entry's saved state), also after the app was closed in the background: it
+never ends on "This card is no longer here" because of the user's own answer. A typed credit limit shows as "Credit limit ₹2,00,000, set by you" beside
 the limit left that the bank's messages give; the app never works one out from the other. For a card whose bank is not
 on the list, the bill date sheet has a second, optional field, "Pay by" (a day of the month, "Set by you"), so an
 expected bill can have a date; without it an expected bill shows no pay-by date, and none is ever assumed.
@@ -725,7 +740,8 @@ give you.
    known card it asks "See your cards' benefits", with "Choose your card", but only while a card still needs an answer
    ("Cards layout"). When every card is answered and none has benefits on the list, the section is left out: Home does
    not ask again and does not explain.
-5. "Finish setting up": at most one row, the first that applies: which card is this (a card that needs an answer), a
+5. "Finish setting up": at most one row, the first that applies: which card is this (a card that needs an answer;
+   not while there is no list of cards, when "Ready to use" already says to connect), a
    card the list has since gained ("Now listed"), or add your bill date. "Spend to unlock": at most one card
    (what to spend and by when, what it gives, the card, a bar), shown only from 80% of the spend needed.
 
@@ -936,6 +952,9 @@ running `StepRow`. Work of unknown length shows `WorkingBar()`, a thin slanted b
 - Amounts read naturally ("about ₹42,300", "plus ₹50"); progress exposes `progressBarRangeInfo`.
 - Check layouts at 360dp width and font scale 1.3 (the screenshot helper renders both). Text may wrap to two lines;
   amounts never wrap (`softWrap = false`) and scale down when short of room, so give them room.
+- The new sheets and states of "any bank, any card" are also rendered at 320dp and font scale 2 (`captureTight`): a
+  question or a sentence the user must read to the end wraps and is never cut (`ListRow(headlineMaxLines,
+  supportingMaxLines)`; the "New card found" face shrinks to 64dp above font scale 1.5), and a sheet scrolls.
 - UI state classes are immutable `data class`es of display strings and primitives; formatting happens in presenters,
   not in composition. Lists are `List` built once per state.
 - Every lazy item has a stable `key` and a `contentType`. Use `derivedStateOf` for scroll-derived flags.
@@ -956,6 +975,7 @@ JVM rendering with Roborazzi 1.82 on Robolectric 4.18 native graphics (SDK 37), 
   `@Config(qualifiers = "w360dp-h<height>dp-xhdpi")`, and fails with that hint otherwise.
 - Blank guard: every image is checked (the written PNG when recording, an in-memory capture otherwise). A fully
   transparent or single-colour image fails the test at once, with no second try, so nobody reviews a blank render.
+- `captureTight(name, heightDp) { ... }` adds one image, `<name>_w320_font200.png`: 320dp wide at font scale 2, dark.
 - A modal sheet opens in its own window, which a JVM capture misses: render sheets with `SheetPreview` (see
   "Bottom sheet").
 - Render: `cd app && ./gradlew :app:recordRoborazziDebug` (narrow with `--tests '*YourScreenshotTest*'`).

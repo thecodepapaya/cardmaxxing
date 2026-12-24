@@ -78,12 +78,6 @@ data class LoungeRow(
 @Immutable
 data class LoungeGroup(val key: String, val title: String, val rows: List<LoungeRow>)
 
-/**
- * [Names.needsAnswer], the one rule behind every "Which card is this?" prompt, for a caller with no [Names] at hand.
- * It holds no rule of its own.
- */
-internal fun needsAnswer(card: Instrument, catalog: CatalogSnapshot?): Boolean = Names(catalog, emptyList()).needsAnswer(card)
-
 /** Lounge visits that can still be used, out of all that the cards give right now. */
 @Immutable
 data class VisitCount(val left: Int, val of: Int)

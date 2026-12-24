@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
@@ -41,6 +42,9 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
 
     /** The card on screen now: [instrumentId] until an answer merged it into another card. */
     val current: InstrumentId get() = shown.value
+
+    /** [current] as it changes, for whoever opened this screen and holds [instrumentId]. */
+    val shownId: StateFlow<InstrumentId> = shown.asStateFlow()
 
     private val message = MutableStateFlow<Message?>(null)
     private var messageCount = 0

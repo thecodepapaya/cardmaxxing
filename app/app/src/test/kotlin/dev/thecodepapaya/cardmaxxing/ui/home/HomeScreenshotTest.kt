@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.home
 
+import org.junit.Assert.assertEquals
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.ui.design.ReadingUi
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenshotTest
 import android.app.Application
@@ -104,10 +106,22 @@ class HomeScreenshotTest : ScreenshotTest() {
 
     /** "Now listed": one quiet row under "Finish setting up", with the card's own glyph. */
     @Test fun nowListed() {
+        val state = HomePreviewStates.nowListed()
+        val asked = mutableListOf<InstrumentId>()
+        var cardsOpened = 0
         captureVariants("home_now_listed", heightDp = 520) {
-            HomeScreen(HomePreviewStates.nowListed(), listState = rememberLazyListState(initialFirstVisibleItemIndex = ATTENTION_HEADER_SETTLED))
+            HomeScreen(
+                state,
+                onOpenCards = { cardsOpened++ },
+                listState = rememberLazyListState(initialFirstVisibleItemIndex = ATTENTION_HEADER_SETTLED),
+                onAskCard = { asked += it },
+            )
         }
         composeRule.onNodeWithText("We now list Northwind cards. Is yours one of\u00A0them?").assertExists()
+        // The row opens "Which card is this?" for that card, not the Cards tab.
+        composeRule.onNodeWithText("We now list Northwind cards. Is yours one of\u00A0them?").performClick()
+        assertEquals(listOf(state.attention.single().card!!.id), asked)
+        assertEquals(0, cardsOpened)
     }
 
     /** Listed cards beside one found in messages from a bank nobody listed and one of a bank the user typed. */
@@ -115,11 +129,19 @@ class HomeScreenshotTest : ScreenshotTest() {
         HomeScreen(HomePreviewStates.unknownBanks(), listState = rememberLazyListState(initialFirstVisibleItemIndex = ATTENTION_HEADER_SETTLED))
     }
 
-    /** No list of cards on the phone, only cards of banks nobody listed: spending shows, benefits wait, one card is asked about. */
+    /** No list of cards on the phone, only cards of banks nobody listed: spending shows, benefits wait, and that is said once. */
     @Test fun withoutCatalog() {
         captureVariants("home_without_catalog") { HomeScreen(HomePreviewStates.withoutCatalog()) }
-        composeRule.onNodeWithText("Which card is this?").assertExists()
+        composeRule.onAllNodesWithText("Connect to the internet to see your cards' benefits.").assertCountEquals(1)
+        // The question waits for the list: there is nothing to choose from yet.
+        for (gone in listOf("Which card is this?", "Finish setting up", "once you're")) composeRule.onAllNodesWithText(gone, substring = true).assertCountEquals(0)
     }
+
+    @Test fun tightNowListed() = captureTight("home_now_listed") {
+        HomeScreen(HomePreviewStates.nowListed(), listState = rememberLazyListState(initialFirstVisibleItemIndex = ATTENTION_HEADER_SETTLED))
+    }
+
+    @Test fun tightWithoutCatalog() = captureTight("home_without_catalog") { HomeScreen(HomePreviewStates.withoutCatalog()) }
 
     /** The same phone with SMS access off: no ₹0 hero, the banner leads. */
     @Test fun unlistedOnlySmsOff() = captureVariants("home_unlisted_only_sms_off") {

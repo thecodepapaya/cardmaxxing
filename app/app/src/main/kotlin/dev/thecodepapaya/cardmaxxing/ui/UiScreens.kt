@@ -20,7 +20,11 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.thecodepapaya.cardmaxxing.shell.AppShell
@@ -42,15 +46,28 @@ import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 
+/**
+ * The card another screen wants "Which card is this?" opened for (Home's "Now listed" row), by id, until the Cards
+ * screen has taken it up. Shared by the screens of one [AppUi]; it survives rotation and the app being closed in the
+ * background, so the question is still asked when Cards comes up.
+ */
+internal val LocalCardQuestion = compositionLocalOf<MutableState<String?>> { mutableStateOf(null) }
+
 /** The screens of the ui package, plugged into the foundation's [AppShell]. */
 object UiScreens : ScreenProvider {
     @Composable
     override fun Content(destination: TopLevelDestination, modifier: Modifier) {
         val nav = LocalShellNavigator.current
+        val question = LocalCardQuestion.current
         Box(modifier) {
             when (destination) {
                 TopLevelDestination.HOME -> HomeRoute(
                     onOpenCard = { nav.openCard(it.value) },
+                    // "Now listed": the question is asked on Cards, where every answer to it is saved.
+                    onAskCard = {
+                        question.value = it.value
+                        nav.openTab(TopLevelDestination.CARDS)
+                    },
                     onOpenCards = { nav.openTab(TopLevelDestination.CARDS) },
                     onOpenBenefits = { nav.openTab(TopLevelDestination.BENEFITS) },
                     onOpenSpend = { nav.openTab(TopLevelDestination.SPEND) },
@@ -58,7 +75,11 @@ object UiScreens : ScreenProvider {
                 )
                 TopLevelDestination.BENEFITS -> BenefitsRoute()
                 TopLevelDestination.SPEND -> SpendRoute()
-                TopLevelDestination.CARDS -> CardsRoute(onOpenCard = { nav.openCard(it.value) })
+                TopLevelDestination.CARDS -> CardsRoute(
+                    onOpenCard = { nav.openCard(it.value) },
+                    askAbout = question.value,
+                    onAsked = { question.value = null },
+                )
                 TopLevelDestination.REVIEW -> ReviewRoute()
                 // Opened from Home's top bar, so it needs the way back that a tab does not have.
                 TopLevelDestination.SETTINGS -> CompositionLocalProvider(LocalScreenBack provides nav.back) {
@@ -71,7 +92,14 @@ object UiScreens : ScreenProvider {
     @Composable
     override fun CardDetail(instrumentId: String, modifier: Modifier) {
         val nav = LocalShellNavigator.current
-        Box(modifier) { CardDetailRoute(InstrumentId(instrumentId), onMapCard = { nav.openTab(TopLevelDestination.CARDS) }) }
+        Box(modifier) {
+            CardDetailRoute(
+                InstrumentId(instrumentId),
+                onMapCard = { nav.openTab(TopLevelDestination.CARDS) },
+                // Two cards became one: the shell remembers the one that was kept.
+                onMoved = { from, to -> nav.cardMoved(from.value, to.value) },
+            )
+        }
     }
 }
 
@@ -98,7 +126,10 @@ fun AppUi(env: UiEnv) {
                 null -> Loading()
                 // The shell's Scaffold sets the text and icon colour; onboarding runs outside it and would fall back to black.
                 false -> CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) { OnboardingRoute(onDone = {}) }
-                true -> AppShell(UiScreens)
+                true -> {
+                    val question = rememberSaveable { mutableStateOf<String?>(null) }
+                    CompositionLocalProvider(LocalCardQuestion provides question) { AppShell(UiScreens) }
+                }
             }
         }
     }

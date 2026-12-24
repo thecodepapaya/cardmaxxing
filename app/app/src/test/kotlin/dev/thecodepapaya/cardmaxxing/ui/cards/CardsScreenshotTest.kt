@@ -266,4 +266,75 @@ class CardsScreenshotTest : ScreenshotTest() {
     @Test fun mappingSheetNowListed() = captureVariants("cards_sheet_now_listed") {
         SheetPreview { MappingSheetContent(CardsPreviewStates.nowListed.nowListed!!.picker, catalogReady = true, onConfirm = {}, onHide = {}) }
     }
+
+    // ----- The new sheets at 320dp and font scale 2: nothing clips, the sheet scrolls (ui-design.md section 9) --------
+
+    @Test fun tightAddCardBank() = captureTight("cards_add_bank") {
+        SheetPreview { AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = {}) }
+    }
+
+    @Test fun tightAddCardBankName() = captureTight("cards_add_bank_name") {
+        SheetPreview { AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = {}, initialStep = AddStep.BankName, initialBankName = "Tidewater") }
+    }
+
+    @Test fun tightAddCardNone() = captureTight("cards_add_card_none") {
+        SheetPreview { AddCardSheetContent(CardsPreviewStates.generatedBanks(3), onAdd = {}, initialBank = "gen000") }
+    }
+
+    @Test fun tightAddCardDescribe() = captureTight("cards_add_describe_filled") {
+        SheetPreview {
+            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.Describe, initialBankName = "Tidewater", initialCardName = "Summit",
+                initialKind = InstrumentKind.CREDIT_CARD, initialNetwork = Network.MASTERCARD)
+        }
+    }
+
+    @Test fun tightAddCardDigits() = captureTight("cards_add_digits_unlisted") {
+        SheetPreview {
+            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.Digits, initialBankName = "Tidewater", initialCardName = "Summit",
+                initialKind = InstrumentKind.CREDIT_CARD, initialDigits = "7001")
+        }
+    }
+
+    @Test fun tightAddCardDetails() = captureTight("cards_add_details") {
+        SheetPreview {
+            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.Details, initialBankName = "Tidewater", initialCardName = "Summit",
+                initialKind = InstrumentKind.CREDIT_CARD, initialDigits = "7001")
+        }
+    }
+
+    @Test fun tightAddCardBillDay() = captureTight("cards_add_bill_day") {
+        SheetPreview {
+            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.BillDay, initialBankName = "Tidewater", initialCardName = "Summit",
+                initialKind = InstrumentKind.CREDIT_CARD, initialDigits = "7001")
+        }
+    }
+
+    @Test fun tightCardRevealUnlisted() = captureTight("cards_reveal_unlisted") {
+        SheetPreview {
+            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.Digits, initialBankName = "Tidewater", initialCardName = "Summit",
+                initialKind = InstrumentKind.CREDIT_CARD, initialDigits = "7001", outcome = AddOutcome.Added(FakeUiSource.UNLISTED))
+        }
+    }
+
+    @Test fun tightAddCardAlreadyThere() = captureTight("cards_add_already") {
+        SheetPreview {
+            AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = {}, outcome = AddOutcome.Already(FakeData.AURORA, "Northwind Aurora Credit ending 4401", "4401"))
+        }
+    }
+
+    @Test fun tightMappingSheetUnknownBank() = captureTight("cards_sheet_unknown_bank") {
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, catalogReady = true, onConfirm = {}, onHide = {}) }
+    }
+
+    @Test fun tightMappingSheetWithoutList() = captureTight("cards_sheet_without_list") {
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessagesWithoutList, catalogReady = false, onConfirm = {}, onHide = {}) }
+    }
+
+    @Test fun tightMappingSheetNotListed() = captureTight("cards_sheet_not_listed") {
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, catalogReady = true, onConfirm = {}, onHide = {}, initialStage = MappingStage.Describe) }
+    }
+
+    @Test fun tightNowListed() = captureTight("cards_now_listed") { CardsScreen(CardsPreviewStates.nowListed) }
+
+    @Test fun tightUnknownBank() = captureTight("cards_unknown_bank") { CardsScreen(CardsPreviewStates.unknownBanks) }
 }

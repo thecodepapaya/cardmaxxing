@@ -309,4 +309,29 @@ class AddCardFlowTest {
         }
         waitForIdle()
     }
+
+    // ----- Asked for from another screen (Home's "Now listed" row) ---------------------------------------------------
+
+    @Test fun aCardAskedAboutFromAnotherScreenOpensItsQuestionOnce() {
+        val state = CardsPreviewStates.nowListed
+        var taken = 0
+        compose.setContent {
+            CardMaxxingTheme(reduceMotion = true) { CardsScreen(state, askAbout = state.nowListed!!.id.value, onAsked = { taken++ }) }
+        }
+        compose.waitForIdle()
+        // Taken up once; the sheet it opens is its own window, which this JVM does not draw. What it opens for:
+        assertEquals(1, taken)
+        assertEquals(state.nowListed!!.picker, state.asking(state.nowListed!!.id.value))
+    }
+
+    @Test fun aCardWithNothingLeftToAskOpensNoQuestion() {
+        val state = CardsPreviewStates.populated
+        var taken = 0
+        val answered = state.creditCards.first().id.value
+        compose.setContent { CardMaxxingTheme(reduceMotion = true) { CardsScreen(state, askAbout = answered, onAsked = { taken++ }) } }
+        compose.waitForIdle()
+        assertEquals(1, taken)
+        assertNull(state.asking(answered))
+        compose.onAllNodesWithText("Pick the name printed on your card.").assertCountEquals(0)
+    }
 }

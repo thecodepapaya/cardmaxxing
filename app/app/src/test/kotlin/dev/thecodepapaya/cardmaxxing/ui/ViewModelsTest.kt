@@ -90,6 +90,7 @@ class ViewModelsTest {
     private class SlowSource(val fake: FakeUiSource) : UiSource by fake {
         val gate = CompletableDeferred<Unit>()
         override suspend fun mapInstrument(id: InstrumentId, productId: String?) { gate.await(); fake.mapInstrument(id, productId) }
+        override suspend fun chooseProduct(id: InstrumentId, productId: String): InstrumentId { gate.await(); return fake.chooseProduct(id, productId) }
         override suspend fun archiveInstrument(id: InstrumentId, archived: Boolean) { gate.await(); fake.archiveInstrument(id, archived) }
     }
 

@@ -302,7 +302,9 @@ object HomePresenter {
         val headline = ranked.firstOrNull()
         val (expected, stated) = upcomingDues(active, events, cycles, names, today).partition { it.predicted }
         // With nothing to use yet the benefits card itself asks which card it is, so the attention row would repeat it.
-        val benefitsCardAsks = catalog != null && headline == null
+        // With no list of cards that card says to connect, and that is the one message: there is nothing to choose
+        // from and no benefit to promise yet, so the question waits for the list.
+        val benefitsCardAsks = catalog == null || headline == null
         // An offer for a card that is hidden, or has a card from the list by now, has nothing left to ask.
         val offer = offers.firstOrNull { o -> active.any { it.id == o.card.id && it.unlisted } }
         return HomeUiState(
@@ -452,7 +454,7 @@ object HomePresenter {
             AttentionRow(
                 AttentionKind.NOW_LISTED,
                 names.full(offer.card),
-                noWidow((offer.bank?.let { "We now list ${it.shortName} cards." } ?: "We now list cards like yours.") + " Is yours one of them?"),
+                noWidow(Format.nowListed(offer.bank?.shortName) + " " + Format.NOW_LISTED_ASK),
                 card = GlyphFace(offer.card.last4, offer.card.id),
             ),
         )

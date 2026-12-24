@@ -237,8 +237,8 @@ data class CardDetailUiState(
 /**
  * What the user typed about a card, as the "Card details" sheet starts with it (ui-design.md "Card detail"): bank
  * name, name on the card, network and credit limit. The bank is asked only when it is not one on the list
- * ([asksBank]); a name typed before can be changed but not taken away ([bankRequired]), since the card is filed under
- * it. The credit limit is for credit cards ([asksLimit]), in whole rupees.
+ * ([asksBank]); a name typed before can be changed or emptied, and the card keeps its place either way. The credit
+ * limit is for credit cards ([asksLimit]), in whole rupees.
  */
 @Immutable
 data class CardDetailsForm(
@@ -246,7 +246,6 @@ data class CardDetailsForm(
     val cardLabel: String,
     val bankName: String = "",
     val asksBank: Boolean = false,
-    val bankRequired: Boolean = false,
     val cardName: String = "",
     val network: Network? = null,
     val asksLimit: Boolean = false,
@@ -463,7 +462,6 @@ object CardDetailPresenter {
         cardLabel = label,
         bankName = i.bankName.orEmpty(),
         asksBank = names.bankNotListed(i),
-        bankRequired = names.bankNotListed(i) && !i.bankName.isNullOrBlank(),
         cardName = i.cardName.orEmpty(),
         network = i.network,
         asksLimit = i.kind == InstrumentKind.CREDIT_CARD,

@@ -57,6 +57,8 @@ val RowPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md)
  * trailing slot (amount, chip, switch) or a chevron when it navigates. 56dp minimum (64dp with supporting text),
  * 16dp side padding. Inside a [CardGroup] or [CcCard] it adds no outer margin. While [loading] (the row started work) a
  * spinner replaces the trailing slot or chevron and taps are ignored; [enabled] false dims the row and turns it off.
+ * A headline that is a whole sentence the user must read to the end raises [headlineMaxLines] (and
+ * [supportingMaxLines]), so large text on a narrow phone wraps instead of being cut.
  */
 @Composable
 fun ListRow(
@@ -73,6 +75,8 @@ fun ListRow(
     contentPadding: PaddingValues = RowPadding,
     enabled: Boolean = true,
     loading: Boolean = false,
+    headlineMaxLines: Int = 2,
+    supportingMaxLines: Int = 3,
 ) {
     Row(
         modifier
@@ -89,13 +93,13 @@ fun ListRow(
             Spacer(Modifier.width(Spacing.md))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(headline, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(headline, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = headlineMaxLines, overflow = TextOverflow.Ellipsis)
             supporting?.let {
                 Text(
                     it,
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (supportingColor != Color.Unspecified) supportingColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
+                    maxLines = supportingMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

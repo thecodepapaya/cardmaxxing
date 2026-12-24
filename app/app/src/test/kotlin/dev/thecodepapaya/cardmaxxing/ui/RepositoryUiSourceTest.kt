@@ -890,6 +890,16 @@ class RepositoryUiSourceCardsTest {
         assertNull(card.creditLimit)
         refused { s.setCardDetails(id, CardDetails(cardName = null, network = null, creditLimit = Paise(-1))) }
 
+        // An emptied bank name is taken away; the card keeps its place and its id.
+        assertEquals(id, s.setCardDetails(id, CardDetails(cardName = "Summit", network = null, creditLimit = null, clearBank = true)))
+        card = all().single()
+        assertNull(card.bankName)
+        assertEquals("user:tidewater", card.issuerId)
+        assertEquals("Summit", card.cardName)
+        // A name typed in the same save wins over the clearing.
+        s.setCardDetails(id, CardDetails(BankRef.Typed("Tidewater Bank"), "Summit", null, null, clearBank = true))
+        assertEquals("Tidewater Bank", all().single().bankName)
+
         s.setDueDayOverride(id, 5)
         s.setStatementDayOverride(id, 20)
         s.renameInstrument(id, "Travel")

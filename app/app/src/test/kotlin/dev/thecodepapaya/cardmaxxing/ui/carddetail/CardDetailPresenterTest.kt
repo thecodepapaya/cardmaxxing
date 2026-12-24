@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.carddetail
 
+import dev.thecodepapaya.cardmaxxing.ui.cards.typedNameInput
 import dev.thecodepapaya.cardmaxxing.ui.preview.CardDetailSamples
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
@@ -286,7 +287,6 @@ class CardDetailPresenterTest {
         assertEquals("200000", listedBank.creditLimitRupees)
         val typed = any.typedBank.details!!
         assertTrue(typed.asksBank)
-        assertTrue("a typed bank can be changed, not taken away", typed.bankRequired)
         assertEquals("Tidewater", typed.bankName)
         assertEquals("Harbour Debit", typed.cardName)
         assertFalse("a debit card has no credit limit", typed.asksLimit)
@@ -300,17 +300,20 @@ class CardDetailPresenterTest {
             CardDetails(BankRef.Typed("Tidewater Co-op"), "Harbour", Network.RUPAY, null),
             typed.toDetails(" Tidewater Co-op ", " Harbour ", Network.RUPAY, "50000"),
         )
-        assertNull("the bank it is filed under cannot be emptied", typed.toDetails("  ", "Harbour", null, ""))
+        assertEquals(
+            "an emptied bank name is taken away",
+            CardDetails(bank = null, cardName = "Harbour", network = null, creditLimit = null, clearBank = true),
+            typed.toDetails("  ", "Harbour", null, ""),
+        )
         val credit = any.unlisted.details!!
         assertEquals(CardDetails(null, null, null, Paise(15_000_000)), credit.toDetails("ignored", "", null, "150000"))
-        assertNull("blank or zero clears the limit", credit.toDetails("", "Summit", Network.VISA, "0")!!.creditLimit)
+        assertNull("blank or zero clears the limit", credit.toDetails("", "Summit", Network.VISA, "0").creditLimit)
         // A bank nobody named yet is optional.
         val found = CardDetailPresenter.detailsForm(FakeUiSource.cardFromMessages, Names(FakeData.catalog, listOf(FakeUiSource.cardFromMessages)), "Credit card ending 4321")
         assertTrue(found.asksBank)
-        assertFalse(found.bankRequired)
-        assertNull(found.toDetails("", "Summit", null, "")!!.bank)
-        assertEquals(60, nameInput("x".repeat(80)).length)
-        assertEquals("one line", nameInput("one\nline"))
+        assertEquals(CardDetails(null, "Summit", null, null), found.toDetails("", "Summit", null, ""))
+        assertEquals(60, typedNameInput("x".repeat(80)).length)
+        assertEquals("one line", typedNameInput("one\nline"))
     }
 
     @Test fun aTypedCreditLimitStandsBesideWhatTheBankSays() {

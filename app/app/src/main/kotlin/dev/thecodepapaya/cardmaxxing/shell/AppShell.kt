@@ -145,14 +145,27 @@ fun interface ScreenProvider {
 
 /**
  * Navigation actions the screens may trigger, provided by [AppShell] through [LocalShellNavigator]. [openTab] returns to
- * a tab as the user left it; [openTabRoot] always shows the tab's own screen (a tapped notification).
+ * a tab as the user left it; [openTabRoot] always shows the tab's own screen (a tapped notification). [cardMoved]
+ * tells the shell that the card detail on screen, opened for the first id, now shows the card with the second (two
+ * cards became one): the back stack remembers it, so the screen comes back on the card that was kept, also after the
+ * app was closed in the background.
  */
 class ShellNavigator(
     val openTab: (TopLevelDestination) -> Unit,
     val openCard: (String) -> Unit,
     val back: () -> Unit,
     val openTabRoot: (TopLevelDestination) -> Unit = openTab,
+    val cardMoved: (from: String, to: String) -> Unit = { _, _ -> },
 )
+
+/** Where a card detail entry keeps the id of the card it follows, once that is not the one it was opened for. */
+internal const val FOLLOWED_CARD_KEY = "followed-card"
+
+/**
+ * The card a detail screen shows: the one it was [opened] for, or the one it has [followed] it into since
+ * ([ShellNavigator.cardMoved]). A blank followed id is no id.
+ */
+internal fun shownCardId(opened: String, followed: String?): String = followed?.takeIf { it.isNotBlank() } ?: opened
 
 val LocalShellNavigator = staticCompositionLocalOf { ShellNavigator({}, {}, {}) }
 
@@ -230,6 +243,13 @@ fun AppShell(screens: ScreenProvider = DefaultScreens) {
             // Never past the first screen, or a double tap on Back would leave an empty app.
             back = { if (navController.previousBackStackEntry != null) navController.popBackStack() },
             openTabRoot = { dest -> if (dest.inBottomBar) navController.openTab(dest, atRoot = true) else navController.navigate(dest.route) { launchSingleTop = true } },
+            // Kept in the entry's saved state: it is restored with the back stack, and the screen is not rebuilt now.
+            cardMoved = { from, to ->
+                navController.currentBackStackEntry
+                    ?.takeIf { it.destination.hasRoute<CardDetailRoute>() }
+                    ?.takeIf { shownCardId(it.toRoute<CardDetailRoute>().instrumentId, it.savedStateHandle[FOLLOWED_CARD_KEY]) == from }
+                    ?.let { it.savedStateHandle[FOLLOWED_CARD_KEY] = to }
+            },
         )
     }
     // NavDestination is not stable; the bar only needs the selected tab, worked out once per destination change.
@@ -270,7 +290,12 @@ fun AppShell(screens: ScreenProvider = DefaultScreens) {
                 composable<CardsRoute> { Tab(TopLevelDestination.CARDS, tabInset, reselects, screens) }
                 composable<ReviewRoute> { Screen { screens.Content(TopLevelDestination.REVIEW, Modifier) } }
                 composable<SettingsRoute> { Screen { screens.Content(TopLevelDestination.SETTINGS, Modifier) } }
-                composable<CardDetailRoute> { entry -> Screen { screens.CardDetail(entry.toRoute<CardDetailRoute>().instrumentId, Modifier) } }
+                composable<CardDetailRoute> { entry ->
+                    // Read once per entry: the screen follows a merged card by itself while it is open; the saved id
+                    // only matters when the entry is built again (after the app was closed in the background).
+                    val id = remember(entry) { shownCardId(entry.toRoute<CardDetailRoute>().instrumentId, entry.savedStateHandle[FOLLOWED_CARD_KEY]) }
+                    Screen { screens.CardDetail(id, Modifier) }
+                }
             }
             // A tapped notification lands on its tab. After the NavHost, so the graph is set.
             LaunchTargetEffect(navigator)

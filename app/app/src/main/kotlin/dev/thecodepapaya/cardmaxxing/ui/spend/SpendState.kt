@@ -4,7 +4,6 @@ import dev.thecodepapaya.cardmaxxing.ui.design.SERIES_HUES
 import dev.thecodepapaya.cardmaxxing.ui.design.SERIES_SLOTS
 import androidx.compose.runtime.Immutable
 import dev.thecodepapaya.cardmaxxing.ui.common.Ledger
-import dev.thecodepapaya.cardmaxxing.ui.cards.keepEnding
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.core.model.DateWindow
@@ -334,7 +333,7 @@ object SpendPresenter {
                 categorySeries = categorySeries(category.orEmpty()),
                 canRecategorise = merchantKey != null && catalogCategories.isNotEmpty(),
                 // "ending 7720" never breaks apart when the line wraps.
-                detail = if (filters.instrumentId == null) keepEnding(cardLabel(names, e.instrumentId, medium = false)) else at,
+                detail = if (filters.instrumentId == null) Names.keepEnding(cardLabel(names, e.instrumentId, medium = false)) else at,
                 detailName = if (filters.instrumentId == null) tightParts(names, e.instrumentId).first else at,
                 detailDigits = if (filters.instrumentId == null) tightParts(names, e.instrumentId).second else "",
                 rail = rail,
@@ -390,7 +389,7 @@ object SpendPresenter {
                 PeriodChoice(p, p.label, windowLabel(pw.start, minOf(pw.end, today), today))
             },
             cardChoices = active.sortedBy { names.of(it) }.map {
-                CardChoice(it.id, keepEnding(names.of(it)), it.last4, it.kind == InstrumentKind.BANK_ACCOUNT)
+                CardChoice(it.id, Names.keepEnding(names.of(it)), it.last4, it.kind == InstrumentKind.BANK_ACCOUNT)
             },
             categoryChoices = categoryChoices(catalogCategories, spendLike),
             cardLabel = selectedCard ?: "All cards",

@@ -1,5 +1,8 @@
 package dev.thecodepapaya.cardmaxxing.ui.cards
 
+import androidx.compose.ui.platform.LocalDensity
+import dev.thecodepapaya.cardmaxxing.ui.format.Format
+import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
@@ -87,8 +90,12 @@ import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
 import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
 import dev.thecodepapaya.cardmaxxing.ui.source.envFactory
 
+/**
+ * [askAbout] is a card another screen wants "Which card is this?" opened for (Home's "Now listed" row); [onAsked] says
+ * it has been taken up, whether or not there was still something to ask.
+ */
 @Composable
-fun CardsRoute(onOpenCard: (InstrumentId) -> Unit) {
+fun CardsRoute(onOpenCard: (InstrumentId) -> Unit, askAbout: String? = null, onAsked: () -> Unit = {}) {
     val env = LocalUiEnv.current
     val vm: CardsViewModel = viewModel(factory = envFactory(env) { CardsViewModel(it) })
     val state by vm.state.collectAsStateWithLifecycle()
@@ -113,6 +120,8 @@ fun CardsRoute(onOpenCard: (InstrumentId) -> Unit) {
         onAdd = { spec -> vm.addCard(spec) },
         onAddClosed = vm::addClosed,
         snackbarHostState = snackbar,
+        askAbout = askAbout,
+        onAsked = onAsked,
     )
 }
 
@@ -146,6 +155,9 @@ fun CardsScreen(
     onUnlisted: (InstrumentId, cardName: String?, bank: BankRef?) -> Unit = { _, _, _ -> },
     /** "None of these" for the cards a "Now listed" row offered. */
     onDecline: (InstrumentId, productIds: List<String>) -> Unit = { _, _ -> },
+    /** A card to open "Which card is this?" for as soon as the cards are read, asked for from another screen. */
+    askAbout: String? = null,
+    onAsked: () -> Unit = {},
 ) {
     var adding by rememberSaveable { mutableStateOf(false) }
     var mappingId by rememberSaveable { mutableStateOf(initialMappingId) }
@@ -184,6 +196,14 @@ fun CardsScreen(
         unlistedBankName = null
         declined = null
         hideChosen = false
+    }
+    // Asked for from another screen: open the question for that card once, if there is still something to ask.
+    val asked by rememberUpdatedState(onAsked)
+    LaunchedEffect(askAbout, state.loading) {
+        if (askAbout != null && !state.loading) {
+            if (mappingId == null && state.asking(askAbout) != null) mappingId = askAbout
+            asked()
+        }
     }
     // The card was answered for or hidden elsewhere: the sheet has nothing left to ask.
     LaunchedEffect(mapping, state.loading) { if (mappingId != null && mapping == null && !state.loading) settle() }
@@ -294,10 +314,16 @@ private fun LazyListScope.nowListedRow(row: NowListedRow, onClick: () -> Unit) {
                 leading = { CardGlyph(row.last4, row.id) },
                 onClick = onClick,
                 onClickLabel = "Choose which card this is",
+                // The sentence is the whole row: it wraps, and is never cut.
+                headlineMaxLines = SENTENCE_LINES,
+                supportingMaxLines = SENTENCE_LINES,
             )
         }
     }
 }
+
+/** Enough lines for a one-sentence row at font scale 2 on a 320dp phone. */
+private const val SENTENCE_LINES = 6
 
 private fun LazyListScope.newCardsSection(state: CardsUiState, actions: RowActions) {
     val rows = state.newlyDetected
@@ -307,7 +333,7 @@ private fun LazyListScope.newCardsSection(state: CardsUiState, actions: RowActio
     if (!state.catalogReady) {
         item(key = "new-note", contentType = "note") {
             Text(
-                "Connect to the internet to see your cards' benefits.",
+                Format.NO_CARD_LIST,
                 Modifier.animateItem().gutter(),
                 style = MaterialTheme.typography.bodySmall,
                 color = CcTheme.colors.inkFaint,
@@ -418,10 +444,12 @@ private fun NewCardHero(row: InstrumentRow, onClick: () -> Unit) {
         contentPadding = PaddingValues(Spacing.lg),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            CardFace(row.last4, row.id, width = HeroFace, sheen = true)
+            // At the largest text sizes the face gives width to the question, so a bank's name is not broken mid-word.
+            CardFace(row.last4, row.id, width = if (LocalDensity.current.fontScale > 1.5f) HeroFaceLargeText else HeroFace, sheen = true)
             Spacer(Modifier.width(Spacing.lg))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-                Text(row.issuer?.let { "Which $it card is this?" } ?: "Which card is this?", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // The question is never cut: it wraps at large text sizes.
+                Text(row.issuer?.let { "Which $it card is this?" } ?: "Which card is this?", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 row.senderCaption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
                 row.foundCaption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
                 Spacer(Modifier.height(Spacing.xs))
@@ -436,6 +464,7 @@ private fun NewCardHero(row: InstrumentRow, onClick: () -> Unit) {
 }
 
 private val HeroFace = 96.dp
+private val HeroFaceLargeText = 64.dp
 
 /** A held card with its few lines ([CardGlance]), or an account with its balance and how fresh that is. */
 @Composable
@@ -443,7 +472,7 @@ private fun InstrumentRowView(row: InstrumentRow, onClick: () -> Unit) {
     val b = row.balance
     val glance = row.glance
     CardBalanceRow(
-        name = if (row.kind == InstrumentKind.BANK_ACCOUNT) keepEnding(row.name) else row.title,
+        name = if (row.kind == InstrumentKind.BANK_ACCOUNT) Names.keepEnding(row.name) else row.title,
         leading = { Leading(row) },
         label = b?.label,
         amount = b?.amount,

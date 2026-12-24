@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.cards
 
+import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
@@ -176,11 +177,11 @@ class AnyCardPresenterTest {
     }
 
     @Test fun aCardThatIsNotListedGoesByWhatWasTyped() {
-        assertEquals("Tidewater Summit", describedName("Tidewater", "Summit", InstrumentKind.CREDIT_CARD))
-        assertEquals("Tidewater Summit", describedName("Tidewater", " Tidewater Summit ", InstrumentKind.CREDIT_CARD))
-        assertEquals("Tidewater debit card", describedName("Tidewater", " ", InstrumentKind.DEBIT_CARD))
-        assertEquals("Summit", describedName(null, "Summit", InstrumentKind.DEBIT_CARD))
-        assertEquals("Credit card", describedName("", null, InstrumentKind.CREDIT_CARD))
+        assertEquals("Tidewater Summit", Format.describedCardName("Tidewater", "Summit", InstrumentKind.CREDIT_CARD))
+        assertEquals("Tidewater Summit", Format.describedCardName("Tidewater", " Tidewater Summit ", InstrumentKind.CREDIT_CARD))
+        assertEquals("Tidewater debit card", Format.describedCardName("Tidewater", " ", InstrumentKind.DEBIT_CARD))
+        assertEquals("Summit", Format.describedCardName(null, "Summit", InstrumentKind.DEBIT_CARD))
+        assertEquals("Credit card", Format.describedCardName("", null, InstrumentKind.CREDIT_CARD))
         assertEquals(60, typedNameInput("x".repeat(80)).length)
         assertEquals("😀".repeat(60), typedNameInput("😀".repeat(61)))
     }

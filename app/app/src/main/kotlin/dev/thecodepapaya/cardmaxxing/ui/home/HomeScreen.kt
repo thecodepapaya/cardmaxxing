@@ -26,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -97,7 +96,8 @@ import dev.thecodepapaya.cardmaxxing.ui.source.envFactory
 /**
  * Home with its data and the SMS access check. Access can be turned off (or never given), and then nothing new can
  * arrive, so Home says so and asks for it here ([rememberSmsAccess]). [onOpenReview] opens the messages behind "2
- * messages not counted"; without one the shell's own screen for them opens.
+ * messages not counted"; without one the shell's own screen for them opens. [onAskCard] opens "Which card is this?"
+ * for one card (the "Now listed" row); without one the Cards tab opens.
  */
 @Composable
 fun HomeRoute(
@@ -108,6 +108,7 @@ fun HomeRoute(
     onOpenSettings: () -> Unit,
     onAddCard: () -> Unit = onOpenCards,
     onOpenReview: (() -> Unit)? = null,
+    onAskCard: (InstrumentId) -> Unit = { onOpenCards() },
 ) {
     val env = LocalUiEnv.current
     val nav = LocalShellNavigator.current
@@ -126,6 +127,7 @@ fun HomeRoute(
         onTurnOnSms = sms.turnOn,
         onAddCard = onAddCard,
         onOpenReview = onOpenReview ?: { nav.openTab(TopLevelDestination.REVIEW) },
+        onAskCard = onAskCard,
     )
 }
 
@@ -159,6 +161,8 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     benefitsExpanded: Boolean = false,
+    /** "Now listed": opens "Which card is this?" for that card. */
+    onAskCard: (InstrumentId) -> Unit = { onOpenCards() },
 ) {
     var expanded by rememberSaveable { mutableStateOf(benefitsExpanded) }
     var allBills by rememberSaveable { mutableStateOf(false) }
@@ -186,14 +190,14 @@ fun HomeScreen(
                 if (state.showBenefits) benefits(state, expanded, { expanded = it }, onOpenCard, onOpenCards, onOpenBenefits)
                 smsOffNote(onTurnOnSms)
                 if (state.dues.isNotEmpty()) bills(state, smsOff, allBills, { allBills = !allBills }, onOpenCard)
-                nextSteps(state, onOpenCard, onOpenCards, onOpenSettings)
+                nextSteps(state, onOpenCard, onOpenCards, onOpenSettings, onAskCard)
             }
             else -> {
                 spent(state, onOpenSpend, onOpenReview)
                 if (smsOff) smsOffNote(onTurnOnSms)
                 if (state.hasCreditCards) bills(state, smsOff, allBills, { allBills = !allBills }, onOpenCard)
                 if (state.hasCards && state.showBenefits) benefits(state, expanded, { expanded = it }, onOpenCard, onOpenCards, onOpenBenefits)
-                nextSteps(state, onOpenCard, onOpenCards, onOpenSettings)
+                nextSteps(state, onOpenCard, onOpenCards, onOpenSettings, onAskCard)
             }
         }
     }
@@ -359,7 +363,7 @@ private fun LazyListScope.benefits(
     val headline = state.headline
     when {
         !state.catalogReady -> item(key = "catalog-pending", contentType = "note") {
-            InlineEmpty("Your cards' benefits will show here once you're\u00A0online.", Modifier.animateItem().gutter())
+            InlineEmpty(Format.NO_CARD_LIST, Modifier.animateItem().gutter())
         }
         headline == null && state.unmappedCards > 0 -> item(key = "benefits-empty", contentType = "benefit-empty") {
             WhichCardCard(state.unmappedCards, onOpenCards, Modifier.animateItem().gutter())
@@ -528,7 +532,13 @@ private fun WhichCardCard(unmappedCards: Int, onOpenCards: () -> Unit, modifier:
  * At most one thing to fill in (which card is this, a card the list has since gained, a bill date: the first that
  * applies) and one benefit within reach. Neither has anything to say on most days.
  */
-private fun LazyListScope.nextSteps(state: HomeUiState, onOpenCard: (InstrumentId) -> Unit, onOpenCards: () -> Unit, onOpenSettings: () -> Unit) {
+private fun LazyListScope.nextSteps(
+    state: HomeUiState,
+    onOpenCard: (InstrumentId) -> Unit,
+    onOpenCards: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onAskCard: (InstrumentId) -> Unit,
+) {
     state.attention.firstOrNull()?.let { a ->
         sectionHeader("attention", "Finish setting up")
         groupedItems(listOf(a), key = { "attention-${it.kind}" }, contentType = "attention", dividerInset = TileRowInset) {
@@ -539,8 +549,19 @@ private fun LazyListScope.nextSteps(state: HomeUiState, onOpenCard: (InstrumentI
                 supporting = it.body,
                 // "Now listed" is about one card, so it shows that card; the other two are about a kind of thing.
                 leading = { if (card != null) Glyph(card.last4, card.id) else IconTile(if (setup) CcIcons.Calendar else CcIcons.Cards, tone = Tone.Accent) },
-                onClick = if (setup) onOpenSettings else onOpenCards,
-                onClickLabel = if (setup) "Open settings" else "Open cards",
+                // "Now listed" asks about one card, so it opens the question for that card, not the Cards tab.
+                onClick = when {
+                    setup -> onOpenSettings
+                    it.kind == AttentionKind.NOW_LISTED && card != null -> ({ onAskCard(card.id) })
+                    else -> onOpenCards
+                },
+                onClickLabel = when {
+                    setup -> "Open settings"
+                    it.kind == AttentionKind.NOW_LISTED -> "Choose which card this is"
+                    else -> "Open cards"
+                },
+                // "We now list Northwind cards. Is yours one of them?" is read to the end, at any text size.
+                supportingMaxLines = 6,
             )
         }
     }

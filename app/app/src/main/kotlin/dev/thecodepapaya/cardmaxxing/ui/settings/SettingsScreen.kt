@@ -728,7 +728,7 @@ internal fun StatementDaySheet(
         }
     }
     SheetContent(
-        title = "What day does this bill arrive?",
+        title = BILL_DAY_TITLE,
         supporting = row.cardName,
         modifier = modifier,
         actions = {
@@ -739,26 +739,13 @@ internal fun StatementDaySheet(
         if (row.confidenceLevel != ConfidenceLevel.NoData && row.overrideDay == null) {
             KeyValueRow("Our estimate", row.statementDayShort)
         }
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it.filter(Char::isDigit).take(2) },
-            singleLine = true,
-            label = { Text("Date of the month") },
-            placeholder = { Text("1 to 31") },
-            isError = parsed.isFailure,
-            supportingText = {
-                val hint = parsed.exceptionOrNull()?.message ?: when {
-                    day != null && day > 28 -> "In shorter months we use the last day."
-                    row.confidenceLevel == ConfidenceLevel.NoData -> "You'll find it on your last bill."
-                    else -> null
-                }
-                hint?.let { Text(it) }
-            },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = if (row.asksPayBy) ImeAction.Next else ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { submit() }),
-            shape = MaterialTheme.shapes.medium,
-            textStyle = CcTheme.numbers.row,
-            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        BillDayField(
+            text,
+            onText = { text = it },
+            Modifier.focusRequester(focus),
+            whereToFindIt = row.confidenceLevel == ConfidenceLevel.NoData,
+            imeAction = if (row.asksPayBy) ImeAction.Next else ImeAction.Done,
+            onDone = submit,
         )
         if (row.asksPayBy) {
             OutlinedTextField(
@@ -784,6 +771,47 @@ internal fun StatementDaySheet(
             )
         }
     }
+}
+
+/** The question a card's bill date is asked with, wherever it is asked: Settings, Card detail and "Add a card". */
+internal const val BILL_DAY_TITLE = "What day does this bill arrive?"
+
+/**
+ * The bill date field, the same one in every sheet that asks for it: a day of the month, checked as it is typed
+ * ([parseOverride]). [whereToFindIt] adds "You'll find it on your last bill." while nothing better is to be said.
+ */
+@Composable
+internal fun BillDayField(
+    text: String,
+    onText: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    whereToFindIt: Boolean = false,
+    imeAction: ImeAction = ImeAction.Done,
+    onDone: () -> Unit = {},
+) {
+    val parsed = remember(text) { parseOverride(text) }
+    val day = parsed.getOrNull()
+    OutlinedTextField(
+        value = text,
+        onValueChange = { onText(it.filter(Char::isDigit).take(2)) },
+        singleLine = true,
+        label = { Text("Date of the month") },
+        placeholder = { Text("1 to 31") },
+        isError = parsed.isFailure,
+        supportingText = {
+            val hint = parsed.exceptionOrNull()?.message ?: when {
+                day != null && day > 28 -> "In shorter months we use the last day."
+                whereToFindIt -> "You'll find it on your last bill."
+                else -> null
+            }
+            hint?.let { Text(it) }
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = imeAction),
+        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        shape = MaterialTheme.shapes.medium,
+        textStyle = CcTheme.numbers.row,
+        modifier = modifier.fillMaxWidth(),
+    )
 }
 
 /** Test tag of the bill date sheet's "Pay by" field. */

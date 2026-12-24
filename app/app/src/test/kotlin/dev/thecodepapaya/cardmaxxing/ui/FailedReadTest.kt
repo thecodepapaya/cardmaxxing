@@ -81,6 +81,6 @@ class FailedReadTest {
         assertTrue(vm.state.value.error)
         vm.addCard(card.productId!!, card.last4)
         val outcome = vm.state.value.added
-        assertTrue("$outcome", outcome is AddOutcome.Refused && outcome.reason.startsWith("Already in your cards"))
+        assertTrue("$outcome", outcome is AddOutcome.Already && outcome.id == card.id)
     }
 }

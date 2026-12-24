@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.carddetail
 
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertCountEquals
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenshotTest
 import android.app.Application
 import dev.thecodepapaya.cardmaxxing.ui.design.SheetPreview
@@ -54,8 +56,12 @@ class CardDetailScreenshotTest : ScreenshotTest() {
     /** A bank and a card the user typed. */
     @Test fun typedBank() = shot("typed_bank", 1100, any.typedBank)
 
-    /** No list of cards on the phone yet: the card found in messages can still be answered. */
-    @Test fun unknownBankNoList() = shot("unknown_bank_no_list", 1000, any.fromMessagesNoList)
+    /** No list of cards on the phone yet: one message, to connect. The question waits for the list. */
+    @Test fun unknownBankNoList() {
+        shot("unknown_bank_no_list", 1000, any.fromMessagesNoList)
+        composeRule.onAllNodesWithText("Connect to the internet to see your cards' benefits.").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Which card is this?").assertCountEquals(0)
+    }
 
     @Test fun typedBankNoList() = shot("typed_bank_no_list", 1000, any.typedBankNoList)
 
@@ -73,6 +79,21 @@ class CardDetailScreenshotTest : ScreenshotTest() {
     @Test fun billDateSheetWithPayBy() = captureVariants("carddetail_bill_date_pay_by", heightDp = 680) {
         SheetPreview { StatementDaySheet(any.unlisted.billDate!!, onSave = {}, onUseEstimate = {}) }
     }
+
+    // The new sheets and the unlisted card at 320dp and font scale 2 (ui-design.md section 9).
+
+    @Test fun tightCardDetailsSheet() = captureTight("carddetail_details_sheet", heightDp = 800) {
+        SheetPreview { CardDetailsSheet(any.unlistedNoPayBy.details!!, onSave = {}) }
+    }
+
+    @Test fun tightBillDateSheetWithPayBy() = captureTight("carddetail_bill_date_pay_by", heightDp = 800) {
+        SheetPreview { StatementDaySheet(any.unlisted.billDate!!, onSave = {}, onUseEstimate = {}) }
+    }
+
+    @Config(qualifiers = "w360dp-h2600dp-xhdpi")
+    @Test fun tightUnlisted() = captureTight("carddetail_unlisted", heightDp = 2600) { CardDetailScreen(any.unlisted, onBack = {}) }
+
+    @Test fun tightUnknownBank() = captureTight("carddetail_unknown_bank", heightDp = 1600) { CardDetailScreen(any.fromMessages, onBack = {}) }
 
     /** The payment card with "Bill details" open. */
     @Test fun paymentDetails() =

@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.cards
 
+import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -62,6 +63,9 @@ import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.design.reflowItem
 import dev.thecodepapaya.cardmaxxing.ui.design.rememberHaptics
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
+import dev.thecodepapaya.cardmaxxing.ui.settings.BILL_DAY_TITLE
+import dev.thecodepapaya.cardmaxxing.ui.settings.BillDayField
+import dev.thecodepapaya.cardmaxxing.ui.settings.parseOverride
 import dev.thecodepapaya.cardmaxxing.ui.source.AddCardSpec
 import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
 import kotlinx.coroutines.delay
@@ -85,7 +89,8 @@ fun AddCardSheet(
     perks: CardPerks? = null,
     onOpen: (InstrumentId) -> Unit = {},
 ) {
-    CcBottomSheet(visible = visible, onDismiss = onDismiss) {
+    // While the card is being saved the sheet stays: its answer is shown here.
+    CcBottomSheet(visible = visible, onDismiss = onDismiss, busy = adding) {
         AddCardSheetContent(banks, onAdd, onDone = onDismiss, outcome = outcome, adding = adding, attempt = attempt, perks = perks, onOpen = onOpen)
     }
 }
@@ -185,7 +190,7 @@ fun AddCardSheetContent(
     }
     val issuerKey = bank?.issuerId ?: IssuerKeys.forTypedBank(bankName)
     val cardKind = card?.kind ?: kind
-    val name = card?.name ?: describedName(bank?.name ?: bankName, cardName, cardKind ?: InstrumentKind.CREDIT_CARD)
+    val name = card?.name ?: Format.describedCardName(bank?.name ?: bankName, cardName, cardKind ?: InstrumentKind.CREDIT_CARD)
     // What the last steps showed, so a step that is fading out keeps its words.
     val held = remember { arrayOfNulls<String>(1) }
     if (step != Shown.Bank && step != Shown.BankName) held[0] = name
@@ -409,23 +414,14 @@ fun AddCardSheetContent(
                     contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md),
                     enabled = !saving,
                 )
-                OutlinedTextField(
-                    value = limit,
-                    onValueChange = { typed ->
-                        limit = typed.filter { it in '0'..'9' }.trimStart('0').take(MAX_LIMIT_DIGITS)
+                CreditLimitField(
+                    limit,
+                    onRupees = {
+                        limit = it
                         refused = null
                     },
-                    singleLine = true,
                     enabled = !saving,
-                    label = { Text("Credit limit") },
-                    prefix = { Text("₹") },
-                    // The same figure with its commas, which a number being typed does not have.
-                    supportingText = limit.toLongOrNull()?.takeIf { it >= 1000 }?.let { rupees -> { Text(Format.money(Paise(rupees * 100))) } },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                    shape = shape,
-                    textStyle = CcTheme.numbers.row,
-                    modifier = Modifier.fillMaxWidth(),
+                    onDone = { focusManager.clearFocus() },
                 )
                 refused?.let {
                     Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -453,7 +449,7 @@ fun AddCardSheetContent(
                 val (id, itsName, itsDigits) = already ?: listOf("", "", "")
                 SheetContent(
                     title = "You already have this card",
-                    supporting = keepEnding(itsName),
+                    supporting = Names.keepEnding(itsName),
                     actions = {
                         PrimaryButton(
                             "Open card",
@@ -517,48 +513,24 @@ private fun CardPickStep(
 }
 
 /**
- * The bill date of a card that is being added, in the words of the bill date sheet (Settings, Card detail). An empty
- * field saves no date.
+ * The bill date of a card that is being added: the bill date sheet's own title and field ([BillDayField]; Settings,
+ * Card detail), with "Back" where that sheet has its estimate. An empty field saves no date.
  */
 @Composable
 private fun BillDayStep(cardName: String, day: Int?, onSave: (Int?) -> Unit, onBack: () -> Unit) {
     var text by rememberSaveable { mutableStateOf(day?.toString().orEmpty()) }
-    val typed = text.toIntOrNull()
-    val valid = text.isEmpty() || typed in 1..31
+    val parsed = remember(text) { parseOverride(text) }
+    val save = { if (parsed.isSuccess) onSave(parsed.getOrNull()) }
     SheetContent(
-        title = "What day does this bill arrive?",
+        title = BILL_DAY_TITLE,
         supporting = cardName.takeIf { it.isNotEmpty() },
         actions = {
-            PrimaryButton("Save", { onSave(typed) }, Modifier.fillMaxWidth(), enabled = valid)
+            PrimaryButton("Save", save, Modifier.fillMaxWidth(), enabled = parsed.isSuccess)
             TextAction("Back", onBack, Modifier.fillMaxWidth(), tone = Tone.Neutral)
         },
     ) {
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it.filter(Char::isDigit).take(2) },
-            singleLine = true,
-            label = { Text("Date of the month") },
-            placeholder = { Text("1 to 31") },
-            isError = !valid,
-            supportingText = {
-                Text(
-                    when {
-                        !valid -> "Enter a date from 1 to 31"
-                        typed != null && typed > 28 -> "In shorter months we use the last day."
-                        else -> "You'll find it on your last bill."
-                    },
-                )
-            },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { if (valid) onSave(typed) }),
-            shape = MaterialTheme.shapes.medium,
-            textStyle = CcTheme.numbers.row,
-            modifier = Modifier.fillMaxWidth().focusWhenOpen(),
-        )
+        BillDayField(text, onText = { text = it }, Modifier.focusWhenOpen(), whereToFindIt = true, onDone = save)
     }
 }
 
 private const val LAST_DIGITS = 4
-
-/** Up to ₹9,99,99,999. */
-private const val MAX_LIMIT_DIGITS = 8

@@ -43,6 +43,8 @@ import javax.imageio.ImageIO
  * - `<name>_light.png`
  * - `<name>_dark_font130.png` and `<name>_light_font130.png` (font scale 1.3, the accessibility check)
  *
+ * [captureTight] renders one more, `<name>_w320_font200.png`: 320dp wide at font scale 2, where nothing may clip.
+ *
  * [captureFilmstrip] renders motion: it stops Compose's clock, steps it through a list of times and lays the frames
  * side by side in one `motion_<name>.png`, so easing and choreography can be judged without a device.
  *
@@ -77,6 +79,15 @@ abstract class ScreenshotTest {
         captureAll(name, heightDp, content)
     }
 
+    /**
+     * Captures [content] once at the tightest size the app is checked at: 320dp wide at font scale 2, dark theme
+     * (`<name>_w320_font200.png`). Nothing may be clipped there; a sheet scrolls instead.
+     */
+    fun captureTight(name: String, heightDp: Int? = null, content: @Composable () -> Unit) {
+        ensureStarted()
+        captureAll(name, heightDp, content, listOf(tightVariant))
+    }
+
     private fun ensureStarted() {
         if (!started) {
             started = true
@@ -91,7 +102,7 @@ abstract class ScreenshotTest {
                     CardMaxxingTheme(darkTheme = s.variant.dark, reduceMotion = s.reduceMotion) {
                         val density = LocalDensity.current
                         CompositionLocalProvider(LocalDensity provides Density(density.density, s.variant.fontScale)) {
-                            Box(Modifier.testTag(ROOT_TAG).requiredSize(360.dp, height.dp).background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopStart) {
+                            Box(Modifier.testTag(ROOT_TAG).requiredSize(s.variant.widthDp.dp, height.dp).background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopStart) {
                                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) { s.content() }
                             }
                         }
@@ -101,8 +112,8 @@ abstract class ScreenshotTest {
         }
     }
 
-    private fun captureAll(name: String, heightDp: Int?, content: @Composable () -> Unit) {
-        variants.forEach { v ->
+    private fun captureAll(name: String, heightDp: Int?, content: @Composable () -> Unit, shown: List<Variant> = variants) {
+        shown.forEach { v ->
             val label = "${name}_${v.suffix}"
             val file = File("$OUTPUT_DIR/$label.png")
             render(Scene(serial++, name, heightDp, v, content))
@@ -256,7 +267,10 @@ private const val SETTLE_MS = 2_000L
 /** Robolectric device for [ScreenshotTest]: a 360x800dp phone at xhdpi (2x). */
 const val PHONE_QUALIFIERS = "w360dp-h800dp-xhdpi"
 
-private class Variant(val suffix: String, val dark: Boolean, val fontScale: Float)
+private class Variant(val suffix: String, val dark: Boolean, val fontScale: Float, val widthDp: Int = 360)
+
+/** The narrowest phone at the largest text the app is checked at (ui-design.md section 9). */
+private val tightVariant = Variant("w320_font200", dark = true, fontScale = 2f, widthDp = 320)
 
 private val variants = listOf(
     Variant("dark", dark = true, fontScale = 1f),

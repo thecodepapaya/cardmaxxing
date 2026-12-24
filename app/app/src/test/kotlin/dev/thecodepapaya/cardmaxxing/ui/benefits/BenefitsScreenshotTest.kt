@@ -81,6 +81,10 @@ class BenefitsScreenshotTest : ScreenshotTest() {
     /** No list of cards on the phone, cards of banks nobody listed. */
     @Test fun withoutCatalogUnknownBanks() = captureVariants("benefits_without_catalog_unknown_banks") { BenefitsScreen(BenefitsSamples.withoutCatalog) }
 
+    @Test fun tightAllUnlisted() = captureTight("benefits_all_unlisted") { BenefitsScreen(BenefitsSamples.allUnlisted) }
+
+    @Test fun tightOneToAnswer() = captureTight("benefits_one_to_answer") { BenefitsScreen(BenefitsSamples.oneToAnswer) }
+
     @Test fun error() = captureVariants("benefits_error") { BenefitsScreen(BenefitsPreviewData.error) }
 
     /** A ready row and two benefits opened: why, how to use it and where the terms come from. */
