@@ -151,7 +151,7 @@ def pg_server() -> Iterator[str]:
         _wait_for(conninfo)
         yield conninfo
     finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=60)
+        subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True, timeout=60)
 
 
 def _admin_exec(server: str, statement: sql.Composable) -> None:

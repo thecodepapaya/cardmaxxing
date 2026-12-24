@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: gomod
-    directories: [/api, /tools/spec-check]
+    directories: [/api, /tools/spec-check, /db/seeds/templates/checker]
     schedule: { interval: weekly }
     groups:
       go-minor-patch: { update-types: [minor, patch] }
@@ -18,10 +18,21 @@ updates:
   - package-ecosystem: docker
     directory: /deploy
     schedule: { interval: weekly }
-  # Image pins (tag@digest) inside deploy/docker-compose.yml and deploy/compose.smoke.yml.
+    ignore:
+      # scraper/pyproject.toml has requires-python <3.13: patch releases only.
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
+  # Image pins (tag@digest) inside deploy/docker-compose.yml, deploy/compose.smoke.yml and dev/compose.yaml.
   - package-ecosystem: docker-compose
-    directory: /deploy
+    directories: [/deploy, /dev]
     schedule: { interval: weekly }
+    ignore:
+      # A new Postgres major needs a data migration: do it by hand.
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]
+      # As above: compose.smoke.yml runs the same Python image.
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }

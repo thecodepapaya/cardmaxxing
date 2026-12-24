@@ -12,7 +12,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 "$here/../verify.sh"
 
 name="seed-templates-pg-$$-$RANDOM"
-cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; }
+cleanup() { docker rm -f -v "$name" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 docker run -d --name "$name" -e POSTGRES_PASSWORD=pw -p 127.0.0.1::5432 "${PG_IMAGE:-postgres:18-alpine}" >/dev/null
 port="$(docker port "$name" 5432/tcp | head -n1 | sed 's/.*://')"

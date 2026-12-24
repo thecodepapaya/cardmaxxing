@@ -8,11 +8,11 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
-PG_IMAGE="${PG_IMAGE:-postgres:17}"
+PG_IMAGE="${PG_IMAGE:-postgres:18}"
 UVRUN=(uv run -q --no-project --python 3.12 --with jsonschema --with "psycopg[binary]" --with pytest)
 NAME="catalog-seed-verify-$$"
 
-cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; }
+cleanup() { docker rm -f -v "$NAME" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
 "${UVRUN[@]}" python "$HERE/seedtool.py" check

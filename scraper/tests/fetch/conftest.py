@@ -146,7 +146,7 @@ def fetch_pg_url() -> Iterator[str]:
                 time.sleep(0.5)
         yield url
     finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+        subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True)
 
 
 @pytest.fixture

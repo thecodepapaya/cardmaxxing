@@ -22,6 +22,8 @@ import (
 	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
 )
 
+const testPostgresImage = "postgres:18"
+
 var (
 	adminURL string // connection URL of the throwaway server's maintenance database
 	dbSeq    atomic.Int64
@@ -35,13 +37,13 @@ func TestMain(m *testing.M) {
 			return m.Run()
 		}
 		out, err := exec.Command("docker", "run", "-d", "--rm", "-e", "POSTGRES_PASSWORD=pw",
-			"-p", "127.0.0.1::5432", "postgres:17-alpine").Output()
+			"-p", "127.0.0.1::5432", testPostgresImage).Output()
 		if err != nil {
 			noDocker = "cannot start postgres container: " + err.Error()
 			return m.Run()
 		}
 		id := strings.TrimSpace(string(out))
-		defer func() { _ = exec.Command("docker", "rm", "-f", id).Run() }()
+		defer func() { _ = exec.Command("docker", "rm", "-f", "-v", id).Run() }()
 		portOut, err := exec.Command("docker", "port", id, "5432/tcp").Output()
 		if err != nil {
 			noDocker = "docker port: " + err.Error()

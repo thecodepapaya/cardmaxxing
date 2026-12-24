@@ -18,7 +18,7 @@ image="${PG_IMAGE:-postgres:18-alpine}"
 name="seeds-verify-$$-$RANDOM"
 work="$(mktemp -d)"
 
-cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$work"; }
+cleanup() { docker rm -f -v "$name" >/dev/null 2>&1 || true; rm -rf "$work"; }
 trap cleanup EXIT
 
 python3 "$here/build.py" --check

@@ -67,7 +67,7 @@ def pg_server_url() -> Iterator[str]:
             "POSTGRES_DB=t",
             "-p",
             "127.0.0.1::5432",
-            "postgres:17-alpine",
+            "postgres:18-alpine",
         ],
         capture_output=True,
         text=True,
@@ -87,7 +87,7 @@ def pg_server_url() -> Iterator[str]:
         _wait_ready(url)
         yield url
     finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+        subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True)
 
 
 def _db_url(server_url: str, db: str) -> str:

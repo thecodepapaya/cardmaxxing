@@ -33,7 +33,7 @@ go run . check        # schema + T02..T11 for every template, every sample, fixt
 go run . generate     # after editing senders.json, library/ or samples/ (fixtures)
 python3 ../../build.py       # then regenerate the SQL seed ../0300_sms_senders_templates.sql
 go test ./...         # the above, plus tests that the checker catches broken samples and templates
-go run . jvm-cases | ../../../../.tools/jdk/Contents/Home/bin/java JvmCheck.java   # java.util.regex captures the same groups
+go run . jvm-cases | java JvmCheck.java   # java.util.regex captures the same groups (`. dev/android-env.sh` from the repo root puts a JDK on PATH)
 DATABASE_URL=postgres://... ../load.sh
 ../verify-postgres.sh
 ```

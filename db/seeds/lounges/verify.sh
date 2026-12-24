@@ -13,7 +13,7 @@ repo="$(cd "$here/../../.." && pwd)"
 image="${PG_IMAGE:-postgres:18-alpine}"
 name="lounge-seed-verify-$$-$RANDOM"
 
-cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; }
+cleanup() { docker rm -f -v "$name" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
 docker run -d --rm --name "$name" -e POSTGRES_PASSWORD=verify-only -p 127.0.0.1::5432 "$image" >/dev/null
