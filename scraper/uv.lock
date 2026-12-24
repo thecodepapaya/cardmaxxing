@@ -414,7 +414,7 @@ requires-dist = [
     { name = "cryptography", specifier = ">=51" },
     { name = "httpx", specifier = ">=0.29,<1" },
     { name = "jsonschema", specifier = ">=4.26" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.3,<4" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10,<4" },
     { name = "pypdf", specifier = ">=7" },
 ]
 
