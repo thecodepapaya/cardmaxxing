@@ -5,7 +5,7 @@ description = "Nightly CardMaxxing catalog pipeline: fetch, extract, reconcile, 
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "psycopg[binary]>=3.3,<4",
+    "psycopg[binary]>=3.3.10,<4",
     "httpx>=0.29,<1",
     "cryptography>=51",
     "pypdf>=7",
