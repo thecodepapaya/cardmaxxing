@@ -5,7 +5,7 @@ Two groups:
 1. The pipeline types of docs/specs/server-interfaces.md section 4.2 (Run,
    ChangedDocument, Citation, ExtractedFact and the stage result types).
 2. One frozen dataclass per table the scraper reads or writes in
-   db/migrations/0001_init.sql (``*Row``). Field names and order equal the
+   db/migrations (``*Row``). Field names and order equal the
    column names and order, so ``psycopg.rows.class_row(SourceRow)`` works and a
    test checks every model against the live schema.
 
@@ -15,9 +15,11 @@ bytea arrives as bytes; date/timestamptz as date/datetime.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, fields, is_dataclass
+from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from datetime import date, datetime
 from typing import Any, Literal
+
+from scraper.core.llm import LLMUsage
 
 # ---------------------------------------------------------------------------
 # Pipeline types (server-interfaces.md 4.2)
@@ -66,6 +68,56 @@ class FetchResult:
     errors: int
     skipped: int
     signals: int
+
+
+@dataclass(frozen=True)
+class FetchStageResult(FetchResult):
+    """FetchResult plus the counts of polite, bounded fetching (server-interfaces.md
+    4.4, fetch; summarise_result writes every field to pipeline_runs.stats.fetch).
+
+    disallowed      sources robots.txt forbids (set inactive, fetch_state 'disallowed')
+    backed_off      sources skipped because next_fetch_after is in the future, or put
+                    on the 7-day hold tonight
+    blocked         sources that reached 6 refusals in a row tonight (set inactive)
+    needs_render    pages that are only a script shell
+    requests        HTTP requests made, robots.txt included
+    budget_reached  which cap left due sources for a later night; None when none did
+    """
+
+    disallowed: int = 0
+    backed_off: int = 0
+    blocked: int = 0
+    needs_render: int = 0
+    requests: int = 0
+    budget_reached: str | None = None
+
+
+@dataclass(frozen=True)
+class DiscoverResult:
+    """What the discover stage did (server-interfaces.md 4.4, discover).
+
+    pages               index pages read (their text had changed)
+    candidates          card_products rows minted as 'candidate'
+    matched_existing    items that were a card the issuer already has
+    possible_duplicates candidates that are a near match of an existing card
+    not_listed          listed cards a page stopped showing, sent to review
+    issuer_identities   issuer identity facts staged
+    sources_added       sources inserted with origin 'discovered'
+    calls               model calls
+    partial_reason      why pages are left for a later night; None when none are
+    model_usage         calls, tokens and cost of this stage's model replies
+    """
+
+    pages: int = 0
+    candidates: int = 0
+    matched_existing: int = 0
+    possible_duplicates: int = 0
+    not_listed: int = 0
+    issuer_identities: int = 0
+    sources_added: int = 0
+    calls: int = 0
+    partial_reason: str | None = None
+    model_usage: LLMUsage = field(default_factory=LLMUsage)
 
 
 @dataclass(frozen=True)
@@ -130,7 +182,7 @@ def summarise_result(result: Any) -> Any:
 
 
 # ---------------------------------------------------------------------------
-# Row models (db/migrations/0001_init.sql)
+# Row models (db/migrations)
 # ---------------------------------------------------------------------------
 
 FactStatus = Literal["staging", "published", "conflict", "rejected", "superseded"]
@@ -144,7 +196,14 @@ ConflictKind = Literal[
     "citation_not_found",
     "needs_review",
     "lounge_match_ambiguous",
+    "owner_review_disagrees",  # 0003
 ]
+# Details of a 'needs_review' conflict that discover and publish write (0006 adds
+# no conflict kind). A detail may carry more after the constant, e.g.
+# "possible_duplicate_product: <existing card id>".
+CONFLICT_DETAIL_NOT_LISTED = "not_listed"
+CONFLICT_DETAIL_NETWORK_UNKNOWN = "network_unknown"
+CONFLICT_DETAIL_POSSIBLE_DUPLICATE_PRODUCT = "possible_duplicate_product"
 ChangeKind = Literal[
     "added", "changed", "corrected", "withdrawn", "snapshot_rollback",
     "owner_confirmed", "owner_rejected", "owner_cleared",
@@ -166,6 +225,21 @@ SOURCE_TYPE_TIER: dict[str, int] = {
     "community": 4,
 }
 
+# 0006_discovery
+IssuerType = Literal[
+    "public", "private", "foreign", "small_finance", "payments", "nbfc", "cooperative", "rrb"
+]
+CardLifecycle = Literal["candidate", "listed", "rejected"]
+CardNetwork = Literal["visa", "mastercard", "rupay", "amex", "diners"]
+SourceRole = Literal["document", "index", "product"]
+SourceOrigin = Literal["seed", "discovered"]
+FetchState = Literal["ok", "disallowed", "blocked", "needs_render"]
+# 0007_unverified_senders
+SenderStatus = Literal["active", "retired", "unverified"]
+
+# Fact field discover writes for an issuer or a card (server-interfaces.md 4.4, fact table).
+IDENTITY_FIELD = "identity"
+
 # Cadence in days (server-interfaces.md 4.4, fetch).
 CADENCE_DAYS: dict[str, int] = {"daily": 1, "weekly": 7, "monthly": 30}
 
@@ -179,6 +253,9 @@ class IssuerRow:
     website: str | None
     created_at: datetime
     updated_at: datetime
+    issuer_type: IssuerType | None  # 0006_discovery; None until the registry has the row
+    domains: list[str]  # lower-case host names the issuer publishes on
+    size_rank: int  # 0 to 9
 
 
 @dataclass(frozen=True)
@@ -188,7 +265,7 @@ class CardProductRow:
     name: str
     short_name: str | None
     card_kind: Literal["credit", "debit"]
-    network: Literal["visa", "mastercard", "rupay", "amex", "diners"]
+    network: CardNetwork | None  # None only while lifecycle is not 'listed' (0006)
     digital_only: bool
     upi_capable: bool
     co_brand: str | None
@@ -196,6 +273,8 @@ class CardProductRow:
     status: Literal["active", "discontinued"]
     created_at: datetime
     updated_at: datetime
+    lifecycle: CardLifecycle  # 0006_discovery; only 'listed' cards reach a snapshot
+    product_url: str | None
 
 
 @dataclass(frozen=True)
@@ -244,6 +323,14 @@ class SourceRow:
     created_at: datetime
     updated_at: datetime
     last_text_sha256: str | None  # 0002_sources_text_hash
+    role: SourceRole  # 0006_discovery, and the rest
+    origin: SourceOrigin
+    discovered_from: int | None
+    priority: int
+    consecutive_errors: int
+    next_fetch_after: datetime | None
+    fetch_state: FetchState
+    discovered_text_sha256: str | None
 
 
 @dataclass(frozen=True)
@@ -431,10 +518,10 @@ class ChangeLedgerRow:
 @dataclass(frozen=True)
 class SenderRow:
     id: str
-    issuer_id: str
+    issuer_id: str | None  # None only for an 'unverified' sender (0007)
     display_name: str
     kind: Literal["transactional", "service", "promotional"]
-    status: Literal["active", "retired"]
+    status: SenderStatus
     created_at: datetime
     updated_at: datetime
 

@@ -24,6 +24,7 @@ from psycopg.types.json import Jsonb
 from scraper.core.config import Settings
 
 __all__ = [
+    "REQUIRED_MIGRATION",
     "Jsonb",
     "SchemaNotReady",
     "connect",
@@ -34,6 +35,11 @@ __all__ = [
     "select_rows",
     "transaction",
 ]
+
+# The newest migration the scraper's queries rely on. The CLI passes it to
+# require_schema before any stage runs; raise it with every migration the
+# scraper needs (server-interfaces.md section 6).
+REQUIRED_MIGRATION = "0007_unverified_senders"
 
 T = TypeVar("T")
 Params = Sequence[Any] | Mapping[str, Any] | None
