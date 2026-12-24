@@ -23,6 +23,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Issuer
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import java.time.Instant
@@ -34,13 +35,86 @@ import kotlin.time.Duration
 
 // ---------------------------------------------------------------- sender filter
 
-/** Sender registry lookup (D18). Normalisation rules: catalog-schema.md, Sender. */
-interface SenderFilter {
-    /** Registry key for a raw header, or null if it does not normalise. */
-    fun normalise(header: String): String?
+/**
+ * A raw header split by template-format.md 5.1. [key] is the normalised sender id. [category] is the DLT suffix
+ * letter the operator added ('S', 'T', 'P', 'G' or any other single letter), upper case, or null when there was none.
+ */
+data class SenderHeader(val key: String, val category: Char?)
 
-    /** The registry entry if the sender is registered and not promotional; null means ignore and never store. */
-    fun accept(header: String): Sender?
+/** How the phone knows a sender (8.5). */
+enum class SenderStanding {
+    /** In the installed catalog's sender registry, kind transactional or service. */
+    LISTED,
+
+    /** Not in the catalog, but named by a template the phone holds that is not withdrawn. */
+    TEMPLATE,
+
+    /** Admitted earlier by the admission gate and remembered on this phone. */
+    LEARNED,
+}
+
+sealed interface SenderVerdict {
+    /** In the phone's directory. [issuerKey] is the catalog issuer id for LISTED, else IssuerKeys.forSender(key). */
+    data class Known(val key: String, val standing: SenderStanding, val issuerKey: String) : SenderVerdict
+
+    /** A business header in no directory. The body decides (AdmissionGate); nothing is stored unless it passes. */
+    data class Unknown(val key: String, val category: Char?) : SenderVerdict
+
+    /** Never read further and never stored. */
+    data class Rejected(val reason: IgnoreReason) : SenderVerdict
+}
+
+/**
+ * The phone's sender directory (D18 as revised by P34): catalog registry, template senders and learned senders.
+ * Decides from the header alone; it never sees a message body. Rules: 8.5.
+ */
+interface SenderFilter {
+    /**
+     * template-format.md 5.1 with the suffix letter kept, or null when the header does not normalise.
+     *
+     * Transitional default (removed with [accept]): the key from [normalise], with no suffix letter. An implementation
+     * must override [parse] or [normalise]; each default calls the other.
+     */
+    fun parse(header: String): SenderHeader? = normalise(header)?.let { SenderHeader(it, null) }
+
+    /** Normalised key for a raw header, or null if it does not normalise. */
+    fun normalise(header: String): String? = parse(header)?.key
+
+    /**
+     * Transitional default (removed with [accept]): the behaviour before P34, a sender [accept] returns is
+     * Known(LISTED) under its catalog issuer and every other header is Rejected(UNREGISTERED_SENDER). An implementation
+     * must override [classify] or [accept]; each default calls the other.
+     */
+    @Suppress("DEPRECATION")
+    fun classify(header: String): SenderVerdict =
+        accept(header)?.let { SenderVerdict.Known(it.key, SenderStanding.LISTED, it.issuerId) }
+            ?: SenderVerdict.Rejected(IgnoreReason.UNREGISTERED_SENDER)
+
+    /**
+     * The registry entry if the sender is registered and not promotional; null means ignore and never store.
+     *
+     * Kept only until every caller has moved to [classify]. The default answers from [classify]: a Known sender gives an
+     * entry with its key and issuer key (kind TRANSACTIONAL, whatever the catalog says), anything else null.
+     */
+    @Deprecated("Use classify(header); accept goes when the SMS wiring has moved (P34).", ReplaceWith("classify(header)"))
+    fun accept(header: String): Sender? =
+        (classify(header) as? SenderVerdict.Known)?.let { Sender(it.key, it.issuerKey, SenderKind.TRANSACTIONAL) }
+}
+
+/**
+ * The body test for a sender in no directory (8.5): a money figure, a completed-transaction verb and a masked
+ * instrument tail, and none of the OTP, promotional, failed or not-yet-happened shapes. Pure, in memory, no I/O.
+ */
+fun interface AdmissionGate {
+    fun admits(canonicalText: String): Boolean
+}
+
+/** Remembers senders the admission gate let in (table learned_senders). Phone-only; never synced or sent. */
+interface LearnedSenders {
+    suspend fun keys(): Set<String>
+
+    /** Adds [key] or counts one more message for it. Returns true when the key is new. */
+    suspend fun learn(key: String, seenAt: Instant): Boolean
 }
 
 // ---------------------------------------------------------------- parsed fields
@@ -48,7 +122,7 @@ interface SenderFilter {
 /**
  * Typed field values, named and converted exactly as template-format.md section 7 says
  * (amounts in hundredths of the currency unit, dates "YYYY-MM-DD" parsed to LocalDate, times "HH:MM:SS").
- * Absent fields are null. Produced by a template match or by the on-device LLM.
+ * Absent fields are null. Produced by a template match, the structural extractor or the on-device LLM.
  */
 data class ParsedFields(
     val amount: Paise? = null,
@@ -112,7 +186,8 @@ data class ScrubResult(val scrubbedText: String, val spans: List<ScrubSpan>)
  * Replaces amounts, card and account digits, reference numbers, dates, balances, names, UPI ids and merchant names
  * with placeholders (D41), working on the canonical text (template-format.md 5.2).
  * Rule-based now; a small on-device model may replace or assist it later (D51). Pure, on-device, never throws.
- * Postcondition the pipeline checks before upload: no run of 4 or more ASCII digits remains (the API rejects those).
+ * Postcondition the pipeline checks before upload: the text passes the shared scrubbed-text check (scrub-check.md), the
+ * same rules the API applies.
  */
 fun interface Scrubber {
     fun scrub(canonicalText: String): ScrubResult
@@ -129,6 +204,16 @@ data class Detection(
 /** Likely-event detection. Sender and keyword rules now; a bundled classifier may replace it later (D34, D51). Pure. */
 fun interface EventDetector {
     fun detect(senderKey: String, canonicalText: String): Detection
+}
+
+/**
+ * Deterministic field extraction with no bank names and no model (8.6, P35). Returns claims in the on-device LLM's
+ * shape, each with the raw substring it was read from, so the same ExtractionGuard enforces literal presence (D20).
+ * Null when the message is not one of its types or is not unambiguous; the pipeline then goes on to the model.
+ * Pure, no I/O, no clock other than [receivedAt].
+ */
+fun interface StructuralExtractor {
+    fun extract(canonicalText: String, receivedAt: Instant, hint: EventType?): LlmExtraction?
 }
 
 // ---------------------------------------------------------------- templates
@@ -262,7 +347,8 @@ fun interface UploadConsent {
 /**
  * Finds or creates the instrument a parsed message is about (D37), by the rules in the Instrument KDoc.
  * Returns null when the message names no instrument and the issuer has no single obvious one; the message then goes to
- * review (INSTRUMENT_UNKNOWN).
+ * review (INSTRUMENT_UNKNOWN). [issuerId] is the issuer key of SenderVerdict.Known: a catalog id or "sender:<KEY>".
+ * Which existing card a message joins, and when a new one is made: 8.7.
  */
 interface InstrumentResolver {
     suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument?
@@ -294,6 +380,11 @@ interface MerchantNormaliser {
     fun category(merchantKey: String?, vpa: String?): String?
 }
 
+/**
+ * UNREGISTERED_SENDER: a header that does not normalise or has no letter (a personal number), or a business header in
+ * no directory whose message failed the admission gate. PROMOTIONAL_SENDER: suffix P, or a key the catalog lists as
+ * promotional.
+ */
 enum class IgnoreReason { UNREGISTERED_SENDER, PROMOTIONAL_SENDER, NOT_AN_EVENT, ALREADY_STORED }
 
 sealed interface ParseOutcome {
@@ -312,16 +403,19 @@ sealed interface ParseOutcome {
 
 /**
  * D19 order, local first:
- * 1. SenderFilter: unregistered or promotional key -> Ignored, nothing stored.
+ * 1. SenderFilter.classify: Rejected -> Ignored, nothing stored. Unknown -> AdmissionGate on the canonical text:
+ *    fail -> Ignored(UNREGISTERED_SENDER), nothing stored; pass -> LearnedSenders.learn, and the sender is Known
+ *    (LEARNED) from here on.
  * 2. TemplateEngine.match (mode per ParseMode) -> Parsed(TEMPLATE).
  * 3. EventDetector: not a likely event -> Ignored(NOT_AN_EVENT), nothing stored.
  * 4. Store RawSms (status PENDING).
- * 5. OnDeviceLlm when AVAILABLE, then ExtractionGuard -> Parsed(ON_DEVICE_LLM). A model that has not tried the message
- *    yet -> Queued(WAITING_FOR_PHONE_MODEL), and step 6 is not reached.
- * 6. Not in REPARSE mode: Scrubber, UploadConsent, TemplateBackend.requestTemplate, then TemplateEngine.test on the
+ * 5. StructuralExtractor, then ExtractionGuard -> Parsed(STRUCTURAL). Null or rejected: go on.
+ * 6. OnDeviceLlm when AVAILABLE, then ExtractionGuard -> Parsed(ON_DEVICE_LLM). A model that has not tried the message
+ *    yet -> Queued(WAITING_FOR_PHONE_MODEL), and step 7 is not reached.
+ * 7. Not in REPARSE mode: Scrubber, UploadConsent, TemplateBackend.requestTemplate, then TemplateEngine.test on the
  *    original -> Parsed(BACKEND_TEMPLATE), and the template is stored as returned, normally status candidate (D55).
  *    A failed test -> Queued(TEMPLATE_TEST_FAILED).
- * 7. Otherwise Queued with the matching ReviewReason.
+ * 8. Otherwise Queued with the matching ReviewReason.
  * Then InstrumentResolver and EventFactory. Every Parsed outcome stores ParserVersion on the RawSms and, for template
  * matches, updates TemplateLocalState.lastMatchedAt.
  */
@@ -409,6 +503,22 @@ data class DedupResult(
  */
 fun interface UpiDeduplicator {
     fun dedupe(events: List<Event>, instruments: List<Instrument>): DedupResult
+}
+
+/** Where an SMS-derived event came from. [listed] is false for a TEMPLATE or LEARNED sender (8.5). */
+data class EventOrigin(val senderKey: String, val listed: Boolean, val receivedAt: Instant)
+
+/**
+ * P34: once any business sender can be admitted, a shop or payment app may report a payment the bank also reports.
+ * Pure. Runs after UpiDeduplicator, on what it kept. Groups Spend, Refund and PaymentReceived events with an origin
+ * that share (instrumentId, event type, amount), come from different sender keys of which at least one is not listed,
+ * and whose messages arrived within 10 minutes of each other (chained: each within 10 minutes of the one before, by
+ * receivedAt). Keeps one per group: an event from a listed sender if there is one, else the earliest by
+ * (receivedAt, id). Two listed senders are never grouped, so curated banks behave as before. Two events that both
+ * carry a upiRef and disagree are never grouped. Removed events' balanceAfter is re-emitted as in UpiDeduplicator.
+ */
+fun interface CrossSenderDeduplicator {
+    fun dedupe(events: List<Event>, originOf: (EventId) -> EventOrigin?): DedupResult
 }
 
 /** D24: deterministic, no LLM, no clock, no I/O. Semantics and explanation templates: catalog-schema.md section 4. */

@@ -25,6 +25,9 @@ enum class ParseStatus {
 @Serializable
 enum class ParsedBy {
     @SerialName("template") TEMPLATE,
+
+    /** The deterministic structural extractor (8.6, P35): rules only, no bank names, no model. */
+    @SerialName("structural") STRUCTURAL,
     @SerialName("on_device_llm") ON_DEVICE_LLM,
 
     /** A template the backend wrote for this message, tested locally first (D43). */
@@ -33,9 +36,11 @@ enum class ParsedBy {
 }
 
 /**
- * One SMS from a registered sender that the detector judged a likely event (D21).
+ * One SMS from an admitted sender that the detector judged a likely event (D21).
  * Stored in the SQLCipher database. The source of truth: every event with an Sms source is rebuilt from these.
- * Messages from unregistered senders and messages detected as not-an-event are never stored.
+ * Admitted (8.5, P34): a sender in the phone's directory, or a business header whose message passed the admission
+ * gate. Messages from personal numbers, promotional messages, messages that fail admission and messages detected as
+ * not-an-event are never stored.
  */
 @Serializable
 data class RawSms(
