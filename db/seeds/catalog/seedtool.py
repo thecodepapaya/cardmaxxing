@@ -52,11 +52,22 @@ QUOTA_TYPES = {"domestic_airport_lounge", "international_airport_lounge", "railw
 # lounges, 03xx SMS senders and templates (db/seeds/README.md).
 SQL_FILES = [
     "0100_catalog_spend_categories.sql",
+    "0101_catalog_spend_categories_d85.sql",
     "0110_catalog_issuers.sql",
     "0120_catalog_card_products.sql",
     "0130_catalog_lounge_programmes.sql",
     "0140_catalog_sources.sql",
 ]
+
+# Spend categories by the seed file that adds them. The API applies each seed file once
+# (server-interfaces.md 3.2), so a category added after a file was first applied must go into a
+# new file, or databases seeded earlier never get it. A category's "added_by" (a decision number)
+# picks its file; categories without one are the original list in 0100. Never move a category
+# between files: 0100 must stay byte-identical once applied.
+CATEGORY_FILES = {
+    None: "0100_catalog_spend_categories.sql",
+    "D85": "0101_catalog_spend_categories_d85.sql",
+}
 
 SEEDS_ROOT = REPO / "db" / "seeds"  # SEEDS_DIR default (server-interfaces.md 3.2); the SQL lives here
 
@@ -229,6 +240,9 @@ def validate(seed: dict[str, Any], *, use_schema: bool = True) -> list[dict[str,
     for c in seed["spend_categories"]:
         if not KEY_RE.match(c["id"]) or not c["name"].strip():
             errors.append(f"spend category {c['id']!r}: bad id or empty name")
+        if c.get("added_by") not in CATEGORY_FILES:
+            errors.append(f"spend category {c['id']!r}: unknown added_by {c.get('added_by')!r} "
+                          "(add its seed file to CATEGORY_FILES)")
 
     issuers = unique("issuer", [i["id"] for i in seed["issuers"]])
     unique("issuer name", [i["name"] for i in seed["issuers"]])
@@ -457,11 +471,16 @@ def _values_block(rows: list[str]) -> str:
 def generate_sql(seed: dict[str, Any]) -> dict[str, str]:
     files: dict[str, str] = {}
 
-    rows = [f"({q(c['id'])}, {q(c['name'])})" for c in seed["spend_categories"]]
-    files["0100_catalog_spend_categories.sql"] = (
-        HEADER.format(what="Spend categories: the closed list of category keys used by benefit rules.")
-        + "\nINSERT INTO spend_categories (id, name) VALUES\n"
-        + _values_block(rows) + "\nON CONFLICT (id) DO NOTHING;\n")
+    for added_by, name in CATEGORY_FILES.items():
+        rows = [f"({q(c['id'])}, {q(c['name'])})" for c in seed["spend_categories"]
+                if c.get("added_by") == added_by]
+        what = ("Spend categories: the closed list of category keys used by benefit rules." if added_by is None
+                else f"Spend categories added by {added_by} (docs/notes/decisions.md). A new file, not an edit of\n"
+                     "-- 0100, so databases that already applied 0100 get these rows too.")
+        files[name] = (
+            HEADER.format(what=what)
+            + "\nINSERT INTO spend_categories (id, name) VALUES\n"
+            + _values_block(rows) + "\nON CONFLICT (id) DO NOTHING;\n")
 
     rows = [f"({q(i['id'])}, {q(i['name'])}, {q(i['short_name'])}, 'IN', {q(i.get('website'))})"
             for i in seed["issuers"]]

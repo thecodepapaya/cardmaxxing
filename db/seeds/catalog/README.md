@@ -5,7 +5,7 @@ Seed data for the nine cards in `docs/notes/user-cards.md`: issuers, card produc
 | File | What |
 |---|---|
 | `catalog_seed.json` | **Source of truth, edited by hand.** Every fact carries citations (source key, page, literal quote) and a `verified` flag. |
-| `../01xx_catalog_*.sql` | Generated, at the top level of `db/seeds` where every loader applies them first. Inserts into `spend_categories`, `issuers`, `card_products`, `lounge_programmes` and `sources` (`ON CONFLICT DO NOTHING`). |
+| `../01xx_catalog_*.sql` | Generated, at the top level of `db/seeds` where every loader applies them first. Inserts into `spend_categories`, `issuers`, `card_products`, `lounge_programmes` and `sources` (`ON CONFLICT DO NOTHING`). Spend categories are split by `added_by`: the original list in `0100`, the D85 additions in `0101` (`CATEGORY_FILES` in `seedtool.py`), so databases seeded before a later addition still receive it. |
 | `catalog_facts.generated.json` | Generated. Benefit rules in the catalog-schema shape, plus grace days, fees and card programmes, each with citation URLs. These are not loaded into the database, because an `extracted_facts` row needs the raw document it cites, and only the scraper stores raw documents. Use this file to check the scraper's first extractions and in review. |
 | `seedtool.py` | `check` validates the seed and confirms the generated files are current. `generate` rewrites them. `load --database-url URL` applies only these files, once each, recorded as `seed:<name>` in `schema_migrations` as the API records them, then verifies the rows. To load every seed use `db/seeds/load.sh`. |
 | `verify.sh` | End-to-end check: throwaway Postgres in Docker, migrations applied, seeds loaded twice, tests run. |
@@ -27,4 +27,4 @@ Validation covers the following:
 
 Every quote in the seed was checked against the text of the document it cites, downloaded on 2026-12-23. Tier 4 (`community`) sources are the co-brand partners' own sites (ixigo, Uni). They are registered as change signals only.
 
-**Loading.** The SQL files sit at the top level of `db/seeds` (`0100`–`0140`), so the API's migration runner applies them as `seed:<name>` before the lounge (`0200`) and SMS (`0300`) seeds, which depend on them. `python3 db/seeds/build.py` regenerates every seed file, these included.
+**Loading.** The SQL files sit at the top level of `db/seeds` (`0100`–`0140`, including `0101`), so the API's migration runner applies them as `seed:<name>` before the lounge (`0200`) and SMS (`0300`) seeds, which depend on them. `python3 db/seeds/build.py` regenerates every seed file, these included.

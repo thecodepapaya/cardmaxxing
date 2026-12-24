@@ -1,6 +1,6 @@
 # Catalog snapshot
 
-Last updated: 2026-12-23
+Last updated: 2026-12-24
 
 Binding contract between the scraper (writes snapshots), the Go API (stores and serves them) and the phone (verifies and reads them). The machine-readable schema is [catalog.schema.json](catalog.schema.json) (JSON Schema 2020-12). This file holds the semantics and the cross-reference rules the schema cannot express. Where the two disagree, fix whichever is wrong; do not leave the mismatch.
 
@@ -71,6 +71,36 @@ One exception, with the same shape (no new field, so phones decode it unchanged)
 ### Spend category
 
 `id`, `name`. The phone infers a category from the normalised merchant name; SMS carries no merchant category code. An event with no inferred category has category `null`.
+
+The list is closed and seeded (`db/seeds/catalog/catalog_seed.json`); keys are only ever added, never renamed or removed. A spend belongs to exactly one key. The keys and what each covers:
+
+| Key | Name | Covers |
+|---|---|---|
+| `apparel` | Clothing and department stores | Clothing, footwear and department stores. |
+| `dining` | Dining | Restaurants, cafes, bars and food delivery. |
+| `donations` | Donations | Charities, NGOs and religious or temple donations. |
+| `education` | Education | School, college and coaching fees, and education platforms. |
+| `electronics` | Electronics | Electronics and appliance stores and brands. |
+| `entertainment` | Movies and entertainment | Movie tickets, events and streaming subscriptions. |
+| `fuel` | Fuel | Fuel stations. |
+| `gaming` | Online gaming | Online gaming and fantasy sports. |
+| `gift_cards` | Gift cards and vouchers | Gift cards, vouchers and voucher platforms. |
+| `government` | Government payments | Taxes, challans and other government fees. |
+| `groceries` | Groceries | Supermarkets, grocery stores and quick-commerce grocery delivery. |
+| `healthcare` | Hospitals and healthcare | Hospitals, clinics and diagnostic labs. Medicines are `pharmacy`. |
+| `insurance` | Insurance | Insurance premiums. |
+| `investments` | Investments | Mutual funds, brokers and other investment platforms. |
+| `jewellery` | Gold and jewellery | Jewellers and gold purchases. |
+| `online_shopping` | Online shopping | General online marketplaces. |
+| `pharmacy` | Pharmacy | Medicines: chemists and online pharmacies. |
+| `rent` | Rent | Rent payments, including through rent-payment platforms. |
+| `telecom` | Phone recharge and telecom | Prepaid recharge, postpaid mobile bills, DTH and broadband. |
+| `transport` | Cabs, transit and tolls | Cabs, metro, bus, FASTag and tolls, and parking. Not flights, hotels or rail, which are `travel`. |
+| `travel` | Travel | Flights, hotels, rail and travel agencies. |
+| `utilities` | Utilities | Electricity, gas (piped and cylinder), water and similar household utility bills. Not telecom, DTH or broadband, which are `telecom`. |
+| `wallet_load` | Wallet load | Loading money into a wallet. |
+
+`telecom` was carved out of `utilities` (D85). A rule whose source names "utilities" or "utility bills" lists `utilities` only; it lists `telecom` as well only where its cited text names telecom, mobile, recharge, DTH or broadband.
 
 ### Lounge programme, lounge, card programme
 

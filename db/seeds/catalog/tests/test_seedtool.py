@@ -150,6 +150,15 @@ def test_coral_earns_less_on_utilities_and_insurance(seed):
     assert utility["earn"]["points"] == 1 and set(utility["eligible_categories"]) == {"utilities", "insurance"}
 
 
+def test_telecom_follows_each_issuers_utility_definition(seed):
+    """D85: telecom is carved out of utilities; a rule names it only where its terms put telecom under utility."""
+    assert "telecom" in rule(seed, "icici-amazon-pay-credit.other-spends.v1")["rule"]["excluded_categories"]
+    assert "telecom" in rule(seed, "axis-my-zone-credit.annual-milestone.v1")["rule"]["excluded_categories"]
+    assert rule(seed, "hdfc-upi-rupay-credit.cashpoints-utility.v1")["rule"]["eligible_categories"] == ["utilities"]
+    coral = rule(seed, "icici-coral-rupay-credit.reward-points-utility.v1")["rule"]
+    assert set(coral["eligible_categories"]) == {"utilities", "insurance"}
+
+
 def test_every_verified_figure_appears_in_a_quote(seed):
     """D38 for the seed itself: a verified earn rate or quota must appear literally in a quote."""
     for entry in seed["benefit_rules"]:
@@ -173,6 +182,32 @@ def test_record_names_match_the_runner_convention():
     # Catalog files must sort before the lounge seed (0200_lounges), which relies on rupay-lounge and priority-pass.
     assert seedtool.SQL_FILES == sorted(seedtool.SQL_FILES)
     assert seedtool.SQL_FILES[-1] < "0200_lounges.sql"
+
+
+ORIGINAL_CATEGORIES = {"dining", "education", "entertainment", "fuel", "government", "groceries", "insurance",
+                       "jewellery", "online_shopping", "pharmacy", "rent", "travel", "utilities", "wallet_load"}
+D85_CATEGORIES = {"apparel", "donations", "electronics", "gaming", "gift_cards", "healthcare", "investments",
+                  "telecom", "transport"}
+
+
+def test_categories_added_later_go_into_their_own_file(seed):
+    """The API applies a seed file once, so 0100 must keep the original list and D85's keys need a new file
+    that already-seeded databases have not applied yet (db/seeds/README.md, "Changing seed data")."""
+    files = seedtool.generate_sql(seed)
+    first = files["0100_catalog_spend_categories.sql"]
+    added = files["0101_catalog_spend_categories_d85.sql"]
+    import re
+    ids = lambda text: set(re.findall(r"^    \('([a-z_]+)',", text, re.M))
+    assert ids(first) == ORIGINAL_CATEGORIES
+    assert ids(added) == D85_CATEGORIES
+    assert {c["id"] for c in seed["spend_categories"]} == ORIGINAL_CATEGORIES | D85_CATEGORIES
+    assert list(seedtool.CATEGORY_FILES.values()) == [n for n in seedtool.SQL_FILES if "spend_categories" in n]
+
+
+def test_unknown_added_by_is_rejected(seed):
+    bad = copy.deepcopy(seed)
+    bad["spend_categories"].append({"id": "pets", "name": "Pets", "added_by": "D999"})
+    assert any("unknown added_by" in e for e in errors_of(bad))
 
 
 def test_sql_literals_escape_quotes():

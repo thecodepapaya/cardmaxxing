@@ -88,7 +88,12 @@ eligible_merchants (list of lower-case merchant keys), upi_spend_counts \
 characters, or null). Lounge benefits have a quota and earn null. Earn benefits \
 (reward_rate, cashback, fuel_surcharge_waiver, or any rule with earn) have earn, and quota \
 and spend_gate null. milestone_reward and fee_waiver have a spend_gate, and quota and earn \
-null. cap is null unless there is earn.
+null. cap is null unless there is earn. Map the document's spend wording to the listed \
+category whose name covers it, and list every category it covers (catalog-schema.md, \
+Spend category): "utility" is utilities, plus telecom only when the document puts \
+telecom, mobile, recharge, DTH or broadband under it; medicines are pharmacy, hospitals \
+and diagnostics are healthcare; cabs, metro, bus, tolls and parking are transport, \
+flights, hotels and rail are travel; taxes and government fees are government.
 - lounge_listing: entity_id is the lounge programme id whose list this is; field "listing"; \
 value {{"name", "location_code" (IATA airport code or railway station code, upper case), \
 "terminal" (e.g. "T1" or null), "kind" (airport | railway), "zone" (domestic | \

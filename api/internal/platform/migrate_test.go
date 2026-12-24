@@ -247,6 +247,60 @@ func TestMigrateConcurrentRunnersApplyOnce(t *testing.T) {
 	}
 }
 
+// TestMigrateRepoSeedsReachAnAlreadySeededDatabase uses the real db/seeds: a
+// database seeded before D85 (every file but 0101) gets the nine D85 spend
+// categories on the next start, because they are in a new file and 0100 is not
+// re-applied.
+func TestMigrateRepoSeedsReachAnAlreadySeededDatabase(t *testing.T) {
+	migs := repoMigrationsDir(t)
+	seeds := filepath.Join(filepath.Dir(migs), "seeds")
+	const added = "0101_catalog_spend_categories_d85.sql"
+	entries, err := os.ReadDir(seeds)
+	if err != nil {
+		t.Skipf("db/seeds not found: %v", err)
+	}
+	before := filepath.Join(t.TempDir(), "seeds")
+	files := map[string]string{}
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".sql" || e.Name() == added {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(seeds, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[e.Name()] = string(b)
+	}
+	writeFiles(t, before, files)
+
+	pool := newTestPool(t)
+	ctx := context.Background()
+	if err := Migrate(ctx, pool, migs, before, nil); err != nil {
+		t.Fatalf("Migrate before D85: %v", err)
+	}
+	if n := countRows(t, pool, "spend_categories"); n != 14 {
+		t.Fatalf("spend_categories before D85 = %d, want 14", n)
+	}
+	if err := Migrate(ctx, pool, migs, seeds, nil); err != nil {
+		t.Fatalf("Migrate with D85: %v", err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM spend_categories WHERE id = ANY($1)`,
+		[]string{"telecom", "healthcare", "transport", "apparel", "electronics", "gift_cards", "gaming", "donations", "investments"}).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 9 {
+		t.Errorf("D85 categories present = %d, want 9", n)
+	}
+	if total := countRows(t, pool, "spend_categories"); total != 23 {
+		t.Errorf("spend_categories = %d, want 23", total)
+	}
+	got := recorded(t, pool)
+	if last := got[len(got)-1]; last != "seed:0101_catalog_spend_categories_d85" {
+		t.Errorf("last record = %q, want the D85 seed", last)
+	}
+}
+
 // TestMigrateRepoSchema applies the real db/migrations against Postgres twice.
 func TestMigrateRepoSchema(t *testing.T) {
 	dir := repoMigrationsDir(t)

@@ -528,6 +528,7 @@
           "insurance",
           "jewellery",
           "rent",
+          "telecom",
           "utilities",
           "wallet_load"
         ],
@@ -563,6 +564,7 @@
             "insurance",
             "jewellery",
             "rent",
+            "telecom",
             "utilities",
             "wallet_load"
           ],
@@ -574,7 +576,7 @@
         "effective_to": null
       },
       "verified": true,
-      "verification_note": "'Movie' exclusion is mapped to the entertainment category.",
+      "verification_note": "'Movie' exclusion is mapped to the entertainment category. The same terms say excluded spend is identified by spend category, naming it 'Utility & Telecom', so 'Utility' maps to both 'utilities' and 'telecom' (D85).",
       "citations": [
         {
           "url": "https://www.axis.bank.in/docs/default-source/default-document-library/credit-cards/terms-and-conditions-for-myzone-credit-card.pdf",
@@ -589,6 +591,13 @@
           "tier": 1,
           "page": 1,
           "quote": "Note: Spends on Movie, Fuel, Insurance, Utility, Rent, Wallet, Jewelry, Education, Government Institu-"
+        },
+        {
+          "url": "https://www.axis.bank.in/docs/default-source/default-document-library/credit-cards/terms-and-conditions-for-myzone-credit-card.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 1,
+          "quote": "spend category (Utility & Telecom, Rent, Wallet, etc.)"
         }
       ]
     },
@@ -1892,7 +1901,7 @@
         "effective_to": null
       },
       "verified": true,
-      "verification_note": null,
+      "verification_note": "Only MCC 4900 (electricity, gas, water) counts as a utility spend, so 'telecom' is not eligible here (D85).",
       "citations": [
         {
           "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/hdfc-bank-upi-rupay-credit-card/Terms-and-Conditions-HDFC-Bank-UPI-RuPay-Credit-Card-27032025.pdf",
@@ -1900,6 +1909,13 @@
           "tier": 1,
           "page": 1,
           "quote": "2% CashPoints on Utility Spends for ₹1,000 = 20"
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/hdfc-bank-upi-rupay-credit-card/Terms-and-Conditions-HDFC-Bank-UPI-RuPay-Credit-Card-27032025.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 3,
+          "quote": "Only 4900 Merchant Category code (MCC) as defined by RuPay Card Network is considered under"
         },
         {
           "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/hdfc-bank-upi-rupay-credit-card/Terms-and-Conditions-HDFC-Bank-UPI-RuPay-Credit-Card-27032025.pdf",
@@ -2212,6 +2228,7 @@
           "government",
           "jewellery",
           "rent",
+          "telecom",
           "utilities"
         ],
         "upi_spend_counts": false,
@@ -2245,6 +2262,7 @@
             "government",
             "jewellery",
             "rent",
+            "telecom",
             "utilities"
           ],
           "upi_spend_counts": false,
@@ -2255,7 +2273,7 @@
         "effective_to": null
       },
       "verified": true,
-      "verification_note": "The page states earn as points per Rs 100 (5 and 3 for what the terms call 5% and 3%), so the terms' '1% Reward Points' is 1 point per Rs 100. The catalog cannot say 'every merchant except Amazon', so Amazon spend also matches this rule; the 2% rate on digitally fulfilled categories via Amazon Pay and the exclusion of international spend are not modelled. 'utilities' is excluded only outside Amazon; 'government' stands for tax payments.",
+      "verification_note": "The page states earn as points per Rs 100 (5 and 3 for what the terms call 5% and 3%), so the terms' '1% Reward Points' is 1 point per Rs 100. The catalog cannot say 'every merchant except Amazon', so Amazon spend also matches this rule; the 2% rate on digitally fulfilled categories via Amazon Pay and the exclusion of international spend are not modelled. 'utilities' is excluded only outside Amazon; 'government' stands for tax payments. The terms' Utility MCC list includes the telecom and cable/DTH codes (4812 to 4815, 4899), so 'telecom' is excluded with 'utilities' (D85).",
       "citations": [
         {
           "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/amazon-pay-credit-card",
@@ -2284,6 +2302,20 @@
           "tier": 1,
           "page": 17,
           "quote": "Transactions for the purchase of fuel, gold, silver, any precious metal, any Tax-related payments will not be"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/tc-for-amazon-pay-credit-card.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 18,
+          "quote": "The classification of transactions shall be basis the below mentioned Merchant Category Codes"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/tc-for-amazon-pay-credit-card.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 18,
+          "quote": "4899, 4900, 4901, 3887, 4897, 5416, 5417, 4812, 4813, 4814, 4815"
         }
       ]
     },

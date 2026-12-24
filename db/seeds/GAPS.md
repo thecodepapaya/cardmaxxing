@@ -1,6 +1,6 @@
 # Seed data: gaps and unverified items
 
-Last updated: 2026-12-23
+Last updated: 2026-12-24
 
 This is the one list of what the seed data in `db/seeds` does not cover, what it covers without confirmation, and what needs a person to check. It merges the separate lists the five seed sets kept (catalog, lounges, templates, templates-more/banks, templates-more/cards). Everything was researched on 2026-12-23. Nothing below was guessed into a figure, a sender header or a template.
 
@@ -111,7 +111,7 @@ All templates for these banks rest on one source each. Statement, due-reminder, 
 ### ICICI Bank (catalog: Amazon Pay credit, Coral RuPay credit)
 
 - **Missing (catalog):** Amazon Pay's 2% on digitally fulfilled categories (depends on how a payment is made inside Amazon).
-- **Unverified (catalog):** `icici-amazon-pay-credit.amazon-prime.v1` (figure confirmed, but it overlaps the non-Prime series; swap the flags for a Prime member). `icici-coral-rupay-credit.dom-lounge.v1`, `.fee-waiver.v1`, `.milestone-*` assume UPI spend counts toward the gates (ICICI says only that UPI earns points). `icici-coral-rupay-credit.fuel-surcharge.v1` is HPCL-only, on ICICI machines, for ₹400 to ₹4,000; modelled as all fuel. No rupee value per point is stated, so no paise rate is claimed.
+- **Unverified (catalog):** `icici-amazon-pay-credit.amazon-prime.v1` (figure confirmed, but it overlaps the non-Prime series; swap the flags for a Prime member). `icici-coral-rupay-credit.dom-lounge.v1`, `.fee-waiver.v1`, `.milestone-*` assume UPI spend counts toward the gates (ICICI says only that UPI earns points). `icici-coral-rupay-credit.fuel-surcharge.v1` is HPCL-only, on ICICI machines, for ₹400 to ₹4,000; modelled as all fuel. No rupee value per point is stated, so no paise rate is claimed. Coral's 1-point "Utility and Insurance" rate (and the 2-point retail rule that excludes them) lists `utilities` only: the page does not say whether telecom, DTH or broadband count as utility (D85), so recharges currently match the 2-point retail rule.
 - **Candidate templates:** `icici-acct-upi-credit-v1`, `icici-cc-statement-v1`, `icici-cc-due-reminder-v1`, `icici-cc-lounge-voucher-v1`.
 - **Missing (templates):** reward points; lounge notices other than the candidate.
 - **Senders:** `ICICIC` (informal) not registered.

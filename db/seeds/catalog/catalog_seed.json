@@ -21,7 +21,16 @@
     {"id": "rent", "name": "Rent"},
     {"id": "travel", "name": "Travel"},
     {"id": "utilities", "name": "Utilities"},
-    {"id": "wallet_load", "name": "Wallet load"}
+    {"id": "wallet_load", "name": "Wallet load"},
+    {"id": "apparel", "name": "Clothing and department stores", "added_by": "D85"},
+    {"id": "donations", "name": "Donations", "added_by": "D85"},
+    {"id": "electronics", "name": "Electronics", "added_by": "D85"},
+    {"id": "gaming", "name": "Online gaming", "added_by": "D85"},
+    {"id": "gift_cards", "name": "Gift cards and vouchers", "added_by": "D85"},
+    {"id": "healthcare", "name": "Hospitals and healthcare", "added_by": "D85"},
+    {"id": "investments", "name": "Investments", "added_by": "D85"},
+    {"id": "telecom", "name": "Phone recharge and telecom", "added_by": "D85"},
+    {"id": "transport", "name": "Cabs, transit and tolls", "added_by": "D85"}
   ],
   "issuers": [
     {
@@ -224,14 +233,16 @@
       ]
     },
     {
-      "rule": {"id": "icici-amazon-pay-credit.other-spends.v1", "series": "icici-amazon-pay-credit.other-spends", "product_id": "icici-amazon-pay-credit", "benefit_type": "reward_rate", "title": "1 point per Rs 100 on other spends", "period": "statement_cycle", "quota": null, "spend_gate": null, "earn": {"unit": "points", "points": 1, "per_spend_paise": 10000}, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": ["education", "fuel", "government", "jewellery", "rent", "utilities"], "upi_spend_counts": false, "delivery": "reward_points", "reward_description": null, "effective_from": "2025-10-11", "effective_to": null},
+      "rule": {"id": "icici-amazon-pay-credit.other-spends.v1", "series": "icici-amazon-pay-credit.other-spends", "product_id": "icici-amazon-pay-credit", "benefit_type": "reward_rate", "title": "1 point per Rs 100 on other spends", "period": "statement_cycle", "quota": null, "spend_gate": null, "earn": {"unit": "points", "points": 1, "per_spend_paise": 10000}, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": ["education", "fuel", "government", "jewellery", "rent", "telecom", "utilities"], "upi_spend_counts": false, "delivery": "reward_points", "reward_description": null, "effective_from": "2025-10-11", "effective_to": null},
       "verified": true,
-      "verification_note": "The page states earn as points per Rs 100 (5 and 3 for what the terms call 5% and 3%), so the terms' '1% Reward Points' is 1 point per Rs 100. The catalog cannot say 'every merchant except Amazon', so Amazon spend also matches this rule; the 2% rate on digitally fulfilled categories via Amazon Pay and the exclusion of international spend are not modelled. 'utilities' is excluded only outside Amazon; 'government' stands for tax payments.",
+      "verification_note": "The page states earn as points per Rs 100 (5 and 3 for what the terms call 5% and 3%), so the terms' '1% Reward Points' is 1 point per Rs 100. The catalog cannot say 'every merchant except Amazon', so Amazon spend also matches this rule; the 2% rate on digitally fulfilled categories via Amazon Pay and the exclusion of international spend are not modelled. 'utilities' is excluded only outside Amazon; 'government' stands for tax payments. The terms' Utility MCC list includes the telecom and cable/DTH codes (4812 to 4815, 4899), so 'telecom' is excluded with 'utilities' (D85).",
       "citations": [
         {"source": "icici-amazon-pay-page", "page": null, "quote": "Unlimited reward points of 1% on all other spends"},
         {"source": "icici-amazon-pay-tnc", "page": 17, "quote": "10. 1% Reward Points will be offered for all purchases on non-amazon platform"},
         {"source": "icici-amazon-pay-tnc", "page": 17, "quote": "With effect from Oct 11, 2025, utility transactions outside the Amazon platform will not be eligible for any Reward"},
-        {"source": "icici-amazon-pay-tnc", "page": 17, "quote": "Transactions for the purchase of fuel, gold, silver, any precious metal, any Tax-related payments will not be"}
+        {"source": "icici-amazon-pay-tnc", "page": 17, "quote": "Transactions for the purchase of fuel, gold, silver, any precious metal, any Tax-related payments will not be"},
+        {"source": "icici-amazon-pay-tnc", "page": 18, "quote": "The classification of transactions shall be basis the below mentioned Merchant Category Codes"},
+        {"source": "icici-amazon-pay-tnc", "page": 18, "quote": "4899, 4900, 4901, 3887, 4897, 5416, 5417, 4812, 4813, 4814, 4815"}
       ]
     },
     {
@@ -383,9 +394,10 @@
     {
       "rule": {"id": "hdfc-upi-rupay-credit.cashpoints-utility.v1", "series": "hdfc-upi-rupay-credit.cashpoints-utility", "product_id": "hdfc-upi-rupay-credit", "benefit_type": "reward_rate", "title": "2% CashPoints on utilities", "period": "calendar_month", "quota": null, "spend_gate": null, "earn": {"unit": "points", "points": 2, "per_spend_paise": 10000}, "cap": {"amount": 500}, "eligible_categories": ["utilities"], "eligible_merchants": [], "excluded_categories": ["education", "fuel", "government", "insurance", "rent", "wallet_load"], "upi_spend_counts": true, "delivery": "reward_points", "reward_description": null, "effective_from": null, "effective_to": null},
       "verified": true,
-      "verification_note": null,
+      "verification_note": "Only MCC 4900 (electricity, gas, water) counts as a utility spend, so 'telecom' is not eligible here (D85).",
       "citations": [
         {"source": "hdfc-upi-rupay-tnc", "page": 1, "quote": "2% CashPoints on Utility Spends for ₹1,000 = 20"},
+        {"source": "hdfc-upi-rupay-tnc", "page": 3, "quote": "Only 4900 Merchant Category code (MCC) as defined by RuPay Card Network is considered under"},
         {"source": "hdfc-upi-rupay-tnc", "page": 3, "quote": "The Maximum CashPoints that can be earned under this feature is 500 points per Calendar Month"}
       ]
     },
@@ -415,12 +427,13 @@
       ]
     },
     {
-      "rule": {"id": "axis-my-zone-credit.annual-milestone.v1", "series": "axis-my-zone-credit.annual-milestone", "product_id": "axis-my-zone-credit", "benefit_type": "milestone_reward", "title": "Annual spend milestone", "period": "card_anniversary_year", "quota": null, "spend_gate": {"threshold_paise": 15000000, "measured_over": "current_period"}, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": ["education", "entertainment", "fuel", "government", "insurance", "jewellery", "rent", "utilities", "wallet_load"], "upi_spend_counts": false, "delivery": "reward_points", "reward_description": "1,000 EDGE REWARD Points", "effective_from": "2026-04-01", "effective_to": null},
+      "rule": {"id": "axis-my-zone-credit.annual-milestone.v1", "series": "axis-my-zone-credit.annual-milestone", "product_id": "axis-my-zone-credit", "benefit_type": "milestone_reward", "title": "Annual spend milestone", "period": "card_anniversary_year", "quota": null, "spend_gate": {"threshold_paise": 15000000, "measured_over": "current_period"}, "earn": null, "cap": null, "eligible_categories": [], "eligible_merchants": [], "excluded_categories": ["education", "entertainment", "fuel", "government", "insurance", "jewellery", "rent", "telecom", "utilities", "wallet_load"], "upi_spend_counts": false, "delivery": "reward_points", "reward_description": "1,000 EDGE REWARD Points", "effective_from": "2026-04-01", "effective_to": null},
       "verified": true,
-      "verification_note": "'Movie' exclusion is mapped to the entertainment category.",
+      "verification_note": "'Movie' exclusion is mapped to the entertainment category. The same terms say excluded spend is identified by spend category, naming it 'Utility & Telecom', so 'Utility' maps to both 'utilities' and 'telecom' (D85).",
       "citations": [
         {"source": "axis-my-zone-tnc", "page": 1, "quote": "Starting 1st April 2026, you will be eligible to earn 1,000 EDGE REWARD Points on achieving annual spends of INR1.5 lakhs in your card anniversary year."},
-        {"source": "axis-my-zone-tnc", "page": 1, "quote": "Note: Spends on Movie, Fuel, Insurance, Utility, Rent, Wallet, Jewelry, Education, Government Institu-"}
+        {"source": "axis-my-zone-tnc", "page": 1, "quote": "Note: Spends on Movie, Fuel, Insurance, Utility, Rent, Wallet, Jewelry, Education, Government Institu-"},
+        {"source": "axis-my-zone-tnc", "page": 1, "quote": "spend category (Utility & Telecom, Rent, Wallet, etc.)"}
       ]
     },
     {

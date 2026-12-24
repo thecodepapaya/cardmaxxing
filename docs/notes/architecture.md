@@ -1,6 +1,6 @@
 # Architecture
 
-Last updated: 2026-12-23
+Last updated: 2026-12-24
 
 This is decided unless marked "(proposed)". See [decisions.md](decisions.md) for status.
 
@@ -88,7 +88,7 @@ The UI follows `docs/specs/ui-design.md` and is being redesigned against it; thi
 
 ### Merchants and spend categories
 
-SMS carries no merchant category code, so `app/core-merchant` normalises merchant text to a key and assigns a spend category from the installed catalog's categories (proposal P1). Until a catalog is installed every merchant is uncategorised. A user's correction is stored on the phone (`category_overrides`, Room database version 2) and re-categorises that merchant's stored SMS-derived spends and refunds in the same transaction; manual entries are left alone.
+SMS carries no merchant category code, so `app/core-merchant` normalises merchant text to a key and assigns a spend category from the installed catalog's categories (proposal P1). The categories are a closed, seeded list of 23 keys (catalog-schema.md, Spend category; D85 added `telecom`, `healthcare`, `transport`, `apparel`, `electronics`, `gift_cards`, `gaming`, `donations` and `investments`, with `telecom` carved out of `utilities`). Until a catalog is installed every merchant is uncategorised. A user's correction is stored on the phone (`category_overrides`, Room database version 2) and re-categorises that merchant's stored SMS-derived spends and refunds in the same transaction; manual entries are left alone.
 
 ### Template sync
 
