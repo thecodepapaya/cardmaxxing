@@ -61,10 +61,26 @@ A release build (`./gradlew :app:assembleRelease` or `:app:bundleRelease`) needs
 
 ### Build and check a release
 
-With the signing files in place, run the `assembleRelease` command under [`ccCatalogKeys`](#cccatalogkeys). The APK is `app/build/outputs/apk/release/app-release.apk`. Check who signed it:
+With the signing files in place, run the `assembleRelease` command under [`ccCatalogKeys`](#cccatalogkeys), and `bundleRelease` with the same properties for the app bundle. Outputs, for `versionName` 0.1.0:
+
+| File in `app/build/outputs/` | For | `versionCode` |
+|---|---|---|
+| `apk/release/cardmaxxing-0.1.0-universal.apk` | any phone (the "fat" APK) | base × 10 |
+| `apk/release/cardmaxxing-0.1.0-armeabi-v7a.apk` | 32-bit ARM phones | base × 10 + 1 |
+| `apk/release/cardmaxxing-0.1.0-arm64-v8a.apk` | almost every current phone | base × 10 + 2 |
+| `apk/release/cardmaxxing-0.1.0-x86.apk` | 32-bit emulators | base × 10 + 3 |
+| `apk/release/cardmaxxing-0.1.0-x86_64.apk` | emulators, Chromebooks | base × 10 + 4 |
+| `bundle/release/app-release.aab` | Play Store upload; cannot be installed directly | base × 10 |
+
+- **Two runs, not one.** `assembleRelease` and `bundleRelease` must be separate Gradle commands: the Android plugin cannot build a bundle with shrunk resources next to several APKs. Asking for both at once fails with a message that says so.
+- **Version codes.** "Base" is `versionCode` in `app/build.gradle.kts`. A phone can move from the universal APK to its own ABI's, but not back within the same version (Android refuses a lower code). Any APK of the next version updates all of them.
+- The checks below (signing, URL, token, catalog keys) run once for all APKs, and again for the bundle.
+- Debug builds are not split: always the one `app/build/outputs/apk/debug/app-debug.apk`, with the plain `versionCode`.
+
+Check who signed them:
 
 ```sh
-"$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
+for f in app/build/outputs/apk/release/*.apk; do "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --print-certs "$f"; done
 ```
 
 A phone or emulator that has the debug build refuses the release APK, because the keys differ. Uninstalling the debug build first erases its data.

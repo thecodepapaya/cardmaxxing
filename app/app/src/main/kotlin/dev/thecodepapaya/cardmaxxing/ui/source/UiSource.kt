@@ -32,7 +32,8 @@ data class SetupProgress(
 sealed interface BackfillProgress {
     data object NotStarted : BackfillProgress
     data class Running(val processed: Int, val total: Int?) : BackfillProgress
-    data class Done(val processed: Int, val parsed: Int, val queued: Int) : BackfillProgress
+    /** [missed]: messages given up after repeated errors, so whatever they were about is not counted. */
+    data class Done(val processed: Int, val parsed: Int, val queued: Int, val missed: Int = 0) : BackfillProgress
     data class Failed(val message: String) : BackfillProgress
 }
 

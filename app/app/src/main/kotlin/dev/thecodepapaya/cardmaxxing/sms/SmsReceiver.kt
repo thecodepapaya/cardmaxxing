@@ -43,8 +43,8 @@ class SmsReceiver : BroadcastReceiver() {
         container.appScope.launch(Dispatchers.IO) {
             try {
                 val done = withTimeoutOrNull(ARRIVAL_BUDGET_MS) { module.onArrival(messages) }
-                // Timed out, or a message threw: the batch retries what was stored and catches up from the inbox.
-                if (done == null || done.failed > 0) SmsWork.enqueueBatch(context.applicationContext)
+                // Timed out, a message threw, or another run has it and may fail: the batch retries what was stored and catches up from the inbox.
+                if (done == null || done.needsBatch) SmsWork.enqueueBatch(context.applicationContext)
             } catch (e: Exception) {
                 Log.w(TAG, "SMS ingestion failed: ${e.javaClass.simpleName}")
                 SmsWork.enqueueBatch(context.applicationContext)

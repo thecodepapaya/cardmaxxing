@@ -94,7 +94,13 @@ class FakeTemplateRepository(initial: List<StoredTemplate> = emptyList(), var se
     val stored = initial.associateBy { it.template.id }.toMutableMap()
     val direct = mutableListOf<SmsTemplate>()
 
-    override suspend fun templates(): List<StoredTemplate> = stored.values.toList()
+    /** Runs while the pipeline loads the templates: what the user does in that moment. */
+    var onTemplates: () -> Unit = {}
+
+    override suspend fun templates(): List<StoredTemplate> {
+        onTemplates()
+        return stored.values.toList()
+    }
     override suspend fun templateSetVersion(): Long = setVersion
     override suspend fun saveState(state: TemplateLocalState) {
         val t = stored.getValue(state.templateId)
@@ -178,8 +184,11 @@ class FakeBackend(var answer: (TemplateRequest) -> TemplateBackendResult = { Tem
 }
 
 class FakeResolver(var known: Boolean = true) : InstrumentResolver {
-    override suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument? =
-        if (!known) null else Instrument(
+    var calls = 0
+
+    override suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument? {
+        calls++
+        return if (!known) null else Instrument(
             id = InstrumentId("inst-$issuerId-${extraction.fields.cardLast4}"),
             kind = InstrumentKind.CREDIT_CARD,
             issuerId = issuerId,
@@ -192,6 +201,7 @@ class FakeResolver(var known: Boolean = true) : InstrumentResolver {
             statementDayOverride = null,
             archived = false,
         )
+    }
 }
 
 class FakeEventFactory : EventFactory {

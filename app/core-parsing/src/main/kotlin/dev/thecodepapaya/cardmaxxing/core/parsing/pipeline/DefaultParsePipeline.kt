@@ -102,7 +102,7 @@ class DefaultParsePipeline(
         val existing = store.find(id)
         if (existing != null) {
             if (mode != ParseMode.REPARSE) return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
-            return run(existing, sender, mode, stored = true)
+            return run(existing, sender, mode, stored = true, openItem = store.reviewItem(id))
         }
         val raw = RawSms(
             id = id,
@@ -116,7 +116,7 @@ class DefaultParsePipeline(
             parserVersion = null,
             lastParsedAt = null,
         )
-        return run(raw, sender, mode, stored = false)
+        return run(raw, sender, mode, stored = false, openItem = null)
     }
 
     /**
@@ -133,6 +133,7 @@ class DefaultParsePipeline(
         val out = mutableListOf<ParseOutcome>()
         for (id in ids) {
             val raw = store.find(id) ?: continue
+            val item = store.reviewItem(id)
             if (raw.status == ParseStatus.DISMISSED || raw.parsedBy == ParsedBy.MANUAL) continue
             val sender = senderFilter.accept(raw.senderHeader)
             if (sender == null) {
@@ -142,11 +143,11 @@ class DefaultParsePipeline(
             if (raw.status == ParseStatus.PARSED) {
                 val templates = templateRepository.templates()
                 if (!parsedByWithdrawnTemplate(raw, templates)) {
-                    matchTemplates(raw, sender, TemplateMode.REPARSE, templates, store.reviewItem(raw.id))?.let { out += it }
+                    matchTemplates(raw, sender, TemplateMode.REPARSE, templates, item)?.let { out += it }
                     continue
                 }
             }
-            out += run(raw, sender, ParseMode.REPARSE, stored = true)
+            out += run(raw, sender, ParseMode.REPARSE, stored = true, openItem = item)
         }
         return out
     }
@@ -163,17 +164,19 @@ class DefaultParsePipeline(
     suspend fun retry(id: RawSmsId, mode: ParseMode): ParseOutcome? {
         val raw = store.find(id) ?: return null
         if (raw.status == ParseStatus.PARSED || raw.status == ParseStatus.DISMISSED) return null
-        if (mode == ParseMode.BACKFILL && RawSmsStore.declinedSince(store.reviewItem(id), readItem = null)) return null
+        // Read once: a "Not now" after this is seen by the save, which compares with the item this run started from.
+        val item = store.reviewItem(id)
+        if (mode == ParseMode.BACKFILL && RawSmsStore.declinedSince(item, readItem = null)) return null
         val sender = senderFilter.accept(raw.senderHeader) ?: return ParseOutcome.Ignored(rejectionReason(raw.senderKey))
-        return run(raw, sender, mode, stored = true)
+        return run(raw, sender, mode, stored = true, openItem = item)
     }
 
     // ---------------------------------------------------------------------------------------------- the order
 
-    private suspend fun run(raw: RawSms, sender: Sender, mode: ParseMode, stored: Boolean): ParseOutcome {
+    /** [openItem] is the message's review item as the caller read it, before anything slow ran. */
+    private suspend fun run(raw: RawSms, sender: Sender, mode: ParseMode, stored: Boolean, openItem: ReviewItem?): ParseOutcome {
         val templates = templateRepository.templates()
         val templateMode = if (mode == ParseMode.REPARSE) TemplateMode.REPARSE else TemplateMode.NEW
-        val openItem = if (stored) store.reviewItem(raw.id) else null
 
         // 2. Templates.
         matchTemplates(raw, sender, templateMode, templates, openItem)?.let { return it }
@@ -283,6 +286,9 @@ class DefaultParsePipeline(
         templateId: String?,
         openItem: ReviewItem?,
     ): ParseOutcome {
+        // The user skipped the message while this run was working on it: that decision stands. Checked before the
+        // resolver, which may add a card, and again by the save.
+        if (RawSmsStore.settledByUser(store.find(raw.id), readAs = raw)) return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
         val instrument = instrumentResolver.resolve(sender.issuerId, extraction, raw.receivedAt, raw.id)
             ?: return queue(raw, ReviewReason.INSTRUMENT_UNKNOWN, extraction.eventType, openItem)
         val now = clock.instant()
@@ -295,8 +301,8 @@ class DefaultParsePipeline(
             lastParsedAt = now,
         )
         val events = eventFactory.build(parsed, extraction, instrument, version)
-        // The user skipped the message while this run was working on it: that decision stands.
         if (!store.saveParsed(parsed, events, at = now, readAs = raw)) return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
+        instrumentResolver.onSaved(instrument)
         return ParseOutcome.Parsed(raw.id, by, templateId, events)
     }
 

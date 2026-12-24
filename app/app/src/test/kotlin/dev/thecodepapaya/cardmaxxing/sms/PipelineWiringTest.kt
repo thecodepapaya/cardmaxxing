@@ -1,5 +1,9 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
+import java.time.Instant
+import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsStore
+import dev.thecodepapaya.cardmaxxing.core.model.RawSms
+import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultUpiDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
@@ -137,6 +141,24 @@ class PipelineWiringTest {
         assertEquals(Paise(125000), spend.amount)
         assertEquals(instrument.id, spend.instrumentId)
         assertNotNull(templates.stored.getValue("nwbank-cc-spend-v1").state.lastMatchedAt)
+    }
+
+    @Test
+    fun `a parse refused at the save announces no card, a later saved one does`() = runTest {
+        val refusing = object : RawSmsStore by raws {
+            override suspend fun saveParsed(sms: RawSms, events: List<Event>, at: Instant, readAs: RawSms) = false
+        }
+        val resolver = StoreInstrumentResolver(instruments, notifier)
+        fun pipeline(store: RawSmsStore) = DefaultParsePipeline(
+            senderFilter = senderFilter(), templateEngine = engine, templateRepository = templates, detector = KeywordEventDetector(),
+            llm = null, guard = guard, scrubber = scrubber, consent = consent, backend = backend, instrumentResolver = resolver,
+            eventFactory = spendFactory, store = store, clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC),
+        )
+        val mode = dev.thecodepapaya.cardmaxxing.core.ports.ParseMode.ON_ARRIVAL
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED), pipeline(refusing).process(incoming(MATCHING_BODY), mode))
+        assertTrue(notifier.seen.isEmpty())
+        assertTrue(pipeline(raws).process(incoming(MATCHING_BODY), mode) is ParseOutcome.Parsed)
+        assertEquals(instruments.items.values.toList(), notifier.seen)
     }
 
     @Test

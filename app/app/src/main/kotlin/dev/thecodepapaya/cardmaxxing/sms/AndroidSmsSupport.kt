@@ -10,6 +10,7 @@ import android.content.SharedPreferences
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.edit
 import dev.thecodepapaya.cardmaxxing.R
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
@@ -34,6 +35,7 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
         queued = prefs.getInt(K_QUEUED, 0),
         finished = prefs.getBoolean(K_FINISHED, false),
         failed = prefs.getInt(K_FAILED, 0),
+        missed = prefs.getInt(K_MISSED, 0),
     )
 
     override fun setStats(stats: BackfillStats) {
@@ -44,6 +46,7 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
             .putInt(K_QUEUED, stats.queued)
             .putBoolean(K_FINISHED, stats.finished)
             .putInt(K_FAILED, stats.failed)
+            .putInt(K_MISSED, stats.missed)
             .apply()
     }
 
@@ -51,6 +54,21 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
 
     override fun setSenderKeys(keys: Set<String>) {
         prefs.edit().putStringSet(K_KEYS, HashSet(keys)).apply()
+    }
+
+    override fun failedRow(): FailedRow? =
+        if (prefs.contains(K_FAILED_ROW)) FailedRow(prefs.getLong(K_FAILED_ROW, 0L), prefs.getInt(K_FAILED_ATTEMPTS, 0)) else null
+
+    override fun setFailedRow(row: FailedRow?) {
+        prefs.edit {
+            if (row == null) {
+                remove(K_FAILED_ROW)
+                remove(K_FAILED_ATTEMPTS)
+            } else {
+                putLong(K_FAILED_ROW, row.rowId)
+                putInt(K_FAILED_ATTEMPTS, row.attempts)
+            }
+        }
     }
 
     /** True once a backfill has been started at least once (row cursor moved or a run finished). */
@@ -65,6 +83,9 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
         const val K_QUEUED = "queued"
         const val K_FINISHED = "finished"
         const val K_FAILED = "failed"
+        const val K_MISSED = "missed"
+        const val K_FAILED_ROW = "failed_row_id"
+        const val K_FAILED_ATTEMPTS = "failed_attempts"
         const val K_KEYS = "sender_keys"
     }
 }

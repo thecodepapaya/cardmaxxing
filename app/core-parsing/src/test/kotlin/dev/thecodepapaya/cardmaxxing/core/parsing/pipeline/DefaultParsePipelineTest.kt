@@ -478,6 +478,26 @@ class DefaultParsePipelineTest {
     }
 
     @Test
+    fun `a Not now while the daily retry loads the templates stands`() = runTest {
+        consent.decision = ConsentDecision.ASK_LATER
+        pipeline().process(sms, ParseMode.ON_ARRIVAL)
+        templates.onTemplates = { store.reviews[id] = store.reviews.getValue(id).copy(reason = ReviewReason.UPLOAD_DECLINED) }
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED), pipeline().retry(id, ParseMode.BACKFILL))
+        assertEquals(ReviewReason.UPLOAD_DECLINED, store.reviews.getValue(id).reason)
+    }
+
+    @Test
+    fun `a message skipped during the run never reaches the resolver`() = runTest {
+        consent.decision = ConsentDecision.ASK_LATER
+        pipeline().process(sms, ParseMode.ON_ARRIVAL)
+        templates.onTemplates = { store.raws[id] = store.raws.getValue(id).copy(status = ParseStatus.DISMISSED) }
+        engine.matcher = { _, _ -> spendExtraction(null) }
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED), pipeline().retry(id, ParseMode.BACKFILL))
+        assertEquals(0, resolver.calls)
+        assertEquals(ParseStatus.DISMISSED, store.raws.getValue(id).status)
+    }
+
+    @Test
     fun `retry after consent goes to the backend`() = runTest {
         consent.decision = ConsentDecision.ASK_LATER
         val p = pipeline()

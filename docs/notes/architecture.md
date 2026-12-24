@@ -76,7 +76,7 @@ Issuers, card products, lounge programmes, the source registry, spend categories
 3. **LLM guard.** An extracted amount or card number is accepted only if it appears literally in the SMS text.
 4. **Rebuildable store.** Raw SMS is kept encrypted along with the parser version. Everything else is derived, so history can be re-parsed when templates improve.
 
-In the code the order is: sender filter, templates, event detector (not an event: dropped, nothing stored), store the raw SMS, on-device LLM, backend templating, review queue (`DefaultParsePipeline` in `app/core-parsing`, phone-data-model.md 8.1).
+In the code the order is: sender filter, templates, event detector (not an event: dropped, nothing stored), store the raw SMS, on-device LLM, backend templating, review queue (`DefaultParsePipeline` in `app/core-parsing`, phone-data-model.md 8.1). A message that fails while the inbox is imported is tried again by the next runs, three times in all, before it is given up, because raw SMS is what everything is rebuilt from.
 
 The UI follows `docs/specs/ui-design.md` and was rewritten against it on 2026-12-24, with a fix round after. It builds and its unit tests, lint and screenshots pass; it is not device-verified with data. Four tabs: Home, Spend, Benefits, Cards. Settings opens from Home, and the review queue, shown as "Messages we couldn't read", opens from Settings. This note does not describe screens further.
 

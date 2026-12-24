@@ -383,7 +383,7 @@ progress fills ~135ms after, so the eye lands on the figure as it settles. Leavi
 - `confirm()` / `reject()` report how something the user did ended. They accompany the snackbar on Spend, Benefits,
   Cards, Card detail, "Messages we couldn't read" and Settings (the end of an update check, a date that could not be
   saved, being offline). They also fire without a snackbar when a card is added or identified, a bill date is
-  saved, a copy is sent or fails, and on onboarding's outcomes. Home has none.
+  saved, a copy is sent or fails (none when the message was already sorted elsewhere), and on onboarding's outcomes. Home has none.
 
 ### 7.3 Navigation (shell)
 
@@ -735,7 +735,10 @@ rises in, then the "No sign-up. No bank login." caption fades in (`ui/onboarding
    ("Spent in August 2026"). A thin moving bar (`WorkingBar`) runs while more may turn up. Below it, the cards found so far
    (up to four, `CardGlyph` rows). Never a zero for a figure not found yet. A low battery is mentioned only when it is what
    blocks the start. "Start now" is available throughout; when everything is in, the title becomes "You're all set" and the
-   button "See my spending" (or "Open the app" when no spending was found). Notifications are an optional card here, with
+   button "See my spending" (or "Open the app" when no spending was found). If some messages could not be read because of
+   an error, it never says it is done: "Almost there" with "Couldn't get all your past spending" and "Try again". Messages
+   given up after several tries are named under "You're all set": "We couldn't read 2 past messages, so some spending may
+   be missing." Notifications are an optional card here, with
    their reason.
 
 Onboarding runs outside `AppShell`, so `OnboardingScreen` provides `LocalContentColor` (`onBackground`) itself.
@@ -775,7 +778,7 @@ Inside, one of two layouts, both with a semantic-heading title (headlineSmall) a
   having read the message itself ("we didn't send the copy"), the message having changed ("Have another look before
   sending.") and the app already reading that message in the background ("Still reading this one", "Try again in a
   moment."; neutral, nothing was sent). If the message was read or skipped while the copy was on its way, it says "This one
-  is already sorted" and that the copy may already have been sent. Only the exact text on screen can be sent, and only for that message. The
+  is already sorted" and that the copy may already have been sent, with no haptic. Only the exact text on screen can be sent, and only for that message. The
   result never claims that nothing was sent and never promises an automatic retry: the app cannot tell the first and does
   not do the second.
 - `PickerSheetContent`: pick one from a list that may be long. A fixed `header` (a `SearchField`), a lazy list (its last

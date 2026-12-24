@@ -1,3 +1,4 @@
+import com.android.build.api.variant.FilterConfiguration
 import java.net.URI
 import java.util.Base64
 import java.util.Properties
@@ -129,6 +130,27 @@ val releaseSigning: ReleaseSigning = run {
     ReleaseSigning(storeFile, values.getValue("storePassword"), values.getValue("keyAlias"), values.getValue("keyPassword"), problem)
 }
 
+/**
+ * The ABIs the native libraries ship (SQLCipher and androidx.graphics.path), each with what its APK adds to the version
+ * code. A release APK's code is versionCode * 10 plus this; the universal APK and the bundle add 0. So a phone can move
+ * from the universal APK to its own ABI's, and from either to any APK of the next version.
+ */
+val apkAbis = linkedMapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86" to 3, "x86_64" to 4)
+
+/**
+ * False when this Gradle run builds an app bundle: with resource shrinking on, AGP cannot build one while it also builds
+ * several APKs (https://issuetracker.google.com/402800800). A bundle is split when it is delivered and loses nothing.
+ * Asking for both in one run would quietly leave out the per-ABI APKs, so that fails.
+ */
+val splitApks: Boolean = run {
+    val requested = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
+    val bundle = requested.any { it == "bundle" || it == "bundleRelease" }
+    if (bundle && requested.any { it in setOf("build", "assemble", "assembleRelease", "packageRelease") }) {
+        throw GradleException("Build the release APKs and the app bundle in two Gradle runs: assembleRelease, then bundleRelease. See app/README.md.")
+    }
+    !bundle
+}
+
 android {
     namespace = "dev.thecodepapaya.cardmaxxing"
     compileSdk {
@@ -188,6 +210,17 @@ android {
         }
     }
 
+    // Release APKs: one per ABI plus a universal one, unless this run builds a bundle (splitApks). The DSL has no
+    // per-build-type switch, so androidComponents below turns the ABI outputs off again for debug.
+    splits {
+        abi {
+            isEnable = splitApks
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64") // each needs its entry in apkAbis
+            isUniversalApk = true
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.toVersion(libs.versions.jvm.target.get())
         targetCompatibility = JavaVersion.toVersion(libs.versions.jvm.target.get())
@@ -222,6 +255,24 @@ android {
         unitTests.isIncludeAndroidResources = true
         // One process per instrumented test, so a test can prove state survives a process restart.
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
+    }
+}
+
+androidComponents {
+    // Debug stays one APK for every ABI, at the path dev/, CI and the test instructions use.
+    onVariants(selector().withBuildType("debug")) { variant ->
+        variant.outputs.forEach { output ->
+            if (output.filters.isEmpty()) output.outputFileName.set("app-debug.apk") else output.enabled.set(false)
+        }
+    }
+    // cardmaxxing-<versionName>-<abi or "universal">.apk in app/build/outputs/apk/release/.
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.outputs.forEach { output ->
+            val abi = output.filters.firstOrNull { it.filterType == FilterConfiguration.FilterType.ABI }?.identifier
+            val base = output.versionCode.get()
+            output.versionCode.set(base * 10 + (abi?.let(apkAbis::getValue) ?: 0))
+            output.outputFileName.set(output.versionName.map { "cardmaxxing-$it-${abi ?: "universal"}.apk" })
+        }
     }
 }
 

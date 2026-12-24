@@ -123,6 +123,13 @@ class OnboardingPresenterTest {
         assertNull(s.inbox.action)
     }
 
+    @Test fun messagesGivenUpAreNamedWhenDone() {
+        fun subtitle(missed: Int) = build(PermissionStatus.GRANTED, backfill = BackfillProgress.Done(400, 90, 0, missed), found = Found(thisMonth)).subtitle
+        assertEquals("We couldn't read 2 past messages, so some spending may be missing.", subtitle(2))
+        assertEquals("We couldn't read 1 past message, so some spending may be missing.", subtitle(1))
+        assertFalse(subtitle(0).contains("missing"))
+    }
+
     @Test fun doneWithNothingFoundIsAnEmptyState() {
         val s = build(PermissionStatus.GRANTED, backfill = BackfillProgress.Done(86, 0, 0))
         assertEquals(InboxKind.Empty, s.inbox.kind)

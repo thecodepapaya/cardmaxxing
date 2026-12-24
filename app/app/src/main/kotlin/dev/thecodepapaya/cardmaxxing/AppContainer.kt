@@ -32,6 +32,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.TemplateRequest
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateSync
 import dev.thecodepapaya.cardmaxxing.core.ports.UploadConsent
 import java.time.Clock
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,7 +46,7 @@ class AppContainer(context: Context) {
     val appContext: Context = context.applicationContext
 
     /** Application-lifetime scope for work that must outlive a screen. */
-    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + logUncaught)
 
     val clock: Clock = Clock.systemUTC()
 
@@ -110,7 +111,7 @@ class AppContainer(context: Context) {
                 onTemplatesChanged = { SmsWork.enqueueReparse(appContext) },
                 clock = clock,
             )
-        }.onFailure { Log.e(TAG, "network sync disabled: ${it.message}") }.getOrNull()
+        }.onFailure { Log.e(TAG, "network sync disabled: ${it.javaClass.simpleName}") }.getOrNull()
     }
 
     val templateBackend: TemplateBackend get() = net?.templateBackend ?: OfflineTemplateBackend
@@ -156,6 +157,12 @@ class AppContainer(context: Context) {
         const val TAG = "AppContainer"
     }
 }
+
+/**
+ * Backstop of the app's scope: background work that fails without handling it does not take the app down. The type only,
+ * because an exception's message can hold what it was working on.
+ */
+internal val logUncaught = CoroutineExceptionHandler { _, e -> Log.e("AppContainer", "background work failed: ${e.javaClass.simpleName}") }
 
 /** Used when the build has no usable API configuration: never sends anything. */
 private object OfflineTemplateBackend : TemplateBackend {

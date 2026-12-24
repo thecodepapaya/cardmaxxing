@@ -5,12 +5,15 @@ import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmField
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class GeminiNanoLlmTest {
 
     /** Synthetic SMS; every digit and name is invented. */
@@ -146,6 +149,16 @@ class GeminiNanoLlmTest {
         model.generateError = RuntimeException("inference failed")
         assertNull(runBlocking { llm.extract(sms, null) })
         assertNull(runBlocking { llm.extract("   ", null) })
+    }
+
+    @Test
+    fun aModelThatNeverAnswersIsGivenUp() = runTest {
+        val stuck = object : PromptModel {
+            override suspend fun status() = ModelStatus.AVAILABLE
+            override suspend fun generate(systemInstruction: String, prompt: String, maxOutputTokens: Int): String? = awaitCancellation()
+        }
+        assertNull(GeminiNanoLlm(stuck).extract(sms, null))
+        assertEquals(GeminiNanoLlm.GENERATE_TIMEOUT_MS, testScheduler.currentTime)
     }
 
     @Test

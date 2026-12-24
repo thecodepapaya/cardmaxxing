@@ -9,14 +9,16 @@ import dev.thecodepapaya.cardmaxxing.core.ports.FieldExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.InstrumentResolver
 import dev.thecodepapaya.cardmaxxing.core.ports.instrumentKindOf
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
  * Finds or creates the instrument a parsed message is about (D37), by the Instrument KDoc rules:
  * credit_card + card_last4 -> CREDIT_CARD, bank_account + card_last4 -> DEBIT_CARD, bank_account + account_suffix
- * -> BANK_ACCOUNT. Identity is (issuer, kind, digits). A new instrument starts unmapped (productId null) and
- * [notifier] prompts the user to map it to a catalog product.
+ * -> BANK_ACCOUNT. Identity is (issuer, kind, digits). A new instrument starts unmapped (productId null). It is stored
+ * before the parse, whose events refer to it; [notifier] prompts the user to map it to a catalog product only once a
+ * parse about it is saved ([onSaved]), so a message the user skipped meanwhile announces nothing.
  *
  * A message that names no card or account (many statement and reward SMS) resolves to the issuer's only active
  * instrument of a matching kind, if there is exactly one; otherwise null, and the message goes to review.
@@ -26,6 +28,13 @@ class StoreInstrumentResolver(
     private val notifier: NewInstrumentNotifier,
 ) : InstrumentResolver {
     private val mutex = Mutex()
+
+    /** Instruments created here that no saved parse has used yet. */
+    private val unannounced: MutableSet<InstrumentId> = ConcurrentHashMap.newKeySet()
+
+    override fun onSaved(instrument: Instrument) {
+        if (unannounced.remove(instrument.id)) notifier.onDiscovered(instrument)
+    }
 
     override suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument? =
         mutex.withLock {
@@ -64,7 +73,7 @@ class StoreInstrumentResolver(
                 // Another writer (for example the receiver while a backfill runs) inserted it first.
                 return@withLock store.find(issuerId, kind, digits) ?: throw e
             }
-            notifier.onDiscovered(created)
+            unannounced += created.id
             created
         }
 

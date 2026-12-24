@@ -29,6 +29,9 @@ class StoreInstrumentResolverTest {
 
         val again = resolver.resolve(ISSUER, extraction(), T0.plusSeconds(60), RawSmsId("b"))!!
         assertEquals(first, again)
+        assertTrue("nothing is announced before a parse is saved", notifier.seen.isEmpty())
+        resolver.onSaved(again)
+        resolver.onSaved(again)
         assertEquals(listOf(first), notifier.seen)
         assertEquals(1, store.items.size)
     }
@@ -51,6 +54,8 @@ class StoreInstrumentResolverTest {
         )!!
         assertEquals(InstrumentKind.BANK_ACCOUNT, account.kind)
         assertEquals("345", account.last4)
+        resolver.onSaved(debit)
+        resolver.onSaved(account)
         assertEquals(2, notifier.seen.size)
     }
 
@@ -91,6 +96,7 @@ class StoreInstrumentResolverTest {
         store.failNextInsertWith = winner
         val result = resolver.resolve(ISSUER, extraction(), T0, RawSmsId("a"))
         assertSame(winner, result)
+        resolver.onSaved(result!!)
         assertTrue(notifier.seen.isEmpty())
     }
 }

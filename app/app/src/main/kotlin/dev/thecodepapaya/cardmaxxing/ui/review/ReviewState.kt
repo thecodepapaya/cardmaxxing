@@ -82,10 +82,11 @@ data class ScrubPreview(
 /**
  * What happened after the user approved sending (D42), shown in the sheet in place of the copy. [sent] is false when
  * the user's tap did not go through; it only picks the haptic (confirm when true, reject otherwise), so it is also true
- * when the phone read the message without sending.
+ * when the phone read the message without sending. [settled]: the message was dealt with elsewhere, so the tap neither
+ * worked nor failed and there is no haptic.
  */
 @Immutable
-data class SendOutcome(val title: String, val body: String, val tone: Tone, val sent: Boolean)
+data class SendOutcome(val title: String, val body: String, val tone: Tone, val sent: Boolean, val settled: Boolean = false)
 
 @Immutable
 data class ReviewUiState(
@@ -238,7 +239,7 @@ object ReviewPresenter {
         UploadResult.SETTLED_MEANWHILE -> SendOutcome(
             "This one is already sorted",
             "It was read or skipped in the meantime. The copy may already have been sent.",
-            Tone.Neutral, sent = false,
+            Tone.Neutral, sent = false, settled = true,
         )
     }
 

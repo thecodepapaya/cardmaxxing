@@ -344,6 +344,7 @@ object OnboardingPresenter {
             )
         } else null
         val inbox = inbox(permission, progress, found, offline, downloading, batteryLow)
+        val missed = (progress?.backfill as? BackfillProgress.Done)?.missed ?: 0
         return OnboardingUiState(
             permission = permission,
             steps = steps,
@@ -354,7 +355,11 @@ object OnboardingPresenter {
                 inbox.kind == InboxKind.Failed -> "Almost there"
                 else -> "You're all set"
             },
-            subtitle = if (canFinish) "New spending shows up as your bank texts you." else "You can start now. The rest fills in on its own.",
+            subtitle = when {
+                !canFinish -> "You can start now. The rest fills in on its own."
+                missed > 0 -> "We couldn't read " + counted(missed, "past message") + ", so some spending may be missing."
+                else -> "New spending shows up as your bank texts you."
+            },
             primary = ActionUi(
                 when {
                     !canFinish -> "Start now"

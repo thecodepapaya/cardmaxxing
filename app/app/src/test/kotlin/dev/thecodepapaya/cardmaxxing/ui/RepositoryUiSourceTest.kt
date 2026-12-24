@@ -56,11 +56,16 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -184,6 +189,31 @@ class RepositoryUiSourceTest {
         assertNotNull(s.entitlements.first())
         assertEquals(5, lastStatementDays!![FakeData.AURORA])
         assertNull(lastStatementDays!![FakeData.COMPASS])
+    }
+
+    /** The encrypted database may fail to open: every screen must see that, and "Try again" must read again. */
+    @Test fun aStoreFailureReachesEachCollectorAndTheNextOneTriesAgain() = runTest(UnconfinedTestDispatcher()) {
+        val uncaught = mutableListOf<Throwable>()
+        val scope = CoroutineScope(backgroundScope.coroutineContext + SupervisorJob() + CoroutineExceptionHandler { _, e -> uncaught += e })
+        val good = FakeUiStore(FakeData.instruments, FakeData.events)
+        var broken = true
+        val store = object : UiStore by good {
+            override fun observeInstruments() = flow { if (broken) error("cannot open"); emitAll(good.observeInstruments()) }
+        }
+        val s = source(store, FakeHooks(), scope)
+        val seen = mutableListOf<String>()
+        val first = launch { s.instruments.catch { seen += "instruments" }.collect {} }
+        val second = launch { s.entitlements.catch { seen += "entitlements" }.collect {} }
+        first.join()
+        second.join()
+        assertEquals(listOf("entitlements", "instruments"), seen.sorted())
+        assertTrue(runCatching { s.events.first() }.isFailure)
+
+        broken = false
+        assertEquals(FakeData.instruments, s.instruments.first())
+        assertNotNull(s.entitlements.first())
+        assertEquals(FakeData.instruments.size, s.instruments.first().size)
+        assertTrue("nothing escaped into the app's scope: $uncaught", uncaught.isEmpty())
     }
 
     @Test fun addingACardByHandCreatesItOnceAndNamesOneAlreadySeen() = runTest(UnconfinedTestDispatcher()) {

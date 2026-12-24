@@ -247,11 +247,14 @@ fun interface UploadConsent {
 
 /**
  * Finds or creates the instrument a parsed message is about (D37), by the rules in the Instrument KDoc.
- * A newly created card prompts the user to map it to a catalog product. Returns null when the message names no
- * instrument and the issuer has no single obvious one; the message then goes to review (INSTRUMENT_UNKNOWN).
+ * Returns null when the message names no instrument and the issuer has no single obvious one; the message then goes to
+ * review (INSTRUMENT_UNKNOWN).
  */
 interface InstrumentResolver {
     suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument?
+
+    /** The parse that [resolve] gave [instrument] for was saved: a newly created card now prompts the user to map it. */
+    fun onSaved(instrument: Instrument) = Unit
 }
 
 /**

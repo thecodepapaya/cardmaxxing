@@ -49,7 +49,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.shareIn
 
 /**
  * The parts of the app the screens need that live outside the data package: the verified catalog, WorkManager
@@ -87,7 +86,8 @@ internal data class DedupedLedger(val counted: List<Event>, val forBalances: Lis
  *
  * The derived flows are shared in [scope] while anything collects them (5 s grace), so one database change runs
  * deduplication, cycle estimation and the benefits engine once however many screens listen. [today] re-emits at
- * India midnight, so the cycle estimates and entitlements move to the new date without a database change.
+ * India midnight, so the cycle estimates and entitlements move to the new date without a database change. A failure
+ * reaches every collector and the next one to collect tries again ([shareWithFailures]).
  */
 class RepositoryUiSource(
     private val store: UiStore,
@@ -107,7 +107,7 @@ class RepositoryUiSource(
 ) : UiSource {
 
     private val sharing = SharingStarted.WhileSubscribed(5_000)
-    private fun <T> Flow<T>.shared(scope: CoroutineScope): Flow<T> = shareIn(scope, sharing, replay = 1)
+    private fun <T> Flow<T>.shared(scope: CoroutineScope): Flow<T> = shareWithFailures(scope, sharing)
 
     private val today: Flow<LocalDate> = today.distinctUntilChanged().shared(scope)
 

@@ -86,24 +86,38 @@ interface BackfillCursorStore {
     fun senderKeys(): Set<String>?
 
     fun setSenderKeys(keys: Set<String>)
+
+    /** The lowest inbox row the pipeline failed on and has not given up, where the next run starts again; else null. */
+    fun failedRow(): FailedRow?
+
+    fun setFailedRow(row: FailedRow?)
 }
+
+/** An inbox row the pipeline threw on, and how many runs have tried it. */
+data class FailedRow(val rowId: Long, val attempts: Int)
 
 /** Counts of what the backfill did so far. */
 data class BackfillStats(
-    /** Inbox rows read. */
+    /** Inbox rows read. A row read again after a failure counts again. */
     val read: Int = 0,
     /** Rows from registered, non-promotional senders. */
     val accepted: Int = 0,
     val parsed: Int = 0,
     /** Stored and queued: no template matched; the slow stages run later in the charging batch. */
     val queued: Int = 0,
+    /** The whole inbox was read and no failed message is waiting for another run. */
     val finished: Boolean = false,
-    /** Messages the pipeline threw on. They were skipped so one bad row cannot stall the import. */
+    /** Messages the pipeline threw on that the next run tries again. */
     val failed: Int = 0,
+    /** Messages given up after [InboxBackfill.MAX_ATTEMPTS] runs. */
+    val missed: Int = 0,
 ) {
     /** Adds the counts; [finished] comes from [o]. */
     operator fun plus(o: BackfillStats) =
-        BackfillStats(read + o.read, accepted + o.accepted, parsed + o.parsed, queued + o.queued, o.finished, failed + o.failed)
+        BackfillStats(
+            read + o.read, accepted + o.accepted, parsed + o.parsed, queued + o.queued, o.finished,
+            failed + o.failed, missed + o.missed,
+        )
 }
 
 /**

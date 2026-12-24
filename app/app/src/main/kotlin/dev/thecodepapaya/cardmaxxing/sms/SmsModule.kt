@@ -101,7 +101,7 @@ class SmsModule(
     )
     val backlog = SmsBacklogProcessor(pipeline, queries, backfill, derived, inFlight = inFlight)
 
-    /** Messages the receiver just got. [ArrivalResult.failed] > 0 means a batch run should follow. */
+    /** Messages the receiver just got. [ArrivalResult.needsBatch] means a batch run should follow. */
     suspend fun onArrival(messages: List<IncomingSms>): ArrivalResult {
         senders.refresh()
         return ingestion.onArrival(messages)

@@ -52,7 +52,9 @@ class SmsIngestionTest {
 
     @Test
     fun `no failure is reported when every message went through`() = runTest {
-        assertEquals(0, ingestion.onArrival(listOf(incoming(MATCHING_BODY))).failed)
+        val out = ingestion.onArrival(listOf(incoming(MATCHING_BODY)))
+        assertEquals(0, out.failed)
+        assertFalse(out.needsBatch)
     }
 
     @Test
@@ -137,6 +139,9 @@ class SmsIngestionTest {
         val inFlight = InFlightIds().apply { tryAcquire(RawSmsIds.of(SENDER_KEY, T0, MATCHING_BODY)) }
         val out = SmsIngestion(senderFilter(), pipeline, derived, consent, inFlight) { null }.onArrival(listOf(incoming(MATCHING_BODY)))
         assertEquals(listOf(ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)), out.outcomes)
+        // The other run may fail before it stores the message, so the receiver must follow up with a batch.
+        assertEquals(1 to 0, out.busy to out.failed)
+        assertTrue(out.needsBatch)
         assertTrue(pipeline.processed.isEmpty())
     }
 }

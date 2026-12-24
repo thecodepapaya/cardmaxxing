@@ -23,7 +23,8 @@ import kotlinx.coroutines.flow.map
 /**
  * Inbox backfill: imports historical SMS in batches through the fast stages (sender filter, templates, detection).
  * No charging requirement, so the ledger fills in soon after the user grants READ_SMS. When it finishes it
- * schedules [SmsBatchWorker] for the messages it deferred.
+ * schedules [SmsBatchWorker] for the messages it deferred. While messages are waiting after a failure it retries, and
+ * ends as failed when they still are after [MAX_ATTEMPTS] retries; the daily batch then goes on trying.
  */
 class InboxBackfillWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
@@ -35,7 +36,11 @@ class InboxBackfillWorker(context: Context, params: WorkerParameters) : Coroutin
                 setProgress(total.toData())
             } ?: return Result.retry() // No sender registry yet: reading now would skip the whole inbox.
             SmsWork.enqueueBatch(applicationContext)
-            Result.success(run.toData())
+            when {
+                run.failed == 0 -> Result.success(run.toData())
+                runAttemptCount < MAX_ATTEMPTS -> Result.retry()
+                else -> Result.failure(run.toData())
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -145,18 +150,19 @@ object SmsWork {
         val cursor = PrefsBackfillCursorStore(context)
         return WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(BACKFILL_WORK).map { infos ->
             val info = infos.lastOrNull()
-            val saved = cursor.stats()
-            when {
-                info == null -> BackfillStatus(
-                    if (saved.finished) BackfillStatus.State.DONE else BackfillStatus.State.NOT_STARTED,
-                    saved,
-                )
-                info.state == WorkInfo.State.RUNNING || info.state == WorkInfo.State.ENQUEUED || info.state == WorkInfo.State.BLOCKED ->
-                    BackfillStatus(BackfillStatus.State.RUNNING, info.progress.toStatsOr(saved))
-                info.state == WorkInfo.State.SUCCEEDED -> BackfillStatus(BackfillStatus.State.DONE, saved)
-                else -> BackfillStatus(if (saved.finished) BackfillStatus.State.DONE else BackfillStatus.State.FAILED, saved)
-            }
+            backfillStatus(info?.state, info?.progress ?: Data.EMPTY, cursor.stats())
         }
+    }
+
+    /** [state] of the import's work, null when WorkManager has none (any more). Never DONE while failed messages wait. */
+    internal fun backfillStatus(state: WorkInfo.State?, progress: Data, saved: BackfillStats): BackfillStatus = when {
+        state == WorkInfo.State.RUNNING || state == WorkInfo.State.ENQUEUED || state == WorkInfo.State.BLOCKED ->
+            BackfillStatus(BackfillStatus.State.RUNNING, progress.toStatsOr(saved))
+        saved.finished -> BackfillStatus(BackfillStatus.State.DONE, saved)
+        saved.failed > 0 -> BackfillStatus(BackfillStatus.State.FAILED, saved)
+        state == null -> BackfillStatus(BackfillStatus.State.NOT_STARTED, saved)
+        state == WorkInfo.State.SUCCEEDED -> BackfillStatus(BackfillStatus.State.DONE, saved)
+        else -> BackfillStatus(BackfillStatus.State.FAILED, saved)
     }
 }
 
@@ -167,6 +173,7 @@ internal fun BackfillStats.toData(): Data = workDataOf(
     "queued" to queued,
     "finished" to finished,
     "failed" to failed,
+    "missed" to missed,
 )
 
 internal fun Data.toStatsOr(fallback: BackfillStats): BackfillStats =
@@ -180,5 +187,6 @@ internal fun Data.toStatsOr(fallback: BackfillStats): BackfillStats =
             queued = getInt("queued", 0),
             finished = getBoolean("finished", false),
             failed = getInt("failed", 0),
+            missed = getInt("missed", 0),
         )
     }

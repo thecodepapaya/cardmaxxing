@@ -1476,11 +1476,14 @@ fun interface UploadConsent {
 
 /**
  * Finds or creates the instrument a parsed message is about (D37), by the rules in the Instrument KDoc.
- * A newly created card prompts the user to map it to a catalog product. Returns null when the message names no
- * instrument and the issuer has no single obvious one; the message then goes to review (INSTRUMENT_UNKNOWN).
+ * Returns null when the message names no instrument and the issuer has no single obvious one; the message then goes to
+ * review (INSTRUMENT_UNKNOWN).
  */
 interface InstrumentResolver {
     suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument?
+
+    /** The parse that [resolve] gave [instrument] for was saved: a newly created card now prompts the user to map it. */
+    fun onSaved(instrument: Instrument) = Unit
 }
 
 /**
@@ -1661,20 +1664,28 @@ fun instrumentKindOf(fundingSource: FundingSource, fields: ParsedFields): Instru
 2. **Templates.** `TemplateEngine.match`, mode `NEW` for `ON_ARRIVAL` and `BACKFILL`, `REPARSE` for `REPARSE`.
 3. **Likely event?** `EventDetector`. Not an event (OTPs, offers): ignored, nothing stored.
 4. **Store** the `RawSms` (status `PENDING`).
-5. **On-device LLM** if `availability()` is `AVAILABLE`; `DOWNLOADABLE` counts as unavailable for this message. Output passes `ExtractionGuard` or is discarded.
+5. **On-device LLM** if `availability()` is `AVAILABLE`; `DOWNLOADABLE` counts as unavailable for this message, and so does a model that has not answered after 30 seconds. Output passes `ExtractionGuard` or is discarded.
 6. **Backend templating** (not in `REPARSE`): `Scrubber` on the canonical text; the pipeline refuses to upload if the scrubbed text fails the shared scrubbed-text check ([scrub-check.md](scrub-check.md)); `UploadConsent`, asked with the message id and the exact text that would be sent (`ASK_LATER` queues with `AWAITING_UPLOAD_CONSENT`); `TemplateBackend.requestTemplate`; `TemplateEngine.test` against the original. A pass stores the template as returned (normally status `candidate`, D55) with fresh local state and parses; a fail queues with `TEMPLATE_TEST_FAILED`.
 7. **Review queue** otherwise, with the matching `ReviewReason`.
 
-One message is worked on by one run at a time (arrival, inbox backfill, consent retry, re-parse or batch retry): a run that finds the message taken leaves it alone, and a consent retry then tells the user to try again in a moment. The backfill waits for the message instead, because its cursor would otherwise move past it for good.
+One message is worked on by one run at a time (arrival, inbox backfill, consent retry, re-parse or batch retry): a run that finds the message taken leaves it alone, and a consent retry then tells the user to try again in a moment. An arrival that finds it taken also schedules a batch run, because the other run may fail before it stores the message. The backfill waits for the message instead of moving its cursor past it.
+
+**A message that fails during the inbox backfill is tried again.** Raw SMS is what everything is rebuilt from, so an error before step 4 must not drop one:
+
+- The run goes on with the next message and saves the lowest failed inbox row with its number of attempts (counts and row ids only, in the `sms_backfill` preferences, section 10a). The next run, from the import's own retry, "Try again" or the daily batch, starts again from that row. Messages already stored are recognised by their `RawSmsId` and skipped.
+- After 3 runs the row is given up and the next lowest failed one takes its place, so one bad message cannot hold up the import. Given-up messages are counted and the setup screen says how many there were.
+- While a failed message waits, the backfill is not finished and setup does not show it as done.
+- A catalog that adds a sender rescans the whole inbox, given-up messages included.
+- One backfill runs at a time.
 
 As a second guard, both saves are a compare-and-set in one transaction. A refused save writes nothing and the outcome is `Ignored(ALREADY_STORED)`:
 
-- **Queueing** is refused when, after this run read the message, it was parsed or dismissed, or the user declined to send it (`UPLOAD_DECLINED`). So a slow run never replaces a parsed payment with a review item, and never asks again after "Not now". The daily retry also skips a message declined since the batch listed it.
+- **Queueing** is refused when, after this run read the message, it was parsed or dismissed, or the user declined to send it (`UPLOAD_DECLINED`). So a slow run never replaces a parsed payment with a review item, and never asks again after "Not now". The daily retry also skips a message declined since the batch listed it. A run reads the review item once, at its start, and the save compares with that copy.
 - **Saving a parse** is refused when, after this run read the message, the user dismissed it or entered it by hand. A newer parse may replace an older one. A saved parse resolves whatever review item is open for the message, also one this run never saw.
 
 Dismissing a message ("Skip") resolves its review item, sets `DISMISSED` and deletes the events derived from it, in one transaction, so a parse that landed just before the tap is not counted. The `RawSms` stays stored.
 
-After a parse: `InstrumentResolver` (null result queues with `INSTRUMENT_UNKNOWN`), then `EventFactory`. Every parsed `RawSms` records the `ParserVersion` (`pipeline` = the app's parser code version, `templateSet` = the template dataset version held at the time) and `parsedBy`, and template matches update `TemplateLocalState.matched(receivedAt)`.
+After a parse: `InstrumentResolver` (null result queues with `INSTRUMENT_UNKNOWN`), then `EventFactory`. A new card is stored before the parse, because its events refer to it, but only if the user has not settled the message by then; it is announced (`onSaved`) only once the parse is saved. Every parsed `RawSms` records the `ParserVersion` (`pipeline` = the app's parser code version, `templateSet` = the template dataset version held at the time) and `parsedBy`, and template matches update `TemplateLocalState.matched(receivedAt)`.
 
 When a template sync adds or changes templates (D54), the daily job calls `reparse` on every `RawSms` that is `PENDING` or `IN_REVIEW`, and on messages parsed by a template that became `withdrawn`.
 
@@ -1981,6 +1992,9 @@ personal data and are not rebuilt from raw SMS. Not backed up (D33 turns backup 
 |---|---|---|---|
 | `onboarding_done` | boolean | `true` once onboarding is completed | `AndroidUiHooks.completeOnboarding` |
 | `theme_mode` | string | `Dark` (default when missing or unknown), `Light`, `System` (a `ThemeMode` name) | `ThemePreference.set`, from Settings → Appearance; read by `MainActivity` before the first frame (ui-design.md 2.1) |
+
+The inbox backfill keeps its place in a second file, `sms_backfill`: the last inbox row id handled, the lowest failed row
+id with its attempts, the sender keys it ran under (public catalog data) and running counts. Nothing from any message.
 
 ## 11. Deviations and open points
 

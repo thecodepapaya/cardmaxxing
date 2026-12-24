@@ -254,6 +254,11 @@ class MemoryCursor : BackfillCursorStore {
     var row = 0L
     var saved = BackfillStats()
     var keys: Set<String>? = null
+    var failed: FailedRow? = null
+    override fun failedRow() = failed
+    override fun setFailedRow(row: FailedRow?) {
+        failed = row
+    }
     override fun senderKeys() = keys
     override fun setSenderKeys(keys: Set<String>) {
         this.keys = keys

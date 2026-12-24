@@ -33,18 +33,23 @@ class SmsIngestion(
 
     /**
      * Messages that just arrived (ON_ARRIVAL; D22: the on-device LLM runs on arrival too). A message that throws is
-     * skipped so the others still go through; [ArrivalResult.failed] tells the caller to schedule a batch run, which
-     * retries anything stored as PENDING and catches up from the inbox. Only the exception type is logged.
+     * skipped so the others still go through, and one another run is working on is left to it.
+     * [ArrivalResult.needsBatch] then tells the caller to schedule a batch run, which retries anything stored as PENDING
+     * and catches up from the inbox. Only the exception type is logged.
      */
     suspend fun onArrival(messages: List<IncomingSms>): ArrivalResult {
         var failed = 0
+        var busy = 0
         val outcomes = messages.mapNotNull { sms ->
             if (!accepts(sms.senderHeader)) {
                 ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER)
             } else {
                 val id = senderFilter.normalise(sms.senderHeader)?.let { RawSmsIds.of(it, sms.receivedAt, sms.body) }
-                // Taken: a duplicate broadcast is processing it now, or it is stored and being retried. Nothing to add.
-                if (id != null && !inFlight.tryAcquire(id)) return@mapNotNull ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
+                // Taken: another run is processing it now. That run may still fail before it stores the message.
+                if (id != null && !inFlight.tryAcquire(id)) {
+                    busy++
+                    return@mapNotNull ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
+                }
                 try {
                     pipeline.process(sms, ParseMode.ON_ARRIVAL)
                 } catch (e: CancellationException) {
@@ -59,7 +64,7 @@ class SmsIngestion(
             }
         }
         if (outcomes.any { it.changesLedger() }) derived.refresh()
-        return ArrivalResult(outcomes, failed)
+        return ArrivalResult(outcomes, failed, busy)
     }
 
     /**
@@ -102,8 +107,14 @@ sealed interface ConsentRetry {
     data object Busy : ConsentRetry
 }
 
-/** What [SmsIngestion.onArrival] did: outcomes of the messages processed without an error, in order, and how many threw. */
-data class ArrivalResult(val outcomes: List<ParseOutcome>, val failed: Int)
+/**
+ * What [SmsIngestion.onArrival] did: outcomes of the messages that did not throw, in order, how many threw, and how many
+ * were [busy], taken by another run (reported in [outcomes] as ALREADY_STORED).
+ */
+data class ArrivalResult(val outcomes: List<ParseOutcome>, val failed: Int, val busy: Int = 0) {
+    /** Some message may not be stored: a batch run should follow. */
+    val needsBatch: Boolean get() = failed > 0 || busy > 0
+}
 
 /** Parsed and queued outcomes can add or remove events; ignored ones change nothing. */
 internal fun ParseOutcome?.changesLedger(): Boolean = this is ParseOutcome.Parsed || this is ParseOutcome.Queued

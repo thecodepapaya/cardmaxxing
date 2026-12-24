@@ -143,6 +143,8 @@ class ReviewScreenLogicTest {
         val down = ReviewPresenter.outcome(dev.thecodepapaya.cardmaxxing.ui.source.UploadResult.BACKEND_UNAVAILABLE)
         val settled = ReviewPresenter.outcome(UploadResult.SETTLED_MEANWHILE)
         assertTrue(settled.body.contains("may already have been sent"))
+        // Sorted elsewhere is neither a success nor a failure: no haptic.
+        assertEquals(listOf(UploadResult.SETTLED_MEANWHILE), UploadResult.entries.filter { ReviewPresenter.outcome(it).settled })
         listOf(down, settled, ReviewPresenter.sendFailed).forEach { assertFalse(Regex("(?i)nothing was sent|not sent|nothing to send").containsMatchIn(it.title + it.body)) }
     }
 

@@ -6,6 +6,8 @@ import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -19,6 +21,11 @@ import kotlinx.coroutines.withContext
  * The cursor (largest inbox `_id` handled) is saved after every batch, so a stopped run resumes without redoing
  * work. Running it again later is the catch-up for anything the receiver missed; a message already stored has the
  * same RawSmsId and is skipped by the pipeline.
+ *
+ * Nothing is lost when a message fails, for example because the disk is full: the lowest failed row is saved with the
+ * number of attempts ([BackfillCursorStore.failedRow]) and the next run starts again from it. After [MAX_ATTEMPTS]
+ * the row is given up, so one bad message cannot hold the import back for ever; it is then counted in
+ * [BackfillStats.missed]. A run that leaves a failed row behind is not finished.
  */
 class InboxBackfill(
     private val reader: InboxReader,
@@ -36,6 +43,9 @@ class InboxBackfill(
         require(batchSize > 0)
     }
 
+    /** The import worker and the charging batch both run the backfill; two at once would overwrite each other's cursor. */
+    private val oneRun = Mutex()
+
     /**
      * Runs until the inbox is exhausted or [shouldStop] returns true between messages. Returns this run's counts;
      * [onBatch] receives the cumulative counts (all runs) after each batch.
@@ -50,27 +60,41 @@ class InboxBackfill(
      * A message another run is working on is waited for, not passed over: the cursor would move past it for good, and
      * that run may fail before it stores anything. Afterwards the pipeline skips it when it was stored.
      *
-     * A message the pipeline throws on is counted in [BackfillStats.failed] and skipped, so one bad row cannot pin
-     * the cursor and fail every later run. Only the exception type is logged.
+     * A message the pipeline throws on is counted in [BackfillStats.failed] and the run goes on with the next one. The
+     * next run starts again from the first such row (see the class comment). Only the exception type is logged.
      */
-    suspend fun run(shouldStop: () -> Boolean = { false }, onBatch: suspend (BackfillStats) -> Unit = {}): BackfillStats? {
+    suspend fun run(shouldStop: () -> Boolean = { false }, onBatch: suspend (BackfillStats) -> Unit = {}): BackfillStats? =
+        oneRun.withLock { runLocked(shouldStop, onBatch) }
+
+    private suspend fun runLocked(shouldStop: () -> Boolean, onBatch: suspend (BackfillStats) -> Unit): BackfillStats? {
         val keys = acceptedSenderKeys() ?: return null
         val prior = cursor.senderKeys()
         val rescan = if (prior == null) cursor.lastRowId() > 0 else !prior.containsAll(keys)
         if (rescan) {
             cursor.setLastRowId(0)
+            cursor.setFailedRow(null)
             // Parsed and queued totals stay right (re-read rows that were stored are not counted again); the rest
             // are recounted by the rescan.
-            cursor.setStats(cursor.stats().copy(read = 0, accepted = 0, failed = 0, finished = false))
+            cursor.setStats(cursor.stats().copy(read = 0, accepted = 0, failed = 0, missed = 0, finished = false))
         }
         if (prior != keys) cursor.setSenderKeys(keys)
+
+        // The row to retry, and the lowest one that failed in this run. Every waiting row is at or after the former.
+        val retry = cursor.failedRow()
+        var firstFailed: FailedRow? = null
+        if (retry != null) {
+            cursor.setLastRowId(minOf(cursor.lastRowId(), retry.rowId - 1))
+            cursor.setStats(cursor.stats().copy(failed = 0, finished = false))
+        }
 
         var run = BackfillStats()
         while (!shouldStop()) {
             val batch = reader.readBatch(cursor.lastRowId(), batchSize)
             if (batch.isEmpty()) {
-                run = run.copy(finished = true)
-                cursor.setStats(cursor.stats().copy(finished = true))
+                // Also clears a row that is no longer in the inbox.
+                cursor.setFailedRow(firstFailed)
+                run = run.copy(finished = firstFailed == null)
+                cursor.setStats(cursor.stats().copy(finished = firstFailed == null))
                 break
             }
             var delta = BackfillStats()
@@ -93,7 +117,13 @@ class InboxBackfill(
                             throw e
                         } catch (e: Exception) {
                             Log.w(TAG, "backfill message failed: ${e.javaClass.simpleName}")
-                            delta = delta.copy(failed = delta.failed + 1)
+                            val attempts = (if (retry?.rowId == m.rowId) retry.attempts else 0) + 1
+                            if (attempts >= MAX_ATTEMPTS) {
+                                delta = delta.copy(missed = delta.missed + 1)
+                            } else {
+                                delta = delta.copy(failed = delta.failed + 1)
+                                if (firstFailed == null) firstFailed = FailedRow(m.rowId, attempts)
+                            }
                             null
                         } finally {
                             if (id != null) inFlight.release(id)
@@ -108,7 +138,11 @@ class InboxBackfill(
                 }
             }
             if (delta.parsed + delta.queued > 0) derived.refresh()
-            lastHandled?.let { cursor.setLastRowId(it) }
+            lastHandled?.let {
+                // The failed row first: a process killed between the two writes must not have moved past it.
+                cursor.setFailedRow(firstFailed)
+                cursor.setLastRowId(it)
+            }
             val total = (cursor.stats() + delta).copy(finished = false)
             cursor.setStats(total)
             run += delta
@@ -119,6 +153,9 @@ class InboxBackfill(
 
     companion object {
         const val DEFAULT_BATCH = 200
+
+        /** Runs that try a failing row before it is given up. */
+        const val MAX_ATTEMPTS = 3
         private const val TAG = "InboxBackfill"
     }
 }

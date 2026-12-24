@@ -5,6 +5,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.OnDeviceLlm
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * [OnDeviceLlm] on Gemini Nano (D15, D17). Inference runs on the device through [PromptModel]; this class makes no
@@ -52,12 +53,14 @@ class GeminiNanoLlm(private val model: PromptModel) : OnDeviceLlm {
         ModelStatus.UNAVAILABLE -> LlmAvailability.UNAVAILABLE
     }
 
-    /** Null when the model is not available, fails, or says the text is not an event of the known types. */
+    /** Null when the model is not available, fails, takes longer than [GENERATE_TIMEOUT_MS], or says the text is not an event of the known types. */
     override suspend fun extract(canonicalText: String, hint: EventType?): LlmExtraction? {
         if (canonicalText.isBlank()) return null
         if (availability() != LlmAvailability.AVAILABLE) return null
         val output = try {
-            model.generate(LlmPrompt.SYSTEM, LlmPrompt.user(canonicalText, hint), LlmPrompt.MAX_OUTPUT_TOKENS)
+            withTimeoutOrNull(GENERATE_TIMEOUT_MS) {
+                model.generate(LlmPrompt.SYSTEM, LlmPrompt.user(canonicalText, hint), LlmPrompt.MAX_OUTPUT_TOKENS)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -66,5 +69,13 @@ class GeminiNanoLlm(private val model: PromptModel) : OnDeviceLlm {
             return null
         }
         return LlmOutputParser.parse(output)
+    }
+
+    companion object {
+        /**
+         * How long one generation may take. An answer takes a few seconds; a stuck call would hold its message, and with
+         * it the inbox import, which waits for messages other runs are working on.
+         */
+        const val GENERATE_TIMEOUT_MS = 30_000L
     }
 }

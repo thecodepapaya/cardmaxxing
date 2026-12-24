@@ -2,6 +2,7 @@ package dev.thecodepapaya.cardmaxxing.ui.source
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -17,6 +18,7 @@ import dev.thecodepapaya.cardmaxxing.sms.BackfillStatus
 import dev.thecodepapaya.cardmaxxing.sms.ConsentRetry
 import dev.thecodepapaya.cardmaxxing.sms.SmsModule
 import dev.thecodepapaya.cardmaxxing.sms.SmsWork
+import dev.thecodepapaya.cardmaxxing.ui.common.attempt
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBillingCycleEstimator
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultUpiDeduplicator
@@ -31,20 +33,17 @@ import dev.thecodepapaya.cardmaxxing.core.ports.OnDeviceLlm
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -76,13 +75,15 @@ class AndroidUiHooks(
 
     /**
      * The active snapshot, re-read after every completed sync. Snapshots are verified (signature, schema, cross
-     * references) by the net package before they are installed, so the stored bytes are decoded as they are.
+     * references) by the net package before they are installed, so the stored bytes are decoded as they are. Not
+     * shared here: [RepositoryUiSource] shares it, and passes a failure to its collectors.
      */
     private val lastDailySyncAt: Flow<Instant?> = flow { emitAll(data().syncState.observeLastDailySyncAt()) }
 
     override val catalog: Flow<CatalogSnapshot?> =
         combine(lastDailySyncAt, storeTouched) { _, _ -> loadCatalog() }
-            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
 
     private suspend fun loadCatalog(): CatalogSnapshot? {
         val stored = data().catalog.active() ?: return null
@@ -126,8 +127,11 @@ class AndroidUiHooks(
 
     override fun startFirstLaunchSync() {
         scope.launch {
-            DailySyncWorker.onAppStart(appContext, syncStore)
-            SmsWork.onAppStart(appContext)
+            // Separately: a database that does not open must not keep the daily batch from being scheduled.
+            attempt { DailySyncWorker.onAppStart(appContext, syncStore) }
+                .onFailure { Log.w(TAG, "scheduling the first sync failed: ${it.javaClass.simpleName}") }
+            attempt { SmsWork.onAppStart(appContext) }
+                .onFailure { Log.w(TAG, "scheduling the daily batch failed: ${it.javaClass.simpleName}") }
         }
     }
 
@@ -152,6 +156,7 @@ class AndroidUiHooks(
     }
 
     companion object {
+        private const val TAG = "AndroidUiHooks"
         private const val PREFS = "ui"
         private const val KEY_ONBOARDED = "onboarding_done"
         const val SYNC_NOW_WORK = "ui.sync-now"
@@ -159,7 +164,7 @@ class AndroidUiHooks(
         internal fun BackfillStatus.toProgress(): BackfillProgress = when (state) {
             BackfillStatus.State.NOT_STARTED -> BackfillProgress.NotStarted
             BackfillStatus.State.RUNNING -> BackfillProgress.Running(stats.read, null)
-            BackfillStatus.State.DONE -> BackfillProgress.Done(stats.read, stats.parsed, stats.queued)
+            BackfillStatus.State.DONE -> BackfillProgress.Done(stats.read, stats.parsed, stats.queued, stats.missed)
             BackfillStatus.State.FAILED -> BackfillProgress.Failed("Some of your past messages haven't been read yet")
         }
     }
@@ -187,12 +192,12 @@ fun AppContainer.uiEnv(): UiEnv = synchronized(uiEnvs) {
  * same [OnDeviceLlm] the sms package was given (otherwise settings report the on-device model as unavailable).
  *
  * Nothing here opens the database: MainActivity calls this in onCreate, on the main thread, and opening it loads
- * SQLCipher and unwraps the key through the Android Keystore. The data package is resolved once, on the IO
- * dispatcher, the first time a flow is collected or a write is made; until then the screens show their skeletons.
+ * SQLCipher and unwraps the key through the Android Keystore. The container opens it once, on the IO dispatcher, the
+ * first time a flow is collected or a write is made; until then the screens show their skeletons. When opening fails
+ * the caller gets the error and the next call tries again, so "Try again" on a screen can work.
  */
 fun buildUiEnv(container: AppContainer, onDeviceLlm: OnDeviceLlm? = null): UiEnv {
-    val opened = container.appScope.async(Dispatchers.IO, start = CoroutineStart.LAZY) { container.data }
-    val data: suspend () -> DataModule = { opened.await() }
+    val data: suspend () -> DataModule = { withContext(Dispatchers.IO) { container.data } }
     val sms: suspend () -> SmsModule? = { withContext(Dispatchers.IO) { container.sms } }
     val hooks = AndroidUiHooks(container.appContext, data, sms, container.appScope)
     val source = RepositoryUiSource(

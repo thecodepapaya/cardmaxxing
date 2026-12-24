@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
+import androidx.work.Data
+import androidx.work.WorkInfo
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultUpiDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
@@ -11,6 +13,8 @@ import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
+import dev.thecodepapaya.cardmaxxing.ui.source.AndroidUiHooks.Companion.toProgress
+import dev.thecodepapaya.cardmaxxing.ui.source.BackfillProgress
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
@@ -105,16 +109,106 @@ class InboxBackfillTest {
     }
 
     @Test
-    fun `a message that throws is counted and skipped and the cursor moves past it`() = runTest {
+    fun `a message that throws is counted, the others go through and the run is not finished`() = runTest {
         pipeline.onProcess = { sms, _ ->
             if (sms.body == UNMATCHED_BODY) error("store failed") else ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT)
         }
         val run = backfill(batch = 2).run()!!
         assertEquals(1, run.failed)
-        assertTrue(run.finished)
+        assertFalse(run.finished)
+        assertFalse(cursor.saved.finished)
+        assertEquals(FailedRow(8, 1), cursor.failed)
         assertEquals(12L, cursor.row)
         assertEquals(1, cursor.saved.failed)
         assertEquals(listOf(MATCHING_BODY, UNMATCHED_BODY, "Rs 10.00 balance note"), pipeline.processed.map { it.first.body })
+    }
+
+    @Test
+    fun `a fault on every message loses nothing - the next run imports them all`() = runTest {
+        val healthy = pipeline.onProcess
+        pipeline.onProcess = { _, _ -> error("disk full") }
+        val broken = backfill().run()!!
+        assertEquals(3, broken.failed)
+        assertFalse(broken.finished)
+        assertEquals(FailedRow(3, 1), cursor.failed)
+
+        pipeline.processed.clear()
+        pipeline.onProcess = healthy
+        val run = backfill().run()!!
+        assertEquals(listOf(MATCHING_BODY, UNMATCHED_BODY, "Rs 10.00 balance note"), pipeline.processed.map { it.first.body })
+        assertTrue(run.finished)
+        assertNull(cursor.failed)
+        assertEquals(0, cursor.saved.failed)
+        assertEquals(1 to 1, cursor.saved.parsed to cursor.saved.queued)
+        assertTrue(cursor.saved.finished)
+    }
+
+    @Test
+    fun `a row that keeps failing is given up after three runs and counted`() = runTest {
+        pipeline.onProcess = { sms, _ ->
+            if (sms.body == UNMATCHED_BODY) error("bad row") else ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT)
+        }
+        assertFalse(backfill().run()!!.finished)
+        assertFalse(backfill().run()!!.finished)
+        assertEquals(FailedRow(8, 2), cursor.failed)
+        val third = backfill().run()!!
+        assertTrue(third.finished)
+        assertEquals(0 to 1, third.failed to third.missed)
+        assertNull(cursor.failed)
+        assertEquals(0 to 1, cursor.saved.failed to cursor.saved.missed)
+
+        pipeline.processed.clear()
+        assertTrue(backfill().run()!!.finished)
+        assertTrue(pipeline.processed.isEmpty())
+        assertEquals(1, cursor.saved.missed)
+    }
+
+    @Test
+    fun `giving up one row goes back to the next failed one, not past it`() = runTest {
+        pipeline.onProcess = { _, _ -> error("still broken") }
+        repeat(3) { backfill().run() }
+        assertEquals(FailedRow(8, 1), cursor.failed)
+        assertEquals(1 to 2, cursor.saved.missed to cursor.saved.failed)
+        pipeline.processed.clear()
+        pipeline.onProcess = { _, _ -> ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT) }
+        assertTrue(backfill().run()!!.finished)
+        assertEquals(listOf(UNMATCHED_BODY, "Rs 10.00 balance note"), pipeline.processed.map { it.first.body })
+    }
+
+    @Test
+    fun `a retry stopped half way keeps the failed rows it has not reached`() = runTest {
+        pipeline.onProcess = { _, _ -> error("disk full") }
+        backfill().run()
+        var batches = 0
+        pipeline.onProcess = { _, _ -> ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT) }
+        backfill(batch = 2).run(shouldStop = { batches >= 1 }, onBatch = { batches++ })
+        assertFalse(cursor.saved.finished)
+        pipeline.processed.clear()
+        backfill().run()
+        assertEquals(listOf(UNMATCHED_BODY, "Rs 10.00 balance note"), pipeline.processed.map { it.first.body })
+    }
+
+    @Test
+    fun `a failed row deleted from the inbox does not hold up the import`() = runTest {
+        cursor.keys = ACCEPTED_KEYS
+        cursor.row = 20L
+        cursor.failed = FailedRow(15, 1)
+        assertTrue(backfill().run()!!.finished)
+        assertNull(cursor.failed)
+    }
+
+    @Test
+    fun `setup is not shown as done while failed messages wait`() {
+        val waiting = BackfillStats(read = 3, accepted = 3, failed = 3)
+        for (state in listOf(null, WorkInfo.State.SUCCEEDED, WorkInfo.State.FAILED)) {
+            val status = SmsWork.backfillStatus(state, Data.EMPTY, waiting)
+            assertEquals(BackfillStatus.State.FAILED, status.state)
+            assertTrue(status.toProgress() is BackfillProgress.Failed)
+        }
+        assertEquals(BackfillStatus.State.RUNNING, SmsWork.backfillStatus(WorkInfo.State.ENQUEUED, Data.EMPTY, waiting).state)
+        val done = SmsWork.backfillStatus(WorkInfo.State.SUCCEEDED, Data.EMPTY, BackfillStats(read = 3, finished = true, missed = 2))
+        assertEquals(BackfillProgress.Done(3, 0, 0, missed = 2), done.toProgress())
+        assertEquals(BackfillStatus.State.NOT_STARTED, SmsWork.backfillStatus(null, Data.EMPTY, BackfillStats()).state)
     }
 
     @Test

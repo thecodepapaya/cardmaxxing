@@ -507,12 +507,18 @@ private fun PartLabel(text: String, icon: androidx.compose.ui.graphics.vector.Im
 
 /**
  * After an approved send: a glyph that pops in, what happened in plain words, and one way out. A confirm haptic when
- * an answer came back, a reject haptic when none did.
+ * an answer came back, a reject haptic when none did, none when the message was already settled elsewhere.
  */
 @Composable
 private fun ResultContent(outcome: SendOutcome, onClose: () -> Unit) {
     val haptics = rememberHaptics()
-    LaunchedEffect(outcome) { if (outcome.sent) haptics.confirm() else haptics.reject() }
+    LaunchedEffect(outcome) {
+        when {
+            outcome.settled -> Unit
+            outcome.sent -> haptics.confirm()
+            else -> haptics.reject()
+        }
+    }
     // The result is a new moment in the open sheet: reopen its burst so the glyph pops and the text rises in.
     rememberReopenedEntrance(outcome)
     val icon = when (outcome.tone) {
