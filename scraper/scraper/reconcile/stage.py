@@ -46,6 +46,15 @@ A leftover fact from a document that is no longer its source's current one
 A lower tier never overwrites anything here: it only ever becomes a conflict.
 Every fact moved to ``conflict`` gets exactly one open ``conflicts`` row.
 
+Identity facts (``issuer``/``card_product``, field ``identity``, written by discover
+only) say that a bank or a card exists. They never publish on their own, whatever their
+tier: each goes to review (``needs_review``, detail starting ``identity``) and waits on
+the review page's ``/discovered``. One that repeats the published identity is
+``rejected`` as ``unchanged``; one that differs from it goes to review as a rename.
+They are also not rejected as ``document_superseded``: discover stages an identity once,
+when it mints the card, so a listing page that changed before the owner looked must not
+leave a candidate with nothing to confirm.
+
 Date handling. Periods are half-open (see ``periods``). An undated fact
 (``effective_from`` NULL) states the value "as of the document", so it is
 compared with the published fact in force on the run's night; it counts as
@@ -67,7 +76,7 @@ import psycopg
 
 from scraper.core.db import fetch_all, transaction
 from scraper.core.log import get_logger
-from scraper.core.models import ExtractedFactRow, ReconcileResult, Run
+from scraper.core.models import IDENTITY_FIELD, ExtractedFactRow, ReconcileResult, Run
 from scraper.lounges.normalise import listing_entity_id
 from scraper.reconcile.benefits import engine_value, quota_clash, same_benefit
 from scraper.reconcile.periods import contains, facts_overlap
@@ -78,6 +87,10 @@ log = get_logger(__name__)
 DUPLICATE_BENEFIT = "duplicate_benefit"
 UNCHANGED = "unchanged"
 WORDING_ONLY = "wording_only"
+# First word of the conflict detail of every identity fact (the review page keeps these
+# off /conflicts and shows them on /discovered).
+IDENTITY_DETAIL = "identity"
+IDENTITY_ENTITY_TYPES = ("issuer", "card_product")
 
 FACT_COLUMNS = (
     "id, run_id, entity_type, entity_id, field, value, source_id, tier, effective_from,"
@@ -89,6 +102,11 @@ FACT_COLUMNS = (
 
 # extract writes 'unknown_category: ...' last in status_reason (extract/stage.py).
 _UNKNOWN_CATEGORY_RE = re.compile(r"(?:^|; )(unknown_category: .*)\Z", re.DOTALL)
+
+
+def is_identity(entity_type: str, field: str) -> bool:
+    """True for the fact that says an issuer or a card exists (discover writes it)."""
+    return field == IDENTITY_FIELD and entity_type in IDENTITY_ENTITY_TYPES
 
 
 def unknown_category_detail(status_reason: str | None) -> str | None:
@@ -183,8 +201,16 @@ def decide(
     ``rules``: every published benefit_rule fact, of any series."""
     verdicts: dict[int, Verdict] = {}
 
+    # Identity facts are decided here, completely: they never reach step 4.
+    waiting: dict[tuple[str, str, str], list[object]] = {}
+    for f in facts:
+        if is_identity(f.entity_type, f.field):
+            verdicts[f.id] = _decide_identity(f, published.get(_key(f), []), night, waiting)
+
     # Steps 0, 1 and 2.
     for f in facts:
+        if f.id in verdicts:
+            continue
         unmapped = unknown_category_detail(f.status_reason)
         if unmapped is not None:
             if f.citation_verified:
@@ -272,6 +298,40 @@ def decide(
                 f"differs from published tier {p.tier} fact {p.id}",
             )
     return verdicts
+
+
+def _decide_identity(
+    f: ExtractedFactRow,
+    published: Sequence[ExtractedFactRow],
+    night: date,
+    waiting: dict[tuple[str, str, str], list[object]],
+) -> Verdict:
+    """An identity fact goes to review, unless it says what is published or what an
+    earlier fact of this batch already asks the owner."""
+    if not f.citation_verified:
+        return Verdict(
+            "conflict",
+            "citation_not_found",
+            None,
+            f"{IDENTITY_DETAIL}: quote not found in document",
+        )
+    p = covering_published(f, published, night)
+    if p is not None and f.value == p.value:
+        return Verdict("rejected", reason=UNCHANGED)
+    asked = waiting.setdefault(_key(f), [])
+    if f.value in asked:
+        return Verdict("rejected", reason=UNCHANGED)
+    asked.append(f.value)
+    if p is None:
+        return Verdict(
+            "conflict", "needs_review", None, f"{IDENTITY_DETAIL}: waits for owner review"
+        )
+    return Verdict(
+        "conflict",
+        "needs_review",
+        p.id,
+        f"{IDENTITY_DETAIL}: differs from published fact {p.id} (rename)",
+    )
 
 
 def _drop_repeats(live: list[ExtractedFactRow], verdicts: dict[int, Verdict], night: date) -> None:
@@ -452,8 +512,9 @@ def reconcile(conn: psycopg.Connection, run: Run) -> ReconcileResult:
             " SET status = 'rejected', status_reason = 'document_superseded'"
             " FROM sources s"
             " WHERE s.id = f.source_id AND f.status = 'staging' AND f.review_decision IS NULL"
-            " AND f.run_id <> %s AND s.last_sha256 <> f.citation_document_sha256",
-            (run.id,),
+            " AND f.run_id <> %s AND s.last_sha256 <> f.citation_document_sha256"
+            " AND NOT (f.field = %s AND f.entity_type = ANY(%s))",
+            (run.id, IDENTITY_FIELD, list(IDENTITY_ENTITY_TYPES)),
         )
         facts = fetch_all(
             conn,

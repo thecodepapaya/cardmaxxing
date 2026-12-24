@@ -8,6 +8,13 @@ yet in a snapshot, or when a seed-owned entity table changed after the latest
 snapshot. Even then a new version is written only when the content differs
 from the latest snapshot; otherwise nothing is stored and the pending ledger
 rows are stamped with the latest version, whose content already reflects them.
+
+What app v0.1.0 can read is the limit (catalog-schema.md section 5, P39): the document
+has only the shapes of ``catalog.schema.json`` as released. So a bank or a card known
+by name only (its one citation is its published ``identity`` fact) is an ordinary
+issuer or product with no rule; and a card that is not ``listed`` or has no network,
+and a sender that is not ``active`` or has no issuer in the snapshot, are left out
+whatever names them.
 """
 
 from __future__ import annotations
@@ -41,7 +48,16 @@ from scraper.reconcile.periods import contains
 SCHEMA_VERSION = 1
 NO_KNOWN_START = date(2000, 1, 1)
 QUOTE_MAX = 1000
-SEED_TABLES = ("issuers", "card_products", "lounge_programmes", "senders", "spend_categories")
+# Seed-owned tables whose change alone starts a build, each with the rows that count:
+# a row that cannot be in a snapshot (a card that is not listed, a sender that is not
+# active) starts none, so a night that only found candidates builds nothing.
+SEED_TABLES: dict[str, str] = {
+    "issuers": "true",
+    "card_products": "lifecycle = 'listed'",
+    "lounge_programmes": "true",
+    "senders": "status = 'active'",
+    "spend_categories": "true",
+}
 
 RULE_BODY_KEYS = (
     "benefit_type",
@@ -245,15 +261,22 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
         ):
             in_force[(f.entity_type, f.entity_id, f.field)] = f
 
+    scalars: dict[tuple[str, str], dict[str, Fact]] = defaultdict(dict)
+    for (etype, eid, name), f in in_force.items():
+        scalars[(etype, eid)][name] = f
+
     def scalar(etype: str, eid: str) -> dict[str, Fact]:
-        return {k[2]: v for k, v in in_force.items() if k[0] == etype and k[1] == eid}
+        return scalars.get((etype, eid), {})
 
     # --- tables
     issuer_rows = _rows(conn, "SELECT id, name, short_name, website FROM issuers ORDER BY id")
     product_rows = _rows(
         conn,
         "SELECT id, issuer_id, name, short_name, card_kind, network, digital_only, upi_capable,"
-        " co_brand, aliases, status FROM card_products ORDER BY id",
+        " co_brand, aliases, status FROM card_products"
+        # Only reviewed cards with a network: a candidate, a rejected card or a card whose
+        # network nobody knows is in no snapshot, whatever facts name it (P37, P39).
+        " WHERE lifecycle = 'listed' AND network IS NOT NULL ORDER BY id",
     )
     programme_rows = _rows(conn, "SELECT id, name, operator FROM lounge_programmes ORDER BY id")
     lounge_rows = _rows(
@@ -305,8 +328,8 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
                 "card_programme",
                 f"{r['card_product_id']}/{r['programme_id']}",
             )
-        if r["rule_series"] is None:
-            continue
+        if r["rule_series"] is None or r["card_product_id"] not in product_ids:
+            continue  # no series yet, or a card that is not in the snapshot
         if fact is not None:
             citations = [fact.citation]
         elif r["fact_id"] is None and r["owner_decision"] == "confirmed":
@@ -335,6 +358,9 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
     for f in by_type["card_programme"]:
         product, _, programme = f.entity_id.partition(":")
         fact_entities.setdefault(f.id, ("card_programme", f"{product}/{programme}"))
+    cp_citations: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for cp in card_programmes:
+        cp_citations[cp["product_id"]].extend(cp["citations"])
 
     # --- products
     products: list[dict[str, Any]] = []
@@ -361,16 +387,18 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
         if "fees" in sf:
             product["fees"] = sf["fees"].value
         product["status"] = val("status", row["status"])
-        product["aliases"] = list(val("aliases", row["aliases"] or []))
+        # The schema refuses an empty alias; one typed on the review page is dropped here.
+        product["aliases"] = [a for a in val("aliases", row["aliases"] or []) if a]
+        # A card known by name only has one citation, its identity fact, and nothing else.
         citations = [f.citation for f in sf.values()]
         citations += [c for rule in rules_by_product.get(pid, []) for c in rule["citations"]]
-        citations += [
-            c for cp in card_programmes if cp["product_id"] == pid for c in cp["citations"]
-        ]
+        citations += cp_citations.get(pid, [])
         product["citations"] = _dedupe(citations)
         products.append(product)
     products = [p for p in products if p["citations"]]
-    kept_products = {p["id"] for p in products}
+    product_citations: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for p in products:
+        product_citations[p["issuer_id"]].extend(p["citations"])
 
     # --- issuers
     issuers: list[dict[str, Any]] = []
@@ -390,8 +418,9 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
         website = sf["website"].value if "website" in sf else row["website"]
         if website:
             issuer["website"] = website
+        # An issuer with no product is here on its identity fact alone, so its senders are.
         citations = [f.citation for f in sf.values()]
-        citations += [c for p in products if p["issuer_id"] == iid for c in p["citations"]]
+        citations += product_citations.get(iid, [])
         issuer["citations"] = _dedupe(citations)
         issuers.append(issuer)
     issuers = [i for i in issuers if i["citations"]]
@@ -542,6 +571,8 @@ def owner_targets(row: dict[str, Any]) -> list[tuple[str, str]]:
     if row["entity_type"] == "card_programme":
         product, _, programme = eid.partition(":")
         return [("card_programme", f"{product}/{programme}"), ("lounge_programme", programme)]
+    if row["entity_type"] == "card_product":  # rename, network, discontinued (P37)
+        return [("product", eid)]
     return []
 
 
@@ -701,10 +732,11 @@ def resolve_key_id(key_id: str | None) -> str:
 
 
 def _seed_tables_changed(conn: psycopg.Connection, since: datetime) -> bool:
-    for table in SEED_TABLES:
+    for table, counts in SEED_TABLES.items():
         rows = _rows(
             conn,
-            f"SELECT 1 FROM {table} WHERE greatest(created_at, updated_at) > %s LIMIT 1",
+            f"SELECT 1 FROM {table}"
+            f" WHERE greatest(created_at, updated_at) > %s AND {counts} LIMIT 1",
             (since,),
         )
         if rows:

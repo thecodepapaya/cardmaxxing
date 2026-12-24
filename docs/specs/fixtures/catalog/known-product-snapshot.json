@@ -1,0 +1,732 @@
+{
+  "schema_version": 1,
+  "snapshot_version": 1,
+  "generated_at": "2026-12-22T21:30:00Z",
+  "datasets": {
+    "card_rules": {
+      "version": 1,
+      "updated_at": "2026-12-22T21:30:00Z"
+    },
+    "lounges": {
+      "version": 1,
+      "updated_at": "2026-12-22T21:30:00Z"
+    }
+  },
+  "issuers": [
+    {
+      "id": "mrd",
+      "name": "Meridian Co-operative Bank",
+      "short_name": "Meridian",
+      "typical_grace_days": null,
+      "citations": [
+        {
+          "source_id": "3",
+          "tier": 2,
+          "url": "https://example.com/meridian/cards",
+          "document_sha256": "b52f1062a9d6571fd7f14a9b9b9148c77229bfc02dba1d05d7fb9196bacc61b7",
+          "page": 1,
+          "quote": "Meridian Co-operative Bank",
+          "retrieved_at": "2026-12-22T21:30:00Z"
+        },
+        {
+          "source_id": "3",
+          "tier": 2,
+          "url": "https://example.com/meridian/cards",
+          "document_sha256": "b52f1062a9d6571fd7f14a9b9b9148c77229bfc02dba1d05d7fb9196bacc61b7",
+          "page": 1,
+          "quote": "Meridian Compass Debit Card",
+          "retrieved_at": "2026-12-22T21:30:00Z"
+        }
+      ]
+    },
+    {
+      "id": "nwb",
+      "name": "Northwind Bank Ltd",
+      "short_name": "Northwind",
+      "typical_grace_days": 20,
+      "website": "https://example.com/northwind",
+      "citations": [
+        {
+          "source_id": "1",
+          "tier": 2,
+          "url": "https://example.com/northwind/cards",
+          "document_sha256": "3995967a38fd2e63192a6eddb019f92df3b0d7099bfddb0c8a5c036ede68e424",
+          "page": 1,
+          "quote": "Northwind Bank",
+          "retrieved_at": "2026-12-22T21:30:00Z"
+        },
+        {
+          "source_id": "4",
+          "tier": 1,
+          "url": "https://example.com/northwind/aurora-mitc.pdf",
+          "document_sha256": "2c343f5cb53d52b2415f88b63d82dca3094414f76ae9ee7ddfd09afbdb9c9769",
+          "page": 1,
+          "quote": "The payment due date is 20 days after the statement date.",
+          "retrieved_at": "2026-12-22T21:30:00Z"
+        },
+        {
+          "source_id": "4",
+          "tier": 1,
+          "url": "https://example.com/northwind/aurora-mitc.pdf",
+          "document_sha256": "2c343f5cb53d52b2415f88b63d82dca3094414f76ae9ee7ddfd09afbdb9c9769",
+          "page": 1,
+          "quote": "Annual fee: Rs. 499 plus taxes",
+          "retrieved_at": "2026-12-22T21:30:00Z"
+        },
+        {
+          "source_id": "4",
+          "tier": 1,
+          "url": "https://example.com/northwind/aurora-mitc.pdf",
+          "document_sha256": "2c343f5cb53d52b2415f88b63d82dca3094414f76ae9ee7ddfd09afbdb9c9769",
+          "page": 1,
+          "quote": "5% cashback on dining spends",
+          "retrieved_at": "2026-12-22T21:30:00Z"
+        },
+        {
+          "source_id": "1",
+          "tier": 2,
+          "url": "https://example.com/northwind/cards",
+          "document_sha256": "3995967a38fd2e63192a6eddb019f92df3b0d7099bfddb0c8a5c036ede68e424",
+          "page": 1,
+          "quote": "Northwind Zenith Credit Card",
+          "retrieved_at": "2026-12-22T21:30:00Z"
+        }
+      ]
+    },
+    {
+      "id": "tdw",
+      "name": "Tidewater Small Finance Bank",
+      "short_name": "Tidewater",
+      "typical_grace_days": null,
+      "citations": [
+        {
+          "source_id": "2",
+          "tier": 2,
+          "url": "https://example.com/tidewater/cards",
+          "document_sha256": "b79a3dbe3232c2f0f2b72d04c3c6655abac80877b4c1f9bf2bc7cc19139c5e23",
+          "page": 1,
+          "quote": "Tidewater Small Finance Bank",
+          "retrieved_at": "2026-12-22T21:30:00Z"
+        }
+      ]
+    }
+  ],
+  "products": [
+    {
+      "id": "mrd-compass-debit",
+      "issuer_id": "mrd",
+      "name": "Meridian Compass Debit Card",
+      "short_name": "Compass",
+      "kind": "debit",
+      "network": "rupay",
+      "digital_only": false,
+      "upi_capable": false,
+      "co_brand": null,
+      "status": "active",
+      "aliases": [],
+      "citations": [
+        {
+          "source_id": "3",
+          "tier": 2,
+          "url": "https://example.com/meridian/cards",
+          "document_sha256": "b52f1062a9d6571fd7f14a9b9b9148c77229bfc02dba1d05d7fb9196bacc61b7",
+          "page": 1,
+          "quote": "Meridian Compass Debit Card",
+          "retrieved_at": "2026-12-22T21:30:00Z"
+        }
+      ]
+    },
+    {
+      "id": "nwb-aurora-credit",
+      "issuer_id": "nwb",
+      "name": "Northwind Aurora Credit Card",
+      "short_name": "Northwind Aurora Credit",
+      "kind": "credit",
+      "network": "visa",
+      "digital_only": false,
+      "upi_capable": false,
+      "co_brand": null,
+      "fees": {
+        "annual_paise": 49900,
+        "joining_paise": 49900
+      },
+      "status": "active",
+      "aliases": [],
+      "citations": [
+        {
+          "source_id": "4",
+          "tier": 1,
+          "url": "https://example.com/northwind/aurora-mitc.pdf",
+          "document_sha256": "2c343f5cb53d52b2415f88b63d82dca3094414f76ae9ee7ddfd09afbdb9c9769",
+          "page": 1,
+          "quote": "Annual fee: Rs. 499 plus taxes",
+          "retrieved_at": "2026-12-22T21:30:00Z"
+        },
+        {
+          "source_id": "4",
+          "tier": 1,
+          "url": "https://example.com/northwind/aurora-mitc.pdf",
+          "document_sha256": "2c343f5cb53d52b2415f88b63d82dca3094414f76ae9ee7ddfd09afbdb9c9769",
+          "page": 1,
+          "quote": "5% cashback on dining spends",
+          "retrieved_at": "2026-12-22T21:30:00Z"
+        }
+      ]
+    },
+    {
+      "id": "nwb-zenith-credit",
+      "issuer_id": "nwb",
+      "name": "Northwind Zenith Credit Card",
+      "short_name": "Zenith",
+      "kind": "credit",
+      "network": "mastercard",
+      "digital_only": false,
+      "upi_capable": false,
+      "co_brand": null,
+      "status": "active",
+      "aliases": [],
+      "citations": [
+        {
+          "source_id": "1",
+          "tier": 2,
+          "url": "https://example.com/northwind/cards",
+          "document_sha256": "3995967a38fd2e63192a6eddb019f92df3b0d7099bfddb0c8a5c036ede68e424",
+          "page": 1,
+          "quote": "Northwind Zenith Credit Card",
+          "retrieved_at": "2026-12-22T21:30:00Z"
+        }
+      ]
+    }
+  ],
+  "spend_categories": [
+    {
+      "id": "dining",
+      "name": "Dining"
+    },
+    {
+      "id": "fuel",
+      "name": "Fuel"
+    }
+  ],
+  "benefit_rules": [
+    {
+      "id": "nwb-aurora-credit.dining-cashback.v11",
+      "series": "nwb-aurora-credit.dining-cashback",
+      "product_id": "nwb-aurora-credit",
+      "benefit_type": "cashback",
+      "title": "Cashback on dining",
+      "period": "statement_cycle",
+      "quota": null,
+      "spend_gate": null,
+      "earn": {
+        "unit": "paise",
+        "rate_bp": 500
+      },
+      "cap": {
+        "amount": 100000
+      },
+      "eligible_categories": [
+        "dining"
+      ],
+      "eligible_merchants": [],
+      "excluded_categories": [],
+      "upi_spend_counts": false,
+      "delivery": "statement_credit",
+      "reward_description": null,
+      "effective_from": "2026-04-01",
+      "effective_to": null,
+      "citations": [
+        {
+          "source_id": "4",
+          "tier": 1,
+          "url": "https://example.com/northwind/aurora-mitc.pdf",
+          "document_sha256": "2c343f5cb53d52b2415f88b63d82dca3094414f76ae9ee7ddfd09afbdb9c9769",
+          "page": 1,
+          "quote": "5% cashback on dining spends",
+          "retrieved_at": "2026-12-22T21:30:00Z"
+        }
+      ]
+    }
+  ],
+  "lounge_programmes": [],
+  "lounges": [],
+  "card_programmes": [],
+  "senders": [
+    {
+      "key": "MRDNBK",
+      "issuer_id": "mrd",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBAAX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBANK",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBBHX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBCOX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBDVX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBECX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBFJX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBGQX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBHXX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBIEX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBJLX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBKSX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBLZX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBMGX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBNNX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBOUX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBPBX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBQIX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBRPX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBSWX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBTDX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBUKX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBVRX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBWYX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "NWBXFX",
+      "issuer_id": "nwb",
+      "kind": "transactional"
+    },
+    {
+      "key": "TDWOTP",
+      "issuer_id": "tdw",
+      "kind": "service"
+    },
+    {
+      "key": "TDWPRM",
+      "issuer_id": "tdw",
+      "kind": "promotional"
+    },
+    {
+      "key": "TDWTRB",
+      "issuer_id": "tdw",
+      "kind": "transactional"
+    }
+  ],
+  "changelog": [
+    {
+      "op": "add",
+      "entity": "issuer",
+      "id": "mrd",
+      "summary": "Issuer mrd (Meridian) added.",
+      "reason": "review_approved",
+      "citation": {
+        "source_id": "3",
+        "tier": 2,
+        "url": "https://example.com/meridian/cards",
+        "document_sha256": "b52f1062a9d6571fd7f14a9b9b9148c77229bfc02dba1d05d7fb9196bacc61b7",
+        "page": 1,
+        "quote": "Meridian Co-operative Bank",
+        "retrieved_at": "2026-12-22T21:30:00Z"
+      }
+    },
+    {
+      "op": "add",
+      "entity": "issuer",
+      "id": "nwb",
+      "summary": "Issuer nwb (Northwind) added.",
+      "reason": "new_source",
+      "citation": {
+        "source_id": "4",
+        "tier": 1,
+        "url": "https://example.com/northwind/aurora-mitc.pdf",
+        "document_sha256": "2c343f5cb53d52b2415f88b63d82dca3094414f76ae9ee7ddfd09afbdb9c9769",
+        "page": 1,
+        "quote": "The payment due date is 20 days after the statement date.",
+        "retrieved_at": "2026-12-22T21:30:00Z"
+      }
+    },
+    {
+      "op": "add",
+      "entity": "issuer",
+      "id": "tdw",
+      "summary": "Issuer tdw (Tidewater) added.",
+      "reason": "review_approved",
+      "citation": {
+        "source_id": "2",
+        "tier": 2,
+        "url": "https://example.com/tidewater/cards",
+        "document_sha256": "b79a3dbe3232c2f0f2b72d04c3c6655abac80877b4c1f9bf2bc7cc19139c5e23",
+        "page": 1,
+        "quote": "Tidewater Small Finance Bank",
+        "retrieved_at": "2026-12-22T21:30:00Z"
+      }
+    },
+    {
+      "op": "add",
+      "entity": "product",
+      "id": "mrd-compass-debit",
+      "summary": "Card product mrd-compass-debit (Compass) added.",
+      "reason": "review_approved",
+      "citation": {
+        "source_id": "3",
+        "tier": 2,
+        "url": "https://example.com/meridian/cards",
+        "document_sha256": "b52f1062a9d6571fd7f14a9b9b9148c77229bfc02dba1d05d7fb9196bacc61b7",
+        "page": 1,
+        "quote": "Meridian Compass Debit Card",
+        "retrieved_at": "2026-12-22T21:30:00Z"
+      }
+    },
+    {
+      "op": "add",
+      "entity": "product",
+      "id": "nwb-aurora-credit",
+      "summary": "Card product nwb-aurora-credit (Northwind Aurora Credit) added.",
+      "reason": "new_source",
+      "citation": {
+        "source_id": "4",
+        "tier": 1,
+        "url": "https://example.com/northwind/aurora-mitc.pdf",
+        "document_sha256": "2c343f5cb53d52b2415f88b63d82dca3094414f76ae9ee7ddfd09afbdb9c9769",
+        "page": 1,
+        "quote": "Annual fee: Rs. 499 plus taxes",
+        "retrieved_at": "2026-12-22T21:30:00Z"
+      }
+    },
+    {
+      "op": "add",
+      "entity": "product",
+      "id": "nwb-zenith-credit",
+      "summary": "Card product nwb-zenith-credit (Zenith) added.",
+      "reason": "review_approved",
+      "citation": {
+        "source_id": "1",
+        "tier": 2,
+        "url": "https://example.com/northwind/cards",
+        "document_sha256": "3995967a38fd2e63192a6eddb019f92df3b0d7099bfddb0c8a5c036ede68e424",
+        "page": 1,
+        "quote": "Northwind Zenith Credit Card",
+        "retrieved_at": "2026-12-22T21:30:00Z"
+      }
+    },
+    {
+      "op": "add",
+      "entity": "spend_category",
+      "id": "dining",
+      "summary": "Spend category dining (Dining) added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "spend_category",
+      "id": "fuel",
+      "summary": "Spend category fuel (Fuel) added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "benefit_rule",
+      "id": "nwb-aurora-credit.dining-cashback.v11",
+      "summary": "Benefit rule nwb-aurora-credit.dining-cashback.v11 (Cashback on dining) added.",
+      "reason": "new_source",
+      "citation": {
+        "source_id": "4",
+        "tier": 1,
+        "url": "https://example.com/northwind/aurora-mitc.pdf",
+        "document_sha256": "2c343f5cb53d52b2415f88b63d82dca3094414f76ae9ee7ddfd09afbdb9c9769",
+        "page": 1,
+        "quote": "5% cashback on dining spends",
+        "retrieved_at": "2026-12-22T21:30:00Z"
+      }
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "MRDNBK",
+      "summary": "Sender MRDNBK added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBAAX",
+      "summary": "Sender NWBAAX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBANK",
+      "summary": "Sender NWBANK added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBBHX",
+      "summary": "Sender NWBBHX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBCOX",
+      "summary": "Sender NWBCOX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBDVX",
+      "summary": "Sender NWBDVX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBECX",
+      "summary": "Sender NWBECX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBFJX",
+      "summary": "Sender NWBFJX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBGQX",
+      "summary": "Sender NWBGQX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBHXX",
+      "summary": "Sender NWBHXX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBIEX",
+      "summary": "Sender NWBIEX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBJLX",
+      "summary": "Sender NWBJLX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBKSX",
+      "summary": "Sender NWBKSX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBLZX",
+      "summary": "Sender NWBLZX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBMGX",
+      "summary": "Sender NWBMGX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBNNX",
+      "summary": "Sender NWBNNX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBOUX",
+      "summary": "Sender NWBOUX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBPBX",
+      "summary": "Sender NWBPBX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBQIX",
+      "summary": "Sender NWBQIX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBRPX",
+      "summary": "Sender NWBRPX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBSWX",
+      "summary": "Sender NWBSWX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBTDX",
+      "summary": "Sender NWBTDX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBUKX",
+      "summary": "Sender NWBUKX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBVRX",
+      "summary": "Sender NWBVRX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBWYX",
+      "summary": "Sender NWBWYX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "NWBXFX",
+      "summary": "Sender NWBXFX added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "TDWOTP",
+      "summary": "Sender TDWOTP added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "TDWPRM",
+      "summary": "Sender TDWPRM added.",
+      "reason": "source_changed"
+    },
+    {
+      "op": "add",
+      "entity": "sender",
+      "id": "TDWTRB",
+      "summary": "Sender TDWTRB added.",
+      "reason": "source_changed"
+    }
+  ]
+}

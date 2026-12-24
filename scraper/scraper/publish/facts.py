@@ -30,6 +30,13 @@ Last, a published benefit rule that repeats another published series of its prod
 is taken back (``_withdraw_duplicates``): it goes to review as a ``needs_review``
 conflict and the ledger gets a ``withdrawn`` row.
 
+Identity facts (discover's, ``identity`` of an issuer or a card) publish only with the
+owner's approval, whatever their tier. Publishing a card's identity makes the card
+``listed`` in the same transaction (a ``rejected`` card stays rejected); that is the
+only way a discovered card gets into the catalog. While the card's network is unknown
+the fact is not published: it goes back to review with a ``needs_review`` conflict,
+detail ``network_unknown``, because a snapshot cannot carry a card with no network.
+
 Safety: a fact without review approval publishes only when it is tier 1 and
 its citation is verified (the database repeats the citation rule).
 """
@@ -42,18 +49,29 @@ from datetime import date, datetime
 import psycopg
 
 from scraper.core.db import Jsonb, fetch_all, transaction
-from scraper.core.models import ExtractedFactRow, PublishResult, Run
+from scraper.core.models import (
+    CONFLICT_DETAIL_NETWORK_UNKNOWN,
+    IDENTITY_FIELD,
+    ExtractedFactRow,
+    PublishResult,
+    Run,
+)
 from scraper.reconcile.benefits import same_benefit
 from scraper.reconcile.periods import facts_overlap, overlaps, starts_before
 from scraper.reconcile.stage import (
     DUPLICATE_BENEFIT,
     FACT_COLUMNS,
+    IDENTITY_DETAIL,
+    IDENTITY_ENTITY_TYPES,
+    is_identity,
     published_for_key,
     published_rules,
 )
 
 WOULD_SPLIT = "would_split_period"
 ENDS_BEFORE_NIGHT = "ends_before_night"
+# An approved identity fact that names no card_products row (never written by discover).
+UNKNOWN_CARD = f"{IDENTITY_DETAIL}: no card_products row has this id"
 
 
 @dataclass(frozen=True)
@@ -133,11 +151,30 @@ def _candidates(conn: psycopg.Connection) -> list[ExtractedFactRow]:
         ExtractedFactRow,
         f"SELECT {FACT_COLUMNS} FROM extracted_facts"
         " WHERE (status = 'staging' AND review_decision IS NULL"
-        "        AND tier = 1 AND citation_verified)"
+        "        AND tier = 1 AND citation_verified"
+        "        AND NOT (field = %s AND entity_type = ANY(%s)))"
         "    OR (status IN ('staging', 'conflict') AND review_decision = 'approved')"
         " ORDER BY effective_from ASC NULLS FIRST, id"
         " FOR UPDATE",
+        (IDENTITY_FIELD, list(IDENTITY_ENTITY_TYPES)),
     )
+
+
+def _card_identity_block(cur: psycopg.Cursor, fact: ExtractedFactRow) -> str | None:
+    """Why a card's identity fact cannot publish now, or None. Locks the card row."""
+    cur.execute(
+        "SELECT lifecycle, network FROM card_products WHERE id = %s FOR UPDATE",
+        (fact.entity_id,),
+    )
+    row = cur.fetchone()
+    if row is None:
+        return UNKNOWN_CARD
+    lifecycle, network = (
+        (row["lifecycle"], row["network"]) if isinstance(row, dict) else (row[0], row[1])
+    )
+    if network is None and lifecycle != "rejected":
+        return CONFLICT_DETAIL_NETWORK_UNKNOWN
+    return None
 
 
 def publish(conn: psycopg.Connection, run: Run, *, now: datetime) -> PublishResult:
@@ -153,6 +190,14 @@ def publish(conn: psycopg.Connection, run: Run, *, now: datetime) -> PublishResu
 
         for fact in _candidates(conn):
             published = published_for_key(conn, fact.entity_type, fact.entity_id, fact.field)
+            card_identity = fact.entity_type == "card_product" and is_identity(
+                fact.entity_type, fact.field
+            )
+            if card_identity:
+                blocked = _card_identity_block(cur, fact)
+                if blocked is not None:
+                    _hold_for_review(cur, run, fact, published, blocked)
+                    continue
             plan = plan_publication(fact, published, run.run_date)
             if plan.action in ("split", "ends_before_night"):
                 detail = WOULD_SPLIT if plan.action == "split" else ENDS_BEFORE_NIGHT
@@ -176,6 +221,14 @@ def publish(conn: psycopg.Connection, run: Run, *, now: datetime) -> PublishResu
                 (plan.effective_from, plan.effective_to, now, fact.id),
             )
             published_n += 1
+            if card_identity:
+                # The only way a discovered card becomes listed. A rejected card stays
+                # rejected; a listed one is already there (a rename).
+                cur.execute(
+                    "UPDATE card_products SET lifecycle = 'listed'"
+                    " WHERE id = %s AND lifecycle = 'candidate'",
+                    (fact.entity_id,),
+                )
 
             reason = (
                 "review_approved" if fact.review_decision == "approved" else "auto_publish_tier1"

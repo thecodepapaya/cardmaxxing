@@ -4,6 +4,11 @@ catalog-schema.md section 3 that the schema cannot express.
 The schema is shipped inside this package (``catalog.schema.json``, a copy of
 docs/specs/catalog.schema.json; a test keeps the two identical) so the scraper
 container does not need the docs tree.
+
+Last comes what the released app accepts (``released.released_app_problems``, P39): the
+same contract stated a second time, from the app's code as tagged v0.1.0 and without
+reading the schema file. A document that passes the first two always passes it; it
+fails only when the schema or the builder has moved past what phones in use can read.
 """
 
 from __future__ import annotations
@@ -16,6 +21,8 @@ from importlib import resources
 from typing import Any
 
 from jsonschema import Draft202012Validator
+
+from scraper.publish.released import released_app_problems
 
 LOUNGE_TYPES = ("domestic_airport_lounge", "international_airport_lounge", "railway_lounge")
 
@@ -168,6 +175,6 @@ def crossref_problems(doc: dict[str, Any]) -> list[str]:
 
 
 def validate_snapshot(doc: dict[str, Any]) -> None:
-    problems = schema_problems(doc) or crossref_problems(doc)
+    problems = schema_problems(doc) or crossref_problems(doc) or released_app_problems(doc)
     if problems:
         raise SnapshotInvalid(problems)
