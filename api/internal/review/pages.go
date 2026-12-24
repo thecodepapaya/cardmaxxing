@@ -10,6 +10,7 @@ func (s *server) index(r *http.Request) (string, any, error) {
 	var d struct {
 		OpenConflicts, AwaitingReview, Candidates int
 		SeededUnreviewed                          int
+		DiscoveredWaiting, UnverifiedSenders      int
 		SnapshotVersion                           *int64
 		SnapshotAt                                *time.Time
 		RunDate                                   *time.Time
@@ -17,14 +18,22 @@ func (s *server) index(r *http.Request) (string, any, error) {
 		RunStarted                                *time.Time
 	}
 	err := s.db.QueryRow(ctx, `
-SELECT (SELECT count(*) FROM conflicts WHERE status = 'open'),
-       (SELECT count(*) FROM extracted_facts WHERE status IN ('staging', 'conflict') AND review_decision IS NULL),
+SELECT (SELECT count(*) FROM conflicts c JOIN extracted_facts f ON f.id = c.fact_id
+        WHERE c.status = 'open' AND NOT `+discoveryConflictSQL+`),
+       (SELECT count(*) FROM extracted_facts WHERE status IN ('staging', 'conflict') AND review_decision IS NULL
+        AND field <> 'identity'),
        (SELECT count(*) FROM sms_templates WHERE status = 'candidate')`).
 		Scan(&d.OpenConflicts, &d.AwaitingReview, &d.Candidates)
 	if err != nil {
 		return "", nil, err
 	}
 	if d.SeededUnreviewed, err = countUnreviewedSeeded(ctx, s.db); err != nil {
+		return "", nil, err
+	}
+	if d.DiscoveredWaiting, err = countDiscoveredWaiting(ctx, s.db); err != nil {
+		return "", nil, err
+	}
+	if d.UnverifiedSenders, err = countUnverifiedSenders(ctx, s.db); err != nil {
 		return "", nil, err
 	}
 	if err := s.db.QueryRow(ctx, `SELECT version, created_at FROM catalog_snapshots ORDER BY version DESC LIMIT 1`).

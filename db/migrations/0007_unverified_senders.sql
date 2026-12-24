@@ -18,9 +18,9 @@
 --
 -- destructive-ok: the status CHECK is only replaced by a wider one, and NOT
 -- NULL on issuer_id is replaced by a CHECK that still demands an issuer for
--- every 'active' and 'retired' row, which are the only rows the previous
--- release writes or puts in a snapshot. Only the new API writes a row without
--- an issuer, and only with status 'unverified'.
+-- every 'active' row, the only rows a snapshot carries. Only the new API writes
+-- a row without an issuer: with status 'unverified', or 'retired' when the
+-- owner retires such a row before assigning it.
 
 ALTER TABLE senders DROP CONSTRAINT senders_status_check;
 ALTER TABLE senders ADD CONSTRAINT senders_status_check
@@ -29,7 +29,7 @@ ALTER TABLE senders ADD CONSTRAINT senders_status_check
 ALTER TABLE senders
     ALTER COLUMN issuer_id DROP NOT NULL,
     ADD CONSTRAINT senders_issuer_unless_unverified
-        CHECK (issuer_id IS NOT NULL OR status = 'unverified');
+        CHECK (issuer_id IS NOT NULL OR status IN ('unverified', 'retired'));
 
 -- The review page lists what waits.
 CREATE INDEX senders_unverified_idx ON senders (created_at) WHERE status = 'unverified';
@@ -37,4 +37,4 @@ CREATE INDEX senders_unverified_idx ON senders (created_at) WHERE status = 'unve
 COMMENT ON COLUMN senders.status IS
     'active: in the snapshot; retired: refused; unverified: recorded by template generation, waits for the owner';
 COMMENT ON COLUMN senders.issuer_id IS
-    'NULL only for an unverified sender (senders_issuer_unless_unverified)';
+    'NULL only for an unverified sender, or one retired before it was assigned (senders_issuer_unless_unverified)';

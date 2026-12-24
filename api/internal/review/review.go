@@ -4,7 +4,10 @@
 // "the ledger is written by publish" is owner review of seeded lounge data
 // (seeded.go), which has no fact to publish: those actions write their own
 // change_ledger rows with reason owner_review (docs/specs/server-interfaces.md
-// section 3.5).
+// section 3.5). Cards and banks found on issuers' listing pages are confirmed on
+// /discovered (discovered.go), which also only records decisions for publish;
+// its edits of a card row write owner_review ledger rows too. Senders that
+// template generation recorded are assigned or retired on /senders (senders.go).
 package review
 
 import (
@@ -111,6 +114,12 @@ func Register(m platform.Muxes, d platform.Deps) error {
 	mux.Handle("POST /seeded/lounges/{id}/{action}", s.post(s.loungeRowAction))
 	mux.Handle("POST /seeded/card-programmes", s.post(s.setCardProgramme))
 	mux.Handle("POST /seeded/card-programmes/{id}/{action}", s.post(s.cardRowAction))
+	mux.Handle("GET /discovered", s.page(s.discovered))
+	mux.Handle("POST /discovered/issuers/{id}/{action}", s.post(s.discoveredIssuerAction))
+	mux.Handle("POST /discovered/products/{id}/{action}", s.post(s.discoveredProductAction))
+	mux.Handle("GET /senders", s.page(s.senders))
+	mux.Handle("POST /senders/{id}/assign", s.post(s.assignSender))
+	mux.Handle("POST /senders/{id}/retire", s.post(s.retireSender))
 	mux.Handle("GET /ledger", s.page(s.ledger))
 	mux.Handle("GET /runs", s.page(s.runs))
 	mux.Handle("GET /signals", s.page(s.signals))
@@ -263,6 +272,19 @@ var messages = map[string]string{
 	"unchanged":      "Nothing to change.",
 	"owner_kept":     "Owner decision kept; the fact does not change the row.",
 	"owner_replaced": "Fact applied to the row; the owner decision is cleared. The next nightly snapshot follows.",
+
+	"disc_issuer_confirm": "Bank confirmed. It is published by the next nightly run.",
+	"disc_issuer_reject":  "Bank rejected. It stays out of the catalog.",
+	"disc_confirmed":      "Card confirmed. The next nightly run lists it and puts it in the snapshot.",
+	"disc_rejected":       "Card rejected. Its row is kept so it is not found again.",
+	"disc_edited":         "Card updated.",
+	"disc_same":           "Recorded as the same card: the candidate is rejected and its name is now an alias.",
+	"disc_distinct":       "Recorded as a different card. It can be confirmed now.",
+	"disc_discontinued":   "Card marked discontinued. The next nightly snapshot follows.",
+	"disc_kept":           "Card kept as it is.",
+	"bulk_discovered":     "Bulk confirm done.",
+	"sender_assigned":     "Sender assigned and active. The next nightly snapshot carries it if its issuer is in the catalog.",
+	"sender_retired":      "Sender retired. No template request for it is accepted any more.",
 }
 
 func messageText(code string) string { return messages[code] }

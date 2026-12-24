@@ -146,7 +146,9 @@ func (s *server) setSenders(r *http.Request) (string, error) {
 			return "", err
 		}
 		known[sid] = true
-		if sstatus != "active" {
+		// An unverified sender is accepted: activating a template that names one
+		// is how a format for a bank nobody has assigned yet is shared.
+		if sstatus == "retired" {
 			retired = append(retired, sid)
 		}
 	}

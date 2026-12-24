@@ -102,7 +102,9 @@ type conflictRow struct {
 func (s *server) conflicts(r *http.Request) (string, any, error) {
 	rows, err := s.db.Query(r.Context(), `
 SELECT c.id, c.kind, c.detail, c.created_at, c.fact_id, c.existing_fact_id
-FROM conflicts c WHERE c.status = 'open' ORDER BY c.created_at DESC, c.id DESC LIMIT 200`)
+FROM conflicts c JOIN extracted_facts f ON f.id = c.fact_id
+WHERE c.status = 'open' AND NOT `+discoveryConflictSQL+`
+ORDER BY c.created_at DESC, c.id DESC LIMIT 200`)
 	if err != nil {
 		return "", nil, err
 	}
@@ -195,7 +197,9 @@ FROM conflicts WHERE id = $1`, id).Scan(&c.ID, &c.RunID, &c.Kind, &c.Detail, &c.
 			return "", nil, err
 		}
 	}
-	data := map[string]any{"Nav": "conflicts", "C": c}
+	// Identity facts and the flags of discovered cards are decided on /discovered.
+	discovery := c.Fact.Field == "identity" || (c.Detail != nil && strings.HasPrefix(*c.Detail, flagNotListed))
+	data := map[string]any{"Nav": "conflicts", "C": c, "Discovery": discovery}
 	if c.Kind == "lounge_match_ambiguous" && c.Status == "open" {
 		rows, err := s.db.Query(r.Context(), `
 SELECT id, name || ' (' || location_code || coalesce(' ' || terminal, '') || ', ' || kind || ')'
@@ -220,11 +224,15 @@ FROM lounges WHERE status = 'active' ORDER BY location_code, name LIMIT 1000`)
 	return "conflict", data, nil
 }
 
-// lockOpenConflict loads the conflict row FOR UPDATE and requires it to be open.
+// lockOpenConflict loads the conflict row FOR UPDATE and requires it to be open
+// and not one of /discovered's: an identity fact is confirmed there, where the
+// checks on the card (network known, no open duplicate flag) are made.
 func lockOpenConflict(ctx context.Context, tx pgx.Tx, id int64) (factID int64, kind string, err error) {
 	var status string
-	err = tx.QueryRow(ctx, `SELECT fact_id, kind, status FROM conflicts WHERE id = $1 FOR UPDATE`, id).
-		Scan(&factID, &kind, &status)
+	var discovery bool
+	err = tx.QueryRow(ctx, `SELECT c.fact_id, c.kind, c.status, `+discoveryConflictSQL+`
+FROM conflicts c JOIN extracted_facts f ON f.id = c.fact_id WHERE c.id = $1 FOR UPDATE OF c`, id).
+		Scan(&factID, &kind, &status, &discovery)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, "", notFound("conflict")
 	}
@@ -233,6 +241,9 @@ func lockOpenConflict(ctx context.Context, tx pgx.Tx, id int64) (factID int64, k
 	}
 	if status != "open" {
 		return 0, "", conflictErr("conflict %d is already resolved", id)
+	}
+	if discovery {
+		return 0, "", conflictErr("conflict %d is about a card or bank found on a listing page; decide it on /discovered", id)
 	}
 	return factID, kind, nil
 }

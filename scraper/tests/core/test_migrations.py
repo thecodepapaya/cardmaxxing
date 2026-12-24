@@ -415,13 +415,12 @@ SENDER = "INSERT INTO senders (id, issuer_id, display_name, status) VALUES (%s, 
 
 
 def test_sender_needs_an_issuer_unless_unverified(pg_conn, issuer):
-    for status in ("active", "retired"):
-        _rejected(
-            pg_conn,
-            SENDER,
-            ("ZZTEST", None, "ZZTEST", status),
-            constraint="senders_issuer_unless_unverified",
-        )
+    _rejected(
+        pg_conn,
+        SENDER,
+        ("ZZTEST", None, "ZZTEST", "active"),
+        constraint="senders_issuer_unless_unverified",
+    )
     # The default status is 'active'.
     _rejected(
         pg_conn,
@@ -438,14 +437,14 @@ def test_sender_needs_an_issuer_unless_unverified(pg_conn, issuer):
     pg_conn.rollback()
     assert (row.issuer_id, row.status, row.kind) == (None, "unverified", "transactional")
 
-    # Activating or retiring it needs an issuer first; assigning one is enough.
-    for status in ("active", "retired"):
-        _rejected(
-            pg_conn,
-            "UPDATE senders SET status = %s WHERE id = 'ZZTEST'",
-            (status,),
-            constraint="senders_issuer_unless_unverified",
-        )
+    # Activating it needs an issuer first; retiring a header that is no bank's does not.
+    _rejected(
+        pg_conn,
+        "UPDATE senders SET status = 'active' WHERE id = 'ZZTEST'",
+        constraint="senders_issuer_unless_unverified",
+    )
+    pg_conn.execute("UPDATE senders SET status = 'retired' WHERE id = 'ZZTEST'")
+    pg_conn.commit()
     pg_conn.execute("UPDATE senders SET status = 'active', issuer_id = %s WHERE id = 'ZZTEST'", (issuer,))  # fmt: skip
     pg_conn.commit()
     _rejected(pg_conn, "UPDATE senders SET issuer_id = NULL WHERE id = 'ZZTEST'")
