@@ -143,7 +143,11 @@ jobs:
           }
           for f in "${apks[@]}"; do
             "$apksigner" verify "$f"
-            same_cert "$f" "$("$apksigner" verify --print-certs "$f" | sed -n 's/^Signer .*certificate SHA-256 digest: *//p' | sort -u)"
+            # The line's prefix differs between apksigner versions, so match on the label only.
+            certs="$("$apksigner" verify --print-certs "$f" 2>&1)"
+            digest="$(grep -i 'certificate SHA-256 digest:' <<< "$certs" | awk '{print tolower($NF)}' | sort -u)"
+            if [ -z "$digest" ]; then echo "apksigner printed no certificate digest for $f:"; echo "$certs"; fi
+            same_cert "$f" "$digest"
           done
           jarsigner -verify "release/cardmaxxing-$version.aab" > "$RUNNER_TEMP/jarsigner.txt"
           grep -q 'jar verified' "$RUNNER_TEMP/jarsigner.txt"
