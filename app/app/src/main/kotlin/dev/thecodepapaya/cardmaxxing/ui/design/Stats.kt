@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,7 @@ import dev.thecodepapaya.cardmaxxing.theme.Motion
 import dev.thecodepapaya.cardmaxxing.theme.Radii
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
+import dev.thecodepapaya.cardmaxxing.ui.format.Format
 
 /**
  * A labelled figure in a card (ui-design.md "Stat tile"): small label, large tabular value, one supporting line.
@@ -176,12 +178,14 @@ fun ProgressBar(
 }
 
 /**
- * Work in progress that cannot say how far along it is (reading bank messages): the thin slanted track of [ProgressBar]
- * with one lit stretch gliding along it, end to end. No counts. Still, with the stretch at the start, when motion is
- * reduced; TalkBack hears "in progress" either way. Drawn in the draw phase only.
+ * Work in progress (reading bank messages): the thin slanted track of [ProgressBar], filled up to [fraction]. While that
+ * is null, because it cannot say how far along it is, one lit stretch glides along the track, end to end; still, with the
+ * stretch at the start, when motion is reduced. The same height either way. TalkBack hears the percentage or "in
+ * progress". Drawn in the draw phase only.
  */
 @Composable
-fun WorkingBar(modifier: Modifier = Modifier) {
+fun WorkingBar(modifier: Modifier = Modifier, fraction: Float? = null) {
+    if (fraction != null) return ProgressBar(fraction, modifier, height = WORKING_HEIGHT)
     val glide = if (LocalReduceMotion.current) null else rememberInfiniteTransition(label = "working").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -191,7 +195,7 @@ fun WorkingBar(modifier: Modifier = Modifier) {
     val fill = MaterialTheme.colorScheme.primary
     val track = CcTheme.colors.track
     val path = remember { Path() }
-    Canvas(modifier.fillMaxWidth().height(4.dp).semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }) {
+    Canvas(modifier.fillMaxWidth().height(WORKING_HEIGHT).semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }) {
         val lean = size.height * FLAT_SLANT
         val span = size.width - lean
         val lit = span * WORKING_SHARE
@@ -200,6 +204,41 @@ fun WorkingBar(modifier: Modifier = Modifier) {
         drawSlantBar(path, fill, left, left + lit, 0f, size.height, lean)
     }
 }
+
+/** How far reading past messages is: `Read 1,240 of 3,800 messages`, and the bar's fill in whole percents. */
+@Immutable
+data class ReadingUi(val fraction: Float, val text: String) {
+    companion object {
+        /** Null while the total is not known (or there is nothing to read): the bar then only moves. */
+        fun of(done: Int, total: Int?): ReadingUi? {
+            if (total == null || total <= 0) return null
+            val read = done.coerceIn(0, total)
+            return ReadingUi((read * 100L / total) / 100f, Format.messagesRead(read, total))
+        }
+    }
+}
+
+/**
+ * Reading past messages (ui-design.md, "Reading past messages"): [WorkingBar] over one line that says how far it is, or
+ * [waiting] until that is known. Always the same height. Not a live region: TalkBack reads it when focused.
+ */
+@Composable
+fun ReadingProgress(reading: ReadingUi?, modifier: Modifier = Modifier, waiting: String = "This can take a few minutes.") {
+    Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+        WorkingBar(fraction = reading?.fraction)
+        Text(
+            reading?.text ?: waiting,
+            Modifier.padding(top = Spacing.sm).shrinkToFitWidth(),
+            // Figures of one width, so the line does not jitter as it counts.
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = CcTheme.colors.inkFaint,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+private val WORKING_HEIGHT = 4.dp
 
 /** One pass of [WorkingBar]'s lit stretch, and the share of the track it covers. */
 private const val WORKING_MS = 1_400

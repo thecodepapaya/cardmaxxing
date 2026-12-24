@@ -63,7 +63,8 @@ class InboxBackfill(
 
     /**
      * Runs until the inbox is exhausted or [shouldStop] returns true between messages. Returns this run's counts;
-     * [onBatch] receives the cumulative counts (all runs) after each batch.
+     * [onBatch] receives the cumulative counts (all runs) after each batch, and [onProgress] how far the inbox is read, at
+     * the start and after every new message (so the caller has to throttle it); it is not called when the inbox cannot be counted.
      *
      * Returns null, touching nothing, while no sender registry is loaded: with an empty filter every row would be
      * rejected and the cursor would move past the whole inbox. The caller should try again later.
@@ -78,10 +79,17 @@ class InboxBackfill(
      * A message the pipeline throws on waits for a later run ([BackfillStats.failed]) and this one goes on with the next
      * (see the class comment). Only the exception type is logged.
      */
-    suspend fun run(shouldStop: () -> Boolean = { false }, onBatch: suspend (BackfillStats) -> Unit = {}): BackfillStats? =
-        oneRun.withLock { runLocked(shouldStop, onBatch) }
+    suspend fun run(
+        shouldStop: () -> Boolean = { false },
+        onProgress: suspend (ImportProgress) -> Unit = {},
+        onBatch: suspend (BackfillStats) -> Unit = {},
+    ): BackfillStats? = oneRun.withLock { runLocked(shouldStop, onProgress, onBatch) }
 
-    private suspend fun runLocked(shouldStop: () -> Boolean, onBatch: suspend (BackfillStats) -> Unit): BackfillStats? {
+    private suspend fun runLocked(
+        shouldStop: () -> Boolean,
+        onProgress: suspend (ImportProgress) -> Unit,
+        onBatch: suspend (BackfillStats) -> Unit,
+    ): BackfillStats? {
         val keys = acceptedSenderKeys() ?: return null
         val prior = cursor.senderKeys()
         val rescan = if (prior == null) cursor.lastRowId() > 0 else !prior.containsAll(keys)
@@ -94,11 +102,15 @@ class InboxBackfill(
         }
         if (prior != keys) cursor.setSenderKeys(keys)
         val model = currentCoroutineContext()[ModelAtStart] ?: modelAtStart()
-        return withContext(model ?: EmptyCoroutineContext) { Run(shouldStop, onBatch).toEnd() }
+        return withContext(model ?: EmptyCoroutineContext) { Run(shouldStop, onProgress, onBatch).toEnd() }
     }
 
     /** One run: rows after the cursor first, then the rows that were already waiting. */
-    private inner class Run(private val shouldStop: () -> Boolean, private val onBatch: suspend (BackfillStats) -> Unit) {
+    private inner class Run(
+        private val shouldStop: () -> Boolean,
+        private val onProgress: suspend (ImportProgress) -> Unit,
+        private val onBatch: suspend (BackfillStats) -> Unit,
+    ) {
         /** Rows waiting for another try, least recently tried first. */
         private val waiting = LinkedHashMap<Long, FailedRow>().apply { cursor.failedRows().forEach { put(it.rowId, it) } }
         private val failedNow = LinkedHashSet<Long>()
@@ -107,6 +119,9 @@ class InboxBackfill(
         /** The last answer of [storageWorks] in this run; null while it was not asked. */
         private var storageChecked: Boolean? = null
         private var total = BackfillStats()
+
+        /** Where in the inbox this run is; null when it could not be counted. */
+        private var place: ImportProgress? = null
 
         /** Counts since the last [save]. */
         private var delta = BackfillStats()
@@ -131,7 +146,16 @@ class InboxBackfill(
         suspend fun toEnd(): BackfillStats {
             val retries = waiting.keys.toList()
             if (retries.isNotEmpty()) cursor.setStats(cursor.stats().copy(failed = retries.size, finished = false))
+            place = placeInInbox()
+            cursor.setProgress(place)
+            place?.let { onProgress(it) }
             val readAll = readNew()
+            if (readAll) {
+                // Messages deleted or received since the count.
+                place = place?.let { it.copy(done = it.total) }
+                cursor.setProgress(place)
+                place?.let { onProgress(it) }
+            }
             retry(retries)
             val missed = countAttempts()
             cursor.setFailedRows(waiting.values.toList())
@@ -141,6 +165,18 @@ class InboxBackfill(
                 saved.copy(failed = waiting.size, missed = saved.missed + missed, finished = if (readAll) finished else saved.finished),
             )
             return total.copy(failed = waiting.size, missed = missed, finished = finished)
+        }
+
+        /** From the saved cursor, so a new run goes on where the last one stopped. Only for show: a failed count is not an error. */
+        private fun placeInInbox(): ImportProgress? = try {
+            val all = reader.count(0)
+            val left = reader.count(cursor.lastRowId())
+            if (all == null || left == null || all == 0) null else ImportProgress((all - left).coerceAtLeast(0), all)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "inbox not counted: ${e.javaClass.simpleName}")
+            null
         }
 
         /** True when the inbox was read to its end. */
@@ -156,6 +192,8 @@ class InboxBackfill(
                         goOn = handle(m)
                         if (!goOn) break
                         lastHandled = m.rowId
+                        place = place?.let { it.copy(done = (it.done + 1).coerceAtMost(it.total)) }
+                        place?.let { onProgress(it) }
                     }
                 }
                 save(lastHandled)
@@ -232,6 +270,7 @@ class InboxBackfill(
             // The waiting rows first: a process killed between the two writes must not have moved past one.
             cursor.setFailedRows(waiting.values.toList())
             lastHandled?.let(cursor::setLastRowId)
+            cursor.setProgress(place)
             val saved = (cursor.stats() + delta).copy(failed = waiting.size, finished = false)
             cursor.setStats(saved)
             total += delta

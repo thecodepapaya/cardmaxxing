@@ -20,7 +20,6 @@ import kotlinx.coroutines.launch
 class OnboardingViewModel(private val env: UiEnv) : ViewModel() {
     private val s = env.source
     private val permission = MutableStateFlow(PermissionStatus.UNKNOWN)
-    private val batteryLow = MutableStateFlow(false)
     private var syncStarted = false
     private var backfillStarted = false
     private var finishing = false
@@ -53,8 +52,8 @@ class OnboardingViewModel(private val env: UiEnv) : ViewModel() {
             .catch { emit(Data(failed = true)) }
     }
 
-    val state: StateFlow<OnboardingUiState> = combine(permission, data, batteryLow) { p, d, low ->
-        OnboardingPresenter.build(p, d.progress, d.syncError, d.found, low, d.failed)
+    val state: StateFlow<OnboardingUiState> = combine(permission, data) { p, d ->
+        OnboardingPresenter.build(p, d.progress, d.syncError, d.found, d.failed)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OnboardingPresenter.build(PermissionStatus.UNKNOWN, null))
 
     /** Starts the first-launch catalog and template download once; it needs no SMS permission. */
@@ -62,11 +61,6 @@ class OnboardingViewModel(private val env: UiEnv) : ViewModel() {
         if (syncStarted) return
         syncStarted = true
         s.startFirstLaunchSync()
-    }
-
-    /** Whether the phone's battery is low: past messages wait for it, and the page then says so. */
-    fun onBattery(low: Boolean) {
-        batteryLow.value = low
     }
 
     /** Called with the permission result. Inbox backfill starts once READ_SMS is granted. */
@@ -86,7 +80,7 @@ class OnboardingViewModel(private val env: UiEnv) : ViewModel() {
         }
         val steps = state.value.steps
         if (steps.take(2).any { it.state == StepState.FAILED }) s.syncNow()
-        if (steps.getOrNull(2)?.state == StepState.FAILED && permission.value == PermissionStatus.GRANTED) s.startBackfill()
+        if (steps.getOrNull(2)?.state == StepState.FAILED && permission.value == PermissionStatus.GRANTED) s.startBackfill(again = true)
     }
 
     /** Leaves onboarding, once: a second tap while the flag is being saved does nothing. */

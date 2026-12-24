@@ -136,7 +136,7 @@ class AndroidUiHooks(
         }
     }
 
-    override fun startBackfill() = SmsWork.enqueueBackfill(appContext)
+    override fun startBackfill(again: Boolean) = SmsWork.enqueueBackfill(appContext, again)
 
     override fun syncNow() {
         val request = OneTimeWorkRequestBuilder<DailySyncWorker>()
@@ -164,7 +164,7 @@ class AndroidUiHooks(
 
         internal fun BackfillStatus.toProgress(): BackfillProgress = when (state) {
             BackfillStatus.State.NOT_STARTED -> BackfillProgress.NotStarted
-            BackfillStatus.State.RUNNING -> BackfillProgress.Running(stats.read, null)
+            BackfillStatus.State.RUNNING -> BackfillProgress.Running(progress?.done ?: stats.read, progress?.total)
             BackfillStatus.State.DONE -> BackfillProgress.Done(stats.read, stats.parsed, stats.queued, stats.missed)
             BackfillStatus.State.FAILED -> BackfillProgress.Failed("Some of your past messages haven't been read yet")
         }

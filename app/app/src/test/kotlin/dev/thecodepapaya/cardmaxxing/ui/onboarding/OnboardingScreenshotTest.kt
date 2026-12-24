@@ -50,6 +50,16 @@ class OnboardingScreenshotTest : ScreenshotTest() {
         action = { composeRule.onNodeWithText("Get started").performClick() },
     ) { OnboardingScreen(OnboardingSamples.intro) }
 
+    /** The messages get counted: the moving bar becomes a filled one and the line appears; nothing below moves. */
+    @Test
+    fun countedFilmstrip() {
+        var state by mutableStateOf(OnboardingSamples.counting)
+        captureFilmstrip(
+            "onboarding_counted",
+            action = { state = OnboardingSamples.countedEarly },
+        ) { OnboardingScreen(state) }
+    }
+
     /** More spending turns up: the figure rolls to the new amount. */
     @Test
     fun progressFilmstrip() {

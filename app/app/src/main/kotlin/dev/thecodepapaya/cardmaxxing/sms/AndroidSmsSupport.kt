@@ -3,9 +3,7 @@ package dev.thecodepapaya.cardmaxxing.sms
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -55,6 +53,13 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
             .apply()
     }
 
+    override fun progress(): ImportProgress? =
+        prefs.getInt(K_TOTAL_ROWS, 0).takeIf { it > 0 }?.let { ImportProgress(prefs.getInt(K_DONE_ROWS, 0), it) }
+
+    override fun setProgress(progress: ImportProgress?) {
+        prefs.edit { putInt(K_DONE_ROWS, progress?.done ?: 0).putInt(K_TOTAL_ROWS, progress?.total ?: 0) }
+    }
+
     override fun senderKeys(): Set<String>? = prefs.getStringSet(K_KEYS, null)?.toSet()
 
     override fun setSenderKeys(keys: Set<String>) {
@@ -74,12 +79,12 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
         }
     }
 
-    /** The import worker's run number [runAttempt] (0 for the first) only waited, for example for the card list. */
+    /** The import worker's run number [runAttempt] (0 for the first) only waited, for example for the card list, or was stopped by the system. */
     fun setWaited(runAttempt: Int) {
         prefs.edit { putInt(K_WAITED_RUNS, runAttempt + 1) }
     }
 
-    /** [runAttempt] without the runs up to the last one that only waited ([setWaited]). Run 0 starts a new count. */
+    /** [runAttempt] without the runs up to the last one that only waited or was stopped ([setWaited]). Run 0 starts a new count. */
     fun countedAttempt(runAttempt: Int): Int {
         if (runAttempt == 0) prefs.edit { remove(K_WAITED_RUNS) }
         return (runAttempt - prefs.getInt(K_WAITED_RUNS, 0)).coerceAtLeast(0)
@@ -98,6 +103,8 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
         const val K_FINISHED = "finished"
         const val K_FAILED = "failed"
         const val K_MISSED = "missed"
+        const val K_DONE_ROWS = "done_rows"
+        const val K_TOTAL_ROWS = "total_rows"
         const val K_FAILED_ROWS = "failed_rows"
         const val K_OLD_FAILED_ROW = "failed_row_id"
         const val K_OLD_FAILED_ATTEMPTS = "failed_attempts"
@@ -119,13 +126,7 @@ class NotificationInstrumentNotifier(context: Context) : NewInstrumentNotifier {
         if (!instrument.isCard || instrument.productId != null) return
         if (!SmsPermissions.canNotify(context)) return
         ensureChannel()
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            putExtra(EXTRA_OPEN, OPEN_CARDS)
-        }
-        val pending = launch?.let {
-            PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        }
+        val pending = openAppIntent(context, requestCode = 0, open = OPEN_CARDS)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_brand_mark)
             .setContentTitle(title(instrument))

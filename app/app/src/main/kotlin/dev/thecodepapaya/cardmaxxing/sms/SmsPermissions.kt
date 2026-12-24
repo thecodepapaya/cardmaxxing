@@ -28,7 +28,7 @@ enum class SmsPermissionState {
 
 /**
  * Runtime permission helpers for SMS ingestion. RECEIVE_SMS drives [SmsReceiver]; READ_SMS drives the inbox backfill.
- * POST_NOTIFICATIONS (API 33+) is optional and only used for the "map this new card" prompt.
+ * POST_NOTIFICATIONS (API 33+) is optional: the "map this new card" prompt and the import's progress.
  */
 object SmsPermissions {
     val REQUIRED: Array<String> = arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)

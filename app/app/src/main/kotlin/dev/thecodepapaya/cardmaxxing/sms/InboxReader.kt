@@ -13,6 +13,9 @@ data class InboxMessage(val rowId: Long, val sms: IncomingSms)
 fun interface InboxReader {
     /** Up to [limit] messages with `_id` greater than [afterRowId], ascending. Empty when there are no more; throws when the inbox cannot be read. */
     fun readBatch(afterRowId: Long, limit: Int): List<InboxMessage>
+
+    /** How many messages have an `_id` greater than [afterRowId], without reading them; null when that is not known. */
+    fun count(afterRowId: Long): Int? = null
 }
 
 /**
@@ -51,6 +54,12 @@ class ContentResolverInboxReader(private val resolver: ContentResolver) : InboxR
         }
         return out
     }
+
+    /** Ids only: no message is read. */
+    override fun count(afterRowId: Long): Int? =
+        resolver.query(
+            Telephony.Sms.Inbox.CONTENT_URI, arrayOf(Telephony.Sms._ID), "${Telephony.Sms._ID} > ?", arrayOf(afterRowId.toString()), null,
+        )?.use { it.count }
 
     companion object {
         /**

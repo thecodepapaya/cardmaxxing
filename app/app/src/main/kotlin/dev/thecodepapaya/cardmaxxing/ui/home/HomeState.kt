@@ -11,6 +11,7 @@ import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.common.gateRow
 import dev.thecodepapaya.cardmaxxing.ui.common.upcomingDues
 import dev.thecodepapaya.cardmaxxing.ui.design.GlyphFace
+import dev.thecodepapaya.cardmaxxing.ui.design.ReadingUi
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.source.ReviewEntry
@@ -158,6 +159,8 @@ data class HomeUiState(
     val hasActivity: Boolean = false,
     /** Past bank messages are still being read, so figures may still grow. */
     val readingMessages: Boolean = false,
+    /** How far that reading is; null until the messages are counted. */
+    val reading: ReadingUi? = null,
     val unmappedCards: Int = 0,
     /** Unread bank messages the user can do something about: the dot on the Settings icon. */
     val reviewCount: Int = 0,

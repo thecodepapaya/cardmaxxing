@@ -40,14 +40,25 @@ object OnboardingSamples {
     /** Granted, nothing found yet. */
     val waiting = OnboardingPresenter.build(PermissionStatus.GRANTED, p(true, true, BackfillProgress.NotStarted))
 
+    /** Just started: the messages are not counted yet. */
+    val counting = OnboardingPresenter.build(PermissionStatus.GRANTED, p(true, true, BackfillProgress.Running(0, null)))
+
+    /** [counting] a moment later. */
+    val countedEarly = OnboardingPresenter.build(PermissionStatus.GRANTED, p(true, true, BackfillProgress.Running(960, 3_960)))
+
     /** Older messages being read: a card is in, this month is not. */
     val runningEarly = OnboardingPresenter.build(
-        PermissionStatus.GRANTED, p(true, true, BackfillProgress.Running(412, null)), found = foundEarlier,
+        PermissionStatus.GRANTED, p(true, true, BackfillProgress.Running(412, 3_960)), found = foundEarlier,
     )
 
     /** Spending and cards turning up. */
     val running = OnboardingPresenter.build(
-        PermissionStatus.GRANTED, p(true, true, BackfillProgress.Running(1_284, null)), found = foundSoFar,
+        PermissionStatus.GRANTED, p(true, true, BackfillProgress.Running(1_284, 3_960)), found = foundSoFar,
+    )
+
+    /** Nearly everything read, with counts at their widest. */
+    val runningLate = OnboardingPresenter.build(
+        PermissionStatus.GRANTED, p(true, true, BackfillProgress.Running(1_23_480, 1_24_960)), found = foundAll,
     )
 
     /** No connection: nothing can start. */
@@ -76,6 +87,7 @@ object OnboardingSamples {
 
     val all: List<Pair<String, OnboardingUiState>> = listOf(
         "intro" to intro, "denied" to denied, "blocked" to blocked, "loading" to loading, "waiting" to waiting, "running_early" to runningEarly, "running" to running,
+        "counting" to counting, "running_late" to runningLate,
         "offline" to offline, "done" to done, "empty" to empty, "failed" to failed, "load_failed" to loadFailed, "receive_only" to receiveOnly,
     )
 }

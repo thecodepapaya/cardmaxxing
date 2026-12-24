@@ -316,6 +316,40 @@ class InboxBackfillTest {
     }
 
     @Test
+    fun `progress is counted once, follows every row and ends full`() = runTest {
+        val seen = mutableListOf<ImportProgress>()
+        backfill(batch = 2).run(onProgress = { seen += it })
+        assertEquals((0..5).map { ImportProgress(it, 5) }, seen.distinct())
+        assertEquals("the whole inbox and what is left of it, no more", 2, inbox.counts)
+        assertEquals(ImportProgress(5, 5), cursor.savedProgress)
+    }
+
+    @Test
+    fun `a new run shows the place the last one saved`() = runTest {
+        var batches = 0
+        backfill(batch = 2).run(shouldStop = { batches >= 1 }, onBatch = { batches++ })
+        assertEquals(ImportProgress(2, 5), cursor.savedProgress)
+        val seen = mutableListOf<ImportProgress>()
+        backfill(batch = 2).run(onProgress = { seen += it })
+        assertEquals(ImportProgress(2, 5), seen.first())
+        // An older app version saved a cursor but no progress.
+        cursor.savedProgress = null
+        cursor.row = 8
+        seen.clear()
+        backfill().run(onProgress = { seen += it })
+        assertEquals(ImportProgress(3, 5), seen.first())
+    }
+
+    @Test
+    fun `an inbox that cannot be counted is still read`() = runTest {
+        val uncounted = InboxReader(inbox::readBatch)
+        val run = InboxBackfill(uncounted, senderFilter(), pipeline, cursor, derived, { keys }, { true })
+            .run(onProgress = { error("nothing to show") })
+        assertTrue(run!!.finished)
+        assertNull(cursor.savedProgress)
+    }
+
+    @Test
     fun `setup is not shown as done while failed messages wait`() {
         val waiting = BackfillStats(read = 3, accepted = 3, failed = 3)
         for (state in listOf(null, WorkInfo.State.SUCCEEDED, WorkInfo.State.FAILED)) {

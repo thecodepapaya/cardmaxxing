@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.home
 
+import dev.thecodepapaya.cardmaxxing.ui.design.ReadingUi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -79,6 +80,9 @@ object HomePreviewStates {
 
     /** First launch while past messages are still being read and no card has been found yet. */
     fun reading(): HomeUiState = empty().copy(readingMessages = true)
+
+    /** The same, with the messages counted: a third read. */
+    fun readingCounted(): HomeUiState = reading().copy(reading = ReadingUi.of(1_240, 3_800))
 
     fun loading(): HomeUiState = HomeUiState(dateLine = HomePresenter.dateLine(f.TODAY))
 

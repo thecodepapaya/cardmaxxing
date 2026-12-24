@@ -1,11 +1,8 @@
 package dev.thecodepapaya.cardmaxxing.ui.onboarding
 
 import android.Manifest
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.os.BatteryManager
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
@@ -46,7 +43,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -71,7 +67,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -91,6 +86,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
 import dev.thecodepapaya.cardmaxxing.ui.design.CcPreviews
 import dev.thecodepapaya.cardmaxxing.ui.design.ContentSwap
 import dev.thecodepapaya.cardmaxxing.ui.design.PointRow
+import dev.thecodepapaya.cardmaxxing.ui.design.ReadingProgress
 import dev.thecodepapaya.cardmaxxing.ui.design.PreviewSurface
 import dev.thecodepapaya.cardmaxxing.ui.design.PrimaryButton
 import dev.thecodepapaya.cardmaxxing.ui.design.BrandMark
@@ -104,7 +100,6 @@ import dev.thecodepapaya.cardmaxxing.ui.design.StatusGlyph
 import dev.thecodepapaya.cardmaxxing.ui.design.StepStatus
 import dev.thecodepapaya.cardmaxxing.ui.design.TextAction
 import dev.thecodepapaya.cardmaxxing.ui.design.TileRowInset
-import dev.thecodepapaya.cardmaxxing.ui.design.WorkingBar
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.design.gutter
 import dev.thecodepapaya.cardmaxxing.ui.design.popIn
@@ -124,31 +119,6 @@ private fun SmsPermissionState.toUi(): PermissionStatus = when (this) {
     SmsPermissionState.RECEIVE_ONLY -> PermissionStatus.RECEIVE_ONLY
     SmsPermissionState.NOT_GRANTED -> PermissionStatus.NOT_GRANTED
     SmsPermissionState.PERMANENTLY_DENIED -> PermissionStatus.PERMANENTLY_DENIED
-}
-
-/** Android's usual "battery low" level, for versions that do not say so themselves. */
-private const val LOW_BATTERY_PERCENT = 15
-
-/** Reports whether the battery is low now, and again when it changes: past messages are read only when it is not. */
-@Composable
-private fun WatchBattery(onChange: (Boolean) -> Unit) {
-    val context = LocalContext.current
-    val change by rememberUpdatedState(onChange)
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-                val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-                change(
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) intent.getBooleanExtra(BatteryManager.EXTRA_BATTERY_LOW, false)
-                    else level >= 0 && scale > 0 && level * 100 / scale <= LOW_BATTERY_PERCENT,
-                )
-            }
-        }
-        // Sticky: the current level arrives right away. A system broadcast, so nothing needs exporting.
-        ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
-        onDispose { context.unregisterReceiver(receiver) }
-    }
 }
 
 /** First launch: what the user gets, the SMS request, then their cards and spending turning up. */
@@ -194,7 +164,6 @@ fun OnboardingRoute(onDone: () -> Unit) {
         }
     }
     LaunchedEffect(Unit) { vm.startSync() }
-    WatchBattery(vm::onBattery)
     // Re-check on every resume, so a permission granted in system settings (after "Open settings") is picked
     // up when the user comes back. Before the user has been asked, only GRANTED is adopted; NOT_GRANTED stays UNKNOWN.
     LifecycleResumeEffect(Unit) {
@@ -561,7 +530,7 @@ private fun LazyListScope.noticeItem(state: OnboardingUiState, dispatch: (Onboar
 /**
  * The user's own spending as the page's hero, straight on the canvas: which month, the amount in hero type (counts from
  * the old value to the new one as more is found; counts up from zero only the first time any is [shown]), and the cards
- * and accounts it came from. A thin bar moves under it while more may turn up; a check by the label says everything is in.
+ * and accounts it came from. A thin bar under it says how far reading is while more may turn up; a check by the label says everything is in.
  */
 @Composable
 private fun SpendHero(inbox: InboxUi, amount: String, shown: Array<String?>, modifier: Modifier = Modifier) {
@@ -585,7 +554,7 @@ private fun SpendHero(inbox: InboxUi, amount: String, shown: Array<String?>, mod
             Spacer(Modifier.height(Spacing.xs))
             Text(it, style = MaterialTheme.typography.bodyMedium, color = CcTheme.colors.inkFaint)
         }
-        if (!done) WorkingBar(Modifier.padding(top = Spacing.md))
+        if (!done) ReadingProgress(inbox.reading, Modifier.padding(top = Spacing.md))
         Spacer(Modifier.height(Spacing.sm))
     }
 }
@@ -601,7 +570,8 @@ private fun InboxStatusCard(inbox: InboxUi, dispatch: (OnboardingAction) -> Unit
             Spacer(Modifier.height(Spacing.xs))
             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (inbox.busy) WorkingBar(Modifier.padding(top = Spacing.lg))
+        // The text above already says how long it may take; the line keeps its place.
+        if (inbox.busy) ReadingProgress(inbox.reading, Modifier.padding(top = Spacing.lg), waiting = "")
         inbox.action?.let { a ->
             Spacer(Modifier.height(Spacing.lg))
             SecondaryButton(a.label, { dispatch(a.action) }, Modifier.fillMaxWidth(), icon = if (a.action == OnboardingAction.Retry) CcIcons.Refresh else null)

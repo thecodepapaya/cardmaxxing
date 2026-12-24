@@ -174,7 +174,7 @@ class FakeUiSource(
     }
 
     override fun startFirstLaunchSync() { actions += "firstSync" }
-    override fun startBackfill() { actions += "backfill" }
+    override fun startBackfill(again: Boolean) { actions += "backfill" }
     override fun syncNow() { actions += "sync" }
     override suspend fun completeOnboarding() { actions += "onboarded"; onboardingDone.value = true }
 }

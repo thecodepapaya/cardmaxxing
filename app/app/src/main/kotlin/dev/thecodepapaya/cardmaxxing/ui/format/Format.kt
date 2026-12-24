@@ -38,6 +38,10 @@ object Format {
         return if (negative) "-$body" else body
     }
 
+    /** `Read 1,240 of 3,800 messages`: how far reading past messages is, in the app and in the notification. */
+    fun messagesRead(done: Int, total: Int): String =
+        "Read ${indianGrouping(done.toLong())} of ${indianGrouping(total.toLong())} " + if (total == 1) "message" else "messages"
+
     /** `1,02,000`: last three digits, then groups of two. */
     fun indianGrouping(n: Long): String {
         require(n >= 0) { "negative" }

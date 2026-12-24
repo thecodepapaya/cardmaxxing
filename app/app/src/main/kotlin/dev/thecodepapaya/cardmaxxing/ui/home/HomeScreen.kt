@@ -75,7 +75,8 @@ import dev.thecodepapaya.cardmaxxing.ui.design.MoneyHeadline
 import dev.thecodepapaya.cardmaxxing.ui.design.ProgressBar
 import dev.thecodepapaya.cardmaxxing.ui.design.LevelMeter
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenScaffold
-import dev.thecodepapaya.cardmaxxing.ui.design.WorkingBar
+import dev.thecodepapaya.cardmaxxing.ui.design.ReadingProgress
+import dev.thecodepapaya.cardmaxxing.ui.design.ReadingUi
 import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonLine
 import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonRow
 import dev.thecodepapaya.cardmaxxing.ui.design.TextAction
@@ -178,7 +179,7 @@ fun HomeScreen(
                 )
             }
             !state.hasInstruments -> item(key = "empty", contentType = "empty") {
-                HomeEmpty(state.readingMessages, smsOff, onTurnOnSms, onAddCard, Modifier.animateItem().padding(top = Spacing.xxl))
+                HomeEmpty(state.readingMessages, state.reading, smsOff, onTurnOnSms, onAddCard, Modifier.animateItem().padding(top = Spacing.xxl))
             }
             smsOff && !state.hasActivity && state.hasCards -> {
                 benefits(state, expanded, { expanded = it }, onOpenCard, onOpenCards, onOpenBenefits)
@@ -223,7 +224,14 @@ private fun SettingsAction(unread: Int, onOpenSettings: () -> Unit) {
 
 /** Nothing found yet: what will show here, and what the user can do about it. */
 @Composable
-private fun HomeEmpty(reading: Boolean, smsOff: Boolean, onTurnOnSms: () -> Unit, onAddCard: () -> Unit, modifier: Modifier = Modifier) {
+private fun HomeEmpty(
+    readingMessages: Boolean,
+    reading: ReadingUi?,
+    smsOff: Boolean,
+    onTurnOnSms: () -> Unit,
+    onAddCard: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     when {
         smsOff -> Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             EmptyState(
@@ -235,12 +243,12 @@ private fun HomeEmpty(reading: Boolean, smsOff: Boolean, onTurnOnSms: () -> Unit
             // Pulled up into the empty state's own bottom padding, so the two actions read as a pair.
             TextAction("Add a card", onAddCard, Modifier.offset(y = -Spacing.xl), tone = Tone.Neutral)
         }
-        reading -> Column(modifier.fillMaxWidth()) {
+        readingMessages -> Column(modifier.fillMaxWidth()) {
             EmptyState(
                 title = "Finding your cards",
                 body = "We're reading your bank messages. Your cards and spends will show\u00A0here.",
             )
-            WorkingBar(Modifier.padding(horizontal = Spacing.xxl))
+            ReadingProgress(reading, Modifier.padding(horizontal = Spacing.xxl))
         }
         else -> EmptyState(
             title = "No cards found yet",
@@ -256,7 +264,7 @@ private fun HomeEmpty(reading: Boolean, smsOff: Boolean, onTurnOnSms: () -> Unit
 
 private fun LazyListScope.spent(state: HomeUiState, onOpenSpend: () -> Unit, onOpenReview: () -> Unit) {
     val spent = state.spent ?: return
-    item(key = "spent-hero", contentType = "hero") { SpentHero(spent, state.readingMessages, onOpenSpend, onOpenReview, Modifier.animateItem()) }
+    item(key = "spent-hero", contentType = "hero") { SpentHero(spent, state.readingMessages, state.reading, onOpenSpend, onOpenReview, Modifier.animateItem()) }
 }
 
 private fun LazyListScope.smsOffNote(onTurnOnSms: () -> Unit) {
@@ -278,12 +286,19 @@ private fun LazyListScope.smsOffNote(onTurnOnSms: () -> Unit) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SpentHero(spent: SpentThisMonth, reading: Boolean, onOpenSpend: () -> Unit, onOpenReview: () -> Unit, modifier: Modifier = Modifier) {
+private fun SpentHero(
+    spent: SpentThisMonth,
+    readingMessages: Boolean,
+    reading: ReadingUi?,
+    onOpenSpend: () -> Unit,
+    onOpenReview: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(modifier.fillMaxWidth().gutter().padding(top = Spacing.xs)) {
         Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() }) {
             MoneyHeadline(label = "Spent this month", amount = spent.amount, caption = spent.caption)
         }
-        if (reading) WorkingBar(Modifier.padding(top = Spacing.md, bottom = Spacing.xs))
+        if (readingMessages) ReadingProgress(reading, Modifier.padding(top = Spacing.md, bottom = Spacing.xs))
         // Pulled back by the button's own padding, so its label lines up with the figure.
         FlowRow(Modifier.offset(x = -Spacing.md)) {
             TextAction("See where it went", onOpenSpend)

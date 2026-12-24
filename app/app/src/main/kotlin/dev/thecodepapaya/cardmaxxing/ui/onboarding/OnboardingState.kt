@@ -9,6 +9,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.indiaDate
 import dev.thecodepapaya.cardmaxxing.ui.common.Ledger
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
+import dev.thecodepapaya.cardmaxxing.ui.design.ReadingUi
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.source.BackfillProgress
@@ -148,8 +149,10 @@ data class InboxUi(
     val title: String? = null,
     val body: String? = null,
     val action: ActionUi? = null,
-    /** Waiting, with work under way or about to start: shows a moving bar, without counts. */
+    /** Waiting, with work under way or about to start: shows a bar. */
     val busy: Boolean = false,
+    /** How far reading is, under the bar; null until the messages are counted. */
+    val reading: ReadingUi? = null,
 )
 
 data class OnboardingUiState(
@@ -254,7 +257,6 @@ object OnboardingPresenter {
      * @param syncError the last first-launch download error, if no download is running; what is not yet installed
      * then counts as failed, with a retry. Its text is never shown.
      * @param found what has turned up in the user's messages so far.
-     * @param batteryLow the phone's battery is low: past messages are not read until it is charged.
      * @param loadFailed the app's data could not be read, so [progress] and [found] are not known. The intro needs neither.
      */
     fun build(
@@ -262,7 +264,6 @@ object OnboardingPresenter {
         progress: SetupProgress?,
         syncError: String? = null,
         found: Found = Found(),
-        batteryLow: Boolean = false,
         loadFailed: Boolean = false,
     ): OnboardingUiState {
         fun download(installed: Boolean?) = ProgressStep(
@@ -289,7 +290,7 @@ object OnboardingPresenter {
         val steps = listOf(catalog, formats, history)
 
         val state = when (permission) {
-            PermissionStatus.GRANTED, PermissionStatus.RECEIVE_ONLY -> setupState(permission, steps, canFinish, progress, found, batteryLow)
+            PermissionStatus.GRANTED, PermissionStatus.RECEIVE_ONLY -> setupState(permission, steps, canFinish, progress, found)
             else -> introState(permission, steps, canFinish)
         }
         return when {
@@ -347,7 +348,6 @@ object OnboardingPresenter {
         canFinish: Boolean,
         progress: SetupProgress?,
         found: Found,
-        batteryLow: Boolean,
     ): OnboardingUiState {
         val offline = steps.take(2).any { it.state == StepState.FAILED }
         val downloading = steps.take(2).any { it.state == StepState.RUNNING }
@@ -359,7 +359,7 @@ object OnboardingPresenter {
                 ActionUi("Try again", OnboardingAction.Retry),
             )
         } else null
-        val inbox = inbox(permission, progress, found, offline, downloading, batteryLow)
+        val inbox = inbox(permission, progress, found, offline, downloading)
         val missed = (progress?.backfill as? BackfillProgress.Done)?.missed ?: 0
         return OnboardingUiState(
             permission = permission,
@@ -406,7 +406,6 @@ object OnboardingPresenter {
         found: Found,
         offline: Boolean,
         downloading: Boolean,
-        batteryLow: Boolean,
     ): InboxUi {
         val backfill = progress?.backfill ?: return InboxUi(InboxKind.Loading)
         fun spending(kind: InboxKind, spend: FoundSpend, caption: String?) =
@@ -422,12 +421,13 @@ object OnboardingPresenter {
                     body = "Allow access to older messages to see past spending too.",
                     action = ActionUi("Include past spending", OnboardingAction.RequestPermission),
                 )
-                else -> waiting(waitingBody(offline, downloading, batteryLow, started = false))
+                else -> waiting(waitingBody(offline, downloading, running = false, started = false))
             }
             is BackfillProgress.Running ->
                 // An earlier month's figure would read as this month's: words only until there is one for this month.
-                if (spend != null && spend.thisMonth) spending(InboxKind.Running, spend, "so far")
-                else waiting(waitingBody(offline, downloading, batteryLow, started = backfill.processed > 0))
+                (if (spend != null && spend.thisMonth) spending(InboxKind.Running, spend, "so far")
+                else waiting(waitingBody(offline, downloading, running = true, started = backfill.processed > 0)))
+                    .copy(reading = ReadingUi.of(backfill.processed, backfill.total))
             is BackfillProgress.Done ->
                 if (spend != null) {
                     spending(InboxKind.Done, spend, null)
@@ -447,12 +447,13 @@ object OnboardingPresenter {
         }
     }
 
-    /** What the wait depends on, as something the user can act on. Reading starts only with card data and an okay battery. */
-    private fun waitingBody(offline: Boolean, downloading: Boolean, batteryLow: Boolean, started: Boolean): String = when {
+    /** What the wait depends on, as something the user can act on. Reading starts only with card data. */
+    private fun waitingBody(offline: Boolean, downloading: Boolean, running: Boolean, started: Boolean): String = when {
         started -> "Reading your bank messages. This can take a few minutes."
         offline -> "This starts as soon as the app can connect."
         downloading -> "Stay online for a minute to get started."
-        batteryLow -> "Your battery is low. Charge your phone to get started."
+        // The same words before the first count as after it, so nothing moves when the count arrives.
+        running -> "Reading your bank messages. This can take a few minutes."
         else -> "This can take a few minutes."
     }
 }

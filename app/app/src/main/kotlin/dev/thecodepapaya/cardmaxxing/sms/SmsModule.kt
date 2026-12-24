@@ -119,9 +119,13 @@ class SmsModule(
      * Inbox backfill (templates only; slow stages deferred). Needs READ_SMS. Null when no sender registry is loaded
      * yet (no catalog installed, or its snapshot failed to load): nothing was read and the caller should retry later.
      */
-    suspend fun runBackfill(shouldStop: () -> Boolean, onBatch: suspend (BackfillStats) -> Unit): BackfillStats? {
+    suspend fun runBackfill(
+        shouldStop: () -> Boolean,
+        onProgress: suspend (ImportProgress) -> Unit,
+        onBatch: suspend (BackfillStats) -> Unit,
+    ): BackfillStats? {
         senders.refresh()
-        return backfill.run(shouldStop, onBatch)
+        return backfill.run(shouldStop, onProgress, onBatch)
     }
 
     /** The charging batch: catch-up, the D54 re-parse when [reparse], slow stages for the backlog. */

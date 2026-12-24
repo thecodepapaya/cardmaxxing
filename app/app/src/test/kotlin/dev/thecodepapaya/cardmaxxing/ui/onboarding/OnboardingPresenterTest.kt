@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.onboarding
 
+import dev.thecodepapaya.cardmaxxing.ui.design.ReadingUi
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.source.BackfillProgress
 import dev.thecodepapaya.cardmaxxing.ui.source.SetupProgress
@@ -98,13 +99,25 @@ class OnboardingPresenterTest {
             assertNull(s.inbox.amount)
             assertTrue(s.inbox.busy)
         }
-        // The battery is mentioned only when it is what the wait is for.
+        // Reading no longer waits for the battery (D99), so it is never given as the reason.
         assertFalse(build(PermissionStatus.GRANTED).inbox.body!!.contains("battery"))
-        val progress = SetupProgress(true, true, BackfillProgress.NotStarted)
-        assertTrue(OnboardingPresenter.build(PermissionStatus.GRANTED, progress, batteryLow = true).inbox.body!!.contains("battery is low"))
-        val reading = SetupProgress(true, true, BackfillProgress.Running(400, null))
-        assertFalse(OnboardingPresenter.build(PermissionStatus.GRANTED, reading, batteryLow = true).inbox.body!!.contains("battery"))
+        assertFalse(build(PermissionStatus.GRANTED, backfill = BackfillProgress.Running(400, null)).inbox.body!!.contains("battery"))
         assertTrue(build(PermissionStatus.GRANTED, catalog = false).inbox.body!!.contains("online"))
+    }
+
+    @Test fun howFarReadingIsShowsWithAndWithoutAFigure() {
+        for (found in listOf(Found(), Found(thisMonth))) {
+            val s = build(PermissionStatus.GRANTED, backfill = BackfillProgress.Running(1_240, 3_800), found = found)
+            assertEquals(ReadingUi(0.32f, "Read 1,240 of 3,800 messages"), s.inbox.reading)
+            // Only a moving bar until the messages are counted.
+            assertNull(build(PermissionStatus.GRANTED, backfill = BackfillProgress.Running(0, null), found = found).inbox.reading)
+        }
+        assertNull(build(PermissionStatus.GRANTED, backfill = BackfillProgress.Done(3_800, 90, 0), found = Found(thisMonth)).inbox.reading)
+    }
+
+    @Test fun theWordsDoNotChangeWhenTheCountArrives() {
+        fun body(b: BackfillProgress) = build(PermissionStatus.GRANTED, backfill = b).inbox.body
+        assertEquals(body(BackfillProgress.Running(960, 3_960)), body(BackfillProgress.Running(0, null)))
     }
 
     @Test fun progressNotKnownYetIsLoading() {

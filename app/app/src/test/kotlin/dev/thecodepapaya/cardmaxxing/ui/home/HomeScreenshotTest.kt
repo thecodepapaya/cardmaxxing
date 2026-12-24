@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.home
 
+import dev.thecodepapaya.cardmaxxing.ui.design.ReadingUi
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenshotTest
 import android.app.Application
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -52,6 +53,21 @@ class HomeScreenshotTest : ScreenshotTest() {
     @Test fun empty() = captureVariants("home_empty") { HomeScreen(HomePreviewStates.empty()) }
 
     @Test fun reading() = captureVariants("home_reading") { HomeScreen(HomePreviewStates.reading()) }
+
+    @Test fun readingCounted() = captureVariants("home_reading_counted") { HomeScreen(HomePreviewStates.readingCounted()) }
+
+    /** Almost done, over a real total. */
+    @Test fun readingLateWithSpends() = captureVariants("home_reading_late") {
+        HomeScreen(
+            HomePreviewStates.settled().let { s ->
+                s.copy(
+                    readingMessages = true,
+                    reading = ReadingUi.of(3_720, 3_800),
+                    spent = s.spent!!.copy(caption = "So far. We're still reading your bank\u00A0messages"),
+                )
+            },
+        )
+    }
 
     /** SMS access turned off: with nothing found yet, and with cards already known. */
     @Test fun smsOffEmpty() = captureVariants("home_sms_off_empty") { HomeScreen(HomePreviewStates.empty(), smsOff = true) }

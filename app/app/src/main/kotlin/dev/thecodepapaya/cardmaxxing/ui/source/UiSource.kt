@@ -33,6 +33,7 @@ data class SetupProgress(
 
 sealed interface BackfillProgress {
     data object NotStarted : BackfillProgress
+    /** [processed] of [total] messages in the inbox; [total] is null until they are counted. */
     data class Running(val processed: Int, val total: Int?) : BackfillProgress
     /** [missed]: messages given up after repeated errors, so whatever they were about is not counted. */
     data class Done(val processed: Int, val parsed: Int, val queued: Int, val missed: Int = 0) : BackfillProgress
@@ -145,7 +146,8 @@ interface UiSource {
 
     // ---------------------------------------------------------------- sync and onboarding
     fun startFirstLaunchSync()
-    fun startBackfill()
+    /** Reads past messages; [again] when the user asks for it after it failed. */
+    fun startBackfill(again: Boolean = false)
     fun syncNow()
     suspend fun completeOnboarding()
 

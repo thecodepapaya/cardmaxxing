@@ -64,7 +64,7 @@ interface UiHooks {
     val lastSyncError: Flow<String?> get() = flowOf(null)
 
     fun startFirstLaunchSync()
-    fun startBackfill()
+    fun startBackfill(again: Boolean)
     fun syncNow()
     suspend fun completeOnboarding()
 
@@ -245,7 +245,7 @@ class RepositoryUiSource(
     override suspend fun dismissReview(id: RawSmsId) = store.dismiss(id, clock.instant())
 
     override fun startFirstLaunchSync() = hooks.startFirstLaunchSync()
-    override fun startBackfill() = hooks.startBackfill()
+    override fun startBackfill(again: Boolean) = hooks.startBackfill(again)
     override fun syncNow() = hooks.syncNow()
     override suspend fun completeOnboarding() = hooks.completeOnboarding()
 

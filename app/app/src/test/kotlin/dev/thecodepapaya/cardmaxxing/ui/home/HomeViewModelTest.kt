@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.home
 
+import dev.thecodepapaya.cardmaxxing.ui.design.ReadingUi
+import dev.thecodepapaya.cardmaxxing.ui.source.BackfillProgress
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
@@ -66,5 +68,20 @@ class HomeViewModelTest {
         assertEquals(4, vm.state.value.headline?.available)
         // Both unread messages are from this month.
         assertEquals("2 messages not counted", vm.state.value.spent?.note)
+    }
+
+    @Test fun readingProgressFollowsTheImportAndGoesAwayWithIt() = runTest(dispatcher) {
+        val source = FakeUiSource()
+        val vm = HomeViewModel(UiEnv(source, clock))
+        backgroundScope.launch(dispatcher) { vm.state.collect {} }
+        fun now(b: BackfillProgress) { source.setupProgress.value = source.setupProgress.value.copy(backfill = b) }
+        now(BackfillProgress.Running(0, null))
+        assertTrue(vm.state.value.readingMessages)
+        assertNull(vm.state.value.reading)
+        now(BackfillProgress.Running(1_240, 3_800))
+        assertEquals(ReadingUi(0.32f, "Read 1,240 of 3,800 messages"), vm.state.value.reading)
+        now(BackfillProgress.Done(3_800, 90, 0))
+        assertFalse(vm.state.value.readingMessages)
+        assertNull(vm.state.value.reading)
     }
 }

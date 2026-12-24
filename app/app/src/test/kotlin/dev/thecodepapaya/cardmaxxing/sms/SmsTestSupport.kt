@@ -264,6 +264,11 @@ class MemoryCursor : BackfillCursorStore {
     override fun setFailedRows(rows: List<FailedRow>) {
         failed = rows
     }
+    var savedProgress: ImportProgress? = null
+    override fun progress() = savedProgress
+    override fun setProgress(progress: ImportProgress?) {
+        savedProgress = progress
+    }
     override fun senderKeys() = keys
     override fun setSenderKeys(keys: Set<String>) {
         this.keys = keys
@@ -284,6 +289,12 @@ class FakeInbox(var rows: List<InboxMessage>) : InboxReader {
     override fun readBatch(afterRowId: Long, limit: Int): List<InboxMessage> {
         calls += afterRowId to limit
         return rows.filter { it.rowId > afterRowId }.sortedBy { it.rowId }.take(limit)
+    }
+
+    var counts = 0
+    override fun count(afterRowId: Long): Int {
+        counts++
+        return rows.count { it.rowId > afterRowId }
     }
 }
 

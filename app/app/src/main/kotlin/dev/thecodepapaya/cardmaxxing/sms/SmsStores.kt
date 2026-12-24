@@ -83,6 +83,11 @@ interface BackfillCursorStore {
 
     fun setStats(stats: BackfillStats)
 
+    /** How far the last run got, for showing before the next one reports; null while the inbox was never counted. */
+    fun progress(): ImportProgress?
+
+    fun setProgress(progress: ImportProgress?)
+
     /**
      * Sender keys of the registry the cursor was last advanced under, or null before the first batch. Sender keys
      * are public catalog data. When a newer catalog adds a key, rows already passed over may now be accepted, so
