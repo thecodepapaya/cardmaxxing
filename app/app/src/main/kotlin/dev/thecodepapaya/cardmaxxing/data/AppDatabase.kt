@@ -25,8 +25,9 @@ import androidx.sqlite.execSQL
         CatalogSnapshotEntity::class,
         SyncStateEntity::class,
         CategoryOverrideEntity::class,
+        LearnedSenderEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -41,6 +42,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun catalogSnapshotDao(): CatalogSnapshotDao
     abstract fun syncStateDao(): SyncStateDao
     abstract fun categoryOverrideDao(): CategoryOverrideDao
+    abstract fun learnedSenderDao(): LearnedSenderDao
 
     companion object {
         const val FILE_NAME = "cardmaxxing.db"
@@ -55,7 +57,30 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Version 3 (P34, P36): the instrument columns for cards the catalog does not list, and learned_senders. Columns
+         * are only added, each null or with a default, so no row is rewritten: ids, issuer ids (a null one too) and
+         * every other value stay as they were.
+         */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                listOf(
+                    "`bank_name` TEXT",
+                    "`card_name` TEXT",
+                    "`network` TEXT",
+                    "`unlisted` INTEGER NOT NULL DEFAULT 0",
+                    "`credit_limit` INTEGER",
+                    "`due_day_override` INTEGER",
+                    "`declined_product_ids` TEXT NOT NULL DEFAULT '[]'",
+                ).forEach { column -> connection.execSQL("ALTER TABLE `instruments` ADD COLUMN $column") }
+                connection.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `learned_senders` (`key` TEXT NOT NULL, `first_seen_at` INTEGER NOT NULL, " +
+                        "`last_seen_at` INTEGER NOT NULL, `message_count` INTEGER NOT NULL, PRIMARY KEY(`key`))",
+                )
+            }
+        }
+
         /** Every migration, in order; DatabaseFactory registers them. */
-        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
     }
 }

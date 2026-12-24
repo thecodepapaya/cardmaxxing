@@ -4,6 +4,7 @@ import androidx.room3.Dao
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
+import androidx.room3.Update
 import androidx.room3.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -28,15 +29,49 @@ interface InstrumentDao {
     @Upsert
     suspend fun upsert(entity: InstrumentEntity)
 
-    @Query("UPDATE instruments SET product_id = :productId WHERE id = :id")
+    /** Every instrument with these digits and one of [kinds], under any issuer key, archived or not (8.7 steps 2, 3). */
+    @Query("SELECT * FROM instruments WHERE last4 = :last4 AND kind IN (:kinds) ORDER BY discovered_at, id")
+    suspend fun findByDigits(kinds: List<String>, last4: String): List<InstrumentEntity>
+
+    @Query("SELECT * FROM instruments WHERE issuer_id = :issuerId ORDER BY discovered_at, id")
+    suspend fun withIssuer(issuerId: String): List<InstrumentEntity>
+
+    /** True when at least one SMS-derived event is on the instrument. */
+    @Query("SELECT EXISTS(SELECT 1 FROM events WHERE instrument_id = :id AND source = 'sms')")
+    suspend fun hasSmsEvents(id: String): Boolean
+
+    /** How many different messages gave the instrument an event. */
+    @Query("SELECT COUNT(DISTINCT raw_sms_id) FROM events WHERE instrument_id = :id AND source = 'sms'")
+    suspend fun smsMessageCount(id: String): Int
+
+    /** A product ends "my card isn't listed": unlisted is false whenever product_id is set (Instrument KDoc). */
+    @Query(
+        "UPDATE instruments SET product_id = :productId, " +
+            "unlisted = CASE WHEN :productId IS NULL THEN unlisted ELSE 0 END WHERE id = :id",
+    )
     suspend fun setProduct(id: String, productId: String?): Int
 
     @Query("UPDATE instruments SET archived = :archived WHERE id = :id")
     suspend fun setArchived(id: String, archived: Boolean): Int
 
+    /** Fails on the unique index when another row has the new identity; InstrumentMerger checks first. */
+    @Query("UPDATE instruments SET issuer_id = :issuerId WHERE id = :id")
+    suspend fun setIssuer(id: String, issuerId: String): Int
+
+    /** Plain UPDATE by id, never DELETE-and-INSERT: events reference the row. */
+    @Update
+    suspend fun update(entity: InstrumentEntity): Int
+
+    /** Only for the row a merge leaves behind, once nothing references it. */
+    @Query("DELETE FROM instruments WHERE id = :id")
+    suspend fun delete(id: String): Int
+
+    /** Nothing the user set (any field of section 3) and no event. */
     @Query(
         "DELETE FROM instruments WHERE id = :id AND product_id IS NULL AND nickname IS NULL AND card_since IS NULL " +
             "AND statement_day_override IS NULL AND archived = 0 " +
+            "AND bank_name IS NULL AND card_name IS NULL AND network IS NULL AND unlisted = 0 AND credit_limit IS NULL " +
+            "AND due_day_override IS NULL AND declined_product_ids = '[]' " +
             "AND NOT EXISTS (SELECT 1 FROM events WHERE instrument_id = :id)",
     )
     suspend fun deleteIfUnused(id: String): Int
@@ -84,6 +119,9 @@ interface ManualEntryDao {
     @Upsert
     suspend fun upsert(entity: ManualEntryEntity)
 
+    @Query("UPDATE manual_entries SET payload_json = :payloadJson WHERE id = :id")
+    suspend fun setPayload(id: String, payloadJson: String): Int
+
     @Query("DELETE FROM manual_entries WHERE id = :id")
     suspend fun delete(id: String): Int
 }
@@ -104,6 +142,13 @@ interface EventDao {
             "ORDER BY occurred_at, id",
     )
     suspend fun forInstrumentBetween(instrumentId: String, startDate: String, endDate: String): List<EventEntity>
+
+    @Query("SELECT * FROM events WHERE instrument_id = :instrumentId ORDER BY occurred_at, id")
+    suspend fun forInstrument(instrumentId: String): List<EventEntity>
+
+    /** Moves one event to another instrument; [payloadJson] is the event with the same change. Marks are kept. */
+    @Query("UPDATE events SET instrument_id = :instrumentId, payload_json = :payloadJson WHERE id = :id")
+    suspend fun setInstrument(id: String, instrumentId: String, payloadJson: String): Int
 
     @Query("SELECT * FROM events WHERE raw_sms_id = :rawSmsId ORDER BY id")
     suspend fun forRawSms(rawSmsId: String): List<EventEntity>
@@ -202,6 +247,12 @@ interface BalanceAnchorDao {
     @Query("SELECT * FROM balance_anchors ORDER BY instrument_id, kind")
     suspend fun getAll(): List<BalanceAnchorEntity>
 
+    @Query("SELECT * FROM balance_anchors WHERE instrument_id = :instrumentId ORDER BY kind")
+    suspend fun forInstrument(instrumentId: String): List<BalanceAnchorEntity>
+
+    @Query("DELETE FROM balance_anchors WHERE instrument_id = :instrumentId")
+    suspend fun deleteForInstrument(instrumentId: String): Int
+
     @Query("DELETE FROM balance_anchors")
     suspend fun deleteAll()
 
@@ -222,6 +273,9 @@ interface BillingCycleEstimateDao {
 
     @Upsert
     suspend fun upsertAll(entities: List<BillingCycleEstimateEntity>)
+
+    @Query("DELETE FROM billing_cycle_estimates WHERE instrument_id = :instrumentId")
+    suspend fun deleteForInstrument(instrumentId: String): Int
 
     @Query("DELETE FROM billing_cycle_estimates")
     suspend fun deleteAll()
@@ -276,4 +330,24 @@ interface CategoryOverrideDao {
 
     @Query("DELETE FROM category_overrides WHERE merchant_key = :merchantKey")
     suspend fun delete(merchantKey: String): Int
+}
+
+@Dao
+interface LearnedSenderDao {
+    @Query("SELECT `key` FROM learned_senders ORDER BY `key`")
+    suspend fun keys(): List<String>
+
+    @Query("SELECT * FROM learned_senders ORDER BY `key`")
+    suspend fun getAll(): List<LearnedSenderEntity>
+
+    /** Returns -1 when the key is already there. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(entity: LearnedSenderEntity): Long
+
+    /** One more message; the first and last times only ever widen, whatever order messages are read in. */
+    @Query(
+        "UPDATE learned_senders SET message_count = message_count + 1, " +
+            "first_seen_at = MIN(first_seen_at, :seenAt), last_seen_at = MAX(last_seen_at, :seenAt) WHERE `key` = :key",
+    )
+    suspend fun countMessage(key: String, seenAt: Long): Int
 }

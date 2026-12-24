@@ -27,6 +27,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.indiaDate
@@ -35,6 +36,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -76,6 +79,13 @@ fun Instrument.toEntity(): InstrumentEntity = InstrumentEntity(
     cardSince = cardSince?.toDb(),
     statementDayOverride = statementDayOverride,
     archived = archived,
+    bankName = bankName,
+    cardName = cardName,
+    network = network?.let { Network.serializer().dbName(it) },
+    unlisted = unlisted,
+    creditLimit = creditLimit?.value,
+    dueDayOverride = dueDayOverride,
+    declinedProductIds = CoreJson.encodeToString(ProductIdList, declinedProductIds),
 )
 
 fun InstrumentEntity.toModel(): Instrument = Instrument(
@@ -90,7 +100,17 @@ fun InstrumentEntity.toModel(): Instrument = Instrument(
     cardSince = cardSince?.toLocalDate(),
     statementDayOverride = statementDayOverride,
     archived = archived,
+    bankName = bankName,
+    cardName = cardName,
+    network = network?.let { Network.serializer().fromDb(it) },
+    unlisted = unlisted,
+    creditLimit = creditLimit?.let(::Paise),
+    dueDayOverride = dueDayOverride,
+    declinedProductIds = CoreJson.decodeFromString(ProductIdList, declinedProductIds),
 )
+
+/** The declined_product_ids column: a JSON array of catalog product ids. */
+private val ProductIdList = ListSerializer(String.serializer())
 
 // ------------------------------------------------------------------ raw SMS
 

@@ -166,25 +166,21 @@ class CategoryOverrideRepositoryTest {
     fun version1DatabasesMigrateWithTheirDataKept() = runBlocking {
         val file = File.createTempFile("cardmaxxing-migration", ".db").also { it.delete() }
         try {
-            fun build(migrate: Boolean) = Room.databaseBuilder(ContextWrapper(null), AppDatabase::class.java, file.absolutePath)
-                .setDriver(BundledSQLiteDriver())
-                .setQueryCoroutineContext(Dispatchers.IO)
-                .apply { if (migrate) addMigrations(*AppDatabase.MIGRATIONS) }
-                .build()
-
-            // Make a version 1 file: today's schema without the new table, user_version 1.
-            build(migrate = false).also { v2 ->
-                DataModule(v2).syncState.setCatalogVersion(42)
-                v2.close()
-            }
+            // Make a version 1 file: the released schema (SchemaV2) without the table version 2 added, user_version 1.
             BundledSQLiteDriver().open(file.absolutePath).also { c ->
+                SchemaV2.STATEMENTS.forEach { c.execSQL(it) }
+                c.execSQL("INSERT INTO sync_state (`key`, value) VALUES ('catalog_version', '42')")
                 c.execSQL("DROP TABLE category_overrides")
                 c.execSQL("PRAGMA user_version = 1")
                 c.close()
             }
 
             // Room validates the migrated schema against the entities, so a wrong CREATE statement fails here.
-            val migrated = build(migrate = true)
+            val migrated = Room.databaseBuilder(ContextWrapper(null), AppDatabase::class.java, file.absolutePath)
+                .setDriver(BundledSQLiteDriver())
+                .setQueryCoroutineContext(Dispatchers.IO)
+                .addMigrations(*AppDatabase.MIGRATIONS)
+                .build()
             val m = DataModule(migrated)
             assertEquals(42L, m.syncState.catalogVersion())
             CategoryOverrideRepository(migrated, scope, clock).save(CategoryOverride(kettle, "dining"))

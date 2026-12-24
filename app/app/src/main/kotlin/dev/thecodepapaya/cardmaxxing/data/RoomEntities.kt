@@ -26,6 +26,25 @@ data class InstrumentEntity(
     @ColumnInfo(name = "card_since") val cardSince: String?,
     @ColumnInfo(name = "statement_day_override") val statementDayOverride: Int?,
     val archived: Boolean,
+    @ColumnInfo(name = "bank_name") val bankName: String? = null,
+    @ColumnInfo(name = "card_name") val cardName: String? = null,
+    /** Network @SerialName string, or null. */
+    val network: String? = null,
+    @ColumnInfo(defaultValue = "0") val unlisted: Boolean = false,
+    @ColumnInfo(name = "credit_limit") val creditLimit: Long? = null,
+    @ColumnInfo(name = "due_day_override") val dueDayOverride: Int? = null,
+    /** JSON array of catalog product ids (CoreJson). */
+    @ColumnInfo(name = "declined_product_ids", defaultValue = "[]") val declinedProductIds: String = "[]",
+)
+
+/** PHONE STATE. A sender the admission gate let in (8.5). Holds no message text. Survives a rebuild. */
+@Entity(tableName = "learned_senders")
+data class LearnedSenderEntity(
+    /** Normalised sender id (template-format.md 5.1). */
+    @PrimaryKey val key: String,
+    @ColumnInfo(name = "first_seen_at") val firstSeenAt: Long,
+    @ColumnInfo(name = "last_seen_at") val lastSeenAt: Long,
+    @ColumnInfo(name = "message_count") val messageCount: Int,
 )
 
 /** SOURCE OF TRUTH. RawSms (D21). */

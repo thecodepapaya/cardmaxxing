@@ -20,6 +20,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.ManualEntry
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
@@ -63,6 +64,41 @@ class InstrumentRepository(private val db: AppDatabase) {
     }
 
     suspend fun setArchived(id: InstrumentId, archived: Boolean): Boolean = dao.setArchived(id.value, archived) == 1
+
+    /**
+     * Reads, changes and writes one instrument in one transaction, so two edits never lose each other's fields.
+     * [change] must keep the id and the identity (issuer key, kind, digits); an issuer key changes only through
+     * [InstrumentMerger]. Returns the stored result, or null when no such instrument exists.
+     */
+    suspend fun update(id: InstrumentId, change: (Instrument) -> Instrument): Instrument? = db.withWriteTransaction {
+        val current = dao.get(id.value)?.toModel() ?: return@withWriteTransaction null
+        val changed = change(current)
+        require(changed.id == current.id && changed.issuerId == current.issuerId && changed.kind == current.kind && changed.last4 == current.last4) {
+            "update must keep the instrument's id and identity"
+        }
+        if (changed != current) dao.update(changed.toEntity())
+        changed
+    }
+
+    /**
+     * Every instrument with these digits and one of [kinds], under any issuer key, archived or not, oldest first
+     * (phone-data-model.md 8.7, steps 2 and 3). The caller applies the step's own conditions.
+     */
+    suspend fun findByDigits(kinds: Set<InstrumentKind>, last4: String): List<Instrument> =
+        if (kinds.isEmpty()) emptyList() else dao.findByDigits(kinds.map { InstrumentKind.serializer().dbName(it) }, last4).map { it.toModel() }
+
+    /** Every instrument under one issuer key, oldest first. */
+    suspend fun withIssuer(issuerId: String): List<Instrument> = dao.withIssuer(issuerId).map { it.toModel() }
+
+    /** True when at least one SMS-derived event is on the instrument. */
+    suspend fun hasSmsEvents(id: InstrumentId): Boolean = dao.hasSmsEvents(id.value)
+
+    /** How many different messages gave the instrument an event (8.7 step 5: fewer than two is not "the only card" yet). */
+    suspend fun smsMessageCount(id: InstrumentId): Int = dao.smsMessageCount(id.value)
+
+    /** 8.7: the issuer key is local, or the card was added by hand and no message has reached it yet. */
+    suspend fun isSoft(instrument: Instrument): Boolean =
+        IssuerKeys.isLocal(instrument.issuerId) || (instrument.discoveredFrom == null && !hasSmsEvents(instrument.id))
 
     /** Deletes an instrument that has no events and that the user has not changed. False when it was kept or unknown. */
     suspend fun deleteIfUnused(id: InstrumentId): Boolean = dao.deleteIfUnused(id.value) == 1

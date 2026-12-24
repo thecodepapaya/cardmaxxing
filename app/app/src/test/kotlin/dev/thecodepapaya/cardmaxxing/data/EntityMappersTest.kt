@@ -14,6 +14,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.ManualEntry
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
@@ -27,6 +28,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.template.FieldSpec
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateOriginKind
@@ -64,6 +66,30 @@ class EntityMappersTest {
         assertEquals("2024-02-29", e.cardSince)
         assertEquals(t0.toEpochMilli(), e.discoveredAt)
         assertEquals(i, e.toModel())
+        // Nothing of P36 set: the columns hold what the migration's defaults give an old row.
+        assertEquals(InstrumentEntity(e.id, e.kind, e.issuerId, e.last4, e.productId, e.nickname, e.discoveredAt, e.discoveredFrom, e.cardSince, e.statementDayOverride, e.archived), e)
+        assertEquals("[]", e.declinedProductIds)
+    }
+
+    @Test
+    fun instrumentRoundTripWithEverythingTheUserCanType() {
+        val i = Instrument(
+            InstrumentId("inst-2"), InstrumentKind.CREDIT_CARD, IssuerKeys.forTypedBank("Meridian Bank"), "0042", null, null,
+            t0, null, null, null, false,
+            bankName = "Meridian Bank", cardName = "Signature \"Plus\"", network = Network.RUPAY, unlisted = true,
+            creditLimit = Paise(25_000_000), dueDayOverride = 31, declinedProductIds = listOf("meridian-one", "meridian, two", "q\"uote"),
+        )
+        val e = i.toEntity()
+        assertEquals("user:meridian-bank", e.issuerId)
+        assertEquals("rupay", e.network)
+        assertEquals(true, e.unlisted)
+        assertEquals(25_000_000L, e.creditLimit)
+        assertEquals(31, e.dueDayOverride)
+        assertEquals("""["meridian-one","meridian, two","q\"uote"]""", e.declinedProductIds)
+        assertEquals(i, e.toModel())
+        Network.entries.forEach { n -> assertEquals(n, i.copy(network = n).toEntity().toModel().network) }
+        val sender = i.copy(issuerId = IssuerKeys.forSender("ZZTEST"), kind = InstrumentKind.DEBIT_CARD, creditLimit = null)
+        assertEquals(sender, sender.toEntity().toModel())
     }
 
     @Test
