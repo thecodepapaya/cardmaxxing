@@ -7,7 +7,6 @@ import psycopg
 import pytest
 
 from scraper.core.fakes import FakeLLMClient
-from scraper.core.llm import LLMError
 from scraper.core.models import summarise_result
 from scraper.extract import extract_documents
 from scraper.extract.prompt import REPLY_SCHEMA, SCHEMA_NAME
@@ -319,19 +318,6 @@ def test_large_document_is_chunked(catalog, make_pdf):
     # FEES cites page 2 but the fee text is on page 3 of this document.
     [row] = facts_rows(catalog.conn, catalog.run.id)
     assert row["citation_verified"] is False
-
-
-def test_model_failure_rolls_back_the_stage(catalog, make_pdf):
-    doc = catalog.add_document(make_pdf(*MITC_PAGES))
-    llm = FakeLLMClient(replies=[LLMError("provider down", status=503)])
-    with pytest.raises(LLMError):
-        extract_documents(catalog.conn, catalog.run, [doc], llm=llm)
-    n = catalog.conn.execute(
-        "SELECT (SELECT count(*) FROM raw_document_pages) + (SELECT count(*) FROM extracted_facts)"
-        " AS n"
-    ).fetchone()["n"]
-    catalog.conn.rollback()
-    assert n == 0
 
 
 def test_malformed_reply_is_ignored(catalog, make_pdf):

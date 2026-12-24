@@ -1,6 +1,10 @@
 """Reconcile stage (server-interfaces.md 4.3 and 4.4).
 
-For each ``staging`` fact of the run, in id order:
+Works on every unreviewed ``staging`` fact, in id order. Those are tonight's
+facts, plus any left by an earlier run that stopped between extract and publish.
+A leftover fact from a document that is no longer its source's current one
+(``sources.last_sha256``) is ``rejected`` first, ``status_reason =
+'document_superseded'``, so it cannot compete with the newer document. Then:
 
 0. status_reason carries ``unknown_category: ...`` (the document names a spend
    category no spend_categories key fits, D86) -> ``conflict``
@@ -12,7 +16,7 @@ For each ``staging`` fact of the run, in id order:
 1. citation not verified -> ``conflict`` (``citation_not_found``).
 2. same value and same dates as the published fact covering that period ->
    ``rejected`` with ``status_reason = 'unchanged'``.
-3. another staging fact of this run for the same entity, field and an
+3. another of these staging facts for the same entity, field and an
    overlapping period disagrees: same tier -> both ``conflict``
    (``same_tier_disagrees``); different tiers -> the lower-authority one
    (higher tier number) becomes ``conflict`` (``lower_tier_disagrees``).
@@ -131,7 +135,7 @@ def decide(
     published: dict[tuple[str, str, str], list[ExtractedFactRow]],
     night: date,
 ) -> dict[int, Verdict]:
-    """Pure decision logic for one run's staging facts (in id order)."""
+    """Pure decision logic for the staging facts (in id order)."""
     verdicts: dict[int, Verdict] = {}
 
     # Steps 0, 1 and 2.
@@ -157,7 +161,7 @@ def decide(
         if is_unchanged(f, p):
             verdicts[f.id] = Verdict("rejected", reason="unchanged")
 
-    # Step 3: disagreement between this run's own facts.
+    # Step 3: disagreement between the staging facts themselves.
     live = [f for f in facts if f.id not in verdicts]
     for i, a in enumerate(live):
         for b in live[i + 1 :]:
@@ -219,16 +223,23 @@ def decide(
 
 
 def reconcile(conn: psycopg.Connection, run: Run) -> ReconcileResult:
-    """Classify this run's staging facts. One transaction; idempotent per run."""
+    """Classify the staging facts of this and earlier runs. One transaction; idempotent."""
     auto = conflicts = unchanged = 0
     with transaction(conn):
+        conn.execute(
+            "UPDATE extracted_facts f"
+            " SET status = 'rejected', status_reason = 'document_superseded'"
+            " FROM sources s"
+            " WHERE s.id = f.source_id AND f.status = 'staging' AND f.review_decision IS NULL"
+            " AND f.run_id <> %s AND s.last_sha256 <> f.citation_document_sha256",
+            (run.id,),
+        )
         facts = fetch_all(
             conn,
             ExtractedFactRow,
             f"SELECT {FACT_COLUMNS} FROM extracted_facts"
-            " WHERE run_id = %s AND status = 'staging' AND review_decision IS NULL"
+            " WHERE status = 'staging' AND review_decision IS NULL"
             " ORDER BY id FOR UPDATE",
-            (run.id,),
         )
         published: dict[tuple[str, str, str], list[ExtractedFactRow]] = {}
         for key in {_key(f) for f in facts}:

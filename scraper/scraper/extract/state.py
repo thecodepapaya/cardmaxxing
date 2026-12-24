@@ -1,0 +1,109 @@
+"""Extraction state per document (document_extractions, migration 0004).
+
+A document is pending when it is the current document of an active tier 1-3
+source (``sources.last_sha256``) and has not been extracted: it has no row, or a
+``failed`` row with fewer than MAX_ATTEMPTS counted attempts. Which run fetched
+it does not matter, so a failed or interrupted extract resumes on the next run.
+"""
+
+from __future__ import annotations
+
+import psycopg
+
+from scraper.core.db import end_read
+from scraper.core.models import ChangedDocument, Run
+
+# After this many counted failures a document is left alone until its content
+# changes (which gives it a new hash, and so a new row).
+MAX_ATTEMPTS = 3
+MAX_ERROR_CHARS = 500
+
+
+def pending_documents(
+    conn: psycopg.Connection, *, max_attempts: int = MAX_ATTEMPTS
+) -> list[ChangedDocument]:
+    """Documents still to be extracted, most authoritative tier first."""
+    rows = conn.execute(
+        """
+        SELECT s.id, s.last_sha256, s.tier
+          FROM sources s
+          JOIN raw_documents d ON d.sha256 = s.last_sha256
+          LEFT JOIN document_extractions e
+                 ON e.source_id = s.id AND e.document_sha256 = s.last_sha256
+         WHERE s.active AND s.tier BETWEEN 1 AND 3
+           AND (e.source_id IS NULL OR (e.status = 'failed' AND e.attempts < %s))
+         ORDER BY s.tier, s.id
+        """,
+        (max_attempts,),
+    ).fetchall()
+    end_read(conn)
+    return [ChangedDocument(r["id"], r["last_sha256"], r["tier"]) for r in rows]
+
+
+def given_up_count(conn: psycopg.Connection, *, max_attempts: int = MAX_ATTEMPTS) -> int:
+    """Current documents that reached the attempt limit."""
+    row = conn.execute(
+        """
+        SELECT count(*) AS n
+          FROM sources s
+          JOIN document_extractions e
+            ON e.source_id = s.id AND e.document_sha256 = s.last_sha256
+         WHERE s.active AND s.tier BETWEEN 1 AND 3 AND e.status = 'failed' AND e.attempts >= %s
+        """,
+        (max_attempts,),
+    ).fetchone()
+    end_read(conn)
+    return row["n"]
+
+
+def is_extracted(conn: psycopg.Connection, doc: ChangedDocument) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM document_extractions"
+        " WHERE source_id = %s AND document_sha256 = %s AND status = 'succeeded'",
+        (doc.source_id, doc.sha256),
+    ).fetchone()
+    return row is not None
+
+
+def record(
+    conn: psycopg.Connection,
+    run: Run,
+    doc: ChangedDocument,
+    status: str,
+    *,
+    error: str | None = None,
+    counts: bool = True,
+) -> None:
+    """Write the outcome of one attempt. The caller owns the transaction.
+
+    ``counts`` False records the error without using up an attempt.
+    """
+    conn.execute(
+        """
+        INSERT INTO document_extractions
+            (source_id, document_sha256, status, attempts, last_run_id, last_error)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        ON CONFLICT (source_id, document_sha256) DO UPDATE
+           SET status = EXCLUDED.status,
+               attempts = document_extractions.attempts + EXCLUDED.attempts,
+               last_run_id = EXCLUDED.last_run_id,
+               last_error = EXCLUDED.last_error
+        """,
+        (
+            doc.source_id,
+            doc.sha256,
+            status,
+            int(counts),
+            run.id,
+            None if error is None else error.replace("\x00", "")[:MAX_ERROR_CHARS],
+        ),
+    )
+
+
+def refund_attempt(conn: psycopg.Connection, doc: ChangedDocument) -> None:
+    """Take back one counted attempt: the failure was the provider's, not the document's."""
+    conn.execute(
+        "UPDATE document_extractions SET attempts = greatest(attempts - 1, 0)"
+        " WHERE source_id = %s AND document_sha256 = %s",
+        (doc.source_id, doc.sha256),
+    )

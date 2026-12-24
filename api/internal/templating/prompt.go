@@ -146,7 +146,7 @@ func buildRequest(senderID, text string, hint *string) platform.ChatRequest {
 		},
 		SchemaName:  schemaName,
 		JSONSchema:  outputSchema,
-		MaxTokens:   1200,
+		MaxTokens:   8000, // the model reasons by default and reasoning counts against this limit
 		Temperature: 0,
 	}
 }

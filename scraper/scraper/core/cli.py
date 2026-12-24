@@ -14,7 +14,8 @@ Commands (server-interfaces.md 4.3):
 Stage packages are imported lazily inside each command, so a broken or
 missing stage only breaks the commands that need it.
 
-Exit codes: 0 success, 1 a stage or command failed, 2 bad configuration or usage.
+Exit codes: 0 success, 1 a stage or command failed, 2 bad configuration or usage,
+3 partial: every stage ran, but extract left documents for the next run.
 """
 
 from __future__ import annotations
@@ -35,8 +36,8 @@ from scraper.core.config import ConfigError, Settings, load_settings
 from scraper.core.db import SchemaNotReady, connect, require_schema
 from scraper.core.keys import generate_key_pair, load_signing_key
 from scraper.core.log import configure_logging, get_logger
-from scraper.core.models import ChangedDocument, FetchResult, Run, summarise_result
-from scraper.core.runs import changed_documents_for_run, finish_run, night_of, start_run
+from scraper.core.models import Run, summarise_result
+from scraper.core.runs import finish_run, night_of, start_run
 
 log = get_logger(__name__)
 
@@ -44,19 +45,19 @@ PIPELINE: tuple[str, ...] = ("fetch", "extract", "reconcile", "publish", "lounge
 NEEDS_LLM = frozenset({"extract"})
 NEEDS_SIGNING_KEY = frozenset({"snapshot"})
 HTTP_TIMEOUT_S = 60.0
-# The newest migration the stages rely on (fetch writes sources.last_text_sha256).
-REQUIRED_MIGRATION = "0002_sources_text_hash"
+EXIT_PARTIAL = 3
+# The newest migration the stages rely on (extract writes document_extractions).
+REQUIRED_MIGRATION = "0004_document_extractions"
 
 
 @dataclass
 class StageContext:
-    """What a stage runner gets. `changed` is filled by fetch for extract."""
+    """What a stage runner gets."""
 
     conn: psycopg.Connection
     run: Run
     settings: Settings
     now: datetime
-    changed: list[ChangedDocument] | None = None
     extras: dict[str, Any] = field(default_factory=dict)
 
 
@@ -74,21 +75,17 @@ def _run_fetch(ctx: StageContext) -> Any:
         timeout=HTTP_TIMEOUT_S,
         follow_redirects=True,
     ) as http:
-        result = mod.fetch_sources(ctx.conn, ctx.run, http=http, now=ctx.now)
-    if isinstance(result, FetchResult) or hasattr(result, "changed"):
-        ctx.changed = list(result.changed)
-    return result
+        return mod.fetch_sources(ctx.conn, ctx.run, http=http, now=ctx.now)
 
 
 def _run_extract(ctx: StageContext) -> Any:
     from scraper.core.llm import OpenRouterClient
 
     mod = _stage_module("extract")
-    changed = (
-        ctx.changed if ctx.changed is not None else changed_documents_for_run(ctx.conn, ctx.run)
-    )
+    # Every document still to be extracted, whichever run fetched it.
+    pending = mod.pending_documents(ctx.conn)
     with OpenRouterClient(ctx.settings) as llm:
-        return mod.extract_documents(ctx.conn, ctx.run, changed, llm=llm)
+        return mod.extract_documents(ctx.conn, ctx.run, pending, llm=llm)
 
 
 def _run_reconcile(ctx: StageContext) -> Any:
@@ -132,17 +129,20 @@ def run_stages(
     *,
     now: datetime,
     stages: Mapping[str, StageRunner] = DEFAULT_STAGES,
-) -> tuple[Run, dict[str, Any]]:
+) -> tuple[Run, dict[str, Any], str | None]:
     """Run `names` in order inside tonight's run record.
 
     Opens (or reopens) the pipeline_runs row for night_of(now), runs each stage,
-    then closes the row as succeeded, or as failed at the first stage that
-    raises (later stages do not run). Stats hold one summary per stage that ran.
+    then closes the row: failed at the first stage that raises (later stages do
+    not run), partial when a stage's result has a ``partial_reason`` (later
+    stages do run), else succeeded. Stats hold one summary per stage that ran.
+    Returns the run, the stats and the partial reason, None when complete.
     Raises StageFailed after recording the failure.
     """
     run = start_run(conn, night_of(now))
     ctx = StageContext(conn=conn, run=run, settings=settings, now=now)
     stats: dict[str, Any] = {}
+    partial: list[str] = []
     log.info(
         "run.start",
         extra={"run_id": run.id, "night": run.run_date.isoformat(), "stages": list(names)},
@@ -162,6 +162,9 @@ def run_stages(
             raise StageFailed(name, exc) from exc
         summary = summarise_result(result)
         stats[name] = summary if summary is not None else {"skipped": True}
+        if reason := getattr(result, "partial_reason", None):
+            partial.append(f"{name}: {reason}")
+            log.warning("stage.partial", extra={"run_id": run.id, "stage": name, "reason": reason})
         log.info(
             "stage.done",
             extra={
@@ -171,9 +174,11 @@ def run_stages(
                 "seconds": round((datetime.now(UTC) - started).total_seconds(), 3),
             },
         )
-    finish_run(conn, run, status="succeeded", stats=stats)
-    log.info("run.done", extra={"run_id": run.id, "stats": stats})
-    return run, stats
+    status = "partial" if partial else "succeeded"
+    error = "; ".join(partial)[:2000] or None
+    finish_run(conn, run, status=status, stats=stats, error=error)
+    log.info("run.done", extra={"run_id": run.id, "status": status, "stats": stats})
+    return run, stats, error
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -244,17 +249,26 @@ def main(
             return _rollback(conn, settings, args.to_version, args.reason, clock(), out)
 
         try:
-            run, stats = run_stages(
+            run, stats, partial = run_stages(
                 conn, settings, names, now=clock(), stages=stages or DEFAULT_STAGES
             )
         except StageFailed:
             return 1
         print(
             json.dumps(
-                {"run_id": run.id, "night": run.run_date.isoformat(), "stats": stats}, default=str
+                {
+                    "run_id": run.id,
+                    "night": run.run_date.isoformat(),
+                    "status": "partial" if partial else "succeeded",
+                    "stats": stats,
+                },
+                default=str,
             ),
             file=out,
         )
+        if partial:
+            print(f"scraper: run PARTIAL: {partial}", file=sys.stderr)
+            return EXIT_PARTIAL
         return 0
     finally:
         conn.close()

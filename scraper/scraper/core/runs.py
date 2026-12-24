@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 
 from scraper.core.db import Jsonb, end_read, fetch_one, transaction
-from scraper.core.models import ChangedDocument, PipelineRunRow, Run
+from scraper.core.models import PipelineRunRow, Run
 
 INDIA = ZoneInfo("Asia/Kolkata")
 
@@ -49,12 +49,12 @@ def finish_run(
     conn: psycopg.Connection,
     run: Run,
     *,
-    status: Literal["succeeded", "failed"],
+    status: Literal["succeeded", "partial", "failed"],
     stats: dict[str, Any],
     error: str | None = None,
 ) -> None:
     """Close the run. `stats` is merged (top-level keys) into the stored stats."""
-    if status not in ("succeeded", "failed"):
+    if status not in ("succeeded", "partial", "failed"):
         raise ValueError(f"invalid final status {status!r}")
     with transaction(conn), conn.cursor() as cur:
         cur.execute(
@@ -79,34 +79,6 @@ def get_run_row(conn: psycopg.Connection, run: Run) -> PipelineRunRow | None:
     )
     end_read(conn)
     return row
-
-
-def changed_documents_for_run(conn: psycopg.Connection, run: Run) -> list[ChangedDocument]:
-    """Documents the fetch stage recorded as `new` for this run, tiers 1 to 3.
-
-    Lets `scraper extract` run on its own after an earlier `scraper fetch`.
-    """
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT sf.source_id, sf.document_sha256, s.tier
-              FROM source_fetches sf
-              JOIN sources s ON s.id = sf.source_id
-             WHERE sf.run_id = %s AND sf.outcome = 'new' AND s.tier BETWEEN 1 AND 3
-             ORDER BY sf.source_id
-            """,
-            (run.id,),
-        )
-        rows = cur.fetchall()
-    end_read(conn)
-    return [
-        ChangedDocument(
-            source_id=_get(r, "source_id", 0),
-            sha256=_get(r, "document_sha256", 1),
-            tier=_get(r, "tier", 2),
-        )
-        for r in rows
-    ]
 
 
 def _get(row: Any, key: str, index: int) -> Any:

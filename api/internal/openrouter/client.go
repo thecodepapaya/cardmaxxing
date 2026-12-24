@@ -84,9 +84,17 @@ type wireResponseFormat struct {
 type wireRequest struct {
 	Model          string              `json:"model"`
 	Messages       []wireMessage       `json:"messages"`
-	Temperature    float64             `json:"temperature"`
+	Temperature    float64             `json:"temperature,omitempty"` // 0 means not sent
 	MaxTokens      int                 `json:"max_tokens,omitempty"`
 	ResponseFormat *wireResponseFormat `json:"response_format,omitempty"`
+	Provider       *wireProvider       `json:"provider,omitempty"`
+}
+
+// wireProvider: with RequireParameters, OpenRouter routes only to endpoints
+// that support every parameter sent, and answers 404 when there is none.
+// Without it, unsupported parameters are silently ignored.
+type wireProvider struct {
+	RequireParameters bool `json:"require_parameters"`
 }
 
 type wireError struct {
@@ -131,6 +139,11 @@ type attemptError struct {
 // Transport errors, 408, 429 and 5xx are retried and, when tries run out,
 // reported as platform.ErrLLMUnavailable. 401, 402 and 403 also map to
 // ErrLLMUnavailable (the provider cannot be used), without retry.
+//
+// A zero Temperature is not sent: no endpoint of the GPT-6 models supports the
+// parameter. A request with a schema sets provider.require_parameters, so the
+// schema is never silently dropped; every other parameter sent must then be in
+// the model's supported_parameters.
 func (c *Client) Chat(ctx context.Context, req platform.ChatRequest) (platform.ChatResponse, error) {
 	body, err := c.encode(req)
 	if err != nil {
@@ -186,6 +199,7 @@ func (c *Client) encode(req platform.ChatRequest) ([]byte, error) {
 			Type:       "json_schema",
 			JSONSchema: &wireJSONSchema{Name: name, Strict: true, Schema: req.JSONSchema},
 		}
+		wr.Provider = &wireProvider{RequireParameters: true}
 	}
 	return json.Marshal(wr)
 }

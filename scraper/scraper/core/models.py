@@ -130,7 +130,8 @@ def summarise_result(result: Any) -> Any:
 
 FactStatus = Literal["staging", "published", "conflict", "rejected", "superseded"]
 FetchOutcome = Literal["new", "unchanged", "error", "skipped"]
-RunStatus = Literal["running", "succeeded", "failed"]
+RunStatus = Literal["running", "succeeded", "partial", "failed"]
+ExtractionStatus = Literal["succeeded", "unreadable", "failed"]
 ConflictKind = Literal[
     "lower_tier_disagrees",
     "same_tier_disagrees",
@@ -271,6 +272,18 @@ class SourceFetchRow:
     http_status: int | None
     document_sha256: str | None
     error: str | None
+
+
+@dataclass(frozen=True)
+class DocumentExtractionRow:
+    source_id: int
+    document_sha256: str
+    status: ExtractionStatus
+    attempts: int
+    last_run_id: int | None
+    last_error: str | None
+    created_at: datetime
+    updated_at: datetime
 
 
 @dataclass(frozen=True)
@@ -436,6 +449,7 @@ ROW_MODELS: dict[str, type] = {
     "raw_document_pages": RawDocumentPageRow,
     "pipeline_runs": PipelineRunRow,
     "source_fetches": SourceFetchRow,
+    "document_extractions": DocumentExtractionRow,
     "extracted_facts": ExtractedFactRow,
     "conflicts": ConflictRow,
     "lounge_aliases": LoungeAliasRow,

@@ -2,7 +2,12 @@
 
 Every call asks for JSON-schema structured output (``response_format`` of type
 ``json_schema`` with ``strict: true``) and sets ``provider.require_parameters``
-so OpenRouter only routes to endpoints that honour the schema.
+so OpenRouter only routes to endpoints that honour the schema. That setting
+covers every parameter sent: one that no endpoint of the model supports turns
+the whole request into HTTP 404 "No endpoints found that can handle the
+requested parameters". So the body holds only what the model's endpoints list in
+``supported_parameters`` (https://openrouter.ai/api/v1/models/<id>/endpoints);
+in particular no ``temperature``, which the GPT-6 models do not take.
 
 Tests never reach the network: inject ``FakeLLMClient`` (scraper.core.fakes)
 where a stage takes an ``LLMClient``, or give ``OpenRouterClient`` an
@@ -16,7 +21,7 @@ import random
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 import httpx
 
@@ -26,6 +31,15 @@ from scraper.core.log import get_logger
 log = get_logger(__name__)
 
 RETRYABLE_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
+# Bad key, no credit, not allowed, no such model or no endpoint for the request:
+# the next request would fail the same way.
+STOP_STATUS = frozenset({401, 402, 403, 404})
+# 403s about this one input rather than the account (OpenRouter error_type).
+CONTENT_ERROR_TYPES = frozenset({"content_policy_violation", "refusal"})
+
+# A failure's reach. "stop": every request would fail. "outage": the provider is
+# unavailable for now. "input": this request is the problem, others may work.
+Scope = Literal["stop", "outage", "input"]
 
 
 @dataclass(frozen=True)
@@ -46,10 +60,35 @@ class LLMClient(Protocol):
 class LLMError(RuntimeError):
     """The model call failed for good (after retries, or a non-retryable error)."""
 
-    def __init__(self, message: str, *, status: int | None = None, retryable: bool = False):
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: int | None = None,
+        retryable: bool = False,
+        scope: Scope | None = None,
+        cut_off: bool = False,
+        timed_out: bool = False,
+    ):
         super().__init__(message)
         self.status = status
         self.retryable = retryable
+        self.cut_off = cut_off  # the reply hit the output token limit
+        self.timed_out = timed_out
+        self.scope: Scope = scope or _scope_of(status, retryable)
+
+    @property
+    def answered(self) -> bool:
+        """The model did reply (or refused this input), so the provider is working."""
+        return self.scope == "input" and (self.status or 0) in (200, 403)
+
+
+def _scope_of(status: int | None, retryable: bool) -> Scope:
+    if status is None:
+        return "outage" if retryable else "stop"
+    if status in STOP_STATUS:
+        return "stop"
+    return "outage" if status in RETRYABLE_STATUS else "input"
 
 
 class OpenRouterClient:
@@ -57,7 +96,11 @@ class OpenRouterClient:
 
     Retries transport errors, HTTP 408/409/425/429/5xx, error bodies with such a
     code, and replies that are not valid JSON objects, with exponential backoff
-    and jitter (honouring ``Retry-After`` up to ``max_backoff``).
+    and jitter (honouring ``Retry-After`` up to ``max_backoff``). A read timeout is
+    retried once only: the provider may bill the abandoned reply.
+
+    ``max_tokens`` covers reasoning and reply together. A reply cut off at that
+    limit is asked for once more with ``cutoff_max_tokens``.
     """
 
     def __init__(
@@ -68,8 +111,11 @@ class OpenRouterClient:
         max_attempts: int = 4,
         base_backoff: float = 1.0,
         max_backoff: float = 30.0,
-        timeout: float = 120.0,
-        temperature: float = 0.0,
+        timeout: float = 300.0,
+        temperature: float | None = None,
+        max_tokens: int = 32_000,
+        cutoff_max_tokens: int = 128_000,
+        cutoff_timeout: float = 900.0,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         if not settings.openrouter_api_key:
@@ -84,6 +130,9 @@ class OpenRouterClient:
         self._max_backoff = max_backoff
         self._timeout = timeout
         self._temperature = temperature
+        self._max_tokens = max_tokens
+        self._cutoff_max_tokens = cutoff_max_tokens
+        self._cutoff_timeout = cutoff_timeout
         self._sleep = sleep
         self._url = settings.openrouter_base_url.rstrip("/") + "/chat/completions"
 
@@ -98,24 +147,48 @@ class OpenRouterClient:
         self.close()
 
     def build_request_body(self, *, system: str, user: str, schema: dict, schema_name: str) -> dict:
-        return {
+        body: dict[str, Any] = {
             "model": self._settings.openrouter_model,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
-            "temperature": self._temperature,
+            "max_tokens": self._max_tokens,
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {"name": schema_name, "strict": True, "schema": schema},
             },
             "provider": {"require_parameters": True},
         }
+        if self._temperature is not None:
+            body["temperature"] = self._temperature
+        return body
 
     def complete_json(self, *, system: str, user: str, schema: dict, schema_name: str) -> LLMResult:
         body = self.build_request_body(
             system=system, user=user, schema=schema, schema_name=schema_name
         )
+        try:
+            return self._send(body, timeout=self._timeout, max_attempts=self._max_attempts)
+        except LLMError as exc:
+            if not exc.cut_off or self._cutoff_max_tokens <= self._max_tokens:
+                raise
+            cut_off = exc
+        log.warning(
+            "llm.cut_off",
+            extra={"max_tokens": self._max_tokens, "retry_max_tokens": self._cutoff_max_tokens},
+        )
+        body["max_tokens"] = self._cutoff_max_tokens
+        try:
+            return self._send(body, timeout=self._cutoff_timeout, max_attempts=1)
+        except LLMError as exc:
+            if exc.status in (401, 402):
+                raise
+            # A model that does not allow the larger limit answers 400 or 404: that
+            # says nothing about other documents, so report the cut-off.
+            raise cut_off from exc
+
+    def _send(self, body: dict, *, timeout: float, max_attempts: int) -> LLMResult:
         headers = {
             "Authorization": f"Bearer {self._settings.openrouter_api_key}",
             "Content-Type": "application/json",
@@ -123,19 +196,24 @@ class OpenRouterClient:
             "X-Title": "cardmaxxing-scraper",
         }
         last_error: LLMError | None = None
-        for attempt in range(1, self._max_attempts + 1):
+        for attempt in range(1, max_attempts + 1):
             retry_after: float | None = None
             try:
-                response = self._http.post(
-                    self._url, json=body, headers=headers, timeout=self._timeout
-                )
+                response = self._http.post(self._url, json=body, headers=headers, timeout=timeout)
                 retry_after = _retry_after_seconds(response)
                 return self._parse(response)
+            except httpx.ReadTimeout:
+                last_error = LLMError(
+                    f"no reply within {timeout:.0f} s",
+                    retryable=attempt == 1,
+                    scope="input",
+                    timed_out=True,
+                )
             except httpx.TransportError as exc:
                 last_error = LLMError(f"transport error: {type(exc).__name__}", retryable=True)
             except LLMError as exc:
                 last_error = exc
-            if not last_error.retryable or attempt == self._max_attempts:
+            if not last_error.retryable or attempt == max_attempts:
                 break
             delay = self._backoff(attempt, retry_after)
             log.warning(
@@ -169,6 +247,8 @@ class OpenRouterClient:
                 f"OpenRouter HTTP {status}: {message}",
                 status=status,
                 retryable=status in RETRYABLE_STATUS,
+                scope="input" if _is_content_refusal(status, data) else None,
+                cut_off=_error_type(data) == "max_tokens_exceeded",
             )
         if not isinstance(data, dict):
             raise LLMError("OpenRouter returned a non-JSON body", status=status, retryable=True)
@@ -179,18 +259,22 @@ class OpenRouterClient:
                 f"OpenRouter error: {_error_message(data)}",
                 status=code if isinstance(code, int) else status,
                 retryable=retryable,
+                scope="input" if _is_content_refusal(code, data) else None,
+                cut_off=_error_type(data) == "max_tokens_exceeded",
             )
         try:
             choice = data["choices"][0]
-            content = choice["message"]["content"]
-        except (KeyError, IndexError, TypeError) as exc:
+            content = choice["message"].get("content")
+        except (KeyError, IndexError, TypeError, AttributeError) as exc:
             raise LLMError(
-                "OpenRouter reply has no choices[0].message.content", status=status, retryable=True
+                "OpenRouter reply has no choices[0].message", status=status, retryable=True
             ) from exc
         if choice.get("finish_reason") == "length":
             raise LLMError(
-                "model reply was cut off (finish_reason=length)", status=status, retryable=False
+                "model reply was cut off (finish_reason=length)", status=status, cut_off=True
             )
+        if choice.get("finish_reason") == "content_filter":
+            raise LLMError("model refused the input (content_filter)", status=status)
         if isinstance(content, list):  # some providers return content parts
             content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
         if not isinstance(content, str):
@@ -218,6 +302,23 @@ def _strip_fences(text: str) -> str:
         if s.rstrip().endswith("```"):
             s = s.rstrip()[:-3]
     return s.strip()
+
+
+def _error_metadata(data: Any) -> dict:
+    error = data.get("error") if isinstance(data, dict) else None
+    metadata = error.get("metadata") if isinstance(error, dict) else None
+    return metadata if isinstance(metadata, dict) else {}
+
+
+def _error_type(data: Any) -> Any:
+    return _error_metadata(data).get("error_type")
+
+
+def _is_content_refusal(status: Any, data: Any) -> bool:
+    """A 403 about the text sent (moderation, refusal), not about the key or budget."""
+    return status == 403 and (
+        _error_type(data) in CONTENT_ERROR_TYPES or "flagged_input" in _error_metadata(data)
+    )
 
 
 def _error_message(data: Any) -> str | None:

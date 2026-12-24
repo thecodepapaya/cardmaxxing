@@ -57,8 +57,15 @@ func TestChatRequestShape(t *testing.T) {
 	if resp.Content != `{"a":1}` || resp.Model != "openai/gpt-6-luna" || resp.PromptTokens != 120 || resp.CompletionTokens != 30 {
 		t.Fatalf("resp = %+v", resp)
 	}
-	if got["model"] != "openai/gpt-6-luna" || got["temperature"] != float64(0) || got["max_tokens"] != float64(800) {
+	if got["model"] != "openai/gpt-6-luna" || got["max_tokens"] != float64(800) {
 		t.Fatalf("body = %v", got)
+	}
+	// No endpoint of the configured model supports temperature.
+	if _, ok := got["temperature"]; ok {
+		t.Fatalf("temperature sent although unset: %v", got["temperature"])
+	}
+	if p, _ := got["provider"].(map[string]any); p["require_parameters"] != true {
+		t.Fatalf("provider = %v, want require_parameters", got["provider"])
 	}
 	msgs := got["messages"].([]any)
 	if len(msgs) != 2 || msgs[1].(map[string]any)["content"] != "hi" {
@@ -84,11 +91,18 @@ func TestChatWithoutSchemaOmitsResponseFormat(t *testing.T) {
 		if _, ok := m["response_format"]; ok {
 			t.Error("response_format should be absent")
 		}
+		if _, ok := m["provider"]; ok {
+			t.Error("provider should be absent without a schema")
+		}
+		if m["temperature"] != 0.5 {
+			t.Errorf("temperature = %v, want the explicit 0.5", m["temperature"])
+		}
 		_, _ = io.WriteString(w, okBody)
 	}))
 	defer srv.Close()
 	if _, err := New("k", srv.URL, "m", nil).Chat(context.Background(), platform.ChatRequest{
-		Messages: []platform.ChatMessage{{Role: "user", Content: "x"}},
+		Messages:    []platform.ChatMessage{{Role: "user", Content: "x"}},
+		Temperature: 0.5,
 	}); err != nil {
 		t.Fatal(err)
 	}

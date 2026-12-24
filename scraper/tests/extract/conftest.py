@@ -284,6 +284,10 @@ class Catalog:
             " VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
             (sha, content, content_type, len(content)),
         )
+        self.conn.execute(
+            "UPDATE sources SET last_sha256 = %s, last_fetched_at = now() WHERE id = %s",
+            (sha, source_id),
+        )
         self.conn.commit()
         return ChangedDocument(source_id=source_id, sha256=sha, tier=tier)
 

@@ -530,7 +530,7 @@ def http_client(auth: bool = True) -> httpx.Client:
                         auth=(REVIEW_USER, REVIEW_PASSWORD) if auth else None)
 
 
-def run_scraper(ctx: Ctx, label: str) -> dict:
+def run_scraper(ctx: Ctx, label: str, want_exit: int = 0) -> dict:
     uv = shutil.which("uv")
     if uv is None:
         raise Skip("uv is not on PATH")
@@ -548,7 +548,7 @@ def run_scraper(ctx: Ctx, label: str) -> dict:
                             "scraper", "run"], cwd=SCRAPER_DIR, env=env, stdout=fh,
                            stderr=subprocess.STDOUT, timeout=900, check=False)
     tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-30:])
-    check(p.returncode == 0, f"scraper run exited {p.returncode}:\n{tail}")
+    check(p.returncode == want_exit, f"scraper run exited {p.returncode}, want {want_exit}:\n{tail}")
     return {"returncode": p.returncode, "log": log_path}
 
 
@@ -657,7 +657,32 @@ def phase_nightly(ctx: Ctx) -> None:
     def latest_run() -> dict | None:
         return q1(ctx.dsn, "SELECT * FROM pipeline_runs ORDER BY id DESC LIMIT 1")
 
+    def outage_run() -> None:
+        # The model answers 503, except for orbit-fees.pdf, whose text carries its
+        # own mode marker. One document is extracted, two are left over.
+        def mode(value: str) -> None:
+            httpx.put(ctx.fake_scraper + "/_admin/mode", json={"mode": value},
+                      trust_env=False, timeout=10).raise_for_status()
+        mode("unavailable")
+        try:
+            run_scraper(ctx, "run0-outage", want_exit=3)
+        finally:
+            mode("normal")
+        run = latest_run()
+        check(run["status"] == "partial" and "2 failed" in (run["error"] or ""),
+              f"pipeline_runs {run['status']} ({run['error']}), want partial with 2 failed")
+        check("snapshot" in run["stats"], f"later stages did not run: {sorted(run['stats'])}")
+        states = {row["url"].rsplit("/", 1)[1]: (row["status"], row["attempts"]) for row in q(
+            ctx.dsn, "SELECT s.url, e.status, e.attempts FROM document_extractions e "
+            "JOIN sources s ON s.id = e.source_id")}
+        check(states == {terms: ("failed", 0), fees: ("succeeded", 0), product: ("failed", 0)},
+              f"document_extractions {states}")
+        ctx.run1["hits_before"] = len(_DocsHandler.hits)
+    r.run("N0", "a model outage mid-run ends partial (exit 3): the extracted document is kept, "
+          "later stages run, the others stay pending", outage_run, needs=["I3", "I7"])
+
     def run1() -> None:
+        hits_before = ctx.run1.get("hits_before")
         try:
             ctx.run1 = run_scraper(ctx, "run1")
         finally:
@@ -669,7 +694,11 @@ def phase_nightly(ctx: Ctx) -> None:
                 ctx.run1["run"] = run
         check(ctx.run1["run"]["status"] == "succeeded",
               f"pipeline_runs status {ctx.run1['run']['status']} ({ctx.run1['run']['error']})")
-    r.run("N1", "scraper nightly run #1 succeeds against the fake model", run1, needs=["I3", "I7"])
+        if hits_before is not None:
+            hits = _DocsHandler.hits[hits_before:]
+            check(not hits, f"documents left by the partial run were fetched again: {hits}")
+    r.run("N1", "scraper nightly run #1 extracts the leftover documents without fetching them "
+          "again, and succeeds against the fake model", run1, needs=["I3", "I7"])
     # Later checks look at what the stages that did run left behind, even when
     # a later stage of run #1 failed.
 

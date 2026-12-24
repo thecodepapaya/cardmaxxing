@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime
 import pytest
 
 from scraper.core.models import ExtractedFactRow
+from scraper.publish.facts import publish
 from scraper.reconcile import reconcile
 from scraper.reconcile.periods import contains, overlaps
 from scraper.reconcile.stage import (
@@ -236,15 +237,45 @@ def test_reconcile_is_idempotent(world) -> None:
 
 
 @pytest.mark.db
-def test_reconcile_ignores_other_runs_and_reviewed_facts(world) -> None:
-    other = world.run(date(2026, 12, 20))
-    old = world.fact(other, 20, tier=2)
+def test_reconcile_ignores_reviewed_facts(world) -> None:
     run = world.run()
     reviewed = world.fact(run, 21, tier=2, review_decision="approved")
     result = reconcile(world.conn, run)
     assert (result.auto_publishable, result.conflicts, result.unchanged) == (0, 0, 0)
-    assert world.row("extracted_facts", old)["status"] == "staging"
     assert world.row("extracted_facts", reviewed)["status"] == "staging"
+
+
+@pytest.mark.db
+def test_facts_left_by_a_stopped_run_are_reconciled_and_published(world) -> None:
+    stopped = world.run(date(2026, 12, 20))
+    left = world.fact(stopped, 20)
+    left_tier2 = world.fact(stopped, "Zephyr", field="short_name", tier=2)
+    run = world.run()
+    result = reconcile(world.conn, run)
+    assert (result.auto_publishable, result.conflicts) == (1, 1)
+    assert publish(world.conn, run, now=datetime(2026, 12, 23, 21, 0, tzinfo=UTC)).published == 1
+    assert world.row("extracted_facts", left)["status"] == "published"
+    assert world.row("extracted_facts", left_tier2)["status"] == "conflict"
+    [entry] = world.rows("SELECT * FROM change_ledger")
+    assert (entry["run_id"], entry["night"]) == (run.id, run.run_date)
+
+
+@pytest.mark.db
+def test_leftover_fact_of_a_replaced_document_gives_way(world) -> None:
+    stopped = world.run(date(2026, 12, 20))
+    old = world.fact(stopped, 20)
+    new_doc = world.add_document("the document that replaced it")
+    world.conn.execute(
+        "UPDATE sources SET last_sha256 = %s WHERE id = %s", (new_doc, world.sources[1])
+    )
+    world.conn.commit()
+    run = world.run()
+    new = world.fact(run, 21, doc=new_doc)
+    result = reconcile(world.conn, run)
+    assert (result.auto_publishable, result.conflicts) == (1, 0)
+    row = world.row("extracted_facts", old)
+    assert (row["status"], row["status_reason"]) == ("rejected", "document_superseded")
+    assert world.row("extracted_facts", new)["status"] == "staging"
 
 
 @pytest.mark.db

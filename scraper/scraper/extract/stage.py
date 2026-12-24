@@ -12,6 +12,15 @@ reconcile turns it into a citation_not_found conflict for review, and the
 database refuses to publish it without a human approval. Facts with no quote at
 all are dropped and only counted.
 
+Each document is its own unit of work. Its facts and its outcome
+(document_extractions, see state.py) are committed together, and no transaction
+is open while the model is working. A document that fails is recorded and
+skipped, and stays pending for the next run until it has used up its attempts.
+A failure that would hit every document (bad key, no credit, no endpoint, or
+several provider failures in a row) stops the stage instead: it raises when no
+document was extracted, else it returns what was done, so the later stages can
+use it. Whatever is left over makes the result, and the run, partial.
+
 Unmapped spend categories (D86): a benefit_rule fact whose document names a
 spend category no spend_categories key fits keeps that term (facts.py) and is
 written with status_reason 'unknown_category: <list> "<term>"; ...'. Reconcile
@@ -24,14 +33,15 @@ fails, the two reasons are joined: 'citation_not_found: <why>; unknown_category:
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
 import psycopg
 
-from scraper.core.db import Jsonb, fetch_one, transaction
-from scraper.core.llm import LLMClient
+from scraper.core.db import Jsonb, end_read, fetch_one, transaction
+from scraper.core.llm import LLMClient, LLMError
 from scraper.core.log import get_logger
 from scraper.core.models import (
     ChangedDocument,
@@ -40,6 +50,7 @@ from scraper.core.models import (
     RawDocumentRow,
     Run,
     SourceRow,
+    summarise_result,
 )
 from scraper.extract.chunking import DEFAULT_MAX_CHARS, chunk_pages
 from scraper.extract.citations import citation_problem
@@ -57,12 +68,20 @@ from scraper.extract.prompt import (
     EntityContext,
     user_message,
 )
+from scraper.extract.state import given_up_count, is_extracted, record, refund_attempt
 from scraper.extract.text import DocumentTextError, Page, extract_pages
 
 log = get_logger(__name__)
 
 CITATION_NOT_FOUND = "citation_not_found"
 UNKNOWN_CATEGORY = "unknown_category"
+
+# This many documents in a row failing without an answer from the model means the
+# provider, not the documents: stop instead of trying the rest.
+MAX_PROVIDER_FAILURES = 3
+# Start no new document after this long, so the later stages run well inside the
+# nightly time limit (deploy/scripts/nightly.sh, 3 h).
+TIME_BUDGET_S = 2 * 60 * 60.0
 
 
 @dataclass(frozen=True)
@@ -77,6 +96,11 @@ class ExtractStageResult(ExtractResult):
     bad_replies        model replies with no "facts" list
     unmapped_categories  facts staged with spend-category terms no
                        spend_categories key fits (they go to review)
+    extracted_documents  documents extracted completely in this run
+    failed_documents   documents that failed in this run
+    deferred_documents documents not tried because the stage stopped early
+    given_up_documents current documents that used up their attempts
+    partial_reason     why documents are left for a later run; None when none are
     """
 
     invalid: int = 0
@@ -84,6 +108,23 @@ class ExtractStageResult(ExtractResult):
     unreadable_sources: tuple[int, ...] = ()
     bad_replies: int = 0
     unmapped_categories: int = 0
+    extracted_documents: int = 0
+    failed_documents: int = 0
+    deferred_documents: int = 0
+    given_up_documents: int = 0
+    partial_reason: str | None = None
+
+
+@dataclass(frozen=True)
+class _DocumentResult:
+    """What one extracted document produced."""
+
+    fact_ids: list[int]
+    dropped_uncited: int
+    unverified: int
+    invalid: int
+    bad_replies: int
+    unmapped: int
 
 
 def extract_documents(
@@ -93,105 +134,104 @@ def extract_documents(
     *,
     llm: LLMClient,
     max_chunk_chars: int = DEFAULT_MAX_CHARS,
+    time_budget: float = TIME_BUDGET_S,
+    clock: Callable[[], float] = time.monotonic,
 ) -> ExtractResult:
-    """Extract cited facts from the changed documents of this run, in one transaction.
+    """Extract cited facts from `changed`, one transaction per document.
 
-    Idempotent for a run: a document that already has facts from this run and
-    source is not sent to the model again; its existing fact ids are returned.
-    A document whose text cannot be extracted (for example a scanned PDF) is
-    logged and skipped, and counted in the result (skipped_documents,
-    unreadable_sources) so it shows in the run stats; the other documents
-    still go ahead.
+    `changed` is normally ``pending_documents(conn)``. A document already
+    extracted is not sent to the model again; facts it got from this run are
+    returned. A document whose text cannot be read (for example a scanned PDF)
+    is skipped for good and counted (skipped_documents, unreadable_sources).
+
+    Raises LLMError when the model cannot be used and nothing was extracted, and
+    psycopg.OperationalError when the database connection is lost.
     """
     fact_ids: list[int] = []
-    dropped_uncited = 0
-    unverified = 0
-    invalid = 0
-    skipped_docs = 0
-    bad_replies = 0
-    unmapped = 0
+    dropped_uncited = unverified = invalid = bad_replies = unmapped = 0
+    skipped_docs = extracted = failed = 0
     unreadable: list[int] = []
+    # Documents that failed in a row with no answer from the model, and whether
+    # each failure used up an attempt.
+    streak: list[tuple[ChangedDocument, bool]] = []
+    stopped: str | None = None
+    handled = 0
 
-    with transaction(conn):
-        known, ctx_lists = _load_entities(conn)
-        seen: set[tuple[int, str]] = set()
-        for doc in changed:
-            if (doc.source_id, doc.sha256) in seen:
-                continue
-            seen.add((doc.source_id, doc.sha256))
-            if doc.tier not in (1, 2, 3):
-                log.warning(
-                    "extract.skip_tier", extra={"source_id": doc.source_id, "tier": doc.tier}
-                )
-                skipped_docs += 1
-                continue
-
+    known, ctx_lists = _load_entities(conn)
+    end_read(conn)
+    started = clock()
+    docs = list(dict.fromkeys(changed))
+    for doc in docs:
+        if clock() - started >= time_budget:
+            stopped = "time budget used up"
+            break
+        handled += 1
+        if doc.tier not in (1, 2, 3):
+            log.warning("extract.skip_tier", extra={"source_id": doc.source_id, "tier": doc.tier})
+            skipped_docs += 1
+            continue
+        if is_extracted(conn, doc):
             existing = conn.execute(
                 "SELECT id, citation_verified, status_reason FROM extracted_facts"
                 " WHERE run_id = %s AND source_id = %s AND citation_document_sha256 = %s"
                 " ORDER BY id",
                 (run.id, doc.source_id, doc.sha256),
             ).fetchall()
-            if existing:
-                fact_ids.extend(r["id"] for r in existing)
-                unverified += sum(1 for r in existing if not r["citation_verified"])
-                unmapped += sum(
-                    1 for r in existing if f"{UNKNOWN_CATEGORY}: " in (r["status_reason"] or "")
-                )
-                continue
-
-            source = fetch_one(
-                conn, SourceRow, "SELECT * FROM sources WHERE id = %s", (doc.source_id,)
+            end_read(conn)
+            fact_ids.extend(r["id"] for r in existing)
+            unverified += sum(1 for r in existing if not r["citation_verified"])
+            unmapped += sum(
+                1 for r in existing if f"{UNKNOWN_CATEGORY}: " in (r["status_reason"] or "")
             )
-            if source is None:
-                raise LookupError(f"source {doc.source_id} does not exist")
-            pages = _document_pages(conn, doc, source)
-            if pages is None:
-                skipped_docs += 1
-                unreadable.append(source.id)
-                continue
+            continue
+        end_read(conn)
 
-            ctx = EntityContext(
-                issuers=ctx_lists["issuers"],
-                products=ctx_lists["products"],
-                programmes=ctx_lists["programmes"],
-                categories=ctx_lists["categories"],
-                source_hint=_source_hint(source),
-            )
-            facts, doc_dropped, doc_invalid, doc_bad = _ask_model(
-                llm, ctx, doc.sha256, pages, known, max_chunk_chars
-            )
-            dropped_uncited += doc_dropped
-            invalid += doc_invalid
-            bad_replies += doc_bad
+        try:
+            done = _extract_document(conn, run, doc, llm, known, ctx_lists, max_chunk_chars)
+        except DocumentTextError as exc:
+            with transaction(conn):
+                record(conn, run, doc, "unreadable", error=_describe(exc), counts=False)
+            log.warning("extract.document_unreadable", extra=_failure(doc, exc))
+            skipped_docs += 1
+            unreadable.append(doc.source_id)
+        except LLMError as exc:
+            counts = exc.scope == "input"
+            with transaction(conn):
+                record(conn, run, doc, "failed", error=_describe(exc), counts=counts)
+            log.warning("extract.document_failed", extra=_failure(doc, exc))
+            failed += 1
+            streak = [] if exc.answered else [*streak, (doc, counts)]
+            if exc.scope == "stop" or len(streak) >= MAX_PROVIDER_FAILURES:
+                # The provider is at fault, so none of these used up an attempt.
+                with transaction(conn):
+                    for failed_doc, counted in streak:
+                        if counted:
+                            refund_attempt(conn, failed_doc)
+                if not extracted:
+                    raise
+                stopped = _describe(exc)
+                break
+        except psycopg.OperationalError:
+            raise  # the connection, not the document
+        except Exception as exc:  # one bad document must not stop the night
+            if conn.closed:
+                raise
+            conn.rollback()
+            with transaction(conn):
+                record(conn, run, doc, "failed", error=_describe(exc))
+            log.exception("extract.document_failed", extra=_failure(doc, exc))
+            failed += 1
+        else:
+            extracted += 1
+            streak = []
+            fact_ids.extend(done.fact_ids)
+            dropped_uncited += done.dropped_uncited
+            unverified += done.unverified
+            invalid += done.invalid
+            bad_replies += done.bad_replies
+            unmapped += done.unmapped
 
-            page_map = {p.number: p.text for p in pages}
-            for fact in facts:
-                problem = citation_problem(fact.citation.quote, page_map, fact.citation.page)
-                fact_ids.append(_insert_fact(conn, run, source, fact, problem))
-                if problem is not None:
-                    unverified += 1
-                    log.info(
-                        "extract.citation_not_found",
-                        extra={
-                            "source_id": source.id,
-                            "entity_type": fact.entity_type,
-                            "entity_id": fact.entity_id,
-                            "field": fact.field,
-                            "reason": problem,
-                        },
-                    )
-                if fact.unmapped_categories:
-                    unmapped += 1
-                    log.warning(
-                        "extract.unmapped_category",
-                        extra={
-                            "source_id": source.id,
-                            "entity_id": fact.entity_id,
-                            "terms": [f"{lst}: {term}" for lst, term in fact.unmapped_categories],
-                        },
-                    )
-
+    deferred = len(docs) - handled
     result = ExtractStageResult(
         fact_ids=fact_ids,
         dropped_uncited=dropped_uncited,
@@ -201,21 +241,94 @@ def extract_documents(
         unreadable_sources=tuple(unreadable),
         bad_replies=bad_replies,
         unmapped_categories=unmapped,
+        extracted_documents=extracted,
+        failed_documents=failed,
+        deferred_documents=deferred,
+        given_up_documents=given_up_count(conn),
+        partial_reason=_partial_reason(extracted, failed, deferred, stopped),
     )
-    log.info(
-        "extract.done",
-        extra={
-            "facts": len(fact_ids),
-            "dropped_uncited": dropped_uncited,
-            "unverified": unverified,
-            "invalid": invalid,
-            "skipped_documents": skipped_docs,
-            "unreadable_sources": unreadable,
-            "bad_replies": bad_replies,
-            "unmapped_categories": unmapped,
-        },
-    )
+    log.info("extract.done", extra=summarise_result(result))
     return result
+
+
+def _partial_reason(extracted: int, failed: int, deferred: int, stopped: str | None) -> str | None:
+    if not failed and not deferred:
+        return None
+    text = f"{extracted} documents extracted, {failed} failed, {deferred} not tried"
+    return f"{text}; stopped: {stopped}" if stopped else text
+
+
+def _describe(exc: Exception) -> str:
+    return f"{type(exc).__name__}: {exc}"
+
+
+def _failure(doc: ChangedDocument, exc: Exception) -> dict[str, Any]:
+    return {
+        "source_id": doc.source_id,
+        "sha256": doc.sha256,
+        "error_type": type(exc).__name__,
+        "error": str(exc)[:500],
+    }
+
+
+def _extract_document(
+    conn: psycopg.Connection,
+    run: Run,
+    doc: ChangedDocument,
+    llm: LLMClient,
+    known: KnownEntities,
+    ctx_lists: dict[str, list[tuple[str, str]]],
+    max_chunk_chars: int,
+) -> _DocumentResult:
+    """Extract one document and commit its facts together with its outcome."""
+    with transaction(conn):
+        source = fetch_one(conn, SourceRow, "SELECT * FROM sources WHERE id = %s", (doc.source_id,))
+        if source is None:
+            raise LookupError(f"source {doc.source_id} does not exist")
+        pages = _document_pages(conn, doc, source)
+
+    ctx = EntityContext(
+        issuers=ctx_lists["issuers"],
+        products=ctx_lists["products"],
+        programmes=ctx_lists["programmes"],
+        categories=ctx_lists["categories"],
+        source_hint=_source_hint(source),
+    )
+    facts, dropped, invalid, bad_replies = _ask_model(
+        llm, ctx, doc.sha256, pages, known, max_chunk_chars
+    )
+
+    fact_ids: list[int] = []
+    unverified = unmapped = 0
+    page_map = {p.number: p.text for p in pages}
+    with transaction(conn):
+        for fact in facts:
+            problem = citation_problem(fact.citation.quote, page_map, fact.citation.page)
+            fact_ids.append(_insert_fact(conn, run, source, fact, problem))
+            if problem is not None:
+                unverified += 1
+                log.info(
+                    "extract.citation_not_found",
+                    extra={
+                        "source_id": source.id,
+                        "entity_type": fact.entity_type,
+                        "entity_id": fact.entity_id,
+                        "field": fact.field,
+                        "reason": problem,
+                    },
+                )
+            if fact.unmapped_categories:
+                unmapped += 1
+                log.warning(
+                    "extract.unmapped_category",
+                    extra={
+                        "source_id": source.id,
+                        "entity_id": fact.entity_id,
+                        "terms": [f"{lst}: {term}" for lst, term in fact.unmapped_categories],
+                    },
+                )
+        record(conn, run, doc, "succeeded", counts=False)
+    return _DocumentResult(fact_ids, dropped, unverified, invalid, bad_replies, unmapped)
 
 
 def _load_entities(
@@ -251,8 +364,10 @@ def _load_entities(
 
 def _document_pages(
     conn: psycopg.Connection, doc: ChangedDocument, source: SourceRow
-) -> list[Page] | None:
-    """Stored page text if this document was extracted before, else extract and store it."""
+) -> list[Page]:
+    """Stored page text if this document was read before, else extract and store it.
+
+    Raises DocumentTextError when the text cannot be read."""
     rows = conn.execute(
         "SELECT page_no, text FROM raw_document_pages WHERE document_sha256 = %s ORDER BY page_no",
         (doc.sha256,),
@@ -265,19 +380,7 @@ def _document_pages(
     )
     if raw is None:
         raise LookupError(f"raw document {doc.sha256} does not exist")
-    try:
-        pages = extract_pages(bytes(raw.content), raw.content_type, source.format)
-    except DocumentTextError as exc:
-        log.warning(
-            "extract.document_failed",
-            extra={
-                "source_id": source.id,
-                "sha256": doc.sha256,
-                "error_type": type(exc).__name__,
-                "error": str(exc),
-            },
-        )
-        return None
+    pages = extract_pages(bytes(raw.content), raw.content_type, source.format)
     with conn.cursor() as cur:
         cur.executemany(
             "INSERT INTO raw_document_pages (document_sha256, page_no, text) VALUES (%s, %s, %s)"

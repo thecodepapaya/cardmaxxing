@@ -2,7 +2,7 @@
 
 The nightly CardMaxxing catalog pipeline. It fetches issuer and network documents, extracts cited facts through OpenRouter, reconciles them by source tier, publishes them, merges lounge lists, and builds a signed catalog snapshot. The contract is [docs/specs/server-interfaces.md](../docs/specs/server-interfaces.md) section 4.
 
-Python 3.15, managed with [uv](https://docs.astral.sh/uv/). The Go API owns database migrations; the scraper refuses to run until `0002_sources_text_hash` (and so `0001_init`) is recorded in `schema_migrations`.
+Python 3.15, managed with [uv](https://docs.astral.sh/uv/). The Go API owns database migrations; the scraper refuses to run until `0004_document_extractions` (and so every earlier migration) is recorded in `schema_migrations`.
 
 Fetch stores every raw document, PDF or HTML, exactly as served under the sha256 of its bytes, so citations always point at exact bytes. For HTML it also records the sha256 of the page's normalised main text in `sources.last_text_sha256` (migration `0002`); that hash alone decides whether the page counts as `new`, so navigation or timestamp noise does not trigger re-extraction. Noisy-but-unchanged bytes are still stored and recorded in `source_fetches`, while `sources.last_sha256` keeps naming the document the current facts came from. Tier 4 (community) pages are never stored: a stub holding the URL and the text hash stands in for them.
 
@@ -13,7 +13,7 @@ Fetch stores every raw document, PDF or HTML, exactly as served under the sha256
 | `scraper/core/config.py` | `Settings`, `load_settings` (environment variables) |
 | `scraper/core/db.py` | `connect`, `require_schema`, `transaction`, typed `fetch_all` / `fetch_one` / `select_rows` |
 | `scraper/core/models.py` | Pipeline types (`Run`, `ChangedDocument`, stage results) and one `*Row` dataclass per table |
-| `scraper/core/runs.py` | `start_run`, `finish_run`, `night_of` (Asia/Kolkata), `changed_documents_for_run` |
+| `scraper/core/runs.py` | `start_run`, `finish_run`, `night_of` (Asia/Kolkata) |
 | `scraper/core/llm.py` | `LLMClient` protocol, `OpenRouterClient` (JSON-schema structured output, retries) |
 | `scraper/core/fakes.py` | `FakeLLMClient` for tests |
 | `scraper/core/keys.py` | Ed25519 key loading and generation |
@@ -32,7 +32,9 @@ uv run scraper keygen --key-id prod-2027-01
 uv run python -m scraper --help   # same CLI
 ```
 
-`run` does fetch, extract, reconcile, publish, lounges, snapshot, in that order, inside one `pipeline_runs` row for the night. It stops at the first failing stage and records the run as failed. A single-stage command reuses tonight's row and merges its stats in. Exit codes: 0 success, 1 a stage failed, 2 bad configuration.
+`run` does fetch, extract, reconcile, publish, lounges, snapshot, in that order, inside one `pipeline_runs` row for the night. It stops at the first failing stage and records the run as failed. When extract gets through only some of its documents, the later stages still run and the run is recorded as `partial`. A single-stage command reuses tonight's row and merges its stats in. Exit codes: 0 success, 1 a stage failed, 2 bad configuration, 3 partial.
+
+Extract keeps its state per document in `document_extractions` (migration `0004`), so documents left over by a failed or partial run are taken up by the next one without being fetched again. A document that failed 3 times is left alone until its content changes. To try it again sooner: `DELETE FROM document_extractions WHERE status = 'failed';`. The rules are in server-interfaces.md 4.4.
 
 ## Environment
 

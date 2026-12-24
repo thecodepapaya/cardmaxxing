@@ -261,7 +261,7 @@ var ErrNotFound = errors.New("template not found")
 3. Cache: if an earlier `succeeded` request has the same `sender_id` and `scrubbed_sha256` (sha256 of the UTF-8 text) and its template is not `withdrawn`, insert a request row with `served_from_cache = true`, `status = 'succeeded'`, and return that template with `cached: true`.
 4. Daily cap: count of rows today (Asia/Kolkata) with `served_from_cache = false` ≥ `TemplateDailyCap` → 429 `daily_cap_reached`.
 5. `Deps.LLM == nil` → 503 `llm_unavailable`.
-6. Insert request row `pending`; call `LLM.Chat` with temperature 0 and a JSON schema asking only for `event_type`, `rail`, `funding_source`, `pattern`, `fields` and `description`. Never send anything but the scrubbed text, sender id, event type hint and fixed instructions (the template-format rules, the placeholder vocabulary and sub-patterns of 9.2).
+6. Insert request row `pending`; call `LLM.Chat` with no temperature (`Temperature` 0, which is not sent) and a JSON schema asking only for `event_type`, `rail`, `funding_source`, `pattern`, `fields` and `description`. Never send anything but the scrubbed text, sender id, event type hint and fixed instructions (the template-format rules, the placeholder vocabulary and sub-patterns of 9.2).
 7. The server fills the rest: `format_version = 1`, `id = "gen-" + first 16 hex of sha256(event_type + "\n" + pattern)`, `senders = [sender_id]`, `priority = 90` (below the usual 100 of curated templates, so a curated template wins when both match), `status = 'candidate'`, `origin = 'generated'`, `scrubbed_sample` = the request text.
 8. `templates.Validate` fails → mark request `failed` with the rule code, 502 `invalid_model_output`. `ErrLLMUnavailable` → `failed`, 503.
 9. `Store.InsertCandidate`; mark request `succeeded` with `template_id`, token counts, latency; return 200 `cached: false` with the stored row (an existing row if the same pattern was already stored, with `sender_id` added to its senders so the phone's D43 test can match). If that existing row is `withdrawn`, mark the request `failed` and return 502 `invalid_model_output` instead: a withdrawn template is never handed out.
@@ -294,7 +294,7 @@ func New(apiKey, baseURL, model string, hc *http.Client) *Client // hc nil -> 60
 func (c *Client) Chat(ctx context.Context, req platform.ChatRequest) (platform.ChatResponse, error)
 ```
 
-`POST {baseURL}/chat/completions`, `Authorization: Bearer <key>`, body `{model, messages, temperature, max_tokens, response_format: {type: "json_schema", json_schema: {name, strict: true, schema}}}` when a schema is set. Transport errors, 429 and 5xx map to `platform.ErrLLMUnavailable`. No identifying headers beyond the key. Tests use `httptest.Server`; nothing calls the real service.
+`POST {baseURL}/chat/completions`, `Authorization: Bearer <key>`, body `{model, messages, max_tokens}`, plus `response_format: {type: "json_schema", json_schema: {name, strict: true, schema}}` and `provider: {require_parameters: true}` when a schema is set. `temperature` is sent only when `ChatRequest.Temperature` is not 0. With `require_parameters` OpenRouter answers 404 when no endpoint of the model supports every parameter sent, so send only what the model's `supported_parameters` list (`https://openrouter.ai/api/v1/models/<id>/endpoints`); the GPT-6 models take no `temperature`. Transport errors, 429 and 5xx map to `platform.ErrLLMUnavailable`. No identifying headers beyond the key. Tests use `httptest.Server`; nothing calls the real service.
 
 ### 3.5 Internal review package
 
@@ -341,12 +341,12 @@ Review decisions on facts take effect at the next nightly `publish` stage; the r
 ```json
 {"status": "ok|stale|failed|empty", "now": "RFC 3339",
  "snapshot": {"version": 12, "created_at": "RFC 3339", "age_seconds": 3600} | null,
- "last_run": {"run_date": "YYYY-MM-DD", "status": "running|succeeded|failed", "started_at": "RFC 3339", "finished_at": "RFC 3339" | null} | null,
+ "last_run": {"run_date": "YYYY-MM-DD", "status": "running|succeeded|partial|failed", "started_at": "RFC 3339", "finished_at": "RFC 3339" | null} | null,
  "fresh_as_of": "RFC 3339" | null, "fresh_age_seconds": 3600 | null,
  "max_snapshot_age_seconds": 129600}
 ```
 
-`last_run` is the latest run by `run_date`, whatever its status. `status` is `empty` when no snapshot exists; else `failed` when the latest finished run failed; else `stale` when `fresh_age_seconds` exceeds `STATUS_MAX_SNAPSHOT_AGE`; else `ok`. Freshness (`fresh_as_of`) is the later of the latest snapshot's `created_at` and the latest succeeded run's `finished_at`, because a night with no catalog change writes no snapshot (4.4, snapshot stage) and a succeeded run still proves the catalog current.
+`last_run` is the latest run by `run_date`, whatever its status. `status` is `empty` when no snapshot exists; else `failed` when the latest finished run failed; else `stale` when `fresh_age_seconds` exceeds `STATUS_MAX_SNAPSHOT_AGE`; else `ok`. Freshness (`fresh_as_of`) is the later of the latest snapshot's `created_at` and the latest succeeded run's `finished_at`, because a night with no catalog change writes no snapshot (4.4, snapshot stage) and a succeeded run still proves the catalog current. A `partial` run (4.3) is not a failure, and does not prove the catalog current either.
 
 ### 3.6 Listeners and Docker
 
@@ -403,7 +403,7 @@ def require_schema(conn: psycopg.Connection, migration: str = "0001_init") -> No
 
 # scraper/core/runs.py
 def start_run(conn, run_date: date) -> Run: ...   # upsert pipeline_runs row for the night; status 'running'
-def finish_run(conn, run: Run, *, status: Literal["succeeded", "failed"], stats: dict, error: str | None = None) -> None: ...
+def finish_run(conn, run: Run, *, status: Literal["succeeded", "partial", "failed"], stats: dict, error: str | None = None) -> None: ...
 
 # scraper/core/models.py
 @dataclass(frozen=True)
@@ -435,7 +435,8 @@ class ExtractedFact:
 
 # Stage results are frozen dataclasses of counts plus the ids later stages need:
 # FetchResult(changed: list[ChangedDocument], unchanged: int, errors: int, skipped: int, signals: int)
-# ExtractResult(fact_ids: list[int], dropped_uncited: int, unverified: int)
+# ExtractResult(fact_ids: list[int], dropped_uncited: int, unverified: int); extract returns a subclass that adds
+#   extracted_documents, failed_documents, deferred_documents, given_up_documents and partial_reason: str | None, among others
 # ReconcileResult(auto_publishable: int, conflicts: int, unchanged: int)
 # PublishResult(published: int, superseded: int, rejected: int, ledger_ids: list[int])
 # LoungeMergeResult(lounges_added: int, aliases_added: int, ambiguous: int)
@@ -454,23 +455,28 @@ class LLMClient(Protocol):
 
 class OpenRouterClient:        # implements LLMClient against Settings.openrouter_*
     def __init__(self, settings: Settings, http: httpx.Client | None = None) -> None: ...
+
+# scraper/extract/state.py
+def pending_documents(conn) -> list[ChangedDocument]: ...   # what extract still has to do (4.4, extract)
 ```
+
+`OpenRouterClient` sends `model`, `messages`, `max_tokens`, `response_format` (strict JSON schema) and `provider: {require_parameters: true}`, and nothing else; the rule on supported parameters in 3.4 applies. `max_tokens` is 32,000; a reply cut off at the limit is asked for once more with 128,000. `LLMError.scope` says how far a failure reaches: `stop` (401, 402, 403, 404: every request would fail), `outage` (408, 409, 425, 429, 5xx, connection errors, after retries) or `input` (this request only: another 4xx, moderation, a cut-off or malformed reply, no reply in time). `tools/fake-openrouter` answers 404 to an unsupported parameter the way OpenRouter does.
 
 ### 4.3 Pipeline stages
 
-Every stage takes an open connection and commits its own work in one transaction, so a failed stage leaves the database as it was before that stage. All stages are idempotent for a given run.
+Every stage takes an open connection and commits its own work in one transaction, so a failed stage leaves the database as it was before that stage. Extract is the exception: it commits per document (4.4). All stages are idempotent for a given run.
 
 | Stage | Signature | Reads | Writes |
 |---|---|---|---|
 | fetch | `fetch_sources(conn, run: Run, *, http: httpx.Client, now: datetime) -> FetchResult` | `sources`, `raw_documents`, `source_fetches` (this run) | `raw_documents`, `source_fetches`, `sources.last_fetched_at / last_changed_at / last_sha256 / last_text_sha256` (0002) |
-| extract | `extract_documents(conn, run: Run, changed: Sequence[ChangedDocument], *, llm: LLMClient) -> ExtractResult` | `raw_documents`, `raw_document_pages`, `sources`, `issuers`, `card_products`, `lounge_programmes`, `lounges`, `spend_categories` | `raw_document_pages`, `extracted_facts` (status `staging`) |
+| extract | `extract_documents(conn, run: Run, changed: Sequence[ChangedDocument], *, llm: LLMClient) -> ExtractResult` | `raw_documents`, `raw_document_pages`, `sources`, `document_extractions`, `issuers`, `card_products`, `lounge_programmes`, `lounges`, `spend_categories` | `raw_document_pages`, `extracted_facts` (status `staging`), `document_extractions` (0004) |
 | reconcile | `reconcile(conn, run: Run) -> ReconcileResult` | `extracted_facts`, `sources` | `extracted_facts.status / status_reason`, `conflicts` |
 | publish | `publish(conn, run: Run, *, now: datetime) -> PublishResult` | `extracted_facts`, `conflicts` | `extracted_facts` (status, `status_reason`, dates, `published_at`, `superseded_by`; a fact held back for review gets `review_decision`/`reviewed_at` cleared), `change_ledger`, `conflicts` (`needs_review`, see below) |
-| lounges | `merge_lounges(conn, run: Run) -> LoungeMergeResult` | `change_ledger` (this night), `extracted_facts` (published), `lounges`, `lounge_aliases`, `lounge_programmes`, `card_products`, owner decisions on `programme_lounges` / `card_programmes` | `lounges`, `lounge_aliases`, `programme_lounges`, `card_programmes`, `conflicts` |
+| lounges | `merge_lounges(conn, run: Run) -> LoungeMergeResult` | `change_ledger` (this night, or not yet in a snapshot), `extracted_facts` (published), `lounges`, `lounge_aliases`, `lounge_programmes`, `card_products`, owner decisions on `programme_lounges` / `card_programmes` | `lounges`, `lounge_aliases`, `programme_lounges`, `card_programmes`, `conflicts` |
 | snapshot | `build_snapshot(conn, run: Run, *, signing_key: Ed25519PrivateKey, now: datetime) -> SnapshotResult \| None` | `issuers`, `card_products`, `lounge_programmes`, `lounges`, `programme_lounges`, `card_programmes`, `lounge_aliases`, `seed_documents`, `senders`, `spend_categories`, `extracted_facts` (published), `sources`, `source_fetches`, `raw_documents` (`first_seen_at`), `change_ledger`, `catalog_snapshots` | `catalog_snapshots`, `change_ledger.snapshot_version` |
 | rollback (manual) | `rollback_snapshot(conn, *, to_version: int, reason: str, signing_key: Ed25519PrivateKey, now: datetime) -> int` | `catalog_snapshots` | `catalog_snapshots`, `change_ledger` (`snapshot_rollback`) |
 
-`scraper run` = `start_run` → fetch → extract → reconcile → publish → lounges → snapshot → `finish_run`. A systemd timer on the VM runs it nightly through `deploy/scripts/nightly.sh` (deploy owns the schedule). Other subcommands: `fetch`, `extract`, `reconcile`, `publish`, `lounges`, `snapshot` (single stages against today's run), `rollback --to N --reason TEXT`, `keygen`.
+`scraper run` = `start_run` → fetch → extract → reconcile → publish → lounges → snapshot → `finish_run`. A stage that raises ends the run as `failed`, and later stages do not run. When extract leaves documents for a later run, the later stages do run and the run ends `partial`, with the reason in `pipeline_runs.error` and in `stats.extract.partial_reason`. Exit codes: 0 succeeded, 1 failed, 2 bad configuration or usage, 3 partial. A systemd timer on the VM runs it nightly through `deploy/scripts/nightly.sh` (deploy owns the schedule). Other subcommands: `fetch`, `extract`, `reconcile`, `publish`, `lounges`, `snapshot` (single stages against today's run), `rollback --to N --reason TEXT`, `keygen`.
 
 No stage writes `issuers`, `card_products`, `lounge_programmes`, `sources` rows, `senders` or `spend_categories` (except `sources.last_*`); those come from `db/seeds` and later migrations or seeds. No stage writes `sms_templates` or `template_generation_requests`; those belong to the API.
 
@@ -478,7 +484,15 @@ No stage writes `issuers`, `card_products`, `lounge_programmes`, `sources` rows,
 
 **fetch.** A source is due if `active` and `last_fetched_at` is null or older than its cadence (1, 7 or 30 days); others get `outcome = 'skipped'`. Store bytes under `sha256(bytes)`; `new` if it differs from `sources.last_sha256`, else `unchanged`. Only `new` documents of tier 1–3 go into `FetchResult.changed`; `new` tier 4 documents count as `signals` and stop there.
 
-**extract.** Writes per-page text to `raw_document_pages` (HTML is page 1). Prompts the LLM with the page text and the known entity ids; asks for facts with a quote and page. Drops a fact with no quote. Sets `tier` from the source and `citation_verified = verify_citation(...)`:
+**extract.** Works on every pending document, whichever run fetched it: the current document (`sources.last_sha256`) of an active tier 1–3 source that has no `document_extractions` row, or a `failed` one with fewer than 3 counted attempts. Tier order, then source id.
+
+- **Per document.** Page text is stored first, then the model is asked with no transaction open, then the facts and the outcome (`succeeded`) commit together. Text that cannot be read gives `unreadable`, which is final for that content.
+- **A document fails.** It is recorded as `failed` with the error and skipped. A failure of scope `input`, or an unexpected error, counts as an attempt; an `outage` does not. After 3 attempts the document is left alone until its content changes (`given_up_documents`).
+- **Everything would fail.** On scope `stop`, or 3 documents in a row that failed without any answer from the model, the stage stops and those failures use up no attempts. It raises when it extracted nothing, else it returns a partial result.
+- **Time.** After 2 hours no new document is started; the rest stay pending.
+- **Partial.** A result with failed or untried documents has a `partial_reason`.
+
+Writes per-page text to `raw_document_pages` (HTML is page 1). Prompts the LLM with the page text and the known entity ids; asks for facts with a quote and page. Drops a fact with no quote. Sets `tier` from the source and `citation_verified = verify_citation(...)`:
 
 ```python
 def verify_citation(quote: str, pages: Mapping[int, str], page: int | None) -> bool:
@@ -504,18 +518,18 @@ Entity ids for facts: `issuer` → `issuers.id`; `card_product` → `card_produc
 
 `lounge_programme` has no fact fields in v1; programme rows come from seeds.
 
-**reconcile.** For each `staging` fact of this run, in order:
+**reconcile.** Works on every `staging` fact without a review decision: this run's, and any left by an earlier run that stopped after extract. First, a fact of an earlier run whose document is no longer its source's `last_sha256` → `rejected`, `status_reason = 'document_superseded'`. Then for each fact, in id order:
 
 0. `status_reason` carries `unknown_category: …` (extract above) → `conflict`, kind `needs_review`, `detail` = the `unknown_category: …` text, so the review page shows the terms; when the citation is also unverified, kind `citation_not_found` with `detail` `quote not found in document; unknown_category: …`. This comes before step 2, so such a fact never auto-publishes and is never rejected as unchanged (stripping a key can leave `eligible_categories` empty, which would mean all spend).
 1. `citation_verified = false` → `conflict`, kind `citation_not_found`.
 2. Equal value (jsonb `=`) and equal dates to the published fact covering that period → `rejected`, `status_reason = 'unchanged'`.
-3. Another staging fact of this run for the same entity, field and overlapping period with a different value: same tier → both `conflict` (`same_tier_disagrees`); different tiers → the lower-authority one (higher tier number) becomes `conflict` (`lower_tier_disagrees`, `existing_fact_id` = the other).
+3. Another of these staging facts for the same entity, field and overlapping period with a different value: same tier → both `conflict` (`same_tier_disagrees`); different tiers → the lower-authority one (higher tier number) becomes `conflict` (`lower_tier_disagrees`, `existing_fact_id` = the other).
 4. Tier 1 → stays `staging` (auto-publishable, even when it changes a published value).
 5. Tier 2 or 3 → `conflict`, kind by comparison with the published fact P for that period: P has lower tier number → `lower_tier_disagrees`; higher → `higher_tier_disagrees`; same → `same_tier_disagrees`; no P → `needs_review`.
 
 Every `conflict` gets one `conflicts` row (`status = 'open'`). After reconcile, `staging` means "publish tonight".
 
-**publish.** Publishes (a) `staging` facts of this run and (b) any `staging`/`conflict` fact with `review_decision = 'approved'`; sets facts with `review_decision = 'rejected'` to `rejected`. For each fact F against the published fact P for the same entity and field that overlaps F's period:
+**publish.** Publishes (a) `staging` facts (after reconcile: tier 1, verified, no conflict) and (b) any `staging`/`conflict` fact with `review_decision = 'approved'`; sets facts with `review_decision = 'rejected'` to `rejected`. For each fact F against the published fact P for the same entity and field that overlaps F's period:
 
 - No P → publish F; ledger `added`.
 - P starts on the same date as F (both null counts) → P becomes `superseded` (`superseded_by = F`); ledger `corrected`.
@@ -524,7 +538,7 @@ Every `conflict` gets one `conflicts` row (`status = 'open'`). After reconcile, 
 
 Ledger rows carry the night, run, old and new value, both fact ids, source, tier, citation and `reason` = `auto_publish_tier1` or `review_approved`.
 
-**lounges.** For each `lounge_listing` fact published tonight: compute `normalise_lounge_name(name)` (NFKD, drop non-ASCII marks, lowercase, `&` → `and`, every non-alphanumeric run → one space, strip); look up `lounge_aliases` by (programme, location code, terminal, normalised name); else match `lounges` by (kind, location code, terminal, normalised name); one match → add alias (`normalised`); no match → if the listing has no `city`, or is an airport listing with no `zone`, open a `needs_review` conflict with detail `incomplete_listing` and skip it (the `lounges` table requires both, catalog rule 8); otherwise create the lounge (`location_name` = `city`, id `<location_code lower>-<terminal lower or "x">-<normalised name with "-">`, cut to 80 characters, with `-2`, `-3`… appended on collision) and an `exact` alias; several matches → `conflicts` row `lounge_match_ambiguous`. Then upsert `programme_lounges` with the fact's dates. `card_programme` facts published tonight upsert `card_programmes`.
+**lounges.** "Published tonight" here includes facts whose ledger row is in no snapshot yet, so a run that stopped before its snapshot is caught up. For each `lounge_listing` fact published tonight: compute `normalise_lounge_name(name)` (NFKD, drop non-ASCII marks, lowercase, `&` → `and`, every non-alphanumeric run → one space, strip); look up `lounge_aliases` by (programme, location code, terminal, normalised name); else match `lounges` by (kind, location code, terminal, normalised name); one match → add alias (`normalised`); no match → if the listing has no `city`, or is an airport listing with no `zone`, open a `needs_review` conflict with detail `incomplete_listing` and skip it (the `lounges` table requires both, catalog rule 8); otherwise create the lounge (`location_name` = `city`, id `<location_code lower>-<terminal lower or "x">-<normalised name with "-">`, cut to 80 characters, with `-2`, `-3`… appended on collision) and an `exact` alias; several matches → `conflicts` row `lounge_match_ambiguous`. Then upsert `programme_lounges` with the fact's dates. `card_programme` facts published tonight upsert `card_programmes`.
 
 Owner decisions are never overridden silently. Before a link row is written for a fact, rows of the same link with an owner decision and `fact_id` NULL that overlap the fact's period are checked: exactly one, `confirmed`, with the same period (and, for a card programme, the same `rule_series`) → the fact attaches (`fact_id` set; dates and decision kept); otherwise (other period or series, a `rejected` row, several rows) → nothing is written and an `owner_review_disagrees` conflict opens with detail `<table>:<row id>; owner <decision> [from, to); fact says [from, to)[ rule_series …]`. The review page resolves it (3.5). When a fact that had attached to an owner-decided row is later superseded or rejected, the row returns to the owner (`fact_id` set back to NULL) instead of being deleted.
 
@@ -553,6 +567,7 @@ The scraper signs at build time with `SNAPSHOT_SIGNING_KEY`; only the scraper co
 | `issuers`, `card_products`, `lounge_programmes`, `sources`, `senders`, `spend_categories` | seeds (and `sources.last_*` by fetch) | scraper, api review |
 | `raw_documents`, `source_fetches` | fetch | extract, snapshot, review |
 | `raw_document_pages` | extract | review |
+| `document_extractions` | extract | extract |
 | `pipeline_runs` | core.runs | all stages, review |
 | `extracted_facts` | extract, reconcile, publish; review sets `review_*` only | reconcile, publish, lounges, snapshot, review |
 | `conflicts` | reconcile, publish, lounges; review resolves | review, publish |

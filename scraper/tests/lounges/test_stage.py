@@ -243,6 +243,13 @@ def test_existing_lounge_gets_alias_for_new_programme_on_later_night(db):
     assert len(rows(c, "SELECT 1 FROM programme_lounges")) == 2
 
 
+def test_fact_published_by_a_run_that_stopped_before_its_snapshot_is_caught_up(db):
+    c, run = db
+    listing(c, run, "visa-pass", "Aurora Premium Lounge", terminal="T3")
+    later = Run(run.id, date(2026, 12, 30))
+    assert merge_lounges(c, later).lounges_added == 1
+
+
 def test_incomplete_listing_is_skipped_with_conflict(db):
     c, run = db
     listing(c, run, "visa-pass", "No City Lounge", city=None)

@@ -8,7 +8,7 @@
 #   that starts then waits for it, up to NIGHTLY_LOCK_WAIT (default 45m).
 # - The scraper run is killed after NIGHTLY_TIMEOUT (default 3h).
 # - The backup runs even if the scraper failed.
-# - Exit 0 only if both succeeded. Every line goes to stdout/stderr with a UTC
+# - Exit 0 if both succeeded, or the scraper ended partial (exit 3) and the backup succeeded. Every line goes to stdout/stderr with a UTC
 #   timestamp; under systemd that is the journal (journalctl -u cardmaxxing-nightly).
 # - deploy/state/nightly.status records the last start/end/result and the last
 #   success; `make status` reads it.
@@ -62,7 +62,11 @@ else
   wait "$pid"; scraper_rc=$?
   pkill -P "$watchdog" 2>/dev/null; kill "$watchdog" 2>/dev/null; wait "$watchdog" 2>/dev/null
   docker rm -f "$name" >/dev/null 2>&1 || true
-  if [ "$scraper_rc" -eq 0 ]; then log "scraper run succeeded"; else err "scraper run FAILED (exit $scraper_rc)"; fi
+  case "$scraper_rc" in
+    0) log "scraper run succeeded" ;;
+    3) err "scraper run PARTIAL: some documents are left for the next run" ;;
+    *) err "scraper run FAILED (exit $scraper_rc)" ;;
+  esac
 fi
 
 backup_rc=0
@@ -73,6 +77,14 @@ ended="$(ts)"
 if [ "$scraper_rc" -eq 0 ] && [ "$backup_rc" -eq 0 ]; then
   write_status "$STATUS" "last_start=$started" "last_end=$ended" "last_result=ok" "last_success=$ended"
   log "nightly OK"
+  exit 0
+fi
+# Exit 3 from the scraper means a partial night: what was extracted is published
+# and the rest is left for the next run. last_success is not moved, so repeated
+# partial nights still turn the catalog stale.
+if [ "$scraper_rc" -eq 3 ] && [ "$backup_rc" -eq 0 ]; then
+  write_status "$STATUS" "last_start=$started" "last_end=$ended" "last_result=partial" "last_success=${last_success:-}"
+  err "nightly PARTIAL"
   exit 0
 fi
 write_status "$STATUS" "last_start=$started" "last_end=$ended" \

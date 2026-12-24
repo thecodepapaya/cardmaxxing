@@ -10,6 +10,7 @@ import pytest
 from scraper.core import cli
 from scraper.core.models import ChangedDocument, FetchResult, ReconcileResult
 from scraper.core.runs import get_run_row
+from scraper.extract.stage import ExtractStageResult
 
 NOW = datetime(2026, 12, 23, 20, 0, tzinfo=UTC)  # 2026-12-24 01:30 in India
 
@@ -31,17 +32,18 @@ def run_cli(argv, env, **kw):
     return code, out.getvalue()
 
 
-def recording_stages(calls, fail_at=None):
+def recording_stages(calls, fail_at=None, partial_at=None):
     doc = ChangedDocument(source_id=1, sha256="a" * 64, tier=1)
 
     def make(name):
         def runner(ctx):
-            calls.append((name, ctx.run.run_date, list(ctx.changed or [])))
+            calls.append((name, ctx.run.run_date))
             if name == fail_at:
                 raise RuntimeError(f"{name} exploded")
             if name == "fetch":
-                ctx.changed = [doc]
                 return FetchResult(changed=[doc], unchanged=2, errors=0, skipped=1, signals=0)
+            if name == partial_at:
+                return ExtractStageResult([], 0, 0, failed_documents=1, partial_reason="1 failed")
             if name == "snapshot":
                 return None
             return ReconcileResult(auto_publishable=1, conflicts=0, unchanged=0)
@@ -58,9 +60,8 @@ def test_run_executes_stages_in_order(command, env, pg_conn):
     assert code == 0
     assert [c[0] for c in calls] == list(cli.PIPELINE)
     assert all(c[1] == date(2026, 12, 24) for c in calls)
-    assert calls[1][2] == [ChangedDocument(1, "a" * 64, 1)]  # extract saw fetch's changes
     printed = json.loads(out)
-    assert printed["night"] == "2026-12-24"
+    assert printed["night"] == "2026-12-24" and printed["status"] == "succeeded"
     row = pg_conn.execute("SELECT status, stats, error FROM pipeline_runs").fetchone()
     pg_conn.rollback()
     assert row["status"] == "succeeded" and row["error"] is None
@@ -73,6 +74,19 @@ def test_run_executes_stages_in_order(command, env, pg_conn):
     }
     assert row["stats"]["snapshot"] == {"skipped": True}
     assert set(row["stats"]) == set(cli.PIPELINE)
+
+
+def test_partial_extract_runs_later_stages_and_exits_3(env, pg_conn, capsys):
+    calls = []
+    code, out = run_cli(["run"], env, stages=recording_stages(calls, partial_at="extract"))
+    assert code == cli.EXIT_PARTIAL == 3
+    assert [c[0] for c in calls] == list(cli.PIPELINE)
+    assert json.loads(out)["status"] == "partial"
+    assert "run PARTIAL: extract: 1 failed" in capsys.readouterr().err
+    row = pg_conn.execute("SELECT status, stats, error FROM pipeline_runs").fetchone()
+    pg_conn.rollback()
+    assert row["status"] == "partial" and row["error"] == "extract: 1 failed"
+    assert row["stats"]["extract"]["failed_documents"] == 1
 
 
 def test_run_stops_at_failed_stage(env, pg_conn):
@@ -108,7 +122,7 @@ def test_single_stage_lazy_import(env, pg_conn, monkeypatch):
     assert row.stats == {"reconcile": {"auto_publishable": 0, "conflicts": 3, "unchanged": 4}}
 
 
-def test_extract_alone_reads_changed_from_db(env, pg_conn, monkeypatch):
+def test_extract_takes_the_pending_documents(env, pg_conn, monkeypatch):
     seen = {}
     fake = types.ModuleType("scraper.extract")
 
@@ -117,11 +131,13 @@ def test_extract_alone_reads_changed_from_db(env, pg_conn, monkeypatch):
         seen["llm"] = llm
         return None
 
+    doc = ChangedDocument(1, "a" * 64, 1)
     fake.extract_documents = extract_documents
+    fake.pending_documents = lambda conn: [doc]
     monkeypatch.setitem(sys.modules, "scraper.extract", fake)
     code, _ = run_cli(["extract"], env)
     assert code == 0
-    assert seen["changed"] == []
+    assert seen["changed"] == [doc]
     from scraper.core.llm import OpenRouterClient
 
     assert isinstance(seen["llm"], OpenRouterClient)

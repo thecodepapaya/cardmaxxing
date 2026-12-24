@@ -13,6 +13,7 @@ As of 2026-12-24. History is in [handoff.md](handoff.md); decisions in [docs/not
 **Last verified, 2026-12-24:**
 
 - App: 2,291 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 541 screenshots.
+- Server side (2026-12-25, after the extract fixes, P31): scraper 1,379 tests, end-to-end 43 of 43, contract checker 673, Go tests, Compose smoke. The fix for the failed first nightly run has not yet run against the real model.
 - GitHub Actions: CI and CD passed at `a38dbfc`, after the dependency bumps, and the three images were published.
 
 **Not verified:** the 12 instrumented emulator tests (not re-run since the UI rewrite); screens with data, haptics, TalkBack, 320dp width and font scale 2; anything on a physical phone; templates against a real inbox; `app-release.yml` (no release tagged yet).

@@ -13,6 +13,10 @@
 //     requests get a template derived deterministically from the scrubbed
 //     text found in the user message (see derive.go).
 //
+// Like OpenRouter, a request with provider.require_parameters true gets 404
+// when no endpoint of the model supports every parameter it sends (see
+// params.go). Without the flag, unsupported parameters are ignored.
+//
 // Mode "fabricated-citation" then rewrites every "quote" in an extraction
 // reply to a sentence that appears in no document. Mode "invalid-template"
 // replaces a template reply with one that breaks the template rules (its
@@ -247,6 +251,10 @@ func (s *Server) answer(rec *Recorded, body []byte) (int, any) {
 	}
 	if req.Model == "" || len(req.Messages) == 0 {
 		return http.StatusBadRequest, errorBody(http.StatusBadRequest, "model and messages are required")
+	}
+	if p := unroutableParameters(body); p != nil {
+		return http.StatusNotFound, errorBody(http.StatusNotFound,
+			"No endpoints found that can handle the requested parameters. (fake-openrouter: sent "+strings.Join(p, ", ")+")")
 	}
 	schemaName, schema := "", json.RawMessage(nil)
 	if rf := req.ResponseFormat; rf != nil && rf.JSONSchema != nil {

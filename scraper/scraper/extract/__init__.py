@@ -2,6 +2,7 @@
 
 from scraper.extract.citations import citation_problem, normalise, verify_citation
 from scraper.extract.stage import extract_documents
+from scraper.extract.state import pending_documents
 from scraper.extract.text import (
     DocumentTextError,
     ScannedPDFError,
@@ -17,5 +18,6 @@ __all__ = [
     "extract_documents",
     "extract_pages",
     "normalise",
+    "pending_documents",
     "verify_citation",
 ]

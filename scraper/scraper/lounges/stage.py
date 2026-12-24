@@ -1,7 +1,8 @@
 """The lounges stage (server-interfaces.md 4.4): merge_lounges(conn, run).
 
-Reads `lounge_listing` and `card_programme` facts published tonight (via change_ledger)
-and writes lounges, lounge_aliases, programme_lounges, card_programmes and conflicts, in
+Reads `lounge_listing` and `card_programme` facts published tonight (via change_ledger),
+or on an earlier night whose run stopped before its snapshot (ledger rows with no
+snapshot_version yet), and writes lounges, lounge_aliases, programme_lounges, card_programmes and conflicts, in
 one transaction. All matching is done by `LoungeIndex` (see matching.py for the rules).
 
 An entry that is only weakly similar to a known lounge (or whose terminal is known on one
@@ -71,7 +72,7 @@ class _Stage:
 
     # -- driver ----------------------------------------------------------
     def run(self) -> None:
-        facts = self._tonight_facts()
+        facts = self._new_facts()
         listing_facts = [f for f in facts if f["entity_type"] == "lounge_listing"]
         card_facts = [f for f in facts if f["entity_type"] == "card_programme"]
         if listing_facts:
@@ -87,14 +88,14 @@ class _Stage:
         for f in card_facts:
             self._card_programme(f)
 
-    def _tonight_facts(self) -> list[dict[str, Any]]:
+    def _new_facts(self) -> list[dict[str, Any]]:
         self.cur.execute(
             """
             SELECT DISTINCT f.id, f.entity_type, f.entity_id, f.field, f.value,
                    f.effective_from, f.effective_to
               FROM extracted_facts f
               JOIN change_ledger l ON l.fact_id = f.id
-             WHERE l.night = %s AND f.status = 'published'
+             WHERE (l.night = %s OR l.snapshot_version IS NULL) AND f.status = 'published'
                AND ((f.entity_type = 'lounge_listing' AND f.field = 'listing')
                  OR (f.entity_type = 'card_programme' AND f.field = 'rule_series'))
              ORDER BY f.id

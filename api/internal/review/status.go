@@ -34,7 +34,7 @@ type StatusSnapshot struct {
 // StatusRun describes a pipeline run.
 type StatusRun struct {
 	RunDate    string  `json:"run_date"`
-	Status     string  `json:"status"` // running | succeeded | failed
+	Status     string  `json:"status"` // running | succeeded | partial | failed
 	StartedAt  string  `json:"started_at"`
 	FinishedAt *string `json:"finished_at"`
 }

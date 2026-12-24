@@ -43,7 +43,7 @@ See [system-design.md](system-design.md) for the diagrams.
    3. Card network and lounge programme pages
    4. Community sites, as a "something changed" signal only, never as data
 2. **Fetch.** Store each raw document under the sha256 of its exact bytes, so citations point at exact bytes. Whether a document is new is decided by the byte hash for PDFs, and for HTML by a hash of the normalised main text (`sources.last_text_sha256`), because pages change bytes nightly without changing content. Not new means stop.
-3. **Extract.** PDF or HTML to text and tables, then an LLM fills the catalog schema. Calls go through OpenRouter to OpenAI's latest Luna tier, `gpt-6-luna` as of 2026-12-23. Every fact carries a citation: document, page, quoted text.
+3. **Extract.** PDF or HTML to text and tables, then an LLM fills the catalog schema. Calls go through OpenRouter to OpenAI's latest Luna tier, `gpt-6-luna` as of 2026-12-23. Every fact carries a citation: document, page, quoted text. Each document is committed on its own and its outcome recorded, so a failure costs one document and the next run resumes from there; a night that leaves documents over ends `partial`, with the later stages run (P31).
 4. **Reconcile.** Each fact is stored with source, tier and effective dates. Devaluations are announced before they apply, so rules must be dated.
 5. **Publish.** Tier-1 changes publish automatically. Conflicts wait on the internal review page, which runs on the VM only for now.
 6. **Ledger.** Every change is recorded: what changed, on which night, and why (source, citation, tier).

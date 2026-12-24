@@ -75,6 +75,15 @@ def test_request_shape_and_parse():
         "json_schema": {"name": "facts", "strict": True, "schema": SCHEMA},
     }
     assert body["provider"] == {"require_parameters": True}
+    # The model's endpoints support no temperature; with require_parameters one
+    # unsupported parameter makes OpenRouter answer 404.
+    assert set(body) == {"model", "messages", "max_tokens", "response_format", "provider"}
+    assert body["max_tokens"] == 32_000
+
+
+def test_temperature_sent_only_when_set():
+    client, _ = make_client(lambda r: httpx.Response(200, json=ok_body("{}")), temperature=0.0)
+    body = client.build_request_body(system="s", user="u", schema=SCHEMA, schema_name="n")
     assert body["temperature"] == 0.0
 
 
@@ -146,8 +155,8 @@ def test_gives_up_after_max_attempts():
         httpx.Response(
             200,
             json={
-                **ok_body('{"facts": []}'),
-                "choices": [{"finish_reason": "length", "message": {"content": '{"fa'}}],
+                **ok_body("{}"),
+                "choices": [{"finish_reason": "content_filter", "message": {"content": None}}],
             },
         ),
     ],
@@ -157,6 +166,95 @@ def test_non_retryable(response):
     with pytest.raises(LLMError):
         call(client)
     assert sleeps == []
+
+
+def cut_off_reply(content='{"fa'):
+    choice = {"finish_reason": "length", "message": {"content": content}}
+    return httpx.Response(200, json={**ok_body("{}"), "choices": [choice]})
+
+
+@pytest.mark.parametrize("content", ['{"fa', None])
+def test_cut_off_reply_retried_once_with_larger_limit(content):
+    limits = []
+
+    def handler(request):
+        limits.append(json.loads(request.content)["max_tokens"])
+        if len(limits) == 1:
+            return cut_off_reply(content)
+        return httpx.Response(200, json=ok_body('{"facts": ["long"]}'))
+
+    client, sleeps = make_client(handler)
+    assert call(client).content == {"facts": ["long"]}
+    assert limits == [32_000, 128_000] and sleeps == []
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        cut_off_reply(),
+        httpx.Response(404, json={"error": {"code": 404, "message": "No endpoints found"}}),
+        httpx.Response(400, json={"error": {"code": 400, "message": "max_tokens too large"}}),
+        httpx.Response(503, text="down"),
+    ],
+)
+def test_cut_off_twice_is_a_failure_of_this_input(second):
+    responses = iter([cut_off_reply(), second])
+    client, sleeps = make_client(lambda r: next(responses))
+    with pytest.raises(LLMError, match="cut off") as info:
+        call(client)
+    assert info.value.cut_off and info.value.scope == "input" and info.value.answered
+    assert sleeps == []
+
+
+def test_no_credit_on_the_cut_off_retry_stops():
+    responses = iter([cut_off_reply(), httpx.Response(402, json={"error": {"code": 402}})])
+    client, _ = make_client(lambda r: next(responses))
+    with pytest.raises(LLMError) as info:
+        call(client)
+    assert info.value.scope == "stop"
+
+
+def error_reply(code, **metadata):
+    return httpx.Response(
+        code, json={"error": {"code": code, "message": "m", "metadata": metadata}}
+    )
+
+
+@pytest.mark.parametrize(
+    ("response", "scope", "answered"),
+    [
+        (error_reply(401), "stop", False),
+        (error_reply(402), "stop", False),
+        (error_reply(403), "stop", False),
+        (error_reply(404), "stop", False),
+        (error_reply(403, flagged_input="text"), "input", True),
+        (error_reply(403, error_type="content_policy_violation"), "input", True),
+        (error_reply(400), "input", False),
+        (error_reply(429), "outage", False),
+        (error_reply(503), "outage", False),
+        (httpx.Response(200, json=ok_body("not json")), "input", True),
+        (httpx.Response(200, json={"error": {"code": 502, "message": "m"}}), "outage", False),
+    ],
+)
+def test_failure_scope(response, scope, answered):
+    client, _ = make_client(lambda r: response, max_attempts=1)
+    with pytest.raises(LLMError) as info:
+        call(client)
+    assert (info.value.scope, info.value.answered) == (scope, answered)
+
+
+def test_read_timeout_retried_once():
+    attempts = []
+
+    def handler(request):
+        attempts.append(1)
+        raise httpx.ReadTimeout("slow", request=request)
+
+    client, sleeps = make_client(handler)
+    with pytest.raises(LLMError) as info:
+        call(client)
+    assert len(attempts) == 2 and len(sleeps) == 1
+    assert info.value.timed_out and info.value.scope == "input" and not info.value.answered
 
 
 def test_error_in_200_body():

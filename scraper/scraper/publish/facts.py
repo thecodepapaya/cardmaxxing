@@ -1,6 +1,6 @@
 """Publish stage (server-interfaces.md 4.3 and 4.4, publish).
 
-Publishes (a) this run's ``staging`` facts, which after reconcile are tier 1
+Publishes (a) every ``staging`` fact, which after reconcile are tier 1
 with a verified citation and no conflict, and (b) any ``staging`` or
 ``conflict`` fact a reviewer approved. Facts a reviewer rejected become
 ``rejected``. For each fact F, against the published facts P of the same
@@ -117,17 +117,16 @@ def plan_publication(
     )
 
 
-def _candidates(conn: psycopg.Connection, run: Run) -> list[ExtractedFactRow]:
+def _candidates(conn: psycopg.Connection) -> list[ExtractedFactRow]:
     return fetch_all(
         conn,
         ExtractedFactRow,
         f"SELECT {FACT_COLUMNS} FROM extracted_facts"
-        " WHERE (status = 'staging' AND run_id = %s AND review_decision IS NULL"
+        " WHERE (status = 'staging' AND review_decision IS NULL"
         "        AND tier = 1 AND citation_verified)"
         "    OR (status IN ('staging', 'conflict') AND review_decision = 'approved')"
         " ORDER BY effective_from ASC NULLS FIRST, id"
         " FOR UPDATE",
-        (run.id,),
     )
 
 
@@ -142,7 +141,7 @@ def publish(conn: psycopg.Connection, run: Run, *, now: datetime) -> PublishResu
         )
         rejected_n = cur.rowcount
 
-        for fact in _candidates(conn, run):
+        for fact in _candidates(conn):
             published = published_for_key(conn, fact.entity_type, fact.entity_id, fact.field)
             plan = plan_publication(fact, published, run.run_date)
             if plan.action in ("split", "ends_before_night"):

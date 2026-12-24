@@ -2,15 +2,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 
-from scraper.core.db import transaction
-from scraper.core.models import ChangedDocument
-from scraper.core.runs import (
-    changed_documents_for_run,
-    finish_run,
-    get_run_row,
-    night_of,
-    start_run,
-)
+from scraper.core.runs import finish_run, get_run_row, night_of, start_run
 
 
 def test_night_of_uses_india_time():
@@ -54,43 +46,8 @@ def test_finish_rejects_bad_status(pg_conn):
         finish_run(pg_conn, run, status="running", stats={})  # type: ignore[arg-type]
 
 
-def test_changed_documents_for_run(pg_conn):
+def test_finish_partial(pg_conn):
     run = start_run(pg_conn, date(2026, 12, 23))
-    docs = {name: (name * 8).encode() for name in ("pdf1", "page", "comm", "same")}
-    with transaction(pg_conn):
-        pg_conn.execute(
-            "INSERT INTO issuers (id, name, short_name) VALUES ('example-bank', 'Example Bank', 'EB')"
-        )
-        ids = {}
-        for name, tier, stype, fmt in [
-            ("pdf1", 1, "issuer_document", "pdf"),
-            ("page", 2, "issuer_page", "html"),
-            ("comm", 4, "community", "html"),
-            ("same", 1, "issuer_document", "pdf"),
-        ]:
-            ids[name] = pg_conn.execute(
-                "INSERT INTO sources (url, tier, source_type, format) VALUES (%s, %s, %s, %s)"
-                " RETURNING id",
-                (f"https://bank.example/{name}", tier, stype, fmt),
-            ).fetchone()["id"]
-            pg_conn.execute(
-                "INSERT INTO raw_documents (sha256, content, content_type, byte_size)"
-                " VALUES (encode(sha256(%s::bytea), 'hex'), %s, 'application/pdf', %s)",
-                (docs[name], docs[name], len(docs[name])),
-            )
-            outcome = "unchanged" if name == "same" else "new"
-            pg_conn.execute(
-                "INSERT INTO source_fetches (run_id, source_id, outcome, document_sha256)"
-                " VALUES (%s, %s, %s, encode(sha256(%s::bytea), 'hex'))",
-                (run.id, ids[name], outcome, docs[name]),
-            )
-    import hashlib
-
-    changed = changed_documents_for_run(pg_conn, run)
-    assert changed == sorted(
-        [
-            ChangedDocument(ids["pdf1"], hashlib.sha256(docs["pdf1"]).hexdigest(), 1),
-            ChangedDocument(ids["page"], hashlib.sha256(docs["page"]).hexdigest(), 2),
-        ],
-        key=lambda d: d.source_id,
-    )
+    finish_run(pg_conn, run, status="partial", stats={}, error="extract: 1 failed")
+    row = get_run_row(pg_conn, run)
+    assert row.status == "partial" and row.error == "extract: 1 failed"
