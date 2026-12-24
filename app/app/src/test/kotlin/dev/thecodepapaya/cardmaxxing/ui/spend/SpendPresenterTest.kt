@@ -1,5 +1,9 @@
 package dev.thecodepapaya.cardmaxxing.ui.spend
 
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.SpendFakeData
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
@@ -161,16 +165,15 @@ class SpendPresenterTest {
         assertTrue(s.byCategory.size > 5)
     }
 
-    @Test fun twentyThreeCategoriesAndTheUncategorisedRowNeverShareASlot() {
-        val ids = listOf(
-            "dining", "education", "entertainment", "fuel", "government", "groceries", "insurance", "jewellery", "online_shopping",
-            "pharmacy", "rent", "travel", "utilities", "wallet_load", "apparel", "donations", "electronics", "gaming", "gift_cards",
-            "healthcare", "investments", "telecom", "transport",
-        )
+    @Test fun everySeedCategoryAndTheUncategorisedRowNeverShareASlot() {
+        val ids = seedCategoryIds()
+        // The previews and screenshots carry the seed's full list, so they cannot fall behind it.
+        assertEquals(ids, dev.thecodepapaya.cardmaxxing.ui.preview.SpendFakeData.catalog.spendCategories.map { it.id })
+        assertEquals(ids.size, dev.thecodepapaya.cardmaxxing.ui.preview.SpendFakeData.everyCategory.size)
         val order = SpendPresenter.categorySlots(ids)
         val slots = (ids + "").map { SpendPresenter.categorySlot(it, order) }
-        assertEquals(24, slots.toSet().size)
-        assertTrue(slots.all { it in 0 until 24 })
+        assertEquals(ids.size + 1, slots.toSet().size)
+        assertTrue(slots.all { it in 0 until 30 })
         // The common categories sit in the clear groups 0 and 1.
         listOf("telecom", "transport", "groceries", "dining", "online_shopping", "travel", "fuel", "utilities").forEach {
             assertTrue(it, order.getValue(it) < 12)
@@ -185,8 +188,8 @@ class SpendPresenterTest {
         val lightSeries = listOf(0xFF4B53D9, 0xFF0C8A7D, 0xFFB8610C, 0xFF8840C2, 0xFF2F72CF, 0xFFB83570).map(::c)
         data class Theme(val dark: Boolean, val series: List<androidx.compose.ui.graphics.Color>, val canvas: androidx.compose.ui.graphics.Color, val ink: androidx.compose.ui.graphics.Color)
         for (t in listOf(Theme(true, darkSeries, c(0xFF060708), c(0xFFFFFFFF)), Theme(false, lightSeries, c(0xFFF3F3F5), c(0xFF000000)))) {
-            val colours = slots.map { dev.thecodepapaya.cardmaxxing.ui.design.seriesTone(t.series, it % 6, it / 6, t.dark) }
-            assertEquals(24, colours.toSet().size)
+            val colours = (0 until 30).map { dev.thecodepapaya.cardmaxxing.ui.design.seriesTone(t.series, it % 6, it / 6, t.dark) }
+            assertEquals(30, colours.toSet().size)
             colours.forEachIndexed { i, col ->
                 assertTrue("dark=${t.dark} slot $i vs ink: ${dist(col, t.ink)}", dist(col, t.ink) >= MIN_FROM_EXTREME)
                 assertTrue("dark=${t.dark} slot $i vs canvas: ${dist(col, t.canvas)}", dist(col, t.canvas) >= MIN_FROM_EXTREME)
@@ -201,5 +204,11 @@ class SpendPresenterTest {
         assertEquals(20, slots.values.toSet().size)
         assertEquals(slots, SpendPresenter.cardSlots(ids.reversed()))
     }
+    private fun seedCategoryIds(): List<String> {
+        val path = requireNotNull(System.getProperty("catalog.seed")) { "catalog.seed not set" }
+        val root = kotlinx.serialization.json.Json.parseToJsonElement(java.io.File(path).readText()).jsonObject
+        return root.getValue("spend_categories").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content }
+    }
+
     private companion object { const val MIN_FROM_EXTREME = 80.0; const val MIN_APART = 30.0 }
 }

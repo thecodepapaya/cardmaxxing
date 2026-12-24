@@ -227,6 +227,8 @@ val syncRobolectricDeps = tasks.register<Sync>("syncRobolectricDeps") {
 tasks.withType<Test>().configureEach {
     dependsOn(syncRobolectricDeps)
     val depsDir = robolectricDepsDir.get().asFile.absolutePath
+    // The real catalog seed, so tests can check the Spend colours and preview data against its spend categories.
+    systemProperty("catalog.seed", projectDir.resolve("../../db/seeds/catalog/catalog_seed.json").canonicalPath)
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", depsDir)
     maxHeapSize = "3g"

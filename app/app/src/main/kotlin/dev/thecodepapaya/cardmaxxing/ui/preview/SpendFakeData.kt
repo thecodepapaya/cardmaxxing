@@ -30,6 +30,7 @@ object SpendFakeData {
         "electronics" to "Electronics", "gaming" to "Online gaming", "gift_cards" to "Gift cards",
         "healthcare" to "Healthcare", "investments" to "Investments",
         "telecom" to "Recharge and telecom", "transport" to "Cabs and transit",
+        "tax" to "Tax payments", "tolls" to "Tolls and FASTag",
     ).map { (id, name) -> SpendCategory(id, name) }
 
     val catalog: CatalogSnapshot = FakeData.catalog.copy(spendCategories = seedCategories)

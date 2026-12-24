@@ -404,10 +404,10 @@ page meter ("1 of 3" in each page's eyebrow). Loading states draw the meter's ou
 each card's count line.
 
 **Breakdown** (`BreakdownRow` in a `CardGroup`). Series mark (an 8dp square), label, optional share, amount, 4dp
-slanted bar in the series colour. Colours are series slots: hue `slot % 6`, group `slot / 6`, 24 slots in all, so no two rows in one breakdown ever share
+slanted bar in the series colour. Colours are series slots: hue `slot % 6`, group `slot / 6`, 30 slots in all, so no two rows in one breakdown ever share
 a colour (`seriesColor`). Group 0 is the six series colours; group 1 six in-between hues of the same weight (green,
-coral, yellow, cyan, magenta, slate); groups 2 and 3 are hand-set variants of the series hues. No slot is near pure ink
-or the canvas and every pair is at least 30 apart in RGB (a unit test holds both). A category's slot comes from a fixed
+coral, yellow, cyan, magenta, slate); groups 2 to 4 are hand-set variants of the series hues. Beyond 30 rows the slots wrap and a colour can repeat (accepted; the catalog has 25 categories). No slot is near pure ink
+or the canvas and every pair is at least 30 apart in RGB (a unit test holds both, and checks the seed's category list fits). A category's slot comes from a fixed
 order: the common ones (telecom, transport, groceries, dining, online shopping, travel, fuel, utilities, pharmacy,
 rent, entertainment, insurance) take the first twelve, the clearest, then the rest in catalog order and "No category"
 last, so it keeps its colour across filters and while rows reorder. A card keeps its card face's hue; a second card of that hue takes the next group (2, 3, then 1), settled over all cards by id so it does not
