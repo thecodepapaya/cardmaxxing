@@ -51,11 +51,17 @@ def merge_lounges(conn: psycopg.Connection, run: Run) -> LoungeMergeResult:
     with transaction(conn), conn.cursor() as cur:
         stage = _Stage(cur, run)
         stage.run()
-        result = LoungeMergeResult(stage.lounges_added, stage.aliases_added, stage.ambiguous)
+        unlinked = stage.unlinked_card_programmes()
+        result = LoungeMergeResult(
+            stage.lounges_added, stage.aliases_added, stage.ambiguous, len(unlinked)
+        )
+    for link in unlinked:
+        log.warning("lounges.card_programme_without_rule", extra=link)
     log.info(
         "lounges merged", extra={"lounges_added": result.lounges_added,
                                  "aliases_added": result.aliases_added,
-                                 "ambiguous": result.ambiguous},
+                                 "ambiguous": result.ambiguous,
+                                 "unlinked_card_programmes": result.unlinked_card_programmes},
     )  # fmt: skip
     return result
 
@@ -82,11 +88,35 @@ class _Stage:
                 listing = self._listing_of(f)
                 if listing is not None:
                     items.append((listing, f))
-            items.sort(key=lambda it: (*sort_key(it[0])[:5], it[1]["id"]))
+            items.sort(key=lambda it: (*sort_key(it[0])[:6], it[1]["id"]))
             for listing, fact in items:
                 self._merge_one(listing, fact)
         for f in card_facts:
             self._card_programme(f)
+
+    def unlinked_card_programmes(self) -> list[dict[str, Any]]:
+        """Links in force or still to come that the snapshot must leave out, because their
+        rule series has no published rule of that product (catalog-schema.md 3, rule 9).
+        Counted every night until the rule is published or the link goes."""
+        self.cur.execute(
+            """
+            SELECT cp.card_product_id, cp.programme_id, cp.rule_series, cp.fact_id
+              FROM card_programmes cp
+              LEFT JOIN extracted_facts f ON f.id = cp.fact_id
+             WHERE cp.rule_series IS NOT NULL
+               AND (f.status = 'published'
+                    OR (cp.fact_id IS NULL AND cp.owner_decision = 'confirmed'))
+               AND (cp.effective_to IS NULL OR cp.effective_to > %s)
+               AND NOT EXISTS (
+                   SELECT 1 FROM extracted_facts r
+                    WHERE r.status = 'published' AND r.entity_type = 'benefit_rule'
+                      AND r.field = 'rule' AND r.entity_id = cp.rule_series
+                      AND r.value->>'product_id' = cp.card_product_id)
+             ORDER BY cp.id
+            """,
+            (self.run_.run_date,),
+        )
+        return list(self.cur.fetchall())
 
     def _new_facts(self) -> list[dict[str, Any]]:
         self.cur.execute(
@@ -177,15 +207,6 @@ class _Stage:
                 f"{d.reason}; score {d.score:.2f}; candidates: {cands}",
             )  # fmt: skip
             return
-        if plan.creates_lounge:
-            clash = self._identity_clash(p)
-            if clash is not None:
-                self._conflict(
-                    fact["id"], "needs_review",
-                    f"zone_mismatch: {clash.id} has the same code, terminal and name "
-                    f"but zone {clash.zone}, listing says {p.zone}",
-                )  # fmt: skip
-                return
         res: Resolution = self.index.apply(plan)
         lounge = self.index.lounges[res.lounge_id]
         if res.created:
@@ -194,14 +215,6 @@ class _Stage:
         if res.alias is not None:
             self._insert_alias(lounge.id, res.alias)
         self._upsert_programme_lounge(listing.programme_id, lounge.id, fact)
-
-    def _identity_clash(self, p: Any) -> Lounge | None:
-        """A lounge with the database's identity key (kind, code, terminal, name; no zone)."""
-        for lid in self.index._by_code.get((p.kind, p.code), ()):
-            x = self.index.lounges[lid]
-            if x.terminal == p.terminal and x.normalised_name == p.normalised_name:
-                return x
-        return None
 
     def _insert_lounge(self, lounge: Lounge) -> None:
         self.cur.execute(

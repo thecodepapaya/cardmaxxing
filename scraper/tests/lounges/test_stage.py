@@ -165,13 +165,35 @@ def test_manual_alias_resolves_ambiguous_listing_next_run(db):
     assert len(rows(c, "SELECT 1 FROM programme_lounges")) == 2
 
 
-def test_same_identity_different_zone_is_a_conflict_not_a_crash(db):
+def test_domestic_and_international_lounge_of_one_name_and_terminal_are_two(db):
     c, run = db
     listing(c, run, "visa-pass", "Aurora Lounge", terminal="T3", zone="domestic")
-    listing(c, run, "bank-own", "Aurora Lounge", terminal="T3", zone="international")
-    res = merge_lounges(c, run)
-    assert res.lounges_added == 1
-    assert [r["detail"][:13] for r in rows(c, "SELECT detail FROM conflicts")] == ["zone_mismatch"]
+    # Same programme: the aliases differ in nothing but the lounge they belong to.
+    listing(c, run, "visa-pass", "Aurora  Lounge", terminal="T3", zone="international")
+    assert merge_lounges(c, run).lounges_added == 2
+    found = rows(c, "SELECT l.id, l.zone FROM lounges l JOIN programme_lounges p"
+                    " ON p.lounge_id = l.id ORDER BY l.id")  # fmt: skip
+    assert [(r["id"], r["zone"]) for r in found] == [
+        ("del-t3-aurora-lounge", "domestic"),
+        ("del-t3-aurora-lounge-2", "international"),
+    ]
+    assert merge_lounges(c, run).lounges_added == 0
+    assert len(rows(c, "SELECT 1 FROM programme_lounges")) == 2
+
+    # A listing without a zone could mean either: it is not attached to one of them.
+    listing(c, run, "visa-pass", "Aurora Lounge.", terminal="T3", zone=None)
+    merge_lounges(c, run)
+    assert [r["detail"] for r in rows(c, "SELECT detail FROM conflicts")] == ["incomplete_listing"]
+
+
+def test_card_programme_without_a_published_rule_is_counted_every_night(db):
+    c, run = db
+    add_fact(c, run, "card_programme", "nw-aurora:visa-pass", "rule_series", "nw-aurora.lounge")
+    assert merge_lounges(c, run).unlinked_card_programmes == 1
+    assert merge_lounges(c, run).unlinked_card_programmes == 1
+    rule = {"product_id": "nw-aurora"}
+    add_fact(c, run, "benefit_rule", "nw-aurora.lounge", "rule", rule)
+    assert merge_lounges(c, run).unlinked_card_programmes == 0
 
 
 def test_zone_is_normalised_and_bad_zone_is_a_conflict(db):

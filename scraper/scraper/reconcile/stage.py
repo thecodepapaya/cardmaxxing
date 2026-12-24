@@ -1,6 +1,12 @@
 """Reconcile stage (server-interfaces.md 4.3 and 4.4).
 
-Works on every unreviewed ``staging`` fact, in id order. Those are tonight's
+Two housekeeping steps come first. Lounge facts stored under the old id, without
+terminal and zone, get today's id (``_rekey_lounges``). Open
+``same_tier_disagrees`` conflicts between tier 1 facts that no longer disagree
+under the current rules are closed and their facts decided again
+(``_release_settled``).
+
+Then it works on every unreviewed ``staging`` fact, in id order. Those are tonight's
 facts, plus any left by an earlier run that stopped between extract and publish.
 A leftover fact from a document that is no longer its source's current one
 (``sources.last_sha256``) is ``rejected`` first, ``status_reason =
@@ -15,11 +21,20 @@ A leftover fact from a document that is no longer its source's current one
    quietly rejected as unchanged.
 1. citation not verified -> ``conflict`` (``citation_not_found``).
 2. same value and same dates as the published fact covering that period ->
-   ``rejected`` with ``status_reason = 'unchanged'``.
+   ``rejected`` with ``status_reason = 'unchanged'``. When only the wording
+   differs (``benefits.WORDING_FIELDS``) a tier 2 or 3 fact is ``rejected`` with
+   ``'wording_only'``; a tier 1 fact goes on, so the newest wording publishes.
 3. another of these staging facts for the same entity, field and an
-   overlapping period disagrees: same tier -> both ``conflict``
+   overlapping period disagrees on more than wording: same tier -> both ``conflict``
    (``same_tier_disagrees``); different tiers -> the lower-authority one
-   (higher tier number) becomes ``conflict`` (``lower_tier_disagrees``).
+   (higher tier number) becomes ``conflict`` (``lower_tier_disagrees``). When
+   they agree, one is enough: a tier 2 or 3 fact that a tier 1 fact publishing
+   tonight already covers, or that a newer fact of its tier repeats, is
+   ``rejected`` (``'unchanged'`` or ``'wording_only'``).
+   A benefit_rule of a series with nothing published that looks like the same
+   benefit as another published or about-to-publish series of that product
+   (``benefits.same_benefit``) -> ``conflict`` (``needs_review``, status_reason
+   ``duplicate_benefit``).
 4. tier 1 -> stays ``staging``: it publishes tonight, even when it changes a
    published value.
 5. tier 2 or 3 -> ``conflict``, kind by comparison with the published fact P
@@ -43,15 +58,25 @@ current value: it reaches publish, which stores it as a dated successor.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 
 import psycopg
 
 from scraper.core.db import fetch_all, transaction
+from scraper.core.log import get_logger
 from scraper.core.models import ExtractedFactRow, ReconcileResult, Run
+from scraper.lounges.normalise import listing_entity_id
+from scraper.reconcile.benefits import engine_value, same_benefit
 from scraper.reconcile.periods import contains, facts_overlap
+
+log = get_logger(__name__)
+
+# status_reason of a rule fact held back, or taken back, as a second copy of a benefit.
+DUPLICATE_BENEFIT = "duplicate_benefit"
+UNCHANGED = "unchanged"
+WORDING_ONLY = "wording_only"
 
 FACT_COLUMNS = (
     "id, run_id, entity_type, entity_id, field, value, source_id, tier, effective_from,"
@@ -78,7 +103,8 @@ class Verdict:
     status: str  # 'staging' | 'conflict' | 'rejected'
     kind: str | None = None  # conflict kind
     existing_fact_id: int | None = None
-    reason: str | None = None  # status_reason / conflict detail
+    reason: str | None = None  # status_reason of a rejected fact / conflict detail
+    status_reason: str | None = None  # of a conflict, when it is not the kind
 
 
 def published_for_key(
@@ -117,8 +143,23 @@ def covering_published(
 
 
 def is_unchanged(fact: ExtractedFactRow, p: ExtractedFactRow | None) -> bool:
-    if p is None or fact.value != p.value:
-        return False
+    return p is not None and fact.value == p.value and _same_dates(fact, p)
+
+
+def _agree(a: ExtractedFactRow, b: ExtractedFactRow) -> bool:
+    """Equal in everything but wording."""
+    return engine_value(a.entity_type, a.value) == engine_value(b.entity_type, b.value)
+
+
+def _repeats(a: ExtractedFactRow, b: ExtractedFactRow) -> str:
+    return UNCHANGED if a.value == b.value else WORDING_ONLY
+
+
+def _disagree(a: ExtractedFactRow, b: ExtractedFactRow) -> bool:
+    return _key(a) == _key(b) and facts_overlap(a, b) and not _agree(a, b)
+
+
+def _same_dates(fact: ExtractedFactRow, p: ExtractedFactRow) -> bool:
     if fact.effective_from is None:
         # "As of the document": the value is the one in force; an end date,
         # when stated, must match too.
@@ -134,8 +175,11 @@ def decide(
     facts: list[ExtractedFactRow],
     published: dict[tuple[str, str, str], list[ExtractedFactRow]],
     night: date,
+    rules: Sequence[ExtractedFactRow] = (),
 ) -> dict[int, Verdict]:
-    """Pure decision logic for the staging facts (in id order)."""
+    """Pure decision logic for the staging facts (in id order).
+
+    ``rules``: every published benefit_rule fact, of any series."""
     verdicts: dict[int, Verdict] = {}
 
     # Steps 0, 1 and 2.
@@ -159,13 +203,17 @@ def decide(
             continue
         p = covering_published(f, published.get(_key(f), []), night)
         if is_unchanged(f, p):
-            verdicts[f.id] = Verdict("rejected", reason="unchanged")
+            verdicts[f.id] = Verdict("rejected", reason=UNCHANGED)
+        elif (
+            p is not None and f.tier > 1 and p.tier <= f.tier and _agree(f, p) and _same_dates(f, p)
+        ):
+            verdicts[f.id] = Verdict("rejected", reason=WORDING_ONLY)
 
     # Step 3: disagreement between the staging facts themselves.
     live = [f for f in facts if f.id not in verdicts]
     for i, a in enumerate(live):
         for b in live[i + 1 :]:
-            if _key(a) != _key(b) or a.value == b.value or not facts_overlap(a, b):
+            if not _disagree(a, b):
                 continue
             if a.tier == b.tier:
                 for x, y in ((a, b), (b, a)):
@@ -185,6 +233,9 @@ def decide(
                         higher.id,
                         f"tier {higher.tier} fact {higher.id} gives a different value",
                     )
+
+    _drop_repeats(live, verdicts, night)
+    _hold_duplicate_benefits(live, rules, verdicts)
 
     # Steps 4 and 5.
     for f in facts:
@@ -222,10 +273,170 @@ def decide(
     return verdicts
 
 
+def _drop_repeats(live: list[ExtractedFactRow], verdicts: dict[int, Verdict], night: date) -> None:
+    """Reject tier 2 and 3 facts that another of tonight's facts makes redundant."""
+    for f in live:
+        if f.tier == 1 or f.id in verdicts:
+            continue
+        for other in live:
+            if other.id in verdicts or _key(other) != _key(f) or not _agree(f, other):
+                continue
+            covered = (
+                other.tier == 1
+                and _same_dates(f, other)
+                and (
+                    f.effective_from is not None
+                    or contains(other.effective_from, other.effective_to, night)
+                )
+            )
+            newer = (
+                other.tier == f.tier
+                and other.id > f.id
+                and (other.effective_from, other.effective_to) == (f.effective_from, f.effective_to)
+            )
+            if covered or newer:
+                verdicts[f.id] = Verdict("rejected", reason=_repeats(f, other))
+                break
+
+
+def _hold_duplicate_benefits(
+    live: list[ExtractedFactRow],
+    rules: Sequence[ExtractedFactRow],
+    verdicts: dict[int, Verdict],
+) -> None:
+    """Send a new rule series that repeats a known benefit to review."""
+    known = list(rules)
+    published_series = {p.entity_id for p in rules}
+    pending = [f for f in live if f.entity_type == "benefit_rule" and f.id not in verdicts]
+    for f in sorted(pending, key=lambda f: (f.tier, f.entity_id not in published_series, f.id)):
+        if f.entity_id not in published_series:
+            for other in known:
+                match = same_benefit(f, other) if facts_overlap(f, other) else None
+                if match is not None:
+                    prefix = "" if match == "duplicate" else "possible_"
+                    verdicts[f.id] = Verdict(
+                        "conflict",
+                        "needs_review",
+                        other.id,
+                        f"{prefix}{DUPLICATE_BENEFIT}: series {f.entity_id} looks like the same"
+                        f" benefit as series {other.entity_id} (fact {other.id})",
+                        DUPLICATE_BENEFIT,
+                    )
+                    break
+        if f.tier == 1 and f.id not in verdicts:
+            known.append(f)
+
+
+def published_rules(conn: psycopg.Connection) -> list[ExtractedFactRow]:
+    """Every published benefit rule, the most authoritative and oldest first."""
+    return fetch_all(
+        conn,
+        ExtractedFactRow,
+        f"SELECT {FACT_COLUMNS} FROM extracted_facts"
+        " WHERE status = 'published' AND entity_type = 'benefit_rule' AND field = 'rule'"
+        " ORDER BY tier, id",
+    )
+
+
+def _rekey_lounges(conn: psycopg.Connection) -> int:
+    """Give lounge facts stored as <programme>:<CODE>:<name> the id with terminal and zone.
+
+    Only the key changes, so there is nothing for the ledger to record. A published fact
+    whose new id is already published for the same days keeps the old one."""
+    rows = conn.execute(
+        "SELECT id, entity_id, value FROM extracted_facts"
+        " WHERE entity_type = 'lounge_listing' AND field = 'listing'"
+        "   AND status IN ('staging', 'conflict', 'published')"
+        "   AND split_part(entity_id, ':', 2) NOT LIKE '%/%'"
+        " ORDER BY id"
+    ).fetchall()
+    changed = 0
+    for r in rows:
+        try:
+            new_id = listing_entity_id(r["entity_id"].split(":", 1)[0], r["value"])
+        except (KeyError, TypeError, AttributeError) as exc:
+            log.warning(
+                "reconcile.lounge_not_rekeyed", extra={"fact_id": r["id"], "error": repr(exc)}
+            )
+            continue
+        changed += conn.execute(
+            "UPDATE extracted_facts f SET entity_id = %(new)s WHERE f.id = %(id)s"
+            " AND NOT (f.status = 'published' AND EXISTS (SELECT 1 FROM extracted_facts o"
+            "   WHERE o.status = 'published' AND o.entity_type = f.entity_type"
+            "     AND o.field = f.field AND o.entity_id = %(new)s"
+            "     AND daterange(o.effective_from, o.effective_to, '[)')"
+            "      && daterange(f.effective_from, f.effective_to, '[)')))",
+            {"new": new_id, "id": r["id"]},
+        ).rowcount
+    return changed
+
+
+def _release_settled(conn: psycopg.Connection, run: Run) -> int:
+    """Decide again on tier 1 facts held only by a disagreement the current rules do not see.
+
+    A fact is released when it agrees with the fact its conflict names, whatever became of
+    that one, and with every other pending or published fact of its key. Anything the owner
+    has decided, and anything that still disagrees, stays as it is."""
+    held = conn.execute(
+        "SELECT c.id AS conflict_id, c.fact_id, c.existing_fact_id"
+        "  FROM conflicts c JOIN extracted_facts f ON f.id = c.fact_id"
+        " WHERE c.status = 'open' AND c.kind = 'same_tier_disagrees'"
+        "   AND c.existing_fact_id IS NOT NULL"
+        "   AND f.status = 'conflict' AND f.review_decision IS NULL AND f.tier = 1"
+        " ORDER BY c.id FOR UPDATE OF c, f"
+    ).fetchall()
+    if not held:
+        return 0
+    ids = [i for h in held for i in (h["fact_id"], h["existing_fact_id"])]
+    facts = fetch_all(
+        conn,
+        ExtractedFactRow,
+        f"SELECT {FACT_COLUMNS} FROM extracted_facts WHERE id = ANY(%(ids)s)"
+        "    OR (status IN ('staging', 'conflict', 'published') AND citation_verified"
+        "        AND tier = 1 AND (entity_type, entity_id, field) IN"
+        "            (SELECT entity_type, entity_id, field FROM extracted_facts"
+        "              WHERE id = ANY(%(ids)s)))",
+        {"ids": ids},
+    )
+    by_id = {f.id: f for f in facts}
+    current = [
+        f
+        for f in facts
+        if f.status in ("staging", "conflict", "published")
+        and unknown_category_detail(f.status_reason) is None
+    ]
+    released = [
+        h
+        for h in held
+        if not _disagree(by_id[h["fact_id"]], by_id[h["existing_fact_id"]])
+        and not any(_disagree(by_id[h["fact_id"]], o) for o in current)
+        and not any(
+            o.review_decision is not None and _key(o) == _key(by_id[h["fact_id"]]) for o in facts
+        )
+    ]
+    for h in released:
+        conn.execute(
+            "UPDATE conflicts SET status = 'resolved', resolution = 'accept_new',"
+            " resolved_at = now(), resolution_note = %s WHERE id = %s",
+            (
+                f"Closed by the scraper, run {run.id}: the two facts do not disagree under the"
+                " current rules; the fact is decided again.",
+                h["conflict_id"],
+            ),
+        )
+        conn.execute(
+            "UPDATE extracted_facts SET status = 'staging', status_reason = NULL WHERE id = %s",
+            (h["fact_id"],),
+        )
+    return len(released)
+
+
 def reconcile(conn: psycopg.Connection, run: Run) -> ReconcileResult:
     """Classify the staging facts of this and earlier runs. One transaction; idempotent."""
-    auto = conflicts = unchanged = 0
+    auto = conflicts = unchanged = duplicates = 0
     with transaction(conn):
+        rekeyed = _rekey_lounges(conn)
+        released = _release_settled(conn, run)
         conn.execute(
             "UPDATE extracted_facts f"
             " SET status = 'rejected', status_reason = 'document_superseded'"
@@ -245,7 +456,7 @@ def reconcile(conn: psycopg.Connection, run: Run) -> ReconcileResult:
         for key in {_key(f) for f in facts}:
             published[key] = published_for_key(conn, *key)
 
-        verdicts = decide(facts, published, run.run_date)
+        verdicts = decide(facts, published, run.run_date, published_rules(conn))
         with conn.cursor() as cur:
             for f in facts:
                 v = verdicts[f.id]
@@ -261,10 +472,11 @@ def reconcile(conn: psycopg.Connection, run: Run) -> ReconcileResult:
                     )
                     continue
                 conflicts += 1
+                duplicates += v.status_reason == DUPLICATE_BENEFIT
                 cur.execute(
                     "UPDATE extracted_facts SET status = 'conflict', status_reason = %s"
                     " WHERE id = %s",
-                    (v.kind, f.id),
+                    (v.status_reason or v.kind, f.id),
                 )
                 cur.execute(
                     "INSERT INTO conflicts (run_id, fact_id, existing_fact_id, kind, detail)"
@@ -273,4 +485,11 @@ def reconcile(conn: psycopg.Connection, run: Run) -> ReconcileResult:
                     "                    WHERE fact_id = %s AND status = 'open')",
                     (run.id, f.id, v.existing_fact_id, v.kind, v.reason, f.id),
                 )
-    return ReconcileResult(auto_publishable=auto, conflicts=conflicts, unchanged=unchanged)
+    return ReconcileResult(
+        auto_publishable=auto,
+        conflicts=conflicts,
+        unchanged=unchanged,
+        duplicate_benefits=duplicates,
+        released_conflicts=released,
+        rekeyed_lounges=rekeyed,
+    )

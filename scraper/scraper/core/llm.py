@@ -50,8 +50,46 @@ class LLMResult:
     completion_tokens: int
 
 
+@dataclass
+class LLMUsage:
+    """Running totals of what a client was billed for, thrown-away replies included."""
+
+    calls: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0  # reasoning tokens included
+    reasoning_tokens: int = 0
+    cost_usd: float | None = None  # None until a reply states its cost
+
+    def add(self, usage: Any) -> None:
+        """Count one reply, given its ``usage`` object (OpenRouter sends it with every reply)."""
+        usage = usage if isinstance(usage, dict) else {}
+        details = usage.get("completion_tokens_details")
+        self.calls += 1
+        self.prompt_tokens += int(usage.get("prompt_tokens") or 0)
+        self.completion_tokens += int(usage.get("completion_tokens") or 0)
+        if isinstance(details, dict):
+            self.reasoning_tokens += int(details.get("reasoning_tokens") or 0)
+        cost = usage.get("cost")
+        if isinstance(cost, int | float) and not isinstance(cost, bool):
+            self.cost_usd = round((self.cost_usd or 0.0) + cost, 8)
+
+    def since(self, start: LLMUsage) -> LLMUsage:
+        cost = self.cost_usd
+        if cost is not None:
+            cost = round(cost - (start.cost_usd or 0.0), 8)
+        return LLMUsage(
+            self.calls - start.calls,
+            self.prompt_tokens - start.prompt_tokens,
+            self.completion_tokens - start.completion_tokens,
+            self.reasoning_tokens - start.reasoning_tokens,
+            cost,
+        )
+
+
 @runtime_checkable
 class LLMClient(Protocol):
+    usage: LLMUsage
+
     def complete_json(
         self, *, system: str, user: str, schema: dict, schema_name: str
     ) -> LLMResult: ...
@@ -134,6 +172,7 @@ class OpenRouterClient:
         self._cutoff_max_tokens = cutoff_max_tokens
         self._cutoff_timeout = cutoff_timeout
         self._sleep = sleep
+        self.usage = LLMUsage()
         self._url = settings.openrouter_base_url.rstrip("/") + "/chat/completions"
 
     def close(self) -> None:
@@ -252,6 +291,8 @@ class OpenRouterClient:
             )
         if not isinstance(data, dict):
             raise LLMError("OpenRouter returned a non-JSON body", status=status, retryable=True)
+        if not data.get("error") or data.get("usage"):
+            self.usage.add(data.get("usage"))
         if data.get("error"):
             code = data["error"].get("code") if isinstance(data["error"], dict) else None
             retryable = isinstance(code, int) and code in RETRYABLE_STATUS

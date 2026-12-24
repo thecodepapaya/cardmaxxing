@@ -1,6 +1,14 @@
 """The reply schema and system prompt (D86: unmapped spend categories)."""
 
-from scraper.extract.prompt import REPLY_SCHEMA, SYSTEM_PROMPT
+from scraper.extract.chunking import chunk_pages
+from scraper.extract.prompt import (
+    REPLY_SCHEMA,
+    SYSTEM_PROMPT,
+    EntityContext,
+    RuleSeries,
+    user_message,
+)
+from scraper.extract.text import Page
 
 
 def test_reply_schema_requires_unmapped_categories_strictly():
@@ -25,3 +33,21 @@ def test_prompt_tells_the_model_not_to_force_categories():
         assert key in text
     assert "FASTag are tolls" in text
     assert "9311" in text and "9313" in text
+
+
+def test_prompt_asks_for_one_line_quotes_and_known_series():
+    text = " ".join(SYSTEM_PROMPT.split())
+    assert "Copy it from one line of the page text as given" in text
+    assert "never put a row back together" in text
+    assert "the line with the lounge's name" in text
+    assert "Never state one benefit under two ids" in text
+
+
+def test_message_lists_the_known_rule_series():
+    rule = RuleSeries("p.base", "p", "cashback", "1% on other spends")
+    ctx = EntityContext([], [], [], "hint", rule_series=[rule])
+    [chunk] = chunk_pages([Page(1, "text")])
+    assert (
+        '"known_rule_series": [{"id": "p.base", "product_id": "p",'
+        ' "benefit_type": "cashback", "title": "1% on other spends"}]'
+    ) in user_message(ctx, chunk, 1)

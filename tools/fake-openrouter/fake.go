@@ -491,6 +491,9 @@ func completion(model, content, prompt string) map[string]any {
 			"prompt_tokens":     promptTokens,
 			"completion_tokens": completionTokens,
 			"total_tokens":      promptTokens + completionTokens,
+			// OpenRouter sends these with every reply; the values are made up.
+			"completion_tokens_details": map[string]any{"reasoning_tokens": completionTokens / 2},
+			"cost":                      float64(promptTokens+completionTokens) / 1e6,
 		},
 	}
 }

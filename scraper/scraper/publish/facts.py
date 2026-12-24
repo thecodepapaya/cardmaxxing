@@ -26,6 +26,10 @@ Every publication writes exactly one ``change_ledger`` row: night, run, old
 and new value, both fact ids, source, tier, citation, and reason
 ``auto_publish_tier1`` or ``review_approved``.
 
+Last, a published benefit rule that repeats another published series of its product
+is taken back (``_withdraw_duplicates``): it goes to review as a ``needs_review``
+conflict and the ledger gets a ``withdrawn`` row.
+
 Safety: a fact without review approval publishes only when it is tier 1 and
 its citation is verified (the database repeats the citation rule).
 """
@@ -39,8 +43,14 @@ import psycopg
 
 from scraper.core.db import Jsonb, fetch_all, transaction
 from scraper.core.models import ExtractedFactRow, PublishResult, Run
-from scraper.reconcile.periods import overlaps, starts_before
-from scraper.reconcile.stage import FACT_COLUMNS, published_for_key
+from scraper.reconcile.benefits import same_benefit
+from scraper.reconcile.periods import facts_overlap, overlaps, starts_before
+from scraper.reconcile.stage import (
+    DUPLICATE_BENEFIT,
+    FACT_COLUMNS,
+    published_for_key,
+    published_rules,
+)
 
 WOULD_SPLIT = "would_split_period"
 ENDS_BEFORE_NIGHT = "ends_before_night"
@@ -170,43 +180,133 @@ def publish(conn: psycopg.Connection, run: Run, *, now: datetime) -> PublishResu
             reason = (
                 "review_approved" if fact.review_decision == "approved" else "auto_publish_tier1"
             )
-            cur.execute(
-                """
-                INSERT INTO change_ledger
-                    (night, run_id, change_kind, reason, entity_type, entity_id, field,
-                     old_value, new_value, effective_from, effective_to, fact_id,
-                     previous_fact_id, source_id, tier, citation_document_sha256,
-                     citation_page, citation_quote, note)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                RETURNING id
-                """,
-                (
-                    run.run_date,
-                    run.id,
-                    plan.change_kind,
-                    reason,
-                    fact.entity_type,
-                    fact.entity_id,
-                    fact.field,
-                    None if plan.previous_fact_id is None else Jsonb(plan.previous_value),
-                    Jsonb(fact.value),
-                    plan.effective_from,
-                    plan.effective_to,
-                    fact.id,
-                    plan.previous_fact_id,
-                    fact.source_id,
-                    fact.tier,
-                    fact.citation_document_sha256,
-                    fact.citation_page,
-                    fact.citation_quote,
-                    _note(plan),
-                ),
+            ledger_ids.append(
+                _write_ledger(
+                    cur,
+                    run,
+                    fact,
+                    change_kind=plan.change_kind,
+                    reason=reason,
+                    old_value=None if plan.previous_fact_id is None else Jsonb(plan.previous_value),
+                    new_value=Jsonb(fact.value),
+                    effective=(plan.effective_from, plan.effective_to),
+                    previous_fact_id=plan.previous_fact_id,
+                    note=_note(plan),
+                )
             )
-            row = cur.fetchone()
-            ledger_ids.append(row["id"] if isinstance(row, dict) else row[0])  # type: ignore[index]
+        withdrawn = _withdraw_duplicates(conn, cur, run)
+        ledger_ids.extend(withdrawn)
     return PublishResult(
-        published=published_n, superseded=superseded_n, rejected=rejected_n, ledger_ids=ledger_ids
+        published=published_n,
+        superseded=superseded_n,
+        rejected=rejected_n,
+        ledger_ids=ledger_ids,
+        withdrawn=len(withdrawn),
     )
+
+
+def _write_ledger(
+    cur: psycopg.Cursor,
+    run: Run,
+    fact: ExtractedFactRow,
+    *,
+    change_kind: str | None,
+    reason: str,
+    old_value: Jsonb | None,
+    new_value: Jsonb,
+    effective: tuple[date | None, date | None],
+    previous_fact_id: int | None,
+    note: str | None,
+) -> int:
+    cur.execute(
+        """
+        INSERT INTO change_ledger
+            (night, run_id, change_kind, reason, entity_type, entity_id, field,
+             old_value, new_value, effective_from, effective_to, fact_id,
+             previous_fact_id, source_id, tier, citation_document_sha256,
+             citation_page, citation_quote, note)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        RETURNING id
+        """,
+        (
+            run.run_date,
+            run.id,
+            change_kind,
+            reason,
+            fact.entity_type,
+            fact.entity_id,
+            fact.field,
+            old_value,
+            new_value,
+            *effective,
+            fact.id,
+            previous_fact_id,
+            fact.source_id,
+            fact.tier,
+            fact.citation_document_sha256,
+            fact.citation_page,
+            fact.citation_quote,
+            note,
+        ),
+    )
+    row = cur.fetchone()
+    return row["id"] if isinstance(row, dict) else row[0]  # type: ignore[index]
+
+
+def _withdraw_duplicates(conn: psycopg.Connection, cur: psycopg.Cursor, run: Run) -> list[int]:
+    """Take back published rules that say what another published series already says.
+
+    The fact with more authority stays, then the older one. The other becomes a conflict
+    the owner can reject, or accept if the two really differ. A pair in which the owner
+    approved either fact is left alone, so an accepted fact is not taken back again.
+    Periods already over are history and stay. Returns the ledger row ids."""
+    ledger_ids: list[int] = []
+    kept: list[ExtractedFactRow] = []
+    for fact in published_rules(conn):
+        if fact.effective_to is not None and fact.effective_to <= run.run_date:
+            continue
+        stays = next(
+            (
+                k
+                for k in kept
+                if "approved" not in (fact.review_decision, k.review_decision)
+                and facts_overlap(fact, k)
+                and same_benefit(fact, k) == "duplicate"
+            ),
+            None,
+        )
+        if stays is None:
+            kept.append(fact)
+            continue
+        detail = (
+            f"{DUPLICATE_BENEFIT}: series {fact.entity_id} was published and repeats series"
+            f" {stays.entity_id} (fact {stays.id}); withdrawn"
+        )
+        cur.execute(
+            "UPDATE extracted_facts SET status = 'conflict', status_reason = %s WHERE id = %s",
+            (DUPLICATE_BENEFIT, fact.id),
+        )
+        cur.execute(
+            "INSERT INTO conflicts (run_id, fact_id, existing_fact_id, kind, detail)"
+            " SELECT %s, %s, %s, 'needs_review', %s"
+            " WHERE NOT EXISTS (SELECT 1 FROM conflicts WHERE fact_id = %s AND status = 'open')",
+            (run.id, fact.id, stays.id, detail, fact.id),
+        )
+        ledger_ids.append(
+            _write_ledger(
+                cur,
+                run,
+                fact,
+                change_kind="withdrawn",
+                reason=DUPLICATE_BENEFIT,
+                old_value=Jsonb(fact.value),
+                new_value=Jsonb(None),
+                effective=(fact.effective_from, fact.effective_to),
+                previous_fact_id=None,
+                note=f"repeats series {stays.entity_id} (fact {stays.id}), which stays published",
+            )
+        )
+    return ledger_ids
 
 
 def _note(plan: Plan) -> str | None:

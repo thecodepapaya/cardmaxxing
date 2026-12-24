@@ -185,15 +185,37 @@ class LoungeIndex:
         for a in lounge.aliases:
             self._remember(a, lounge.id)
 
+    @staticmethod
+    def _alias_key(a: Alias) -> tuple[str, str, str, str]:
+        return (a.programme_id or "", a.location_code, a.raw_terminal or "", a.normalised_name)
+
     def _remember(self, a: Alias, lounge_id: str) -> None:
-        self._alias_map[
-            (a.programme_id or "", a.location_code, a.raw_terminal or "", a.normalised_name)
-        ] = lounge_id
+        self._alias_map[self._alias_key(a)] = lounge_id
 
     # -- resolving -------------------------------------------------------
+    def _known_alias(self, p: Prepared) -> str | None:
+        """The lounge a known alias names. Aliases carry no zone, so one is trusted only
+        when no other lounge of the same name and terminal could be meant, or when a
+        person made it."""
+        known = self._alias_map.get(p.alias_key)
+        if known is None:
+            return None
+        lounge = self.lounges[known]
+        if any(a.method == "manual" and self._alias_key(a) == p.alias_key for a in lounge.aliases):
+            return known
+        if p.zone is not None:
+            return known if lounge.zone in (None, p.zone) else None
+        twins = (
+            other
+            for lid in self._by_code.get((p.kind, p.code), ())
+            if (other := self.lounges[lid]).zone != lounge.zone
+            and (other.terminal, other.normalised_name) == (lounge.terminal, lounge.normalised_name)
+        )
+        return None if any(twins) else known
+
     def plan(self, listing: Listing) -> Plan:
         p = prepare(listing)
-        known = self._alias_map.get(p.alias_key)
+        known = self._known_alias(p)
         if known is not None:
             return Plan(p, Decision("match", known, 1.0, "known alias"), known)
         scored: list[Candidate] = []
@@ -267,9 +289,12 @@ def sort_key(listing: Listing) -> tuple:
     """Stable processing order so the result does not depend on input order."""
     try:
         p = prepare(listing)
-        return (p.code, p.kind, p.terminal or "", p.normalised_name, listing.programme_id, 0)
+        return (
+            p.code, p.kind, p.terminal or "", p.normalised_name, p.zone or "",
+            listing.programme_id, 0,
+        )  # fmt: skip
     except InvalidListing:
-        return ("~", "", "", listing.name, listing.programme_id, 1)
+        return ("~", "", "", listing.name, "", listing.programme_id, 1)
 
 
 def merge_listings(listings: Iterable[Listing], existing: Iterable[Lounge] = ()) -> MergeResult:

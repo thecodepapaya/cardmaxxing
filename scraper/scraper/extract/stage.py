@@ -34,18 +34,19 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 import psycopg
 
-from scraper.core.db import Jsonb, end_read, fetch_one, transaction
-from scraper.core.llm import LLMClient, LLMError
+from scraper.core.db import Jsonb, end_read, fetch_all, fetch_one, transaction
+from scraper.core.llm import LLMClient, LLMError, LLMUsage
 from scraper.core.log import get_logger
 from scraper.core.models import (
     ChangedDocument,
     ExtractedFact,
+    ExtractedFactRow,
     ExtractResult,
     RawDocumentRow,
     Run,
@@ -66,10 +67,19 @@ from scraper.extract.prompt import (
     SCHEMA_NAME,
     SYSTEM_PROMPT,
     EntityContext,
+    RuleSeries,
     user_message,
 )
-from scraper.extract.state import given_up_count, is_extracted, record, refund_attempt
+from scraper.extract.state import (
+    close_earlier_facts,
+    given_up_count,
+    is_extracted,
+    record,
+    refund_attempt,
+)
 from scraper.extract.text import DocumentTextError, Page, extract_pages
+from scraper.reconcile.benefits import same_benefit
+from scraper.reconcile.stage import DUPLICATE_BENEFIT, FACT_COLUMNS
 
 log = get_logger(__name__)
 
@@ -100,6 +110,10 @@ class ExtractStageResult(ExtractResult):
     failed_documents   documents that failed in this run
     deferred_documents documents not tried because the stage stopped early
     given_up_documents current documents that used up their attempts
+    zero_fact_documents  documents extracted with nothing staged (each one is logged
+                       as extract.zero_facts with its source and tier)
+    closed_facts       waiting facts replaced by extracting their document again
+    model_usage        calls, tokens and cost of this run's model replies
     partial_reason     why documents are left for a later run; None when none are
     """
 
@@ -112,6 +126,9 @@ class ExtractStageResult(ExtractResult):
     failed_documents: int = 0
     deferred_documents: int = 0
     given_up_documents: int = 0
+    zero_fact_documents: int = 0
+    closed_facts: int = 0
+    model_usage: LLMUsage = field(default_factory=LLMUsage)
     partial_reason: str | None = None
 
 
@@ -125,6 +142,7 @@ class _DocumentResult:
     invalid: int
     bad_replies: int
     unmapped: int
+    closed: int
 
 
 def extract_documents(
@@ -149,7 +167,8 @@ def extract_documents(
     """
     fact_ids: list[int] = []
     dropped_uncited = unverified = invalid = bad_replies = unmapped = 0
-    skipped_docs = extracted = failed = 0
+    skipped_docs = extracted = failed = zero_facts = closed = 0
+    usage_before = replace(llm.usage)
     unreadable: list[int] = []
     # Documents that failed in a row with no answer from the model, and whether
     # each failure used up an attempt.
@@ -208,6 +227,8 @@ def extract_documents(
                         if counted:
                             refund_attempt(conn, failed_doc)
                 if not extracted:
+                    usage = llm.usage.since(usage_before)
+                    log.info("extract.model_usage", extra=asdict(usage))
                     raise
                 stopped = _describe(exc)
                 break
@@ -230,6 +251,19 @@ def extract_documents(
             invalid += done.invalid
             bad_replies += done.bad_replies
             unmapped += done.unmapped
+            closed += done.closed
+            if not done.fact_ids:
+                zero_facts += 1
+                log.warning(
+                    "extract.zero_facts",
+                    extra={
+                        "source_id": doc.source_id,
+                        "tier": doc.tier,
+                        "dropped_uncited": done.dropped_uncited,
+                        "invalid": done.invalid,
+                        "bad_replies": done.bad_replies,
+                    },
+                )
 
     deferred = len(docs) - handled
     result = ExtractStageResult(
@@ -245,6 +279,9 @@ def extract_documents(
         failed_documents=failed,
         deferred_documents=deferred,
         given_up_documents=given_up_count(conn),
+        zero_fact_documents=zero_facts,
+        closed_facts=closed,
+        model_usage=llm.usage.since(usage_before),
         partial_reason=_partial_reason(extracted, failed, deferred, stopped),
     )
     log.info("extract.done", extra=summarise_result(result))
@@ -282,6 +319,8 @@ def _extract_document(
 ) -> _DocumentResult:
     """Extract one document and commit its facts together with its outcome."""
     with transaction(conn):
+        rules = _known_rules(conn)
+        products = _products_about(conn, doc.source_id)
         source = fetch_one(conn, SourceRow, "SELECT * FROM sources WHERE id = %s", (doc.source_id,))
         if source is None:
             raise LookupError(f"source {doc.source_id} does not exist")
@@ -293,6 +332,7 @@ def _extract_document(
         programmes=ctx_lists["programmes"],
         categories=ctx_lists["categories"],
         source_hint=_source_hint(source),
+        rule_series=_rule_series(rules, products),
     )
     facts, dropped, invalid, bad_replies = _ask_model(
         llm, ctx, doc.sha256, pages, known, max_chunk_chars
@@ -327,8 +367,58 @@ def _extract_document(
                         "terms": [f"{lst}: {term}" for lst, term in fact.unmapped_categories],
                     },
                 )
+        # A second extraction that found nothing must not empty the review queue.
+        closed = close_earlier_facts(conn, run, doc, fact_ids) if fact_ids else 0
         record(conn, run, doc, "succeeded", counts=False)
-    return _DocumentResult(fact_ids, dropped, unverified, invalid, bad_replies, unmapped)
+    return _DocumentResult(fact_ids, dropped, unverified, invalid, bad_replies, unmapped, closed)
+
+
+def _known_rules(conn: psycopg.Connection) -> list[ExtractedFactRow]:
+    """One rule fact per benefit the catalog has: published ones first, then those waiting
+    for review whose benefit is not listed already."""
+    rows = fetch_all(
+        conn,
+        ExtractedFactRow,
+        f"SELECT {FACT_COLUMNS} FROM extracted_facts"
+        " WHERE entity_type = 'benefit_rule' AND field = 'rule'"
+        "   AND (status = 'published'"
+        "        OR (status IN ('staging', 'conflict')"
+        "            AND status_reason IS DISTINCT FROM %s))"
+        " ORDER BY (status = 'published') DESC, tier, id",
+        (DUPLICATE_BENEFIT,),
+    )
+    known: dict[str, ExtractedFactRow] = {}
+    for f in rows:
+        if f.entity_id in known:
+            continue
+        if f.status == "published" or not any(same_benefit(f, k) for k in known.values()):
+            known[f.entity_id] = f
+    return list(known.values())
+
+
+def _products_about(conn: psycopg.Connection, source_id: int) -> frozenset[str]:
+    """The products a source may speak about: its issuer's, or all when it has no issuer.
+    Issuer terms cover more cards than the one a source is filed under."""
+    rows = conn.execute(
+        "SELECT p.id FROM card_products p JOIN sources s"
+        " ON s.id = %s AND (s.issuer_id IS NULL OR s.issuer_id = p.issuer_id)",
+        (source_id,),
+    ).fetchall()
+    return frozenset(r["id"] for r in rows)
+
+
+def _rule_series(
+    facts: Iterable[ExtractedFactRow | ExtractedFact], products: frozenset[str] | None = None
+) -> list[RuleSeries]:
+    series = {
+        f.entity_id: RuleSeries(
+            f.entity_id, f.value["product_id"], f.value["benefit_type"], f.value["title"]
+        )
+        for f in facts
+        if f.entity_type == "benefit_rule"
+        and (products is None or f.value["product_id"] in products)
+    }
+    return [series[i] for i in sorted(series)]
 
 
 def _load_entities(
@@ -422,10 +512,14 @@ def _ask_model(
     dropped = 0
     invalid = 0
     bad_replies = 0
+    known_series = {r.id for r in ctx.rule_series}
     for chunk in chunks:
+        # Rules found in earlier parts of this document count as known too.
+        found = [r for r in _rule_series(facts.values()) if r.id not in known_series]
+        ctx_now = replace(ctx, rule_series=[*ctx.rule_series, *found])
         result = llm.complete_json(
             system=SYSTEM_PROMPT,
-            user=user_message(ctx, chunk, len(chunks)),
+            user=user_message(ctx_now, chunk, len(chunks)),
             schema=REPLY_SCHEMA,
             schema_name=SCHEMA_NAME,
         )

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 from scraper.extract.chunking import Chunk
 from scraper.extract.facts import BENEFIT_TYPES, DELIVERIES, FIELDS, PERIODS
@@ -73,8 +73,13 @@ Rules:
 1. Only state what the document says. Never use outside knowledge. If unsure, leave the fact out.
 2. Every fact needs "quote": a short passage copied character for character from the \
 document text that states the fact. Do not paraphrase, fix typos, change case, \
-reorder words or join text from different places. Facts whose quote is not found \
-literally in the document are discarded.
+reorder words or join text from different places. Copy it from one line of the page \
+text as given. Only a sentence that wraps may run on into the lines right after it, \
+complete and in order. In a table or list one row is often spread over several lines \
+with other cells in between: never put a row back together. Quote only the single line \
+that holds the key value (for a lounge, the line with the lounge's name), even when the \
+other values of the fact stand on other lines. A quote that is not found literally on \
+its page is not accepted.
 3. "page" is the number from the "=== Page N ===" header above the quoted text.
 4. "value_json" is the value encoded as a JSON string, for example "true", "15", \
 "\\"Aurora\\"", or an object.
@@ -104,6 +109,11 @@ characters, or null). Lounge benefits have a quota and earn null. Earn benefits 
 (reward_rate, cashback, fuel_surcharge_waiver, or any rule with earn) have earn, and quota \
 and spend_gate null. milestone_reward and fee_waiver have a spend_gate, and quota and earn \
 null. cap is null unless there is earn.
+- Rule series ids: "known_rule_series" in the message lists the rules already recorded, \
+with their product, benefit_type and title. When the document describes the same benefit \
+of the same product, use that id exactly as listed, even if the document words it \
+differently or gives other numbers. Make a new id only for a benefit that is not listed. \
+Never state one benefit under two ids.
 - Spend categories of a benefit_rule: the document is the authority. Name a category only \
 when the document names or defines it, and map the document's spend wording to a listed \
 category only where the document's own definition (its wording, or its MCC list when it \
@@ -135,6 +145,16 @@ If the document holds no facts about the listed entities, reply {{"facts": []}}.
 
 
 @dataclass(frozen=True)
+class RuleSeries:
+    """A benefit rule the catalog already has, so the model can reuse its id."""
+
+    id: str
+    product_id: str
+    benefit_type: str
+    title: str
+
+
+@dataclass(frozen=True)
 class EntityContext:
     """What the model is told about the catalog's known entities."""
 
@@ -143,6 +163,7 @@ class EntityContext:
     programmes: Sequence[tuple[str, str]]
     source_hint: str  # what this source is about
     categories: Sequence[tuple[str, str]] = ()  # spend_categories (id, name)
+    rule_series: Sequence[RuleSeries] = ()  # benefit rules already recorded
 
 
 def user_message(ctx: EntityContext, chunk: Chunk, total_chunks: int) -> str:
@@ -151,6 +172,7 @@ def user_message(ctx: EntityContext, chunk: Chunk, total_chunks: int) -> str:
         "card_products": [{"id": i, "name": n} for i, n in ctx.products],
         "lounge_programmes": [{"id": i, "name": n} for i, n in ctx.programmes],
         "spend_categories": [{"id": i, "name": n} for i, n in ctx.categories],
+        "known_rule_series": [asdict(r) for r in ctx.rule_series],
     }
     return (
         f"Source: {ctx.source_hint}\n"

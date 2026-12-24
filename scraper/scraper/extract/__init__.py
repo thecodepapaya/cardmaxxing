@@ -2,7 +2,7 @@
 
 from scraper.extract.citations import citation_problem, normalise, verify_citation
 from scraper.extract.stage import extract_documents
-from scraper.extract.state import pending_documents
+from scraper.extract.state import RequeueError, pending_documents, requeue
 from scraper.extract.text import (
     DocumentTextError,
     ScannedPDFError,
@@ -12,6 +12,7 @@ from scraper.extract.text import (
 
 __all__ = [
     "DocumentTextError",
+    "RequeueError",
     "ScannedPDFError",
     "UnsupportedDocumentError",
     "citation_problem",
@@ -19,5 +20,6 @@ __all__ = [
     "extract_pages",
     "normalise",
     "pending_documents",
+    "requeue",
     "verify_citation",
 ]

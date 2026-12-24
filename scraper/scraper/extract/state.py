@@ -8,9 +8,12 @@ it does not matter, so a failed or interrupted extract resumes on the next run.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import Any
+
 import psycopg
 
-from scraper.core.db import end_read
+from scraper.core.db import end_read, transaction
 from scraper.core.models import ChangedDocument, Run
 
 # After this many counted failures a document is left alone until its content
@@ -107,3 +110,85 @@ def refund_attempt(conn: psycopg.Connection, doc: ChangedDocument) -> None:
         " WHERE source_id = %s AND document_sha256 = %s",
         (doc.source_id, doc.sha256),
     )
+
+
+class RequeueError(ValueError):
+    """A chosen source has nothing that could be extracted again. The message says which."""
+
+
+def requeue(
+    conn: psycopg.Connection, source_ids: Sequence[int], *, dry_run: bool = False
+) -> list[dict[str, Any]]:
+    """Make the current documents of these sources pending again; all of them or none.
+
+    The next extract asks the model about them once more. Nothing they gave so far changes
+    until then (see ``close_earlier_facts``). Returns one row per source."""
+    ids = sorted(set(source_ids))
+    with transaction(conn):
+        rows = conn.execute(
+            "SELECT s.id AS source_id, s.url, s.tier, s.active, s.last_sha256,"
+            "       e.status AS extraction"
+            "  FROM sources s LEFT JOIN document_extractions e"
+            "    ON e.source_id = s.id AND e.document_sha256 = s.last_sha256"
+            " WHERE s.id = ANY(%s) ORDER BY s.id",
+            (ids,),
+        ).fetchall()
+        problems = [
+            f"source {i} does not exist" for i in ids if i not in {r["source_id"] for r in rows}
+        ]
+        for r in rows:
+            if not r["active"]:
+                problems.append(f"source {r['source_id']} is not active")
+            elif r["tier"] not in (1, 2, 3):
+                problems.append(
+                    f"source {r['source_id']} is tier {r['tier']}, which gives no facts"
+                )
+            elif r["last_sha256"] is None:
+                problems.append(f"source {r['source_id']} has no document yet")
+        if problems:
+            raise RequeueError("; ".join(problems))
+        if not dry_run:
+            conn.execute(
+                "UPDATE document_extractions e"
+                "   SET status = 'failed', attempts = 0, last_error = 'requeued by hand'"
+                "  FROM sources s"
+                " WHERE s.id = ANY(%s) AND e.source_id = s.id AND e.document_sha256 = s.last_sha256",
+                (ids,),
+            )
+    return [
+        {
+            "source_id": r["source_id"],
+            "url": r["url"],
+            "tier": r["tier"],
+            "was": r["extraction"] or "never extracted",
+        }
+        for r in rows
+    ]
+
+
+def close_earlier_facts(
+    conn: psycopg.Connection, run: Run, doc: ChangedDocument, new_ids: Sequence[int]
+) -> int:
+    """After a document was extracted again, reject what the earlier extraction left waiting.
+
+    Only facts still in staging or review with no owner decision: the new facts replace
+    them. Published facts stay; reconcile compares the new ones with them. The caller owns
+    the transaction."""
+    old = [
+        r["id"]
+        for r in conn.execute(
+            "UPDATE extracted_facts SET status = 'rejected', status_reason = 'reextracted'"
+            " WHERE source_id = %s AND citation_document_sha256 = %s AND id <> ALL(%s)"
+            "   AND status IN ('staging', 'conflict') AND review_decision IS NULL"
+            " RETURNING id",
+            (doc.source_id, doc.sha256, list(new_ids)),
+        ).fetchall()
+    ]
+    if old:
+        conn.execute(
+            "UPDATE conflicts SET status = 'resolved', resolution = 'keep_existing',"
+            " resolved_at = now(), resolution_note = %s"
+            " WHERE fact_id = ANY(%s) AND status = 'open'",
+            (f"Closed by the scraper, run {run.id}: the document was extracted again.", old),
+        )
+    return len(old)

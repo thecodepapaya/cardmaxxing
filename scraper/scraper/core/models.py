@@ -79,7 +79,10 @@ class ExtractResult:
 class ReconcileResult:
     auto_publishable: int
     conflicts: int
-    unchanged: int
+    unchanged: int  # rejected as nothing new, wording-only differences included
+    duplicate_benefits: int = 0  # conflicts that are a second series of a known benefit
+    released_conflicts: int = 0  # old conflicts closed, their facts decided again
+    rekeyed_lounges: int = 0  # facts moved to the lounge id with terminal and zone
 
 
 @dataclass(frozen=True)
@@ -88,6 +91,7 @@ class PublishResult:
     superseded: int
     rejected: int
     ledger_ids: list[int]
+    withdrawn: int = 0  # published duplicates of a benefit taken back for review
 
 
 @dataclass(frozen=True)
@@ -95,6 +99,7 @@ class LoungeMergeResult:
     lounges_added: int
     aliases_added: int
     ambiguous: int
+    unlinked_card_programmes: int = 0  # links left out: their rule series is not published
 
 
 @dataclass(frozen=True)
@@ -140,8 +145,14 @@ ConflictKind = Literal[
     "needs_review",
     "lounge_match_ambiguous",
 ]
-ChangeKind = Literal["added", "changed", "corrected", "snapshot_rollback"]
-LedgerReason = Literal["auto_publish_tier1", "review_approved", "snapshot_rollback"]
+ChangeKind = Literal[
+    "added", "changed", "corrected", "withdrawn", "snapshot_rollback",
+    "owner_confirmed", "owner_rejected", "owner_cleared",
+]  # fmt: skip
+LedgerReason = Literal[
+    "auto_publish_tier1", "review_approved", "duplicate_benefit", "snapshot_rollback",
+    "owner_review",
+]  # fmt: skip
 SourceType = Literal[
     "issuer_document", "issuer_page", "network_page", "lounge_programme_page", "community"
 ]

@@ -13,7 +13,7 @@ As of 2026-12-24. History is in [handoff.md](handoff.md); decisions in [docs/not
 **Last verified, 2026-12-24:**
 
 - App: 2,291 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 541 screenshots.
-- Server side (2026-12-25, after the extract fixes, P31): scraper 1,379 tests, end-to-end 43 of 43, contract checker 673, Go tests, Compose smoke. The fix for the failed first nightly run has not yet run against the real model.
+- Server side (2026-12-25, after the duplicate-benefit and lounge-id fixes, P32): scraper 1,419 tests, end-to-end 43 of 43, contract checker 688 (with a database), Go tests, Compose smoke. One production run has succeeded (snapshot v1), before these fixes; they have run against the fake model only.
 - GitHub Actions: CI and CD passed at `a38dbfc`, after the dependency bumps, and the three images were published.
 
 **Not verified:** the 12 instrumented emulator tests (not re-run since the UI rewrite); screens with data, haptics, TalkBack, 320dp width and font scale 2; anything on a physical phone; templates against a real inbox; the release app on a phone. `v0.1.0` is published as a beta pre-release (built by `app-release.yml`; its publish step was done by hand once and has since been fixed, not yet re-run for a real tag).
@@ -47,6 +47,7 @@ The UI follows [docs/specs/ui-design.md](docs/specs/ui-design.md); change the sp
 
 - Build: `make scraper-build` (`uv sync`). Run one nightly pipeline: `make scraper-run` (needs `DATABASE_URL`, `OPENROUTER_API_KEY`, `SNAPSHOT_SIGNING_KEY`, `SNAPSHOT_KEY_ID`).
 - Lint: `cd scraper && uv run ruff check . && uv run ruff format --check .`
+- Extract chosen documents again: `uv run scraper requeue --source ID [--source ID ...] [--dry-run]` (needs only `DATABASE_URL`; the next run pays for them; scraper/README.md).
 - Test: `make scraper-test`. One test: `cd scraper && uv run pytest tests/fetch/test_stage.py -k <name>`.
 - Database tests start a throwaway Postgres through Docker, or use `SCRAPER_TEST_DATABASE_URL` (`EXTRACT_TEST_DATABASE_URL` for `tests/extract`).
 

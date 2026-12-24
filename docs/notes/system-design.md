@@ -1,6 +1,6 @@
 # System design
 
-Last updated: 2026-12-24
+Last updated: 2026-12-25
 
 The diagrams below are the reference picture of the system. Update them whenever a component or a data flow changes. Detail and reasoning live in [architecture.md](architecture.md).
 
@@ -97,7 +97,8 @@ flowchart TD
     H -- "yes" --> I["Auto-publish"]
     R -- "approved" --> I
     I --> J["Write change ledger<br/>what, which night, why"]
-    J --> L["Lounges stage<br/>merge listings into one lounge database"]
+    J --> W["Withdraw a published rule that repeats<br/>another, to review, with a ledger row"]
+    W --> L["Lounges stage<br/>merge listings into one lounge database"]
     L --> K["Build versioned snapshot, leave out<br/>uncited items and rule-9 failures,<br/>sign with Ed25519"]
 ```
 

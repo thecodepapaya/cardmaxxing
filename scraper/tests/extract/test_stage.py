@@ -294,7 +294,7 @@ def test_lounge_list_with_table(catalog, make_pdf, pdf_page):
         catalog.conn, catalog.run, [doc], llm=FakeLLMClient(replies=[{"facts": [listing]}])
     )
     [row] = facts_rows(catalog.conn, catalog.run.id)
-    assert row["entity_id"] == "visa-domestic-lounges:BLR:sky lounge domestic"
+    assert row["entity_id"] == "visa-domestic-lounges:BLR/T1/domestic:sky lounge domestic"
     assert row["tier"] == 3 and row["citation_verified"] is True
 
 

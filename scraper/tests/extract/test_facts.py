@@ -107,7 +107,7 @@ def test_lounge_listing_id_is_rebuilt_from_the_value():
         field="listing",
         value_json=json.dumps(value),
     )
-    assert f.entity_id == "visa-domestic-lounges:BLR:sky lounge domestic"
+    assert f.entity_id == "visa-domestic-lounges:BLR/T1/domestic:sky lounge domestic"
     assert f.value["location_code"] == "BLR"
     with pytest.raises(InvalidFact, match="railway"):
         build(

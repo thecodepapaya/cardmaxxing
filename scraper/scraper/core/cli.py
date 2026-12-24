@@ -8,6 +8,9 @@ Commands (server-interfaces.md 4.3):
                        one stage against tonight's run record
   rollback --to N --reason TEXT
                        re-issue snapshot N as a new, higher version
+  requeue --source ID [--source ID ...] [--dry-run]
+                       have the next extract ask the model again about these
+                       sources' current documents (one or more calls each)
   keygen --key-id LABEL
                        print a fresh Ed25519 key pair as JSON
 
@@ -46,8 +49,8 @@ NEEDS_LLM = frozenset({"extract"})
 NEEDS_SIGNING_KEY = frozenset({"snapshot"})
 HTTP_TIMEOUT_S = 60.0
 EXIT_PARTIAL = 3
-# The newest migration the stages rely on (extract writes document_extractions).
-REQUIRED_MIGRATION = "0004_document_extractions"
+# The newest migration the stages rely on (publish writes 'withdrawn' ledger rows).
+REQUIRED_MIGRATION = "0005_duplicate_benefits_lounge_zone"
 
 
 @dataclass
@@ -192,6 +195,12 @@ def build_parser() -> argparse.ArgumentParser:
     rb = sub.add_parser("rollback", help="re-issue an older snapshot as a new version")
     rb.add_argument("--to", dest="to_version", type=int, required=True, metavar="N")
     rb.add_argument("--reason", required=True, metavar="TEXT")
+    rq = sub.add_parser("requeue", help="extract the current documents of chosen sources again")
+    rq.add_argument(
+        "--source", dest="sources", type=int, action="append", required=True, metavar="ID",
+        help="sources.id; repeat for more",
+    )  # fmt: skip
+    rq.add_argument("--dry-run", action="store_true", help="only show which documents these are")
     kg = sub.add_parser("keygen", help="print a fresh Ed25519 signing key pair as JSON")
     kg.add_argument("--key-id", required=True, metavar="LABEL")
     return parser
@@ -248,6 +257,9 @@ def main(
         if command == "rollback":
             return _rollback(conn, settings, args.to_version, args.reason, clock(), out)
 
+        if command == "requeue":
+            return _requeue(conn, args.sources, args.dry_run, out)
+
         try:
             run, stats, partial = run_stages(
                 conn, settings, names, now=clock(), stages=stages or DEFAULT_STAGES
@@ -272,6 +284,19 @@ def main(
         return 0
     finally:
         conn.close()
+
+
+def _requeue(conn: psycopg.Connection, sources: Sequence[int], dry_run: bool, out: Any) -> int:
+    mod = _stage_module("extract")
+    try:
+        documents = mod.requeue(conn, sources, dry_run=dry_run)
+    except mod.RequeueError as exc:
+        print(f"scraper: nothing requeued: {exc}", file=sys.stderr)
+        return 2
+    if not dry_run:
+        log.info("requeue.done", extra={"source_ids": [d["source_id"] for d in documents]})
+    print(json.dumps({"dry_run": dry_run, "documents": documents}, indent=2), file=out)
+    return 0
 
 
 def _rollback(

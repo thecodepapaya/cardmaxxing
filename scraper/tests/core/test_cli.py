@@ -119,7 +119,16 @@ def test_single_stage_lazy_import(env, pg_conn, monkeypatch):
     assert seen["run"].run_date == date(2026, 12, 24)
     row = get_run_row(pg_conn, seen["run"])
     assert row.status == "succeeded"
-    assert row.stats == {"reconcile": {"auto_publishable": 0, "conflicts": 3, "unchanged": 4}}
+    assert row.stats == {
+        "reconcile": {
+            "auto_publishable": 0,
+            "conflicts": 3,
+            "unchanged": 4,
+            "duplicate_benefits": 0,
+            "released_conflicts": 0,
+            "rekeyed_lounges": 0,
+        }
+    }
 
 
 def test_extract_takes_the_pending_documents(env, pg_conn, monkeypatch):
@@ -217,3 +226,50 @@ def test_python_dash_m_entry_point():
     assert proc.returncode == 0
     for command in ("run", "nightly", "fetch", "rollback", "keygen"):
         assert command in proc.stdout
+
+
+def test_requeue_makes_chosen_documents_pending(env, pg_conn, capsys):
+    from scraper.extract import pending_documents
+
+    run = pg_conn.execute(
+        "INSERT INTO pipeline_runs (run_date) VALUES ('2026-12-23') RETURNING id"
+    ).fetchone()["id"]
+    ids = []
+    for n, (tier, kind) in enumerate([(1, "issuer_document"), (1, "issuer_document"),
+                                      (4, "community")]):  # fmt: skip
+        body = f"doc {n}".encode()
+        sha = pg_conn.execute(
+            "INSERT INTO raw_documents (sha256, content, content_type, byte_size)"
+            " VALUES (encode(sha256(%s), 'hex'), %s, 'text/html', %s) RETURNING sha256",
+            (body, body, len(body)),
+        ).fetchone()["sha256"]
+        sid = pg_conn.execute(
+            "INSERT INTO sources (url, tier, source_type, format, last_sha256)"
+            " VALUES (%s, %s, %s, 'html', %s) RETURNING id",
+            (f"https://example.test/{n}", tier, kind, sha),
+        ).fetchone()["id"]
+        pg_conn.execute(
+            "INSERT INTO document_extractions (source_id, document_sha256, status, last_run_id)"
+            " VALUES (%s, %s, 'succeeded', %s)",
+            (sid, sha, run),
+        )
+        ids.append(sid)
+    pg_conn.commit()
+    # Needs neither the model key nor the signing key.
+    env = {"DATABASE_URL": env["DATABASE_URL"]}
+
+    code, out = run_cli(["requeue", "--source", str(ids[0]), "--dry-run"], env)
+    assert code == 0 and json.loads(out)["documents"][0]["url"] == "https://example.test/0"
+    assert pending_documents(pg_conn) == []
+
+    # One bad id and nothing is requeued.
+    for bad in (ids[2], 999999):
+        code, out = run_cli(["requeue", "--source", str(ids[0]), "--source", str(bad)], env)
+        assert code == 2 and out == ""
+        assert f"source {bad}" in capsys.readouterr().err
+    assert pending_documents(pg_conn) == []
+
+    code, out = run_cli(["requeue", "--source", str(ids[0])], env)
+    assert code == 0
+    assert json.loads(out)["documents"][0]["was"] == "succeeded"
+    assert [d.source_id for d in pending_documents(pg_conn)] == [ids[0]]

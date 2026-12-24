@@ -851,7 +851,12 @@ def phase_nightly(ctx: Ctx) -> None:
         check({"orbit-terms", "orbit-fees", "orbit-product"} <= names,
               f"documents sent to the model: {sorted(names)}")
         ctx.run1["model_calls"] = len(reqs)
-    r.run("N8", "each changed document went to the (fake) model with a bearer token",
+        usage = ctx.run1["run"]["stats"]["extract"]["model_usage"]
+        check(usage["calls"] == 2 and all(usage[k] > 0 for k in (
+            "prompt_tokens", "completion_tokens", "reasoning_tokens", "cost_usd")),
+              f"run #1 model usage {usage}, want 2 calls with tokens and cost")
+    r.run("N8", "each changed document went to the (fake) model with a bearer token, and the "
+          "run stats hold the usage",
           model_calls, needs=["N2"])
 
     def rerun_changes_nothing(label: str) -> tuple[dict, list[str]]:
@@ -1218,11 +1223,14 @@ def phase_api(ctx: Ctx) -> None:
 
     def internal_only() -> None:
         with http_client() as c:
-            for path in REVIEW_PATHS:
+            for path in REVIEW_PATHS[1:]:
                 resp = c.get(ctx.public + path)
                 check(resp.status_code == 404, f"public {path} -> {resp.status_code}")
                 check("text/html" not in resp.headers.get("content-type", ""),
                       f"public {path} served HTML")
+            root = c.get(ctx.public + "/")
+            check(root.status_code == 200 and root.json() == {"status": "ok"},
+                  f"public / -> {root.status_code} {root.text[:200]}")
             t = ctx.generated.get("template")
             if t:
                 resp = c.post(ctx.public + f"/templates/{t['id']}/activate", data={"note": "x"})

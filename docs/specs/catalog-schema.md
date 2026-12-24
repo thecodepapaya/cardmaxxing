@@ -1,6 +1,6 @@
 # Catalog snapshot
 
-Last updated: 2026-12-24
+Last updated: 2026-12-25
 
 Binding contract between the scraper (writes snapshots), the Go API (stores and serves them) and the phone (verifies and reads them). The machine-readable schema is [catalog.schema.json](catalog.schema.json) (JSON Schema 2020-12). This file holds the semantics and the cross-reference rules the schema cannot express. Where the two disagree, fix whichever is wrong; do not leave the mismatch.
 
@@ -141,7 +141,7 @@ Notes:
 
 - **Lounge programme:** `id`, `name`, `operator` (`visa` | `mastercard` | `rupay` | `amex` | `diners` | `aggregator` | `issuer`), `citations`.
 - **Lounge:** `id`, `kind` (`airport` | `railway`), `name`, `normalised_name`, `location_code` (IATA code for airports, station code for railway), `city`, `terminal`, `zone` (`domestic` | `international` for airports, `null` for railway), `programme_ids`, `citations`.
-  - The scraper merges the same lounge across provider lists by `location_code`, `terminal` and `normalised_name`, and unions the programme ids and citations.
+  - The scraper merges the same lounge across provider lists by `location_code`, `terminal`, `zone` and `normalised_name`, and unions the programme ids and citations.
   - `normalised_name`: lower case, every run of non-alphanumeric characters replaced by one space, trimmed. The scraper computes it with `normalise_lounge_name` ([server-interfaces.md](server-interfaces.md) 4.4), which also folds accents and writes `&` as `and`.
 - **Card programme:** `product_id`, `programme_id`, `rule_series`, `effective_from`, `effective_to`, `citations`. It says that the quota of rule series `rule_series` can be spent at the lounges of `programme_id`. To answer "which of my cards gets me into lounge L on date D": find card programmes effective on D whose programme is in L's `programme_ids`, then the effective rule of `rule_series` for availability.
 
@@ -168,7 +168,7 @@ A rule is one dated version of one benefit on one product.
 | Field | Meaning |
 |---|---|
 | `id` | Unique per version. |
-| `series` | Stable across versions of the same benefit. All versions in a series share `product_id` and `benefit_type`. |
+| `series` | Stable across versions of the same benefit. One benefit has one series: the engine evaluates each series on its own, so the scraper holds back or withdraws a second one ([server-interfaces.md](server-interfaces.md) 4.4). All versions in a series share `product_id` and `benefit_type`. |
 | `product_id` | The product. |
 | `benefit_type` | `domestic_airport_lounge`, `international_airport_lounge`, `railway_lounge`, `milestone_reward`, `fee_waiver`, `reward_rate`, `cashback`, `fuel_surcharge_waiver`, `welcome_benefit`, `other`. The order here is the order of totals. |
 | `title` | Short display title, used in explanations. |

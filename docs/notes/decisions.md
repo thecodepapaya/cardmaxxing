@@ -1,6 +1,6 @@
 # Decisions
 
-Last updated: 2026-12-24
+Last updated: 2026-12-25
 
 The single place for what is settled and what is not. Move an item between sections when its status changes, and date it. Numbers are stable: a reversed decision keeps its number and moves to "Reversed".
 
@@ -165,6 +165,8 @@ P23 was chosen by an agent on 2026-12-24 while carrying out D92. In place, but t
 
 P25–P29 were chosen by agents on 2026-12-24 while carrying out D93 and D94. In the repo, but the user has not reviewed them.
 
+P32 was chosen by an agent on 2026-12-25. Built and tested against the fake model; not yet run in production and not reviewed by the user.
+
 P30 was chosen by agents on 2026-12-24 in the review rounds of the SMS pipeline. Built and unit-tested, but not verified on a phone with a model and not reviewed by the user.
 
 P24 was proposed by an agent on 2026-12-24 while applying the version bumps the user asked for. The bumps are the user's request; the change to P7 has not been reviewed.
@@ -202,6 +204,7 @@ P24 was proposed by an agent on 2026-12-24 while applying the version bumps the 
 | P29 | Chosen by an agent, 2026-12-24. A `v*` tag (or a manual run naming one) builds, signs and publishes the release with `SHA256SUMS`. | One deliberate step to release; app pushes alone publish nothing. |
 | P30 | Chosen by agents, 2026-12-24. A message the phone's own model has not tried yet (put off by the import, model still downloading, no answer) waits under "We'll keep trying" and cannot be sent. It is offered for sending once the model answered without a usable result, at once on a phone without a model, or after 3 runs without an answer or 7 days. Where: phone-data-model.md 8.1. | SMS processing is local first. On the first day the model is still downloading, so the app asked to send messages the phone could have read itself. |
 | P31 | Chosen by agents, 2026-12-25, after the first production nightly failed (HTTP 404: `temperature` sent with `require_parameters`, which no endpoint of `gpt-6-luna` supports). No temperature is sent. Extraction state is kept per document (`0004_document_extractions.sql`): 3 attempts per document, stop after 3 provider failures in a row, 2 hours per night, 32,000 output tokens then 128,000 once after a cut-off. A run that leaves documents over is `partial` and exits 3. Rules: server-interfaces.md 4.3, 4.4. | A failed extract used to lose that night's documents until their content changed, and one bad document discarded all paid work. |
+| P32 | Chosen by agents, 2026-12-25, after the first successful production run published two benefits twice. The model is shown the existing rule series and told to reuse them; a new series that is or may be a known benefit goes to review; a certain duplicate already published is withdrawn to review with a `withdrawn` ledger row (`0005_duplicate_benefits_lounge_zone.sql`). A lounge listing's id, and a lounge's identity, include terminal and zone. Wording differences are not conflicts. Tier 1 facts held only by such false conflicts are decided again and may publish without the owner. `scraper requeue` extracts chosen documents again. Rules: server-interfaces.md 4.4. | The phone's engine would count a benefit twice, and 32 lounge conflicts were two different lounges under one id. |
 
 ## Open questions
 

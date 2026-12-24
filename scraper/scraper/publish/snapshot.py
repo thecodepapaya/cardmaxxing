@@ -548,7 +548,7 @@ def owner_targets(row: dict[str, Any]) -> list[tuple[str, str]]:
 def ledger_reason(conn: psycopg.Connection, row: dict[str, Any]) -> str:
     if row["reason"] == "owner_review":
         return "review_approved"
-    if row["change_kind"] == "corrected":
+    if row["change_kind"] in ("corrected", "withdrawn"):
         return "correction"
     if row["reason"] == "review_approved":
         return "review_approved"

@@ -10,8 +10,8 @@ issuer          issuers.id                          typical_grace_days  integer 
 card_product    card_products.id                    fees                {joining_paise, annual_paise}
 benefit_rule    rule series (catalog id, <= 60)     rule                catalog benefit_rule without id,
                                                                         series, dates and citations
-lounge_listing  <programme_id>:<CODE>:<norm name>   listing             {name, location_code, terminal,
-                                                                         kind, zone, city}
+lounge_listing  <programme_id>:<CODE>/<terminal>/   listing             {name, location_code, terminal,
+                <zone>:<norm name>                                       kind, zone, city}
 card_programme  <card_product_id>:<programme_id>    rule_series         a benefit_rule series (string)
 ==============  ==================================  ==================  =================================
 
@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import json
 import re
-import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -37,6 +36,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from scraper.core.models import Citation, ExtractedFact
+from scraper.lounges.normalise import listing_entity_id, normalise_lounge_name
 from scraper.publish.validate import catalog_schema
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
@@ -289,18 +289,6 @@ def _check_against_schema(rule: dict) -> None:
         raise InvalidFact(f"rule breaks catalog.schema.json at {path}: {err.message}")
 
 
-def normalise_lounge_name(name: str) -> str:
-    """server-interfaces.md 4.4: NFKD, drop non-ASCII marks, lowercase, '&' -> 'and',
-    every non-alphanumeric run -> one space, strip. Kept here (identical to the
-    lounges stage's rule) so extract does not depend on that package."""
-    decomposed = unicodedata.normalize("NFKD", name)
-    # Only combining marks are dropped; any other non-ASCII character (a curly apostrophe,
-    # an en dash) is a separator like any other non-alphanumeric character.
-    unmarked = "".join(c for c in decomposed if not unicodedata.combining(c))
-    lowered = unmarked.lower().replace("&", " and ")
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", lowered).split())
-
-
 def _listing(v: Any) -> dict:
     v = _obj(v, ("name", "location_code", "terminal", "kind", "zone", "city"))
     name = _text()(v["name"])
@@ -359,7 +347,7 @@ def _entity_id(entity_type: str, raw_id: Any, value: Any, known: KnownEntities) 
         programme = raw_id.split(":", 1)[0]
         if programme not in known.programmes:
             raise InvalidFact(f"unknown lounge programme {programme!r}")
-        return f"{programme}:{value['location_code']}:{normalise_lounge_name(value['name'])}"
+        return listing_entity_id(programme, value)
     if entity_type == "card_programme":
         product, _, programme = raw_id.partition(":")
         if product not in known.products:

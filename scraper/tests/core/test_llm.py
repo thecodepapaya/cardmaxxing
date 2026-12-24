@@ -1,11 +1,12 @@
 import json
+from dataclasses import replace
 
 import httpx
 import pytest
 
 from scraper.core.config import Settings
 from scraper.core.fakes import FakeLLMClient
-from scraper.core.llm import LLMClient, LLMError, LLMResult, OpenRouterClient
+from scraper.core.llm import LLMClient, LLMError, LLMResult, LLMUsage, OpenRouterClient
 
 SETTINGS = Settings(
     database_url="unused",
@@ -304,3 +305,27 @@ def test_fake_responder():
 def test_openrouter_client_satisfies_protocol():
     client, _ = make_client(lambda r: httpx.Response(200, json=ok_body("{}")))
     assert isinstance(client, LLMClient)
+
+
+def test_usage_adds_up_over_replies_including_discarded_ones():
+    usage = {
+        "prompt_tokens": 100,
+        "completion_tokens": 40,
+        "completion_tokens_details": {"reasoning_tokens": 30},
+        "cost": 0.0125,
+    }
+    replies = [
+        httpx.Response(200, json=ok_body("not json", usage=usage)),  # billed, then retried
+        httpx.Response(503, json={"error": {"message": "busy", "code": 503}}),  # not billed
+        httpx.Response(200, json=ok_body("{}", usage=usage)),
+    ]
+    client, _ = make_client(lambda request: replies.pop(0))
+    before = replace(client.usage)
+    call(client)
+    assert client.usage.since(before) == LLMUsage(2, 200, 80, 60, 0.025)
+
+
+def test_usage_without_a_cost_leaves_it_unknown():
+    client, _ = make_client(lambda request: httpx.Response(200, json=ok_body("{}")))
+    call(client)
+    assert client.usage == LLMUsage(1, 11, 7, 0, None)

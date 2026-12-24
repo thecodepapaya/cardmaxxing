@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Mapping
+from typing import Any
 
 # A letter-only terminal needs an explicit prefix ("Terminal A", "T-B"); a bare number is fine.
 _TERMINAL_RE = re.compile(r"^(?:(?:TERMINAL|TERM|T)\s*-?\s*(\d+[A-Z]?|[A-Z])|(\d+[A-Z]?))$")
@@ -58,3 +60,13 @@ def lounge_id_for(location_code: str, terminal: str | None, normalised_name: str
     """server-interfaces.md 4.4 id: <code lower>-<terminal lower or x>-<name with '-'>, 80 chars."""
     raw = f"{location_code.lower()}-{(terminal or 'x').lower()}-{normalised_name.replace(' ', '-')}"
     return raw[:80]
+
+
+def listing_entity_id(programme_id: str, value: Mapping[str, Any]) -> str:
+    """The entity id of a lounge_listing fact (server-interfaces.md 4.4):
+    ``<programme_id>:<CODE>/<terminal or x>/<zone or x>:<normalised name>``.
+
+    Three ':' separated parts with the name last, as the review page reads them."""
+    terminal = normalise_terminal(value["terminal"]) or "x"
+    place = f"{value['location_code']}/{terminal}/{value['zone'] or 'x'}"
+    return f"{programme_id}:{place}:{normalise_lounge_name(value['name'])}"

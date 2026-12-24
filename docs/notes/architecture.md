@@ -1,6 +1,6 @@
 # Architecture
 
-Last updated: 2026-12-24
+Last updated: 2026-12-25
 
 This is decided unless marked "(proposed)". See [decisions.md](decisions.md) for status.
 
@@ -44,9 +44,9 @@ See [system-design.md](system-design.md) for the diagrams.
    4. Community sites, as a "something changed" signal only, never as data
 2. **Fetch.** Store each raw document under the sha256 of its exact bytes, so citations point at exact bytes. Whether a document is new is decided by the byte hash for PDFs, and for HTML by a hash of the normalised main text (`sources.last_text_sha256`), because pages change bytes nightly without changing content. Not new means stop.
 3. **Extract.** PDF or HTML to text and tables, then an LLM fills the catalog schema. Calls go through OpenRouter to OpenAI's latest Luna tier, `gpt-6-luna` as of 2026-12-23. Every fact carries a citation: document, page, quoted text. Each document is committed on its own and its outcome recorded, so a failure costs one document and the next run resumes from there; a night that leaves documents over ends `partial`, with the later stages run (P31).
-4. **Reconcile.** Each fact is stored with source, tier and effective dates. Devaluations are announced before they apply, so rules must be dated.
+4. **Reconcile.** Each fact is stored with source, tier and effective dates. Devaluations are announced before they apply, so rules must be dated. Differences in wording alone are not a conflict. The model names each rule's series, so it is shown the ids that exist, and a second series that looks like a known benefit waits for review (P32).
 5. **Publish.** Tier-1 changes publish automatically. Conflicts wait on the internal review page, which runs on the VM only for now.
-6. **Ledger.** Every change is recorded: what changed, on which night, and why (source, citation, tier).
+6. **Ledger.** Every change is recorded: what changed, on which night, and why (source, citation, tier). A published rule found to repeat another is withdrawn to review, with a ledger row, never deleted.
 7. **Snapshot.** Versioned and signed, with a changelog. The scraper builds it from the database and signs it with Ed25519 (the private key is given to the scraper only). Anything without a citation is left out, and so is a card programme whose rule series has no published rule (catalog rule 9). A change to seed-owned tables also triggers a build.
 
 The scraper's stages run in this order: fetch, extract, reconcile, publish, lounges, snapshot.
@@ -60,7 +60,7 @@ Issuers, card products, lounge programmes, the source registry, spend categories
 ### What the catalog contains
 
 - **Card rules:** benefits, quotas, spend gates, caps, exclusions, period types, how an entitlement is delivered (swipe, voucher, app). Covers credit and debit cards.
-- **Lounge database:** lounge lists from all card providers merged into one. Merging means matching the same lounge across lists, by airport code, terminal and normalised name. Each lounge links to the programmes and cards that admit it.
+- **Lounge database:** lounge lists from all card providers merged into one. Merging means matching the same lounge across lists, by airport code, terminal, zone and normalised name. Each lounge links to the programmes and cards that admit it.
 - **Sender registry:** the known bank sender IDs the phone will accept.
 - **SMS parsing templates,** stored in Postgres, so a new bank format does not need an app release.
 - **Issuer facts** the app needs, such as typical grace period.

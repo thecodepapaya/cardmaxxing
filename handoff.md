@@ -2,7 +2,7 @@
 
 State of the project as of 2026-12-24, written so a new person or agent can pick it up without the chat history. It covers what the project is, what exists, how it got here (the owner's requests in order, with what was done about each), what was checked, and what is still open.
 
-For day-to-day rules and commands read [CLAUDE.md](CLAUDE.md). For the design read [docs/notes/architecture.md](docs/notes/architecture.md). For what is decided, proposed or open read [docs/notes/decisions.md](docs/notes/decisions.md) (D1 to D98, Q1, Q4 to Q19, P1 to P31). This file summarises them; where they disagree, they win.
+For day-to-day rules and commands read [CLAUDE.md](CLAUDE.md). For the design read [docs/notes/architecture.md](docs/notes/architecture.md). For what is decided, proposed or open read [docs/notes/decisions.md](docs/notes/decisions.md) (D1 to D98, Q1, Q4 to Q19, P1 to P32). This file summarises them; where they disagree, they win.
 
 ## 1. What it is
 
@@ -134,11 +134,11 @@ Last results, all on 2026-12-24. The Go, contract, seed, scraper, end-to-end and
 | Check | Result |
 |---|---|
 | Go: vet, `REQUIRE_DB=1 go test ./...` | pass, 9 packages |
-| Contract checker | 673 checks pass (run without a database; the end-to-end run applies seeds) |
+| Contract checker | 688 checks pass (2026-12-25, with a database) |
 | Seeds: build check, unit tests, double-load verify | pass, 25 categories |
-| Scraper: ruff, pytest | clean, 1,379 passed (2026-12-25, after the extract fixes, P31; the Go, contract, end-to-end and smoke checks were re-run then too) |
+| Scraper: ruff, pytest | clean, 1,419 passed (2026-12-25, after P32; the Go, contract, end-to-end and smoke checks were re-run then too) |
 | End-to-end (scraper → Postgres → API, fake model) | 43 of 43 |
-| Compose smoke test of the production stack | pass (re-run 2026-12-24 after the dependency update and the toolchain move) |
+| Compose smoke test of the production stack | pass (re-run 2026-12-25, after P32) |
 | Kotlin unit tests, lint, debug build, screenshots | after the last SMS fix round (P30): 2,291 tests, 0 failed, 1 skipped (PRODUCTION build only); lint 0 errors, 13 warnings; 541 screenshots; instrumented tests compile |
 | GitHub Actions | CI and CD passed at `a38dbfc`, after the dependency bumps (three images published) |
 | Release build | pass after the UI rewrite, signed with the release key (v2 signature, `apksigner verify`), with a throwaway catalog key and placeholder API URL; not installed anywhere |
@@ -150,7 +150,7 @@ Not verified:
 0. The UI rewrite of 2026-12-24 (screens, navigation, onboarding, adding a card, polish pass) has not been seen with data on a device, and haptics, TalkBack, 320dp width and font scale 2 are unchecked. The release build has not been installed or run.
 1. Nothing has run on a physical phone: motion and haptics, Gemini Nano, real SMS, themed and round icon.
 2. `v0.1.0` is published as a beta pre-release. `app-release.yml` built and signed it; its publish step failed (GitHub refuses `--target` for a commit whose workflow files differ from main) and was done by hand; the fix is in, not yet exercised by a real tag.
-3. Production: only db and api have run on the VM. No request through Nginx Proxy Manager, no timer-driven deploy. The first nightly run (2026-12-24 18:48 UTC) failed at extract on an unsupported model parameter; the fix (P31) is tested against the fake model only.
+3. Production: only db and api have run on the VM. No request through Nginx Proxy Manager, no timer-driven deploy. The first nightly run (2026-12-24 18:48 UTC) failed at extract on an unsupported model parameter; after the fix (P31) one run succeeded: 36 documents, 212 facts, 39 published, 173 conflicts, snapshot v1. The fixes for what it got wrong (P32) are tested against the fake model only.
 4. Templates have not been checked against a real inbox.
 5. The Card switch in the Spend breakdown has unit tests but no screenshot.
 6. Two sources returned 403 during the D86 audit (the AU ixigo page and the YES Uni document), so AU rules rest on a partner page and YES Uni was not checked.
@@ -172,7 +172,7 @@ From [docs/notes/decisions.md](docs/notes/decisions.md) and the last sessions. T
 
 1. **Q1:** where the six-month clock for retiring unused templates lives. Working assumption: on the phone.
 2. **Q4:** whether Google's ML Kit GenAI library sends its own usage data. Not verified.
-3. **P1 to P31:** done without being asked, awaiting confirmation. Additions built (P1 to P4): the merchant categoriser, templates for more banks, lounge seed data, the end-to-end harness and contract checker. Choices made during a dependency update (P5 to P7): the Go toolchain pin, the uv version pin, and the Dependabot limits on Postgres and Python. Choices behind the local dev setup and toolchain move (P8 to P10): how the local/production switch works, the dev stack's published credentials, and build-tools 36.1.0 with JDK 25. Choices behind the UI rewrite (P11 to P17): four tabs, Home's new order, onboarding, adding a card by hand, diagnostics in debug builds only, the level-meter rule, the consent wording. Unasked-for choices (P18 to P22): the card reveal, the lounge finder sheet, the category filter, three lines per card, the 21-day expected bill. Release signing (P23): the key's algorithm, location, alias and CI variable names. The Postgres and Python limits (P24). Delivery and release (P25 to P29): pull-based deploy, arm64 only, generated review password, version codes, tag-triggered release. Messages the phone's own model has not tried yet wait and are not offered for sending (P30).
+3. **P1 to P32:** done without being asked, awaiting confirmation. Additions built (P1 to P4): the merchant categoriser, templates for more banks, lounge seed data, the end-to-end harness and contract checker. Choices made during a dependency update (P5 to P7): the Go toolchain pin, the uv version pin, and the Dependabot limits on Postgres and Python. Choices behind the local dev setup and toolchain move (P8 to P10): how the local/production switch works, the dev stack's published credentials, and build-tools 36.1.0 with JDK 25. Choices behind the UI rewrite (P11 to P17): four tabs, Home's new order, onboarding, adding a card by hand, diagnostics in debug builds only, the level-meter rule, the consent wording. Unasked-for choices (P18 to P22): the card reveal, the lounge finder sheet, the category filter, three lines per card, the 21-day expected bill. Release signing (P23): the key's algorithm, location, alias and CI variable names. The Postgres and Python limits (P24). Delivery and release (P25 to P29): pull-based deploy, arm64 only, generated review password, version codes, tag-triggered release. Messages the phone's own model has not tried yet wait and are not offered for sending (P30). The extract fixes (P31). Duplicate benefits withdrawn to review, and terminal and zone in lounge ids (P32).
 4. **Three readings from the D86 audit:**
    - HDFC "Govt related" and Axis "Government Institutions" are read as covering tax.
    - HDFC Millennia's 1% rule keeps gift cards eligible, because its terms contradict themselves and the newer page was followed.

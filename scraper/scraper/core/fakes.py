@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from scraper.core.llm import LLMError, LLMResult
+from scraper.core.llm import LLMError, LLMResult, LLMUsage
 
 
 @dataclass(frozen=True)
@@ -35,6 +35,7 @@ class FakeLLMClient:
     responder: Responder | None = None
     model: str = "fake/model"
     calls: list[LLMCall] = field(default_factory=list)
+    usage: LLMUsage = field(default_factory=LLMUsage)
 
     def complete_json(self, *, system: str, user: str, schema: dict, schema_name: str) -> LLMResult:
         call = LLMCall(system=system, user=user, schema=schema, schema_name=schema_name)
@@ -48,9 +49,16 @@ class FakeLLMClient:
         if isinstance(reply, Exception):
             raise reply
         if isinstance(reply, LLMResult):
+            self.usage.add(
+                {
+                    "prompt_tokens": reply.prompt_tokens,
+                    "completion_tokens": reply.completion_tokens,
+                }
+            )
             return reply
         if not isinstance(reply, dict):
             raise TypeError("FakeLLMClient replies must be dict, LLMResult or Exception")
+        self.usage.add(None)
         return LLMResult(
             content=copy.deepcopy(reply), model=self.model, prompt_tokens=0, completion_tokens=0
         )
