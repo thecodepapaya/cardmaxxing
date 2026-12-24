@@ -1,0 +1,442 @@
+{
+  "fixture_format": 1,
+  "generator": {
+    "seed": 20261225,
+    "version": 1
+  },
+  "group": "declined-types",
+  "cases": [
+    {
+      "id": "declined-types-001-fee-late-payment",
+      "header": "AD-ZZTEST-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Late payment fee of Rs.125 charged on credit card XX4321.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-002-fee-late-payment",
+      "header": "JD-NWBANK",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Late payment fee of Rs.125 charged on credit card XX4321.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-003-fee-late-payment",
+      "header": "TM-LKSHOR-T",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Late payment fee of Rs.125 charged on credit card XX4321.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-004-fee-late-payment",
+      "header": "bx-mrdnbk-x",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Late payment fee of Rs.125 charged on credit card XX4321.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-005-fee-annual",
+      "header": "TDW-TRB-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Annual fee of Rs.2,400 debited from credit card XX9087.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-006-fee-annual",
+      "header": "VM-TDWTRB",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Annual fee of Rs.2,400 debited from credit card XX9087.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-007-fee-annual",
+      "header": "AD-MRDNBK-X",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Annual fee of Rs.2,400 debited from credit card XX9087.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-008-fee-annual",
+      "header": "lkshor-s",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Annual fee of Rs.2,400 debited from credit card XX9087.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-009-emi-converted",
+      "header": "jd-tdwtrb",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Txn of Rs.1,23,456 on credit card XX4321 converted to EMI.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-010-emi-converted",
+      "header": "VM-ZZTEST-X",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Txn of Rs.1,23,456 on credit card XX4321 converted to EMI.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-011-emi-converted",
+      "header": "BX-TDW-TRB-T",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Txn of Rs.1,23,456 on credit card XX4321 converted to EMI.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-012-emi-converted",
+      "header": "TM-NWBANK-S",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Txn of Rs.1,23,456 on credit card XX4321 converted to EMI.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-013-emi-booked",
+      "header": "AD-NWBANK-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your purchase of INR 2,400 on credit card XX9087 is booked as EMI.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-014-emi-booked",
+      "header": "bx-lkshor-s",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your purchase of INR 2,400 on credit card XX9087 is booked as EMI.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-015-emi-booked",
+      "header": "JD-MRDNBK-X",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your purchase of INR 2,400 on credit card XX9087 is booked as EMI.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-016-emi-booked",
+      "header": "vm-tdwtrb",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your purchase of INR 2,400 on credit card XX9087 is booked as EMI.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-017-points-credited",
+      "header": "TM-ZZTEST-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "125 reward points credited on credit card XX4321.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-018-points-credited",
+      "header": "TDW-TRB",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "125 reward points credited on credit card XX4321.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-019-points-credited",
+      "header": "AD-MRDNBK-T",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "125 reward points credited on credit card XX4321.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-020-points-credited",
+      "header": "tm-lkshor-s",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "125 reward points credited on credit card XX4321.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-021-points-earned",
+      "header": "VM-NWBANK-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "You earned 2,400 points on credit card XX9087.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-022-points-earned",
+      "header": "jd-tdwtrb-x",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "You earned 2,400 points on credit card XX9087.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-023-points-earned",
+      "header": "ZZTEST",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "You earned 2,400 points on credit card XX9087.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "declined-types-024-points-earned",
+      "header": "BX-TDW-TRB-T",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "You earned 2,400 points on credit card XX9087.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    }
+  ]
+}

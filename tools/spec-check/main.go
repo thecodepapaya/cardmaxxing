@@ -18,6 +18,7 @@ func Run(root, dbURL string) *Report {
 	CheckCatalog(rep, root, cs)
 	CheckBenefits(rep, root, cs)
 	CheckScrub(rep, root)
+	CheckGeneric(rep, root)
 	CheckOpenAPI(rep, root)
 	CheckPII(rep, root)
 	if dbURL != "" {

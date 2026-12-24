@@ -1,0 +1,334 @@
+{
+  "fixture_format": 1,
+  "generator": {
+    "seed": 20261225,
+    "version": 1
+  },
+  "group": "unanswerable",
+  "cases": [
+    {
+      "id": "unanswerable-001-two-amounts",
+      "header": "JD-TDWTRB-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 and Rs.50 spent on credit card XX4321 at ACME STORE.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-002-two-amounts",
+      "header": "TM-NWBANK",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 and Rs.50 spent on credit card XX4321 at ACME STORE.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-003-two-tails",
+      "header": "MRDNBK-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.2,400 sent from A/c XX5566 to A/c XX778.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-004-two-tails",
+      "header": "BX-TDW-TRB-X",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.2,400 sent from A/c XX5566 to A/c XX778.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-005-two-directions",
+      "header": "AD-LKSHOR",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.125 debited from A/c XX5566 and credited to TEST USER.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-006-two-directions",
+      "header": "VM-ZZTEST-T",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.125 debited from A/c XX5566 and credited to TEST USER.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-007-card-kind-unknown",
+      "header": "TDWTRB-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.50 spent on card XX4321 at ACME STORE.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-008-card-kind-unknown",
+      "header": "AD-TDW-TRB-S",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.50 spent on card XX4321 at ACME STORE.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-009-credit-card-with-account-balance",
+      "header": "BX-MRDNBK-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.50 spent on credit card XX4321 at ACME STORE. Avl bal Rs.98,765.43.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-010-credit-card-with-account-balance",
+      "header": "TM-NWBANK-S",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.50 spent on credit card XX4321 at ACME STORE. Avl bal Rs.98,765.43.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-011-foreign-currency",
+      "header": "vm-lkshor",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "USD 50 spent on credit card XX4321 at ACME STORE.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-012-foreign-currency",
+      "header": "JD-ZZTEST-T",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "USD 50 spent on credit card XX4321 at ACME STORE.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-013-foreign-currency-inr-limit",
+      "header": "NWBANK-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "USD 50 spent on credit card XX4321 at ACME STORE. Avl limit Rs.98,765.43.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-014-foreign-currency-inr-limit",
+      "header": "BX-TDWTRB-X",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "USD 50 spent on credit card XX4321 at ACME STORE. Avl limit Rs.98,765.43.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-015-no-tail-card",
+      "header": "AD-TDW-TRB",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on your credit card at ACME STORE.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-016-no-tail-card",
+      "header": "jd-mrdnbk-s",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on your credit card at ACME STORE.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-017-no-tail-account",
+      "header": "vm-lkshor-x",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 credited to your A/c from TEST USER.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-018-no-tail-account",
+      "header": "TM-ZZTEST",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 credited to your A/c from TEST USER.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    }
+  ]
+}

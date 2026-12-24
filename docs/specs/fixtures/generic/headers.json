@@ -1,0 +1,2637 @@
+{
+  "fixture_format": 1,
+  "generator": {
+    "seed": 20261225,
+    "version": 1
+  },
+  "group": "headers",
+  "cases": [
+    {
+      "id": "headers-001-bare-six-letters-no-suffix-upper",
+      "header": "NWBANK",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-002-bare-six-letters-no-suffix-lower",
+      "header": "nwbank",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-003-bare-six-letters-suffix-s-upper",
+      "header": "NWBANK-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-004-bare-six-letters-suffix-s-lower",
+      "header": "nwbank-s",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-005-bare-six-letters-suffix-t-upper",
+      "header": "NWBANK-T",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-006-bare-six-letters-suffix-t-lower",
+      "header": "nwbank-t",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-007-bare-six-letters-suffix-p-upper",
+      "header": "NWBANK-P",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "P"
+        },
+        "verdict": "rejected_promotional",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-008-bare-six-letters-suffix-p-lower",
+      "header": "nwbank-p",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "P"
+        },
+        "verdict": "rejected_promotional",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-009-bare-six-letters-suffix-g-upper",
+      "header": "NWBANK-G",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "G"
+        },
+        "verdict": "rejected_unregistered",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-010-bare-six-letters-suffix-g-lower",
+      "header": "nwbank-g",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "G"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-011-bare-six-letters-suffix-x-upper",
+      "header": "NWBANK-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-012-bare-six-letters-suffix-x-lower",
+      "header": "nwbank-x",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-013-bare-three-to-nine-letters-no-suffix-upper",
+      "header": "MERIDIAN",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MERIDIAN",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-014-bare-three-to-nine-letters-no-suffix-lower",
+      "header": "nwb",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-015-bare-three-to-nine-letters-suffix-s-upper",
+      "header": "LKSHR-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "LKSHR",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-016-bare-three-to-nine-letters-suffix-s-lower",
+      "header": "lakeshore-s",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "LAKESHORE",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-017-bare-three-to-nine-letters-suffix-t-upper",
+      "header": "TDWATER-T",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWATER",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-018-bare-three-to-nine-letters-suffix-t-lower",
+      "header": "mrdn-t",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-019-bare-three-to-nine-letters-suffix-p-upper",
+      "header": "LKSHR-P",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "LKSHR",
+          "category": "P"
+        },
+        "verdict": "rejected_promotional",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-020-bare-three-to-nine-letters-suffix-p-lower",
+      "header": "meridian-p",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MERIDIAN",
+          "category": "P"
+        },
+        "verdict": "rejected_promotional",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-021-bare-three-to-nine-letters-suffix-g-upper",
+      "header": "MRDN-G",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN",
+          "category": "G"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-022-bare-three-to-nine-letters-suffix-g-lower",
+      "header": "lakeshore-g",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "LAKESHORE",
+          "category": "G"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-023-bare-three-to-nine-letters-suffix-x-upper",
+      "header": "TDWATER-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWATER",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-024-bare-three-to-nine-letters-suffix-x-lower",
+      "header": "nwb-x",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-025-bare-letters-and-digits-no-suffix-upper",
+      "header": "MRDN24",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-026-bare-letters-and-digits-no-suffix-lower",
+      "header": "mrdn24",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-027-bare-letters-and-digits-suffix-s-upper",
+      "header": "MRDN24-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-028-bare-letters-and-digits-suffix-s-lower",
+      "header": "mrdn24-s",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-029-bare-letters-and-digits-suffix-t-upper",
+      "header": "MRDN24-T",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-030-bare-letters-and-digits-suffix-t-lower",
+      "header": "mrdn24-t",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-031-bare-letters-and-digits-suffix-p-upper",
+      "header": "MRDN24-P",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "P"
+        },
+        "verdict": "rejected_promotional",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-032-bare-letters-and-digits-suffix-p-lower",
+      "header": "mrdn24-p",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "P"
+        },
+        "verdict": "rejected_promotional",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-033-bare-letters-and-digits-suffix-g-upper",
+      "header": "MRDN24-G",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "G"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-034-bare-letters-and-digits-suffix-g-lower",
+      "header": "mrdn24-g",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "G"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-035-bare-letters-and-digits-suffix-x-upper",
+      "header": "MRDN24-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-036-bare-letters-and-digits-suffix-x-lower",
+      "header": "mrdn24-x",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-037-bare-inner-hyphen-no-suffix-upper",
+      "header": "TDW-TRB",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-038-bare-inner-hyphen-no-suffix-lower",
+      "header": "tdw-trb",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-039-bare-inner-hyphen-suffix-s-upper",
+      "header": "TDW-TRB-S",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-040-bare-inner-hyphen-suffix-s-lower",
+      "header": "tdw-trb-s",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-041-bare-inner-hyphen-suffix-t-upper",
+      "header": "TDW-TRB-T",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-042-bare-inner-hyphen-suffix-t-lower",
+      "header": "tdw-trb-t",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-043-bare-inner-hyphen-suffix-p-upper",
+      "header": "TDW-TRB-P",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "P"
+        },
+        "verdict": "rejected_promotional",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-044-bare-inner-hyphen-suffix-p-lower",
+      "header": "tdw-trb-p",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "P"
+        },
+        "verdict": "rejected_promotional",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-045-bare-inner-hyphen-suffix-g-upper",
+      "header": "TDW-TRB-G",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "G"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-046-bare-inner-hyphen-suffix-g-lower",
+      "header": "tdw-trb-g",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "G"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-047-bare-inner-hyphen-suffix-x-upper",
+      "header": "TDW-TRB-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-048-bare-inner-hyphen-suffix-x-lower",
+      "header": "tdw-trb-x",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-049-prefix-six-letters-no-suffix-upper",
+      "header": "JD-NWBANK",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-050-prefix-six-letters-no-suffix-lower",
+      "header": "vm-nwbank",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-051-prefix-six-letters-suffix-s-upper",
+      "header": "BX-NWBANK-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-052-prefix-six-letters-suffix-s-lower",
+      "header": "tm-nwbank-s",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-053-prefix-six-letters-suffix-t-upper",
+      "header": "AD-NWBANK-T",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-054-prefix-six-letters-suffix-t-lower",
+      "header": "ad-nwbank-t",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-055-prefix-six-letters-suffix-p-upper",
+      "header": "JD-NWBANK-P",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "P"
+        },
+        "verdict": "rejected_promotional",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-056-prefix-six-letters-suffix-p-lower",
+      "header": "vm-nwbank-p",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "P"
+        },
+        "verdict": "rejected_promotional",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-057-prefix-six-letters-suffix-g-upper",
+      "header": "BX-NWBANK-G",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "G"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-058-prefix-six-letters-suffix-g-lower",
+      "header": "tm-nwbank-g",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "G"
+        },
+        "verdict": "rejected_unregistered",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-059-prefix-six-letters-suffix-x-upper",
+      "header": "JD-NWBANK-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-060-prefix-six-letters-suffix-x-lower",
+      "header": "ad-nwbank-x",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-061-prefix-three-to-nine-letters-no-suffix-upper",
+      "header": "TM-TDWATER",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWATER",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-062-prefix-three-to-nine-letters-no-suffix-lower",
+      "header": "bx-lkshr",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "LKSHR",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-063-prefix-three-to-nine-letters-suffix-s-upper",
+      "header": "VM-NWB-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWB",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-064-prefix-three-to-nine-letters-suffix-s-lower",
+      "header": "ad-mrdn-s",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-065-prefix-three-to-nine-letters-suffix-t-upper",
+      "header": "BX-MERIDIAN-T",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MERIDIAN",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-066-prefix-three-to-nine-letters-suffix-t-lower",
+      "header": "tm-lakeshore-t",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "LAKESHORE",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-067-prefix-three-to-nine-letters-suffix-p-upper",
+      "header": "VM-LAKESHORE-P",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "LAKESHORE",
+          "category": "P"
+        },
+        "verdict": "rejected_promotional",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-068-prefix-three-to-nine-letters-suffix-p-lower",
+      "header": "jd-meridian-p",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MERIDIAN",
+          "category": "P"
+        },
+        "verdict": "rejected_promotional",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-069-prefix-three-to-nine-letters-suffix-g-upper",
+      "header": "TM-LKSHR-G",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "LKSHR",
+          "category": "G"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-070-prefix-three-to-nine-letters-suffix-g-lower",
+      "header": "ad-tdwater-g",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWATER",
+          "category": "G"
+        },
+        "verdict": "rejected_unregistered",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-071-prefix-three-to-nine-letters-suffix-x-upper",
+      "header": "JD-MRDN-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-072-prefix-three-to-nine-letters-suffix-x-lower",
+      "header": "vm-nwb-x",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-073-prefix-letters-and-digits-no-suffix-upper",
+      "header": "BX-MRDN24",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-074-prefix-letters-and-digits-no-suffix-lower",
+      "header": "ad-mrdn24",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-075-prefix-letters-and-digits-suffix-s-upper",
+      "header": "JD-MRDN24-S",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-076-prefix-letters-and-digits-suffix-s-lower",
+      "header": "tm-mrdn24-s",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-077-prefix-letters-and-digits-suffix-t-upper",
+      "header": "VM-MRDN24-T",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-078-prefix-letters-and-digits-suffix-t-lower",
+      "header": "bx-mrdn24-t",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-079-prefix-letters-and-digits-suffix-p-upper",
+      "header": "TM-MRDN24-P",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "P"
+        },
+        "verdict": "rejected_promotional",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-080-prefix-letters-and-digits-suffix-p-lower",
+      "header": "vm-mrdn24-p",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "P"
+        },
+        "verdict": "rejected_promotional",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-081-prefix-letters-and-digits-suffix-g-upper",
+      "header": "AD-MRDN24-G",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "G"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-082-prefix-letters-and-digits-suffix-g-lower",
+      "header": "jd-mrdn24-g",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "G"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-083-prefix-letters-and-digits-suffix-x-upper",
+      "header": "BX-MRDN24-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-084-prefix-letters-and-digits-suffix-x-lower",
+      "header": "tm-mrdn24-x",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDN24",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-085-prefix-inner-hyphen-no-suffix-upper",
+      "header": "AD-TDW-TRB",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-086-prefix-inner-hyphen-no-suffix-lower",
+      "header": "bx-tdw-trb",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-087-prefix-inner-hyphen-suffix-s-upper",
+      "header": "JD-TDW-TRB-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-088-prefix-inner-hyphen-suffix-s-lower",
+      "header": "vm-tdw-trb-s",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-089-prefix-inner-hyphen-suffix-t-upper",
+      "header": "AD-TDW-TRB-T",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-090-prefix-inner-hyphen-suffix-t-lower",
+      "header": "bx-tdw-trb-t",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-091-prefix-inner-hyphen-suffix-p-upper",
+      "header": "VM-TDW-TRB-P",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "P"
+        },
+        "verdict": "rejected_promotional",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-092-prefix-inner-hyphen-suffix-p-lower",
+      "header": "tm-tdw-trb-p",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "P"
+        },
+        "verdict": "rejected_promotional",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-093-prefix-inner-hyphen-suffix-g-upper",
+      "header": "JD-TDW-TRB-G",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "G"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-094-prefix-inner-hyphen-suffix-g-lower",
+      "header": "vm-tdw-trb-g",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "G"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-095-prefix-inner-hyphen-suffix-x-upper",
+      "header": "AD-TDW-TRB-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-096-prefix-inner-hyphen-suffix-x-lower",
+      "header": "tm-tdw-trb-x",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "headers-097-not-a-business-ten-digit-number",
+      "header": "9000000001",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "9000000001",
+          "category": null
+        },
+        "verdict": "rejected_unregistered",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-098-not-a-business-plus-91-number",
+      "header": "+919000000001",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": null,
+        "verdict": "rejected_unregistered",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-099-not-a-business-numeric-short-code",
+      "header": "5566",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "5566",
+          "category": null
+        },
+        "verdict": "rejected_unregistered",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-100-not-a-business-numeric-short-code-prefix-suffix",
+      "header": "AD-5566-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "5566",
+          "category": "S"
+        },
+        "verdict": "rejected_unregistered",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-101-not-a-business-empty",
+      "header": "",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": null,
+        "verdict": "rejected_unregistered",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-102-not-a-business-blank",
+      "header": " ",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": null,
+        "verdict": "rejected_unregistered",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-103-not-a-business-suffix-only",
+      "header": "-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": null,
+        "verdict": "rejected_unregistered",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "headers-104-not-a-business-too-long",
+      "header": "AD-NORTHWINDTIDEWATERBANK-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": null,
+        "verdict": "rejected_unregistered",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    }
+  ]
+}

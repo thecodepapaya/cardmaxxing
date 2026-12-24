@@ -1,0 +1,3135 @@
+{
+  "fixture_format": 1,
+  "generator": {
+    "seed": 20261225,
+    "version": 1
+  },
+  "group": "endings",
+  "cases": [
+    {
+      "id": "endings-001-xx-4321-spent-credit-card",
+      "header": "BX-MRDNBK-S",
+      "directory": "template",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Credit card XX4321: INR 1,23,456 spent at Blue Kettle Cafe Pvt Ltd on 28-01-27. Avl limit INR 98,765.43. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12345600,
+            "card_last4": "4321",
+            "merchant": "Blue Kettle Cafe Pvt Ltd",
+            "txn_date": "2027-01-28",
+            "available_limit": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-002-xx-4321-purchase-debit-card",
+      "header": "AD-NWBANK-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Purchase of 2400.00 INR on debit card XX4321 at Blue Kettle Cafe. Never share your OTP or PIN with anyone. - Northwind Bank",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "4321",
+            "merchant": "Blue Kettle Cafe"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-003-xx-4321-received-credit-card",
+      "header": "JD-TDWTRB",
+      "directory": "listed",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Credit card XX4321: Rs.1,234.56 received from Sample Person. Available limit Rs.7,00,000.00.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "Sample Person",
+            "available_limit": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-004-xx-4321-refunded-credit-card",
+      "header": "LKSHOR-T",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs 125 refunded on credit card XX4321 at ACME STORE on 05/11/2026. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "refund",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12500,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-005-xx-4321-withdrawn-atm-debit-card",
+      "header": "VM-TDW-TRB",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Debit card XX4321: Rs1234.56 withdrawn via ATM on 05-Nov. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-006-xx-9087-spent-credit-card",
+      "header": "TM-ZZTEST-T",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Rs. 123,456 spent on credit card XX9087 at ACME STORE. Total outstanding Rs. 98,765.43.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12345600,
+            "card_last4": "9087",
+            "merchant": "ACME STORE",
+            "total_outstanding": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-007-xx-9087-purchase-debit-card",
+      "header": "JD-NWBANK-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Purchase of 7,00,000.00INR on debit card XX9087 on 05-11-26 09:05 AM Avl bal 98,765.43INR. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 70000000,
+            "card_last4": "9087",
+            "txn_date": "2026-11-05",
+            "txn_time": "09:05:00",
+            "available_balance": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-008-xx-9087-received-credit-card",
+      "header": "bx-zztest-s",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Credit card XX9087: INR50 received from TEST USER on 28Jan2027.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "9087",
+            "merchant": "TEST USER",
+            "txn_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-009-xx-9087-refunded-credit-card",
+      "header": "TM-TDW-TRB",
+      "directory": "listed",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "₹50.00 refunded on credit card XX9087 at Blue Kettle Cafe. Avl limit ₹7,00,000.00. Not you? Call 18000000002. - Tidewater Bank",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "refund",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "9087",
+            "merchant": "Blue Kettle Cafe",
+            "available_limit": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-010-xx-9087-withdrawn-atm-debit-card",
+      "header": "VM-TDWTRB-X",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Debit card XX9087: ₹ 2400 withdrawn via ATM. Available balance ₹ 7,00,000.00. Not you? Call 18000000002. - Tidewater Bank",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "9087",
+            "available_balance": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-011-x-4321-spent-credit-card",
+      "header": "MRDNBK-S",
+      "directory": "learned",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Credit card x4321: ₹ 1,23,456 spent on 28Jan27.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12345600,
+            "card_last4": "4321",
+            "txn_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-012-x-4321-purchase-debit-card",
+      "header": "AD-LKSHOR-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Purchase of INR 2,400 on debit card x4321 at Blue Kettle Cafe Pvt Ltd on 05-Nov-2026 09:05:07 Bal INR 98,765.43. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "4321",
+            "merchant": "Blue Kettle Cafe Pvt Ltd",
+            "txn_date": "2026-11-05",
+            "txn_time": "09:05:07",
+            "available_balance": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-013-x-4321-received-credit-card",
+      "header": "AD-LKSHOR-S",
+      "directory": "listed",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Credit card x4321: Rs2400.00 received from TEST USER on 28.01.27 21:47. Total outstanding Rs7,00,000.00. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "4321",
+            "merchant": "TEST USER",
+            "txn_date": "2027-01-28",
+            "txn_time": "21:47:00",
+            "total_outstanding": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-014-x-4321-refunded-credit-card",
+      "header": "JD-MRDNBK-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs 700,000.00 refunded on credit card x4321 at Blue Kettle Cafe Pvt Ltd. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "refund",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 70000000,
+            "card_last4": "4321",
+            "merchant": "Blue Kettle Cafe Pvt Ltd"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-015-x-4321-withdrawn-atm-debit-card",
+      "header": "TDWTRB",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Debit card x4321: INR50 withdrawn via ATM on 05-Nov-2026. Available balance INR98,765.43.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "4321",
+            "txn_date": "2026-11-05",
+            "available_balance": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-016-x-9087-spent-credit-card",
+      "header": "VM-NWBANK-X",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "7,00,000.00INR spent on credit card x9087 at Blue Kettle Cafe. Available limit 98,765.43INR. Not you? Call 18000000002. - Northwind Bank",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 70000000,
+            "card_last4": "9087",
+            "merchant": "Blue Kettle Cafe",
+            "available_limit": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-017-x-9087-purchase-debit-card",
+      "header": "TM-TDW-TRB-T",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Debit card x9087: purchase of Rs.1234.56 Avl bal Rs.7,00,000.00. Never share your OTP or PIN with anyone. - Tidewater Bank",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "9087",
+            "available_balance": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-018-x-9087-received-credit-card",
+      "header": "BX-ZZTEST-S",
+      "directory": "learned",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Rs. 2400 received on credit card x9087 from Sample Person on 28-Jan-27. Available limit Rs. 7,00,000.00.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "9087",
+            "merchant": "Sample Person",
+            "txn_date": "2027-01-28",
+            "available_limit": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-019-x-9087-refunded-credit-card",
+      "header": "VM-MRDNBK-X",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "₹7,00,000.00 refunded on credit card x9087 at ACME STORE on 05-Nov-26 09:05:07 AM Avl limit ₹98,765.43. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "refund",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 70000000,
+            "card_last4": "9087",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05",
+            "txn_time": "09:05:07",
+            "available_limit": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-020-x-9087-withdrawn-atm-debit-card",
+      "header": "jd-zztest",
+      "directory": "learned",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Debit card x9087: 2,400 INR withdrawn via ATM on 28 Jan. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "9087",
+            "txn_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-021-star-4321-spent-credit-card",
+      "header": "TM-NWBANK-S",
+      "directory": "template",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "INR50.00 spent on credit card *4321 at Blue Kettle Cafe on 28.01.2027 09:47:30 PM. Total outstanding INR7,00,000.00. - Northwind Bank",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "4321",
+            "merchant": "Blue Kettle Cafe",
+            "txn_date": "2027-01-28",
+            "txn_time": "21:47:30",
+            "total_outstanding": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-022-star-4321-purchase-debit-card",
+      "header": "TDW-TRB",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Debit card *4321: purchase of Rs. 1,23,456. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 12345600,
+            "card_last4": "4321"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-023-star-4321-received-credit-card",
+      "header": "AD-TDWTRB-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Credit card *4321: Rs.1,234.56 received on 2026-11-05. Avl limit Rs.7,00,000.00.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "txn_date": "2026-11-05",
+            "available_limit": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-024-star-4321-refunded-credit-card",
+      "header": "BX-LKSHOR-T",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "₹125 refunded on credit card *4321 on 28 Jan 27. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "refund",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12500,
+            "card_last4": "4321",
+            "txn_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-025-star-4321-withdrawn-atm-debit-card",
+      "header": "TM-MRDNBK",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Debit card *4321: Rs 123,456 withdrawn via ATM. Never share your OTP or PIN with anyone. - Meridian Bank",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 12345600,
+            "card_last4": "4321"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-026-star-9087-spent-credit-card",
+      "header": "nwbank-t",
+      "directory": "template",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Rs1,23,456 spent on credit card *9087 at ACME STORE. Total outstanding Rs98,765.43.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12345600,
+            "card_last4": "9087",
+            "merchant": "ACME STORE",
+            "total_outstanding": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-027-star-9087-purchase-debit-card",
+      "header": "BX-LKSHOR-S",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Debit card *9087: purchase of 1234.56 INR at Blue Kettle Cafe Pvt Ltd on 05/11/26. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "9087",
+            "merchant": "Blue Kettle Cafe Pvt Ltd",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-028-star-9087-received-credit-card",
+      "header": "vm-zztest-x",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "50INR received on credit card *9087. Available limit 98,765.43INR.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "9087",
+            "available_limit": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-029-star-9087-refunded-credit-card",
+      "header": "JD-TDW-TRB",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "INR 7,00,000.00 refunded on credit card *9087 at ACME STORE on 05Nov2026 09:05 AM Avl limit INR 98,765.43. Not you? Call 18000000002. - Tidewater Bank",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "refund",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 70000000,
+            "card_last4": "9087",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05",
+            "txn_time": "09:05:00",
+            "available_limit": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-030-star-9087-withdrawn-atm-debit-card",
+      "header": "AD-TDWTRB-T",
+      "directory": "listed",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Debit card *9087: ₹ 50.00 withdrawn via ATM on 28Jan27 Bal ₹ 7,00,000.00. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "9087",
+            "txn_date": "2027-01-28",
+            "available_balance": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-031-star2-4321-spent-credit-card",
+      "header": "VM-ZZTEST-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Credit card **4321: INR 125 spent at Blue Kettle Cafe Pvt Ltd.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12500,
+            "card_last4": "4321",
+            "merchant": "Blue Kettle Cafe Pvt Ltd"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-032-star2-4321-purchase-debit-card",
+      "header": "nwbank-x",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Purchase of 700,000.00 INR on debit card **4321 at Blue Kettle Cafe on 28.01.2027. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 70000000,
+            "card_last4": "4321",
+            "merchant": "Blue Kettle Cafe",
+            "txn_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-033-star2-4321-received-credit-card",
+      "header": "AD-TDW-TRB",
+      "directory": "template",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "INR123,456 received on credit card **4321 from TEST USER on 2027-01-28 21:47:30. Total outstanding INR7,00,000.00. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12345600,
+            "card_last4": "4321",
+            "merchant": "TEST USER",
+            "txn_date": "2027-01-28",
+            "txn_time": "21:47:30",
+            "total_outstanding": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-034-star2-4321-refunded-credit-card",
+      "header": "TM-MRDNBK-X",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Credit card **4321: Rs 2400 refunded on 05/11/2026 09:05. Never share your OTP or PIN with anyone. - Meridian Bank",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "refund",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "4321",
+            "txn_date": "2026-11-05",
+            "txn_time": "09:05:00"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-035-star2-4321-withdrawn-atm-debit-card",
+      "header": "BX-LKSHOR-S",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "₹2400.00 withdrawn using debit card **4321 via ATM. Not you? Call 18000000002. - Lakeshore Bank",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "4321"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-036-star2-9087-spent-credit-card",
+      "header": "jd-tdwtrb-t",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Credit card **9087: Rs7,00,000.00 spent at Blue Kettle Cafe. Available limit Rs98,765.43.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 70000000,
+            "card_last4": "9087",
+            "merchant": "Blue Kettle Cafe",
+            "available_limit": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-037-star2-9087-purchase-debit-card",
+      "header": "BX-TDW-TRB-X",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Debit card **9087: purchase of Rs.2400 at Blue Kettle Cafe Pvt Ltd.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "9087",
+            "merchant": "Blue Kettle Cafe Pvt Ltd"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-038-star2-9087-received-credit-card",
+      "header": "AD-LKSHOR",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "₹ 2400.00 received on credit card **9087 on 05/11/26 09:05:07 AM. Never share your OTP or PIN with anyone. - Lakeshore Bank",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "9087",
+            "txn_date": "2026-11-05",
+            "txn_time": "09:05:07"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-039-star2-9087-refunded-credit-card",
+      "header": "MRDNBK-S",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "1,234.56INR refunded on credit card **9087 on 05-11-2026 09:05 AM. Not you? Call 18000000002. - Meridian Bank",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "refund",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "9087",
+            "txn_date": "2026-11-05",
+            "txn_time": "09:05:00"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-040-star2-9087-withdrawn-atm-debit-card",
+      "header": "TM-TDWTRB-T",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Debit card **9087: Rs. 1,23,456 withdrawn via ATM on 28.01.27. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 12345600,
+            "card_last4": "9087",
+            "txn_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-041-ending-4321-spent-credit-card",
+      "header": "VM-NWBANK-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "1,23,456INR spent on credit card ending 4321 at ACME STORE on 05 Nov 2026. Available limit 7,00,000.00INR. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12345600,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05",
+            "available_limit": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-042-ending-4321-purchase-debit-card",
+      "header": "JD-ZZTEST-T",
+      "directory": "listed",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Debit card ending 4321: purchase of 2,400 INR at ACME STORE on 28.01.2027 21:47.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2027-01-28",
+            "txn_time": "21:47:00"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-043-ending-4321-received-credit-card",
+      "header": "VM-MRDNBK-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs 50 received on credit card ending 4321 from Sample Person on 05-11-2026. Total outstanding Rs 98,765.43. - Meridian Bank",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "4321",
+            "merchant": "Sample Person",
+            "txn_date": "2026-11-05",
+            "total_outstanding": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-044-ending-4321-refunded-credit-card",
+      "header": "AD-NWBANK",
+      "directory": "learned",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Credit card ending 4321: Rs. 1234.56 refunded at Blue Kettle Cafe Pvt Ltd on 28.01.2027. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "refund",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "4321",
+            "merchant": "Blue Kettle Cafe Pvt Ltd",
+            "txn_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-045-ending-4321-withdrawn-atm-debit-card",
+      "header": "JD-TDWTRB-S",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "INR7,00,000.00 withdrawn using debit card ending 4321 via ATM on 05-Nov-26. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 70000000,
+            "card_last4": "4321",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-046-ending-9087-spent-credit-card",
+      "header": "TM-LKSHOR",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Credit card ending 9087: ₹ 50.00 spent at Blue Kettle Cafe on 2027-01-28. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "9087",
+            "merchant": "Blue Kettle Cafe",
+            "txn_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-047-ending-9087-purchase-debit-card",
+      "header": "BX-ZZTEST-X",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Debit card ending 9087: purchase of Rs125 at ACME STORE on 05/11/26.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 12500,
+            "card_last4": "9087",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-048-ending-9087-received-credit-card",
+      "header": "TDW-TRB-T",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "INR 700,000.00 received on credit card ending 9087 from Sample Person on 28.01.27. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 70000000,
+            "card_last4": "9087",
+            "merchant": "Sample Person",
+            "txn_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-049-ending-9087-refunded-credit-card",
+      "header": "AD-TDW-TRB-T",
+      "directory": "template",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Credit card ending 9087: ₹1,23,456 refunded at Blue Kettle Cafe Pvt Ltd on 28/01/2027 Avl limit ₹7,00,000.00. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "refund",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12345600,
+            "card_last4": "9087",
+            "merchant": "Blue Kettle Cafe Pvt Ltd",
+            "txn_date": "2027-01-28",
+            "available_limit": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-050-ending-9087-withdrawn-atm-debit-card",
+      "header": "TM-MRDNBK-S",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.50 withdrawn using debit card ending 9087 via ATM on 05/11/2026. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "9087",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-051-ending-with-4321-spent-credit-card",
+      "header": "LKSHOR",
+      "directory": "learned",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Rs. 2400.00 spent on credit card ending with 4321. Available limit Rs. 98,765.43.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "4321",
+            "available_limit": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-052-ending-with-4321-purchase-debit-card",
+      "header": "VM-TDWTRB-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Debit card ending with 4321: purchase of 123,456 INR at Blue Kettle Cafe on 05-Nov-26 Avl bal 7,00,000.00 INR. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 12345600,
+            "card_last4": "4321",
+            "merchant": "Blue Kettle Cafe",
+            "txn_date": "2026-11-05",
+            "available_balance": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-053-ending-with-4321-received-credit-card",
+      "header": "JD-NWBANK-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs 125 received on credit card ending with 4321 from TEST USER on 05/11/26 09:05:07. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12500,
+            "card_last4": "4321",
+            "merchant": "TEST USER",
+            "txn_date": "2026-11-05",
+            "txn_time": "09:05:07"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-054-ending-with-4321-refunded-credit-card",
+      "header": "BX-ZZTEST",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Credit card ending with 4321: ₹ 7,00,000.00 refunded on 28-Jan-2027 Avl limit ₹ 98,765.43.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "refund",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 70000000,
+            "card_last4": "4321",
+            "txn_date": "2027-01-28",
+            "available_limit": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-055-ending-with-4321-withdrawn-atm-debit-card",
+      "header": "bx-nwbank-s",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "INR2,400 withdrawn using debit card ending with 4321 via ATM. - Northwind Bank",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "4321"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-056-ending-with-9087-spent-credit-card",
+      "header": "TDW-TRB-X",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Credit card ending with 9087: Rs50.00 spent on 28 Jan 27. Total outstanding Rs7,00,000.00. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "9087",
+            "txn_date": "2027-01-28",
+            "total_outstanding": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-057-ending-with-9087-purchase-debit-card",
+      "header": "JD-LKSHOR",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Debit card ending with 9087: purchase of 1234.56INR at Blue Kettle Cafe Pvt Ltd on 28-01-2027 09:47 PM. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "9087",
+            "merchant": "Blue Kettle Cafe Pvt Ltd",
+            "txn_date": "2027-01-28",
+            "txn_time": "21:47:00"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-058-ending-with-9087-received-credit-card",
+      "header": "TM-TDWTRB-T",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "INR 2400 received on credit card ending with 9087. Total outstanding INR 98,765.43. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "9087",
+            "total_outstanding": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-059-ending-with-9087-refunded-credit-card",
+      "header": "VM-MRDNBK-X",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Credit card ending with 9087: ₹1,234.56 refunded at Blue Kettle Cafe.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "refund",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "9087",
+            "merchant": "Blue Kettle Cafe"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-060-ending-with-9087-withdrawn-atm-debit-card",
+      "header": "AD-ZZTEST-S",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.1,23,456 withdrawn using debit card ending with 9087 via ATM Bal Rs.7,00,000.00. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 12345600,
+            "card_last4": "9087",
+            "available_balance": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-061-five-digits-65431-spent-credit-card",
+      "header": "LKSHOR",
+      "directory": "template",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Rs.2400 spent on credit card XX65431 at ACME STORE Avl limit Rs.98,765.43. - Lakeshore Bank",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "5431",
+            "merchant": "ACME STORE",
+            "available_limit": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-062-five-digits-65431-purchase-debit-card",
+      "header": "VM-MRDNBK-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Debit card XX65431: purchase of ₹700,000.00 at Blue Kettle Cafe on 05Nov26 09:05:07. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 70000000,
+            "card_last4": "5431",
+            "merchant": "Blue Kettle Cafe",
+            "txn_date": "2026-11-05",
+            "txn_time": "09:05:07"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-063-five-digits-65431-received-credit-card",
+      "header": "TM-NWBANK-S",
+      "directory": "listed",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Rs. 7,00,000.00 received on credit card XX65431 from Sample Person. Available limit Rs. 98,765.43. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 70000000,
+            "card_last4": "5431",
+            "merchant": "Sample Person",
+            "available_limit": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-064-five-digits-65431-refunded-credit-card",
+      "header": "BX-TDW-TRB-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Credit card XX65431: Rs 1234.56 refunded at ACME STORE.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "refund",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "5431",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-065-five-digits-65431-withdrawn-atm-debit-card",
+      "header": "JD-ZZTEST-T",
+      "directory": "learned",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "1,23,456 INR withdrawn using debit card XX65431 via ATM on 28-Jan. Available balance 7,00,000.00 INR. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 12345600,
+            "card_last4": "5431",
+            "txn_date": "2027-01-28",
+            "available_balance": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-066-five-digits-12345-spent-credit-card",
+      "header": "AD-TDWTRB",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Credit card ending 12345: ₹ 50 spent at Blue Kettle Cafe Pvt Ltd on 05 Nov. Not you? Call 18000000002. - Tidewater Bank",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "2345",
+            "merchant": "Blue Kettle Cafe Pvt Ltd",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-067-five-digits-12345-purchase-debit-card",
+      "header": "AD-ZZTEST-S",
+      "directory": "learned",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Debit card ending 12345: purchase of INR 1,234.56 at Blue Kettle Cafe on 2027-01-28 21:47. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 123456,
+            "card_last4": "2345",
+            "merchant": "Blue Kettle Cafe",
+            "txn_date": "2027-01-28",
+            "txn_time": "21:47:00"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-068-five-digits-12345-received-credit-card",
+      "header": "TM-LKSHOR-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "50.00INR received on credit card ending 12345. Available limit 7,00,000.00INR. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "2345",
+            "available_limit": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-069-five-digits-12345-refunded-credit-card",
+      "header": "NWBANK-S",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Credit card ending 12345: INR125 refunded at Blue Kettle Cafe Pvt Ltd.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "refund",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12500,
+            "card_last4": "2345",
+            "merchant": "Blue Kettle Cafe Pvt Ltd"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-070-five-digits-12345-withdrawn-atm-debit-card",
+      "header": "VM-TDW-TRB-T",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Rs2400.00 withdrawn using debit card ending 12345 via ATM on 28 Jan 2027. Avl bal Rs7,00,000.00. Never share your OTP or PIN with anyone. - Tidewater Bank",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "2345",
+            "txn_date": "2027-01-28",
+            "available_balance": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-071-acct-xx3-debited-account",
+      "header": "JD-TDWTRB-X",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "₹ 7,00,000.00 debited from A/c XX778 at ACME STORE. Available balance ₹ 98,765.43.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 70000000,
+            "account_suffix": "778",
+            "merchant": "ACME STORE",
+            "available_balance": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-072-acct-xx3-credited-account",
+      "header": "BX-MRDNBK",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "A/c XX778: 2,400 INR credited from TEST USER on 28-Jan-2027. Bal 7,00,000.00 INR. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "account_suffix": "778",
+            "merchant": "TEST USER",
+            "txn_date": "2027-01-28",
+            "available_balance": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-073-acct-xx3-sent-upi-account",
+      "header": "bx-tdwtrb-s",
+      "directory": "template",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "A/c XX778: ₹123,456 sent via UPI (VPA merchant01@ybl). UPI Ref 600112345678.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "upi",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 12345600,
+            "account_suffix": "778",
+            "vpa": "merchant01@ybl",
+            "upi_ref": "600112345678"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-074-acct-xx3-withdrawn-atm-account",
+      "header": "JD-MRDNBK-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "125INR withdrawn from A/c XX778 via ATM on 05-11-26. Not you? Call 18000000002. - Meridian Bank",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 12500,
+            "account_suffix": "778",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-075-acct-xx3-paid-neft",
+      "header": "TM-NWBANK-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX778: Rs7,00,000.00 paid via NEFT towards Sample Person. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "bank_transfer",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 70000000,
+            "account_suffix": "778",
+            "merchant": "Sample Person"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-076-acct-no-masked-debited-account",
+      "header": "AD-LKSHOR",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Rs 50.00 debited from A/c no. XXXXXXXX5566 for Blue Kettle Cafe Pvt Ltd. Available balance Rs 98,765.43.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 5000,
+            "account_suffix": "5566",
+            "merchant": "Blue Kettle Cafe Pvt Ltd",
+            "available_balance": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-077-acct-no-masked-credited-account",
+      "header": "TDW-TRB-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c no. XXXXXXXX5566: Rs. 50 credited by TEST USER Bal Rs. 98,765.43. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 5000,
+            "account_suffix": "5566",
+            "merchant": "TEST USER",
+            "available_balance": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-078-acct-no-masked-sent-upi-account",
+      "header": "vm-zztest",
+      "directory": "listed",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Rs.1,23,456 sent from A/c no. XXXXXXXX5566 via UPI on 28.01.27 UPI Ref 700298765431. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "upi",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 12345600,
+            "account_suffix": "5566",
+            "upi_ref": "700298765431",
+            "txn_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-079-acct-no-masked-withdrawn-atm-account",
+      "header": "AD-ZZTEST-X",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c no. XXXXXXXX5566: INR1234.56 withdrawn via ATM on 05Nov26. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 123456,
+            "account_suffix": "5566",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-080-acct-no-masked-paid-neft",
+      "header": "MRDNBK-S",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "INR 700,000.00 paid from A/c no. XXXXXXXX5566 via NEFT to Sample Person on 28Jan2027.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "bank_transfer",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 70000000,
+            "account_suffix": "5566",
+            "merchant": "Sample Person",
+            "txn_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-081-acct-16-chars-debited-account",
+      "header": "BX-NWBANK-X",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XXXXXXXXXXXX5566: ₹2400 debited towards ACME STORE. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "account_suffix": "5566",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-082-acct-16-chars-credited-account",
+      "header": "jd-lkshor-s",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Rs 7,00,000.00 credited to A/c XXXXXXXXXXXX5566 on 28-01-27 09:47:30 PM.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 70000000,
+            "account_suffix": "5566",
+            "txn_date": "2027-01-28",
+            "txn_time": "21:47:30"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-083-acct-16-chars-sent-upi-account",
+      "header": "VM-TDWTRB",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs2400.00 sent from A/c XXXXXXXXXXXX5566 via UPI to TEST USER UPI Ref No 600112345678. Avl bal Rs7,00,000.00. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "upi",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "account_suffix": "5566",
+            "merchant": "TEST USER",
+            "upi_ref": "600112345678",
+            "available_balance": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-084-acct-16-chars-withdrawn-atm-account",
+      "header": "TM-TDW-TRB-T",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "A/c XXXXXXXXXXXX5566: Rs.123,456 withdrawn via ATM on 28Jan2027 09:47 PM. Available balance Rs.7,00,000.00. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 12345600,
+            "account_suffix": "5566",
+            "txn_date": "2027-01-28",
+            "txn_time": "21:47:00",
+            "available_balance": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-085-acct-16-chars-paid-neft",
+      "header": "AD-MRDNBK",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "A/c XXXXXXXXXXXX5566: INR2,400 paid via NEFT to Sample Person on 28-01-2027. UTR 700298765431. Avl bal INR98,765.43. Not you? Call 18000000002. - Meridian Bank",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "bank_transfer",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "account_suffix": "5566",
+            "merchant": "Sample Person",
+            "txn_ref": "700298765431",
+            "txn_date": "2027-01-28",
+            "available_balance": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-086-acct-xx-debited-account",
+      "header": "VM-TDW-TRB-X",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs. 1,23,456 debited from A/c XX5566 to Blue Kettle Cafe on 2026-11-05 09:05:07. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 12345600,
+            "account_suffix": "5566",
+            "merchant": "Blue Kettle Cafe",
+            "txn_date": "2026-11-05",
+            "txn_time": "09:05:07"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-087-acct-xx-credited-account",
+      "header": "JD-TDWTRB-S",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566: INR 50.00 credited on 05Nov2026. Bal INR 7,00,000.00.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 5000,
+            "account_suffix": "5566",
+            "txn_date": "2026-11-05",
+            "available_balance": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-088-acct-xx-sent-upi-account",
+      "header": "NWBANK-T",
+      "directory": "learned",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "50 INR sent from A/c XX5566 via UPI (VPA sample.payee-2@oksbi) to ACME STORE on 28-Jan-2027 UPI Ref No 600112345678 Bal 98,765.43 INR. Never share your OTP or PIN with anyone. - Northwind Bank",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "upi",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 5000,
+            "account_suffix": "5566",
+            "merchant": "ACME STORE",
+            "vpa": "sample.payee-2@oksbi",
+            "upi_ref": "600112345678",
+            "txn_date": "2027-01-28",
+            "available_balance": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-089-acct-xx-withdrawn-atm-account",
+      "header": "TM-ZZTEST-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566: ₹ 1234.56 withdrawn via ATM. Available balance ₹ 7,00,000.00. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 123456,
+            "account_suffix": "5566",
+            "available_balance": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-090-acct-xx-paid-neft",
+      "header": "BX-LKSHOR-S",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "700,000.00INR paid from A/c XX5566 via NEFT towards TEST USER on 28/01/27 21:47. Avl bal 98,765.43INR. - Lakeshore Bank",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "bank_transfer",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 70000000,
+            "account_suffix": "5566",
+            "merchant": "TEST USER",
+            "txn_date": "2027-01-28",
+            "txn_time": "21:47:00",
+            "available_balance": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-091-acct-star-debited-account",
+      "header": "vm-zztest",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c *5566: INR 7,00,000.00 debited on 05.11.26 09:05:07 AM Bal INR 98,765.43. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 70000000,
+            "account_suffix": "5566",
+            "txn_date": "2026-11-05",
+            "txn_time": "09:05:07",
+            "available_balance": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-092-acct-star-credited-account",
+      "header": "BX-LKSHOR-X",
+      "directory": "template",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "₹ 125 credited to A/c *5566 by TEST USER on 28Jan2027 Avl bal ₹ 7,00,000.00. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 12500,
+            "account_suffix": "5566",
+            "merchant": "TEST USER",
+            "txn_date": "2027-01-28",
+            "available_balance": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-093-acct-star-sent-upi-account",
+      "header": "AD-TDWTRB",
+      "directory": "learned",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Rs1,234.56 sent from A/c *5566 via UPI to Blue Kettle Cafe on 28-01-2027 09:47 PM. RRN 700298765431.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "upi",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 123456,
+            "account_suffix": "5566",
+            "merchant": "Blue Kettle Cafe",
+            "upi_ref": "700298765431",
+            "txn_date": "2027-01-28",
+            "txn_time": "21:47:00"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-094-acct-star-withdrawn-atm-account",
+      "header": "NWBANK-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c *5566: Rs.2400 withdrawn via ATM. Not you? Call 18000000002. - Northwind Bank",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "account_suffix": "5566"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-095-acct-star-paid-neft",
+      "header": "JD-MRDNBK-S",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c *5566: 1,23,456 INR paid via NEFT to Sample Person on 05.11.26.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "bank_transfer",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 12345600,
+            "account_suffix": "5566",
+            "merchant": "Sample Person",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-096-acct-ending-debited-account",
+      "header": "TM-TDW-TRB-X",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "INR2400.00 debited from A/c ending 5566. Available balance INR7,00,000.00. Never share your OTP or PIN with anyone. - Tidewater Bank",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "account_suffix": "5566",
+            "available_balance": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-097-acct-ending-credited-account",
+      "header": "AD-TDWTRB",
+      "directory": "template",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "1,23,456INR credited to A/c ending 5566 from TEST USER on 28-01-27 09:47:30 PM.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 12345600,
+            "account_suffix": "5566",
+            "merchant": "TEST USER",
+            "txn_date": "2027-01-28",
+            "txn_time": "21:47:30"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-098-acct-ending-sent-upi-account",
+      "header": "BX-ZZTEST-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c ending 5566: ₹2,400 sent via UPI to Blue Kettle Cafe Pvt Ltd on 05 Nov 2026. UPI Ref 600112345678. Bal ₹98,765.43. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "upi",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "account_suffix": "5566",
+            "merchant": "Blue Kettle Cafe Pvt Ltd",
+            "upi_ref": "600112345678",
+            "txn_date": "2026-11-05",
+            "available_balance": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-099-acct-ending-withdrawn-atm-account",
+      "header": "TM-MRDNBK-S",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Rs. 2400 withdrawn from A/c ending 5566 via ATM on 28/01/2027 21:47:30. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "account_suffix": "5566",
+            "txn_date": "2027-01-28",
+            "txn_time": "21:47:30"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-100-acct-ending-paid-neft",
+      "header": "JD-LKSHOR-T",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c ending 5566: Rs 50.00 paid via NEFT on 05 Nov 26.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "bank_transfer",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 5000,
+            "account_suffix": "5566",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-101-acct-long-run-debited-account",
+      "header": "TDW-TRB-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "₹ 125 debited from A/c XX600112345678. Avl bal ₹ 7,00,000.00. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 12500,
+            "account_suffix": "5678",
+            "available_balance": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-102-acct-long-run-credited-account",
+      "header": "VM-NWBANK",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "A/c XX600112345678: 700,000.00 INR credited. Available balance 98,765.43 INR. Not you? Call 18000000002. - Northwind Bank",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 70000000,
+            "account_suffix": "5678",
+            "available_balance": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-103-acct-long-run-sent-upi-account",
+      "header": "VM-TDW-TRB-T",
+      "directory": "template",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "A/c XX600112345678: Rs 7,00,000.00 sent via UPI (VPA sample.payee-2@oksbi) to Sample Person on 28.01.2027 21:47 UPI Ref 700298765431. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "upi",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 70000000,
+            "account_suffix": "5678",
+            "merchant": "Sample Person",
+            "vpa": "sample.payee-2@oksbi",
+            "upi_ref": "700298765431",
+            "txn_date": "2027-01-28",
+            "txn_time": "21:47:00"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-104-acct-long-run-withdrawn-atm-account",
+      "header": "TM-NWBANK-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.2400.00 withdrawn from A/c XX600112345678 via ATM on 05-Nov-26 09:05.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "account_suffix": "5678",
+            "txn_date": "2026-11-05",
+            "txn_time": "09:05:00"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-105-acct-long-run-paid-neft",
+      "header": "JD-MRDNBK-S",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX600112345678: INR1,23,456 paid via NEFT towards Sample Person. Ref 700298765431. Never share your OTP or PIN with anyone. - Meridian Bank",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "bank_transfer",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 12345600,
+            "account_suffix": "5678",
+            "merchant": "Sample Person",
+            "txn_ref": "700298765431"
+          }
+        }
+      }
+    },
+    {
+      "id": "endings-106-none-spent-credit-card",
+      "header": "BX-ZZTEST",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "INR 1234.56 spent on your credit card on 28-Jan-2027.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "endings-107-none-spent-credit-card",
+      "header": "LKSHOR-T",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs. 50 spent on your credit card on 05Nov26 Avl limit Rs. 7,00,000.00. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "endings-108-none-debited-account",
+      "header": "AD-TDWTRB-X",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Your A/c: ₹123,456 debited for ACME STORE on 2027-01-28 09:47 PM Avl bal ₹98,765.43. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "endings-109-none-debited-account",
+      "header": "TDWTRB",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your A/c: 1234.56INR debited on 05-Nov-2026 09:05:07 AM. Bal 98,765.43INR.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "endings-110-none-credited-account",
+      "header": "JD-TDW-TRB-T",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Rs7,00,000.00 credited to your A/c by TEST USER on 2027-01-28. Available balance Rs98,765.43. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "endings-111-none-credited-account",
+      "header": "AD-LKSHOR-X",
+      "directory": "listed",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "₹125 credited to your A/c from TEST USER on 28Jan2027 21:47:30. Bal ₹7,00,000.00. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "endings-112-none-refunded-debit-card",
+      "header": "vm-mrdnbk-s",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your debit card: INR 1,234.56 refunded at Blue Kettle Cafe Pvt Ltd on 05.11.2026 09:05:07. Avl bal INR 7,00,000.00. Not you? Call 18000000002.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "endings-113-none-refunded-debit-card",
+      "header": "BX-ZZTEST-S",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your debit card: 50INR refunded at Blue Kettle Cafe on 05/11/2026 09:05 AM. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "endings-114-none-sent-upi-account",
+      "header": "TM-NWBANK",
+      "directory": "none",
+      "received_at": "2027-01-28T21:48:00+05:30",
+      "body": "Rs. 123,456 sent from your A/c via UPI to ACME STORE on 28-01-27 09:47:30 PM. UPI Ref 600112345678.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "endings-115-none-sent-upi-account",
+      "header": "AD-MRDNBK-X",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "INR1,23,456 sent from your A/c via UPI on 05.11.26 UPI Ref No 700298765431. Available balance INR7,00,000.00.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    }
+  ]
+}

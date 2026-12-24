@@ -1,0 +1,1484 @@
+{
+  "fixture_format": 1,
+  "generator": {
+    "seed": 20261225,
+    "version": 1
+  },
+  "group": "bills",
+  "cases": [
+    {
+      "id": "bills-001-statement-generated-credit-card",
+      "header": "TDW-TRB-S",
+      "directory": "learned",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Statement generated for credit card *9087. Total due INR2,400. Minimum due INR125.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "statement_generated",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "9087",
+            "total_due": 240000,
+            "minimum_due": 12500
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-002-statement-generated-credit-card",
+      "header": "JD-LKSHOR-X",
+      "directory": "none",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Statement generated for credit card x9087. Total due 98,765.43 INR. Due on 05 Nov. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bills-003-statement-generated-bare-card",
+      "header": "tm-zztest",
+      "directory": "listed",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Statement generated for card ending 4321. Total due Rs 7,00,000.00. Due on 28-Jan.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "statement_generated",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "4321",
+            "total_due": 70000000,
+            "due_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-004-statement-generated-bare-card",
+      "header": "AD-NWBANK-T",
+      "directory": "template",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Statement generated for card **9087. Total due ₹ 1,234.56. Minimum due ₹ 50. Due on 05Nov26. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "statement_generated",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "9087",
+            "total_due": 123456,
+            "minimum_due": 5000,
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-005-statement-generated-no-tail",
+      "header": "VM-MRDNBK",
+      "directory": "learned",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Statement generated for your credit card. Total due Rs1,234.56. Minimum due Rs50. Due on 28/01/2027. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "statement_generated",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 123456,
+            "minimum_due": 5000,
+            "due_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-006-statement-generated-no-tail",
+      "header": "BX-TDWTRB-T",
+      "directory": "none",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Statement generated for your credit card. Total due Rs.7,00,000.00. Minimum due Rs.1,234.56. Due on 2026-11-05.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bills-007-statement-dated-credit-card",
+      "header": "jd-nwbank-s",
+      "directory": "listed",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Your credit card **4321 statement dated 08-Jan-27 is generated. Total due INR 98,765.43, minimum due INR 2,400, pay by 28-01-2027.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "statement_generated",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "4321",
+            "total_due": 9876543,
+            "minimum_due": 240000,
+            "due_date": "2027-01-28",
+            "statement_date": "2027-01-08"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-008-statement-dated-credit-card",
+      "header": "VM-MRDNBK-X",
+      "directory": "template",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Your credit card ending 9087 statement dated 16Oct2026 is generated. Total due Rs. 2,400, minimum due Rs. 125, pay by 05-Nov-2026. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "statement_generated",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "9087",
+            "total_due": 240000,
+            "minimum_due": 12500,
+            "due_date": "2026-11-05",
+            "statement_date": "2026-10-16"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-009-statement-dated-bare-card",
+      "header": "AD-TDW-TRB-S",
+      "directory": "listed",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Your card ending 12345 statement dated 16-10-26 is generated. Total due ₹98,765.43, minimum due ₹2,400, pay by 05 Nov 26. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "statement_generated",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "2345",
+            "total_due": 9876543,
+            "minimum_due": 240000,
+            "due_date": "2026-11-05",
+            "statement_date": "2026-10-16"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-010-statement-dated-bare-card",
+      "header": "BX-TDWTRB",
+      "directory": "none",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Your card XX4321 statement dated 08Jan27 is generated. Total due 7,00,000.00INR, minimum due 1,234.56INR, pay by 28-01-27.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bills-011-statement-dated-no-tail",
+      "header": "TM-LKSHOR-T",
+      "directory": "template",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Your credit card statement dated 08.01.27 is generated. Total due 1,234.56 INR, minimum due 50 INR, pay by 28/01/27.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "statement_generated",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 123456,
+            "minimum_due": 5000,
+            "due_date": "2027-01-28",
+            "statement_date": "2027-01-08"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-012-statement-dated-no-tail",
+      "header": "ZZTEST-X",
+      "directory": "learned",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Your credit card statement dated 16Oct26 is generated. Total due ₹ 2,400, minimum due ₹ 125, pay by 05 Nov 2026. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "statement_generated",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 240000,
+            "minimum_due": 12500,
+            "due_date": "2026-11-05",
+            "statement_date": "2026-10-16"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-013-statement-ready-credit-card",
+      "header": "VM-TDWTRB-X",
+      "directory": "learned",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Credit card *4321 statement is ready. Amount due Rs 2,400. Due date 28Jan2027. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "statement_generated",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "4321",
+            "total_due": 240000,
+            "due_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-014-statement-ready-credit-card",
+      "header": "ad-mrdnbk-t",
+      "directory": "none",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Credit card XX9087 statement is ready. Amount due INR 7,00,000.00. Min due INR 1,234.56.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bills-015-statement-ready-bare-card",
+      "header": "TM-TDW-TRB",
+      "directory": "listed",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Card x4321 statement is ready. Amount due Rs1,234.56. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "statement_generated",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "4321",
+            "total_due": 123456
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-016-statement-ready-bare-card",
+      "header": "JD-LKSHOR-S",
+      "directory": "template",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Card ending with 9087 statement is ready. Amount due Rs. 98,765.43.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "statement_generated",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "9087",
+            "total_due": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-017-statement-ready-no-tail",
+      "header": "BX-ZZTEST-X",
+      "directory": "listed",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Your credit card statement is ready. Amount due ₹1,234.56. Min due ₹50. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "statement_generated",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 123456,
+            "minimum_due": 5000
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-018-statement-ready-no-tail",
+      "header": "NWBANK-T",
+      "directory": "none",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Your credit card statement is ready. Amount due Rs.7,00,000.00. Min due Rs.1,234.56. Due date 28-01-27.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bills-019-due-on-credit-card",
+      "header": "BX-TDWTRB-S",
+      "directory": "learned",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Reminder: total due INR98,765.43 on credit card ending with 4321 is due on 28.01.27.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "4321",
+            "total_due": 9876543,
+            "due_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-020-due-on-credit-card",
+      "header": "zztest",
+      "directory": "template",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Reminder: total due 2,400INR on credit card XX65431 is due on 05/11/2026. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "5431",
+            "total_due": 240000,
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-021-due-on-bare-card",
+      "header": "AD-MRDNBK-S",
+      "directory": "template",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Reminder: total due Rs 2,400 on card XX65431 is due on 28.01.2027.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "5431",
+            "total_due": 240000,
+            "due_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-022-due-on-bare-card",
+      "header": "VM-TDW-TRB",
+      "directory": "learned",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Reminder: total due ₹ 7,00,000.00 on card **9087 is due on 05 Nov 26. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "9087",
+            "total_due": 70000000,
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-023-due-on-no-tail",
+      "header": "tm-nwbank-t",
+      "directory": "none",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Reminder: total due Rs98,765.43 on your credit card is due on 28Jan2027. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bills-024-due-on-no-tail",
+      "header": "JD-LKSHOR-X",
+      "directory": "listed",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Reminder: total due INR1,234.56 on your credit card is due on 05 Nov.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 123456,
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-025-due-payment-credit-card",
+      "header": "JD-LKSHOR-T",
+      "directory": "learned",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Payment for credit card ending with 9087 is due on 28 Jan 2027. Amount due 1,234.56 INR.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "9087",
+            "total_due": 123456,
+            "due_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-026-due-payment-credit-card",
+      "header": "BX-MRDNBK",
+      "directory": "template",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Payment for credit card x9087 is due on 05-Nov. Amount due 98,765.43INR. Min due 2,400INR. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "9087",
+            "total_due": 9876543,
+            "minimum_due": 240000,
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-027-due-payment-bare-card",
+      "header": "VM-TDW-TRB-X",
+      "directory": "listed",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Payment for card *9087 is due on 05/11/26. Amount due Rs. 2,400.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "9087",
+            "total_due": 240000,
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-028-due-payment-bare-card",
+      "header": "TM-NWBANK-S",
+      "directory": "none",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Payment for card ending with 4321 is due on 28-Jan-27. Amount due INR 7,00,000.00. Min due INR 1,234.56. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bills-029-due-payment-no-tail",
+      "header": "zztest",
+      "directory": "none",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Payment for your credit card is due on 28-Jan-2027. Amount due Rs.7,00,000.00. Min due Rs.1,234.56. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bills-030-due-payment-no-tail",
+      "header": "AD-TDWTRB-S",
+      "directory": "learned",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Payment for your credit card is due on 05Nov26. Amount due ₹98,765.43. Min due ₹2,400.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 9876543,
+            "minimum_due": 240000,
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-031-minimum-due-credit-card",
+      "header": "JD-LKSHOR-X",
+      "directory": "listed",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Minimum due Rs50 on credit card ending 4321, due by 05/11/26.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "4321",
+            "minimum_due": 5000,
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-032-minimum-due-credit-card",
+      "header": "VM-TDW-TRB-T",
+      "directory": "template",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Minimum due Rs. 125 on credit card **4321, due by 2027-01-28. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "4321",
+            "minimum_due": 12500,
+            "due_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-033-minimum-due-bare-card",
+      "header": "TM-MRDNBK-S",
+      "directory": "template",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Minimum due Rs 1,234.56 on card x4321, due by 28-Jan-27.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "4321",
+            "minimum_due": 123456,
+            "due_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-034-minimum-due-bare-card",
+      "header": "ad-zztest-x",
+      "directory": "none",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Minimum due 50INR on card *4321, due by 05-11-26. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bills-035-minimum-due-no-tail",
+      "header": "TDWTRB-T",
+      "directory": "listed",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Minimum due ₹2,400 on your credit card, due by 28 Jan 27. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "minimum_due": 240000,
+            "due_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-036-minimum-due-no-tail",
+      "header": "BX-NWBANK",
+      "directory": "learned",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Minimum due INR 125 on your credit card, due by 05Nov26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "minimum_due": 12500,
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-037-due-date-only-credit-card",
+      "header": "JD-NWBANK",
+      "directory": "template",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Payment for credit card ending 9087 is due on 28/01/2027. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "9087",
+            "due_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-038-due-date-only-credit-card",
+      "header": "AD-LKSHOR-T",
+      "directory": "none",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Payment for credit card XX4321 is due on 05 Nov 2026.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bills-039-due-date-only-bare-card",
+      "header": "VM-TDWTRB-X",
+      "directory": "listed",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Payment for card XX9087 is due on 05-Nov.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "9087",
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-040-due-date-only-bare-card",
+      "header": "TM-MRDNBK-S",
+      "directory": "learned",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Payment for card ending 12345 is due on 28Jan2027. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "2345",
+            "due_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-041-due-date-only-no-tail",
+      "header": "ZZTEST",
+      "directory": "template",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Payment for your credit card is due on 28 Jan.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "due_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-042-due-date-only-no-tail",
+      "header": "BX-TDW-TRB-T",
+      "directory": "none",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Payment for your credit card is due on 05-11-2026. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bills-043-pay-by-credit-card",
+      "header": "AD-ZZTEST-X",
+      "directory": "learned",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Pay by 05.11.2026. Total due INR1,234.56 on credit card ending 9087. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "9087",
+            "total_due": 123456,
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-044-pay-by-credit-card",
+      "header": "TM-LKSHOR-S",
+      "directory": "listed",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Pay by 28.01.27. Total due Rs. 98,765.43 on credit card x4321.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "4321",
+            "total_due": 9876543,
+            "due_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-045-pay-by-bare-card",
+      "header": "VM-MRDNBK-X",
+      "directory": "learned",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Pay by 05-Nov-2026. Total due ₹ 7,00,000.00 on card **4321. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "4321",
+            "total_due": 70000000,
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-046-pay-by-bare-card",
+      "header": "TDWTRB-S",
+      "directory": "listed",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Pay by 2027-01-28. Total due 2,400 INR on card *4321.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "4321",
+            "total_due": 240000,
+            "due_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-047-pay-by-no-tail",
+      "header": "bx-nwbank-t",
+      "directory": "template",
+      "received_at": "2027-01-10T10:00:00+05:30",
+      "body": "Pay by 28 Jan 2027. Total due 1,234.56INR on your credit card. Never share your OTP or PIN with anyone.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 123456,
+            "due_date": "2027-01-28"
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-048-pay-by-no-tail",
+      "header": "JD-TDW-TRB",
+      "directory": "none",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Pay by 05.11.2026. Total due Rs.98,765.43 on your credit card.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bills-049-balance-account",
+      "header": "BX-LKSHOR-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566: Avl bal INR 98,765.43.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bills-050-balance-account",
+      "header": "tdwtrb-x",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c no. XXXXXXXX5566: Available balance Rs 7,00,000.00.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "balance_update",
+          "rail": null,
+          "funding_source": "bank_account",
+          "fields": {
+            "account_suffix": "5566",
+            "available_balance": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-051-balance-account",
+      "header": "AD-NWBANK-S",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX778: Available balance ₹7,00,000.00.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "balance_update",
+          "rail": null,
+          "funding_source": "bank_account",
+          "fields": {
+            "account_suffix": "778",
+            "available_balance": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-052-balance-account",
+      "header": "TM-MRDNBK",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX600112345678: Avl bal INR98,765.43.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "balance_update",
+          "rail": null,
+          "funding_source": "bank_account",
+          "fields": {
+            "account_suffix": "5678",
+            "available_balance": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-053-balance-debit-card",
+      "header": "JD-TDW-TRB",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Debit card *9087: Available balance INR 98,765.43.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "balance_update",
+          "rail": null,
+          "funding_source": "bank_account",
+          "fields": {
+            "card_last4": "9087",
+            "available_balance": 9876543
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-054-balance-debit-card",
+      "header": "vm-zztest-s",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Debit card XX65431: Avl bal ₹ 7,00,000.00.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "balance_update",
+          "rail": null,
+          "funding_source": "bank_account",
+          "fields": {
+            "card_last4": "5431",
+            "available_balance": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-055-balance-debit-card",
+      "header": "VM-LKSHOR-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Debit card ending with 9087: Available balance Rs. 98,765.43.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bills-056-balance-debit-card",
+      "header": "BX-TDW-TRB-X",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Debit card XX4321: Avl bal Rs 7,00,000.00.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "balance_update",
+          "rail": null,
+          "funding_source": "bank_account",
+          "fields": {
+            "card_last4": "4321",
+            "available_balance": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-057-balance-credit-card",
+      "header": "TM-NWBANK-S",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Credit card x9087: Available limit 7,00,000.00 INR.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "balance_update",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "9087",
+            "available_limit": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-058-balance-credit-card",
+      "header": "TDWTRB-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Credit card ending 4321: Avl limit 98,765.43INR.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bills-059-balance-credit-card",
+      "header": "AD-MRDNBK",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Credit card ending 12345: Total outstanding Rs7,00,000.00.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "balance_update",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "2345",
+            "total_outstanding": 70000000
+          }
+        }
+      }
+    },
+    {
+      "id": "bills-060-balance-credit-card",
+      "header": "JD-ZZTEST-T",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Credit card ending with 4321: Avl limit Rs.98,765.43.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "balance_update",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "card_last4": "4321",
+            "available_limit": 9876543
+          }
+        }
+      }
+    }
+  ]
+}
