@@ -46,7 +46,7 @@ chmod +x $T/bin/adb
 ```sh
 $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install emulator "system-images;android-37.0;google_apis;arm64-v8a"
 echo no | $ANDROID_HOME/cmdline-tools/latest/bin/avdmanager create avd -n cardmaxxing_api37 \
-  -k "system-images;android-37.0;google_apis;arm64-v8a" -d pixel_8 --force
+  -k "system-images;android-37.0;google_apis;arm64-v8a" -d pixel_7 --force
 cd $ANDROID_AVD_HOME
 # cmdline-tools 19 do not understand the API 37.0 image metadata and write target=android-0. The emulator then
 # treats the AVD as API 0 and falls back to software CPU emulation ("hvf is not enabled on this aarch64 host",
