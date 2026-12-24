@@ -1,8 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.benefits
 
 import androidx.compose.runtime.Immutable
-import dev.thecodepapaya.cardmaxxing.ui.cards.keepEnding
-import dev.thecodepapaya.cardmaxxing.ui.cards.withEnding
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.BenefitRow
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.BenefitStage
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailPresenter
@@ -31,7 +29,7 @@ data class CardBenefitRow(
     /** Stable list key. */
     val key: String = benefit.ruleId + "|" + instrumentId.value,
     /** [cardName] as drawn: "ending 7720" stays on one line when the name wraps. */
-    val cardLabel: String = keepEnding(cardName),
+    val cardLabel: String = Names.keepEnding(cardName),
     /** The card's name without digits, for a row whose card face already shows them. */
     val cardTitle: String = cardName,
     val last4: String = "",
@@ -79,6 +77,12 @@ data class LoungeRow(
 /** Airport or railway lounges, one run of the grouped list. */
 @Immutable
 data class LoungeGroup(val key: String, val title: String, val rows: List<LoungeRow>)
+
+/**
+ * [Names.needsAnswer], the one rule behind every "Which card is this?" prompt, for a caller with no [Names] at hand.
+ * It holds no rule of its own.
+ */
+internal fun needsAnswer(card: Instrument, catalog: CatalogSnapshot?): Boolean = Names(catalog, emptyList()).needsAnswer(card)
 
 /** Lounge visits that can still be used, out of all that the cards give right now. */
 @Immutable
@@ -143,11 +147,14 @@ data class BenefitsUiState(
     val catalogReady: Boolean = true,
     /** Cards are matched but the benefits engine has not produced a result yet. */
     val entitlementsPending: Boolean = false,
-    /** Cards the user has not named yet, whose benefits are therefore not shown. */
+    /**
+     * Cards that still need an answer to "Which card is this?". A card the user said is not listed has answered: it
+     * is not counted, adds nothing here and is not an error.
+     */
     val unmappedCards: Int = 0,
     /** Reading the data failed; the screen offers a retry. */
     val error: Boolean = false,
-    /** The user has at least one card, named or not. */
+    /** The user has at least one card that is not hidden, on the list of cards or not. */
     val hasCards: Boolean = false,
 ) {
     private val all: List<CardBenefitRow> get() = loungeEntitlements + otherBenefits
@@ -168,7 +175,10 @@ data class BenefitsUiState(
     /** Used up, out of reach for now, or only worth knowing about. */
     val rest: List<CardBenefitRow> get() = all.filter { it.benefit.stage == BenefitStage.REST }
 
-    /** Nothing to show and nothing coming: no matched card has any benefit or lounge. */
+    /**
+     * Nothing to show and nothing coming: no card has a benefit or a lounge on the list. With cards that are all
+     * answered this is "No benefits listed yet", not a prompt.
+     */
     val isEmpty: Boolean
         get() = !loading && !error && catalogReady && !entitlementsPending &&
             loungeEntitlements.isEmpty() && otherBenefits.isEmpty() && loungeTotal == 0
@@ -265,6 +275,7 @@ object BenefitsPresenter {
         // Lounges reachable through a programme one of the user's mapped cards is linked to on today's date.
         val activeCards = instruments.filter { it.isCard && !it.archived }
         val cards = activeCards.filter { it.productId != null }
+        val withBenefits = catalog?.benefitRules?.mapTo(HashSet()) { it.productId }.orEmpty()
         val programmes = catalog?.loungeProgrammes?.associateBy { it.id }.orEmpty()
         val links = catalog?.cardProgrammes.orEmpty().filter {
             !today.isBefore(it.effectiveFrom) && (it.effectiveTo == null || !today.isAfter(it.effectiveTo))
@@ -318,8 +329,10 @@ object BenefitsPresenter {
             loungeGroups = groups,
             loungeTotal = total,
             catalogReady = catalog != null,
-            entitlementsPending = catalog != null && entitlements == null && cards.isNotEmpty(),
-            unmappedCards = activeCards.count { it.productId == null },
+            // Only a card with benefits on the list has a result to wait for.
+            entitlementsPending = catalog != null && entitlements == null && cards.any { it.productId in withBenefits },
+            // The one rule behind every "Which card is this?" prompt.
+            unmappedCards = activeCards.count(names::needsAnswer),
             hasCards = activeCards.isNotEmpty(),
         )
     }

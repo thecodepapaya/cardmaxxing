@@ -63,7 +63,7 @@ fun BenefitsRoute(onOpenCards: (() -> Unit)? = null) {
 
 /**
  * The user's benefits, each fact said once. Top to bottom: lounge visits left (the hero), the way into the lounge finder
- * ([LoungeFinderSheet]), a slim notice for new cards, what can be used now by kind with one row per card, what a little
+ * ([LoungeFinderSheet]), a slim notice for cards that still need an answer, what can be used now by kind with one row per card, what a little
  * more spending unlocks (closest first), what spending has earned, and everything else folded away.
  */
 @Composable
@@ -129,7 +129,7 @@ fun BenefitsScreen(
                     when {
                         state.unmappedCards == 1 -> "Choose your card to see its benefits."
                         unnamed -> "Choose your cards to see their benefits."
-                        state.hasCards -> "We don't have benefits listed for your cards yet."
+                        state.hasCards -> "We don't have benefits for your cards yet. Their spending and bills are still\u00A0tracked."
                         else -> "Add a card to see its benefits."
                     },
                     Modifier.animateItem().padding(top = Spacing.xxl),
@@ -265,3 +265,7 @@ private fun BenefitsPartialPreview() = PreviewSurface { BenefitsScreen(BenefitsP
 @CcPreviews
 @Composable
 private fun BenefitsEmptyPreview() = PreviewSurface { BenefitsScreen(BenefitsPreviewData.noCards) }
+
+@CcPreviews
+@Composable
+private fun BenefitsAllUnlistedPreview() = PreviewSurface { BenefitsScreen(BenefitsSamples.allUnlisted) }

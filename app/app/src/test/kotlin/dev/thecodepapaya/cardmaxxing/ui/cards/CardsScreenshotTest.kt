@@ -12,7 +12,10 @@ import androidx.compose.ui.test.performTextInput
 import dev.thecodepapaya.cardmaxxing.ui.design.SheetPreview
 import dev.thecodepapaya.cardmaxxing.ui.design.PHONE_QUALIFIERS
 import dev.thecodepapaya.cardmaxxing.ui.preview.BenefitsPreviewData
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
+import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -65,18 +68,18 @@ class CardsScreenshotTest : ScreenshotTest() {
     /** The end of both flows for a card with known benefits: the card, then what it gives. */
     @Test fun cardReveal() = captureVariants("cards_reveal") {
         SheetPreview {
-            AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = { _, _ -> }, initialBank = "nwb", initialProduct = "nwb-aurora-credit", initialDigits = "4401",
+            AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = {}, initialBank = "nwb", initialProduct = "nwb-aurora-credit", initialDigits = "4401",
                 outcome = AddOutcome.Added(FakeData.AURORA), perks = CardPerks(BenefitsPreviewData.catalog, FakeData.TODAY))
         }
     }
 
     @Test fun addCardCard() = captureVariants("cards_add_card") {
-        SheetPreview { AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = { _, _ -> }, initialBank = "nwb") }
+        SheetPreview { AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = {}, initialBank = "nwb") }
     }
 
     @Test fun addCardDigitsTyped() = captureVariants("cards_add_digits_typed") {
         SheetPreview {
-            AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = { _, _ -> }, initialBank = "nwb", initialProduct = "nwb-aurora-credit", initialDigits = "4401")
+            AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = {}, initialBank = "nwb", initialProduct = "nwb-aurora-credit", initialDigits = "4401")
         }
     }
 
@@ -89,18 +92,18 @@ class CardsScreenshotTest : ScreenshotTest() {
             action = { composeRule.onNodeWithText("Add card").performClick() },
         ) {
             SheetPreview {
-                AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = { _, _ -> outcome = AddOutcome.Added(FakeData.AURORA) }, initialBank = "nwb",
+                AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = { outcome = AddOutcome.Added(FakeData.AURORA) }, initialBank = "nwb",
                     initialProduct = "nwb-aurora-credit", initialDigits = "4401", outcome = outcome, perks = CardPerks(BenefitsPreviewData.catalog, FakeData.TODAY))
             }
         }
     }
 
     @Test fun addCardBank() = captureVariants("cards_add_bank") {
-        SheetPreview { AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = { _, _ -> }) }
+        SheetPreview { AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = {}) }
     }
 
     @Test fun addCardDigits() = captureVariants("cards_add_digits") {
-        SheetPreview { AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = { _, _ -> }, initialBank = "nwb", initialProduct = "nwb-pulse-upi-credit") }
+        SheetPreview { AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = {}, initialBank = "nwb", initialProduct = "nwb-pulse-upi-credit") }
     }
 
     /** The screen's first frame: title, then the new-card hero (its face shines once), then each row, staggered. */
@@ -145,5 +148,122 @@ class CardsScreenshotTest : ScreenshotTest() {
 
     @Test fun mappingSheetNoCatalog() = captureVariants("cards_sheet_no_catalog") {
         SheetPreview { MappingSheetContent(CardsPreviewStates.newCardNoCatalog, catalogReady = false, onConfirm = {}, onHide = {}) }
+    }
+
+    // ----- Any bank, any card (P36) ---------------------------------------------------------------------------------
+
+    /** A card the list does not have sits under Credit cards with its bill and spending, like any other. */
+    @Test fun unlistedCard() = captureVariants("cards_unlisted") { CardsScreen(CardsPreviewStates.unlisted) }
+
+    /** The list has gained cards of that card's bank: one quiet row at the top. */
+    @Test fun nowListed() = captureVariants("cards_now_listed") { CardsScreen(CardsPreviewStates.nowListed) }
+
+    /** A card found in messages from a bank nobody listed, and one whose bank the user typed. */
+    @Test fun unknownBank() = captureVariants("cards_unknown_bank") { CardsScreen(CardsPreviewStates.unknownBanks) }
+
+    /** No list of cards on the phone: the cards are there, and so is "Add a card". */
+    @Test fun withoutList() = captureVariants("cards_without_list") { CardsScreen(CardsPreviewStates.withoutList) }
+
+    @Test fun emptyWithoutList() = captureVariants("cards_empty_without_list") { CardsScreen(CardsPreviewStates.emptyWithoutList) }
+
+    @Test fun addCardManyBanks() = captureVariants("cards_add_bank_many") {
+        SheetPreview { AddCardSheetContent(CardsPreviewStates.generatedBanks(60), onAdd = {}) }
+    }
+
+    @Test fun addCardBankSearchEmpty() = captureVariants("cards_add_bank_search_empty") {
+        SheetPreview { AddCardSheetContent(CardsPreviewStates.generatedBanks(60), onAdd = {}, initialQuery = "Tidewater") }
+    }
+
+    /** With no list of cards, "Which bank is it from?" is one field. */
+    @Test fun addCardNoList() = captureVariants("cards_add_no_list") {
+        SheetPreview { AddCardSheetContent(emptyList(), onAdd = {}) }
+    }
+
+    @Test fun addCardBankName() = captureVariants("cards_add_bank_name") {
+        SheetPreview { AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = {}, initialStep = AddStep.BankName, initialBankName = "Tidewater") }
+    }
+
+    /** A bank that is on the list with no cards: "My card isn't listed" is the only row. */
+    @Test fun addCardBankWithoutCards() = captureVariants("cards_add_card_none") {
+        SheetPreview { AddCardSheetContent(CardsPreviewStates.generatedBanks(3), onAdd = {}, initialBank = "gen000") }
+    }
+
+    @Test fun addCardSearchEmpty() = captureVariants("cards_add_card_search_empty") {
+        SheetPreview { AddCardSheetContent(CardsPreviewStates.generatedBanks(2, cardsEach = 12), onAdd = {}, initialBank = "gen001", initialQuery = "Summit Gold") }
+    }
+
+    @Test fun addCardDescribeEmpty() = captureVariants("cards_add_describe") {
+        SheetPreview { AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.Describe, initialBankName = "Tidewater") }
+    }
+
+    @Test fun addCardDescribeFilled() = captureVariants("cards_add_describe_filled") {
+        SheetPreview {
+            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.Describe, initialBankName = "Tidewater", initialCardName = "Summit",
+                initialKind = InstrumentKind.CREDIT_CARD, initialNetwork = Network.MASTERCARD)
+        }
+    }
+
+    @Test fun addCardDigitsUnlisted() = captureVariants("cards_add_digits_unlisted") {
+        SheetPreview {
+            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.Digits, initialBankName = "Tidewater", initialCardName = "Summit",
+                initialKind = InstrumentKind.CREDIT_CARD, initialDigits = "7001")
+        }
+    }
+
+    @Test fun addCardDetails() = captureVariants("cards_add_details") {
+        SheetPreview {
+            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.Details, initialBankName = "Tidewater", initialCardName = "Summit",
+                initialKind = InstrumentKind.CREDIT_CARD, initialDigits = "7001")
+        }
+    }
+
+    @Test fun addCardBillDay() = captureVariants("cards_add_bill_day") {
+        SheetPreview {
+            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.BillDay, initialBankName = "Tidewater", initialCardName = "Summit",
+                initialKind = InstrumentKind.CREDIT_CARD, initialDigits = "7001")
+        }
+    }
+
+    /** A card the list does not have ends the same way: the card, and what still works. */
+    @Test fun cardRevealUnlisted() = captureVariants("cards_reveal_unlisted") {
+        SheetPreview {
+            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.Digits, initialBankName = "Tidewater", initialCardName = "Summit",
+                initialKind = InstrumentKind.CREDIT_CARD, initialDigits = "7001", outcome = AddOutcome.Added(FakeUiSource.UNLISTED))
+        }
+    }
+
+    @Test fun addCardAlreadyThere() = captureVariants("cards_add_already") {
+        SheetPreview {
+            AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = {}, outcome = AddOutcome.Already(FakeData.AURORA, "Northwind Aurora Credit ending 4401", "4401"))
+        }
+    }
+
+    /** "Which card is this?" for a card whose bank nobody has named. */
+    @Test fun mappingSheetUnknownBank() = captureVariants("cards_sheet_unknown_bank") {
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, catalogReady = true, onConfirm = {}, onHide = {}) }
+    }
+
+    @Test fun mappingSheetWithoutList() = captureVariants("cards_sheet_without_list") {
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessagesWithoutList, catalogReady = false, onConfirm = {}, onHide = {}) }
+    }
+
+    @Test fun mappingSheetSearchEmpty() = captureVariants("cards_sheet_search_empty") {
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialQuery = "Summit Gold") }
+    }
+
+    @Test fun mappingSheetNotListed() = captureVariants("cards_sheet_not_listed") {
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, catalogReady = true, onConfirm = {}, onHide = {}, initialStage = MappingStage.Describe) }
+    }
+
+    @Test fun mappingSheetWhichBank() = captureVariants("cards_sheet_which_bank") {
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, catalogReady = true, onConfirm = {}, onHide = {}, initialStage = MappingStage.Bank) }
+    }
+
+    @Test fun mappingSheetNotListedDone() = captureVariants("cards_sheet_not_listed_done") {
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialStage = MappingStage.Reveal) }
+    }
+
+    @Test fun mappingSheetNowListed() = captureVariants("cards_sheet_now_listed") {
+        SheetPreview { MappingSheetContent(CardsPreviewStates.nowListed.nowListed!!.picker, catalogReady = true, onConfirm = {}, onHide = {}) }
     }
 }

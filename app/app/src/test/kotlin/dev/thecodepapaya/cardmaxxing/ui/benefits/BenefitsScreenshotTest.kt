@@ -8,7 +8,9 @@ import dev.thecodepapaya.cardmaxxing.ui.preview.BenefitsPreviewData
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import org.junit.Test
@@ -55,6 +57,29 @@ class BenefitsScreenshotTest : ScreenshotTest() {
     @Test fun noCards() = captureVariants("benefits_no_cards") { BenefitsScreen(BenefitsPreviewData.noCards) }
 
     @Test fun unmatched() = captureVariants("benefits_unmatched") { BenefitsScreen(BenefitsPreviewData.unmatched, onOpenCards = {}) }
+
+    /** Every card answered, none on the list of cards: no prompt, no zero, one plain sentence. */
+    @Test fun allUnlisted() {
+        captureVariants("benefits_all_unlisted") { BenefitsScreen(BenefitsSamples.allUnlisted) }
+        composeRule.onNodeWithText("No benefits listed yet").assertExists()
+        composeRule.onNodeWithText("We don't have benefits for your cards yet. Their spending and bills are still\u00A0tracked.").assertExists()
+        for (gone in listOf("Choose", "new card", "Which card")) composeRule.onAllNodesWithText(gone, substring = true).assertCountEquals(0)
+    }
+
+    /** Listed cards beside two that are not: nothing about the two, and no "new card found". */
+    @Test fun someUnlisted() {
+        captureVariants("benefits_some_unlisted") { BenefitsScreen(BenefitsSamples.someUnlisted) }
+        composeRule.onAllNodesWithText("new card", substring = true).assertCountEquals(0)
+    }
+
+    /** One card not listed, one that still needs an answer: the prompt is about the one. */
+    @Test fun oneToAnswer() {
+        captureVariants("benefits_one_to_answer") { BenefitsScreen(BenefitsSamples.oneToAnswer) }
+        composeRule.onNodeWithText("Which card do you have?").assertExists()
+    }
+
+    /** No list of cards on the phone, cards of banks nobody listed. */
+    @Test fun withoutCatalogUnknownBanks() = captureVariants("benefits_without_catalog_unknown_banks") { BenefitsScreen(BenefitsSamples.withoutCatalog) }
 
     @Test fun error() = captureVariants("benefits_error") { BenefitsScreen(BenefitsPreviewData.error) }
 

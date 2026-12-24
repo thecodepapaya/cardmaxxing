@@ -39,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.RectangleShape
@@ -137,6 +138,7 @@ fun SettingsRoute(onOpenReview: () -> Unit = {}, onBack: (() -> Unit)? = null) {
         state = state.copy(access = access),
         onAdvanced = vm::setAdvanced,
         onOverride = vm::setOverride,
+        onPayBy = vm::setPayBy,
         onSyncNow = vm::syncNow,
         onRefreshLlm = vm::refreshLlm,
         onOpenReview = onOpenReview,
@@ -211,6 +213,8 @@ fun SettingsScreen(
     state: SettingsUiState,
     onAdvanced: (Boolean) -> Unit = {},
     onOverride: (InstrumentId, Int?) -> Unit = { _, _ -> },
+    /** "Pay by" from the bill date sheet: a day of the month, or null to clear it. */
+    onPayBy: (InstrumentId, Int?) -> Unit = { _, _ -> },
     onSyncNow: () -> Unit = {},
     onRefreshLlm: () -> Unit = {},
     onOpenReview: () -> Unit = {},
@@ -341,7 +345,7 @@ fun SettingsScreen(
             haptics.confirm()
             editingId = null
         }
-        StatementDaySheet(row = row, onSave = save, onUseEstimate = { save(null) })
+        StatementDaySheet(row = row, onSave = save, onUseEstimate = { save(null) }, onPayBy = { onPayBy(row.instrumentId, it) })
     }
     CcBottomSheet(visible = showLicences, onDismiss = { showLicences = false }) { LicencesSheet(SettingsPresenter.licences) }
 }
@@ -684,13 +688,37 @@ private fun LicenceText(path: String, read: suspend (String) -> String) {
     }
 }
 
-/** Sets a card's bill date, in a bottom sheet. Going back to the estimate is its own button, never a blank field. */
+/**
+ * Sets a card's bill date, in a bottom sheet. Going back to the estimate is its own button, never a blank field.
+ * For a card whose bank is not on the list ([CycleRow.asksPayBy]) there is a second, optional field, "Pay by": the day
+ * of the month the bill is paid by, which gives an expected bill its date. A changed pay-by day goes to [onPayBy]
+ * (null clears it) just before [onSave]; "Save" then also works with the bill date left as it is.
+ */
 @Composable
-internal fun StatementDaySheet(row: CycleRow, onSave: (Int?) -> Unit, onUseEstimate: () -> Unit, modifier: Modifier = Modifier) {
+internal fun StatementDaySheet(
+    row: CycleRow,
+    onSave: (Int?) -> Unit,
+    onUseEstimate: () -> Unit,
+    modifier: Modifier = Modifier,
+    onPayBy: (Int?) -> Unit = {},
+) {
     var text by rememberSaveable(row.instrumentId.value) { mutableStateOf(row.overrideDay?.toString().orEmpty()) }
+    var payByText by rememberSaveable(row.instrumentId.value) { mutableStateOf(row.payByDay?.toString().orEmpty()) }
     val parsed = remember(text) { parseOverride(text) }
     val day = parsed.getOrNull()
-    // The sheet has one field: focus it once the sheet has arrived (not when drawn in place for previews).
+    val payByParsed = remember(payByText) { parseOverride(payByText) }
+    val payBy = payByParsed.getOrNull()
+    val payByChanged = row.asksPayBy && payByParsed.isSuccess && payBy != row.payByDay
+    // The bill date may stay as it is (blank, with nothing set before) when only the pay-by day is being changed.
+    val billDateKept = text.isBlank() && row.overrideDay == null && payByChanged
+    val canSave = (day != null || billDateKept) && (!row.asksPayBy || payByParsed.isSuccess)
+    val submit = {
+        if (canSave) {
+            if (payByChanged) onPayBy(payBy)
+            onSave(day)
+        }
+    }
+    // Focus the bill date once the sheet has arrived (not when drawn in place for previews).
     val focus = remember { FocusRequester() }
     val modal = LocalSheetClose.current != null
     LaunchedEffect(modal) {
@@ -704,7 +732,7 @@ internal fun StatementDaySheet(row: CycleRow, onSave: (Int?) -> Unit, onUseEstim
         supporting = row.cardName,
         modifier = modifier,
         actions = {
-            PrimaryButton("Save", onClick = { onSave(day) }, Modifier.fillMaxWidth(), enabled = day != null)
+            PrimaryButton("Save", onClick = submit, Modifier.fillMaxWidth(), enabled = canSave)
             if (row.overrideDay != null) SecondaryButton("Go back to our estimate", onUseEstimate, Modifier.fillMaxWidth())
         },
     ) {
@@ -726,14 +754,40 @@ internal fun StatementDaySheet(row: CycleRow, onSave: (Int?) -> Unit, onUseEstim
                 }
                 hint?.let { Text(it) }
             },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { if (day != null) onSave(day) }),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = if (row.asksPayBy) ImeAction.Next else ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
             shape = MaterialTheme.shapes.medium,
             textStyle = CcTheme.numbers.row,
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
+        if (row.asksPayBy) {
+            OutlinedTextField(
+                value = payByText,
+                onValueChange = { payByText = it.filter(Char::isDigit).take(2) },
+                singleLine = true,
+                label = { Text("Pay by") },
+                placeholder = { Text("1 to 31") },
+                isError = payByParsed.isFailure,
+                supportingText = {
+                    Text(
+                        payByParsed.exceptionOrNull()?.message ?: when {
+                            payBy != null && payBy == row.payByDay -> "Set by you"
+                            else -> "Optional. The date of the month you pay this bill by."
+                        },
+                    )
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                shape = MaterialTheme.shapes.medium,
+                textStyle = CcTheme.numbers.row,
+                modifier = Modifier.fillMaxWidth().testTag(PAY_BY_TAG),
+            )
+        }
     }
 }
+
+/** Test tag of the bill date sheet's "Pay by" field. */
+internal const val PAY_BY_TAG = "pay-by"
 
 /** Loading: the same groups as the content, so nothing jumps when data arrives; it fades out as content rises in. */
 @Composable

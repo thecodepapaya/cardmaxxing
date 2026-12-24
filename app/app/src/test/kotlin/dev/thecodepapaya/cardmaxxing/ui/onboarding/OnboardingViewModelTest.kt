@@ -114,4 +114,36 @@ class OnboardingViewModelTest {
         assertEquals(1, done)
         assertEquals(1, source.actions.count { it == "onboarded" })
     }
+
+    /** First launch offline, for a user of banks nobody listed: messages are read, the page finishes, the app opens. */
+    @Test fun withNoListOfCardsSetupReadsMessagesFinishesAndOpensTheApp() = runTest(dispatcher) {
+        val offline = FakeUiSource.withoutCatalog()
+        val vm = OnboardingViewModel(UiEnv(offline, Clock.fixed(FakeData.NOW, ZoneOffset.UTC)))
+        backgroundScope.launch(dispatcher) { vm.state.collect {} }
+        vm.startSync()
+        vm.onPermission(PermissionStatus.GRANTED)
+        // Reading starts with the permission, whatever the downloads do.
+        assertEquals(1, offline.actions.count { it == "backfill" })
+        offline.setupProgress.value = SetupProgress(false, false, BackfillProgress.Running(40, 120))
+        offline.syncStatus.update { it.copy(lastError = "offline", running = false) }
+        assertFalse(vm.state.value.canFinish)
+        assertTrue(vm.state.value.inbox.busy)
+        assertEquals("Start now", vm.state.value.primary.label)
+
+        offline.setupProgress.value = SetupProgress(false, false, BackfillProgress.Done(120, 9, 0))
+        val done = vm.state.value
+        assertTrue(done.canFinish)
+        assertEquals("You're all set", done.title)
+        assertEquals(setOf(FakeUiSource.FROM_MESSAGES, FakeUiSource.TYPED_BANK), done.cards.map { it.id }.toSet())
+        assertTrue(done.cards.none { it.name.contains("Unknown", ignoreCase = true) })
+        // "Try again" only asks for the downloads again.
+        vm.retry()
+        assertEquals(1, offline.actions.count { it == "sync" })
+        assertEquals(1, offline.actions.count { it == "backfill" })
+
+        var opened = 0
+        vm.finish { opened++ }
+        assertEquals(1, opened)
+        assertTrue(offline.actions.contains("onboarded"))
+    }
 }

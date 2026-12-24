@@ -10,6 +10,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.INDIA
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
@@ -149,16 +150,52 @@ object Format {
     }
 
     /**
-     * Display name of an instrument: nickname, else catalog product short name, else issuer and kind; always ends
-     * with the masked digits (`Northwind Aurora Credit ending 4401`) when they are known.
+     * The name of a card or account without its digits (ui-design.md section 8, "Card names"), the first that exists:
+     * the nickname; the product's name on the list ([productShortName]); the bank and the card name the user typed
+     * ("Tidewater Summit"; the bank is not said twice when the typed name already starts with it); the bank and the
+     * kind ("Northwind credit card"); the kind alone ("Credit card"). [bankName] is the bank as `Names.bankName`
+     * gives it: never guessed from a sender. Never blank and never "Unknown".
+     */
+    fun cardBaseName(i: Instrument, productShortName: String?, bankName: String?): String {
+        val bank = bankName?.trim()?.takeIf { it.isNotEmpty() }
+        i.nickname?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        productShortName?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        i.cardName?.trim()?.takeIf { it.isNotEmpty() }?.let { typed ->
+            return if (bank == null || startsWithName(typed, bank)) typed else "$bank $typed"
+        }
+        return if (bank != null) "$bank ${instrumentKind(i.kind).lowercase()}" else instrumentKind(i.kind)
+    }
+
+    /** True when [text] begins with the whole word or words [name], whatever the capitals ("Tidewater Summit", "tidewater"). */
+    fun startsWithName(text: String, name: String): Boolean =
+        text.startsWith(name, ignoreCase = true) && (text.length == name.length || !text[name.length].isLetterOrDigit())
+
+    /**
+     * [cardBaseName] followed by the masked digits when they are known: `Northwind Aurora Credit ending 4401`.
+     * [issuerShortName] is the bank's name: the list's short name for it, else the one the user typed.
      */
     fun instrumentName(i: Instrument, productShortName: String?, issuerShortName: String?): String {
-        val base = i.nickname?.takeIf { it.isNotBlank() }
-            ?: productShortName
-            ?: listOfNotNull(issuerShortName, instrumentKind(i.kind).lowercase().takeIf { issuerShortName != null })
-                .joinToString(" ").ifBlank { instrumentKind(i.kind) }
+        val base = cardBaseName(i, productShortName, issuerShortName)
         return if (i.last4.isEmpty()) base else "$base ${last4(i.last4)}"
     }
+
+    /**
+     * The one caption of a card whose bank is not known yet, where its bank's name would be: `From NWBANK messages`.
+     * [sender] is the sender as the phone's Messages app shows it.
+     */
+    fun fromSender(sender: String): String = "From $sender messages"
+
+    /** A card network as its own name is written. */
+    fun network(n: Network): String = when (n) {
+        Network.VISA -> "Visa"
+        Network.MASTERCARD -> "Mastercard"
+        Network.RUPAY -> "RuPay"
+        Network.AMEX -> "Amex"
+        Network.DINERS -> "Diners"
+    }
+
+    /** A credit limit the user typed, in one line: `Credit limit ₹2,00,000, set by you`. */
+    fun creditLimitSetByYou(limit: Paise): String = "Credit limit ${money(limit)}, set by you"
 
     /** A card's series-colour seed (its instrument id), shared by its glyph, breakdown bar and lounge swatch. */
     fun cardSeries(id: dev.thecodepapaya.cardmaxxing.core.model.InstrumentId): Int = id.value.hashCode()

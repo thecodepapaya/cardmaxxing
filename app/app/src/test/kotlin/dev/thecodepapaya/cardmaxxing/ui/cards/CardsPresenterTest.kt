@@ -122,7 +122,10 @@ class CardsPresenterTest {
     @Test fun missingCatalogIsAPartialStateNotAnEmptyPicker() {
         val s = CardsPreviewStates.noCatalog
         assertFalse(s.catalogReady)
+        // Nothing to pick from, and still a card that can be answered for: the sheet has "My card isn't listed".
         assertTrue(s.newlyDetected.single().mappingOptions.isEmpty())
+        assertTrue(s.newlyDetected.single().needsMapping)
+        assertEquals(s.newlyDetected.single(), s.asking(f.NEW_CARD.value))
         assertTrue(CardsPreviewStates.populated.catalogReady)
         // No "Credit card / Credit card": without a catalog there is no second line to repeat the kind.
         assertEquals("", s.creditCards.first().detail)
@@ -209,7 +212,7 @@ class CardsViewModelErrorTest {
         val fake = FakeUiSource()
         val saved = kotlinx.coroutines.CompletableDeferred<Unit>()
         val source = object : dev.thecodepapaya.cardmaxxing.ui.source.UiSource by fake {
-            override suspend fun addCard(productId: String, last4: String) = saved.await().let { fake.addCard(productId, last4) }
+            override suspend fun addCard(spec: dev.thecodepapaya.cardmaxxing.ui.source.AddCardSpec) = saved.await().let { fake.addCard(spec) }
         }
         val vm = CardsViewModel(UiEnv(source, java.time.Clock.fixed(FakeData.NOW, java.time.ZoneOffset.UTC)))
         backgroundScope.launch(dispatcher) { vm.state.collect {} }
@@ -228,7 +231,8 @@ class CardsViewModelErrorTest {
         backgroundScope.launch(dispatcher) { vm.state.collect {} }
         // Pulse UPI was picked, but 4401 is the Aurora.
         vm.addCard("nwb-pulse-upi-credit", "4401")
-        assertEquals(AddOutcome.Refused("Already in your cards as Northwind Aurora Credit ending\u00A04401."), vm.state.value.added)
+        assertEquals(AddOutcome.Already(FakeData.AURORA, "Northwind Aurora Credit ending\u00A04401", "4401"), vm.state.value.added)
+        assertNull("the sheet says it, not a snackbar", vm.state.value.message)
         assertTrue(source.actions.none { it.startsWith("add ") })
     }
 }

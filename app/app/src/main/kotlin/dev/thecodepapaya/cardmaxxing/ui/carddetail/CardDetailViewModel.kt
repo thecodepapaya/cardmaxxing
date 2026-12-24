@@ -3,6 +3,8 @@ package dev.thecodepapaya.cardmaxxing.ui.carddetail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.thecodepapaya.cardmaxxing.ui.common.attempt
+import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
+import dev.thecodepapaya.cardmaxxing.ui.source.CardDetails
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
@@ -27,21 +29,37 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/**
+ * One card or account. [instrumentId] is the card the screen was opened for. Saying which card it is, or that it is not
+ * listed, can make it one card with another the phone already has; the screen then follows the card that was kept
+ * ([current]), so it never ends on "This card is no longer here" because of the user's own answer.
+ */
 class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId) : ViewModel() {
     private val s = env.source
+
+    private val shown = MutableStateFlow(instrumentId)
+
+    /** The card on screen now: [instrumentId] until an answer merged it into another card. */
+    val current: InstrumentId get() = shown.value
 
     private val message = MutableStateFlow<Message?>(null)
     private var messageCount = 0
     /** Benefit kinds whose use is being saved; further taps on one are ignored until it is done. */
     private val logging = MutableStateFlow(emptySet<BenefitType>())
     private val attempts = MutableStateFlow(0)
+    /** The retry whose skeleton has been shown, so following a merged card does not show it again. */
+    private var skeletonShownFor = 0
+    /** Writes started from this screen that have not finished. */
+    private val writing = MutableStateFlow(0)
+    /** The last card content shown, held while the card is being merged into another. */
+    private var lastShown: CardDetailUiState? = null
 
-    private fun content(): Flow<CardDetailUiState> = combine(
+    private fun content(id: InstrumentId): Flow<CardDetailUiState> = combine(
         s.catalog, s.instruments, s.events, s.balances, s.billingCycles, s.entitlements,
     ) { a ->
         @Suppress("UNCHECKED_CAST")
         CardDetailPresenter.build(
-            id = instrumentId,
+            id = id,
             catalog = a[0] as CatalogSnapshot?,
             instruments = a[1] as List<Instrument>,
             events = a[2] as List<Event>,
@@ -55,18 +73,31 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<CardDetailUiState> = combine(
-        attempts.flatMapLatest { n ->
-            content()
+        combine(attempts, shown, ::Pair).flatMapLatest { (n, id) ->
+            content(id)
                 // A retry shows the skeleton again; the first load already starts from it.
-                .onStart { if (n > 0) emit(CardDetailUiState(id = instrumentId)) }
+                .onStart {
+                    if (n > skeletonShownFor) {
+                        skeletonShownFor = n
+                        emit(CardDetailUiState(id = id))
+                    }
+                }
                 .catch { e ->
                     if (e is CancellationException) throw e
-                    emit(CardDetailUiState(loading = false, error = true, id = instrumentId))
+                    emit(CardDetailUiState(loading = false, error = true, id = id))
                 }
         },
         message,
         logging,
-    ) { st, m, busy -> st.copy(message = m?.text, messageId = m?.id ?: 0, messageFailed = m?.failed == true, loggingUse = busy) }
+        writing,
+    ) { st, m, busy, writes ->
+        // While an answer is being saved the card can go (merged into another) a moment before the screen is told
+        // which card to follow: keep what was on screen instead of flashing "This card is no longer here".
+        val passing = st.id != shown.value || (st.notFound && writes > 0)
+        val held = lastShown?.takeIf { passing } ?: st
+        if (!st.loading && !st.error && !st.notFound) lastShown = st
+        held.copy(message = m?.text, messageId = m?.id ?: 0, messageFailed = m?.failed == true, loggingUse = busy)
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CardDetailUiState(id = instrumentId))
 
     /** Reads the card's data again after a failure. */
@@ -78,7 +109,7 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
         logging.value += type
         val name = state.value.name
         viewModelScope.launch {
-            attempt { s.logBenefitUse(instrumentId, type, env.now()) }.fold(
+            attempt { s.logBenefitUse(current, type, env.now()) }.fold(
                 { say("Marked one lounge visit as used" + if (name.isEmpty()) "" else " on $name") },
                 { say("Couldn't save that. Please try again.", failed = true) },
             )
@@ -88,19 +119,45 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
         }
     }
 
-    /** The user said which card this is. */
-    fun choose(productId: String) = save { s.mapInstrument(instrumentId, productId) }
+    /** The user said which card this is. The card may become one with another; the screen follows the one kept. */
+    fun choose(productId: String) = save { follow(s.chooseProduct(current, productId)) }
+
+    /**
+     * "My card isn't listed", with the name on the card and, when it was asked, the bank. The prompts for this card
+     * end; naming a listed bank can make it one card with another, which the screen then follows.
+     */
+    fun notListed(cardName: String? = null, bank: BankRef? = null) = save { follow(s.markUnlisted(current, cardName, bank)) }
+
+    /**
+     * The card was already said to be not listed, was looked for again ("Is it listed now?") and is none of
+     * [productIds], the cards now offered for it: they are not offered for it again.
+     */
+    fun noneOfThese(productIds: List<String>) = save { s.declineProducts(current, productIds) }
+
+    /** "Card details" saved: what the user typed about this card replaces what was there. */
+    fun saveDetails(details: CardDetails) = save { follow(s.setCardDetails(current, details)) }
 
     /** The day of the month this card's bill comes; null goes back to the estimate. */
-    fun setBillDay(day: Int?) = save { s.setStatementDayOverride(instrumentId, day) }
+    fun setBillDay(day: Int?) = save { s.setStatementDayOverride(current, day) }
+
+    /** "Pay by": the day of the month this card's bill is paid by; null clears it. */
+    fun setPayBy(day: Int?) = save { s.setDueDayOverride(current, day) }
 
     /** "Not my card": it moves to the hidden cards. */
-    fun hide() = save { s.archiveInstrument(instrumentId, true) }
+    fun hide() = save { s.archiveInstrument(current, true) }
+
+    /** Points the screen at [id], the card as it is called after a write that may have merged it into another. */
+    private fun follow(id: InstrumentId) { shown.value = id }
 
     /** In the app's scope: a choice made in a sheet is saved as the screen is left, when viewModelScope is going or gone. */
     private fun save(write: suspend () -> Unit) {
         env.appScope.launch(Dispatchers.Main.immediate) {
-            attempt { write() }.onFailure { say("Couldn't save that. Please try again.", failed = true) }
+            writing.value++
+            try {
+                attempt { write() }.onFailure { say("Couldn't save that. Please try again.", failed = true) }
+            } finally {
+                writing.value--
+            }
         }
     }
 

@@ -43,7 +43,7 @@ class OnboardingViewModel(private val env: UiEnv) : ViewModel() {
     /** Bumped by [retry] to resubscribe to the sources after a failure. */
     private val attempts = MutableStateFlow(0)
 
-    /** On its own, so the permission and battery states go on working when the data cannot be read. */
+    /** On its own, so the permission state and the intro pages go on working when the data cannot be read. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private val data = attempts.flatMapLatest { n ->
         combine(s.setupProgress, syncError, found) { progress, err, f -> Data(progress, err, f) }

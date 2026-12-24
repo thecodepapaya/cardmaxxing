@@ -7,6 +7,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import dev.thecodepapaya.cardmaxxing.ui.design.PHONE_QUALIFIERS
@@ -91,6 +93,39 @@ class HomeScreenshotTest : ScreenshotTest() {
 
     @Test fun noBenefits() = captureVariants("home_no_benefits") { HomeScreen(HomePreviewStates.noBenefits()) }
 
+    /** Every card answered, none on the list of cards: spending, no benefits section, nothing asked. */
+    @Test fun unlistedOnly() {
+        captureVariants("home_unlisted_only") { HomeScreen(HomePreviewStates.unlistedOnly()) }
+        composeRule.onNodeWithText("Spent this month").assertExists()
+        for (gone in listOf("Ready to use", "Finish setting up", "Which card is this?", "See your cards' benefits")) {
+            composeRule.onAllNodesWithText(gone, substring = true).assertCountEquals(0)
+        }
+    }
+
+    /** "Now listed": one quiet row under "Finish setting up", with the card's own glyph. */
+    @Test fun nowListed() {
+        captureVariants("home_now_listed", heightDp = 520) {
+            HomeScreen(HomePreviewStates.nowListed(), listState = rememberLazyListState(initialFirstVisibleItemIndex = ATTENTION_HEADER_SETTLED))
+        }
+        composeRule.onNodeWithText("We now list Northwind cards. Is yours one of\u00A0them?").assertExists()
+    }
+
+    /** Listed cards beside one found in messages from a bank nobody listed and one of a bank the user typed. */
+    @Test fun unknownBanks() = captureVariants("home_unknown_banks", heightDp = 520) {
+        HomeScreen(HomePreviewStates.unknownBanks(), listState = rememberLazyListState(initialFirstVisibleItemIndex = ATTENTION_HEADER_SETTLED))
+    }
+
+    /** No list of cards on the phone, only cards of banks nobody listed: spending shows, benefits wait, one card is asked about. */
+    @Test fun withoutCatalog() {
+        captureVariants("home_without_catalog") { HomeScreen(HomePreviewStates.withoutCatalog()) }
+        composeRule.onNodeWithText("Which card is this?").assertExists()
+    }
+
+    /** The same phone with SMS access off: no ₹0 hero, the banner leads. */
+    @Test fun unlistedOnlySmsOff() = captureVariants("home_unlisted_only_sms_off") {
+        HomeScreen(HomePreviewStates.unlistedOnly().copy(hasActivity = false), smsOff = true)
+    }
+
     /** Nothing due: the bills section stays and says so. */
     @Test fun nothingDue() = captureVariants("home_nothing_due") { HomeScreen(HomePreviewStates.nothingDue()) }
 
@@ -120,5 +155,7 @@ class HomeScreenshotTest : ScreenshotTest() {
         const val BENEFITS_HEADER = 4
         /** Benefits header, headline, attention header, one attention row, then "Spend to unlock". */
         const val GATES_HEADER = 8
+        /** With every listed card answered: title, hero, bills header, one bill, benefits header, headline, then "Finish setting up". */
+        const val ATTENTION_HEADER_SETTLED = 6
     }
 }

@@ -8,6 +8,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.ui.common.Ledger
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
+import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -102,7 +103,14 @@ class OnboardingPresenterTest {
         // Reading no longer waits for the battery (D99), so it is never given as the reason.
         assertFalse(build(PermissionStatus.GRANTED).inbox.body!!.contains("battery"))
         assertFalse(build(PermissionStatus.GRANTED, backfill = BackfillProgress.Running(400, null)).inbox.body!!.contains("battery"))
-        assertTrue(build(PermissionStatus.GRANTED, catalog = false).inbox.body!!.contains("online"))
+        // Reading needs no list of cards and no connection, so neither is given as what it waits for.
+        for (b in listOf(BackfillProgress.NotStarted, BackfillProgress.Running(0, null))) {
+            for (err in listOf(null, "offline")) {
+                val s = build(PermissionStatus.GRANTED, catalog = false, templates = false, backfill = b, syncError = err)
+                assertEquals(build(PermissionStatus.GRANTED, backfill = b).inbox, s.inbox)
+                assertFalse(s.inbox.body!!, Regex("online|connect|internet", RegexOption.IGNORE_CASE).containsMatchIn(s.inbox.body!!))
+            }
+        }
     }
 
     @Test fun howFarReadingIsShowsWithAndWithoutAFigure() {
@@ -165,8 +173,11 @@ class OnboardingPresenterTest {
         assertEquals(StepState.FAILED, s.steps[0].state)
         assertEquals(StepState.DONE, s.steps[1].state)
         assertEquals(OnboardingAction.Retry, s.notice?.action?.action)
-        assertEquals(Tone.Negative, s.notice?.tone)
-        assertFalse(s.inbox.busy)
+        // Nothing on the page waits for the connection, so it is a note, not an error, and reading goes on.
+        assertEquals(Tone.Warning, s.notice?.tone)
+        assertEquals("Can't connect right now", s.notice?.title)
+        assertTrue(s.notice!!.body.startsWith("Connect to the internet to see your cards' benefits."))
+        assertTrue(s.inbox.busy)
         assertFalse(s.canFinish)
         // An error with everything installed changes nothing.
         assertNull(build(PermissionStatus.GRANTED, syncError = "offline").notice)
@@ -269,5 +280,64 @@ class OnboardingPresenterTest {
         val kinds = OnboardingSamples.all.map { it.second.inbox.kind }.toSet()
         assertTrue(kinds.containsAll(InboxKind.entries.toSet()))
         assertEquals(OnboardingPhase.entries.toSet(), OnboardingSamples.all.map { it.second.phase }.toSet())
+    }
+
+    // ----- Any bank, any card: no list of cards, or one without the user's banks -----------------------------------
+
+    @Test fun withNoListOfCardsSetupStillFinishesOnceMessagesAreRead() {
+        val found = OnboardingSamples.doneWithoutList
+        assertTrue(found.canFinish)
+        assertEquals("You're all set", found.title)
+        assertEquals("See my spending", found.primary.label)
+        assertTrue(found.primaryEmphasis)
+        assertEquals(InboxKind.Done, found.inbox.kind)
+        assertEquals("₹42,310", found.inbox.amount)
+        // What is missing is said once, as what the user gets by connecting.
+        assertEquals("Can't connect right now", found.notice?.title)
+        assertEquals(OnboardingAction.Retry, found.notice?.action?.action)
+        // While a download is still on its way the page waits for it.
+        val downloading = build(PermissionStatus.GRANTED, catalog = false, templates = false, backfill = BackfillProgress.Done(10, 2, 0))
+        assertFalse(downloading.canFinish)
+        assertEquals("Finding your spending", downloading.title)
+        assertNull(downloading.notice)
+        // A failed read of the messages still never says it is done.
+        val failed = build(PermissionStatus.GRANTED, catalog = false, backfill = BackfillProgress.Failed("x"), syncError = "offline")
+        assertEquals("Almost there", failed.title)
+    }
+
+    @Test fun onlyTheMessageFormatsMissingDoesNotMentionBenefits() {
+        val s = build(PermissionStatus.GRANTED, catalog = true, templates = false, backfill = BackfillProgress.Done(10, 2, 0), syncError = "offline")
+        assertTrue(s.canFinish)
+        assertFalse(s.notice!!.body.contains("benefits"))
+    }
+
+    @Test fun cardsOfBanksNobodyListedShowLikeAnyOther() {
+        val listed = OnboardingSamples.done
+        val unlistedBanks = OnboardingSamples.doneUnlistedBanks
+        assertEquals(listed.title, unlistedBanks.title)
+        assertEquals(listed.subtitle.isNotEmpty(), unlistedBanks.subtitle.isNotEmpty())
+        assertNull(unlistedBanks.notice)
+        assertEquals(2, unlistedBanks.cards.size)
+        assertEquals("From 2 cards and 1 bank account", unlistedBanks.inbox.body)
+    }
+
+    @Test fun foundNamesCardsWithNoListAndNoKnownBankWithoutSayingUnknown() {
+        val cards = listOf(FakeUiSource.cardFromMessages, FakeUiSource.typedBankCard, FakeUiSource.unlistedCard)
+        for (catalog in listOf(null, FakeData.catalog, FakeData.catalog.copy(issuers = emptyList(), products = emptyList(), benefitRules = emptyList(), cardProgrammes = emptyList(), senders = emptyList()))) {
+            val found = Found.of(cards, FakeData.events, catalog, FakeData.TODAY)
+            assertEquals(3, found.cards.size)
+            for (c in found.cards) {
+                assertTrue(c.name, c.name.isNotBlank())
+                assertFalse(c.name, Regex("unknown|unlisted|sender:|user:", RegexOption.IGNORE_CASE).containsMatchIn(c.name))
+                // The glyph beside the name shows the digits.
+                assertFalse(c.name, c.name.contains(c.last4))
+            }
+        }
+    }
+
+    @Test fun withoutSmsPromisesOnlyWhatAnyCardGets() {
+        // A card can be added for any bank; benefits show only for cards on the list, so they are not promised outright.
+        assertFalse(OnboardingPresenter.WITHOUT_SUBTITLE.contains("benefits"))
+        assertTrue(OnboardingPresenter.withoutPoints.first().body.contains("the benefits we list"))
     }
 }

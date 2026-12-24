@@ -35,6 +35,9 @@ data class CardPerks(private val catalog: CatalogSnapshot, private val today: Lo
         .map(::perk)
         .distinct()
 
+    /** The list has [productId] by name only: no benefit of it is listed at all, now or at another time. */
+    fun byNameOnly(productId: String): Boolean = catalog.benefitRules.none { it.productId == productId }
+
     private fun perk(rule: BenefitRule): CardPerk {
         val quota = rule.quota
         val title = CardDetailPresenter.benefitTitle(rule.title, rule.benefitType, rule)

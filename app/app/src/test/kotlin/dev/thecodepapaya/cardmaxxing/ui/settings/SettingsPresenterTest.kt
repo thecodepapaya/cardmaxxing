@@ -1,6 +1,8 @@
 package dev.thecodepapaya.cardmaxxing.ui.settings
 
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
+import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import dev.thecodepapaya.cardmaxxing.ui.preview.ReviewFakeData
 import dev.thecodepapaya.cardmaxxing.ui.source.SyncStatus
 import org.junit.Assert.assertEquals
@@ -111,5 +113,57 @@ class SettingsPresenterTest {
         val paths = SettingsPresenter.licences.map { it.assetPath }
         assertEquals(listOf("licenses/fonts/Inter-OFL.txt", "licenses/fonts/Manrope-OFL.txt"), paths)
         paths.forEach { assertTrue(it, java.io.File("src/main/assets/$it").exists()) }
+    }
+
+    // ----- Any bank, any card. Invented banks and senders only. -----
+
+    private fun anyCardRows(catalog: CatalogSnapshot? = f.catalog) = SettingsPresenter.cycleRows(
+        catalog,
+        f.instruments + FakeUiSource.unlistedCard + FakeUiSource.cardFromMessages + FakeUiSource.typedBankCard,
+        f.cycles,
+        f.TODAY,
+    )
+
+    @Test fun billDatesNameEveryCreditCardByTheOneRule() {
+        val rows = anyCardRows()
+        val unlisted = rows.first { it.instrumentId == FakeUiSource.UNLISTED }
+        assertEquals("Northwind Summit", unlisted.glyphName)
+        assertEquals("Northwind Summit ending 7001", unlisted.cardName)
+        assertEquals("Bill on the 12th", unlisted.summary)
+        val found = rows.first { it.instrumentId == FakeUiSource.FROM_MESSAGES }
+        assertEquals("Credit card", found.glyphName)
+        assertEquals("Credit card ending 4321", found.cardName)
+        assertEquals("Tap to add your bill date", found.summary)
+        assertTrue("a debit card has no bill", rows.none { it.instrumentId == FakeUiSource.TYPED_BANK })
+        for (row in rows + anyCardRows(catalog = null)) {
+            for (text in listOf(row.glyphName, row.cardName, row.summary)) assertFalse(text, text.contains("unknown", ignoreCase = true))
+        }
+    }
+
+    @Test fun payByIsAskedOnlyForABankThatIsNotOnTheList() {
+        val rows = anyCardRows()
+        assertFalse(rows.first { it.instrumentId == f.AURORA }.asksPayBy)
+        assertFalse(rows.first { it.instrumentId == f.NEW_CARD }.asksPayBy)
+        val found = rows.first { it.instrumentId == FakeUiSource.FROM_MESSAGES }
+        assertTrue(found.asksPayBy)
+        assertEquals(null, found.payByDay)
+        // A day set before stays in reach, whatever the bank.
+        val unlisted = rows.first { it.instrumentId == FakeUiSource.UNLISTED }
+        assertTrue(unlisted.asksPayBy)
+        assertEquals(2, unlisted.payByDay)
+        // With no list on the phone a listed bank cannot be told from a missing one: only a sender or a typed bank counts.
+        val offline = anyCardRows(catalog = null)
+        assertFalse(offline.first { it.instrumentId == f.AURORA }.asksPayBy)
+        assertTrue(offline.first { it.instrumentId == FakeUiSource.FROM_MESSAGES }.asksPayBy)
+        // A bank the installed list has dropped is not on the list.
+        val dropped = SettingsPresenter.cycleRows(f.catalog.copy(issuers = f.catalog.issuers.filterNot { it.id == "nwb" }), f.instruments, f.cycles, f.TODAY)
+        assertTrue(dropped.first { it.instrumentId == f.AURORA }.asksPayBy)
+    }
+
+    @Test fun aCardWhoseProductTheListDroppedDrawsAsNotChosen() {
+        val rows = SettingsPresenter.cycleRows(f.catalog.copy(products = f.catalog.products.filterNot { it.id == "nwb-aurora-credit" }), f.instruments, f.cycles, f.TODAY)
+        val aurora = rows.first { it.instrumentId == f.AURORA }
+        assertFalse(aurora.mapped)
+        assertEquals("Northwind credit card", aurora.glyphName)
     }
 }

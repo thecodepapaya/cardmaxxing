@@ -53,6 +53,13 @@ data class CycleRow(
     val datesLine: String? = null,
     /** "5 of 6 observations agree · From your bill messages": the evidence line under the confidence bar (diagnostics only). */
     val evidenceLine: String = evidence,
+    /**
+     * The bill date sheet also asks "Pay by": the card's bank is not on the list, so nothing says how long after the
+     * bill it is to be paid, or the user has set a day before.
+     */
+    val asksPayBy: Boolean = false,
+    /** The pay-by day the user set, 1 to 31. */
+    val payByDay: Int? = null,
 )
 
 /** How the last check for new card details went, which decides the colour and words of its row in About. */
@@ -140,7 +147,7 @@ object SettingsPresenter {
             }
             CycleRow(
                 instrumentId = i.id,
-                cardName = names.of(i),
+                cardName = names.withEnding(i),
                 statementDay = day?.let { Format.ordinalDay(it) + " of the month" } ?: "Unknown",
                 method = Format.billingMethod(method),
                 confidence = Format.percent(fraction),
@@ -164,7 +171,7 @@ object SettingsPresenter {
                     ConfidenceLevel.NoData -> "No data yet"
                 },
                 statementDayShort = day?.let { Format.ordinalDay(it) } ?: "Unknown",
-                mapped = i.productId != null,
+                mapped = names.product(i) != null,
                 glyphName = names.full(i),
                 summary = when {
                     day == null || (!overridden && level == ConfidenceLevel.NoData) -> "Tap to add your bill date"
@@ -182,6 +189,8 @@ object SettingsPresenter {
                     c == null || c.totalObservations == 0 -> "No bill messages seen yet"
                     else -> "${c.supportingObservations} of ${c.totalObservations} observations agree · ${Format.billingMethod(method)}"
                 },
+                asksPayBy = i.dueDayOverride != null || names.bankNotListed(i),
+                payByDay = i.dueDayOverride,
             )
         }
     }

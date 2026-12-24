@@ -50,13 +50,23 @@ import dev.thecodepapaya.cardmaxxing.ui.design.icon
 import dev.thecodepapaya.cardmaxxing.ui.design.popIn
 
 /**
- * The end of adding or identifying a card: the card itself, large, then what it gives, one line after another. Shared by
+ * The end of adding or identifying a card: the card itself, large, then what it gives, one line after another. It never
+ * says why benefits are missing and never asks for anything. Shared by
  * [AddCardSheetContent] and [MappingSheetContent], so both flows pay off the same way. It waits for "Done": the list is
  * there to be read. Runs its own entrance burst (the sheet's ended when it opened); with motion reduced everything is
  * simply there.
  */
 @Composable
-internal fun CardReveal(last4: String, id: InstrumentId, name: String, perks: List<CardPerk>, onDone: () -> Unit, modifier: Modifier = Modifier) {
+internal fun CardReveal(
+    last4: String,
+    id: InstrumentId,
+    name: String,
+    perks: List<CardPerk>,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** The card is not listed, or listed by name only: with no benefits to show, one more line says what still works. */
+    tracked: Boolean = false,
+) {
     val reduce = LocalReduceMotion.current
     val burst = remember(reduce) { EntranceState(enabled = !reduce) }
     val arrive = remember { Animatable(if (reduce) 1f else 0f) }
@@ -97,7 +107,7 @@ internal fun CardReveal(last4: String, id: InstrumentId, name: String, perks: Li
                 if (perks.isEmpty()) {
                     Spacer(Modifier.height(Spacing.sm))
                     Text(
-                        "We don't have benefits listed for this card yet.",
+                        if (tracked) "We don't have benefits listed for this card yet.\nIts spending and bills are tracked." else "We don't have benefits listed for this card yet.",
                         Modifier.entrance(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

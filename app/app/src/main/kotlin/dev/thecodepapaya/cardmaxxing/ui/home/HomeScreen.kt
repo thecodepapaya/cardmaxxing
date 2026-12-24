@@ -134,7 +134,8 @@ private const val BILLS_PREVIEW = 3
 
 /**
  * The three answers people open the app for, in order: what they have spent this month (the one hero), which card bills
- * are due and when, and what their cards give them right now. Below them at most one thing only the user can supply, and
+ * are due and when, and what their cards give them right now (left out when every card is answered and none has benefits
+ * on the list of cards: Home does not ask again and does not explain). Below them at most one thing only the user can supply, and
  * one benefit that is almost unlocked. A bill the app only expects follows the ones the bank has stated, as an estimate, and is
  * never added to them. With SMS access off and no spending ever seen there is no money to lead with, so the benefits of
  * the cards added by hand come first. Settings opens from the top bar; its dot says some bank messages could not be read. Loading, empty, error and
@@ -182,7 +183,7 @@ fun HomeScreen(
                 HomeEmpty(state.readingMessages, state.reading, smsOff, onTurnOnSms, onAddCard, Modifier.animateItem().padding(top = Spacing.xxl))
             }
             smsOff && !state.hasActivity && state.hasCards -> {
-                benefits(state, expanded, { expanded = it }, onOpenCard, onOpenCards, onOpenBenefits)
+                if (state.showBenefits) benefits(state, expanded, { expanded = it }, onOpenCard, onOpenCards, onOpenBenefits)
                 smsOffNote(onTurnOnSms)
                 if (state.dues.isNotEmpty()) bills(state, smsOff, allBills, { allBills = !allBills }, onOpenCard)
                 nextSteps(state, onOpenCard, onOpenCards, onOpenSettings)
@@ -191,7 +192,7 @@ fun HomeScreen(
                 spent(state, onOpenSpend, onOpenReview)
                 if (smsOff) smsOffNote(onTurnOnSms)
                 if (state.hasCreditCards) bills(state, smsOff, allBills, { allBills = !allBills }, onOpenCard)
-                if (state.hasCards) benefits(state, expanded, { expanded = it }, onOpenCard, onOpenCards, onOpenBenefits)
+                if (state.hasCards && state.showBenefits) benefits(state, expanded, { expanded = it }, onOpenCard, onOpenCards, onOpenBenefits)
                 nextSteps(state, onOpenCard, onOpenCards, onOpenSettings)
             }
         }
@@ -523,16 +524,21 @@ private fun WhichCardCard(unmappedCards: Int, onOpenCards: () -> Unit, modifier:
 
 // ----- Next steps ---------------------------------------------------------------------------------------------------
 
-/** At most one thing to fill in and one benefit within reach. Neither has anything to say on most days. */
+/**
+ * At most one thing to fill in (which card is this, a card the list has since gained, a bill date: the first that
+ * applies) and one benefit within reach. Neither has anything to say on most days.
+ */
 private fun LazyListScope.nextSteps(state: HomeUiState, onOpenCard: (InstrumentId) -> Unit, onOpenCards: () -> Unit, onOpenSettings: () -> Unit) {
     state.attention.firstOrNull()?.let { a ->
         sectionHeader("attention", "Finish setting up")
         groupedItems(listOf(a), key = { "attention-${it.kind}" }, contentType = "attention", dividerInset = TileRowInset) {
             val setup = it.kind == AttentionKind.NEEDS_SETUP
+            val card = it.card
             ListRow(
                 headline = it.title,
                 supporting = it.body,
-                leading = { IconTile(if (setup) CcIcons.Calendar else CcIcons.Cards, tone = Tone.Accent) },
+                // "Now listed" is about one card, so it shows that card; the other two are about a kind of thing.
+                leading = { if (card != null) Glyph(card.last4, card.id) else IconTile(if (setup) CcIcons.Calendar else CcIcons.Cards, tone = Tone.Accent) },
                 onClick = if (setup) onOpenSettings else onOpenCards,
                 onClickLabel = if (setup) "Open settings" else "Open cards",
             )
@@ -632,3 +638,11 @@ private fun HomeEmptyPreview() = HomePreviewStates.Frame { HomeScreen(HomePrevie
 @Preview(name = "Home, catalog pending", widthDp = 360, heightDp = 1000)
 @Composable
 private fun HomeCatalogPendingPreview() = HomePreviewStates.Frame { HomeScreen(HomePreviewStates.catalogPending()) }
+
+@Preview(name = "Home, cards not listed", widthDp = 360, heightDp = 800)
+@Composable
+private fun HomeUnlistedPreview() = HomePreviewStates.Frame { HomeScreen(HomePreviewStates.unlistedOnly()) }
+
+@Preview(name = "Home, now listed", widthDp = 360, heightDp = 1400)
+@Composable
+private fun HomeNowListedPreview() = HomePreviewStates.Frame { HomeScreen(HomePreviewStates.nowListed()) }

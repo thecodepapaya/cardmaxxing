@@ -1,6 +1,8 @@
 package dev.thecodepapaya.cardmaxxing.ui.cards
 
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
+import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Issuer
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceAnchor
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceBasis
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
@@ -39,7 +41,7 @@ object CardsPreviewStates {
     /** Nothing detected yet (fresh install, no bank SMS). */
     val empty: CardsUiState = build(FakeData.catalog, emptyList(), emptyList())
 
-    /** The catalog has not downloaded yet: names fall back to the kind, and new cards cannot be mapped. */
+    /** The catalog has not downloaded yet: names fall back to the kind; a new card can still be answered for. */
     val noCatalog: CardsUiState = build(null, FakeData.instruments)
 
     /** First SMS read, nothing mapped yet: only the found card. */
@@ -102,4 +104,67 @@ object CardsPreviewStates {
 
     /** The new card of [noCatalog]: nothing to choose from yet. */
     val newCardNoCatalog: InstrumentRow get() = noCatalog.newlyDetected.first()
+
+    // ----- Any bank, any card (P36) ---------------------------------------------------------------------------------
+
+    /**
+     * A card the user said is not listed ("Northwind Summit"), and has said no to every card now on offer: a card like
+     * any other, under Credit cards with its bill and spending, and no row about it at the top.
+     */
+    val unlisted: CardsUiState = build(
+        FakeData.catalog,
+        FakeData.instruments + FakeUiSource.unlistedCard.copy(declinedProductIds = FakeData.catalog.products.map { it.id }),
+    )
+
+    /** The same card before that answer: the list has Northwind credit cards, so one quiet row asks about it. */
+    val nowListed: CardsUiState = build(FakeData.catalog, FakeData.instruments + FakeUiSource.unlistedCard)
+
+    /**
+     * Two cards of banks the list does not have: one found in "TDWTRB" messages that still needs an answer, and
+     * "Tidewater Harbour Debit", which the user typed in.
+     */
+    val unknownBanks: CardsUiState = build(FakeData.catalog, FakeData.instruments + FakeUiSource.cardFromMessages + FakeUiSource.typedBankCard)
+
+    /** No list of cards on the phone, and only cards of banks nobody listed. Everything but benefits works. */
+    val withoutList: CardsUiState = build(null, listOf(FakeUiSource.cardFromMessages, FakeUiSource.typedBankCard), emptyList())
+
+    /** A fresh install with no list of cards and no cards: "Add a card" is still there. */
+    val emptyWithoutList: CardsUiState = build(null, emptyList(), emptyList())
+
+    /** The card found in "TDWTRB" messages, as "Which card is this?" opens for it. */
+    val cardFromMessages: InstrumentRow get() = unknownBanks.newlyDetected.first { it.id == FakeUiSource.FROM_MESSAGES }
+
+    /** That card with no list of cards on the phone. */
+    val cardFromMessagesWithoutList: InstrumentRow get() = withoutList.newlyDetected.first { it.id == FakeUiSource.FROM_MESSAGES }
+
+    /**
+     * A list of [banks] invented banks, the first with no cards and the rest with [cardsEach] (credit and debit by
+     * turns), for pickers long enough to search. Names are made up from syllables; none is a real bank.
+     */
+    fun generatedCatalog(banks: Int, cardsEach: Int = 2): CatalogSnapshot {
+        val base = FakeData.catalog.products.first()
+        val issuers = (0 until banks).map { n ->
+            val name = BANK_STARTS[n % BANK_STARTS.size] + BANK_ENDS[(n / BANK_STARTS.size) % BANK_ENDS.size] + if (n >= BANK_STARTS.size * BANK_ENDS.size) " ${n / (BANK_STARTS.size * BANK_ENDS.size) + 1}" else ""
+            Issuer("gen${n.toString().padStart(3, '0')}", "$name Bank Ltd", name, null, citations = emptyList())
+        }
+        val products = issuers.drop(1).flatMap { issuer ->
+            (0 until cardsEach).map { k ->
+                val credit = k % 2 == 0
+                val card = "${issuer.shortName} ${CARD_WORDS[k % CARD_WORDS.size]}${if (k >= CARD_WORDS.size) " ${k / CARD_WORDS.size + 1}" else ""} ${if (credit) "Credit" else "Debit"}"
+                base.copy(
+                    id = "${issuer.id}-$k", issuerId = issuer.id, name = "$card Card", shortName = card,
+                    kind = if (credit) ProductKind.CREDIT else ProductKind.DEBIT, network = Network.entries[k % Network.entries.size],
+                    upiCapable = false, status = ProductStatus.ACTIVE,
+                )
+            }
+        }
+        return FakeData.catalog.copy(issuers = issuers, products = products, benefitRules = emptyList(), cardProgrammes = emptyList(), senders = emptyList())
+    }
+
+    /** The banks of [generatedCatalog], as "Add a card" lists them. */
+    fun generatedBanks(banks: Int, cardsEach: Int = 2): List<AddCardBank> = CardsPresenter.banks(generatedCatalog(banks, cardsEach))
+
+    private val BANK_STARTS = listOf("Qua", "Zel", "Vor", "Mip", "Tov", "Yex", "Dru", "Fen", "Hob", "Jix")
+    private val BANK_ENDS = listOf("dara", "lune", "mith", "rond", "sage", "tine")
+    private val CARD_WORDS = listOf("Summit", "Harbour", "Meadow", "Lantern", "Compass", "Orchard", "Quarry", "Beacon")
 }

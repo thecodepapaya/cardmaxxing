@@ -643,7 +643,8 @@ we'll find them.", "Add a card".
 
 **Now listed** (P36). When the list of cards gains something that could be one of the user's unlisted cards, one quiet
 row appears at the top of Cards and as Home's "Finish setting up" row: "We now list Northwind cards. Is yours one of
-them?" (`ListRow`, the card's glyph, a chevron; no banner, no notification, no badge). It opens "Which card is this?"
+them?" (`ListRow`, the card's glyph, a chevron; no banner, no notification, no badge; "We now list cards like yours."
+when the cards on offer are from more than one bank). It opens "Which card is this?"
 for that card. It is offered for a card when the list has a card of its bank and kind, or one whose name or other
 names contain the card name the user typed, that the user has not already said no to. Picking one keeps the card's
 name, digits, history, bill date and everything typed. "None of these" (the sheet's "My card isn't listed" row) is
@@ -661,23 +662,25 @@ cards downloaded and offline. Steps, each a picker with rows and a chevron, and 
    card isn't listed"; with no cards for that bank it is the only row, under "Not here? Add it anyway. We'll track its
    spending and bills." It asks: "Name on the card" (optional, "As printed, for example Summit"), "Credit card" or "Debit
    card" (`SegmentedControl`, required, no default), and "Network" (optional chips: Visa, Mastercard, RuPay, Amex,
-   Diners).
+   Diners). A bank the user typed has no cards on the list, so it goes straight to these questions.
 3. *"Last 4 digits"*, as before: required, because they are what a bank message names the card by, so a later message
    lands on the same card. The field is numeric and takes at most 4; "Add card" is always enabled and checks on tap (or
    the keyboard's Done): short of 4, "Enter all 4 digits".
-4. *Credit cards only, optional:* "A couple of details, if you know them": "Bill date" (opens the bill date sheet) and
-   "Credit limit" (a rupee amount). "Skip" and "Done" both finish. Neither is asked for a card from the list, whose bill
+4. *Credit cards only, optional:* "A couple of details, if you know them": "Bill date" (opens the bill date question,
+   in this sheet and in the bill date sheet's words) and "Credit limit" (a rupee amount). "Skip" and "Done" both
+   finish; the card is saved then, so Back still goes one step. Neither is asked for a card from the list, whose bill
    date is asked for where it matters.
 
 Then the reveal. Back goes one step (the system Back too). If the phone already knows a card with those digits that
-could be this one (found in messages, or added before), the sheet says "You already have this card" and opens it
-instead of adding a second.
+could be this one (found in messages, or added before), the sheet says "You already have this card", shows it, and
+"Open card" opens it instead of adding a second.
 
 **Which card is this?** (`MappingSheet`). Asks about a card found in messages; opens from Cards, Card detail ("Wrong
 card? Change it") and the "Now listed" row. The bank's cards first, then the other banks', with search. The last row is
 always "My card isn't listed", so the sheet has an answer with no cards to pick from and with no list at all. That row
 asks "Name on the card" (optional) and, when the bank is not known, "Which bank is it from?" (step 1 above). Then the
-reveal. The buttons stay "This is my card" and "Not my card, hide it"; hiding is for a card that is not the user's, never
+reveal. For a card the user has already said is not listed, the row asks nothing more and closes the sheet. The
+buttons stay "This is my card" and "Not my card, hide it"; hiding is for a card that is not the user's, never
 the way out for one that is not listed. The old footnote ("Can't find your card? Close this for now.") is gone.
 
 **Card reveal** (`CardReveal`, P18). Adding a card and identifying one both end on it: the card face large, a check, its
@@ -820,7 +823,10 @@ rises in, then the "No sign-up. No bank login." caption fades in (`ui/onboarding
    given up after several tries are named under "You're all set": "We couldn't read 2 past messages, so some spending may
    be missing." If the app's own data can't be opened, the title is "Almost there" and the hero says "Couldn't open your
    spending", "Your messages are safe. Give it another try." with "Try again"; the intro pages, which need no data, are not
-   affected and "Start now" still works. Notifications are an optional card here, with
+   affected and "Start now" still works. None of this waits for the list of cards or for a connection: with neither,
+   messages are read all the same and the page still ends on "You're all set", under a `Banner`, "Can't connect right
+   now", "Connect to the internet to see your cards' benefits. The app keeps trying on its own too.", "Try again". Cards
+   of banks the list does not have show in the rows like any other. Notifications are an optional card here, with
    their reason.
 
 Onboarding runs outside `AppShell`, so `OnboardingScreen` provides `LocalContentColor` (`onBackground`) itself.

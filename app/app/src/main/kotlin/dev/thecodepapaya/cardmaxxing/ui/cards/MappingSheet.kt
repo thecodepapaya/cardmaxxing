@@ -1,12 +1,12 @@
 package dev.thecodepapaya.cardmaxxing.ui.cards
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -24,8 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,10 +33,8 @@ import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
 import dev.thecodepapaya.cardmaxxing.ui.design.CardFace
 import dev.thecodepapaya.cardmaxxing.ui.design.CcBottomSheet
-import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
 import dev.thecodepapaya.cardmaxxing.ui.design.ChoiceRow
 import dev.thecodepapaya.cardmaxxing.ui.design.ContentSwap
-import dev.thecodepapaya.cardmaxxing.ui.design.IconTile
 import dev.thecodepapaya.cardmaxxing.ui.design.LocalSheetClose
 import dev.thecodepapaya.cardmaxxing.ui.design.PickerSheetContent
 import dev.thecodepapaya.cardmaxxing.ui.design.PrimaryButton
@@ -47,16 +44,19 @@ import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.design.pickerGroupLabel
 import dev.thecodepapaya.cardmaxxing.ui.design.rememberHaptics
 import dev.thecodepapaya.cardmaxxing.ui.design.reflowItem
-
-/** Show a search field once the list is longer than this; short lists read faster without one. */
-private const val SEARCH_THRESHOLD = 6
+import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
 
 /**
- * "Which card is this?" for a card found in SMS, or one whose earlier choice was wrong. A choice is confirmed with the button, never on first tap, so a
- * mis-tap in a long list costs nothing; the sheet then shows the card and what it gives ([CardReveal]).
- * "Not my card" hides it instead. [onConfirm] and [onHide] record the outcome; the caller applies it in [onDismiss]
+ * "Which card is this?" for a card found in messages, one whose earlier choice was wrong, or one the list may now have.
+ * A choice is confirmed with the button, never on first tap, so a mis-tap in a long list costs nothing; the sheet then
+ * shows the card and what it gives ([CardReveal]). The last row is always "My card isn't listed", so there is an answer
+ * with no cards to pick from and with no list of cards at all. "Not my card" hides it instead: that is for a card that is
+ * not the user's, never the way out for one that is not listed.
+ *
+ * [onConfirm], [onUnlisted], [onNoneOfThese] and [onHide] record the outcome; the caller applies it in [onDismiss]
  * (which every way of closing ends in), so the card moves into its section after the sheet has gone, in view.
- * Compose it always: it is open while [row] is not null.
+ * [onNoneOfThese] is "My card isn't listed" for a card the user has already said that about: nothing more is asked,
+ * and the caller remembers the answer for [InstrumentRow.offered]. Compose it always: it is open while [row] is not null.
  */
 @Composable
 fun MappingSheet(
@@ -67,17 +67,37 @@ fun MappingSheet(
     onHide: () -> Unit,
     /** What each card in the catalog gives, for the end of the sheet. */
     perks: CardPerks? = null,
+    onUnlisted: (UnlistedAnswer) -> Unit = {},
+    onNoneOfThese: () -> Unit = {},
 ) {
     CcBottomSheet(item = row, onDismiss = onDismiss) { shown ->
-        MappingSheetContent(shown, catalogReady, onConfirm, onHide, onDone = onDismiss, initialSelection = shown.productId, perks = perks)
+        MappingSheetContent(
+            shown, catalogReady, onConfirm, onHide, onDone = onDismiss, initialSelection = shown.productId, perks = perks,
+            onUnlisted = onUnlisted, onNoneOfThese = onNoneOfThese,
+        )
     }
 }
 
+/** Where "Which card is this?" is, after the list itself. */
+enum class MappingStage {
+    Pick,
+
+    /** "My card isn't listed": the name on the card. */
+    Describe,
+
+    /** "Which bank is it from?", asked only when nobody has said. */
+    Bank,
+    BankName,
+
+    /** The card, and what it gives. */
+    Reveal,
+}
+
 /**
- * The inside of [MappingSheet]: a [PickerSheetContent] that cross-fades into [CardReveal] once a product is chosen.
- * Also rendered on its own by previews and screenshots ([initialSelection], [initialQuery], [initialDone]). While the
- * search field has focus or text the sheet holds its full height, so it does not shrink and grow under the user's
- * fingers as results narrow.
+ * The inside of [MappingSheet]: a [PickerSheetContent] that cross-fades into [CardReveal] once the card is answered for.
+ * Also rendered on its own by previews and screenshots ([initialSelection], [initialQuery], [initialDone],
+ * [initialStage]). While the search field has focus or text the sheet holds its full height, so it does not shrink and
+ * grow under the user's fingers as results narrow.
  */
 @Composable
 fun MappingSheetContent(
@@ -91,15 +111,41 @@ fun MappingSheetContent(
     initialQuery: String = "",
     initialDone: String? = null,
     perks: CardPerks? = null,
+    onUnlisted: (UnlistedAnswer) -> Unit = {},
+    onNoneOfThese: () -> Unit = {},
+    initialStage: MappingStage? = null,
 ) {
+    var stage by rememberSaveable(row.id.value) { mutableStateOf(initialStage ?: if (initialDone != null) MappingStage.Reveal else MappingStage.Pick) }
+    /** The card picked from the list; null on [MappingStage.Reveal] when the card is not listed. */
     var done by rememberSaveable(row.id.value) { mutableStateOf(initialDone) }
+    var cardName by rememberSaveable(row.id.value) { mutableStateOf(row.cardName.orEmpty()) }
+    var bankName by rememberSaveable(row.id.value) { mutableStateOf("") }
+    /** The bank as it will be shown, once the user has said it. */
+    var saidBank by rememberSaveable(row.id.value) { mutableStateOf<String?>(null) }
     val haptics = rememberHaptics()
+    val focusManager = LocalFocusManager.current
     val sheetClose = LocalSheetClose.current
     val finish by rememberUpdatedState { sheetClose?.invoke() ?: onDone() }
+    val notListed: (BankRef?, String?) -> Unit = { bank, shownBank ->
+        haptics.confirm()
+        focusManager.clearFocus()
+        onUnlisted(UnlistedAnswer(cardName.trim().takeIf { it.isNotEmpty() }, bank))
+        saidBank = shownBank
+        done = null
+        stage = MappingStage.Reveal
+    }
+    val back: () -> Unit = {
+        stage = when (stage) {
+            MappingStage.BankName -> if (row.banks.isEmpty()) MappingStage.Describe else MappingStage.Bank
+            MappingStage.Bank -> MappingStage.Describe
+            else -> MappingStage.Pick
+        }
+    }
+    BackHandler(enabled = stage != MappingStage.Pick && stage != MappingStage.Reveal, onBack = back)
 
-    ContentSwap(targetState = done, modifier, label = "mapping") { chosen ->
-        if (chosen == null) {
-            MappingPicker(
+    ContentSwap(targetState = stage, modifier, label = "mapping") { shown ->
+        when (shown) {
+            MappingStage.Pick -> MappingPicker(
                 row,
                 catalogReady,
                 initialSelection,
@@ -108,21 +154,74 @@ fun MappingSheetContent(
                     haptics.confirm()
                     onConfirm(productId)
                     done = productId
+                    stage = MappingStage.Reveal
                 },
                 onHide = {
                     haptics.confirm()
                     onHide()
                     finish()
                 },
+                onNotListed = {
+                    // Said before: there is nothing more to ask, only to remember that these were not it either.
+                    if (row.unlisted) {
+                        onNoneOfThese()
+                        finish()
+                    } else {
+                        stage = MappingStage.Describe
+                    }
+                },
             )
-        } else {
-            CardReveal(
-                row.last4,
-                row.id,
-                row.mappingOptions.firstOrNull { it.productId == chosen }?.name ?: row.title,
-                remember(perks, chosen) { perks?.of(chosen).orEmpty() },
-                onDone = { finish() },
+            MappingStage.Describe -> DescribeCardStep(
+                title = "Which card is this?",
+                supporting = "We'll track its spending and bills.",
+                name = cardName,
+                onName = { cardName = it },
+                nextLabel = if (row.askBank) "Next" else "Save",
+                onNext = {
+                    if (row.askBank) {
+                        focusManager.clearFocus()
+                        stage = if (row.banks.isEmpty()) MappingStage.BankName else MappingStage.Bank
+                    } else {
+                        notListed(null, null)
+                    }
+                },
+                onBack = back,
             )
+            MappingStage.Bank -> BankPickStep(
+                row.banks,
+                title = "Which bank is it from?",
+                supporting = null,
+                onPick = { notListed(BankRef.Listed(it.issuerId), it.name) },
+                onNotHere = { typed ->
+                    if (typed.isNotEmpty()) bankName = typed
+                    stage = MappingStage.BankName
+                },
+                onBack = back,
+            )
+            MappingStage.BankName -> BankNameStep(
+                title = "Which bank is it from?",
+                supporting = null,
+                name = bankName,
+                onName = { bankName = it },
+                onNext = { notListed(BankRef.Typed(bankName.trim()), bankName.trim()) },
+                nextLabel = "Save",
+                onBack = back,
+            )
+            MappingStage.Reveal -> {
+                val chosen = done
+                CardReveal(
+                    row.last4,
+                    row.id,
+                    when {
+                        chosen != null -> row.mappingOptions.firstOrNull { it.productId == chosen }?.name ?: row.title
+                        row.nicknamed -> row.title
+                        else -> describedName(saidBank ?: row.issuer, cardName, row.kind)
+                    },
+                    remember(perks, chosen) { chosen?.let { perks?.of(it) }.orEmpty() },
+                    onDone = { finish() },
+                    tracked = chosen == null || perks?.byNameOnly(chosen) != false,
+                )
+            }
         }
     }
 }
@@ -135,6 +234,7 @@ private fun MappingPicker(
     initialQuery: String,
     onUse: (String) -> Unit,
     onHide: () -> Unit,
+    onNotListed: () -> Unit,
 ) {
     var selected by rememberSaveable(row.id.value) { mutableStateOf(initialSelection) }
     var query by rememberSaveable(row.id.value) { mutableStateOf(initialQuery) }
@@ -149,21 +249,16 @@ private fun MappingPicker(
             list.scrollToItem(0)
         }
     }
-    val filtered by remember(options) {
-        derivedStateOf {
-            val q = query.trim()
-            if (q.isEmpty()) options else options.filter { it.name.contains(q, ignoreCase = true) || it.detail.contains(q, ignoreCase = true) }
-        }
-    }
+    val filtered by remember(options) { derivedStateOf { searchCards(options, query) } }
     val sameIssuer = remember(filtered) { filtered.filter { it.sameIssuer } }
     val others = remember(filtered) { filtered.filterNot { it.sameIssuer } }
     val kindWord = if (row.kind == InstrumentKind.DEBIT_CARD) "debit" else "credit"
-    val searchable = catalogReady && options.size > SEARCH_THRESHOLD
+    val searchable = options.size > SEARCH_THRESHOLD
     val selectedName = remember(selected, options) { options.firstOrNull { it.productId == selected }?.name }
 
     PickerSheetContent(
         title = "Which card is this?",
-        supporting = "Pick the name printed on your card.",
+        supporting = if (options.isEmpty()) null else "Pick the name printed on your card.",
         holdHeight = searchable && (searchFocused || query.isNotEmpty()),
         listState = list,
         header = {
@@ -180,7 +275,7 @@ private fun MappingPicker(
             }
         },
         actions = {
-            if (catalogReady && options.isNotEmpty()) {
+            if (options.isNotEmpty()) {
                 PrimaryButton(
                     "This is my card",
                     onClick = { selected?.let(onUse) },
@@ -193,10 +288,7 @@ private fun MappingPicker(
     ) {
         when {
             !catalogReady -> item(key = "no-catalog", contentType = "notice") {
-                Notice(
-                    "Connect to the internet to see your cards' benefits.",
-                    reflowItem(),
-                )
+                Notice("Connect to the internet to see your cards' benefits.", reflowItem())
             }
             options.isEmpty() -> item(key = "no-options", contentType = "notice") {
                 Notice("We don't have any $kindWord cards to pick from yet.", reflowItem())
@@ -217,16 +309,8 @@ private fun MappingPicker(
                 ChoiceRow(o.name, selected == o.productId, onClick = { selected = o.productId }, reflowItem(), supporting = o.detail)
             }
         }
-        if (catalogReady && options.isNotEmpty()) {
-            item(key = "not-listed", contentType = "note") {
-                Text(
-                    "Can't find your card? Close this for now. Its spending and bills are tracked either way.",
-                    reflowItem().padding(horizontal = Spacing.sm, vertical = Spacing.md),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CcTheme.colors.inkFaint,
-                )
-            }
-        }
+        // Always the last row, whatever the list holds: the way out for a card that is not on it.
+        item(key = "row-not-listed", contentType = "step") { StepRow(NOT_MY_CARD, onClick = onNotListed, reflowItem()) }
     }
 }
 
@@ -243,21 +327,7 @@ private fun DetectedCard(row: InstrumentRow, selectedName: String?) {
             ContentSwap(targetState = selectedName ?: row.title, label = "detectedName") { name ->
                 Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            row.foundCaption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
-        }
-    }
-}
-
-@Composable
-private fun Notice(text: String, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().padding(horizontal = Spacing.sm, vertical = Spacing.md).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-        verticalAlignment = Alignment.Top,
-    ) {
-        IconTile(CcIcons.Info)
-        Column(Modifier.weight(1f).padding(top = Spacing.xxs)) {
-            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            (row.senderCaption ?: row.foundCaption)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
         }
     }
 }

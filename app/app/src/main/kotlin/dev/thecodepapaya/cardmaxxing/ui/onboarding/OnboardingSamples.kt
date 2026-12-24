@@ -61,9 +61,26 @@ object OnboardingSamples {
         PermissionStatus.GRANTED, p(true, true, BackfillProgress.Running(1_23_480, 1_24_960)), found = foundAll,
     )
 
-    /** No connection: nothing can start. */
+    /** No connection: reading the messages starts all the same; only the cards' benefits wait. */
     val offline = OnboardingPresenter.build(
         PermissionStatus.GRANTED, p(false, false, BackfillProgress.Running(0, null)), syncError = "The last sync failed",
+    )
+
+    // Cards of banks the list of cards does not have, named as the rest of the app names them: by what the user
+    // typed, or by kind alone until they say which bank it is.
+    private val fromMessages = FoundCard(InstrumentId("sample-4"), "4321", "Credit card")
+    private val typedBank = FoundCard(InstrumentId("sample-5"), "5566", "Tidewater Harbour Debit")
+
+    /** Everything read on a phone that never got the list of cards: spending and cards are all there. */
+    val doneWithoutList = OnboardingPresenter.build(
+        PermissionStatus.GRANTED, p(false, false, BackfillProgress.Done(3_960, 1_402, 0)), syncError = "The last sync failed",
+        found = Found(FoundSpend("₹42,310", "Spent this month", thisMonth = true), cards = listOf(fromMessages, typedBank), accounts = 1),
+    )
+
+    /** The list of cards is in and has none of the user's banks: the page is the same as for anyone else. */
+    val doneUnlistedBanks = OnboardingPresenter.build(
+        PermissionStatus.GRANTED, p(true, true, BackfillProgress.Done(3_960, 1_402, 0)),
+        found = Found(FoundSpend("₹42,310", "Spent this month", thisMonth = true), cards = listOf(fromMessages, typedBank), accounts = 1),
     )
 
     /** Everything finished: the [running] import, completed. */
@@ -88,6 +105,6 @@ object OnboardingSamples {
     val all: List<Pair<String, OnboardingUiState>> = listOf(
         "intro" to intro, "denied" to denied, "blocked" to blocked, "loading" to loading, "waiting" to waiting, "running_early" to runningEarly, "running" to running,
         "counting" to counting, "running_late" to runningLate,
-        "offline" to offline, "done" to done, "empty" to empty, "failed" to failed, "load_failed" to loadFailed, "receive_only" to receiveOnly,
+        "offline" to offline, "done_without_list" to doneWithoutList, "done_unlisted_banks" to doneUnlistedBanks, "done" to done, "empty" to empty, "failed" to failed, "load_failed" to loadFailed, "receive_only" to receiveOnly,
     )
 }

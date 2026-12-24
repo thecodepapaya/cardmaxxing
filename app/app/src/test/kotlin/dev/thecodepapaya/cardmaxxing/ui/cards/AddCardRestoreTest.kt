@@ -36,7 +36,7 @@ class AddCardRestoreTest {
         tester.setContent {
             CardMaxxingTheme(reduceMotion = true) {
                 AddCardSheetContent(
-                    CardsPreviewStates.populated.banks, onAdd = { _, _ -> adds++; adding = true }, initialBank = "nwb",
+                    CardsPreviewStates.populated.banks, onAdd = { adds++; adding = true }, initialBank = "nwb",
                     initialProduct = "nwb-aurora-credit", initialDigits = "4401", outcome = outcome, adding = adding,
                 )
             }
@@ -69,7 +69,7 @@ class AddCardRestoreTest {
             CardMaxxingTheme(reduceMotion = true) {
                 AddCardSheetContent(
                     CardsPreviewStates.populated.banks,
-                    onAdd = { _, _ -> adds++; attempt++; outcome = AddOutcome.Refused("Couldn't add that card.") },
+                    onAdd = { adds++; attempt++; outcome = AddOutcome.Refused("Couldn't add that card.") },
                     initialBank = "nwb", initialProduct = "nwb-aurora-credit", initialDigits = "4401", outcome = outcome, attempt = attempt,
                 )
             }

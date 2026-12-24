@@ -159,7 +159,10 @@ data class OnboardingUiState(
     val permission: PermissionStatus,
     /** Card data, message formats, past messages, in that order. */
     val steps: List<ProgressStep>,
-    /** True once the downloads are in and past messages are read or cannot be. */
+    /**
+     * True once past messages are read (or cannot be) and no download is still on its way. A download that failed
+     * does not hold it back: spending and bills need neither, only benefits wait for the list of cards.
+     */
     val canFinish: Boolean,
     val phase: OnboardingPhase,
     val title: String,
@@ -234,9 +237,10 @@ object OnboardingPresenter {
 
     /** After "Continue without SMS": what still works, what does not, and how to change it later. */
     const val WITHOUT_TITLE = "Using the app without SMS"
-    const val WITHOUT_SUBTITLE = "You can still see your cards' benefits."
+    const val WITHOUT_SUBTITLE = "You can still add your cards yourself."
     val withoutPoints: List<PrivacyPoint> = listOf(
-        PrivacyPoint("cards", PointIcon.Cards, "Add your cards yourself", "Add them in the Cards tab to see their benefits."),
+        // Any card can be added; benefits show only for the ones the list of cards has, so they are not promised.
+        PrivacyPoint("cards", PointIcon.Cards, "Add your cards yourself", "Add them in the Cards tab to see the benefits we list for\u00A0them."),
         PrivacyPoint("spend", PointIcon.Spend, "Spending and bills stay empty", "The app finds these only in your bank messages."),
         PrivacyPoint(
             "later", PointIcon.Settings, "Change your mind any time",
@@ -286,7 +290,9 @@ object OnboardingPresenter {
             is BackfillProgress.Failed -> ProgressStep(StepState.FAILED)
         }
         val historySettled = history.state in setOf(StepState.DONE, StepState.FAILED, StepState.SKIPPED)
-        val canFinish = catalog.state == StepState.DONE && formats.state == StepState.DONE && historySettled
+        // A failed download is not waited for: reading messages needs no list of cards, and the app keeps trying.
+        val downloadsSettled = listOf(catalog, formats).all { it.state == StepState.DONE || it.state == StepState.FAILED }
+        val canFinish = downloadsSettled && historySettled
         val steps = listOf(catalog, formats, history)
 
         val state = when (permission) {
@@ -350,16 +356,17 @@ object OnboardingPresenter {
         found: Found,
     ): OnboardingUiState {
         val offline = steps.take(2).any { it.state == StepState.FAILED }
-        val downloading = steps.take(2).any { it.state == StepState.RUNNING }
+        // Not an error: nothing the user sees on this page waits for the connection, only their cards' benefits.
         val notice = if (offline) {
             NoticeUi(
                 "Can't connect right now",
-                "Check your internet. The app keeps trying on its own too.",
-                Tone.Negative,
+                if (steps[0].state == StepState.FAILED) "Connect to the internet to see your cards' benefits. The app keeps trying on its own\u00A0too."
+                else "Check your internet. The app keeps trying on its own\u00A0too.",
+                Tone.Warning,
                 ActionUi("Try again", OnboardingAction.Retry),
             )
         } else null
-        val inbox = inbox(permission, progress, found, offline, downloading)
+        val inbox = inbox(permission, progress, found)
         val missed = (progress?.backfill as? BackfillProgress.Done)?.missed ?: 0
         return OnboardingUiState(
             permission = permission,
@@ -400,18 +407,12 @@ object OnboardingPresenter {
         found.accounts.takeIf { it > 0 }?.let { counted(it, "bank account") },
     ).takeIf { it.isNotEmpty() }?.joinToString(" and ", prefix = "From ")
 
-    private fun inbox(
-        permission: PermissionStatus,
-        progress: SetupProgress?,
-        found: Found,
-        offline: Boolean,
-        downloading: Boolean,
-    ): InboxUi {
+    private fun inbox(permission: PermissionStatus, progress: SetupProgress?, found: Found): InboxUi {
         val backfill = progress?.backfill ?: return InboxUi(InboxKind.Loading)
         fun spending(kind: InboxKind, spend: FoundSpend, caption: String?) =
             InboxUi(kind, amount = spend.amount, label = spend.label, caption = caption, body = sources(found))
         fun waiting(body: String) =
-            InboxUi(InboxKind.Waiting, title = "Your spending will show up here", body = body, busy = !offline)
+            InboxUi(InboxKind.Waiting, title = "Your spending will show up here", body = body, busy = true)
         val spend = found.spend
         return when (backfill) {
             BackfillProgress.NotStarted -> when {
@@ -421,12 +422,12 @@ object OnboardingPresenter {
                     body = "Allow access to older messages to see past spending too.",
                     action = ActionUi("Include past spending", OnboardingAction.RequestPermission),
                 )
-                else -> waiting(waitingBody(offline, downloading, running = false, started = false))
+                else -> waiting(waitingBody(reading = false))
             }
             is BackfillProgress.Running ->
                 // An earlier month's figure would read as this month's: words only until there is one for this month.
                 (if (spend != null && spend.thisMonth) spending(InboxKind.Running, spend, "so far")
-                else waiting(waitingBody(offline, downloading, running = true, started = backfill.processed > 0)))
+                else waiting(waitingBody(reading = true)))
                     .copy(reading = ReadingUi.of(backfill.processed, backfill.total))
             is BackfillProgress.Done ->
                 if (spend != null) {
@@ -447,13 +448,11 @@ object OnboardingPresenter {
         }
     }
 
-    /** What the wait depends on, as something the user can act on. Reading starts only with card data. */
-    private fun waitingBody(offline: Boolean, downloading: Boolean, running: Boolean, started: Boolean): String = when {
-        started -> "Reading your bank messages. This can take a few minutes."
-        offline -> "This starts as soon as the app can connect."
-        downloading -> "Stay online for a minute to get started."
-        // The same words before the first count as after it, so nothing moves when the count arrives.
-        running -> "Reading your bank messages. This can take a few minutes."
-        else -> "This can take a few minutes."
-    }
+    /**
+     * What the wait is. Reading needs no connection and no list of cards (it works for any bank), so being offline is
+     * never given as the reason. The same words before the first count as after it, so nothing moves when the count
+     * arrives.
+     */
+    private fun waitingBody(reading: Boolean): String =
+        if (reading) "Reading your bank messages. This can take a few minutes." else "This can take a few minutes."
 }

@@ -8,7 +8,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import dev.thecodepapaya.cardmaxxing.theme.CardMaxxingTheme
+import dev.thecodepapaya.cardmaxxing.core.model.EventId
+import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
+import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
+import dev.thecodepapaya.cardmaxxing.ui.source.nowListedOffers
 
 /**
  * Home in each of its states, built from the synthetic [FakeData] through the real presenter, for previews and the
@@ -77,6 +81,39 @@ object HomePreviewStates {
     /** Catalog installed and cards seen, but none matched to a product, so there are no benefit totals. */
     fun noBenefits(): HomeUiState =
         HomePresenter.build(f.catalog, f.instruments.map { it.copy(productId = null) }, f.events, f.cycles, null, 0, f.TODAY)
+
+    private val settledCards get() = f.instruments.filterNot { it.id == f.NEW_CARD }
+
+    /** Spending on [FakeUiSource.unlistedCard], so a card the list does not have is seen to count like any other. */
+    private val unlistedSpends get() = f.events.filterIsInstance<Spend>().filter { it.instrumentId == f.AURORA }
+        .map { it.copy(id = EventId("unlisted-" + it.id.value), instrumentId = FakeUiSource.UNLISTED) }
+
+    /**
+     * Every card answered, none on the list of cards (one of a listed bank, one of a bank the user typed): spending
+     * shows, and there is no benefits section and nothing to finish.
+     */
+    fun unlistedOnly(): HomeUiState {
+        val cards = listOf(FakeUiSource.unlistedCard, FakeUiSource.typedBankCard)
+        return HomePresenter.build(f.catalog, cards, unlistedSpends, emptyList(), null, 0, f.TODAY)
+    }
+
+    /** The list of cards has cards of the bank of a card the user said is not listed: one quiet row offers them. */
+    fun nowListed(): HomeUiState {
+        val cards = settledCards + FakeUiSource.unlistedCard
+        return HomePresenter.build(f.catalog, cards, f.events, f.cycles, f.entitlements, 0, f.TODAY, offers = nowListedOffers(cards, f.catalog))
+    }
+
+    /** Listed cards beside two of banks the list does not have: one found in messages (it needs an answer), one typed. */
+    fun unknownBanks(): HomeUiState {
+        val cards = settledCards + FakeUiSource.cardFromMessages + FakeUiSource.typedBankCard
+        return HomePresenter.build(f.catalog, cards, f.events, f.cycles, f.entitlements, 0, f.TODAY)
+    }
+
+    /** No list of cards on the phone and only cards of banks nobody listed: spending shows, benefits wait. */
+    fun withoutCatalog(): HomeUiState = HomePresenter.build(
+        null, listOf(FakeUiSource.cardFromMessages, FakeUiSource.typedBankCard),
+        unlistedSpends.map { it.copy(instrumentId = FakeUiSource.FROM_MESSAGES) }, emptyList(), null, 0, f.TODAY,
+    )
 
     /** First launch while past messages are still being read and no card has been found yet. */
     fun reading(): HomeUiState = empty().copy(readingMessages = true)

@@ -70,6 +70,15 @@ class SettingsScreenshotTest : ScreenshotTest() {
 
     @Test fun overrideSheetSet() = captureVariants("settings_sheet_set", heightDp = 560) { Sheet(s.overriddenCycle) }
 
+    /** Bill dates with a card that is not listed and one from a bank nobody listed. */
+    @Config(qualifiers = TALL)
+    @Test fun anyCard() = captureVariants("settings_any_card", heightDp = 2400) { SettingsScreen(s.anyCard) }
+
+    /** The bill date sheet for a card whose bank is not on the list: the second, optional field "Pay by". */
+    @Test fun payBySheet() = captureVariants("settings_sheet_pay_by", heightDp = 640) { Sheet(s.payByCycle) }
+
+    @Test fun payBySheetSet() = captureVariants("settings_sheet_pay_by_set", heightDp = 700) { Sheet(s.payBySetCycle) }
+
     @Test fun licences() = captureVariants("settings_licences", heightDp = 800) {
         SheetPreview {
             LicencesSheet(SettingsPresenter.licences, initiallyOpen = "inter", readText = { LICENCE_SAMPLE })

@@ -94,6 +94,8 @@ import dev.thecodepapaya.cardmaxxing.ui.design.groupedItems
 import dev.thecodepapaya.cardmaxxing.ui.design.gutter
 import dev.thecodepapaya.cardmaxxing.ui.design.sectionHeader
 import dev.thecodepapaya.cardmaxxing.ui.preview.CardDetailSamples
+import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
+import dev.thecodepapaya.cardmaxxing.ui.source.CardDetails
 import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
 import dev.thecodepapaya.cardmaxxing.ui.source.envFactory
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
@@ -124,6 +126,10 @@ fun CardDetailRoute(instrumentId: InstrumentId, onMapCard: () -> Unit) {
         onChoose = vm::choose,
         onHide = vm::hide,
         onSetBillDay = vm::setBillDay,
+        onSetPayBy = vm::setPayBy,
+        onNotListed = vm::notListed,
+        onSaveDetails = vm::saveDetails,
+        onNoneOfThese = vm::noneOfThese,
         snackbarHostState = snackbar,
     )
 }
@@ -132,7 +138,9 @@ fun CardDetailRoute(instrumentId: InstrumentId, onMapCard: () -> Unit) {
  * One card or account in depth (ui-design.md patterns). For a credit card the bill leads (what is left to pay and
  * when), then what was spent since the last one; a debit card leads with the month's spend, an account with its balance.
  * Then the limit or balance, what the card gives (usable first), and recent activity. "Which card is this?" opens here
- * as a sheet. Loading, error and "gone" states keep the same frame.
+ * as a sheet, never on the Cards tab ([onMapCard] is only the way out for a card with nothing to ask about). A card
+ * the list does not have reads the same, with one line where its benefits would be, "Is it listed now? Choose your
+ * card", and "Card details" to change what the user typed. Loading, error and "gone" states keep the same frame.
  */
 @Composable
 fun CardDetailScreen(
@@ -149,21 +157,42 @@ fun CardDetailScreen(
     onHide: () -> Unit = {},
     /** The user said which day of the month the bill comes; null goes back to the estimate. */
     onSetBillDay: (Int?) -> Unit = {},
+    /** "Pay by" from the bill date sheet: the day of the month the bill is paid by; null clears it. */
+    onSetPayBy: (Int?) -> Unit = {},
+    /** "My card isn't listed", with the name on the card and, when it was asked, the bank. */
+    onNotListed: (cardName: String?, bank: BankRef?) -> Unit = { _, _ -> },
+    /** "Card details" saved. */
+    onSaveDetails: (CardDetails) -> Unit = {},
+    /** A card already said to be not listed was looked for again and is none of the cards now offered for it. */
+    onNoneOfThese: (productIds: List<String>) -> Unit = {},
 ) {
     var choosing by rememberSaveable { mutableStateOf(false) }
     // Applied once the sheet has slid away, so the screen changes in view.
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     var hide by rememberSaveable { mutableStateOf(false) }
     var settingBillDay by rememberSaveable { mutableStateOf(false) }
+    var editingDetails by rememberSaveable { mutableStateOf(false) }
+    // "My card isn't listed", as answered in the sheet; applied with the other outcomes once it has gone.
+    var notListed by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // Product ids, one per line: a plain string survives a configuration change.
+    var declined by rememberSaveable { mutableStateOf<String?>(null) }
     val haptics = rememberHaptics()
     val settle by rememberUpdatedState {
-        chosen?.let(onChoose) ?: run { if (hide) onHide() }
+        val unlisted = notListed
+        when {
+            chosen != null -> chosen?.let(onChoose)
+            unlisted != null -> unlisted()
+            declined != null -> declined?.split('\n')?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }?.let(onNoneOfThese)
+            hide -> onHide()
+        }
         choosing = false
         chosen = null
+        notListed = null
+        declined = null
         hide = false
     }
     // Leaving the screen with a decision made but the sheet still open or closing: keep the decision.
-    OnLeave { if (chosen != null || hide) settle() }
+    OnLeave { if (chosen != null || notListed != null || declined != null || hide) settle() }
     var expanded by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val pick = if (state.picker != null) ({ choosing = true }) else onMapCard
     val onToggle: (String) -> Unit = remember { { id -> expanded = if (id in expanded) expanded - id else expanded + id } }
@@ -197,18 +226,20 @@ fun CardDetailScreen(
             }
             else -> {
                 item(key = "identity", contentType = "identity") { Identity(state, Modifier.underTitle()) }
-                content(state, onLogUse, pick, { settingBillDay = true }, paymentDetailsOpen, expanded, onToggle)
+                content(state, onLogUse, pick, { settingBillDay = true }, { editingDetails = true }, paymentDetailsOpen, expanded, onToggle)
             }
         }
     }
 
     MappingSheet(
         row = state.picker?.takeIf { choosing },
-        catalogReady = true,
+        catalogReady = !state.catalogMissing,
         onDismiss = { settle() },
         onConfirm = { chosen = it },
         onHide = { hide = true },
         perks = state.perks,
+        onUnlisted = { answer -> notListed = { onNotListed(answer.cardName, answer.bank) } },
+        onNoneOfThese = { declined = state.picker?.offered.orEmpty().joinToString("\n") },
     )
     CcBottomSheet(item = state.billDate?.takeIf { settingBillDay }, onDismiss = { settingBillDay = false }) { row ->
         val save: (Int?) -> Unit = { day ->
@@ -216,7 +247,17 @@ fun CardDetailScreen(
             haptics.confirm()
             settingBillDay = false
         }
-        StatementDaySheet(row, onSave = save, onUseEstimate = { save(null) })
+        StatementDaySheet(row, onSave = save, onUseEstimate = { save(null) }, onPayBy = onSetPayBy)
+    }
+    CcBottomSheet(item = state.details?.takeIf { editingDetails }, onDismiss = { editingDetails = false }) { form ->
+        CardDetailsSheet(
+            form,
+            onSave = { details ->
+                onSaveDetails(details)
+                haptics.confirm()
+                editingDetails = false
+            },
+        )
     }
 }
 
@@ -225,6 +266,7 @@ private fun LazyListScope.content(
     onLogUse: (BenefitType) -> Unit,
     onPick: () -> Unit,
     onSetBillDay: () -> Unit,
+    onEditDetails: () -> Unit,
     paymentDetailsOpen: Boolean,
     expanded: List<String>,
     onToggle: (String) -> Unit,
@@ -281,7 +323,7 @@ private fun LazyListScope.content(
     }
 
     val otherBalances = if (state.kind == InstrumentKind.BANK_ACCOUNT) state.balances.drop(1) else state.balances
-    if (otherBalances.isNotEmpty()) {
+    if (otherBalances.isNotEmpty() || state.creditLimit != null) {
         sectionHeader(
             "balance",
             when {
@@ -290,15 +332,22 @@ private fun LazyListScope.content(
                 else -> "Balance"
             },
         )
-        item(key = "balances", contentType = "balances") { Balances(otherBalances, Modifier.animateItem().gutter()) }
+        item(key = "balances", contentType = "balances") { Balances(otherBalances, state.creditLimit, Modifier.animateItem().gutter()) }
     }
 
-    // Until the card is known the notice at the top asks for it, once; an empty section would only ask again.
-    if (state.showsBenefits && !state.catalogMissing && !state.needsMapping) {
+    // Always there for a card, except while something at the top already stands in for it: the notice asking which
+    // card this is (an empty section would only ask again), or the one saying the list of cards is not here yet.
+    if (state.showsBenefits && !state.needsMapping && (!state.catalogMissing || state.unlisted)) {
         sectionHeader("benefits", "Benefits")
         if (state.benefits.isEmpty()) {
             item(key = "benefits-empty", contentType = "inline-empty") {
-                InlineEmpty("We don't have benefits listed for this card yet.", Modifier.animateItem().gutter())
+                Column(Modifier.animateItem().gutter()) {
+                    InlineEmpty("We don't have benefits listed for this card yet.")
+                    // The list of cards grows: a card that was not on it can be looked for again, here.
+                    if (state.canLookAgain) {
+                        TextAction("Is it listed now? Choose your card", onPick, Modifier.padding(top = Spacing.xs).offset(x = -Spacing.md + Spacing.lg))
+                    }
+                }
             }
         } else {
             state.benefits.forEachIndexed { i, row ->
@@ -338,9 +387,15 @@ private fun LazyListScope.content(
         }
     }
 
-    if (state.picker != null && !state.needsMapping) {
-        item(key = "change-card", contentType = "action") {
+    if (state.details != null) {
+        item(key = "card-details", contentType = "action") {
             // The button's own 12dp inner padding is pulled back, so its label starts on the page's margin.
+            TextAction("Card details", onEditDetails, Modifier.animateItem().gutter().padding(top = Spacing.lg).offset(x = -Spacing.md), tone = Tone.Neutral)
+        }
+    }
+    // A card that is not listed has its own way back to the list, under Benefits.
+    if (state.picker != null && !state.needsMapping && !state.unlisted) {
+        item(key = "change-card", contentType = "action") {
             TextAction("Wrong card? Change it", onPick, Modifier.animateItem().gutter().padding(top = Spacing.lg).offset(x = -Spacing.md), tone = Tone.Neutral)
         }
     }
@@ -357,7 +412,9 @@ private fun LazyListScope.notices(state: CardDetailUiState, onPick: () -> Unit, 
                 modifier = Modifier.animateItem().gutter().padding(bottom = Spacing.xl),
             )
         }
-    } else if (state.needsMapping) {
+    }
+    // Shown only while the card needs an answer, with or without the list of cards: the sheet always has one.
+    if (state.needsMapping) {
         item(key = "notice-mapping", contentType = "banner") {
             Banner(
                 title = state.issuer?.let { "Which $it card is this?" } ?: "Which card is this?",
@@ -539,15 +596,20 @@ private fun Identity(state: CardDetailUiState, modifier: Modifier = Modifier) {
         Spacer(Modifier.width(Spacing.lg))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             state.kindLabel?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface) }
-            state.issuer?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            state.issuerLine?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
 
 @Composable
-private fun Balances(rows: List<BalanceRow>, modifier: Modifier = Modifier) {
-    CardGroup(rows, modifier) { b -> BalanceLine(b.label, b.amount, b.provenance, b.estimated) }
+private fun Balances(rows: List<BalanceRow>, typedLimit: String?, modifier: Modifier = Modifier) {
+    // The limit the user typed stands beside what the bank's messages give; neither is worked out from the other.
+    val lines = rows.map { BalanceLineUi(it.label, it.amount, it.provenance, it.estimated) } +
+        listOfNotNull(typedLimit?.let { BalanceLineUi("Credit limit", it, "Set by you", estimated = false) })
+    CardGroup(lines, modifier) { b -> BalanceLine(b.label, b.amount, b.provenance, b.estimated) }
 }
+
+private data class BalanceLineUi(val label: String, val amount: String, val provenance: String, val estimated: Boolean)
 
 /** A small caveat under the figures it qualifies. */
 @Composable

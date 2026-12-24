@@ -3,7 +3,6 @@ package dev.thecodepapaya.cardmaxxing.ui.home
 import androidx.compose.runtime.Immutable
 import dev.thecodepapaya.cardmaxxing.ui.benefits.visitCount
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailPresenter
-import dev.thecodepapaya.cardmaxxing.ui.cards.keepEnding
 import dev.thecodepapaya.cardmaxxing.ui.common.DueRow
 import dev.thecodepapaya.cardmaxxing.ui.common.GateRow
 import dev.thecodepapaya.cardmaxxing.ui.common.Ledger
@@ -14,6 +13,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.GlyphFace
 import dev.thecodepapaya.cardmaxxing.ui.design.ReadingUi
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
+import dev.thecodepapaya.cardmaxxing.ui.source.NowListedOffer
 import dev.thecodepapaya.cardmaxxing.ui.source.ReviewEntry
 import dev.thecodepapaya.cardmaxxing.ui.spend.SpendPeriod
 import dev.thecodepapaya.cardmaxxing.ui.spend.SpendPresenter
@@ -134,11 +134,15 @@ data class GateWatchRow(
     val type: BenefitType = BenefitType.OTHER,
 )
 
-/** Something on Home the user should act on. */
-enum class AttentionKind { NEW_CARD, NEEDS_SETUP }
+/**
+ * Something on Home only the user can supply, in the order Home offers them: a card that still needs an answer, a card
+ * the list of cards has since gained ("Now listed"), a bill date.
+ */
+enum class AttentionKind { NEW_CARD, NOW_LISTED, NEEDS_SETUP }
 
+/** [card] is set for [AttentionKind.NOW_LISTED]: the row draws that card's glyph. */
 @Immutable
-data class AttentionRow(val kind: AttentionKind, val title: String, val body: String)
+data class AttentionRow(val kind: AttentionKind, val title: String, val body: String, val card: GlyphFace? = null)
 
 @Immutable
 data class HomeUiState(
@@ -161,7 +165,13 @@ data class HomeUiState(
     val readingMessages: Boolean = false,
     /** How far that reading is; null until the messages are counted. */
     val reading: ReadingUi? = null,
+    /** Cards that still need an answer to "Which card is this?" (ui-design.md "Cards layout"); one the user said is not listed is not counted. */
     val unmappedCards: Int = 0,
+    /**
+     * Whether "Ready to use" is on the screen. False when every card is answered and none has benefits on the list
+     * of cards: Home then neither asks again nor explains.
+     */
+    val showBenefits: Boolean = true,
     /** Unread bank messages the user can do something about: the dot on the Settings icon. */
     val reviewCount: Int = 0,
     val needsSetupCount: Int = 0,
@@ -197,6 +207,8 @@ object HomePresenter {
         today: LocalDate,
         readingMessages: Boolean = false,
         notCounted: Int = 0,
+        /** "Now listed" offers, the first one to show first ([dev.thecodepapaya.cardmaxxing.ui.source.UiSource.nowListedOffers]). */
+        offers: List<NowListedOffer> = emptyList(),
     ): HomeUiState {
         val names = Names(catalog, instruments)
         val counted = Ledger.counted(events, instruments)
@@ -267,7 +279,7 @@ object HomePresenter {
                     instrumentId = e.instrumentId,
                     ruleId = e.ruleId,
                     title = title,
-                    cardName = keepEnding(names.shortWithDigits(e.instrumentId)),
+                    cardName = Names.keepEnding(names.shortWithDigits(e.instrumentId)),
                     gate = g,
                     ask = "Spend ${g.remaining} more by ${Format.date(end, today)}",
                     reward = e.quota?.takeIf { q -> q > 0 }?.let { q -> noWidow("Unlocks $q ${noun(e.benefitType, q)}") } ?: title,
@@ -277,7 +289,10 @@ object HomePresenter {
         }.filter { it.gate.fraction >= ALMOST_THERE }.sortedByDescending { it.gate.fraction }.take(1)
 
         val active = instruments.filterNot { it.archived }
-        val unmapped = active.filter { it.isCard && it.productId == null }
+        // The one rule behind every "Which card is this?" prompt: a card the user said is not listed has answered.
+        val unmapped = active.filter(names::needsAnswer)
+        val withBenefits = catalog?.benefitRules?.mapTo(HashSet()) { it.productId }.orEmpty()
+        val cardsHaveBenefits = active.any { it.isCard && it.productId in withBenefits }
         // Only what the user can supply: the bill date is set in Settings; a card's anniversary cannot be entered yet.
         val rulePeriods = catalog?.benefitRules?.associate { it.id to it.period }.orEmpty()
         val needsSetup = ents.count {
@@ -288,6 +303,8 @@ object HomePresenter {
         val (expected, stated) = upcomingDues(active, events, cycles, names, today).partition { it.predicted }
         // With nothing to use yet the benefits card itself asks which card it is, so the attention row would repeat it.
         val benefitsCardAsks = catalog != null && headline == null
+        // An offer for a card that is hidden, or has a card from the list by now, has nothing left to ask.
+        val offer = offers.firstOrNull { o -> active.any { it.id == o.card.id && it.unlisted } }
         return HomeUiState(
             loading = false,
             spent = spentThisMonth(counted, today, readingMessages, notCounted),
@@ -302,6 +319,7 @@ object HomePresenter {
             hasCards = active.any { it.isCard },
             readingMessages = readingMessages,
             unmappedCards = unmapped.size,
+            showBenefits = catalog == null || headline != null || unmapped.isNotEmpty() || cardsHaveBenefits,
             reviewCount = reviewCount,
             needsSetupCount = needsSetup,
             dateLine = today.format(dateLine),
@@ -309,7 +327,7 @@ object HomePresenter {
             hasInstruments = active.isNotEmpty(),
             headline = headline,
             moreAvailable = ranked.drop(1).take(MAX_MORE_BENEFITS),
-            attention = attention(if (benefitsCardAsks) emptyList() else unmapped.map { keepEnding(names.of(it)) }, needsSetup),
+            attention = attention(if (benefitsCardAsks) emptyList() else unmapped.map { Names.keepEnding(names.of(it)) }, offer, needsSetup, names),
         )
     }
 
@@ -385,7 +403,7 @@ object HomePresenter {
         val days = ChronoUnit.DAYS.between(today, row.dueDate)
         return HomeDueRow(
             instrumentId = row.instrumentId,
-            instrumentName = keepEnding(names.shortWithDigits(row.instrumentId)),
+            instrumentName = Names.keepEnding(names.shortWithDigits(row.instrumentId)),
             dueDate = row.dueDate,
             dueDateText = row.dueDateText,
             whenText = if (row.predicted) "around ${row.dueDateText}" else row.whenText,
@@ -423,10 +441,20 @@ object HomePresenter {
         return if (n == 1) base else base + "s"
     }
 
-    private fun attention(newCards: List<String>, needsSetup: Int): List<AttentionRow> = buildList {
+    private fun attention(newCards: List<String>, offer: NowListedOffer?, needsSetup: Int, names: Names): List<AttentionRow> = buildList {
         if (newCards.isNotEmpty()) add(
             if (newCards.size == 1) AttentionRow(AttentionKind.NEW_CARD, "Which card is this?", newCards.single())
             else AttentionRow(AttentionKind.NEW_CARD, "Which cards are these?", "${newCards.size} new cards found"),
+        )
+        if (offer != null) add(
+            // The same row as at the top of Cards: the card, then the question. Cards of several banks can match a
+            // name the user typed: then no one bank is named.
+            AttentionRow(
+                AttentionKind.NOW_LISTED,
+                names.full(offer.card),
+                noWidow((offer.bank?.let { "We now list ${it.shortName} cards." } ?: "We now list cards like yours.") + " Is yours one of them?"),
+                card = GlyphFace(offer.card.last4, offer.card.id),
+            ),
         )
         if (needsSetup > 0) add(
             AttentionRow(AttentionKind.NEEDS_SETUP, "Add your bill date", "Needed to count some benefits"),

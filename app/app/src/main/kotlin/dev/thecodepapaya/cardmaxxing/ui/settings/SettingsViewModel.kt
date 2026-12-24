@@ -101,6 +101,14 @@ class SettingsViewModel internal constructor(private val env: UiEnv, private val
         }
     }
 
+    /** "Pay by": the day of the month the user pays this card's bill by, 1..31; null clears it. */
+    fun setPayBy(id: InstrumentId, day: Int?) {
+        require(day == null || day in 1..31) { "pay-by day must be 1..31" }
+        viewModelScope.launch {
+            attempt { s.setDueDayOverride(id, day) }.onFailure { failedSave.value = true }
+        }
+    }
+
     fun saveFailureShown() { failedSave.value = false }
 
     fun syncNow() = s.syncNow()

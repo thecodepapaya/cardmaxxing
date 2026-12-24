@@ -4,10 +4,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.thecodepapaya.cardmaxxing.ui.design.ReadingUi
 import dev.thecodepapaya.cardmaxxing.ui.source.BackfillProgress
+import dev.thecodepapaya.cardmaxxing.ui.source.NowListedOffer
 import dev.thecodepapaya.cardmaxxing.ui.source.ReviewEntry
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -22,15 +27,36 @@ import kotlinx.coroutines.flow.stateIn
 class HomeViewModel(private val env: UiEnv) : ViewModel() {
     private val s = env.source
 
-    private val backfill = s.setupProgress.map { it.backfill }.distinctUntilChanged()
-
     /** Bumped by [retry] to resubscribe to the sources after a failure. */
     private val attempt = MutableStateFlow(0)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<HomeUiState> = attempt.flatMapLatest { n ->
+        content()
+            // A retry shows the skeleton again rather than leaving the error on screen.
+            .onStart { if (n > 0) emit(HomeUiState(dateLine = HomePresenter.dateLine(env.today()))) }
+            .catch { e ->
+                if (e is CancellationException) throw e
+                emit(HomeUiState(loading = false, error = LOAD_ERROR, dateLine = HomePresenter.dateLine(env.today())))
+            }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState(dateLine = HomePresenter.dateLine(env.today())))
+
+    /**
+     * The page and, over it, how far reading is. Both need the import's progress, which is read once here and shared:
+     * each reader of [dev.thecodepapaya.cardmaxxing.ui.source.UiSource.setupProgress] costs a read of the app's data
+     * twice a second while messages are read. A failure of that read fails this flow like any other.
+     */
+    private fun content(): Flow<HomeUiState> = flow {
+        coroutineScope {
+            val backfill = s.setupProgress.map { it.backfill }.distinctUntilChanged().stateIn(this)
+            emitAll(page(backfill))
+        }
+    }
+
+    private fun page(backfill: StateFlow<BackfillProgress>): Flow<HomeUiState> {
         val page = combine(
-            s.catalog, s.instruments, s.events, s.billingCycles, s.entitlements, s.reviewQueue, backfill.map { it is BackfillProgress.Running }.distinctUntilChanged(),
+            s.catalog, s.instruments, s.events, s.billingCycles, s.entitlements, s.reviewQueue,
+            backfill.map { it is BackfillProgress.Running }.distinctUntilChanged(), s.nowListedOffers,
         ) { a ->
             @Suppress("UNCHECKED_CAST")
             HomePresenter.build(
@@ -43,19 +69,14 @@ class HomeViewModel(private val env: UiEnv) : ViewModel() {
                 today = env.today(),
                 readingMessages = a[6] as Boolean,
                 notCounted = HomePresenter.notCountedThisMonth(a[5] as List<ReviewEntry>, env.today()),
+                offers = a[7] as List<NowListedOffer>,
             )
         }
         // Added last: it changes twice a second while messages are read, and the page above is costly to build.
-        combine(page, backfill) { state, b ->
+        return combine(page, backfill) { state, b ->
             state.copy(reading = (b as? BackfillProgress.Running)?.takeIf { state.readingMessages }?.let { ReadingUi.of(it.processed, it.total) })
         }
-            // A retry shows the skeleton again rather than leaving the error on screen.
-            .onStart { if (n > 0) emit(HomeUiState(dateLine = HomePresenter.dateLine(env.today()))) }
-            .catch { e ->
-                if (e is CancellationException) throw e
-                emit(HomeUiState(loading = false, error = LOAD_ERROR, dateLine = HomePresenter.dateLine(env.today())))
-            }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState(dateLine = HomePresenter.dateLine(env.today())))
+    }
 
     /** SMS access was just allowed from Home: read the bank messages already on the phone. */
     fun smsAllowed() = s.startBackfill()

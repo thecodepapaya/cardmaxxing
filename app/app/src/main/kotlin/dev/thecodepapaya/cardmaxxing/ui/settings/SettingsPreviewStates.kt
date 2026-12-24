@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.settings
 
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
+import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import dev.thecodepapaya.cardmaxxing.ui.source.SyncStatus
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 
@@ -76,4 +77,20 @@ object SettingsPreviewStates {
     /** The estimated card, for the override sheet. */
     val estimatedCycle: CycleRow = cycles.first { it.instrumentId == f.AURORA }
     val overriddenCycle: CycleRow = cycles.first { it.instrumentId == f.HARBOR }
+
+    /** Bill dates with cards the list does not have: one not listed, one found in messages from a bank nobody listed. */
+    private val anyCardCycles = SettingsPresenter.cycleRows(
+        f.catalog,
+        f.instruments + FakeUiSource.unlistedCard + FakeUiSource.cardFromMessages,
+        f.cycles,
+        f.TODAY,
+    )
+
+    val anyCard = basic.copy(cycles = anyCardCycles)
+
+    /** A card of a bank that is not on the list, with nothing set: the bill date sheet also asks "Pay by". */
+    val payByCycle: CycleRow = anyCardCycles.first { it.instrumentId == FakeUiSource.FROM_MESSAGES }
+
+    /** A card with a bill date and a pay-by day set by the user. */
+    val payBySetCycle: CycleRow = anyCardCycles.first { it.instrumentId == FakeUiSource.UNLISTED }
 }

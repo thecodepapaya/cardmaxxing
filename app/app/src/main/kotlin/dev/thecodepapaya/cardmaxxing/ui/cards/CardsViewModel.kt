@@ -12,6 +12,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.common.attempt
 import dev.thecodepapaya.cardmaxxing.ui.source.AddCardResult
+import dev.thecodepapaya.cardmaxxing.ui.source.AddCardSpec
+import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -61,24 +63,34 @@ class CardsViewModel(private val env: UiEnv) : ViewModel() {
             }
     }, message, added) { st, m, a -> st.copy(added = a.outcome, adding = a.saving, addAttempt = a.attempt, message = m?.text, messageId = m?.id ?: 0, messageFailed = m?.failed == true) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CardsUiState())
 
-    /** Adds a card the user picked by hand. How it went is in [CardsUiState.added] until [addClosed]. */
-    fun addCard(productId: String, last4: String) {
+    /** Adds a card picked from the list. */
+    fun addCard(productId: String, last4: String) = addCard(AddCardSpec.Listed(productId, last4))
+
+    /**
+     * Adds a card the user described by hand, from the list or not; it needs no list of cards. How it went is in
+     * [CardsUiState.added] until [addClosed].
+     */
+    fun addCard(spec: AddCardSpec) {
         val n = added.value.attempt + 1
         added.value = Add(n, saving = true)
         val sheet = addSheet
         viewModelScope.launch {
-            val outcome = attempt { s.addCard(productId, last4) }.fold(
+            val outcome = attempt { s.addCard(spec) }.fold(
                 { result ->
                     when (result) {
                         is AddCardResult.Added -> AddOutcome.Added(result.id)
-                        // The card that is there, which need not be the one just picked.
-                        is AddCardResult.AlreadyAdded -> AddOutcome.Refused("Already in your cards as ${nameOf(result.card)}.")
+                        // The card that is there, which need not be the one just described.
+                        is AddCardResult.AlreadyAdded -> AddOutcome.Already(result.card.id, nameOf(result.card), result.card.last4)
                     }
                 },
                 { AddOutcome.Refused("Couldn't add that card. Please try again.") },
             )
-            if (sheet == addSheet) added.value = Add(n, outcome = outcome)
-            else if (outcome is AddOutcome.Refused) say(outcome.reason, failed = true)
+            when {
+                sheet == addSheet -> added.value = Add(n, outcome = outcome)
+                outcome is AddOutcome.Refused -> say(outcome.reason, failed = true)
+                outcome is AddOutcome.Already -> say("You already have this card: ${outcome.name}.")
+                else -> Unit
+            }
         }
     }
 
@@ -94,9 +106,19 @@ class CardsViewModel(private val env: UiEnv) : ViewModel() {
 
     fun messageShown() { message.value = null }
 
-    /** Records which card this is; null forgets the choice. */
-    fun map(id: InstrumentId, productId: String?) {
-        save { s.mapInstrument(id, productId) }
+    /** "This is my card": records which card of the list this is. */
+    fun map(id: InstrumentId, productId: String) {
+        save { s.chooseProduct(id, productId) }
+    }
+
+    /** "My card isn't listed": ends the question for this card, with the name on it and its bank when they were given. */
+    fun markUnlisted(id: InstrumentId, cardName: String?, bank: BankRef?) {
+        save { s.markUnlisted(id, cardName, bank) }
+    }
+
+    /** "None of these" on a "Now listed" row: these cards are not offered for this one again. */
+    fun decline(id: InstrumentId, productIds: List<String>) {
+        if (productIds.isNotEmpty()) save { s.declineProducts(id, productIds) }
     }
 
     fun rename(id: InstrumentId, nickname: String?) {

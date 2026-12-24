@@ -2,7 +2,9 @@ package dev.thecodepapaya.cardmaxxing.ui.carddetail
 
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenshotTest
 import android.app.Application
+import dev.thecodepapaya.cardmaxxing.ui.design.SheetPreview
 import dev.thecodepapaya.cardmaxxing.ui.preview.CardDetailSamples
+import dev.thecodepapaya.cardmaxxing.ui.settings.StatementDaySheet
 import org.junit.Test
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -35,6 +37,42 @@ class CardDetailScreenshotTest : ScreenshotTest() {
     @Test fun loading() = shot("loading", 800, CardDetailSamples.loading)
     @Test fun error() = shot("error", 800, CardDetailSamples.error)
     @Test fun notFound() = shot("not_found", 800, CardDetailSamples.notFound)
+
+    // ----- Any bank, any card: a card the list does not have, and cards from banks it does not have. -----
+
+    private val any = CardDetailAnyCardSamples
+
+    /** Not listed: the typed name, an expected bill with the user's pay-by date, the typed limit, one line for benefits. */
+    @Test fun unlisted() = shot("unlisted", 1500, any.unlisted)
+
+    /** Not listed, bank not on the list, no pay-by day: the expected bill has no date. */
+    @Test fun unlistedNoPayBy() = shot("unlisted_no_pay_by", 1400, any.unlistedNoPayBy)
+
+    /** Found in messages from a sender with no bank on the list: "From TDWTRB messages" and the prompt. */
+    @Test fun unknownBank() = shot("unknown_bank", 1000, any.fromMessages)
+
+    /** A bank and a card the user typed. */
+    @Test fun typedBank() = shot("typed_bank", 1100, any.typedBank)
+
+    /** No list of cards on the phone yet: the card found in messages can still be answered. */
+    @Test fun unknownBankNoList() = shot("unknown_bank_no_list", 1000, any.fromMessagesNoList)
+
+    @Test fun typedBankNoList() = shot("typed_bank_no_list", 1000, any.typedBankNoList)
+
+    /** "Card details" for a credit card of a bank the user typed: every field. */
+    @Test fun cardDetailsSheet() = captureVariants("carddetail_details_sheet", heightDp = 760) {
+        SheetPreview { CardDetailsSheet(any.unlistedNoPayBy.details!!, onSave = {}) }
+    }
+
+    /** "Card details" for a debit card of a listed bank: no bank, no limit. */
+    @Test fun cardDetailsSheetListedBank() = captureVariants("carddetail_details_sheet_listed_bank", heightDp = 560) {
+        SheetPreview { CardDetailsSheet(any.unlisted.details!!.copy(asksLimit = false, creditLimitRupees = ""), onSave = {}) }
+    }
+
+    /** The bill date sheet with "Pay by", for a card whose bank is not on the list. */
+    @Test fun billDateSheetWithPayBy() = captureVariants("carddetail_bill_date_pay_by", heightDp = 680) {
+        SheetPreview { StatementDaySheet(any.unlisted.billDate!!, onSave = {}, onUseEstimate = {}) }
+    }
 
     /** The payment card with "Bill details" open. */
     @Test fun paymentDetails() =

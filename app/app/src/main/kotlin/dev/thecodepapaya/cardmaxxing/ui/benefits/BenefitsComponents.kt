@@ -243,7 +243,7 @@ private fun LinkCard(icon: ImageVector, title: String, supporting: String, onCli
     }
 }
 
-/** Cards the user has not named yet; opens Cards. */
+/** Cards that still need an answer to "Which card is this?"; opens Cards. Never counts a card the user said is not listed. */
 @Composable
 internal fun UnmatchedNotice(count: Int, onOpenCards: () -> Unit, modifier: Modifier = Modifier) {
     LinkCard(

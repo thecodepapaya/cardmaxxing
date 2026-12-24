@@ -11,10 +11,10 @@ import dev.thecodepapaya.cardmaxxing.ui.common.gateRow
 import dev.thecodepapaya.cardmaxxing.ui.cards.CardsPresenter
 import dev.thecodepapaya.cardmaxxing.ui.cards.CardPerks
 import dev.thecodepapaya.cardmaxxing.ui.cards.InstrumentRow
-import dev.thecodepapaya.cardmaxxing.ui.cards.withEnding
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.settings.CycleRow
 import dev.thecodepapaya.cardmaxxing.ui.settings.SettingsPresenter
+import dev.thecodepapaya.cardmaxxing.ui.source.nowListedOffers
 import dev.thecodepapaya.cardmaxxing.core.domain.DueStatus
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
@@ -39,6 +39,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Delivery
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.EarnUnit
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.indiaDate
 import java.time.Instant
@@ -213,11 +214,44 @@ data class CardDetailUiState(
     val perks: CardPerks? = null,
     /** This card for the bill-date sheet; null for anything but a credit card. */
     val billDate: CycleRow? = null,
+    /**
+     * What stands under the kind beside the card plate: the bank ([issuer]), or "From NWBANK messages" for a card whose
+     * bank nobody has named yet. Null when neither is known.
+     */
+    val issuerLine: String? = issuer,
+    /** The user said this card is not on the list: no benefits are listed for it, and it can be looked for again. */
+    val unlisted: Boolean = false,
+    /** What the user typed about this card, for the "Card details" sheet; null when there is nothing of theirs to change. */
+    val details: CardDetailsForm? = null,
+    /** The credit limit the user typed, "₹2,00,000". Shown beside what the bank's messages give, never worked into it. */
+    val creditLimit: String? = null,
 ) {
     val isCreditCard: Boolean get() = kind == InstrumentKind.CREDIT_CARD
     /** Bank accounts have no benefits section. */
     val showsBenefits: Boolean get() = kind != InstrumentKind.BANK_ACCOUNT
+
+    /** "Is it listed now? Choose your card": for a card that is not listed, once there is a list to look in. */
+    val canLookAgain: Boolean get() = unlisted && !catalogMissing && picker != null
 }
+
+/**
+ * What the user typed about a card, as the "Card details" sheet starts with it (ui-design.md "Card detail"): bank
+ * name, name on the card, network and credit limit. The bank is asked only when it is not one on the list
+ * ([asksBank]); a name typed before can be changed but not taken away ([bankRequired]), since the card is filed under
+ * it. The credit limit is for credit cards ([asksLimit]), in whole rupees.
+ */
+@Immutable
+data class CardDetailsForm(
+    /** The card these are for, "Tidewater Summit ending 7001". */
+    val cardLabel: String,
+    val bankName: String = "",
+    val asksBank: Boolean = false,
+    val bankRequired: Boolean = false,
+    val cardName: String = "",
+    val network: Network? = null,
+    val asksLimit: Boolean = false,
+    val creditLimitRupees: String = "",
+)
 
 object CardDetailPresenter {
 
@@ -424,6 +458,18 @@ object CardDetailPresenter {
         }
     }
 
+    /** What "Card details" starts with for card [i], named [label] in the sheet. */
+    internal fun detailsForm(i: Instrument, names: Names, label: String): CardDetailsForm = CardDetailsForm(
+        cardLabel = label,
+        bankName = i.bankName.orEmpty(),
+        asksBank = names.bankNotListed(i),
+        bankRequired = names.bankNotListed(i) && !i.bankName.isNullOrBlank(),
+        cardName = i.cardName.orEmpty(),
+        network = i.network,
+        asksLimit = i.kind == InstrumentKind.CREDIT_CARD,
+        creditLimitRupees = i.creditLimit?.let { (it.value / 100).toString() }.orEmpty(),
+    )
+
     private fun standing(s: DueStatus): PaymentStanding = when (s) {
         DueStatus.PREDICTED, DueStatus.NOTHING_DUE, DueStatus.PAID -> PaymentStanding.PREDICTED
         DueStatus.UPCOMING -> PaymentStanding.UNPAID
@@ -454,7 +500,7 @@ object CardDetailPresenter {
         val i = names.instrument(id) ?: return CardDetailUiState(loading = false, notFound = true, id = id)
         val product = names.product(i.productId)
         val rules = catalog?.benefitRules?.associateBy { it.id }.orEmpty()
-        val estimate = Bills.effectiveEstimate(i, cycles.firstOrNull { it.instrumentId == id }, names.issuer(i.issuerId)?.typicalGraceDays)
+        val estimate = Bills.effectiveEstimate(i, cycles.firstOrNull { it.instrumentId == id }, names.issuer(i.issuerId)?.typicalGraceDays, today)
 
         var cycle: CycleSection? = null
         var hint: String? = null
@@ -514,18 +560,23 @@ object CardDetailPresenter {
         val name = names.withEnding(i)
         val title = names.full(i)
         val kindLabel = Format.instrumentKind(i.kind).takeIf { !it.equals(title, ignoreCase = true) }
-        val issuer = names.issuerName(i)
+        val issuer = names.bankName(i)
+        val issuerLine = names.issuerLine(i)
+        val listed = names.product(i) != null
+        // What the bank's messages give, with the limit the user typed beside it: neither is worked out from the other.
+        val typedLimit = i.creditLimit?.takeIf { i.kind == InstrumentKind.CREDIT_CARD }
         return CardDetailUiState(
             loading = false,
             id = id,
             name = name,
             title = title,
             // Without a catalog the title falls back to the kind ("Credit card"); do not say it twice.
-            subtitle = listOfNotNull(kindLabel, issuer).joinToString(" · "),
+            subtitle = listOfNotNull(kindLabel, issuerLine).joinToString(" · "),
             kindLabel = kindLabel,
             issuer = issuer,
             productName = product?.name,
-            needsMapping = catalog != null && i.isCard && i.productId == null,
+            // The one rule behind every "Which card is this?" prompt: answered once, either way, it is gone everywhere.
+            needsMapping = names.needsAnswer(i),
             balances = balances.filter { it.anchor.instrumentId == id }.sortedBy { it.anchor.kind }.map { balanceRow(it, names, now) },
             cycle = cycle,
             cycleMissingHint = hint,
@@ -538,7 +589,15 @@ object CardDetailPresenter {
             kind = i.kind,
             catalogMissing = catalog == null,
             last4 = i.last4,
-            picker = CardsPresenter.pickerRow(i, catalog, instruments, today),
+            // The cards the list has since gained that could be this one come first, as on the "Now listed" row.
+            picker = CardsPresenter.pickerRow(
+                i, catalog, instruments, today,
+                offered = nowListedOffers(instruments, catalog).firstOrNull { it.card.id == id }?.products.orEmpty().map { it.id },
+            ),
+            issuerLine = issuerLine,
+            unlisted = i.isCard && i.unlisted && !listed,
+            details = detailsForm(i, names, name).takeIf { i.isCard && i.unlisted && !listed },
+            creditLimit = typedLimit?.let(Format::money),
             perks = catalog?.let { CardPerks(it, today) },
             billDate = SettingsPresenter.cycleRows(catalog, listOf(i), cycles, today).firstOrNull(),
         )

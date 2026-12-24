@@ -1,5 +1,14 @@
 package dev.thecodepapaya.cardmaxxing.ui.home
 
+import org.junit.Assert.assertNotEquals
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
+import dev.thecodepapaya.cardmaxxing.core.model.Instrument
+import dev.thecodepapaya.cardmaxxing.ui.design.GlyphFace
+import dev.thecodepapaya.cardmaxxing.ui.source.nowListedOffers
+import dev.thecodepapaya.cardmaxxing.ui.source.NowListedOffer
+import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import dev.thecodepapaya.cardmaxxing.ui.benefits.BenefitsPresenter
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
@@ -297,5 +306,143 @@ class HomePresenterTest {
         assertTrue(HomePreviewStates.settled().attention.isEmpty())
         assertTrue(HomePreviewStates.overdue().dues.first().whenText.startsWith("was due"))
         assertNull(HomePreviewStates.noBenefits().headline)
+    }
+
+    // ----- Any bank, any card (P36) -----------------------------------------------------------------------------
+
+    private val settled = f.instruments.filterNot { it.id == f.NEW_CARD }
+    private val unlisted = FakeUiSource.unlistedCard
+    private val typed = FakeUiSource.typedBankCard
+    private val fromMessages = FakeUiSource.cardFromMessages
+
+    private fun home(catalog: CatalogSnapshot? = f.catalog, cards: List<Instrument>, entitlements: EntitlementState? = f.entitlements, offers: List<NowListedOffer> = emptyList()) =
+        HomePresenter.build(catalog, cards, f.events, f.cycles, entitlements, 0, f.TODAY, offers = offers)
+
+    private fun shown(s: HomeUiState): List<String> =
+        s.attention.flatMap { listOf(it.title, it.body) } + s.dues.map { it.instrumentName } + listOfNotNull(s.spent?.caption)
+
+    @Test fun aCardTheUserSaidIsNotListedIsNeverAskedAbout() {
+        val s = home(cards = settled + unlisted + typed)
+        assertEquals(0, s.unmappedCards)
+        assertTrue(s.attention.none { it.kind == AttentionKind.NEW_CARD })
+        // The listed cards beside it are untouched: same headline, still shown.
+        assertEquals(HomePreviewStates.settled().headline, s.headline)
+        assertTrue(s.showBenefits)
+    }
+
+    @Test fun whenEveryCardIsAnsweredAndNoneHasBenefitsTheSectionIsLeftOut() {
+        val s = home(cards = listOf(unlisted, typed), entitlements = null)
+        assertTrue(s.hasCards)
+        assertEquals(0, s.unmappedCards)
+        assertFalse(s.showBenefits)
+        assertTrue(s.attention.isEmpty())
+        // The engine having run and found nothing changes nothing.
+        assertFalse(home(cards = listOf(unlisted, typed), entitlements = EntitlementState(FakeData.TODAY, emptyList(), emptyList())).showBenefits)
+        // The preview state is this case, with spending on the card.
+        val preview = HomePreviewStates.unlistedOnly()
+        assertFalse(preview.showBenefits)
+        assertTrue(preview.hasActivity)
+        assertTrue(preview.attention.isEmpty())
+    }
+
+    @Test fun aCardListedByNameOnlyIsAnsweredAndAddsNoSection() {
+        val nameOnly = f.catalog.copy(benefitRules = emptyList())
+        val s = home(catalog = nameOnly, cards = settled, entitlements = EntitlementState(FakeData.TODAY, emptyList(), emptyList()))
+        assertEquals(0, s.unmappedCards)
+        assertFalse(s.showBenefits)
+        assertTrue(s.attention.isEmpty())
+    }
+
+    @Test fun aCardThatStillNeedsAnAnswerIsAskedAboutOnce() {
+        // Nothing to use: the benefits card asks, so the row below does not repeat it.
+        val asking = home(cards = listOf(fromMessages, typed), entitlements = null)
+        assertEquals(1, asking.unmappedCards)
+        assertTrue(asking.showBenefits)
+        assertTrue(asking.attention.isEmpty())
+        // Benefits to show: the row asks, naming the card without guessing a bank from the sender.
+        val row = home(cards = settled + fromMessages + typed).attention.single()
+        assertEquals(AttentionKind.NEW_CARD, row.kind)
+        assertEquals("Which card is this?", row.title)
+        assertTrue(row.body, row.body.endsWith("ending${nbsp}4321"))
+        assertFalse(row.body, row.body.contains("TDWTRB"))
+    }
+
+    @Test fun aProductTheListNoLongerHoldsCountsAsNone() {
+        val gone = f.instruments.first { it.id == f.AURORA }.copy(productId = "nwb-withdrawn-credit")
+        assertEquals(1, home(cards = listOf(gone), entitlements = null).unmappedCards)
+        // With no list on the phone there is nothing to check it against: no prompt.
+        assertEquals(0, home(catalog = null, cards = listOf(gone), entitlements = null).unmappedCards)
+        // Hidden cards are never asked about.
+        assertEquals(0, home(cards = listOf(gone.copy(archived = true)), entitlements = null).unmappedCards)
+    }
+
+    @Test fun finishSettingUpOffersOneThingInOrder() {
+        // A benefit that waits for a bill date, on a rule that follows the bill.
+        val rule = f.catalog.benefitRules.first { r -> f.entitlements.entitlements.any { it.ruleId == r.id } }
+        val catalog = f.catalog.copy(benefitRules = f.catalog.benefitRules.map { if (it.id == rule.id) it.copy(period = PeriodType.STATEMENT_CYCLE) else it })
+        val waiting = f.entitlements.entitlements.first { it.ruleId == rule.id }
+        val ents = f.entitlements.copy(entitlements = f.entitlements.entitlements + waiting.copy(status = EntitlementStatus.NEEDS_SETUP))
+
+        val all = settled + fromMessages + unlisted
+        val s = home(catalog, all, ents, nowListedOffers(all, catalog))
+        assertEquals(listOf(AttentionKind.NEW_CARD, AttentionKind.NOW_LISTED, AttentionKind.NEEDS_SETUP), s.attention.map { it.kind })
+
+        val answered = settled + unlisted
+        assertEquals(
+            listOf(AttentionKind.NOW_LISTED, AttentionKind.NEEDS_SETUP),
+            home(catalog, answered, ents, nowListedOffers(answered, catalog)).attention.map { it.kind },
+        )
+        assertEquals(listOf(AttentionKind.NEEDS_SETUP), home(catalog, settled, ents).attention.map { it.kind })
+    }
+
+    @Test fun nowListedNamesTheBankAndShowsTheCard() {
+        val cards = settled + unlisted
+        val offers = nowListedOffers(cards, f.catalog)
+        assertEquals(unlisted.id, offers.single().card.id)
+        val row = home(cards = cards, offers = offers).attention.single()
+        assertEquals(AttentionKind.NOW_LISTED, row.kind)
+        // The card as every screen names it, without the digits its glyph shows; then the question.
+        assertEquals("Northwind Summit", row.title)
+        assertEquals("We now list Northwind cards. Is yours one of them?", row.body.replace(nbsp, ' '))
+        assertEquals(GlyphFace(unlisted.last4, unlisted.id), row.card)
+        // Only one such row, whatever is offered.
+        val two = cards + unlisted.copy(id = InstrumentId("card-unlisted-2"), last4 = "7002")
+        assertEquals(1, home(cards = two, offers = nowListedOffers(two, f.catalog)).attention.count { it.kind == AttentionKind.NOW_LISTED })
+    }
+
+    @Test fun nowListedAcrossBanksNamesNoBank() {
+        val offer = nowListedOffers(settled + unlisted, f.catalog).single()
+        val row = home(cards = settled + unlisted, offers = listOf(offer.copy(bank = null))).attention.single()
+        assertEquals("We now list cards like yours. Is yours one of them?", row.body.replace(nbsp, ' '))
+    }
+
+    @Test fun nowListedIsNotOfferedForACardThatIsHiddenOrDeclinedOrChosen() {
+        val offers = nowListedOffers(settled + unlisted, f.catalog)
+        // The offer outlived the card's state by a moment: the row follows the card.
+        assertTrue(home(cards = settled + unlisted.copy(archived = true), offers = offers).attention.isEmpty())
+        assertTrue(home(cards = settled, offers = offers).attention.isEmpty())
+        // "None of these" is remembered for those cards.
+        val declined = unlisted.copy(declinedProductIds = offers.single().products.map { it.id })
+        assertTrue(nowListedOffers(settled + declined, f.catalog).isEmpty())
+        assertTrue(HomePreviewStates.nowListed().attention.single().kind == AttentionKind.NOW_LISTED)
+    }
+
+    @Test fun withNoListOfCardsAndBanksNobodyListedHomeStillWorks() {
+        val s = HomePreviewStates.withoutCatalog()
+        assertFalse(s.catalogReady)
+        assertTrue(s.hasInstruments)
+        assertTrue(s.hasCards)
+        assertTrue(s.hasActivity)
+        assertNotEquals("₹0", s.spent!!.amount)
+        // Benefits wait for the list; the one card that needs an answer is asked about, the typed one is not.
+        assertTrue(s.showBenefits)
+        assertEquals(1, s.unmappedCards)
+        assertEquals(AttentionKind.NEW_CARD, s.attention.single().kind)
+    }
+
+    @Test fun noScreenTextSaysUnknown() {
+        for (s in listOf(HomePreviewStates.unlistedOnly(), HomePreviewStates.nowListed(), HomePreviewStates.unknownBanks(), HomePreviewStates.withoutCatalog())) {
+            for (t in shown(s)) assertFalse(t, Regex("unknown|unsupported|unmapped", RegexOption.IGNORE_CASE).containsMatchIn(t))
+        }
     }
 }
