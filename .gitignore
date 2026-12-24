@@ -9,6 +9,12 @@
 *.key
 local.properties
 
+# Android release signing (app/README.md, "Release signing"). Never commit; key.properties.example is the template
+key.properties
+*.jks
+*.keystore
+/app/keystore/
+
 # Build output
 build/
 .gradle/

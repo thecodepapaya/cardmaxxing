@@ -99,6 +99,7 @@ D38 to D40 were accepted on trust ("haven't checked but assuming correct"), so t
 | D57 | After the build finishes: a further pass adds tests where coverage is thin, and GitHub Actions automation is added for continuous integration (build, lint and test each component) and delivery (build images, deploy). |
 | D88 | VS Code starts the app, the backend API and the scraper container together, and one switch in code selects the local API or production (2026-12-24). How it works is P8 and P9. |
 | D89 | The owner asked: "the project should build with the latest toolchains installed on this machine, migrate" (2026-12-24). Read as: the machine's own tools, not a project-local copy. The versions (JDK 25, build-tools 36.1.0) are an agent's choice, P10. |
+| D92 | Owner, 2026-12-24: "setup the signing key and all and put a password and all in the key properties for the app". Release builds of the app are signed with their own key, configured in `app/key.properties`. The key and the password stay out of git. How it is set up is P23. |
 
 ## Decided during implementation
 
@@ -147,6 +148,8 @@ P11–P17 were chosen by agents on 2026-12-24 to act on D90. Built and unit-test
 
 P18–P22 are choices nobody asked for, made by agents in the UI rewrite and the fix round that followed (2026-12-24). Same status as P11–P17.
 
+P23 was chosen by an agent on 2026-12-24 while carrying out D92. In place, but the user has not reviewed it.
+
 | # | Proposal | Reason |
 |---|---|---|
 | P1 | A merchant normaliser and spend categoriser on the phone (`app/core-merchant`), with a bundled dictionary of Indian merchants and user corrections that stick. | SMS has no merchant category code, and reward exclusions depend on the category. No other component covered it. |
@@ -171,6 +174,7 @@ P18–P22 are choices nobody asked for, made by agents in the UI rewrite and the
 | P20 | Chosen by an agent, 2026-12-24. Spend's category rows filter the list, with a category chip and a sheet to change it. | Every breakdown row then behaves the same way. |
 | P21 | Chosen by an agent, 2026-12-24. A card on Cards shows at most 3 lines; when more are true they are kept in this order: bill, limit, ready benefit, spending, benefit to unlock. | Rows stay scannable. |
 | P22 | Chosen by an agent, 2026-12-24. Home shows a bill the app only expects only when it is due within 21 days. With SMS access off and no spending seen, Home leads with benefits. | A far-off guess is noise, and an empty spend figure says nothing. |
+| P23 | Chosen by an agent, 2026-12-24, for D92. One PKCS12 keystore, RSA 4096, 10,000 days, alias `cardmaxxing`, subject `CN=CardMaxxing, O=CardMaxxing`, at `app/keystore/cardmaxxing-release.jks`; one random password for store and key. CI uses `CC_KEYSTORE_FILE`, `CC_KEYSTORE_PASSWORD`, `CC_KEY_ALIAS`, `CC_KEY_PASSWORD` instead of the file. A release without a complete configuration fails (`checkReleaseSigning`). Details and backup: `app/README.md` "Release signing". | The subject is readable in every APK, so it names no person. Failing beats an APK signed with the debug key, which could never be updated by a properly signed one. Play App Signing stays possible later. |
 
 ## Open questions
 

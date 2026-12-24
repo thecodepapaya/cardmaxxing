@@ -42,7 +42,56 @@ Contract fixtures in `docs/specs/fixtures` are on the core modules' test classpa
 the database run the real Room schema on an in-memory SQLite (`sqlite-bundled-jvm`); the app itself always uses
 SQLCipher.
 
-A release build (`./gradlew :app:assembleRelease` or `:app:bundleRelease`) needs the properties below.
+A release build (`./gradlew :app:assembleRelease` or `:app:bundleRelease`) needs the build properties and the signing key below.
+
+## Release signing
+
+**Losing the keystore or its password means the installed app can never be updated.** Android accepts an update only when it is signed with the same key; without it the app must be uninstalled, which erases its data, and installed afresh. Keep both backed up outside the repository.
+
+| File | In git | What it is |
+|---|---|---|
+| `keystore/cardmaxxing-release.jks` | no (ignored) | The release key: PKCS12, RSA 4096, alias `cardmaxxing`, valid until May 2054 |
+| `key.properties` | no (ignored) | `storeFile` (relative to `app/`, or absolute), `storePassword`, `keyAlias`, `keyPassword` |
+| `key.properties.example` | yes | Template with placeholders |
+
+- **How it works.** `app/build.gradle.kts` reads `key.properties`; if that file does not exist, it reads the environment variables below. The two are never mixed.
+- **No key, no release.** Without a complete configuration, packaging fails (task `checkReleaseSigning`) and says what is missing. It never falls back to the debug key. Debug builds need none of this.
+- **Certificate SHA-256** (public, use it to check a keystore or an APK):
+  `7A:63:15:B6:0D:6F:49:5F:BB:91:F2:A4:0B:E7:B7:01:E4:62:97:5F:58:A3:10:08:C3:74:67:CC:7F:13:21:87`
+
+### Build and check a release
+
+With the signing files in place, run the `assembleRelease` command under [`ccCatalogKeys`](#cccatalogkeys). The APK is `app/build/outputs/apk/release/app-release.apk`. Check who signed it:
+
+```sh
+"$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
+```
+
+A phone or emulator that has the debug build refuses the release APK, because the keys differ. Uninstalling the debug build first erases its data.
+
+### Back up the key
+
+Store `keystore/cardmaxxing-release.jks` (as an attachment) and the contents of `key.properties` in a password manager, or in another encrypted place that is not this machine or this repository. Do it before installing the first release build.
+
+### On a new machine
+
+1. Restore the backup to `app/keystore/cardmaxxing-release.jks` and `app/key.properties`, then `chmod 600` both. If you saved the password but not `key.properties`, copy `key.properties.example` to `key.properties` and fill it in.
+2. Check it is the right key: `keytool -list -keystore keystore/cardmaxxing-release.jks` (asks for the password) must show the SHA-256 above.
+
+Do not generate a new keystore for an app that is already installed: its updates would be refused.
+
+### In CI
+
+| Environment variable | Same as |
+|---|---|
+| `CC_KEYSTORE_FILE` | `storeFile`: path of the keystore on the runner |
+| `CC_KEYSTORE_PASSWORD` | `storePassword` |
+| `CC_KEY_ALIAS` | `keyAlias` (`cardmaxxing`) |
+| `CC_KEY_PASSWORD` | `keyPassword` (the same value as the store password) |
+
+A CI secret holds text only, so store the keystore as base64 (`base64 < keystore/cardmaxxing-release.jks`), decode it to a temporary file in the job and point `CC_KEYSTORE_FILE` at that file.
+
+Play App Signing, where Google holds the app signing key and this one becomes a replaceable upload key, is an option later if the app goes on the Play Store.
 
 ## Local or production
 
@@ -57,7 +106,7 @@ val debugApiTarget = ApiTarget.LOCAL        // or ApiTarget.PRODUCTION
 | `LOCAL` (committed default) | `http://10.0.2.2:8080`, this machine's port 8080 as the emulator sees it | the dev stack's published development values; the `cc*` properties below (and `CC_CATALOG_KEYS`) are ignored, and the build warns if any is supplied |
 | `PRODUCTION` | `ccApiBaseUrl` | `ccAppToken`, `ccCatalogKeys`; `assembleDebug` and `bundleDebug` fail if any of the three is missing, the URL is not https or is local, or the keys include the test key |
 
-- **Release builds ignore the switch.** They always use the properties. Packaging fails without an https, non-local `ccApiBaseUrl` (task `checkReleaseApiBaseUrl`), when `ccAppToken` is blank or is the committed local dev token (`checkReleaseAppToken`), and without real `ccCatalogKeys` (`checkReleaseCatalogKeys`). "Local" means `localhost`, loopback or `10.0.2.2`; a release build refuses those at run time too.
+- **Release builds ignore the switch.** They always use the properties. Packaging fails without an https, non-local `ccApiBaseUrl` (task `checkReleaseApiBaseUrl`), when `ccAppToken` is blank or is the committed local dev token (`checkReleaseAppToken`), and without real `ccCatalogKeys` (`checkReleaseCatalogKeys`). It also fails without a signing key (`checkReleaseSigning`, see [Release signing](#release-signing)). "Local" means `localhost`, loopback or `10.0.2.2`; a release build refuses those at run time too.
 - There is no production hostname in the repo yet, so `PRODUCTION` needs the properties, for example in `~/.gradle/gradle.properties`.
 - After switching, erase the app's data (`dev/dev.sh app-reset`). The two servers number their snapshots separately, and the app never installs a lower number than it has.
 - Plain http is allowed in debug builds only, and only to `10.0.2.2`, `localhost` and `127.0.0.1` (`src/debug/res/xml/network_security_config.xml`).
@@ -128,4 +177,4 @@ secrets.
   once.
 - **A local release build** (to check R8 and the release APK, not to ship) can use a throwaway key that is not the
   test key: `-PccCatalogKeys="local-$(date +%s)=$(head -c 32 /dev/urandom | base64)" -PccApiBaseUrl=https://api.example.invalid -PccAppToken=placeholder`.
-  That APK rejects every real snapshot, which is the point.
+  That APK rejects every real snapshot, which is the point. It still needs the signing key.

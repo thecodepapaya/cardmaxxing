@@ -1,5 +1,6 @@
 import java.net.URI
 import java.util.Base64
+import java.util.Properties
 
 plugins {
     // AGP 9 compiles Kotlin itself (built-in Kotlin); no org.jetbrains.kotlin.android plugin.
@@ -88,6 +89,46 @@ val catalogKeys: CatalogKeysConfig = run {
     CatalogKeysConfig(spec, problem)
 }
 
+/**
+ * Release signing (app/README.md, "Release signing"). Read from the gitignored app/key.properties when it exists, else
+ * from the environment (CI): CC_KEYSTORE_FILE, CC_KEYSTORE_PASSWORD, CC_KEY_ALIAS, CC_KEY_PASSWORD. The two are never
+ * mixed. A relative keystore path starts at the root project (app/). [problem] says why a release cannot be signed;
+ * packaging one then fails (checkReleaseSigning). There is no fallback to the debug key. Messages never hold a value.
+ */
+class ReleaseSigning(val storeFile: File?, val storePassword: String, val keyAlias: String, val keyPassword: String, val problem: String?)
+
+val releaseSigning: ReleaseSigning = run {
+    val names = linkedMapOf(
+        "storeFile" to "CC_KEYSTORE_FILE",
+        "storePassword" to "CC_KEYSTORE_PASSWORD",
+        "keyAlias" to "CC_KEY_ALIAS",
+        "keyPassword" to "CC_KEY_PASSWORD",
+    )
+    // Through a provider, so the configuration cache is invalidated when the file appears, changes or goes away.
+    val fileText: String? = providers.fileContents(rootProject.layout.projectDirectory.file("key.properties")).asText.orNull
+    val values: Map<String, String> = if (fileText != null) {
+        val properties = Properties().apply { load(fileText.reader()) }
+        names.keys.associateWith { properties.getProperty(it).orEmpty().trim() }
+    } else {
+        names.mapValues { (_, env) -> providers.environmentVariable(env).orNull.orEmpty().trim() }
+    }
+    val missing = names.filterKeys { values.getValue(it).let { value -> value.isEmpty() || value == "CHANGE_ME" } }
+    val storeFile = values.getValue("storeFile").takeIf { it.isNotEmpty() }?.let { rootProject.file(it) }
+    val hint = "See \"Release signing\" in app/README.md."
+    val problem = when {
+        missing.size == names.size ->
+            "Release signing is not configured. Create app/key.properties from app/key.properties.example, or set the " +
+                "environment variables ${names.values.joinToString()}. A release is never signed with the debug key. $hint"
+        missing.isNotEmpty() && fileText != null -> "app/key.properties does not set ${missing.keys.joinToString()}. $hint"
+        missing.isNotEmpty() -> "Release signing: the environment does not set ${missing.values.joinToString()}. $hint"
+        values.getValue("keyAlias").equals("androiddebugkey", ignoreCase = true) ->
+            "Release signing names the Android debug key; a release needs its own. $hint"
+        storeFile?.isFile != true -> "Release signing: there is no keystore at $storeFile. $hint"
+        else -> null
+    }
+    ReleaseSigning(storeFile, values.getValue("storePassword"), values.getValue("keyAlias"), values.getValue("keyPassword"), problem)
+}
+
 android {
     namespace = "dev.thecodepapaya.cardmaxxing"
     compileSdk {
@@ -108,6 +149,17 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (releaseSigning.problem == null) {
+            create("release") {
+                storeFile = releaseSigning.storeFile
+                storePassword = releaseSigning.storePassword
+                keyAlias = releaseSigning.keyAlias
+                keyPassword = releaseSigning.keyPassword
+            }
+        }
+    }
+
     // Net package settings (NetBuildConfig). The production values come from -PccApiBaseUrl=... etc. or
     // ~/.gradle/gradle.properties (listed in app/README.md); never commit a real token or key.
     buildTypes {
@@ -120,7 +172,9 @@ android {
         }
         release {
             // debugApiTarget plays no part here. Empty when nothing is configured: packaging the release then fails
-            // (checkReleaseApiBaseUrl, checkReleaseAppToken, checkReleaseCatalogKeys).
+            // (checkReleaseApiBaseUrl, checkReleaseAppToken, checkReleaseCatalogKeys). The same goes for a missing
+            // signing config (checkReleaseSigning).
+            signingConfig = signingConfigs.findByName("release")
             buildConfigField("String", "API_TARGET", quoted(ApiTarget.PRODUCTION.name))
             buildConfigField("String", "API_BASE_URL", quoted(prop("ccApiBaseUrl", "")))
             buildConfigField("String", "APP_TOKEN", quoted(prop("ccAppToken", "")))
@@ -270,6 +324,12 @@ tasks.withType<Test>().configureEach {
     val devCompose = projectDir.resolve("../../dev/compose.yaml").canonicalFile
     inputs.files(devCompose).withPropertyName("devCompose")
     systemProperty("dev.compose", devCompose.path)
+    // The signing template and the ignore rules, so a test can check that no secret is, or could be, committed.
+    val signingTemplate = rootProject.file("key.properties.example")
+    val gitignore = projectDir.resolve("../../.gitignore").canonicalFile
+    inputs.files(signingTemplate, gitignore).withPropertyName("signingFiles")
+    systemProperty("signing.template", signingTemplate.path)
+    systemProperty("repo.gitignore", gitignore.path)
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", depsDir)
     maxHeapSize = "3g"
@@ -310,6 +370,11 @@ val checkReleaseAppToken = failingCheck(
         }
     },
 )
+val checkReleaseSigning = failingCheck(
+    "checkReleaseSigning",
+    "Fails when a release build has no signing key configured (key.properties or the CC_KEYSTORE_* and CC_KEY_* variables).",
+    releaseSigning.problem,
+)
 val checkDebugApiTarget = failingCheck(
     "checkDebugApiTarget",
     "Fails when debugApiTarget is PRODUCTION and the production properties are missing or local.",
@@ -344,7 +409,7 @@ val warnIgnoredApiProperties = tasks.register("warnIgnoredApiProperties") {
 }
 tasks.configureEach {
     if (name == "packageRelease" || name == "packageReleaseBundle" || name == "assembleRelease" || name == "bundleRelease") {
-        dependsOn(checkReleaseCatalogKeys, checkReleaseApiBaseUrl, checkReleaseAppToken)
+        dependsOn(checkReleaseCatalogKeys, checkReleaseApiBaseUrl, checkReleaseAppToken, checkReleaseSigning)
     }
     if (name == "packageDebug" || name == "packageDebugBundle" || name == "assembleDebug" || name == "bundleDebug") {
         dependsOn(checkDebugApiTarget)

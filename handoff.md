@@ -2,7 +2,7 @@
 
 State of the project as of 2026-12-24, written so a new person or agent can pick it up without the chat history. It covers what the project is, what exists, how it got here (the owner's requests in order, with what was done about each), what was checked, and what is still open.
 
-For day-to-day rules and commands read [CLAUDE.md](CLAUDE.md). For the design read [docs/notes/architecture.md](docs/notes/architecture.md). For what is decided, proposed or open read [docs/notes/decisions.md](docs/notes/decisions.md) (D1 to D91, Q1, Q4 to Q15, P1 to P17). This file summarises them; where they disagree, they win.
+For day-to-day rules and commands read [CLAUDE.md](CLAUDE.md). For the design read [docs/notes/architecture.md](docs/notes/architecture.md). For what is decided, proposed or open read [docs/notes/decisions.md](docs/notes/decisions.md) (D1 to D92, Q1, Q4 to Q15, P1 to P23). This file summarises them; where they disagree, they win.
 
 ## 1. What it is
 
@@ -116,6 +116,7 @@ Two working days: 2026-12-23 (121 commits) and 2026-12-24 (7 commits). The owner
 20. "started an emulator, add vscode config to launcht the app, and backend api and cron docker simultaneously and add a code level toggle to test on local port or run production". Done as `.vscode/`, `dev/` and `debugApiTarget` in `app/app/build.gradle.kts` (D88).
 21. "the project shoudl build with the latest toolchains installed on this machine, migrate". The Android build moved from the deleted `.tools/` to the machine's own JDK and SDK (D89).
 22. "I just checked the UI and flow, it looks like you are trying to explain the app to a user as if the user is an engineer"; "that's neither good ui nor an enjoyable app"; "the ux and ui nitty gritties are also not taken care of". Every screen's wording, structure and navigation was rewritten (D90, P11 to P17), and a polish pass on interaction details followed (D91). "get the coed changes done by the agents swarms right now and we test them later": written without building, then built and tested in an integration pass the same day. A fix round by three agents and a second integration pass followed (section 7).
+23. "setup the signing key and all and put a password and all in the key properties for the app". Release signing set up (D92, P23): a keystore and `app/key.properties`, both gitignored; a release without them fails instead of using the debug key. How to build, back up and restore: [app/README.md](app/README.md#release-signing).
 
 ## 7. What was checked, and what was not
 
@@ -129,14 +130,14 @@ Last results, all on 2026-12-24 unless noted.
 | Scraper: ruff, pytest | clean, 1,337 passed |
 | End-to-end (scraper → Postgres → API, fake model) | 42 of 42 |
 | Compose smoke test of the production stack | pass (re-run 2026-12-24 after the dependency update and the toolchain move) |
-| Kotlin unit tests, lint, debug build, screenshots | after the UI rewrite, fix round and two rounds of independent review fixes: 2,220 tests, 0 failed, 1 skipped (PRODUCTION build only); lint 0 errors, 14 warnings; debug build passes; 525 screenshots (no blanks, harness retry removed); instrumented tests compile |
-| Release build | pass, with a throwaway catalog key and placeholder API URL |
+| Kotlin unit tests, lint, debug build, screenshots | after the UI rewrite, fix round and two rounds of independent review fixes: 2,222 tests (2 added with release signing), 0 failed, 1 skipped (PRODUCTION build only); lint 0 errors, 14 warnings; debug build passes; 525 screenshots (no blanks, harness retry removed); instrumented tests compile |
+| Release build | pass after the UI rewrite, signed with the release key (v2 signature, `apksigner verify`), with a throwaway catalog key and placeholder API URL; not installed anywhere |
 | Emulator tests (API 37) | 12 of 12, before the toolchain migration and the UI rewrite; since then compiled, not re-run |
 | Debug app on an emulator (Android 17, local dev stack) | installs and cold-starts, no crash; only empty states seen (SMS-off empty Home) |
 
 Not verified:
 
-0. The UI rewrite of 2026-12-24 (screens, navigation, onboarding, adding a card, polish pass) has not been seen with data on a device, and haptics, TalkBack, 320dp width and font scale 2 are unchecked. No release build since. The independent review of the fix round is done and its findings are fixed.
+0. The UI rewrite of 2026-12-24 (screens, navigation, onboarding, adding a card, polish pass) has not been seen with data on a device, and haptics, TalkBack, 320dp width and font scale 2 are unchecked. The release build has not been installed or run. The independent review of the fix round is done and its findings are fixed.
 1. Nothing has run on a physical phone: motion and haptics, Gemini Nano, real SMS, themed and round icon.
 2. CI/CD has never run on GitHub; there is no remote.
 3. Deployment has never run on the real VM or under systemd.
@@ -159,7 +160,7 @@ From [docs/notes/decisions.md](docs/notes/decisions.md) and the last sessions. T
 
 1. **Q1:** where the six-month clock for retiring unused templates lives. Working assumption: on the phone.
 2. **Q4:** whether Google's ML Kit GenAI library sends its own usage data. Not verified.
-3. **P1 to P22:** done without being asked, awaiting confirmation. Additions built (P1 to P4): the merchant categoriser, templates for more banks, lounge seed data, the end-to-end harness and contract checker. Choices made during a dependency update (P5 to P7): the Go toolchain pin, the uv version pin, and the Dependabot limits on Postgres and Python. Choices behind the local dev setup and toolchain move (P8 to P10): how the local/production switch works, the dev stack's published credentials, and build-tools 36.1.0 with JDK 25. Choices behind the UI rewrite (P11 to P17): four tabs, Home's new order, onboarding, adding a card by hand, diagnostics in debug builds only, the level-meter rule, the consent wording. Unasked-for choices (P18 to P22): the card reveal, the lounge finder sheet, the category filter, three lines per card, the 21-day expected bill.
+3. **P1 to P23:** done without being asked, awaiting confirmation. Additions built (P1 to P4): the merchant categoriser, templates for more banks, lounge seed data, the end-to-end harness and contract checker. Choices made during a dependency update (P5 to P7): the Go toolchain pin, the uv version pin, and the Dependabot limits on Postgres and Python. Choices behind the local dev setup and toolchain move (P8 to P10): how the local/production switch works, the dev stack's published credentials, and build-tools 36.1.0 with JDK 25. Choices behind the UI rewrite (P11 to P17): four tabs, Home's new order, onboarding, adding a card by hand, diagnostics in debug builds only, the level-meter rule, the consent wording. Unasked-for choices (P18 to P22): the card reveal, the lounge finder sheet, the category filter, three lines per card, the 21-day expected bill. Release signing (P23): the key's algorithm, location, alias and CI variable names.
 4. **Three readings from the D86 audit:**
    - HDFC "Govt related" and Axis "Government Institutions" are read as covering tax.
    - HDFC Millennia's 1% rule keeps gift cards eligible, because its terms contradict themselves and the newer page was followed.
@@ -169,6 +170,7 @@ From [docs/notes/decisions.md](docs/notes/decisions.md) and the last sessions. T
 7. **Pixel 10 install** and a check of templates against the real inbox.
 8. **Go module path** `thecodepapaya.dev/cardmaxxing/...` was chosen without asking; change it if wanted.
 9. **Q5 to Q13 and Q15:** questions from the UI rewrite (scan order, notifications, undo, card year, catalog size, reminders, last-month comparison, sending rules, segmented control contrast). Listed in [docs/notes/decisions.md](docs/notes/decisions.md) under "Open questions".
+10. **Back up the release key:** `app/keystore/cardmaxxing-release.jks` and `app/key.properties` exist only on this machine. Without them an installed release can never be updated.
 
 ## 10. Known leftovers
 
