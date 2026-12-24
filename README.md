@@ -1,47 +1,92 @@
-# CardMaxxing
+<p align="center">
+  <img src="docs/assets/readme/icon.svg" width="112" alt="CardMaxxing icon: four slanted bars rising to a lit one">
+</p>
 
-[![CI](https://github.com/thecodepapaya/cardmaxxing/actions/workflows/ci.yml/badge.svg)](https://github.com/thecodepapaya/cardmaxxing/actions/workflows/ci.yml)
+<h1 align="center">CardMaxxing</h1>
 
-A personal spend and card-benefits tracker for India, on Android. It reads your bank SMS on the phone and tracks spend, bills and card benefits across credit cards, debit cards and UPI.
+<p align="center">
+  Track your spend, bills and card benefits in India, from the bank SMS already on your Android phone.
+</p>
+
+<p align="center">
+  <a href="https://github.com/thecodepapaya/cardmaxxing/actions/workflows/ci.yml"><img src="https://github.com/thecodepapaya/cardmaxxing/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="https://github.com/thecodepapaya/cardmaxxing/releases"><img src="https://img.shields.io/github/v/release/thecodepapaya/cardmaxxing" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0 and later">
+</p>
+
+<table align="center">
+  <tr>
+    <th>Home</th>
+    <th>Spend</th>
+    <th>Benefits</th>
+    <th>Cards</th>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/readme/home.png" width="180" alt="Home: spend this month, a bill due today and lounge visits ready to use"></td>
+    <td><img src="docs/assets/readme/spend.png" width="180" alt="Spend: this month's total, split by category"></td>
+    <td><img src="docs/assets/readme/benefits.png" width="180" alt="Benefits: lounge visits left, and the cards that give them"></td>
+    <td><img src="docs/assets/readme/cards.png" width="180" alt="Cards: credit and debit cards with bills, limits and lounge visits"></td>
+  </tr>
+</table>
+
+<p align="center"><sub>Screens show made-up banks, cards and amounts.</sub></p>
 
 ## What it does
 
-- Finds your cards and transactions in bank SMS. You can also add a card by hand from the catalog.
-- Tracks spend by category, balances, billing cycles and due dates.
-- Shows benefits across all your cards, such as the lounge visits you have left and the spend that unlocks them.
-- Keeps card rules current: a nightly job reads bank documents and publishes a new catalog when terms change.
+- **Finds your cards and payments** in bank SMS, across credit cards, debit cards and UPI. You can also add a card by hand.
+- **Shows where your money went,** by category, card and payment method.
+- **Keeps track of bills,** with balances, billing cycles and due dates for each card.
+- **Adds up your benefits** across all your cards, such as the lounge visits you have left and the spend that unlocks more.
+- **Keeps card rules current.** A nightly job reads bank documents and publishes a new card catalog when terms change.
 
 ## Privacy
 
-- **SMS is processed on your phone.** Only messages from known bank senders are read further and stored, in an encrypted database.
-- **One case sends message text out.** If the app cannot read a bank message, even with the on-device model where your phone has one, it can ask the server for a parsing template. It first replaces amounts, numbers, dates, names and similar details with placeholders, shows you the result, and sends it only if you approve.
-- **What is sent:** that scrubbed text, the bank's sender ID and a hint about the type of message. The server passes the text to an AI model through [OpenRouter](https://openrouter.ai) and keeps it with the resulting template.
-- **Check the preview.** Pattern-based scrubbing catches numbers and dates well but can miss a name.
-- **No accounts.** The server is built to store no personal data, and does not log request bodies or client addresses.
-- **Card rules are signed.** The app downloads a public card catalog and installs it only if its signature verifies.
+**Your SMS is processed on your phone.** Only messages from known bank senders are read further and stored, in an encrypted database. There are no accounts.
+
+**Message text leaves the phone in one case, and only if you approve it.** When the app cannot read a bank message, even with the on-device model where your phone has one, it can ask the server for a template that can:
+
+1. The app replaces amounts, numbers, dates, names and similar details with placeholders.
+2. It shows you the result. Check it: scrubbing catches numbers and dates well, but can miss a name.
+3. If you approve, it sends that text, the bank's sender ID and a hint about the type of message.
+
+**On the server:**
+
+- The scrubbed text goes to an AI model through [OpenRouter](https://openrouter.ai), and is kept with the resulting template.
+- The server is built to store no personal data, and does not log request bodies or client addresses.
+- The card catalog is public and signed. The app installs it only if the signature verifies.
 
 The exact rules for what may be uploaded are in [docs/specs/scrub-check.md](docs/specs/scrub-check.md).
 
+## Install
+
+Download a signed APK from the [Releases](https://github.com/thecodepapaya/cardmaxxing/releases) page and open it on your phone. Pick the file ending in `arm64-v8a.apk` for almost any current phone, or `universal.apk` if you are not sure.
+
+Card rules are extracted automatically from bank documents, so confirm with your bank before relying on them.
+
 ## How it is built
+
+```mermaid
+flowchart LR
+    docs[Bank documents] --> scraper[Nightly scraper]
+    scraper -->|signed catalog| db[(Postgres)]
+    db <--> api[API]
+    api -->|catalog, SMS templates| phone[Android app]
+    phone -->|scrubbed text, if approved| api
+```
 
 | Part | What it is |
 |---|---|
-| [`app/`](app/) | Android app in Kotlin and Jetpack Compose (Android 8.0 and later) |
+| [`app/`](app/) | Android app in Kotlin and Jetpack Compose |
 | [`api/`](api/) | Go service: serves the signed catalog and SMS templates, and an internal review page |
 | [`scraper/`](scraper/) | Python pipeline, run nightly: fetches bank documents, extracts cited facts, builds and signs the catalog |
 | [`db/`](db/) | Postgres migrations and seed data |
 | [`deploy/`](deploy/) | Docker Compose stack and scripts for a single VM |
 
-## Quick start for developers
+## Build it yourself
 
-You need:
+You need Docker and Android Studio. The tests also need Go and [uv](https://docs.astral.sh/uv/). If the JDK or an Android SDK package is missing, the script says which version to install.
 
-- Docker
-- Go 1.27
-- [uv](https://docs.astral.sh/uv/) (Python 3.15)
-- Android Studio (its bundled JDK 25), with SDK platform 37.2 and build-tools 36.1.0
-
-Start an Android emulator, then:
+Start an Android emulator, then run from the repository root:
 
 ```sh
 dev/dev.sh all    # API and database in Docker, one scraper run, build and open the app
@@ -49,16 +94,12 @@ dev/dev.sh stop   # stop the backend and keep its database
 make test         # API, scraper and app tests
 ```
 
-The dev stack uses a fake model and made-up bank documents, so it needs no API keys. In VS Code, F5 does the same as `dev/dev.sh all`. `make help` lists the other targets.
-
-More: [dev/README.md](dev/README.md) for the local stack, [app/README.md](app/README.md) for app builds, signing and release settings.
-
-## Install
-
-Signed APKs are on the [Releases](https://github.com/thecodepapaya/cardmaxxing/releases) page. Card rules are extracted automatically from bank documents, so confirm with your bank before relying on them.
+The dev stack uses a fake model and made-up bank documents, so it needs no API keys. In VS Code, the "Everything" launch configuration does the same as `dev/dev.sh all`. `make help` lists the other targets.
 
 ## Documentation
 
+- [Local development](dev/README.md): the dev stack and its commands
+- [Android app](app/README.md): builds, signing and release settings
 - [Architecture](docs/notes/architecture.md): design and reasons
 - [Specs](docs/specs/): the contracts between the components
 - [Deployment](deploy/README.md): running your own server
