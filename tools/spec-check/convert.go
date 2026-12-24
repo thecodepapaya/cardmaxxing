@@ -29,7 +29,7 @@ func CanonicalText(s string) string {
 
 var (
 	senderPrefixRe = regexp.MustCompile(`^[A-Z0-9]{2}-(.+)$`)
-	senderSuffixRe = regexp.MustCompile(`^(.+)-[STPG]$`)
+	senderSuffixRe = regexp.MustCompile(`^(.+)-[A-Z]$`)
 	senderOKRe     = regexp.MustCompile(`^[A-Z0-9]{2,20}$`)
 )
 
@@ -45,9 +45,11 @@ func NormalizeSender(raw string) string {
 	if m := senderPrefixRe.FindStringSubmatch(s); m != nil {
 		s = m[1]
 	}
+	// Step 3 drops any single category letter; step 4 removes inner hyphens.
 	if m := senderSuffixRe.FindStringSubmatch(s); m != nil {
 		s = m[1]
 	}
+	s = strings.ReplaceAll(s, "-", "")
 	if !senderOKRe.MatchString(s) {
 		return ""
 	}
@@ -57,8 +59,8 @@ func NormalizeSender(raw string) string {
 var (
 	amountRe  = regexp.MustCompile(`^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{2,3})+)(?:\.[0-9]{1,2})?$`)
 	integerRe = regexp.MustCompile(`^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{2,3})+)$`)
-	last4Re   = regexp.MustCompile(`^[0-9]{4}$`)
-	acctRe    = regexp.MustCompile(`^[0-9]{3,6}$`)
+	last4Re   = regexp.MustCompile(`^[0-9]{4,8}$`)
+	acctRe    = regexp.MustCompile(`^[0-9]{3,18}$`)
 	refRe     = regexp.MustCompile(`^[A-Za-z0-9]{4,40}$`)
 	vpaRe     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,255}@[A-Za-z][A-Za-z0-9.]{1,63}$`)
 	alpha3Re  = regexp.MustCompile(`^[A-Za-z]{3}$`)
@@ -137,10 +139,15 @@ func Convert(field string, f TemplateField, text string, start, end int, recv ti
 		if !last4Re.MatchString(raw) {
 			return nil, false, fmt.Errorf("bad last4")
 		}
-		return raw, false, nil
+		// The last 4 of the printed run (7.1); isolation covered the whole run.
+		return raw[len(raw)-4:], false, nil
 	case "account_suffix":
 		if !acctRe.MatchString(raw) {
 			return nil, false, fmt.Errorf("bad account suffix")
+		}
+		// 3 to 6 digits as printed, else the last 4 of the run (7.1).
+		if len(raw) > 6 {
+			raw = raw[len(raw)-4:]
 		}
 		return raw, false, nil
 	case "ref":

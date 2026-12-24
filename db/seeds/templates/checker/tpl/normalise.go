@@ -7,12 +7,13 @@ import (
 
 var (
 	senderPrefix = regexp.MustCompile(`^[A-Z0-9]{2}-(.+)$`)
-	senderSuffix = regexp.MustCompile(`^(.+)-[STPG]$`)
+	senderSuffix = regexp.MustCompile(`^(.+)-[A-Z]$`)
 	senderValid  = regexp.MustCompile(`^[A-Z0-9]{2,20}$`)
 )
 
-// NormaliseSender implements template-format.md 5.1. ok is false when the
-// sender is invalid.
+// NormaliseSender implements template-format.md 5.1: any single suffix letter
+// is dropped as the category, then inner hyphens. ok is false when the sender
+// is invalid.
 func NormaliseSender(raw string) (string, bool) {
 	s := strings.Trim(raw, " \t")
 	s = asciiUpper(s)
@@ -22,6 +23,7 @@ func NormaliseSender(raw string) (string, bool) {
 	if m := senderSuffix.FindStringSubmatch(s); m != nil {
 		s = m[1]
 	}
+	s = strings.ReplaceAll(s, "-", "") // step 4: inner hyphens
 	if !senderValid.MatchString(s) {
 		return "", false
 	}

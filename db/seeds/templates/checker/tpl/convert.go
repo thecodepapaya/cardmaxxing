@@ -13,8 +13,8 @@ import (
 var (
 	amountRe   = regexp.MustCompile(`^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{2,3})+)(?:\.[0-9]{1,2})?$`)
 	integerRe  = regexp.MustCompile(`^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{2,3})+)$`)
-	last4Re    = regexp.MustCompile(`^[0-9]{4}$`)
-	acctRe     = regexp.MustCompile(`^[0-9]{3,6}$`)
+	last4Re    = regexp.MustCompile(`^[0-9]{4,8}$`)
+	acctRe     = regexp.MustCompile(`^[0-9]{3,18}$`)
 	refRe      = regexp.MustCompile(`^[A-Za-z0-9]{4,40}$`)
 	vpaRe      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,255}@[A-Za-z][A-Za-z0-9.]{1,63}$`)
 	currencyRe = regexp.MustCompile(`^[A-Za-z]{3}$`)
@@ -73,12 +73,15 @@ func Convert(field string, spec FieldSpec, raw string, received time.Time) (any,
 		return strconv.ParseInt(digits, 10, 64)
 	case TypeLast4:
 		if !last4Re.MatchString(raw) {
-			return nil, errors.New("not 4 digits")
+			return nil, errors.New("not 4 to 8 digits")
 		}
-		return raw, nil
+		return raw[len(raw)-4:], nil // the last 4 of the printed run
 	case TypeAccountSuffix:
 		if !acctRe.MatchString(raw) {
-			return nil, errors.New("not 3 to 6 digits")
+			return nil, errors.New("not 3 to 18 digits")
+		}
+		if len(raw) > 6 {
+			raw = raw[len(raw)-4:] // a longer run gives its last 4
 		}
 		return raw, nil
 	case TypeRef:

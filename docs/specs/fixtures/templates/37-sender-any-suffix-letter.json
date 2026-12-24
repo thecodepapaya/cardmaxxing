@@ -1,0 +1,65 @@
+{
+  "fixture_format": 1,
+  "name": "37-sender-any-suffix-letter",
+  "description": "The header carries a category letter outside S, T, P and G, in lower case. Step 3 of 5.1 drops any single letter, so the sender normalises to NWBANK and the template applies. The bank is invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "nwbank-cc-spend-v1",
+      "version": 1037,
+      "senders": [
+        "NWBANK"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) spent on Northwind Bank Card ending (?<card>[0-9]{4}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\\.",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        }
+      },
+      "priority": 100,
+      "status": "active",
+      "origin": "curated",
+      "description": "Invented bank: credit card spend."
+    }
+  ],
+  "sender": "ad-nwbank-x",
+  "received_at": "2026-12-21T14:32:30+05:30",
+  "sms": "Rs.1,250.00 spent on Northwind Bank Card ending 4321 at ACME STORE on 21-12-2026. Not you? Call 18000000002",
+  "expected": {
+    "canonical_text": "Rs.1,250.00 spent on Northwind Bank Card ending 4321 at ACME STORE on 21-12-2026. Not you? Call 18000000002",
+    "normalized_sender": "NWBANK",
+    "attempts": [
+      {
+        "template_id": "nwbank-cc-spend-v1",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "nwbank-cc-spend-v1",
+      "template_version": 1037,
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 125000,
+        "card_last4": "4321",
+        "merchant": "ACME STORE",
+        "txn_date": "2026-12-21"
+      }
+    }
+  }
+}

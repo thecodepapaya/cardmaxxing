@@ -153,12 +153,18 @@ func TestIntegerAndIdentifierConversion(t *testing.T) {
 		{tLast4, "4321", "4321"},
 		{tLast4, "0007", "0007"}, // leading zeros are kept: it is a string
 		{tLast4, "432", nil},
-		{tLast4, "43210", nil},
+		{tLast4, "54321", "4321"},    // a longer printed ending gives its last 4
+		{tLast4, "12345678", "5678"}, // 8 digits is the longest run read as a card ending
+		{tLast4, "123456789", nil},
 		{tLast4, "43a1", nil},
 		{tAccountSuffix, "778", "778"},
 		{tAccountSuffix, "556677", "556677"},
 		{tAccountSuffix, "77", nil},
-		{tAccountSuffix, "5566778", nil},
+		{tAccountSuffix, "5566778", "6778"}, // 7 digits or more: the last 4
+		{tAccountSuffix, "00015566", "5566"},
+		{tAccountSuffix, "123456789012345678", "5678"}, // 18 digits
+		{tAccountSuffix, "1234567890123456789", nil},
+		{tAccountSuffix, "55a6", nil},
 		{tRef, "AB12", "AB12"},
 		{tRef, "abc", nil},
 		{tRef, strings.Repeat("Z", 40), strings.Repeat("Z", 40)},

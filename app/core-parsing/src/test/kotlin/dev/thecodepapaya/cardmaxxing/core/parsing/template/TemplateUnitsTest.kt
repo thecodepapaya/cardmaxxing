@@ -34,7 +34,7 @@ class TemplateUnitsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["+919000000001", "A", "AD-", "HDFC BANK", "AD-HDFCBANKLONGSENDERNAME1-S"])
+    @ValueSource(strings = ["+919000000001", "A", "AD-S", "HDFC BANK", "AD-HDFCBANKLONGSENDERNAME1-S"])
     fun `invalid senders`(raw: String) {
         assertNull(Normalization.senderId(raw))
     }
@@ -139,7 +139,8 @@ class TemplateUnitsTest {
         assertEquals(Conversion.Absent, conv(FieldType.TEXT, "  "))
         assertTrue(conv(FieldType.TEXT, "x".repeat(121)) is Conversion.Failed)
         assertEquals(Conversion.Value(FieldValue.Integer(2400)), conv(FieldType.INTEGER, "2,400"))
-        assertTrue(conv(FieldType.LAST4, "12345") is Conversion.Failed)
+        assertEquals(Conversion.Value(FieldValue.Text("2345")), conv(FieldType.LAST4, "12345"))
+        assertTrue(conv(FieldType.LAST4, "123456789") is Conversion.Failed)
         assertTrue(conv(FieldType.ACCOUNT_SUFFIX, "12") is Conversion.Failed)
         assertTrue(conv(FieldType.REF, "AB1") is Conversion.Failed)
     }

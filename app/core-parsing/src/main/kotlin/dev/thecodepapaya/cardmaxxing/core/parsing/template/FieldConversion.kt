@@ -52,8 +52,8 @@ object FieldConversion {
 
     private val AMOUNT = Regex("^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{2,3})+)(?:\\.[0-9]{1,2})?$")
     private val INTEGER = Regex("^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{2,3})+)$")
-    private val LAST4 = Regex("^[0-9]{4}$")
-    private val ACCOUNT_SUFFIX = Regex("^[0-9]{3,6}$")
+    private val LAST4 = Regex("^[0-9]{4,8}$")
+    private val ACCOUNT_SUFFIX = Regex("^[0-9]{3,18}$")
     private val REF = Regex("^[A-Za-z0-9]{4,40}$")
     private val VPA = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,255}@[A-Za-z][A-Za-z0-9.]{1,63}$")
     private val CURRENCY = Regex("^[A-Za-z]{3}$")
@@ -91,9 +91,9 @@ object FieldConversion {
     fun convert(type: FieldType, raw: String, format: String?, receivedAt: Instant): Conversion = when (type) {
         FieldType.AMOUNT -> amount(raw)?.let { Conversion.Value(FieldValue.Amount(it)) } ?: Conversion.Failed("bad amount")
         FieldType.INTEGER -> integer(raw)?.let { Conversion.Value(FieldValue.Integer(it)) } ?: Conversion.Failed("bad integer")
-        FieldType.LAST4 -> if (LAST4.matches(raw)) Conversion.Value(FieldValue.Text(raw)) else Conversion.Failed("bad last4")
+        FieldType.LAST4 -> last4(raw)?.let { Conversion.Value(FieldValue.Text(it)) } ?: Conversion.Failed("bad last4")
         FieldType.ACCOUNT_SUFFIX ->
-            if (ACCOUNT_SUFFIX.matches(raw)) Conversion.Value(FieldValue.Text(raw)) else Conversion.Failed("bad account suffix")
+            accountSuffix(raw)?.let { Conversion.Value(FieldValue.Text(it)) } ?: Conversion.Failed("bad account suffix")
         FieldType.REF -> if (REF.matches(raw)) Conversion.Value(FieldValue.Text(raw)) else Conversion.Failed("bad reference")
         FieldType.VPA -> if (VPA.matches(raw)) Conversion.Value(FieldValue.Text(asciiLower(raw))) else Conversion.Failed("bad vpa")
         FieldType.TEXT -> text(raw)
@@ -122,6 +122,22 @@ object FieldConversion {
             else -> frac.toLong()
         }
         return intPart.toLong() * 100 + fracValue
+    }
+
+    /**
+     * The card ending of a printed run of 4 to 8 digits: its last 4 ("91234" -> "1234"). Null for anything else.
+     * [raw] must be the whole printed run; digit isolation of that run is the caller's job.
+     */
+    fun last4(raw: String): String? = if (LAST4.matches(raw)) raw.substring(raw.length - 4) else null
+
+    /**
+     * The account ending of a printed run of 3 to 18 digits: the run itself when it has 3 to 6 digits, else its
+     * last 4 ("00012345" -> "2345"). Null for anything else. [raw] must be the whole printed run.
+     */
+    fun accountSuffix(raw: String): String? = when {
+        !ACCOUNT_SUFFIX.matches(raw) -> null
+        raw.length <= 6 -> raw
+        else -> raw.substring(raw.length - 4)
     }
 
     fun integer(raw: String): Long? {
@@ -169,6 +185,8 @@ object FieldConversion {
      * The literal-presence rule of template-format.md 8.4 for one value claimed by the on-device LLM:
      * [raw] is non-empty and occurs in [canonicalText] (exact, case-sensitive); for numeric types at least one
      * occurrence is digit-isolated; and converting [raw] gives exactly [claimed] (compared as [FieldValue.asClaimString]).
+     * For `card_last4` and `account_suffix`, [raw] is the whole printed run and [claimed] its conversion ("91234" and
+     * "1234"); a [raw] that is only part of a longer digit run has no digit-isolated occurrence and is refused.
      * Returns the converted value when accepted, else null.
      */
     fun checkLiteral(

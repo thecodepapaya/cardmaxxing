@@ -1,0 +1,87 @@
+{
+  "fixture_format": 1,
+  "name": "39-card-ending-five-digits",
+  "description": "The bank prints five digits of the card. card_last4 is the last 4 of the printed run (7.1): '54321' gives '4321'. Digit isolation applies to the whole run. The same pattern still passes rehydration, where the placeholder stands for 4 digits. The bank is invented.",
+  "templates": [
+    {
+      "format_version": 1,
+      "id": "gen-nwbank-cc-spend-5d",
+      "version": 5039,
+      "senders": [
+        "NWBANK"
+      ],
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "pattern": "^Rs\\.(?<amt>[0-9,]+(?:\\.[0-9]{1,2})?) spent on Northwind Bank Card ending (?<card>[0-9]{4,8}) at (?<merchant>.+?) on (?<date>[0-9]{2}-[0-9]{2}-[0-9]{4})\\.",
+      "fields": {
+        "amount": {
+          "group": "amt"
+        },
+        "card_last4": {
+          "group": "card"
+        },
+        "merchant": {
+          "group": "merchant"
+        },
+        "txn_date": {
+          "group": "date",
+          "format": "dd-MM-yyyy"
+        }
+      },
+      "priority": 100,
+      "status": "candidate",
+      "origin": "generated",
+      "scrubbed_sample": "Rs.{AMT} spent on Northwind Bank Card ending {CARD4} at {MERCHANT} on {DATE:dd-MM-yyyy}. Not you? Call {PHONE}"
+    }
+  ],
+  "sender": "AD-NWBANK-S",
+  "received_at": "2026-12-21T14:32:30+05:30",
+  "sms": "Rs.2,345.50 spent on Northwind Bank Card ending 54321 at ACME STORE on 21-12-2026. Not you? Call 18000000002",
+  "expected": {
+    "canonical_text": "Rs.2,345.50 spent on Northwind Bank Card ending 54321 at ACME STORE on 21-12-2026. Not you? Call 18000000002",
+    "normalized_sender": "NWBANK",
+    "attempts": [
+      {
+        "template_id": "gen-nwbank-cc-spend-5d",
+        "outcome": "matched"
+      }
+    ],
+    "match": true,
+    "result": {
+      "template_id": "gen-nwbank-cc-spend-5d",
+      "template_version": 5039,
+      "event_type": "spend",
+      "rail": "card",
+      "funding_source": "credit_card",
+      "fields": {
+        "amount": 234550,
+        "card_last4": "4321",
+        "merchant": "ACME STORE",
+        "txn_date": "2026-12-21"
+      }
+    }
+  },
+  "rehydration": [
+    {
+      "sample_set": "A",
+      "text": "Rs.1,234.56 spent on Northwind Bank Card ending 4321 at ACME STORE on 05-11-2026. Not you? Call 9000000001",
+      "expected_fields": {
+        "amount": 123456,
+        "card_last4": "4321",
+        "merchant": "ACME STORE",
+        "txn_date": "2026-11-05"
+      }
+    },
+    {
+      "sample_set": "B",
+      "text": "Rs.50 spent on Northwind Bank Card ending 9087 at Blue Kettle Cafe Pvt Ltd on 28-01-2027. Not you? Call 18000000002",
+      "expected_fields": {
+        "amount": 5000,
+        "card_last4": "9087",
+        "merchant": "Blue Kettle Cafe Pvt Ltd",
+        "txn_date": "2027-01-28"
+      }
+    }
+  ]
+}

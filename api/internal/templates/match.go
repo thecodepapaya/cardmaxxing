@@ -75,12 +75,22 @@ type MatchOutput struct {
 
 var (
 	senderPrefixRe = regexp.MustCompile(`^[A-Z0-9]{2}-(.+)$`)
-	senderSuffixRe = regexp.MustCompile(`^(.+)-[STPG]$`)
+	senderSuffixRe = regexp.MustCompile(`^(.+)-([A-Z])$`)
 	senderIDRe     = regexp.MustCompile(`^[A-Z0-9]{2,20}$`)
 )
 
 // NormalizeSender implements section 5.1; ok is false for an invalid sender.
+// The category letter is ignored here (SplitSender returns it).
 func NormalizeSender(raw string) (string, bool) {
+	id, _, ok := SplitSender(raw)
+	return id, ok
+}
+
+// SplitSender implements section 5.1 and also returns the header's category:
+// the single suffix letter the operator added (step 3), upper case, or ""
+// when there was none. Any letter is dropped, not a fixed list, and inner
+// hyphens are removed (step 4).
+func SplitSender(raw string) (id, category string, ok bool) {
 	s := strings.Trim(raw, " \t")
 	var b strings.Builder
 	for _, r := range s {
@@ -94,12 +104,13 @@ func NormalizeSender(raw string) (string, bool) {
 		s = m[1]
 	}
 	if m := senderSuffixRe.FindStringSubmatch(s); m != nil {
-		s = m[1]
+		s, category = m[1], m[2]
 	}
+	s = strings.ReplaceAll(s, "-", "")
 	if !senderIDRe.MatchString(s) {
-		return "", false
+		return "", "", false
 	}
-	return s, true
+	return s, category, true
 }
 
 // CanonicalText implements section 5.2.
@@ -245,8 +256,8 @@ func tryTemplate(t Template, text string, in MatchInput, state map[string]LocalS
 var (
 	amountRe  = regexp.MustCompile(`^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{2,3})+)(?:\.[0-9]{1,2})?$`)
 	integerRe = regexp.MustCompile(`^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{2,3})+)$`)
-	last4Re   = regexp.MustCompile(`^[0-9]{4}$`)
-	acctRe    = regexp.MustCompile(`^[0-9]{3,6}$`)
+	last4Re   = regexp.MustCompile(`^[0-9]{4,8}$`)
+	acctRe    = regexp.MustCompile(`^[0-9]{3,18}$`)
 	refRe     = regexp.MustCompile(`^[A-Za-z0-9]{4,40}$`)
 	vpaRe     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,255}@[A-Za-z][A-Za-z0-9.]{1,63}$`)
 	alpha3Re  = regexp.MustCompile(`^[A-Za-z]{3}$`)
@@ -324,13 +335,19 @@ func convert(ft fieldType, f FieldSpec, text string, start, end int, receivedAt 
 		}
 		return n, true, true
 	case tLast4:
+		// A longer printed ending (some cards print 5) is read as its last 4;
+		// digit isolation above covered the whole run.
 		if !last4Re.MatchString(raw) {
 			return nil, false, false
 		}
-		return raw, true, true
+		return raw[len(raw)-4:], true, true
 	case tAccountSuffix:
+		// 3 to 6 digits as printed; a longer run gives its last 4.
 		if !acctRe.MatchString(raw) {
 			return nil, false, false
+		}
+		if len(raw) > 6 {
+			raw = raw[len(raw)-4:]
 		}
 		return raw, true, true
 	case tRef:
