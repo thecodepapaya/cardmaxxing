@@ -91,14 +91,7 @@ func run(ctx context.Context, getenv func(string) string) error {
 			return fmt.Errorf("register %s: %w", reg.name, err)
 		}
 	}
-	health := platform.HealthHandler(pool)
-	muxes.Public.Handle("GET /healthz", health)
-	muxes.Internal.Handle("GET /healthz", health)
-	// Unknown public routes get the openapi Error body instead of plain text.
-	muxes.Public.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		platform.WriteError(w, http.StatusNotFound, platform.CodeNotFound, "no such route")
-	}))
+	registerBaseRoutes(muxes, platform.HealthHandler(pool))
 
 	if cfg.ReviewPassword == "" {
 		logger.Warn("REVIEW_PASSWORD is empty; the review listener has no password (allowed only on loopback)",
@@ -109,6 +102,22 @@ func run(ctx context.Context, getenv func(string) string) error {
 		newServer(cfg.InternalAddr, review.Protect(cfg, time.Now, muxes.Internal), logger),
 	}
 	return serve(ctx, servers, cfg.ShutdownTimeout, logger)
+}
+
+// registerBaseRoutes adds the routes that belong to no feature package.
+func registerBaseRoutes(muxes platform.Muxes, health http.Handler) {
+	muxes.Public.Handle("GET /healthz", health)
+	muxes.Internal.Handle("GET /healthz", health)
+	// A static answer on the root path only: no database call, no details.
+	muxes.Public.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		platform.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	// Unknown public routes get the openapi Error body instead of plain text.
+	muxes.Public.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		platform.WriteError(w, http.StatusNotFound, platform.CodeNotFound, "no such route")
+	}))
 }
 
 func newServer(addr string, h http.Handler, logger *slog.Logger) *http.Server {

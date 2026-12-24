@@ -32,6 +32,23 @@ tags:
   - name: templates
 
 paths:
+  /:
+    get:
+      tags: [health]
+      operationId: getRoot
+      summary: Static status; no token, no database call.
+      responses:
+        '200':
+          description: The process is serving.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status: { type: string, enum: [ok] }
+
   /healthz:
     get:
       tags: [health]
