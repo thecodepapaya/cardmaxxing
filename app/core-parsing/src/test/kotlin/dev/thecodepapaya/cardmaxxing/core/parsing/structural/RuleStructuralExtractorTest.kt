@@ -1,0 +1,571 @@
+package dev.thecodepapaya.cardmaxxing.core.parsing.structural
+
+import dev.thecodepapaya.cardmaxxing.core.model.EventType
+import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
+import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.parsing.template.FieldConversion
+import dev.thecodepapaya.cardmaxxing.core.parsing.template.FieldTypes
+import dev.thecodepapaya.cardmaxxing.core.parsing.template.LiteralExtractionGuard
+import dev.thecodepapaya.cardmaxxing.core.ports.GuardVerdict
+import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
+import java.time.Instant
+import java.time.OffsetDateTime
+import kotlin.random.Random
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+/**
+ * phone-data-model.md 8.6, row by row, on invented messages (Northwind, Tidewater, ACME STORE, Blue Kettle Cafe;
+ * the sample digits of template-format.md 9.3). No real SMS.
+ */
+class RuleStructuralExtractorTest {
+
+    private val extractor = RuleStructuralExtractor()
+    private val guard = LiteralExtractionGuard()
+    private val at: Instant = OffsetDateTime.parse("2026-11-05T09:06:00+05:30").toInstant()
+
+    private fun read(text: String, hint: EventType? = null): LlmExtraction? = extractor.extract(text, at, hint)
+
+    private fun LlmExtraction.value(name: String): String? = fields.firstOrNull { it.name == name }?.value
+    private fun LlmExtraction.raw(name: String): String? = fields.firstOrNull { it.name == name }?.raw
+    private fun LlmExtraction.names(): Set<String> = fields.map { it.name }.toSet()
+
+    private fun answered(text: String): LlmExtraction {
+        val x = read(text)
+        assertNotNull(x, text)
+        return x!!
+    }
+
+    // ------------------------------------------------------------------------------------- the six types
+
+    @Test
+    fun `spend on a credit card`() {
+        val x = answered("Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26 09:05:07. Avl limit Rs.98,765.43.")
+        assertEquals(EventType.SPEND, x.eventType)
+        assertEquals(Rail.CARD, x.rail)
+        assertEquals(FundingSource.CREDIT_CARD, x.fundingSource)
+        assertEquals("123456", x.value("amount"))
+        assertEquals("4321", x.value("card_last4"))
+        assertEquals("ACME STORE", x.value("merchant"))
+        assertEquals("2026-11-05", x.value("txn_date"))
+        assertEquals("09:05:07", x.value("txn_time"))
+        assertEquals("9876543", x.value("available_limit"))
+        assertEquals(setOf("amount", "card_last4", "merchant", "txn_date", "txn_time", "available_limit"), x.names())
+    }
+
+    @Test
+    fun `refund, also when it is said as a refund that was credited`() {
+        val a = answered("Credit card x9087: Rs.125 refunded at Blue Kettle Cafe. Total outstanding Rs.7,00,000.00.")
+        assertEquals(EventType.REFUND, a.eventType)
+        assertEquals("70000000", a.value("total_outstanding"))
+        assertEquals("Blue Kettle Cafe", a.value("merchant"))
+        val b = answered("Refund of INR 50.00 credited to credit card ending 4321.")
+        assertEquals(EventType.REFUND, b.eventType)
+        assertEquals("5000", b.value("amount"))
+        assertEquals(EventType.REFUND, answered("Rs 2,400 reversed in A/c XX5566.").eventType)
+    }
+
+    @Test
+    fun `payment received in an account and on a credit card`() {
+        val a = answered("INR 2400 credited to A/c XX5566 via NEFT from TEST USER on 05-Nov-26. UTR 600112345678. Avl bal INR 7,00,000.00.")
+        assertEquals(EventType.PAYMENT_RECEIVED, a.eventType)
+        assertEquals(Rail.BANK_TRANSFER, a.rail)
+        assertEquals(FundingSource.BANK_ACCOUNT, a.fundingSource)
+        assertEquals("5566", a.value("account_suffix"))
+        assertEquals("TEST USER", a.value("merchant"))
+        assertEquals("600112345678", a.value("txn_ref"))
+        assertEquals("70000000", a.value("available_balance"))
+        val b = answered("Payment of Rs.2,400 received on credit card XX4321.")
+        assertEquals(EventType.PAYMENT_RECEIVED, b.eventType)
+        assertEquals(Rail.CARD, b.rail)
+        assertEquals(FundingSource.CREDIT_CARD, b.fundingSource)
+    }
+
+    @Test
+    fun `statement generated needs a total due`() {
+        val x = answered("Your credit card XX4321 statement dated 16-10-26 is generated. Total due Rs.2,400, minimum due Rs.125, pay by 05-11-26.")
+        assertEquals(EventType.STATEMENT_GENERATED, x.eventType)
+        assertNull(x.rail)
+        assertEquals(FundingSource.CREDIT_CARD, x.fundingSource)
+        assertEquals("240000", x.value("total_due"))
+        assertEquals("12500", x.value("minimum_due"))
+        assertEquals("2026-11-05", x.value("due_date"))
+        assertEquals("2026-10-16", x.value("statement_date"))
+        // No digits at all is allowed for a bill.
+        val bare = answered("Statement generated for your credit card. Amount due INR 2,400.")
+        assertEquals(emptySet<String>(), bare.names() - setOf("total_due"))
+        // "statement" with no total due and no due date is nothing.
+        assertNull(read("Your credit card XX4321 statement is ready."))
+    }
+
+    @Test
+    fun `due reminder needs a due date, and a bare card on a bill is a credit card`() {
+        val x = answered("Payment for card ending 4321 is due on 28-Nov.")
+        assertEquals(EventType.DUE_REMINDER, x.eventType)
+        assertNull(x.rail)
+        assertEquals(FundingSource.CREDIT_CARD, x.fundingSource)
+        assertEquals("2026-11-28", x.value("due_date"))
+        assertEquals("4321", x.value("card_last4"))
+        val y = answered("Reminder: total due Rs 2,400 on credit card XX9087 is due on 28/11/2026. Min due Rs 125.")
+        assertEquals("240000", y.value("total_due"))
+        assertEquals("12500", y.value("minimum_due"))
+        // No date: not a reminder. No card and no credit wording: nobody's bill.
+        assertNull(read("Total due Rs 2,400 on credit card XX9087."))
+        assertNull(read("Your payment is due on 28-11-26."))
+        // A bank account has no due date (template-format.md 4, rule 4).
+        assertNull(read("Payment for A/c XX5566 is due on 28-11-26."))
+    }
+
+    @Test
+    fun `balance update needs an ending and a labelled figure and no other amount`() {
+        val a = answered("A/c XX5566: Avl bal Rs.98,765.43.")
+        assertEquals(EventType.BALANCE_UPDATE, a.eventType)
+        assertNull(a.rail)
+        assertEquals(FundingSource.BANK_ACCOUNT, a.fundingSource)
+        assertEquals("9876543", a.value("available_balance"))
+        val b = answered("Credit card XX4321: Available limit is INR 7,00,000.00.")
+        assertEquals(FundingSource.CREDIT_CARD, b.fundingSource)
+        assertEquals("70000000", b.value("available_limit"))
+        val c = answered("Debit card XX4321: Available balance Rs 500.")
+        assertEquals("4321", c.value("card_last4"))
+        assertEquals(FundingSource.BANK_ACCOUNT, c.fundingSource)
+        assertNull(read("Your available balance is Rs.98,765.43."))
+        // A total limit is a credit sign but not a field of its own.
+        assertNull(read("Credit card XX4321: credit limit Rs 5,00,000."))
+    }
+
+    // ------------------------------------------------------------------------------------- declined types
+
+    @Test
+    fun `fee, EMI, points, voucher and terms messages are left to the model`() {
+        for (text in listOf(
+            "Late payment fee of Rs.125 charged on credit card XX4321.",
+            "Annual fee of Rs.2,400 debited from credit card XX9087.",
+            "Finance charges of Rs.125 debited from credit card XX9087.",
+            "Txn of Rs.1,23,456 on credit card XX4321 converted to EMI.",
+            "Your purchase of INR 2,400 on credit card XX9087 is booked as EMI.",
+            "125 reward points credited on credit card XX4321.",
+            "Rs.50 spent on credit card XX4321 at ACME STORE. You earned 2,400 points with Rs.50 bonus.",
+            "Lounge voucher issued on credit card XX4321.",
+            "Terms of your credit card XX4321 change from 05-11-26.",
+        )) {
+            assertNull(read(text), text)
+        }
+    }
+
+    @Test
+    fun `a hint of a declined type is declined, another hint changes nothing`() {
+        val text = "Rs.50 spent on credit card XX4321 at ACME STORE."
+        for (hint in listOf(
+            EventType.FEE_CHARGED, EventType.EMI_CONVERSION, EventType.REWARD_POINTS_CREDITED,
+            EventType.LOUNGE_VOUCHER_ISSUED, EventType.TERMS_CHANGE,
+        )) {
+            assertNull(read(text, hint), hint.name)
+        }
+        // The type comes from the verb, never from the hint.
+        assertEquals(read(text), read(text, EventType.REFUND))
+        assertEquals(EventType.SPEND, read(text, EventType.BALANCE_UPDATE)!!.eventType)
+    }
+
+    // ------------------------------------------------------------------------------------- type and direction
+
+    @Test
+    fun `every out verb is a spend, every in verb a payment received`() {
+        for (verb in listOf("spent", "debited", "paid", "sent", "withdrawn", "charged")) {
+            assertEquals(EventType.SPEND, answered("Rs.50 $verb from A/c XX5566.").eventType, verb)
+        }
+        assertEquals(EventType.SPEND, answered("Purchase of Rs.50 on debit card XX4321.").eventType)
+        assertEquals(EventType.SPEND, answered("Txn of Rs.50 on credit card XX4321 at ACME STORE.").eventType)
+        assertEquals(EventType.SPEND, answered("Transaction of Rs.50 on credit card XX4321.").eventType)
+        for (verb in listOf("credited", "received", "deposited")) {
+            assertEquals(EventType.PAYMENT_RECEIVED, answered("Rs.50 $verb in A/c XX5566.").eventType, verb)
+        }
+    }
+
+    @Test
+    fun `two directions, no verb, or a verb in another sentence is null`() {
+        assertNull(read("Rs.125 debited from A/c XX5566 and credited to TEST USER."))
+        assertNull(read("Txn of Rs.125 on credit card XX4321 reversed."))
+        assertNull(read("Rs.125 on credit card XX4321 at ACME STORE."))
+        assertNull(read("Alert for credit card XX4321: Rs.125 at ACME STORE. Amount was debited."))
+        // "refund" alone names a direction but does not say it happened.
+        assertNull(read("Refund of Rs.125 on credit card XX4321."))
+    }
+
+    @Test
+    fun `failed, not-yet, code and offer messages are null`() {
+        for (text in listOf(
+            "Txn of Rs.1,234.56 on credit card XX4321 at ACME STORE declined.",
+            "Rs.1,234.56 will be debited from A/c XX5566 on 05-11-26.",
+            "Payment of Rs.2,400 from A/c XX5566 to ACME STORE initiated.",
+            "OTP for txn of Rs.1,234.56 on credit card XX4321 is 9087.",
+            "Rs.50 spent on credit card XX4321 at ACME STORE. You are pre-approved for more. Apply now.",
+        )) {
+            assertNull(read(text), text)
+        }
+        // A footer decides nothing.
+        assertNotNull(read("Rs.50 spent on credit card XX4321 at ACME STORE. Not you? Call 18000000002 to block your card."))
+    }
+
+    // ------------------------------------------------------------------------------------- amount
+
+    @Test
+    fun `amount is the one figure with no label`() {
+        val x = answered("Avl bal Rs.98,765.43 after Rs.50 debited from A/c XX5566.")
+        assertEquals("5000", x.value("amount"))
+        assertEquals("9876543", x.value("available_balance"))
+        assertNull(read("Rs.1,234.56 and Rs.50 spent on credit card XX4321 at ACME STORE."))
+        assertNull(read("Rs.50 spent on credit card XX4321 at ACME STORE. Rs.5 saved."))
+    }
+
+    @Test
+    fun `every way of writing rupees`() {
+        for ((written, paise) in listOf(
+            "Rs.125" to "12500", "Rs 125" to "12500", "Rs. 1,23,456" to "12345600", "INR 2400.00" to "240000",
+            "INR50.5" to "5050", "₹700,000.00" to "70000000", "₹ 50" to "5000", "2400 INR" to "240000", "50INR" to "5000",
+        )) {
+            assertEquals(paise, answered("$written spent on credit card XX4321.").value("amount"), written)
+        }
+    }
+
+    @Test
+    fun `a foreign currency is null, also beside a rupee figure`() {
+        assertNull(read("USD 50 spent on credit card XX4321 at ACME STORE."))
+        assertNull(read("USD 50 spent on credit card XX4321 at ACME STORE. Avl limit Rs.98,765.43."))
+        assertNull(read("Rs.4,150 (USD 50) spent on credit card XX4321 at ACME STORE."))
+    }
+
+    // ------------------------------------------------------------------------------------- instrument
+
+    @Test
+    fun `masked endings and their kinds`() {
+        for (tail in listOf("XX4321", "x4321", "*4321", "**4321", "ending 4321", "ending with 4321", "ending in 4321", "..4321")) {
+            assertEquals("4321", answered("Rs.50 spent on credit card $tail.").value("card_last4"), tail)
+        }
+        for ((tail, value) in listOf("XX778" to "778", "no. XXXXXXXX5566" to "5566", "XX600112345678" to "5678", "*556677" to "556677")) {
+            assertEquals(value, answered("Rs.50 debited from A/c $tail.").value("account_suffix"), tail)
+        }
+    }
+
+    @Test
+    fun `a five-digit card ending gives the last four with the whole run as raw`() {
+        val x = answered("Rs.50 spent on credit card ending 12345 at ACME STORE.")
+        assertEquals("2345", x.value("card_last4"))
+        assertEquals("12345", x.raw("card_last4"))
+        val y = answered("Rs.50 debited from A/c XX600112345678.")
+        assertEquals("5678", y.value("account_suffix"))
+        assertEquals("600112345678", y.raw("account_suffix"))
+    }
+
+    @Test
+    fun `two endings, no ending or an ending of unknown kind is null`() {
+        assertNull(read("Rs.2,400 sent from A/c XX5566 to A/c XX778."))
+        assertNull(read("Rs.500 spent on your credit card at ACME STORE."))
+        assertNull(read("Rs.500 credited to your A/c from TEST USER."))
+        // A card ending has four to eight digits.
+        assertNull(read("Rs.50 spent on credit card XX778."))
+        // The same ending twice is one ending.
+        assertNotNull(read("Credit card XX4321: Rs.50 spent on card XX4321."))
+    }
+
+    // ------------------------------------------------------------------------------------- funding source
+
+    @Test
+    fun `funding source needs exactly one side's sign`() {
+        assertNull(read("Rs.50 spent on card XX4321 at ACME STORE."))
+        assertNull(read("Rs.50 spent on credit card XX4321 at ACME STORE. Avl bal Rs.98,765.43."))
+        assertNull(read("Rs.50 paid from A/c XX5566 towards your credit card."))
+        assertEquals(FundingSource.CREDIT_CARD, answered("Rs.50 spent on card XX4321. Avl limit Rs.9,000.").fundingSource)
+        assertEquals(FundingSource.CREDIT_CARD, answered("Rs.50 spent on card XX4321. Total outstanding Rs.9,000.").fundingSource)
+        assertEquals(FundingSource.BANK_ACCOUNT, answered("Rs.50 spent on card XX4321. Avl bal Rs.9,000.").fundingSource)
+        assertEquals(FundingSource.BANK_ACCOUNT, answered("Rs.50 spent on debit card XX4321.").fundingSource)
+        assertEquals(FundingSource.BANK_ACCOUNT, answered("Rs.50 spent on savings card XX4321.").fundingSource)
+        // A sign counts only where the money or the ending is.
+        assertEquals(
+            FundingSource.CREDIT_CARD,
+            answered("Rs.50 spent on credit card XX4321. Not you? Call us to block your account.").fundingSource,
+        )
+    }
+
+    @Test
+    fun `an unlabelled available figure follows the funding source`() {
+        assertEquals("900000", answered("Rs.50 spent on credit card XX4321. Available Rs.9,000.").value("available_limit"))
+        assertEquals("900000", answered("Rs.50 debited from A/c XX5566. Avl Rs.9,000.").value("available_balance"))
+    }
+
+    // ------------------------------------------------------------------------------------- rail
+
+    @Test
+    fun `rail by wording`() {
+        assertEquals(Rail.UPI, answered("Rs.50 debited from A/c XX5566 via UPI.").rail)
+        assertEquals(Rail.UPI, answered("Rs.50 debited from A/c XX5566 to merchant01@ybl.").rail)
+        assertEquals(Rail.UPI, answered("Rs.50 debited from A/c XX5566. UPI Ref 600112345678.").rail)
+        assertEquals(Rail.UPI, answered("Rs.50 spent on credit card XX4321 via UPI.").rail)
+        for (word in listOf("NEFT", "IMPS", "RTGS")) {
+            assertEquals(Rail.BANK_TRANSFER, answered("Rs.50 sent from A/c XX5566 via $word.").rail, word)
+        }
+        assertEquals(Rail.ATM, answered("Rs.500 withdrawn from A/c XX5566 at ATM.").rail)
+        assertEquals(Rail.ATM, answered("Cash withdrawal of Rs.500 debited from A/c XX5566.").rail)
+        assertEquals(Rail.ATM, answered("Rs.500 withdrawn using debit card XX4321 via ATM.").rail)
+        // ATM is for a spend from a bank account only; a card ending is then the rail.
+        assertEquals(Rail.CARD, answered("Rs.500 withdrawn using credit card XX4321 via ATM.").rail)
+        assertEquals(Rail.CARD, answered("Rs.50 spent on debit card XX4321.").rail)
+        assertEquals(Rail.OTHER, answered("Rs.50 debited from A/c XX5566.").rail)
+        assertNull(read("Rs.50 sent from A/c XX5566 via IMPS. UPI Ref 600112345678."))
+        // A footer about a UPI PIN is not a rail.
+        assertEquals(Rail.OTHER, answered("Rs.50 debited from A/c XX5566. Never share your UPI PIN.").rail)
+    }
+
+    // ------------------------------------------------------------------------------------- merchant, vpa, refs
+
+    @Test
+    fun `merchant after each cue, up to each stop`() {
+        for (cue in listOf("at", "to", "towards", "for")) {
+            assertEquals("ACME STORE", answered("Rs.50 debited from A/c XX5566 $cue ACME STORE.").value("merchant"), cue)
+        }
+        for (cue in listOf("from", "by")) {
+            assertEquals("Sample Person", answered("Rs.50 credited to A/c XX5566 $cue Sample Person.").value("merchant"), cue)
+        }
+        for (rest in listOf(" on 05-11-26", " Ref 600112345678", " UPI Ref 600112345678", " Avl bal Rs.900", " Bal Rs.900", "", " via NEFT")) {
+            val text = "Rs.50 debited from A/c XX5566 to Blue Kettle Cafe Pvt Ltd$rest."
+            assertEquals("Blue Kettle Cafe Pvt Ltd", answered(text).value("merchant"), text)
+        }
+        assertEquals("Blue Kettle Cafe", answered("Spent at Blue Kettle Cafe on 05-11-26 on credit card XX4321: Rs 50.").value("merchant"))
+        assertEquals("TEST USER", answered("Credited by TEST USER on 05-11-26 to A/c XX5566: Rs.50.").value("merchant"))
+    }
+
+    @Test
+    fun `merchant is left out when no phrase or more than one could be it`() {
+        fun merchantOf(text: String) = answered(text).value("merchant")
+        assertNull(merchantOf("Rs.50 spent on credit card XX4321."))
+        assertNull(merchantOf("Rs.50 debited from A/c XX5566 to 9000000001."))
+        assertNull(merchantOf("Rs.50 paid from A/c XX5566 to ACME STORE for Blue Kettle Cafe."))
+        assertNull(merchantOf("Rs.50 debited from A/c XX5566 for your payment."))
+        assertNull(merchantOf("Rs.50 credited to A/c XX5566 by NEFT."))
+        assertNull(merchantOf("Rs.50 debited from A/c XX5566 to merchant01@ybl."))
+        assertNull(merchantOf("Rs.50 debited from A/c XX5566 to " + "A".repeat(121) + "."))
+        // The cue before the instrument is not the merchant's.
+        assertEquals("ACME STORE", merchantOf("Rs.50 debited to credit card XX4321 at ACME STORE."))
+    }
+
+    @Test
+    fun `vpa and references`() {
+        val x = answered("Rs.50 paid from A/c XX5566 via UPI (VPA Sample.Payee-2@oksbi) to ACME STORE. RRN 600112345678.")
+        assertEquals("sample.payee-2@oksbi", x.value("vpa"))
+        assertEquals("Sample.Payee-2@oksbi", x.raw("vpa"))
+        assertEquals("600112345678", x.value("upi_ref"))
+        assertEquals("ACME STORE", x.value("merchant"))
+        for (label in listOf("Ref", "Ref No", "Ref no.", "RRN", "UTR", "Txn ID", "Ref:")) {
+            assertEquals("700298765431", answered("Rs.50 sent from A/c XX5566 via IMPS. $label 700298765431.").value("txn_ref"), label)
+        }
+        // Two references, or an email address, give nothing.
+        assertNull(answered("Rs.50 sent from A/c XX5566 via IMPS. Ref 700298765431. UTR 600112345678.").value("txn_ref"))
+        val mail = answered("Rs.50 debited from A/c XX5566, write to care@northwind.example for help.")
+        assertNull(mail.value("vpa"))
+        assertEquals(Rail.OTHER, mail.rail)
+    }
+
+    // ------------------------------------------------------------------------------------- date and time
+
+    @Test
+    fun `every date format the guard also reads`() {
+        val formats = mapOf(
+            "dd-MM-yy" to "05-11-26", "dd-MM-yyyy" to "05-11-2026", "dd/MM/yy" to "05/11/26", "dd/MM/yyyy" to "05/11/2026",
+            "dd-MMM-yy" to "05-Nov-26", "dd-MMM-yyyy" to "05-NOV-2026", "dd MMM yyyy" to "05 Nov 2026", "dd MMM yy" to "05 Nov 26",
+            "ddMMMyy" to "05Nov26", "ddMMMyyyy" to "05Nov2026", "yyyy-MM-dd" to "2026-11-05", "dd.MM.yy" to "05.11.26",
+            "dd.MM.yyyy" to "05.11.2026", "dd MMM" to "05 Nov", "dd-MMM" to "05-Nov",
+        )
+        assertEquals(RuleStructuralExtractor.DATE_FORMATS.toSet(), formats.keys)
+        for ((format, written) in formats) {
+            val x = answered("Rs.50 spent on credit card XX4321 at ACME STORE on $written.")
+            assertEquals("ACME STORE", x.value("merchant"), format)
+            // The guard, not the extractor, has the last word on a date (see the fixture test for the two it lacks).
+            if (format in FieldConversion.COMMON_DATE_FORMATS) {
+                assertEquals("2026-11-05", x.value("txn_date"), format)
+                assertEquals(written, x.raw("txn_date"), format)
+            } else {
+                assertNull(x.value("txn_date"), "$format is now read by the guard: expect the date here")
+            }
+        }
+    }
+
+    @Test
+    fun `a date with no year takes the year nearest to the day of receipt`() {
+        val january: Instant = OffsetDateTime.parse("2027-01-02T09:00:00+05:30").toInstant()
+        val x = extractor.extract("Rs.50 spent on credit card XX4321 on 30-Dec.", january, null)!!
+        assertEquals("2026-12-30", x.value("txn_date"))
+    }
+
+    @Test
+    fun `every time format`() {
+        for ((written, value) in listOf("21:47:30" to "21:47:30", "21:47" to "21:47:00", "09:47 PM" to "21:47:00", "09:47:30 pm" to "21:47:30")) {
+            val x = answered("Rs.50 spent on credit card XX4321 on 05-11-26 $written at ACME STORE.")
+            assertEquals(value, x.value("txn_time"), written)
+            assertEquals("2026-11-05", x.value("txn_date"), written)
+        }
+        // "05 Nov 21:47" is a day and a time, not the year 2021.
+        val x = answered("Rs.50 spent on credit card XX4321 on 05 Nov 21:47.")
+        assertEquals("2026-11-05", x.value("txn_date"))
+        assertEquals("21:47:00", x.value("txn_time"))
+    }
+
+    @Test
+    fun `two dates in the main sentence leave date and time out`() {
+        val x = answered("Rs.50 spent on credit card XX4321 on 05-11-26 21:47, posted on 06-11-26.")
+        assertNull(x.value("txn_date"))
+        assertNull(x.value("txn_time"))
+        // A date in another sentence is not the transaction's.
+        assertNull(answered("Rs.50 spent on credit card XX4321. Offer ends 30-11-26.").value("txn_date"))
+        // An impossible date is not a date.
+        assertNull(answered("Rs.50 spent on credit card XX4321 on 31-04-26.").value("txn_date"))
+    }
+
+    // ------------------------------------------------------------------------------------- balances and bills
+
+    @Test
+    fun `a label twice with different figures gives no field`() {
+        val x = answered("Rs.50 debited from A/c XX5566. Avl bal Rs.900. Closing bal Rs.800.")
+        assertNull(x.value("available_balance"))
+        val y = answered("Rs.50 debited from A/c XX5566. Avl bal Rs.900. Bal Rs.900.")
+        assertEquals("90000", y.value("available_balance"))
+    }
+
+    @Test
+    fun `a bill beside a payment is null`() {
+        assertNull(read("Rs.50 received on credit card XX4321. Total due Rs.2,400."))
+        assertNull(read("Statement generated for credit card XX4321. Total due Rs.2,400. Last payment of Rs.50 received."))
+        assertNull(read("Total due Rs.2,400 on credit card XX4321 paid. Due on 05-11-26."))
+        // "if already paid" in a sentence with no figure is the usual footer.
+        assertNotNull(read("Total due Rs.2,400 on credit card XX4321 is due on 28-11-26. Ignore if already paid."))
+    }
+
+    // ------------------------------------------------------------------------------------- the guard
+
+    private val samples = listOf(
+        "Rs.1,234.56 spent on credit card XX4321 at ACME STORE on 05-11-26 09:05:07. Avl limit Rs.98,765.43.",
+        "INR 2400 credited to A/c XX5566 via NEFT from TEST USER on 05-Nov-26. UTR 600112345678. Avl bal INR 7,00,000.00.",
+        "Rs.50 paid from A/c XX5566 via UPI (VPA sample.payee-2@oksbi) to ACME STORE. RRN 600112345678.",
+        "Your credit card XX4321 statement dated 16-10-26 is generated. Total due Rs.2,400, minimum due Rs.125, pay by 05-11-26.",
+        "Payment for card ending 12345 is due on 28-Nov.",
+        "A/c XX600112345678: Avl bal Rs.98,765.43.",
+        "Rs.500 withdrawn using debit card ending 65431 via ATM on 05Nov26. Bal Rs.900.",
+        "Refund of INR 50.00 credited to credit card ending 4321.",
+    )
+
+    private fun assertPassesGuard(text: String, x: LlmExtraction) {
+        val verdict = guard.check(text, at, x)
+        assertTrue(verdict is GuardVerdict.Accepted, "$text: $verdict")
+        verdict as GuardVerdict.Accepted
+        assertEquals(emptyList<String>(), verdict.droppedFields, text)
+        assertEquals(x.fields.size, x.fields.map { it.name }.toSet().size, "a field twice in $text")
+        for (f in x.fields) {
+            assertTrue(f.raw.isNotEmpty() && text.contains(f.raw), "$text: ${f.name} raw '${f.raw}' is not in the text")
+            if (FieldConversion.needsIsolation(FieldTypes.typeOf(f.name)!!)) {
+                val isolated = generateSequence(text.indexOf(f.raw)) { text.indexOf(f.raw, it + 1) }.takeWhile { it >= 0 }
+                    .any { FieldConversion.isDigitIsolated(text, it, it + f.raw.length) }
+                assertTrue(isolated, "$text: ${f.name} raw '${f.raw}' is cut from a longer number")
+            }
+        }
+        assertTrue(FieldTypes.requirementsMet(x.eventType, x.fields.map { it.name }.toSet()), text)
+        val moneyMove = x.eventType in setOf(EventType.SPEND, EventType.REFUND, EventType.PAYMENT_RECEIVED)
+        assertEquals(moneyMove, x.rail != null, text)
+    }
+
+    @Test
+    fun `every claim is a literal substring and passes the guard unchanged`() {
+        for (text in samples) assertPassesGuard(text, answered(text))
+    }
+
+    @Test
+    fun `a number cut from a longer one is never returned`() {
+        // "4321" here is the end of a longer digit run with no mask before it: not an ending.
+        assertNull(read("Rs.50 spent on credit card 98764321."))
+        assertNull(read("Rs.50 spent on credit card XX4321.50 at ACME STORE.")?.value("card_last4"))
+    }
+
+    /**
+     * Property, fixed seed: whatever the text, the extractor does not throw, and anything it returns passes the
+     * guard with no field dropped, every raw a literal substring, every digit value digit-isolated.
+     */
+    @Test
+    fun `fuzz - never throws, and the guard never rejects or trims an answer`() {
+        val random = Random(20261225)
+        val words = listOf(
+            "Rs.", "Rs", "INR", "₹", "USD", "50", "125", "2,400", "1,23,456.78", "98,765.43", "7,00,000.00", "0", "4321",
+            "spent", "debited", "paid", "sent", "withdrawn", "purchase", "txn of", "credited", "received", "refunded",
+            "reversed", "refund", "charged", "declined", "failed", "will be", "initiated", "on", "at", "to", "towards",
+            "for", "from", "by", "in", "via", "using", "credit card", "debit card", "card", "A/c", "account", "a/c no.",
+            "XX4321", "x9087", "*5566", "**778", "ending 4321", "ending with 12345", "XXXXXXXX5566", "..4321",
+            "XX600112345678", "Avl bal", "Bal", "Avl limit", "Available limit", "Total outstanding", "Total due",
+            "Amount due", "Min due", "Minimum due", "Available", "statement", "generated", "dated", "due on", "due by",
+            "pay by", "due date", "is", "your", "ACME STORE", "Blue Kettle Cafe Pvt Ltd", "TEST USER", "Sample Person",
+            "UPI", "NEFT", "IMPS", "ATM", "Ref", "Ref No", "RRN", "UTR", "600112345678", "700298765431", "merchant01@ybl",
+            "sample.payee-2@oksbi", "05-11-26", "05/11/2026", "05-Nov-26", "05 Nov 2026", "05Nov26", "2026-11-05",
+            "05.11.26", "05 Nov", "05-Nov", "31-02-26", "21:47:30", "09:05", "09:05 AM", "25:99", "fee", "EMI", "points",
+            "OTP", "Not you?", "Call 18000000002", "Never share your OTP", "pre-approved", ".", ". ", ":", ",", "(", ")",
+            "!", "?", "-", "/", "@", "•", "…", "\u00A0", "😀", "é", "",
+        )
+        val skeletons = samples + listOf(
+            "Rs.50 spent on credit card XX4321 at ACME STORE on 05 Nov 2026. Total outstanding Rs.900.",
+            "A/c XX778: INR 125 debited via IMPS to TEST USER on 05/11/2026 21:47 Ref No 700298765431 Bal INR 900.",
+            "Credited by Sample Person on 05.11.26 09:05 AM to A/c no. XXXXXXXX5566 via UPI: ₹ 2,400. UPI Ref 600112345678.",
+            "Reminder: total due Rs 2,400 on card **9087 is due on 28-Nov. Min due Rs 125.",
+            "Credit card x9087: Available limit Rs.7,00,000.00.",
+        )
+        var answers = 0
+        repeat(40_000) { i ->
+            val noise = buildString {
+                repeat(random.nextInt(0, 22)) {
+                    append(words[random.nextInt(words.size)])
+                    when (random.nextInt(10)) {
+                        0 -> Unit
+                        1 -> append(random.nextInt(0x20, 0x250).toChar())
+                        else -> append(' ')
+                    }
+                }
+            }
+            // Half the texts are pure noise; the other half are an alert's skeleton with a few words dropped in,
+            // so that near-misses of a real answer are tried too.
+            val text = if (i % 2 == 0) {
+                noise
+            } else {
+                val parts = skeletons[random.nextInt(skeletons.size)].split(' ').toMutableList()
+                repeat(random.nextInt(0, 4)) { parts.add(random.nextInt(parts.size + 1), words[random.nextInt(words.size)]) }
+                if (random.nextInt(6) == 0) parts.removeAt(random.nextInt(parts.size))
+                parts.joinToString(" ")
+            }
+            val hint = if (random.nextInt(8) == 0) EventType.entries[random.nextInt(EventType.entries.size)] else null
+            val x = try {
+                extractor.extract(text, at, hint)
+            } catch (e: Throwable) {
+                throw AssertionError("case $i threw on: $text", e)
+            }
+            if (x != null) {
+                answers++
+                assertPassesGuard(text, x)
+            }
+        }
+        // The generator must actually reach the extractor's answers, or the property proves nothing.
+        println("structural fuzz: $answers answers in 40,000 texts")
+        assertTrue(answers > 2000, "only $answers answers in 40,000 texts")
+    }
+
+    @Test
+    fun `odd input gives null and no exception`() {
+        for (text in listOf("", " ", ".", "Rs.", "₹", "XX", "ending", "a".repeat(5000), "Rs.50 spent on credit card XX4321. ".repeat(100), "\uD83D", "9".repeat(400))) {
+            assertNull(read(text), text.take(30))
+        }
+    }
+
+    @Test
+    fun `the same text gives the same answer, with no state between calls`() {
+        for (text in samples) {
+            val first = read(text)
+            read("Rs.999 debited from A/c XX778 to Sample Person.")
+            assertEquals(first, read(text), text)
+        }
+    }
+}

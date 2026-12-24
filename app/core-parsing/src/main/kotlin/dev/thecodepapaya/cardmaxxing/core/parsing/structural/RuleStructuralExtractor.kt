@@ -1,0 +1,442 @@
+package dev.thecodepapaya.cardmaxxing.core.parsing.structural
+
+import dev.thecodepapaya.cardmaxxing.core.model.EventType
+import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
+import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon.Direction
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon.InstrumentWordKind
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon.Label
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.NegativeRules
+import dev.thecodepapaya.cardmaxxing.core.parsing.template.Conversion
+import dev.thecodepapaya.cardmaxxing.core.parsing.template.DateTimeFormats
+import dev.thecodepapaya.cardmaxxing.core.parsing.template.FieldConversion
+import dev.thecodepapaya.cardmaxxing.core.parsing.template.FieldTypes
+import dev.thecodepapaya.cardmaxxing.core.parsing.template.LiteralExtractionGuard
+import dev.thecodepapaya.cardmaxxing.core.ports.ExtractionGuard
+import dev.thecodepapaya.cardmaxxing.core.ports.GuardVerdict
+import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
+import dev.thecodepapaya.cardmaxxing.core.ports.LlmField
+import dev.thecodepapaya.cardmaxxing.core.ports.StructuralExtractor
+import java.time.Instant
+import java.time.LocalDate
+
+/**
+ * The structural extractor of phone-data-model.md 8.6 (P35): rules that read the parts every bank's alert has (a
+ * money figure, a verb, a masked ending, labelled balances, a due date), with no bank, card or merchant name in
+ * them. It answers for six event types (spend, refund, payment received, statement generated, due reminder,
+ * balance update) and returns null for everything else and for every message that can be read two ways.
+ *
+ * Every value is read from a span of the canonical text and returned with that span as its raw substring. Before
+ * returning, the result is put through the same [ExtractionGuard] the pipeline applies afterwards
+ * (template-format.md 8.4, sections 3 and 4): a result the guard would reject is null, and a field it would drop
+ * is left out. So what this class returns always passes the guard unchanged.
+ *
+ * Narrower than the spec text in three places, each towards saying nothing:
+ * - a card or account word, "credit card", "debit card" and "savings" count as funding signs only in a sentence
+ *   that holds a money figure, the masked ending or a bill phrase, so a footer ("call us to block your account")
+ *   decides nothing;
+ * - "current" is a bank-account sign only when it is not a label word ("current balance", "current outstanding");
+ * - a merchant is returned only when exactly one phrase can be it.
+ *
+ * Pure and stateless; the only clock is `receivedAt`. English only.
+ */
+class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtractionGuard()) : StructuralExtractor {
+
+    override fun extract(canonicalText: String, receivedAt: Instant, hint: EventType?): LlmExtraction? {
+        if (hint != null && hint !in HANDLED) return null
+        if (canonicalText.length > MAX_LENGTH) return null
+        val reading = Reading(canonicalText, receivedAt).read() ?: return null
+        return when (val verdict = guard.check(canonicalText, receivedAt, reading)) {
+            is GuardVerdict.Rejected -> null
+            is GuardVerdict.Accepted ->
+                if (verdict.droppedFields.isEmpty()) {
+                    reading
+                } else {
+                    reading.copy(fields = reading.fields.filter { it.name !in verdict.droppedFields })
+                }
+        }
+    }
+
+    private class Instrument(val card: Boolean, val digits: IntRange)
+
+    private class DateHit(val range: IntRange, val format: String, val date: LocalDate)
+
+    /** One message being read. Ranges index both the folded and the canonical text ([Lexicon.fold] keeps length). */
+    private class Reading(private val text: String, private val receivedAt: Instant) {
+        private val t = Lexicon.fold(text)
+        private val sentences = Lexicon.sentences(t)
+        private val money = Lexicon.money(t)
+        private val tails = Lexicon.maskedTails(t)
+        private val words = Lexicon.instrumentWords(t)
+
+        /** Money figure index to the label that names it: a balance, limit, outstanding or due figure. */
+        private val labelled: Map<Int, Lexicon.LabelHit> = labelFigures()
+        private val dates: List<DateHit> by lazy { findDates() }
+        private val dueDates: List<DateHit> by lazy { datesAfter(DUE_PHRASE) }
+        private val statementDates: List<DateHit> by lazy { datesAfter(STATEMENT_DATE_PHRASE) }
+
+        /** Sentences that are about the money or the instrument; signs are read only from these. */
+        private val scope: List<IntRange> by lazy {
+            val marks = money.map { it.range.first } + tails.map { it.range.first } +
+                BILL_PHRASE.findAll(t).map { it.range.first }
+            sentences.filter { s -> marks.any { it in s } }.ifEmpty { sentences }
+        }
+
+        fun read(): LlmExtraction? {
+            if (t.isBlank()) return null
+            if (NegativeRules.check(t) != NegativeRules.Verdict.NONE) return null
+            if (Lexicon.deliversOtp(t) || Lexicon.hasPromotionalWording(t)) return null
+            if (Lexicon.foreignMoney(t).isNotEmpty()) return null
+            val free = money.indices.filter { it !in labelled }
+            return when (free.size) {
+                0 -> bill()
+                1 -> transaction(money[free[0]])
+                else -> null
+            }
+        }
+
+        // ------------------------------------------------------------------------------------- transactions
+
+        private fun transaction(amount: Lexicon.Money): LlmExtraction? {
+            val main = Lexicon.sentenceAt(sentences, amount.number.first) ?: return null
+            val sentence = t.substring(main)
+            if (DECLINED_WORDS.containsMatchIn(sentence)) return null
+            // A bill figure or a due date beside a payment: two messages in one, not ours to split.
+            if (labelled.values.any { it.label == Label.TOTAL_DUE || it.label == Label.MINIMUM_DUE }) return null
+            if (dueDates.isNotEmpty()) return null
+
+            val verbs = Lexicon.verbs(sentence)
+            if (verbs.none { it.completed }) return null
+            val directions = verbs.map { it.direction }.toSet()
+            val type = when {
+                directions == setOf(Direction.OUT) -> EventType.SPEND
+                directions == setOf(Direction.IN) -> EventType.PAYMENT_RECEIVED
+                // "Refund of Rs 500 credited to your card": a refund, said twice.
+                Direction.OUT !in directions -> EventType.REFUND
+                else -> return null
+            }
+
+            if (distinctTails() != 1) return null
+            val instrument = instrument() ?: return null
+            val funding = funding(billType = false, instrument) ?: return null
+
+            val vpas = VPA.findAll(text.substring(main)).map { it.value }.toList()
+            val refs = REFERENCE.findAll(t).toList()
+            val upi = UPI.containsMatchIn(sentence) || vpas.isNotEmpty() ||
+                refs.any { it.groupValues[1].startsWith("upi") }
+            val transfer = TRANSFER.containsMatchIn(sentence)
+            if (upi && transfer) return null
+            val rail = when {
+                upi -> Rail.UPI
+                transfer -> Rail.BANK_TRANSFER
+                ATM.containsMatchIn(sentence) && type == EventType.SPEND && funding == FundingSource.BANK_ACCOUNT -> Rail.ATM
+                instrument.card -> Rail.CARD
+                else -> Rail.OTHER
+            }
+
+            val fields = ArrayList<LlmField>()
+            fields += claim("amount", amount.number) ?: return null
+            fields += instrumentField(instrument) ?: return null
+            merchant(main, type)?.let { fields += it }
+            if (vpas.distinctBy { it.lowercase() }.size == 1) {
+                val at = text.indexOf(vpas[0], main.first)
+                claim("vpa", at until at + vpas[0].length)?.let { fields += it }
+            }
+            val refRanges = refs.map { it.groups[2]!!.range }
+            if (refRanges.map { t.substring(it) }.distinct().size == 1) {
+                claim(if (rail == Rail.UPI) "upi_ref" else "txn_ref", refRanges[0])?.let { fields += it }
+            }
+            val mainDates = dates.filter { it.range.first in main }
+            if (mainDates.size == 1) dateField("txn_date", mainDates[0])?.let { fields += it }
+            if (mainDates.size <= 1) {
+                val times = TIME.findAll(sentence).toList()
+                if (times.size == 1) {
+                    val range = times[0].range.first + main.first..times[0].range.last + main.first
+                    timeField(range)?.let { fields += it }
+                }
+            }
+            fields += balances(funding)
+            return LlmExtraction(type, rail, funding, fields)
+        }
+
+        /** The other party: the one phrase after a cue word that is nothing else (8.6, `merchant`). */
+        private fun merchant(main: IntRange, type: EventType): LlmField? {
+            val cue = if (type == EventType.PAYMENT_RECEIVED) PAYER_CUE else PAYEE_CUE
+            val stops = if (type == EventType.PAYMENT_RECEIVED) PAYER_STOPS else PAYEE_STOPS
+            val end = main.last + 1
+            val cues = cue.findAll(t, main.first).takeWhile { it.range.first < end }.toList()
+            val found = ArrayList<IntRange>()
+            for ((i, c) in cues.withIndex()) {
+                var stop = if (i + 1 < cues.size) cues[i + 1].range.first else end
+                // The cue's own trailing space may open a stop word (" upi", " ref").
+                for (word in stops) {
+                    val at = t.indexOf(word, c.range.last)
+                    if (at in 0 until stop) stop = at
+                }
+                var from = c.range.last + 1
+                while (from < stop && t[from] == ' ') from++
+                while (stop > from && (t[stop - 1] == ' ' || t[stop - 1] == '.' || t[stop - 1] == '!' || t[stop - 1] == '?')) stop--
+                if (from >= stop) continue
+                val range = from until stop
+                if (isPartyName(range)) found += range
+            }
+            return if (found.size == 1) claim("merchant", found[0]) else null
+        }
+
+        private fun isPartyName(range: IntRange): Boolean {
+            val s = t.substring(range)
+            if (s.none { it in 'a'..'z' } || s.contains('@')) return false
+            if (text.codePointCount(range.first, range.last + 1) > MAX_TEXT) return false
+            if (NOT_A_NAME.containsMatchIn(s) || Lexicon.verbs(s).isNotEmpty()) return false
+            fun touches(other: IntRange) = other.first <= range.last && range.first <= other.last
+            return money.none { touches(it.range) } && tails.none { touches(it.range) } &&
+                words.none { touches(it.range) } && dates.none { touches(it.range) } &&
+                Lexicon.labels(s).isEmpty()
+        }
+
+        // ------------------------------------------------------------------------------------- bills, balances
+
+        private fun bill(): LlmExtraction? {
+            for (s in scope) {
+                val sentence = t.substring(s)
+                if (DECLINED_WORDS.containsMatchIn(sentence)) return null
+                // A statement or a reminder has no out or in verb beside its figures.
+                if (money.any { it.range.first in s } && Lexicon.verbs(sentence).isNotEmpty()) return null
+            }
+            val totalDue = figure { it.label == Label.TOTAL_DUE }
+            val dueDate = dueDates.distinctBy { it.date }.singleOrNull()
+            val type = when {
+                STATEMENT.containsMatchIn(t) && totalDue != null -> EventType.STATEMENT_GENERATED
+                dueDate != null && DUE.containsMatchIn(t) -> EventType.DUE_REMINDER
+                labelled.values.any { it.label in BALANCE_LABELS } -> EventType.BALANCE_UPDATE
+                else -> return null
+            }
+            val tailCount = distinctTails()
+            if (tailCount > 1) return null
+            val instrument = if (tailCount == 1) instrument() ?: return null else null
+            val isBill = type != EventType.BALANCE_UPDATE
+            if (!isBill && instrument == null) return null
+            val funding = funding(isBill, instrument) ?: return null
+
+            val fields = ArrayList<LlmField>()
+            if (instrument != null) fields += instrumentField(instrument) ?: return null
+            if (!isBill) {
+                fields += balances(funding)
+                return LlmExtraction(type, null, funding, fields)
+            }
+            totalDue?.let { r -> claim("total_due", r)?.let { fields += it } }
+            figure { it.label == Label.MINIMUM_DUE }?.let { r -> claim("minimum_due", r)?.let { fields += it } }
+            dueDate?.let { d -> dateField("due_date", d)?.let { fields += it } }
+            if (type == EventType.STATEMENT_GENERATED) {
+                statementDates.distinctBy { it.date }.singleOrNull()?.let { d -> dateField("statement_date", d)?.let { fields += it } }
+                figure { it.label == Label.LIMIT && it.available }?.let { r -> claim("available_limit", r)?.let { fields += it } }
+            }
+            return LlmExtraction(type, null, funding, fields)
+        }
+
+        // ------------------------------------------------------------------------------------- shared parts
+
+        /**
+         * A label names the money figure that follows it in the same sentence with nothing but a joining word
+         * between ("Avl bal Rs.500", "Total due: INR 2,400", "Available limit is Rs 9,000").
+         */
+        private fun labelFigures(): Map<Int, Lexicon.LabelHit> {
+            val out = HashMap<Int, Lexicon.LabelHit>()
+            for (hit in Lexicon.labels(t)) {
+                val index = money.indices.firstOrNull { money[it].range.first > hit.range.last } ?: continue
+                if (index in out) continue
+                val start = money[index].range.first
+                val sentence = Lexicon.sentenceAt(sentences, hit.range.first) ?: continue
+                if (start !in sentence) continue
+                // The lexicon's shortest reading of "available" stops at "avail"; the rest of the word is the label's.
+                var end = hit.range.last + 1
+                if (hit.label == Label.AVAILABLE) while (end < start && t[end] in 'a'..'z') end++
+                if (LABEL_GAP.matches(t.substring(end, start))) out[index] = hit
+            }
+            return out
+        }
+
+        /** The number of the one figure whose label passes [wanted]; null when there is none or two that differ. */
+        private fun figure(wanted: (Lexicon.LabelHit) -> Boolean): IntRange? {
+            val numbers = labelled.filter { wanted(it.value) }.keys.sorted().map { money[it].number }
+            return if (numbers.map { t.substring(it) }.distinct().size == 1) numbers[0] else null
+        }
+
+        private fun balances(funding: FundingSource): List<LlmField> {
+            val credit = funding == FundingSource.CREDIT_CARD
+            val out = ArrayList<LlmField>()
+            if (credit) {
+                // "Available Rs 9,000" on a credit card is what is left of the limit.
+                figure { (it.label == Label.LIMIT && it.available) || it.label == Label.AVAILABLE }
+                    ?.let { r -> claim("available_limit", r)?.let { out += it } }
+                figure { it.label == Label.OUTSTANDING }?.let { r -> claim("total_outstanding", r)?.let { out += it } }
+            } else {
+                figure { it.label == Label.BALANCE || it.label == Label.AVAILABLE }
+                    ?.let { r -> claim("available_balance", r)?.let { out += it } }
+            }
+            return out
+        }
+
+        private fun distinctTails(): Int = tails.map { t.substring(it.digits) }.distinct().size
+
+        /** The one masked ending and its kind, by the card or account word before it. Null when the kind is unclear. */
+        private fun instrument(): Instrument? {
+            val tail = tails.firstOrNull() ?: return null
+            val before = words.lastOrNull { it.range.last < tail.digits.first }
+            val kind = before?.kind ?: words.map { it.kind }.distinct().singleOrNull() ?: return null
+            return Instrument(kind == InstrumentWordKind.CARD, tail.digits)
+        }
+
+        private fun instrumentField(instrument: Instrument): LlmField? =
+            claim(if (instrument.card) "card_last4" else "account_suffix", instrument.digits)
+
+        /** 8.6, `funding_source`. [instrument] is null when the message has no masked ending. */
+        private fun funding(billType: Boolean, instrument: Instrument?): FundingSource? {
+            fun said(re: Regex) = re.findAll(t).any { m -> scope.any { m.range.first in it } }
+            val credit = said(CREDIT_CARD) || labelled.values.any { it.label in CREDIT_LABELS }
+            val bank = said(DEBIT_CARD) || said(SAVINGS) ||
+                words.any { w -> w.kind == InstrumentWordKind.ACCOUNT && scope.any { w.range.first in it } } ||
+                labelled.values.any { it.label == Label.BALANCE }
+            return when {
+                credit && bank -> null
+                credit -> FundingSource.CREDIT_CARD
+                bank -> FundingSource.BANK_ACCOUNT
+                // A statement or a due reminder for a bare "card XX4321" is a credit card's.
+                billType && instrument != null && instrument.card -> FundingSource.CREDIT_CARD
+                else -> null
+            }
+        }
+
+        private fun claim(name: String, range: IntRange, format: String? = null): LlmField? {
+            if (range.isEmpty()) return null
+            val type = FieldTypes.typeOf(name) ?: return null
+            val raw = text.substring(range)
+            val value = FieldConversion.convert(type, raw, format, receivedAt) as? Conversion.Value ?: return null
+            return LlmField(name, raw, value.value.asClaimString())
+        }
+
+        private fun dateField(name: String, hit: DateHit): LlmField? = claim(name, hit.range, hit.format)
+
+        private fun timeField(range: IntRange): LlmField? =
+            TIME_FORMATS.firstNotNullOfOrNull { claim("txn_time", range, it) }
+
+        // ------------------------------------------------------------------------------------- dates
+
+        /**
+         * Every date in the message by the fixed format list, longest reading first, none overlapping another, and
+         * none that sits inside a money figure or a masked ending.
+         */
+        private fun findDates(): List<DateHit> {
+            val all = ArrayList<DateHit>()
+            for ((format, shape) in DATE_SHAPES) {
+                for (m in shape.findAll(t)) {
+                    val date = DateTimeFormats.parseDate(text.substring(m.range), format, receivedAt) ?: continue
+                    all += DateHit(m.range, format, date)
+                }
+            }
+            fun overlap(a: IntRange, b: IntRange) = a.first <= b.last && b.first <= a.last
+            val kept = ArrayList<DateHit>()
+            for (hit in all.sortedWith(compareBy({ -(it.range.last - it.range.first) }, { it.range.first }))) {
+                if (kept.any { overlap(it.range, hit.range) }) continue
+                if (money.any { overlap(it.range, hit.range) } || tails.any { overlap(it.range, hit.range) }) continue
+                kept += hit
+            }
+            return kept.sortedBy { it.range.first }
+        }
+
+        /** Dates that directly follow one of the phrases of [phrase] ("due on 05-Nov", "statement dated 16-10-26"). */
+        private fun datesAfter(phrase: Regex): List<DateHit> =
+            phrase.findAll(t).mapNotNull { m -> dates.firstOrNull { it.range.first == m.range.last + 1 } }.toList()
+    }
+
+    companion object {
+        /** Longer than any SMS, concatenated parts included; a longer text is not one. */
+        private const val MAX_LENGTH = 2000
+        private const val MAX_TEXT = 120
+
+        private val HANDLED = setOf(
+            EventType.SPEND, EventType.REFUND, EventType.PAYMENT_RECEIVED,
+            EventType.STATEMENT_GENERATED, EventType.DUE_REMINDER, EventType.BALANCE_UPDATE,
+        )
+        private val CREDIT_LABELS = setOf(Label.LIMIT, Label.OUTSTANDING, Label.TOTAL_DUE, Label.MINIMUM_DUE)
+        private val BALANCE_LABELS = setOf(Label.BALANCE, Label.LIMIT, Label.AVAILABLE, Label.OUTSTANDING)
+
+        /** The date formats of 8.6, in its order. */
+        val DATE_FORMATS: List<String> = listOf(
+            "dd-MM-yy", "dd-MM-yyyy", "dd/MM/yy", "dd/MM/yyyy", "dd-MMM-yy", "dd-MMM-yyyy", "dd MMM yyyy", "dd MMM yy",
+            "ddMMMyy", "ddMMMyyyy", "yyyy-MM-dd", "dd.MM.yy", "dd.MM.yyyy", "dd MMM", "dd-MMM",
+        )
+
+        /** The time formats of 8.6, in its order. */
+        val TIME_FORMATS: List<String> = listOf("HH:mm:ss", "HH:mm", "hh:mm a", "hh:mm:ss a")
+
+        // Everything below matches text after Lexicon.fold: lower-case ASCII letters.
+
+        /** Fee, EMI, reward-point, voucher and terms messages are left to the model (8.6). */
+        private val DECLINED_WORDS = Regex(
+            """\b(?:fees?|charges|penalty|surcharge|markup|emis?|instal?lments?|points?|miles|vouchers?|terms)\b""",
+        )
+        private val CREDIT_CARD = Regex("""\bcredit ?cards?\b""")
+        private val DEBIT_CARD = Regex("""\bdebit ?cards?\b""")
+        private val SAVINGS = Regex(
+            """\bsavings?\b|\bcurrent\b(?! (?:bal|balance|outstanding|o/s|dues?|limit|lmt|statement|bill|month|cycle)\b)""",
+        )
+        private val UPI = Regex("""\bupi\b""")
+        private val TRANSFER = Regex("""\b(?:neft|imps|rtgs)\b""")
+        private val ATM = Regex("""\batm\b|\bcash withdrawal\b""")
+        private val STATEMENT = Regex("""\bstatement\b""")
+        private val DUE = Regex("""\bdue\b""")
+        private val DUE_PHRASE = Regex("""\b(?:due on|due by|pay by|due date)(?: is| of)?:? """)
+        private val STATEMENT_DATE_PHRASE = Regex("""\bstatement dated?(?: is| of)?:? """)
+        private val BILL_PHRASE = Regex("""\b(?:due on|due by|pay by|due date|statement)\b""")
+        private val LABEL_GAP = Regex("""[ .:=\-]*(?:(?:is|of|as|now)[ .:=\-]+)?""")
+
+        private val PAYEE_CUE = Regex("""(?<![a-z0-9])(?:at|to|towards|for) """)
+        private val PAYER_CUE = Regex("""(?<![a-z0-9])(?:from|by) """)
+        private val COMMON_STOPS = listOf(
+            " on ", " ref", " upi", " avl", " bal", " not you", " via ", " using ", " through ", " thru ", " vide ",
+            " rrn", " utr", " txn", "(", ",", ";", ":", " - ",
+        )
+        private val PAYEE_STOPS = COMMON_STOPS + listOf(" from ", " by ")
+        private val PAYER_STOPS = COMMON_STOPS + listOf(" to ", " in ", " at ", " for ")
+
+        /** Words that show a phrase after a cue is not a name ("for your payment", "by NEFT"). */
+        private val NOT_A_NAME = Regex(
+            """\b(?:you|your|txn|transaction|payment|bill|upi|neft|imps|rtgs|atm|cash|cheque|transfer|""" +
+                """at|to|towards|for|from|by|in|on|with)\b""",
+        )
+
+        /** The vpa shape of template-format.md 7.1, without a dot in the handle so that an email address is not one. */
+        private val VPA = Regex(
+            """(?<![A-Za-z0-9._@-])[A-Za-z0-9][A-Za-z0-9._-]{0,255}@[A-Za-z][A-Za-z0-9]{1,63}(?![A-Za-z0-9@])(?!\.[A-Za-z0-9])""",
+        )
+
+        /** A labelled reference with at least one digit. Group 1 is the label, group 2 the reference. */
+        private val REFERENCE = Regex(
+            """(?<![a-z0-9])(upi ref(?:erence)?|ref(?:erence)?|rrn|utr|txn id|transaction id)""" +
+                """(?: ?(?:no|number|id))?\.?[ :#\-]{0,3}(?=[a-z0-9]*[0-9])([a-z0-9]{4,40})(?![a-z0-9])""",
+        )
+        private val TIME = Regex("""(?<![0-9:.])[0-9]{2}:[0-9]{2}(?::[0-9]{2})?(?: [ap]m)?(?![0-9a-z:])""")
+
+        private val DATE_SHAPES: List<Pair<String, Regex>> = DATE_FORMATS.map { it to dateShape(it) }
+
+        /** The shape of one date format: a regex over folded text, not part of a longer number or word. */
+        private fun dateShape(format: String): Regex {
+            val sb = StringBuilder("""(?<![0-9a-z])(?<![0-9][.,/\-])""")
+            var i = 0
+            while (i < format.length) {
+                when {
+                    format.startsWith("yyyy", i) -> { sb.append("[0-9]{4}"); i += 4 }
+                    format.startsWith("MMM", i) -> { sb.append("[a-z]{3}"); i += 3 }
+                    format.startsWith("dd", i) || format.startsWith("MM", i) || format.startsWith("yy", i) -> {
+                        sb.append("[0-9]{2}"); i += 2
+                    }
+                    else -> { sb.append(Regex.escape(format[i].toString())); i++ }
+                }
+            }
+            sb.append("""(?![0-9a-z])(?![.,/\-:][0-9])""")
+            return Regex(sb.toString())
+        }
+    }
+}
