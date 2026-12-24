@@ -3,24 +3,11 @@ package dev.thecodepapaya.cardmaxxing.llm
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
+import dev.thecodepapaya.cardmaxxing.core.ports.ModelRun
 import dev.thecodepapaya.cardmaxxing.core.ports.OnDeviceLlm
-import kotlin.coroutines.AbstractCoroutineContextElement
-import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withTimeoutOrNull
-
-/**
- * Put in the coroutine context by a caller that wants to know whether the model really tried its message.
- * [GeminiNanoLlm] sets [missed] when it was not available, took too long or failed; it stays false when the model
- * answered, also when it found nothing.
- */
-class ModelRun : AbstractCoroutineContextElement(ModelRun) {
-    @Volatile
-    var missed = false
-
-    companion object Key : CoroutineContext.Key<ModelRun>
-}
 
 /**
  * [OnDeviceLlm] on Gemini Nano (D15, D17). Inference runs on the device through [PromptModel]; this class makes no
@@ -29,11 +16,12 @@ class ModelRun : AbstractCoroutineContextElement(ModelRun) {
  *
  * Availability: any failure to query the model (no AICore, no ML Kit runtime, unsupported phone, old Android)
  * reports [LlmAvailability.UNAVAILABLE]; a model that can be or is being downloaded reports DOWNLOADABLE, which
- * the pipeline treats as unavailable for the current message (phone-data-model 8.1 step 5).
+ * the pipeline waits for (phone-data-model 8.1 step 5). [ModelRun.missed] is set for that, for a status or an answer
+ * that does not come in time and for a failed call, so a message is not taken as tried when it was not.
  */
 class GeminiNanoLlm(private val model: PromptModel) : OnDeviceLlm {
 
-    override suspend fun availability(): LlmAvailability = checkAvailability().also { if (it != LlmAvailability.AVAILABLE) missed() }
+    override suspend fun availability(): LlmAvailability = checkAvailability().also { if (it == LlmAvailability.DOWNLOADABLE) missed() }
 
     private suspend fun missed() {
         currentCoroutineContext()[ModelRun]?.missed = true
@@ -69,7 +57,8 @@ class GeminiNanoLlm(private val model: PromptModel) : OnDeviceLlm {
     }
 
     /** A model service that does not answer within [STATUS_TIMEOUT_MS] counts as unavailable for now. */
-    private suspend fun status(): ModelStatus = withTimeoutOrNull(STATUS_TIMEOUT_MS) { model.status() } ?: ModelStatus.UNAVAILABLE
+    private suspend fun status(): ModelStatus = withTimeoutOrNull(STATUS_TIMEOUT_MS) { model.status() }
+        ?: ModelStatus.UNAVAILABLE.also { missed() }
 
     private fun map(status: ModelStatus): LlmAvailability = when (status) {
         ModelStatus.AVAILABLE -> LlmAvailability.AVAILABLE

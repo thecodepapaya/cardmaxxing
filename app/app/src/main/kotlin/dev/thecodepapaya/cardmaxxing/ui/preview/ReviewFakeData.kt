@@ -38,6 +38,12 @@ object ReviewFakeData {
         ),
     )
 
+    /** A message the phone's own model has not tried yet (P30): "We'll keep trying", with no way to send it. */
+    val waiting: ReviewEntry = entry(
+        "r6", ReviewReason.WAITING_FOR_PHONE_MODEL, EventType.SPEND, "2026-12-22T06:20:00Z", 0, "AX-NWBANK", "NWBANK",
+        "INR 312.00 paid with NWB card XX9087 to CORNER MART on 22-Dec-26.",
+    )
+
     /** Placeholders highlighted in the sheet; mirrors the scrubber's output for r1. */
     const val SCRUBBED = "Txn of INR {AMT} on NWB card XX{CARD4} at {MERCHANT} on {DATE:dd-MMM-yy}. Avl lmt INR {BAL}"
 

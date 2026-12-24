@@ -77,6 +77,14 @@ class ReviewScreenLogicTest {
         assertEquals(state.items.size, state.sendable.size + state.others.size + state.declined.size)
     }
 
+    @Test fun aMessageThePhoneHasNotTriedIsNotOfferedForSending() {
+        val state = ReviewUiState(loading = false, items = ReviewPresenter.build(ReviewFakeData.queue + ReviewFakeData.waiting, FakeData.TODAY))
+        assertFalse("r6" in state.sendable.map { it.id.value })
+        val row = state.others.single { it.id.value == "r6" }
+        assertFalse(row.canSend)
+        assertEquals("Your phone is still getting ready to read this one.", row.note)
+    }
+
     @Test fun theSheetShowsWordsInPlaceOfWhatWasHidden() {
         val p = ScrubPreview(RawSmsId("r1"), "", ReviewFakeData.SCRUBBED, 5, false, senderName = "NWBANK")
         assertEquals(listOf("amount", "card number", "shop or person", "date", "balance"), p.parts.filter { it.hidden }.map { it.text })

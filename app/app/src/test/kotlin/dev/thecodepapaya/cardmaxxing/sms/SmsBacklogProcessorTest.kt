@@ -6,6 +6,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
+import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import kotlinx.coroutines.test.runTest
@@ -201,5 +202,19 @@ class SmsBacklogProcessorTest {
         val run = runCatching { SmsBacklogProcessor(pipeline, queries, backfill, derived).run(reparse = false, canReadInbox = true) }
         assertEquals("no cursor", run.exceptionOrNull()?.message)
         assertEquals(4, pipeline.retried.size)
+    }
+
+    @Test
+    fun `only waiting and backend-failed items are retried while the model is not there`() = runTest {
+        queries.reviews += reviewItem("waiting", ReviewReason.WAITING_FOR_PHONE_MODEL, attempts = 9)
+        for (model in listOf(ModelAtStart(LlmAvailability.DOWNLOADABLE, missed = true), ModelAtStart(LlmAvailability.UNAVAILABLE, missed = false))) {
+            pipeline.retried.clear()
+            SmsBacklogProcessor(pipeline, queries, null, derived, modelAtStart = { model }).run(reparse = false, canReadInbox = false)
+            assertEquals(ids("pending", "review-backend", "review-tired", "waiting"), pipeline.retried.map { it.first })
+        }
+        pipeline.retried.clear()
+        val ready = ModelAtStart(LlmAvailability.AVAILABLE, missed = false)
+        SmsBacklogProcessor(pipeline, queries, null, derived, modelAtStart = { ready }).run(reparse = false, canReadInbox = false)
+        assertTrue(RawSmsId("review-consent") in pipeline.retried.map { it.first })
     }
 }

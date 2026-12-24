@@ -31,6 +31,7 @@ import org.robolectric.annotation.GraphicsMode
 class ReviewScreenScreenshotTest : ScreenshotTest() {
     private val full = ReviewPresenter.build(ReviewFakeData.queue, FakeData.TODAY)
     private val short = ReviewPresenter.build(FakeData.review, FakeData.TODAY)
+    private val short1 = FakeData.review.take(1)
     private val safe = ScrubPreview(short[0].id, short[0].body, ReviewFakeData.SCRUBBED, 5, unsafe = false, senderName = short[0].senderName)
 
     /** Every message on one tall page, so every card can be checked. */
@@ -42,6 +43,12 @@ class ReviewScreenScreenshotTest : ScreenshotTest() {
     /** The first screenful, with a copy being prepared for the first card. */
     @Test fun populatedFold() = captureVariants("review_fold") {
         ReviewScreen(ReviewUiState(loading = false, items = full, preparingId = RawSmsId("r1")), onBack = {})
+    }
+
+    /** A message the phone has yet to try itself, beside one that can be sent. */
+    @Config(qualifiers = "w360dp-h1300dp-xhdpi")
+    @Test fun waitingForThePhone() = captureVariants("review_waiting", heightDp = 1300) {
+        ReviewScreen(ReviewUiState(loading = false, items = ReviewPresenter.build(short1 + ReviewFakeData.waiting, FakeData.TODAY)), onBack = {})
     }
 
     @Test fun loading() = captureVariants("review_loading") { ReviewScreen(ReviewUiState(loading = true), onBack = {}) }

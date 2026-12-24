@@ -6,10 +6,10 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsIds
 import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
 import dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms
+import dev.thecodepapaya.cardmaxxing.core.ports.ModelRun
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
-import dev.thecodepapaya.cardmaxxing.llm.ModelRun
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.withContext
 
@@ -37,8 +37,8 @@ class SmsIngestion(
      * Messages that just arrived (ON_ARRIVAL; D22: the on-device LLM runs on arrival too). A message that throws is
      * skipped so the others still go through, and one another run is working on is left to it.
      * [ArrivalResult.needsBatch] then tells the caller to schedule a batch run, which retries anything stored as PENDING
-     * and catches up from the inbox. It does so too when a message was queued without the on-device model having tried it
-     * (not available, or no answer in time). Only the exception type is logged.
+     * and catches up from the inbox. It does so too when a message was queued that the on-device model has yet to try
+     * (still downloading, or no answer in time). Only the exception type is logged.
      */
     suspend fun onArrival(messages: List<IncomingSms>): ArrivalResult {
         var failed = 0
@@ -77,7 +77,8 @@ class SmsIngestion(
      * The user approved [previewedText], the scrubbed text of stored message [id] they were shown (D42;
      * UiHooks.retryWithConsent): run the message again with exactly that text allowed, so it goes to the backend and
      * the returned template is tested locally (D43). Nothing is sent when the message is being worked on elsewhere
-     * ([ConsentRetry.Busy]) or would now give another text ([ConsentRetry.Changed]).
+     * ([ConsentRetry.Busy]) or would now give another text ([ConsentRetry.Changed]). A message still waiting for the
+     * phone's own model is tried on the phone only: the pipeline takes no approval for it (P30).
      */
     suspend fun retryWithConsent(id: RawSmsId, previewedText: String): ConsentRetry {
         if (!inFlight.tryAcquire(id)) return ConsentRetry.Busy
@@ -91,7 +92,8 @@ class SmsIngestion(
             inFlight.release(id)
         }
         if (outcome.changesLedger()) derived.refresh()
-        // The gate always allows the approved text, so "still waiting for consent" means the pipeline had another one.
+        // The gate always allows the approved text, so "still waiting for consent" means the pipeline had another one, or
+        // the message was never offered for sending until now. Either way nothing was sent and the user looks again.
         if (outcome is ParseOutcome.Queued && outcome.item.reason == ReviewReason.AWAITING_UPLOAD_CONSENT) return ConsentRetry.Changed
         return ConsentRetry.Ran(outcome)
     }

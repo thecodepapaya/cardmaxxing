@@ -615,6 +615,13 @@ enum class ReviewReason {
     /** On-device LLM output failed the literal guard (D20) and the backend was not tried or failed. */
     @SerialName("llm_guard_rejected") LLM_GUARD_REJECTED,
 
+    /**
+     * The phone's own model has not tried it yet: put off, still downloading, or no answer (phone-data-model.md 8.1, P30).
+     * Never offered for sending and never sent. Here `attempts` counts only runs in which the model was there and gave
+     * no answer.
+     */
+    @SerialName("waiting_for_phone_model") WAITING_FOR_PHONE_MODEL,
+
     /** The user has not yet approved sending the scrubbed text (D42). */
     @SerialName("awaiting_upload_consent") AWAITING_UPLOAD_CONSENT,
 
@@ -1256,6 +1263,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
 
 // ---------------------------------------------------------------- sender filter
@@ -1405,6 +1414,18 @@ interface OnDeviceLlm {
     suspend fun extract(canonicalText: String, hint: EventType?): LlmExtraction?
 }
 
+/**
+ * In the coroutine context while the model is asked about one message. The model sets [missed] when it has not tried the
+ * message but may later: put off, not downloaded yet, no answer in time, or a failed call. It stays false when the model
+ * answered, also when it found nothing, and when the phone has no model.
+ */
+class ModelRun : AbstractCoroutineContextElement(ModelRun) {
+    @Volatile
+    var missed = false
+
+    companion object Key : CoroutineContext.Key<ModelRun>
+}
+
 sealed interface GuardVerdict {
     data class Accepted(val extraction: FieldExtraction, val droppedFields: List<String>) : GuardVerdict
 
@@ -1531,7 +1552,8 @@ sealed interface ParseOutcome {
  * 2. TemplateEngine.match (mode per ParseMode) -> Parsed(TEMPLATE).
  * 3. EventDetector: not a likely event -> Ignored(NOT_AN_EVENT), nothing stored.
  * 4. Store RawSms (status PENDING).
- * 5. OnDeviceLlm when AVAILABLE, then ExtractionGuard -> Parsed(ON_DEVICE_LLM).
+ * 5. OnDeviceLlm when AVAILABLE, then ExtractionGuard -> Parsed(ON_DEVICE_LLM). A model that has not tried the message
+ *    yet -> Queued(WAITING_FOR_PHONE_MODEL), and step 6 is not reached.
  * 6. Not in REPARSE mode: Scrubber, UploadConsent, TemplateBackend.requestTemplate, then TemplateEngine.test on the
  *    original -> Parsed(BACKEND_TEMPLATE), and the template is stored as returned, normally status candidate (D55).
  *    A failed test -> Queued(TEMPLATE_TEST_FAILED).
@@ -1667,11 +1689,20 @@ fun instrumentKindOf(fundingSource: FundingSource, fields: ParsedFields): Instru
 2. **Templates.** `TemplateEngine.match`, mode `NEW` for `ON_ARRIVAL` and `BACKFILL`, `REPARSE` for `REPARSE`.
 3. **Likely event?** `EventDetector`. Not an event (OTPs, offers): ignored, nothing stored.
 4. **Store** the `RawSms` (status `PENDING`).
-5. **On-device LLM** if `availability()` is `AVAILABLE`; `DOWNLOADABLE` counts as unavailable for this message, and so does a model that has not reported its availability after 5 seconds or has not answered after 30. Output passes `ExtractionGuard` or is discarded.
+5. **On-device LLM** if `availability()` is `AVAILABLE`. Output passes `ExtractionGuard` or is discarded. The message queues with `WAITING_FOR_PHONE_MODEL`, and step 6 is not reached, when the model has not tried it yet: the slow stages were put off (inbox backfill), the model is `DOWNLOADABLE`, its status took over 5 seconds, or its answer took over 30 seconds or failed.
 6. **Backend templating** (not in `REPARSE`): `Scrubber` on the canonical text; the pipeline refuses to upload if the scrubbed text fails the shared scrubbed-text check ([scrub-check.md](scrub-check.md)); `UploadConsent`, asked with the message id and the exact text that would be sent (`ASK_LATER` queues with `AWAITING_UPLOAD_CONSENT`); `TemplateBackend.requestTemplate`; `TemplateEngine.test` against the original. A pass stores the template as returned (normally status `candidate`, D55) with fresh local state and parses; a fail queues with `TEMPLATE_TEST_FAILED`.
 7. **Review queue** otherwise, with the matching `ReviewReason`.
 
-One message is worked on by one run at a time (arrival, inbox backfill, consent retry, re-parse or batch retry): a run that finds the message taken leaves it alone, and a consent retry then tells the user to try again in a moment. An arrival that finds it taken also schedules a batch run, because the other run may fail before it stores the message. So does an arrival that was queued without the on-device model having tried it (step 5: not available, or no answer in time). The backfill waits for the message instead of moving its cursor past it.
+One message is worked on by one run at a time (arrival, inbox backfill, consent retry, re-parse or batch retry): a run that finds the message taken leaves it alone, and a consent retry then tells the user to try again in a moment. An arrival that finds it taken also schedules a batch run, because the other run may fail before it stores the message. So does an arrival that the on-device model has yet to try (step 5). The backfill waits for the message instead of moving its cursor past it.
+
+**A message the phone's model has not tried is never sent (P30).** An item with `WAITING_FOR_PHONE_MODEL`:
+
+- is not offered for sending, and a run that finds this reason never asks `UploadConsent` or calls the backend, whatever was approved.
+- is tried again by every batch. A batch asks for the model's availability once. While that is not `AVAILABLE` the model stage is skipped and nothing about the item changes.
+- becomes `AWAITING_UPLOAD_CONSENT` when the model answered without a usable result, or when the phone has no model (`UNAVAILABLE`). Without a model a new message gets that reason at once, in the backfill too.
+- also becomes `AWAITING_UPLOAD_CONSENT` at the third run in which the model was `AVAILABLE` and gave no answer (`attempts`; re-parses do not count), or 7 days after it was queued, so a stuck model cannot hide the choice for ever.
+
+The reason is only ever a first one: a message that has moved on does not go back to it. The batch retries `AWAITING_UPLOAD_CONSENT` items while `attempts` is at most 3, and only when the model is `AVAILABLE`, because nothing else in that run could change them. `BACKEND_UNAVAILABLE` items have no limit. Enums are stored as text, so the new reason needed no migration and older rows read as before.
 
 **A message that fails during the inbox backfill is tried again.** Raw SMS is what everything is rebuilt from, so an error before step 4 must not drop one:
 

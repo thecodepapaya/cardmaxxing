@@ -142,6 +142,21 @@ class RoomTransactionTest(private val path: String) {
     }
 
     @Test
+    fun aQueuedItemIsStoredWithTheAttemptsAndTimeThePipelineGave() = run {
+        val store = RepositoryRawSmsStore(data)
+        val raw = rawSms("m9", ParseStatus.IN_REVIEW)
+        store.insertPending(raw)
+        val waiting = reviewItem("m9", ReviewReason.WAITING_FOR_PHONE_MODEL, attempts = 0)
+        repeat(3) { store.saveQueued(raw, waiting, readAs = raw, readItem = data.reviewQueue.get(raw.id)) }
+        assertEquals(waiting, data.reviewQueue.get(raw.id))
+        // Queued again after it was read: the wait starts now, not when it was first queued.
+        data.reviewQueue.resolve(raw.id, ReviewResolution.PARSED_BY_NEW_TEMPLATE, T0)
+        val again = waiting.copy(createdAt = T0.plusSeconds(86_400))
+        store.saveQueued(raw, again, readAs = raw, readItem = data.reviewQueue.get(raw.id))
+        assertEquals(again, data.reviewQueue.get(raw.id))
+    }
+
+    @Test
     fun aStaleQueuedSaveNeverReplacesAParsedOrDismissedMessage() = run {
         data.instruments.insert(instrument)
         val store = RepositoryRawSmsStore(data)

@@ -36,6 +36,7 @@ STATE_DIR="${STATE_DIR:-$DEPLOY/state}"
 STATUS="$STATE_DIR/deploy.status"
 FILES_PREV="$STATE_DIR/files.previous.tgz"
 SUPERSEDED="$STATE_DIR/superseded-images" # ids that lost a cardmaxxing-* tag, to delete
+OLD_POSTGRES="$STATE_DIR/superseded-postgres" # Postgres images earlier versions named, to delete
 STAGE="$STATE_DIR/files.new"
 UNPACK_LABEL=cardmaxxing.unpack
 CID=""
@@ -142,6 +143,30 @@ clean_images() {
     done
   done
   clean_superseded
+}
+
+postgres_refs() { grep -E '(^|/)postgres[:@]' || true; }
+
+note_postgres() { # note_postgres IMAGES: remember the Postgres image in use, if the new files name another
+  local ref
+  { compose config --images 2>/dev/null || true; } | postgres_refs | while IFS= read -r ref; do
+    printf '%s\n' "$1" | grep -qxF -- "$ref" || printf '%s\n' "$ref" >>"$OLD_POSTGRES"
+  done
+}
+
+# After a healthy switch: delete the Postgres image the version before used (about 310 MB).
+# Never forced, and only if no container on this host, running or not, uses it.
+clean_postgres() {
+  local ref id used
+  [ -f "$OLD_POSTGRES" ] || return 0
+  sort -u "$OLD_POSTGRES" | while IFS= read -r ref; do
+    id="$(image_id "$ref")"
+    if [ -z "$id" ]; then continue; fi
+    used="$(docker ps -aq --filter "ancestor=$id")" || continue
+    if [ -n "$used" ]; then log "kept $ref: a container uses it"; continue; fi
+    if docker image rm "$ref" >/dev/null 2>&1; then log "removed the superseded $ref"; fi
+  done
+  rm -f "$OLD_POSTGRES"
 }
 
 need_repo() {
@@ -344,12 +369,14 @@ deploy_tag() { # deploy_tag TAG
   S_tag="$tag"
   record deploying
   log "switching to $REGISTRY/$REPO-*:$tag"
+  note_postgres "$images"
   swap_files || err "could not replace every file"
   set_latest "$REGISTRY/$REPO-" "$tag"
   if switch_and_wait; then
     S_tries=0
     record ok
     clean_images
+    clean_postgres
   else
     record failed "not healthy"
     clean_images
@@ -379,7 +406,9 @@ case "${1:-}" in
     need_repo
     lock
     read_newest || exit 1
-    say() { if [ -t 1 ]; then log "$*"; fi; } # the timer runs this every 5 minutes: be quiet there
+    # The timer runs this every 5 minutes: silent there when there is nothing to do. Every change of
+    # state has already logged its own line, and `make status` shows the current one.
+    say() { if [ -t 1 ]; then log "$*"; fi; }
     target=""
     if [ "$NEW_RUN" -lt "$S_auto_run" ]; then
       # Someone re-ran an old CD run, which published its commit as deploy:latest again.

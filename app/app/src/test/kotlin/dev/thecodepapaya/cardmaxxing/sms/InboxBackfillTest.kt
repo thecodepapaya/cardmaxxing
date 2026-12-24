@@ -520,4 +520,34 @@ class InboxBackfillTest {
         InboxBackfill(inbox, senderFilter(), pipeline, recording, derived, { keys }, { true }).run()
         assertEquals(listOf("waiting [2]", "cursor 2"), calls.take(2))
     }
+
+    @Test
+    fun `waiting rows stored before a read fails are saved and shown`() = runTest {
+        healthy()
+        cursor.keys = ACCEPTED_KEYS
+        cursor.row = 20
+        cursor.failed = listOf(FailedRow(8, 1, null), FailedRow(15, 1, null))
+        pipeline.onProcess = { sms, _ -> FakePipeline.parsed(RawSmsId(sms.body)) }
+        val reader = InboxReader { after, limit -> if (after == 14L) error("no cursor") else inbox.readBatch(after, limit) }
+        inbox.rows = listOf(row(8, "good"), row(15, "unreadable"))
+        val run = runCatching { InboxBackfill(reader, senderFilter(), pipeline, cursor, derived, { keys }, { true }).run() }
+        assertEquals("no cursor", run.exceptionOrNull()?.message)
+        assertEquals(listOf(15L), cursor.failed.map { it.rowId })
+        assertEquals(1, cursor.saved.parsed)
+        assertEquals(1, derivedStore.refreshes)
+    }
+
+    @Test
+    fun `a run cancelled among the waiting rows does no more work`() = runTest {
+        healthy()
+        cursor.keys = ACCEPTED_KEYS
+        cursor.row = 20
+        cursor.failed = listOf(FailedRow(8, 1, null), FailedRow(15, 1, null))
+        pipeline.onProcess = { sms, _ -> FakePipeline.parsed(RawSmsId(sms.body)) }
+        val reader = InboxReader { after, limit -> if (after == 14L) throw java.util.concurrent.CancellationException() else inbox.readBatch(after, limit) }
+        inbox.rows = listOf(row(8, "good"))
+        runCatching { InboxBackfill(reader, senderFilter(), pipeline, cursor, derived, { keys }, { true }).run() }
+        assertEquals(0, derivedStore.refreshes)
+        assertEquals("both are tried again; the stored one is recognised", 2, cursor.failed.size)
+    }
 }

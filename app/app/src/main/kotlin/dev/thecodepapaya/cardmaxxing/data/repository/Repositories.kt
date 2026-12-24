@@ -247,6 +247,9 @@ class ReviewQueueRepository(private val db: AppDatabase) {
         merged
     }
 
+    /** Stores [item] exactly as given. The pipeline does its own counting: not every run is an attempt (P30). */
+    suspend fun put(item: ReviewItem) = dao.upsert(item.toEntity())
+
     suspend fun resolve(id: RawSmsId, resolution: ReviewResolution, at: Instant): Boolean =
         dao.resolve(id.value, at.toEpochMilli(), ReviewResolution.serializer().dbName(resolution)) == 1
 

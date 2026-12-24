@@ -165,6 +165,8 @@ P23 was chosen by an agent on 2026-12-24 while carrying out D92. In place, but t
 
 P25–P29 were chosen by agents on 2026-12-24 while carrying out D93 and D94. In the repo, but the user has not reviewed them.
 
+P30 was chosen by agents on 2026-12-24 in the review rounds of the SMS pipeline. Built and unit-tested, but not verified on a phone with a model and not reviewed by the user.
+
 P24 was proposed by an agent on 2026-12-24 while applying the version bumps the user asked for. The bumps are the user's request; the change to P7 has not been reviewed.
 
 | # | Proposal | Reason |
@@ -198,6 +200,7 @@ P24 was proposed by an agent on 2026-12-24 while applying the version bumps the 
 | P27 | Chosen by an agent, 2026-12-24, on the orchestrator's instruction because the repo went public; the owner has not confirmed it. `init-secrets.sh` generates a random review-page password and `deploy.sh` refuses the old committed default. Refines D82. | The committed default is public. |
 | P28 | Chosen by an agent, 2026-12-24. Release `versionCode` is base × 10 plus the ABI index (armeabi-v7a 1, arm64-v8a 2, x86 3, x86_64 4); the universal APK and the bundle add 0, the lowest. | A phone can move from the universal APK to its own ABI's, and any next version updates all. |
 | P29 | Chosen by an agent, 2026-12-24. A `v*` tag (or a manual run naming one) builds, signs and publishes the release with `SHA256SUMS`. | One deliberate step to release; app pushes alone publish nothing. |
+| P30 | Chosen by agents, 2026-12-24. A message the phone's own model has not tried yet (put off by the import, model still downloading, no answer) waits under "We'll keep trying" and cannot be sent. It is offered for sending once the model answered without a usable result, at once on a phone without a model, or after 3 runs without an answer or 7 days. Where: phone-data-model.md 8.1. | SMS processing is local first. On the first day the model is still downloading, so the app asked to send messages the phone could have read itself. |
 
 ## Open questions
 

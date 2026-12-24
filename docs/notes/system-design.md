@@ -116,7 +116,9 @@ flowchart TD
     F --> G{"Values appear literally<br/>in the SMS?"}
     G -- "yes" --> P
     G -- "no" --> H
-    E -- "no" --> H["Scrub on device"]
+    E -- "not yet, or no answer" --> W["Wait, next charging batch<br/>tries again (P30)"]
+    W --> E
+    E -- "no model, or waited<br/>7 days or 3 tries" --> H["Scrub on device"]
     H --> HC{"User allows upload<br/>after preview?"}
     HC -- "no, or ask later" --> Q
     HC -- "yes" --> SC{"Passes the scrubbed-text check?<br/>(same rule file as the server)"}

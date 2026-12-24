@@ -702,7 +702,9 @@ the entrance burst reopens. Items below the reveal follow its height through the
 
 **Review** (screen title "Messages we couldn't read"; opened from Settings or from Home's "not counted" note, with a back
 button). It is optional and says so: "It's fine to leave them." No hero count, no stage or number of tries, and no reason,
-except "We couldn't tell which card or account this is for." Order: the privacy line, "You can help with these" (messages
+with two exceptions: "We couldn't tell which card or account this is for." and, for a message the phone itself has not
+tried yet, "Your phone is still getting ready to read this one." (P30). The second sits under "We'll keep trying", with
+"Skip" only: a copy is not offered before the phone has tried. Order: the privacy line, "You can help with these" (messages
 where a copy could help), "We'll keep trying" (the rest), "You chose not to send" ("Send after all"). A card shows the
 sender, what the message looks like ("Looks like a refund"), the time, the message, and "Skip" beside "Help us read it". A
 long message scrolls inside its card (at most 220dp tall). "Help us read it" only opens the copy; it sends nothing. The

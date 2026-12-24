@@ -6,9 +6,11 @@ import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
+import dev.thecodepapaya.cardmaxxing.core.ports.ModelRun
 import dev.thecodepapaya.cardmaxxing.core.ports.OnDeviceLlm
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ScrubResult
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
@@ -42,6 +44,21 @@ class SlowStageGateTest {
         assertEquals(LlmAvailability.AVAILABLE, gated.availability())
         gated.extract("x", null)
         assertEquals(1, inner.extracts)
+    }
+
+    @Test
+    fun `a deferred message counts as not tried, unless the phone has no model`() = runTest {
+        suspend fun missed(llm: GatedLlm, start: ModelAtStart?): Boolean {
+            val run = ModelRun()
+            withContext(DeferSlowStages + run + (start ?: EmptyCoroutineContext)) { llm.availability() }
+            return run.missed
+        }
+        val phone = GatedLlm(CountingLlm())
+        assertTrue(missed(phone, null))
+        assertTrue(missed(phone, phone.atStart()))
+        assertTrue("no status in time", missed(phone, ModelAtStart(LlmAvailability.UNAVAILABLE, missed = true)))
+        assertFalse(missed(phone, ModelAtStart(LlmAvailability.UNAVAILABLE, missed = false)))
+        assertFalse(missed(GatedLlm(null), GatedLlm(null).atStart()))
     }
 
     @Test

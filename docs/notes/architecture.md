@@ -109,14 +109,14 @@ SMS carries no merchant category code, so `app/core-merchant` normalises merchan
 
 ### LLM use
 
-- **On-device model** where the phone has one: Gemini Nano through Google's ML Kit GenAI Prompt API (`com.google.mlkit:genai-prompt`). A phone without it reports the model unavailable and falls through to backend templating. Whether the library sends its own usage data to Google is not yet checked (Q4).
+- **On-device model** where the phone has one: Gemini Nano through Google's ML Kit GenAI Prompt API (`com.google.mlkit:genai-prompt`). A phone without it reports the model unavailable and falls through to backend templating. A message the model has not tried yet (import, model still downloading, no answer) waits for it and is not offered for sending; each charging batch tries again, until the third run without an answer or 7 days (P30, phone-data-model.md 8.1). Whether the library sends its own usage data to Google is not yet checked (Q4).
 - **When:** both on arrival and as a background batch, and only for messages detected as one of the event types.
 - **Detecting the type without the LLM:** sender and keyword rules to start, behind an interface so a small bundled model can take over later.
 - **No user-supplied provider key.** That option was dropped.
 
 ### Backend templating
 
-For phones with no on-device LLM, and for anything the local model cannot parse.
+For phones with no on-device LLM, and for anything the local model cannot parse. Never for a message the local model has yet to try.
 
 1. The phone scrubs the SMS: amounts, card and account digits, reference numbers, dates, balances, names, UPI IDs and merchant names become placeholders. Then the scrubbed text must pass the scrubbed-text check, or nothing is sent. The check refuses a run of four or more digits in any script, an amount after `Rs`/`INR`/`₹`, an e-mail or UPI id, a link, and any line break or unusual space.
 2. The user sees the scrubbed preview and allows or refuses the upload; a refusal or "ask later" puts the message in the review queue, the latter as awaiting consent. Only after consent does the phone send the scrubbed text, the sender id and a hint to the Go API. The approval is for one message and the exact text shown: it is checked again at the point of sending, any other text is refused, and another message that scrubs to the same text is not covered. While the message is already being processed (arrival or batch), the approved retry does not start and the user is asked to try again in a moment; a slower run can never replace a parsed result with a review item, undo a skip, or ask again after the user chose not to send (phone-data-model.md 8.1).

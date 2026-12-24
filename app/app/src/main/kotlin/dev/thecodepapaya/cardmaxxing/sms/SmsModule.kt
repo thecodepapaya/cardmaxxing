@@ -62,12 +62,14 @@ class SmsModule(
     /** Messages the receiver, a consent retry, the backfill or the charging batch is working on: one run per message at a time. */
     val inFlight = InFlightIds()
 
+    private val gatedLlm = GatedLlm(llm)
+
     val corePipeline = DefaultParsePipeline(
         senderFilter = senders.filter,
         templateEngine = engine,
         templateRepository = DirectTemplateReparseTrigger(RepositoryPipelineTemplateStore(data), onDirectTemplateStored),
         detector = detector,
-        llm = GatedLlm(llm),
+        llm = gatedLlm,
         guard = guard,
         scrubber = scrubber,
         consent = gatedConsent,
@@ -103,8 +105,9 @@ class SmsModule(
         },
         inFlight = inFlight,
         clock = clock,
+        modelAtStart = gatedLlm::atStart,
     )
-    val backlog = SmsBacklogProcessor(pipeline, queries, backfill, derived, inFlight = inFlight)
+    val backlog = SmsBacklogProcessor(pipeline, queries, backfill, derived, inFlight = inFlight, modelAtStart = gatedLlm::atStart)
 
     /** Messages the receiver just got. [ArrivalResult.needsBatch] means a batch run should follow. */
     suspend fun onArrival(messages: List<IncomingSms>): ArrivalResult {

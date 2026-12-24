@@ -250,6 +250,7 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
   - Now: `make deploy`. Pause: `sudo systemctl disable --now cardmaxxing-deploy.timer`, or `AUTO_DEPLOY=off` and run `bootstrap-vm.sh` again.
   - **When the units change** (`deploy/systemd/`), run `deploy/scripts/bootstrap-vm.sh` once more; a deploy unpacks them but does not install them.
 - **Roll back by hand:** `make rollback` (`:previous`), or `deploy/scripts/deploy.sh pull sha-<older>` for any older published commit. `pull` stays in force until a commit newer than any published so far; `make rollback` until one the VM has not tried yet.
+  - A deploy removes the Postgres image the version before it used, unless some container on the VM uses it. Going back to that version pulls it again.
   - Migrations only move forward. Old images must tolerate a newer schema, so migrations are additive; CI refuses `DROP` and `RENAME` without a `-- destructive-ok: <why>` comment.
   - If a migration did damage data, restore the `predeploy` dump taken just before it.
 - **Graceful shutdown:** on SIGTERM the API stops accepting new connections, finishes in-flight requests for up to `SHUTDOWN_TIMEOUT` (10s), then exits. Compose waits 20 s (`stop_grace_period`) before killing it. Postgres gets 60 s for its shutdown checkpoint.
@@ -257,7 +258,7 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
 
 ## Postgres major upgrade
 
-A new major (18 to 19) cannot read the old data. `deploy.sh` notices and refuses the release (`Postgres major upgrade` in `make status`), leaving the old version running; versions of the script from before that check try it, fail and roll back. These commands touch only CardMaxxing:
+A new major (18 to 19) cannot read the old data. `deploy.sh` notices and refuses the release (`Postgres major upgrade` in `make status`), leaving the old version running; versions of the script from before that check try it, fail and roll back. If the VM still has such older scripts, ship the new ones first: deploy a release that has them and still names the old Postgres, then the one with the new major. These commands touch only CardMaxxing:
 
 ```sh
 cd /opt/cardmaxxing

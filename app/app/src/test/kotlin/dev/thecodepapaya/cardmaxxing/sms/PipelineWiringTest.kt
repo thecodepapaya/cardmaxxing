@@ -35,8 +35,12 @@ import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackend
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackendResult
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateRequest
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateSync
+import dev.thecodepapaya.cardmaxxing.llm.GeminiNanoLlm
+import dev.thecodepapaya.cardmaxxing.llm.ModelStatus
+import dev.thecodepapaya.cardmaxxing.llm.PromptModel
 import java.time.Clock
 import java.time.ZoneOffset
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -194,7 +198,7 @@ class PipelineWiringTest {
         assertTrue(backend.requests.isEmpty())
         val id = raws.raws.keys.single()
         assertEquals(ParseStatus.IN_REVIEW, raws.raws.getValue(id).status)
-        assertEquals(ReviewReason.AWAITING_UPLOAD_CONSENT, raws.reviews.getValue(id).reason)
+        assertEquals(ReviewReason.WAITING_FOR_PHONE_MODEL, raws.reviews.getValue(id).reason)
 
         val queries = MemoryBacklogQueries(
             raws = raws.raws.values.toMutableList(),
@@ -247,5 +251,121 @@ class PipelineWiringTest {
         assertEquals(scrubber.scrub(engine.canonicalText(UNMATCHED_BODY)).scrubbedText, sent.scrubbedText)
         assertNotNull(templates.stored["gen-nwbank-debit-1"])
         assertNull(raws.reviews.getValue(queued.rawSmsId).let { if (it.resolvedAt == null) it else null })
+    }
+
+    /** Gemini Nano as the phone has it, over a scripted ML Kit client, and the sms package around it. */
+    private inner class Phone {
+        var status = ModelStatus.DOWNLOADABLE
+        var stuck = false
+        var statusCalls = 0
+        var prompts = 0
+        val gated = GatedLlm(
+            GeminiNanoLlm(object : PromptModel {
+                override suspend fun status(): ModelStatus = status.also { statusCalls++ }
+                override suspend fun generate(systemInstruction: String, prompt: String, maxOutputTokens: Int): String {
+                    prompts++
+                    if (stuck) awaitCancellation()
+                    return """{"event_type":"spend","rail":"card","funding_source":"credit_card","fields":[
+                        {"name":"amount","raw":"640.50","value":"64050"},{"name":"card_last4","raw":"4821","value":"4821"}]}"""
+                }
+            }),
+        )
+        val pipeline = CoreSmsPipeline(
+            DefaultParsePipeline(
+                senderFilter = senderFilter(), templateEngine = engine, templateRepository = templates, detector = KeywordEventDetector(),
+                llm = gated, guard = guard, scrubber = scrubber, consent = consent, backend = backend,
+                instrumentResolver = StoreInstrumentResolver(instruments, notifier), eventFactory = spendFactory, store = raws,
+                clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC),
+            ),
+        )
+        val ingestion = SmsIngestion(senderFilter(), pipeline, derived, consent) { id ->
+            raws.raws[id]?.let { scrubber.scrub(engine.canonicalText(it.body)).scrubbedText }
+        }
+
+        suspend fun import(vararg bodies: String) {
+            val inbox = FakeInbox(bodies.mapIndexed { i, b -> InboxMessage(i + 1L, incoming(b)) })
+            InboxBackfill(inbox, senderFilter(), pipeline, MemoryCursor(), derived, { ACCEPTED_KEYS }, { true }, modelAtStart = gated::atStart).run()
+        }
+
+        suspend fun batch(): BacklogReport {
+            val queries = MemoryBacklogQueries(raws.raws.values.toMutableList(), raws.reviews.values.toMutableList())
+            return SmsBacklogProcessor(pipeline, queries, null, derived, modelAtStart = gated::atStart).run(reparse = false, canReadInbox = false)
+        }
+
+        suspend fun send(id: dev.thecodepapaya.cardmaxxing.core.model.RawSmsId) =
+            ingestion.retryWithConsent(id, scrubber.scrub(engine.canonicalText(UNMATCHED_BODY)).scrubbedText)
+    }
+
+    private fun onlyReview() = raws.reviews.values.single()
+
+    @Test
+    fun `history imported while the model downloads is read by the first batch after it is ready`() = runTest {
+        val phone = Phone()
+        phone.import(UNMATCHED_BODY)
+        repeat(4) {
+            assertEquals(0, phone.batch().parsed)
+            assertEquals(ReviewReason.WAITING_FOR_PHONE_MODEL to 0, onlyReview().reason to onlyReview().attempts)
+        }
+        assertEquals(0, phone.prompts)
+
+        phone.status = ModelStatus.AVAILABLE
+        assertEquals(1, phone.batch().parsed)
+        assertEquals(ParsedBy.ON_DEVICE_LLM, raws.raws.values.single().parsedBy)
+        assertTrue(backend.requests.isEmpty())
+    }
+
+    @Test
+    fun `send on a message the model has not tried uploads nothing`() = runTest {
+        val phone = Phone()
+        val arrival = phone.ingestion.onArrival(listOf(incoming(UNMATCHED_BODY)))
+        assertTrue("a batch follows", arrival.needsBatch)
+        val id = (arrival.outcomes.single() as ParseOutcome.Queued).rawSmsId
+        phone.send(id)
+        phone.status = ModelStatus.AVAILABLE
+        phone.stuck = true
+        phone.send(id)
+        assertEquals(ReviewReason.WAITING_FOR_PHONE_MODEL, onlyReview().reason)
+        assertTrue(backend.requests.isEmpty())
+    }
+
+    @Test
+    fun `a phone without a model asks right away, in the import too, and its batches cost no attempts`() = runTest {
+        val phone = Phone().apply { status = ModelStatus.UNAVAILABLE }
+        phone.import(UNMATCHED_BODY)
+        assertEquals(ReviewReason.AWAITING_UPLOAD_CONSENT, onlyReview().reason)
+        val attempts = onlyReview().attempts
+        repeat(4) { phone.batch() }
+        assertEquals(attempts, onlyReview().attempts)
+
+        raws.raws.clear()
+        raws.reviews.clear()
+        val arrival = phone.ingestion.onArrival(listOf(incoming(UNMATCHED_BODY)))
+        assertEquals(ReviewReason.AWAITING_UPLOAD_CONSENT, onlyReview().reason)
+        assertFalse(arrival.needsBatch)
+        phone.send(onlyReview().rawSmsId)
+        assertEquals(1, backend.requests.size)
+    }
+
+    @Test
+    fun `a model that never answers holds the choice back for three batches only`() = runTest {
+        val phone = Phone().apply { status = ModelStatus.AVAILABLE; stuck = true }
+        phone.import(UNMATCHED_BODY)
+        val reasons = (1..3).map { phone.batch(); onlyReview().reason }
+        assertEquals(
+            listOf(ReviewReason.WAITING_FOR_PHONE_MODEL, ReviewReason.WAITING_FOR_PHONE_MODEL, ReviewReason.AWAITING_UPLOAD_CONSENT),
+            reasons,
+        )
+        phone.send(onlyReview().rawSmsId)
+        assertEquals("now the user may send it", 1, backend.requests.size)
+    }
+
+    @Test
+    fun `an import and a batch over many messages ask for the model's status once each`() = runTest {
+        val phone = Phone()
+        phone.import(UNMATCHED_BODY, UNMATCHED_BODY.replace("640.50", "641.50"), UNMATCHED_BODY.replace("640.50", "642.50"))
+        assertEquals(3, raws.reviews.size)
+        assertEquals(1, phone.statusCalls)
+        phone.batch()
+        assertEquals(2, phone.statusCalls)
     }
 }

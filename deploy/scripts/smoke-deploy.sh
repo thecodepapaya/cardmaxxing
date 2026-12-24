@@ -7,7 +7,7 @@
 # Checks: first deploy, nothing-to-do, a broken release (rolled back, files restored, not
 # retried), an interrupted one, re-run and older commits, failures before the switch (nothing
 # changes; retried or not), backups and their limits, locks shared with the nightly run,
-# rollback by hand, image clean-up, what init-secrets.sh refuses, and that bootstrap-vm.sh
+# rollback by hand, image clean-up (the superseded Postgres image too), what init-secrets.sh refuses, and that bootstrap-vm.sh
 # touches nothing but cardmaxxing-* units.
 # Removes everything and puts this machine's cardmaxxing-*:latest/:previous tags back.
 set -euo pipefail
@@ -49,9 +49,9 @@ cleanup() {
   step "teardown"
   for p in $HOLDERS; do kill_tree "$p"; done
   if [ -f "$VM/compose.yaml" ]; then (cd "$VM" && docker compose --profile jobs down -v --remove-orphans >/dev/null 2>&1) || true; fi
-  docker rm -f -v "$PROJECT-registry" >/dev/null 2>&1 || true
+  docker rm -f -v "$PROJECT-registry" "$PROJECT-other" >/dev/null 2>&1 || true
   docker network rm "$PROJECT-npm" >/dev/null 2>&1 || true
-  docker image ls --format '{{.Repository}}:{{.Tag}}' | { grep -E "^127\.0\.0\.1:[0-9]+/smoke/repo-" || true; } | while IFS= read -r i; do docker image rm "$i" >/dev/null 2>&1 || true; done
+  docker image ls --format '{{.Repository}}:{{.Tag}}' | { grep -E "^127\.0\.0\.1:[0-9]+/smoke/(repo-|postgres:)" || true; } | while IFS= read -r i; do docker image rm "$i" >/dev/null 2>&1 || true; done
   for i in $(stranded | sort -u); do docker image rm "$i" >/dev/null 2>&1 || true; done
   for c in api scraper; do for t in latest previous; do
     docker image rm "cardmaxxing-$c:$t" >/dev/null 2>&1 || true
@@ -117,7 +117,7 @@ succeeds() { # succeeds WHAT COMMAND...
 }
 commit() { local v; v="$(printf "%.0s$2" 1 2 3 4 5 6 7)000000000000000000000000000000000"; COMMITS="$COMMITS $v"; eval "$1=$v"; }
 commit A a; commit B b; commit C c; commit D d; commit E e; commit F f
-commit G 1; commit H 2; commit I 3; commit J 4; commit K 5
+commit G 1; commit H 2; commit I 3; commit J 4; commit K 5; commit L 6; commit M 7; commit N 8
 for i in $(stranded | sort -u); do docker image rm "$i" >/dev/null; done # from a run that was killed
 # As a user with a stale login for the registry: any pull that uses it fails and says so.
 mkdir -p "$WORK/docker-user"
@@ -268,6 +268,27 @@ refused "a lost database password while the volume exists" 'postgres_password is
 succeeds "--force makes a new one" init --force
 check "and it is new" [ "$(cat "$VM/deploy/secrets/postgres_password")" != "$(cat "$WORK/pg-password")" ]
 cp "$WORK/pg-password" "$VM/deploy/secrets/postgres_password"
+
+step "the Postgres image of the version before"
+pg="$(sed -n 's/^ *image: \(postgres:.*\)/\1/p' deploy/docker-compose.yml)"
+pg_major="${pg#postgres:}"; pg_major="${pg_major%%[.-]*}"
+for t in one two; do
+  printf 'FROM %s\nLABEL cardmaxxing.smoke=%s\n' "$pg" "$t" | docker build -q -t "$IMAGE_REGISTRY/smoke/postgres:$pg_major-$t" - >/dev/null
+  docker push -q "$IMAGE_REGISTRY/smoke/postgres:$pg_major-$t" >/dev/null
+done
+docker create --name "$PROJECT-other" "$pg" true >/dev/null # someone else's container, not even running
+have() { docker image inspect "$1" >/dev/null 2>&1; }
+DB_IMAGE="$IMAGE_REGISTRY/smoke/postgres:$pg_major-one" publish "$L" 16
+succeeds "a release with another Postgres image" auto
+check "the old image is kept while any container uses it" have "$pg"
+DB_IMAGE="$IMAGE_REGISTRY/smoke/postgres:$pg_major-two" publish "$M" 17 "$WORK/broken.Dockerfile" "$WORK"
+if auto >"$WORK/8.log" 2>&1; then fail "broken release reported success"; else check "a broken one is rolled back" grep -q 'stack healthy' "$WORK/8.log"; fi
+check "and removes no Postgres image" have "$IMAGE_REGISTRY/smoke/postgres:$pg_major-one"
+DB_IMAGE="$IMAGE_REGISTRY/smoke/postgres:$pg_major-two" publish "$N" 18
+succeeds "the next good release" auto
+if have "$IMAGE_REGISTRY/smoke/postgres:$pg_major-one"; then fail "the superseded Postgres image is still there"; else pass "the superseded Postgres image is gone"; fi
+check "the new one and the other container's stay" have "$pg"
+check "api healthy on commit N ($(running))" [ "$(running)" = "healthy $N" ]
 
 step "bootstrap-vm.sh (sudo and systemctl faked)"
 mkdir -p "$WORK/bin"

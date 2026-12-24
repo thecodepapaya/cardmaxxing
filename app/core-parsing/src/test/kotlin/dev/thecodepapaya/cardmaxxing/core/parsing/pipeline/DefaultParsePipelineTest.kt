@@ -6,6 +6,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
@@ -68,7 +69,7 @@ class DefaultParsePipelineTest {
         ),
     )
 
-    private fun pipeline(withLlm: Boolean = true, filter: SenderFilter = senders) = DefaultParsePipeline(
+    private fun pipeline(withLlm: Boolean = true, filter: SenderFilter = senders, at: Instant = now) = DefaultParsePipeline(
         senderFilter = filter,
         templateEngine = engine,
         templateRepository = templates,
@@ -81,7 +82,7 @@ class DefaultParsePipelineTest {
         instrumentResolver = resolver,
         eventFactory = FakeEventFactory(),
         store = store,
-        clock = Clock.fixed(now, ZoneOffset.UTC),
+        clock = Clock.fixed(at, ZoneOffset.UTC),
         pipelineVersion = 3,
     )
 
@@ -181,18 +182,101 @@ class DefaultParsePipelineTest {
     }
 
     @Test
-    fun `downloadable model counts as unavailable and a crashing model does not lose the message`() = runTest {
+    fun `a message waits for a downloadable model, and a crashing model does not lose it`() = runTest {
         llm.availability = LlmAvailability.DOWNLOADABLE
         consent.decision = ConsentDecision.ASK_LATER
-        pipeline().process(sms, ParseMode.ON_ARRIVAL)
+        val first = pipeline().process(sms, ParseMode.ON_ARRIVAL) as ParseOutcome.Queued
+        assertEquals(ReviewReason.WAITING_FOR_PHONE_MODEL, first.item.reason)
         assertEquals(0, llm.extractCalls)
 
         llm.availability = LlmAvailability.AVAILABLE
         llm.throwOnExtract = true
         val other = sms.copy(receivedAt = receivedAt.plusSeconds(60))
         val out = pipeline().process(other, ParseMode.ON_ARRIVAL) as ParseOutcome.Queued
-        assertEquals(ReviewReason.AWAITING_UPLOAD_CONSENT, out.item.reason)
+        assertEquals(ReviewReason.WAITING_FOR_PHONE_MODEL, out.item.reason)
+        assertTrue(consent.previews.isEmpty())
     }
+
+    /** Runs the waiting message again as a batch does and returns its review item. */
+    private suspend fun retried(at: Instant = now, mode: ParseMode = ParseMode.BACKFILL) =
+        (pipeline(at = at).retry(id, mode) as ParseOutcome.Queued).item
+
+    @Test
+    fun `a waiting message uses no attempts until the model is there, then three without an answer end the wait`() = runTest {
+        consent.decision = ConsentDecision.ASK_LATER
+        llm.availability = LlmAvailability.DOWNLOADABLE
+        pipeline().process(sms, ParseMode.ON_ARRIVAL)
+        repeat(5) { assertEquals(ReviewReason.WAITING_FOR_PHONE_MODEL to 0, retried().let { it.reason to it.attempts }) }
+
+        llm.availability = LlmAvailability.AVAILABLE
+        llm.throwOnExtract = true
+        assertEquals(ReviewReason.WAITING_FOR_PHONE_MODEL to 1, retried().let { it.reason to it.attempts })
+        pipeline().reparse(listOf(id))
+        assertEquals(1, store.reviews.getValue(id).attempts, "a re-parse is not counted")
+        assertEquals(ReviewReason.WAITING_FOR_PHONE_MODEL to 2, retried().let { it.reason to it.attempts })
+        assertTrue(consent.previews.isEmpty())
+        assertEquals(ReviewReason.AWAITING_UPLOAD_CONSENT, retried().reason)
+
+        // It has moved on: another run without an answer does not take the choice away again.
+        assertEquals(ReviewReason.AWAITING_UPLOAD_CONSENT, retried().reason)
+        llm.availability = LlmAvailability.DOWNLOADABLE
+        assertEquals(ReviewReason.AWAITING_UPLOAD_CONSENT, retried().reason)
+    }
+
+    @Test
+    fun `after seven days the message is offered for sending although the model never came`() = runTest {
+        consent.decision = ConsentDecision.ASK_LATER
+        llm.availability = LlmAvailability.DOWNLOADABLE
+        pipeline().process(sms, ParseMode.BACKFILL)
+        assertEquals(ReviewReason.WAITING_FOR_PHONE_MODEL, retried(now.plus(Duration.ofDays(7)).minusSeconds(1)).reason)
+        assertEquals(ReviewReason.AWAITING_UPLOAD_CONSENT, retried(now.plus(Duration.ofDays(7))).reason)
+    }
+
+    @Test
+    fun `the wait ends when the model answers without a usable result, or the phone turns out to have none`() = runTest {
+        consent.decision = ConsentDecision.ASK_LATER
+        suspend fun afterWaiting(then: () -> Unit): ReviewReason {
+            store.raws.clear()
+            store.reviews.clear()
+            llm.availability = LlmAvailability.DOWNLOADABLE
+            pipeline().process(sms, ParseMode.BACKFILL)
+            then()
+            return retried().reason
+        }
+        assertEquals(ReviewReason.AWAITING_UPLOAD_CONSENT, afterWaiting { llm.availability = LlmAvailability.AVAILABLE })
+        assertEquals(ReviewReason.AWAITING_UPLOAD_CONSENT, afterWaiting { llm.availability = LlmAvailability.UNAVAILABLE })
+        val rejected = afterWaiting {
+            llm.availability = LlmAvailability.AVAILABLE
+            llm.result = llmOutput
+        }
+        assertEquals(ReviewReason.AWAITING_UPLOAD_CONSENT, rejected)
+    }
+
+    @Test
+    fun `a waiting message is never sent, even if sending is allowed and whatever the model does`() = runTest {
+        consent.decision = ConsentDecision.ALLOW
+        llm.availability = LlmAvailability.DOWNLOADABLE
+        pipeline().process(sms, ParseMode.ON_ARRIVAL)
+        assertEquals(ReviewReason.WAITING_FOR_PHONE_MODEL, retried(mode = ParseMode.ON_ARRIVAL).reason)
+        llm.availability = LlmAvailability.AVAILABLE
+        llm.throwOnExtract = true
+        assertEquals(ReviewReason.WAITING_FOR_PHONE_MODEL, retried(mode = ParseMode.ON_ARRIVAL).reason)
+        // The run that ends the wait only puts the question to the user.
+        llm.throwOnExtract = false
+        assertEquals(ReviewReason.AWAITING_UPLOAD_CONSENT, retried(mode = ParseMode.ON_ARRIVAL).reason)
+        assertTrue(consent.previews.isEmpty())
+        assertTrue(backend.requests.isEmpty())
+    }
+
+    @Test
+    fun `a re-parse that queues a message the model has not tried makes it wait`() = runTest {
+        llm.availability = LlmAvailability.DOWNLOADABLE
+        store.insertPending(rawPending())
+        val out = pipeline().reparse(listOf(id)).single() as ParseOutcome.Queued
+        assertEquals(ReviewReason.WAITING_FOR_PHONE_MODEL to 0, out.item.reason to out.item.attempts)
+    }
+
+    private fun rawPending() = RawSms(id, sms.senderHeader, "SMPLBK", receivedAt, body, ParseStatus.PENDING, null, null, null, null)
 
     @Test
     fun `phones without a model go straight to backend templating`() = runTest {

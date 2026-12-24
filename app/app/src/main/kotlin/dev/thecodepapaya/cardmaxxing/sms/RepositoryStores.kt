@@ -54,7 +54,7 @@ class RepositoryRawSmsStore(private val data: DataModule) : RawSmsStore {
             if (RawSmsStore.declinedSince(data.reviewQueue.get(sms.id), readItem)) return@withWriteTransaction false
             data.rawSms.update(sms)
             data.events.replaceForRawSms(sms.id, emptyList())
-            data.reviewQueue.enqueue(item)
+            data.reviewQueue.put(item)
             true
         }
 }

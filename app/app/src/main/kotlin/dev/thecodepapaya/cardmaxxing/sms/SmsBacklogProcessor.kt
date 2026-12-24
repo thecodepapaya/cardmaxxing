@@ -4,9 +4,12 @@ import android.util.Log
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
+import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.withContext
 
 /** What one batch run did. Counts only. */
 data class BacklogReport(
@@ -33,8 +36,11 @@ data class BacklogReport(
  * Then the derived views are refreshed once.
  *
  * Retry limits: BACKEND_UNAVAILABLE is "Retried by the daily job" (phone-data-model.md, ReviewReason) with no cap,
- * so it is retried on every run. AWAITING_UPLOAD_CONSENT is retried while attempts <= [maxAttempts]: the first
- * queueing is usually the backfill's own deferral, not a real attempt, so it gets [maxAttempts] real ones.
+ * so it is retried on every run. So is WAITING_FOR_PHONE_MODEL; the pipeline decides when it has waited long enough
+ * (P30). AWAITING_UPLOAD_CONSENT is retried while attempts <= [maxAttempts], and only when the model is there, because
+ * nothing else in this step can help it and the attempt would be wasted.
+ *
+ * [modelAtStart] asks the phone's model once for the whole run ([ModelAtStart]); null: it is asked for every message.
  *
  * Each step is isolated per message: an exception from one message is counted in [BacklogReport.failed] and the
  * run goes on. An inbox that cannot be read does not hold up steps 2 and 3; [run] throws at the end, so the worker retries. Messages in [inFlight] are skipped so the live path and the batch never work on one message at once.
@@ -46,8 +52,14 @@ class SmsBacklogProcessor(
     private val derived: DerivedViewsRefresher,
     private val maxAttempts: Int = DEFAULT_MAX_ATTEMPTS,
     private val inFlight: InFlightIds = InFlightIds(),
+    private val modelAtStart: suspend () -> ModelAtStart? = { null },
 ) {
     suspend fun run(reparse: Boolean, canReadInbox: Boolean, shouldStop: () -> Boolean = { false }): BacklogReport {
+        val model = modelAtStart()
+        return withContext(model ?: EmptyCoroutineContext) { runSteps(reparse, canReadInbox, shouldStop, model) }
+    }
+
+    private suspend fun runSteps(reparse: Boolean, canReadInbox: Boolean, shouldStop: () -> Boolean, model: ModelAtStart?): BacklogReport {
         var parsed = 0
         var queued = 0
         var failed = 0
@@ -99,8 +111,9 @@ class SmsBacklogProcessor(
         if (!shouldStop()) {
             val ids = LinkedHashSet<RawSmsId>()
             queries.rawWithStatus(ParseStatus.PENDING).forEach { ids += it.id }
+            val modelReady = model == null || model.availability == LlmAvailability.AVAILABLE
             queries.openReviewItems(*RETRY_REASONS)
-                .filter { it.reason == ReviewReason.BACKEND_UNAVAILABLE || it.attempts <= maxAttempts }
+                .filter { it.reason != ReviewReason.AWAITING_UPLOAD_CONSENT || (modelReady && it.attempts <= maxAttempts) }
                 .forEach { ids += it.rawSmsId }
             for (id in ids) {
                 if (shouldStop()) break
@@ -141,9 +154,10 @@ class SmsBacklogProcessor(
         private const val TAG = "SmsBacklog"
 
         /**
-         * Reasons a later run can still fix without the user: deferred by the backfill (queued awaiting consent before
-         * the LLM ran) or a backend that was unreachable.
+         * Reasons a later run can still fix without the user: the phone's model has yet to try the message, or may read
+         * it at another try, or the backend was unreachable.
          */
-        private val RETRY_REASONS = arrayOf(ReviewReason.AWAITING_UPLOAD_CONSENT, ReviewReason.BACKEND_UNAVAILABLE)
+        private val RETRY_REASONS =
+            arrayOf(ReviewReason.WAITING_FOR_PHONE_MODEL, ReviewReason.AWAITING_UPLOAD_CONSENT, ReviewReason.BACKEND_UNAVAILABLE)
     }
 }

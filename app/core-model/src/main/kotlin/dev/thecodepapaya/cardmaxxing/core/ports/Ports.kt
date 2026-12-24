@@ -28,6 +28,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
 
 // ---------------------------------------------------------------- sender filter
@@ -176,6 +178,18 @@ interface OnDeviceLlm {
     suspend fun extract(canonicalText: String, hint: EventType?): LlmExtraction?
 }
 
+/**
+ * In the coroutine context while the model is asked about one message. The model sets [missed] when it has not tried the
+ * message but may later: put off, not downloaded yet, no answer in time, or a failed call. It stays false when the model
+ * answered, also when it found nothing, and when the phone has no model.
+ */
+class ModelRun : AbstractCoroutineContextElement(ModelRun) {
+    @Volatile
+    var missed = false
+
+    companion object Key : CoroutineContext.Key<ModelRun>
+}
+
 sealed interface GuardVerdict {
     data class Accepted(val extraction: FieldExtraction, val droppedFields: List<String>) : GuardVerdict
 
@@ -302,7 +316,8 @@ sealed interface ParseOutcome {
  * 2. TemplateEngine.match (mode per ParseMode) -> Parsed(TEMPLATE).
  * 3. EventDetector: not a likely event -> Ignored(NOT_AN_EVENT), nothing stored.
  * 4. Store RawSms (status PENDING).
- * 5. OnDeviceLlm when AVAILABLE, then ExtractionGuard -> Parsed(ON_DEVICE_LLM).
+ * 5. OnDeviceLlm when AVAILABLE, then ExtractionGuard -> Parsed(ON_DEVICE_LLM). A model that has not tried the message
+ *    yet -> Queued(WAITING_FOR_PHONE_MODEL), and step 6 is not reached.
  * 6. Not in REPARSE mode: Scrubber, UploadConsent, TemplateBackend.requestTemplate, then TemplateEngine.test on the
  *    original -> Parsed(BACKEND_TEMPLATE), and the template is stored as returned, normally status candidate (D55).
  *    A failed test -> Queued(TEMPLATE_TEST_FAILED).

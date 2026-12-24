@@ -24,6 +24,8 @@ import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
 import dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms
 import dev.thecodepapaya.cardmaxxing.core.ports.InstrumentResolver
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
+import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
+import dev.thecodepapaya.cardmaxxing.core.ports.ModelRun
 import dev.thecodepapaya.cardmaxxing.core.ports.OnDeviceLlm
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
@@ -40,8 +42,11 @@ import dev.thecodepapaya.cardmaxxing.core.ports.TemplateMode
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateRequest
 import dev.thecodepapaya.cardmaxxing.core.ports.UploadConsent
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.withContext
 
 /**
  * The parse order of phone-data-model.md 8.1 (D19), local first:
@@ -51,7 +56,9 @@ import kotlin.coroutines.cancellation.CancellationException
  * 3. Event detector: not a likely event -> Ignored(NOT_AN_EVENT), nothing stored.
  * 4. Store the RawSms with status PENDING.
  * 5. On-device LLM when [OnDeviceLlm.availability] is AVAILABLE, then the literal-presence [ExtractionGuard] on every
- *    extracted value -> Parsed(ON_DEVICE_LLM). Rejected or failed output is discarded.
+ *    extracted value -> Parsed(ON_DEVICE_LLM). Rejected output is discarded. A model that has not tried the message
+ *    yet ([ModelRun.missed]) queues it with WAITING_FOR_PHONE_MODEL and step 6 is not reached, within the limits of
+ *    [MAX_NO_ANSWERS] and [MAX_WAIT] (P30).
  * 6. Not in REPARSE: scrub, refuse to upload if the text fails the shared scrubbed-text check ([safeToUpload]), ask
  *    [UploadConsent], ask the [TemplateBackend], test the returned template against the ORIGINAL message, then store it (D55) and parse.
  * 7. Otherwise the review queue, with the matching reason.
@@ -191,27 +198,36 @@ class DefaultParsePipeline(
 
         // 5. On-device LLM, guarded.
         var llmRejected = false
-        val model = llm
-        if (model != null && attempt { model.availability() } == LlmAvailability.AVAILABLE) {
-            val extraction = attempt { model.extract(canonical, detection.type) }
-            if (extraction != null) {
-                when (val verdict = attempt { guard.check(canonical, raw.receivedAt, extraction) }) {
-                    is GuardVerdict.Accepted ->
-                        return finish(raw, sender, verdict.extraction, ParsedBy.ON_DEVICE_LLM, null, openItem)
-                    is GuardVerdict.Rejected, null -> llmRejected = true
-                }
+        val model = askModel(canonical, detection.type)
+        if (model.extraction != null) {
+            when (val verdict = attempt { guard.check(canonical, raw.receivedAt, model.extraction) }) {
+                is GuardVerdict.Accepted ->
+                    return finish(raw, sender, verdict.extraction, ParsedBy.ON_DEVICE_LLM, null, openItem)
+                is GuardVerdict.Rejected, null -> llmRejected = true
             }
         }
         val fallbackReason = if (llmRejected) ReviewReason.LLM_GUARD_REJECTED else ReviewReason.BACKEND_UNAVAILABLE
+        val open = openItem?.takeIf { it.resolvedAt == null }
 
         // 7 (REPARSE): never calls the backend; the message keeps its place in the queue.
         if (mode == ParseMode.REPARSE) {
-            return queue(raw, openItem?.takeIf { it.resolvedAt == null }?.reason ?: fallbackReason, detection, openItem)
+            val reason = open?.reason ?: if (model.missed) ReviewReason.WAITING_FOR_PHONE_MODEL else fallbackReason
+            return queue(raw, reason, detection, openItem, countAttempt = reason != ReviewReason.WAITING_FOR_PHONE_MODEL)
+        }
+
+        // Local first: a message the phone's model has yet to try goes no further.
+        if (model.missed && mayWait(open, noAnswer = model.ready)) {
+            return queue(raw, ReviewReason.WAITING_FOR_PHONE_MODEL, detection, openItem, countAttempt = model.ready)
         }
 
         // 6. Backend templating.
         val scrubbed = attempt { scrubber.scrub(canonical) }
         if (scrubbed == null || !safeToUpload(scrubbed)) return queue(raw, fallbackReason, detection, openItem)
+
+        // A message that was waiting was never offered for sending, so no approval for it can count: now it is offered.
+        if (open?.reason == ReviewReason.WAITING_FOR_PHONE_MODEL) {
+            return queue(raw, ReviewReason.AWAITING_UPLOAD_CONSENT, detection, openItem)
+        }
 
         when (attempt { consent.decide(raw.id, scrubbed, raw.senderKey, mode) } ?: ConsentDecision.ASK_LATER) {
             ConsentDecision.DENY -> return queue(raw, ReviewReason.UPLOAD_DECLINED, detection, openItem)
@@ -252,6 +268,39 @@ class DefaultParsePipeline(
             else -> recordMatch(known.state, raw.receivedAt)
         }
         return finish(raw, sender, tested, ParsedBy.BACKEND_TEMPLATE, template.id, openItem)
+    }
+
+    /** What step 5 got. [ready]: the model was there to be asked. [missed]: it has not tried the message, but may later. */
+    private class ModelResult(val extraction: LlmExtraction?, val ready: Boolean, val missed: Boolean)
+
+    private suspend fun askModel(canonical: String, hint: EventType?): ModelResult {
+        val model = llm ?: return ModelResult(null, ready = false, missed = false)
+        val run = currentCoroutineContext()[ModelRun] ?: ModelRun()
+        return withContext(run) {
+            val availability = attempt { model.availability() }
+            if (availability == null || availability == LlmAvailability.DOWNLOADABLE) run.missed = true
+            val ready = availability == LlmAvailability.AVAILABLE
+            val extraction = if (!ready) null else try {
+                model.extract(canonical, hint)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                run.missed = true
+                null
+            }
+            ModelResult(extraction, ready, run.missed)
+        }
+    }
+
+    /**
+     * Whether a message the model has not tried waits for it. Only a new message, or one already waiting: one that has
+     * moved on does not go back. [noAnswer]: the model was there in this run and gave no answer.
+     */
+    private fun mayWait(open: ReviewItem?, noAnswer: Boolean): Boolean = when {
+        open == null -> true
+        open.reason != ReviewReason.WAITING_FOR_PHONE_MODEL -> false
+        noAnswer && open.attempts + 1 >= MAX_NO_ANSWERS -> false
+        else -> clock.instant().isBefore(open.createdAt.plus(MAX_WAIT))
     }
 
     /** Step 2: a template match parses the message and records the match in the template's local state. */
@@ -309,20 +358,33 @@ class DefaultParsePipeline(
         return ParseOutcome.Parsed(raw.id, by, templateId, events)
     }
 
-    private suspend fun queue(raw: RawSms, reason: ReviewReason, detection: Detection, openItem: ReviewItem?): ParseOutcome =
-        queue(raw, reason, detection.type, openItem)
+    private suspend fun queue(
+        raw: RawSms,
+        reason: ReviewReason,
+        detection: Detection,
+        openItem: ReviewItem?,
+        countAttempt: Boolean = true,
+    ): ParseOutcome = queue(raw, reason, detection.type, openItem, countAttempt)
 
-    private suspend fun queue(raw: RawSms, reason: ReviewReason, detected: EventType?, previous: ReviewItem?): ParseOutcome {
+    private suspend fun queue(
+        raw: RawSms,
+        reason: ReviewReason,
+        detected: EventType?,
+        previous: ReviewItem?,
+        countAttempt: Boolean = true,
+    ): ParseOutcome {
         val open = previous?.takeIf { it.resolvedAt == null }
         val item = ReviewItem(
             rawSmsId = raw.id,
             reason = reason,
             detectedType = detected ?: open?.detectedType,
             createdAt = open?.createdAt ?: clock.instant(),
-            attempts = (open?.attempts ?: 0) + 1,
+            attempts = (open?.attempts ?: 0) + if (countAttempt) 1 else 0,
             resolvedAt = null,
             resolution = null,
         )
+        // Still waiting for the phone's model: nothing to write.
+        if (item == open && raw.status == ParseStatus.IN_REVIEW) return ParseOutcome.Queued(raw.id, item)
         val queued = raw.copy(status = ParseStatus.IN_REVIEW, parsedBy = null, templateId = null, parserVersion = null)
         // While this run was working, another one parsed the message, or the user skipped it or chose not to send it:
         // that result stands.
@@ -350,6 +412,12 @@ class DefaultParsePipeline(
     companion object {
         /** Bump when the behaviour of this pipeline or the template engine changes (ParserVersion.pipeline). */
         const val PIPELINE_VERSION: Int = 1
+
+        /** Runs in which the phone's model was there but gave no answer, after which the message is offered for sending. */
+        const val MAX_NO_ANSWERS: Int = 3
+
+        /** How long a message waits for the phone's model before it is offered for sending anyway. */
+        val MAX_WAIT: Duration = Duration.ofDays(7)
 
         /**
          * [TemplateLocalState.matched], except that a message received before the template was first stored leaves the

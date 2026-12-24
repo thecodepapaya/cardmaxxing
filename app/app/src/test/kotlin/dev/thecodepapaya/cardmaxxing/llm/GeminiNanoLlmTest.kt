@@ -5,10 +5,13 @@ import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmField
+import dev.thecodepapaya.cardmaxxing.core.ports.ModelRun
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -195,5 +198,25 @@ class GeminiNanoLlmTest {
         val unsupported = FakeModel(status = ModelStatus.UNAVAILABLE)
         assertEquals(LlmAvailability.UNAVAILABLE, runBlocking { GeminiNanoLlm(unsupported).downloadModelIfNeeded() })
         assertEquals(0, unsupported.downloads)
+    }
+
+    @Test
+    fun aMessageCountsAsMissedOnlyWhenTheModelMayStillTryIt() = runTest {
+        suspend fun missed(model: PromptModel): Boolean {
+            val run = ModelRun()
+            withContext(run) { GeminiNanoLlm(model).extract(sms, null) }
+            return run.missed
+        }
+        assertFalse("answered, nothing found", missed(FakeModel(answer = "I cannot help with that.")))
+        assertFalse("no model on this phone", missed(NoPromptModel))
+        assertFalse("no AICore", missed(FakeModel(statusError = IllegalStateException("AICore not installed"))))
+        assertTrue("not downloaded", missed(FakeModel(status = ModelStatus.DOWNLOADABLE)))
+        assertTrue("downloading", missed(FakeModel(status = ModelStatus.DOWNLOADING)))
+        assertTrue("failed", missed(FakeModel(generateError = RuntimeException("inference failed"))))
+        val silent = object : PromptModel {
+            override suspend fun status(): ModelStatus = awaitCancellation()
+            override suspend fun generate(systemInstruction: String, prompt: String, maxOutputTokens: Int): String? = error("not reached")
+        }
+        assertTrue("no status in time", missed(silent))
     }
 }

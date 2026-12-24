@@ -46,6 +46,10 @@ class EntityMappersTest {
     fun enumsAreStoredAsSerialNames() {
         assertEquals("credit_card", InstrumentKind.serializer().dbName(InstrumentKind.CREDIT_CARD))
         assertEquals("awaiting_upload_consent", ReviewReason.serializer().dbName(ReviewReason.AWAITING_UPLOAD_CONSENT))
+        assertEquals("waiting_for_phone_model", ReviewReason.serializer().dbName(ReviewReason.WAITING_FOR_PHONE_MODEL))
+        // What databases written before P30 hold.
+        val stored = listOf("template_test_failed", "llm_guard_rejected", "awaiting_upload_consent", "upload_declined", "backend_unavailable", "instrument_unknown")
+        assertEquals(ReviewReason.entries - ReviewReason.WAITING_FOR_PHONE_MODEL, stored.map { ReviewReason.serializer().fromDb(it) })
         assertEquals(ParsedBy.ON_DEVICE_LLM, ParsedBy.serializer().fromDb("on_device_llm"))
     }
 

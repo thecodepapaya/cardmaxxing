@@ -112,7 +112,7 @@ data class ReviewUiState(
     /** Messages where sending a copy could help and the user has not answered yet, first in the list. */
     val sendable: List<ReviewRow> get() = items.filter { it.canSend && !it.declined }
 
-    /** Messages where it would not (card not recognised, or already tried). */
+    /** Messages where it would not (card not recognised, or already tried), or that the phone has yet to try itself. */
     val others: List<ReviewRow> get() = items.filterNot { it.canSend }
 
     /** Messages the user chose not to send, last in the list. */
@@ -120,7 +120,7 @@ data class ReviewUiState(
 }
 
 object ReviewPresenter {
-    /** Reasons for which sending a copy could still help. */
+    /** Reasons for which sending a copy could still help. Not WAITING_FOR_PHONE_MODEL: the phone tries first (P30). */
     private val sendable = setOf(
         ReviewReason.AWAITING_UPLOAD_CONSENT,
         ReviewReason.UPLOAD_DECLINED,
@@ -193,8 +193,11 @@ object ReviewPresenter {
     }
 
     /** Only what helps the user make sense of the message; why the app could not read it is never explained. */
-    private fun note(r: ReviewReason): String? =
-        if (r == ReviewReason.INSTRUMENT_UNKNOWN) "We couldn't tell which card or account this is for." else null
+    private fun note(r: ReviewReason): String? = when (r) {
+        ReviewReason.INSTRUMENT_UNKNOWN -> "We couldn't tell which card or account this is for."
+        ReviewReason.WAITING_FOR_PHONE_MODEL -> "Your phone is still getting ready to read this one."
+        else -> null
+    }
 
     /**
      * The sheet's result after an approved send. The result does not say whether the copy itself reached the server

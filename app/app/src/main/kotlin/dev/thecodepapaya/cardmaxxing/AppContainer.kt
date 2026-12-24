@@ -76,7 +76,8 @@ class AppContainer(context: Context, openDatabase: (Context) -> AppDatabase = { 
 
     /**
      * D42: nothing is uploaded without the user seeing the scrubbed preview. The pipeline queues the message as
-     * AWAITING_UPLOAD_CONSENT; the review screen approves one exact preview (GatedConsent.approve).
+     * AWAITING_UPLOAD_CONSENT once the phone's own model could not read it; the review screen approves one exact preview
+     * (GatedConsent.approve).
      */
     val consent = UploadConsent { _, _, _, _ -> ConsentDecision.ASK_LATER }
 

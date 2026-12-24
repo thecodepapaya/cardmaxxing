@@ -88,6 +88,13 @@ enum class ReviewReason {
     /** On-device LLM output failed the literal guard (D20) and the backend was not tried or failed. */
     @SerialName("llm_guard_rejected") LLM_GUARD_REJECTED,
 
+    /**
+     * The phone's own model has not tried it yet: put off, still downloading, or no answer (phone-data-model.md 8.1, P30).
+     * Never offered for sending and never sent. Here `attempts` counts only runs in which the model was there and gave
+     * no answer.
+     */
+    @SerialName("waiting_for_phone_model") WAITING_FOR_PHONE_MODEL,
+
     /** The user has not yet approved sending the scrubbed text (D42). */
     @SerialName("awaiting_upload_consent") AWAITING_UPLOAD_CONSENT,
 

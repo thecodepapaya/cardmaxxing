@@ -7,7 +7,9 @@ import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
 import java.time.Clock
 import java.time.Duration
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -49,6 +51,8 @@ class InboxBackfill(
     /** Shared with [SmsIngestion] and [SmsBacklogProcessor], so no two runs work on one message at once. */
     private val inFlight: InFlightIds = InFlightIds(),
     private val clock: Clock = Clock.systemUTC(),
+    /** Asks the phone's model once per run, unless the batch this run is part of already did ([ModelAtStart]). */
+    private val modelAtStart: suspend () -> ModelAtStart? = { null },
 ) {
     init {
         require(batchSize > 0)
@@ -89,7 +93,8 @@ class InboxBackfill(
             cursor.setStats(cursor.stats().copy(read = 0, accepted = 0, failed = 0, missed = 0, finished = false))
         }
         if (prior != keys) cursor.setSenderKeys(keys)
-        return Run(shouldStop, onBatch).toEnd()
+        val model = currentCoroutineContext()[ModelAtStart] ?: modelAtStart()
+        return withContext(model ?: EmptyCoroutineContext) { Run(shouldStop, onBatch).toEnd() }
     }
 
     /** One run: rows after the cursor first, then the rows that were already waiting. */
@@ -161,13 +166,20 @@ class InboxBackfill(
         private suspend fun retry(rowIds: List<Long>) {
             for (chunk in rowIds.chunked(batchSize)) {
                 if (stop()) return
-                withContext(DeferSlowStages) {
-                    for (rowId in chunk) {
-                        if (stop()) break
-                        val m = reader.readBatch(rowId - 1, 1).firstOrNull()?.takeIf { it.rowId == rowId }
-                        // Null: no longer in the inbox. A read that fails throws instead, and the row keeps waiting.
-                        if (m == null) waiting.remove(rowId) else if (!handle(m)) break
+                try {
+                    withContext(DeferSlowStages) {
+                        for (rowId in chunk) {
+                            if (stop()) break
+                            val m = reader.readBatch(rowId - 1, 1).firstOrNull()?.takeIf { it.rowId == rowId }
+                            // Null: no longer in the inbox. A read that fails throws instead, and the row keeps waiting.
+                            if (m == null) waiting.remove(rowId) else if (!handle(m)) break
+                        }
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    save(lastHandled = null) // The rows before the one that could not be read are stored.
+                    throw e
                 }
                 save(lastHandled = null)
             }
