@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Build context: repository root.  Multi-arch: docker buildx build --platform linux/arm64,linux/amd64
 # Base images are pinned by version and multi-arch index digest; Dependabot (docker) bumps both.
-FROM ghcr.io/astral-sh/uv:0.9.18@sha256:5713fa8217f92b80223bc83aac7db36ec80a84437dbc0d04bbc659cae030d8c9 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
 # Build stage: resolve and install the locked runtime dependencies into a venv.
 FROM python:3.12.16-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS build
