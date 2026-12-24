@@ -1,0 +1,181 @@
+# CardMaxxing handoff
+
+State of the project as of 2026-12-24, written so a new person or agent can pick it up without the chat history. It covers what the project is, what exists, how it got here (the owner's requests in order, with what was done about each), what was checked, and what is still open.
+
+For day-to-day rules and commands read [CLAUDE.md](CLAUDE.md). For the design read [docs/notes/architecture.md](docs/notes/architecture.md). For what is decided, proposed or open read [docs/notes/decisions.md](docs/notes/decisions.md) (D1 to D87, Q1, Q4, P1 to P4). This file summarises them; where they disagree, they win.
+
+## 1. What it is
+
+A personal spend and card-benefits tracker for India, Android only, for one user (the owner, on a Pixel 10). It may be open-sourced later.
+
+- The user picks the card products they hold from a catalog.
+- The app reads bank SMS on the phone to detect cards and transactions, and tracks spend, balances and billing cycles. It covers credit cards, debit cards and UPI.
+- It works out benefits across cards (for example lounge visits left this month, by card and by the spend criteria that unlocked them).
+- A server keeps card rules current by scraping issuer documents nightly.
+
+The app is called CardMaxxing, package `dev.thecodepapaya.cardmaxxing`. The server side uses the same name. Only the repo folder keeps the old working name `cc_compare`.
+
+## 2. Rules that must hold
+
+These came from the owner and shape most of the design.
+
+1. SMS processing is local first. SMS text leaves the phone in one case only: a message no template matched is scrubbed on the phone and sent to the API, which returns a template. The user taps Send once; there is no extra consent switch.
+2. Nothing unscrubbed goes to the server, and the server stores no personal data.
+3. An LLM-extracted amount or card number counts only if it appears literally in the SMS.
+4. The benefits engine is deterministic and uses no LLM.
+5. Raw SMS is kept encrypted on the phone with the parser version; everything else must be rebuildable from it.
+6. No personal data in the repo. Fixtures use synthetic SMS.
+7. Specs come first: [docs/specs/](docs/specs/) is binding, and `tools/spec-check` fails on drift.
+8. Card issuers' own documents are the authority for spend categories and rule terms (D86). No invented facts; a rule lists a category only when its source names or defines it.
+9. Documentation and notes are updated in the same piece of work as the code.
+
+## 3. How the owner wants work done
+
+- Implementation goes to Sonnet or Opus subagents, as many in parallel as the task allows. The main session orchestrates, checks results itself and is the final gate.
+- Chat replies use numbered points, kept short. No walls of text.
+- Commit as code lands.
+- UI: dark by default, sharp and slick rather than bubbly, smooth animations, highly polished. No extra confirmation toggles or "are you sure" steps. Copy short, not verbose.
+- Open questions stay open until the owner answers; remind them at natural pauses.
+
+## 4. Stack and layout
+
+| Part | What | Where |
+|---|---|---|
+| API | One Go service (Go 1.27, pgx v5). Public API on `:8080`, owner review page on its own listener with HTTP Basic auth. | `api/` |
+| Scraper | Python 3.12, uv. Nightly stages: fetch, extract, reconcile, publish, lounges, snapshot. | `scraper/` |
+| Database | Postgres 18. Migrations plus generated seed SQL. | `db/` |
+| App | Kotlin, Jetpack Compose, Room, SQLCipher, WorkManager, ML Kit GenAI. JVM modules `core-model`, `core-parsing`, `core-domain`, `core-benefits`, `core-merchant`; Android module `app`. | `app/` |
+| Deploy | Docker Compose for an Oracle Cloud free-tier ARM VM, behind the VM's existing Nginx Proxy Manager and Cloudflare. No Caddy. | `compose.yaml`, `deploy/` |
+| CI/CD | GitHub Actions: checks, images to GHCR, deploy over SSH. Never run (no remote yet). | `.github/` |
+| Checks | Contract checker, fake OpenRouter, end-to-end harness. | `tools/`, `tests/e2e/` |
+| Specs | Binding contracts and shared fixtures. | `docs/specs/` |
+| Notes | The project's memory. | `docs/notes/` |
+| Icon sources | The four icon concepts; concept 4 (Slant Meter) is in use. | `design/icon-options/` |
+
+Server LLM calls go through OpenRouter. The scraper signs each catalog snapshot with Ed25519; the API serves the bytes unchanged; the app verifies the signature against keys built in at compile time before installing it.
+
+## 5. How the main flows work
+
+**Catalog.** Scraper fetches issuer pages and PDFs, a model extracts cited facts, reconcile compares them with what is published (tier 1 sources auto-publish, conflicts go to the owner's review page, every change is kept in a ledger), and a signed snapshot is stored. The app's daily worker downloads and verifies it. Seeded lounges reach phones only after the owner confirms them on the review page (D70).
+
+**SMS on the phone.** Receiver and inbox backfill feed one pipeline: sender filter, templates, event detector, store the raw SMS encrypted, on-device model with the literal-presence guard, then scrub, a shared scrubbed-text check (the same rule file is loaded by the phone and the API, D68), one tap of consent, and a request to the API for a template, which is tested against the original before use. Anything left goes to the review queue. Templates sync daily; several can be live for one card, and one is retired only after six months unused.
+
+**Spend categories.** SMS carries no merchant category code, so `core-merchant` infers a category from the merchant name using a bundled rules file, with user corrections that stick. The catalog holds the closed list of 25 category keys; benefit rules name them as eligible or excluded.
+
+**Benefits.** `core-benefits` evaluates catalog rules against the event history deterministically: periods, gates, caps, exclusions, milestones, combined across cards.
+
+## 6. History: what the owner asked and what was done
+
+Two working days: 2026-12-23 (121 commits) and 2026-12-24 (6 commits). The owner's words are quoted as typed.
+
+### Brainstorm and architecture
+
+1. "We need to make a appliaction which does the following 1. track which credit cards types I have (manual) 2. list of cards detected from sms 3. track spend across credit cards 4. track cumulative benefits of the cards eg 3 airport and 1 railway lounge vists this month … 5. keeps itself up to date based on the latest info from the banks … I'm thinking of a flutter + golang backed, python/js scraping microservice. brainstorm on this. No code writing yet."
+   - Brainstormed scope; checked existing apps ([docs/notes/existing-apps.md](docs/notes/existing-apps.md)).
+2. "it's just for me, android only. but i might make this open later. Add … spend tracking, billing date estimation based on sms-es … we stay strictly local for sms processing, also leveraging local llms on devices where possible. One scraping service … runs nightly, has multiple sources, some authoritarian pdf …"
+3. Working style set: subagents for implementation, numbered points, no walls of text. `docs/notes` created as the memory system.
+4. Rounds of numbered feedback settled the design: merged lounge database; an internal review page; encrypted SMS storage; single Go API, Python nightly scraper, Postgres, Docker Compose, monorepo; Oracle free-tier VM; auto-publish tier 1 and review only conflicts, with a ledger; UPI spend tracking; balances from balance SMS and ledgers; assume phones without an on-device model.
+5. "what's better flutter or pure kotlin?" → Kotlin and Jetpack Compose.
+6. Bring-your-own LLM key was proposed, then removed: "stick to on device or backend templating". Server calls go through OpenRouter.
+7. "keep save templates on the db and send them to the app on first launch and once a day workmanager check for newer templates"; "there can be multiple templates running for a card at a time, so don't discard olde rones unless not used for 6 months."
+
+### Build
+
+8. "spawn a plethora of sub agents … you as the final orchestrator handling everyting and the final gate for all checks and adherence." Then: "start the code writing swarm rihgt now and fix after reconciliations", "add more parallelism", "remove 8 agents cap", "add tests once done and github ci cd automations", "keep committing in the process".
+   - Contracts were drafted first, then every component was built in parallel by subagents, reconciled against the specs, audited by review agents and fixed.
+9. Questions the owner raised on the progress report, and outcomes:
+   - Where templates and seeds came from: written by agents from public issuer documents and synthetic SMS; seeded lounges now need owner confirmation on the review page (D70).
+   - Scrub checks on phone and server "should be the same … share code so that i doesn't drift": one rule file both load (D68).
+   - "ensure the desing system exists and is coherent and complete": [docs/specs/ui-design.md](docs/specs/ui-design.md).
+   - Card names in the repo are not sensitive (D69).
+   - Compiled binaries were removed from the whole git history.
+10. "use a dark theme by default, a slick and clean and smooth ui like cred app"; "must have smooth and slick animations". Design system and motion primitives built; all eight screens reworked.
+11. "i don't see docker compose files, we need to be production ready with this"; "we might not need caddy, i have nginx proxy manager running on the vm already"; "all this is behind cloudflare". Production Compose, secrets as files, hardened containers, deploy with rollback, nightly timer, local backup and restore, smoke test (D74 to D78).
+12. "use package name dev.thecodepapaya.cardmaxxing for the app and CardMaxxing for the app name. design an appropriate logo/icon as well … show some options". Four icon concepts rendered.
+
+### Restyle and rename (late 2026-12-23)
+
+13. "I like 4 - slant meter / Next I want the UI to match this vibe. right nwo the UI looks bubbly and lacks personality, I want it slightly sharper and slick".
+    - D79: Slant Meter icon. D80 and D84: radii cut to 2/4/8/12/16dp, no pills, heavier tighter headings, quicker motion, and the icon's 13° slant made the UI signature (slant ticks before headers, stepped slanted level meters, segmented slanted progress, card faces with diagonal bands, brand mark drawn from theme colours).
+14. Batch of answers: drop the review-sheet consent switch ("don;t ask the user these confirmations"); rename server-side names (D81); "fine, keep a default password in code commited" for the review page (D82: user `owner`, password `cardmaxxing-review-default`, change before the repo is public); skip off-VM backups (D83); copy by judgement, "be short not verbose"; "kepe everything else open and in your memory and ensure to remind me later and get answers from me".
+
+### Categories (2026-12-24)
+
+15. "look seems fine to me" (the restyle is accepted).
+16. "add common categories for reward maxmization like phone recharge, groceries, rent payment, bill/medicine.insurance/education/govt payments etc and others".
+    - D85: nine keys added to the existing 14: `telecom`, `healthcare`, `transport`, `apparel`, `electronics`, `gift_cards`, `gaming`, `donations`, `investments`. Telecom was carved out of utilities; cabs, metro, buses out of travel. Merchant coverage added for all, and widened for groceries, rent, insurance, education, government, pharmacy, utilities. The category picker now shows "Used before", then "Other categories", then "No category". Names shortened to fit rows.
+    - New categories ship in their own seed file per decision (`added_by` in `catalog_seed.json`), so an already-seeded database receives them.
+17. "7 - fix it" (two breakdown rows could share a colour).
+    - D87: 30 stable colour slots, one per category, common categories on the clearest colours; cards keep their hue and step tone. A test reads the category list from the seed so previews and colours cannot fall behind.
+18. "8 - yes we follow the catgories from the source pdf of cards, better to derive categoried from it directly".
+    - D86: every seeded rule's cited document was read for the category terms it uses. Two keys added because documents treat them differently: `tax` (out of `government`) and `tolls` (out of `transport`). Fifteen rules corrected. The scraper now keeps a category term it has no key for and sends the fact to review; before, the whole fact was dropped.
+19. "run the release build and emulator tests" and "then remoe the tools dir once done". Both passed (section 7); `.tools/` deleted.
+
+## 7. What was checked, and what was not
+
+Last results, all on 2026-12-24 unless noted.
+
+| Check | Result |
+|---|---|
+| Go: vet, `REQUIRE_DB=1 go test ./...` | pass, 9 packages |
+| Contract checker | 673 checks pass (run without a database; the end-to-end run applies seeds) |
+| Seeds: build check, unit tests, double-load verify | pass, 25 categories |
+| Scraper: ruff, pytest | clean, 1,337 passed |
+| End-to-end (scraper → Postgres → API, fake model) | 42 of 42 |
+| Compose smoke test of the production stack | 80 checks pass (2026-12-23, after the rename; not re-run after the category work) |
+| Kotlin unit tests, lint, debug build, screenshots | 2,100 tests, 0 failed; lint 0 errors |
+| Release build | pass, with a throwaway catalog key and placeholder API URL |
+| Emulator tests (API 37) | 12 of 12 |
+
+Not verified:
+
+1. Nothing has run on a physical phone: motion and haptics, Gemini Nano, real SMS, themed and round icon.
+2. CI/CD has never run on GitHub; there is no remote.
+3. Deployment has never run on the real VM or under systemd.
+4. Templates have not been checked against a real inbox.
+5. The Card switch in the Spend breakdown has unit tests but no screenshot.
+6. Two sources returned 403 during the D86 audit (the AU ixigo page and the YES Uni document), so AU rules rest on a partner page and YES Uni was not checked.
+
+## 8. Current state of the machine and repo
+
+- Branch `main`, working tree clean at the time of writing, no remote.
+- The Android toolchain is not installed. `.tools/` (JDK 21, Android SDK, Gradle cache, emulator, about 13 GB) was deleted on 2026-12-24 at the owner's request. Nothing can be built or tested for Android until it is reinstalled; ask the owner first. CLAUDE.md says how.
+- `dist/app-debug.apk` (gitignored) is the last debug build, for installing on the Pixel.
+- Screenshots from the last run are in `app/app/build/outputs/roborazzi/` (build output, not tracked).
+- Docker Desktop was left running; old local images named `cardcatalog-*` may remain.
+
+## 9. Open items for the owner
+
+From [docs/notes/decisions.md](docs/notes/decisions.md) and the last sessions. The owner asked to be reminded until each is answered.
+
+1. **Q1:** where the six-month clock for retiring unused templates lives. Working assumption: on the phone.
+2. **Q4:** whether Google's ML Kit GenAI library sends its own usage data. Not verified.
+3. **P1 to P4:** additions built without being asked, awaiting confirmation: the merchant categoriser, templates for more banks, lounge seed data, the end-to-end harness and contract checker.
+4. **Three readings from the D86 audit:**
+   - HDFC "Govt related" and Axis "Government Institutions" are read as covering tax.
+   - HDFC Millennia's 1% rule keeps gift cards eligible, because its terms contradict themselves and the newer page was followed.
+   - ICICI Amazon Pay now excludes only tax, not other government payments.
+5. **VM deploy inputs:** Cloudflare, Nginx Proxy Manager proxy hosts, VM secrets. Runbook: [deploy/README.md](deploy/README.md).
+6. **GitHub remote and deploy secrets**, for the first CI/CD run. Name the repo `cardmaxxing` so the image paths match.
+7. **Pixel 10 install** and a check of templates against the real inbox.
+8. **Whether to rename the repo folder** `cc_compare`.
+9. **Go module path** `thecodepapaya.dev/cardmaxxing/...` was chosen without asking; change it if wanted.
+
+## 10. Known leftovers
+
+1. Settings and Cards have no hero; their signature is slant ticks and card faces only.
+2. Very long card names shorten in Spend at large font size (digits are never cut).
+3. Unlit level-meter bars are faint in the light theme.
+4. With all 25 categories open in the Spend breakdown, a few cool-toned rows are close by eye.
+5. Four categories (clothing, donations, electronics, healthcare) are named by no seeded card's terms; they exist for the spend view only.
+6. Some issuer terms cannot be expressed yet and are logged in [db/seeds/GAPS.md](db/seeds/GAPS.md): per-cycle caps by category, exclusions that cover only part of a key (parking, postal, court fees), education paid through third-party apps, and the Axis base earn rule.
+7. `db/seeds/lounges/test_build_seed.py` still points at an old path for the catalog sources file.
+8. The signed sample snapshot in `docs/specs/fixtures/catalog/` has its own 11 categories, not the seed's 25, by design.
+
+## 11. Where to start
+
+1. Read [CLAUDE.md](CLAUDE.md), then [docs/notes/README.md](docs/notes/README.md).
+2. Server work needs Docker, Go and uv; `make help` lists targets.
+3. App work needs the toolchain reinstalled first (ask the owner).
+4. Change the spec before the code, and run `tools/spec-check`.
+5. Raise section 9 with the owner.
