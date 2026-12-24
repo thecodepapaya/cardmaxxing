@@ -63,8 +63,20 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
     override fun senderKeys(): Set<String>? = prefs.getStringSet(K_KEYS, null)?.toSet()
 
     override fun setSenderKeys(keys: Set<String>) {
-        prefs.edit().putStringSet(K_KEYS, HashSet(keys)).apply()
+        prefs.edit().putStringSet(K_KEYS, HashSet(keys)).remove(K_OLD_KEYS).apply()
     }
+
+    override fun rereading(): Boolean = prefs.getBoolean(K_REREADING, false)
+
+    override fun setRereading(rereading: Boolean) {
+        prefs.edit { putBoolean(K_REREADING, rereading) }
+    }
+
+    /**
+     * True for a cursor that moved before the phone admitted senders by itself (P34): its keys were saved under the
+     * older name, which is no longer read, so [senderKeys] is null and [InboxBackfill] reads the inbox once more.
+     */
+    fun readBeforeAdmission(): Boolean = lastRowId() > 0 && !prefs.contains(K_KEYS)
 
     /** Stored as "row:attempts:millis" items joined by commas, in order; no millis when no attempt was counted yet. */
     override fun failedRows(): List<FailedRow> =
@@ -79,7 +91,7 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
         }
     }
 
-    /** The import worker's run number [runAttempt] (0 for the first) only waited, for example for the card list, or was stopped by the system. */
+    /** The import worker's run number [runAttempt] (0 for the first) only waited, for example for the database to open, or was stopped by the system. */
     fun setWaited(runAttempt: Int) {
         prefs.edit { putInt(K_WAITED_RUNS, runAttempt + 1) }
     }
@@ -109,7 +121,10 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
         const val K_OLD_FAILED_ROW = "failed_row_id"
         const val K_OLD_FAILED_ATTEMPTS = "failed_attempts"
         const val K_WAITED_RUNS = "waited_runs"
-        const val K_KEYS = "sender_keys"
+        /** "sender_keys" held the catalog's keys only, before P34; a cursor that has just that is read again once. */
+        const val K_KEYS = "directory_keys"
+        const val K_OLD_KEYS = "sender_keys"
+        const val K_REREADING = "rereading"
     }
 }
 

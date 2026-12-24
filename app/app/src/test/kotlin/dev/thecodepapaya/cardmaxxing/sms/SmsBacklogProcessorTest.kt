@@ -157,13 +157,39 @@ class SmsBacklogProcessorTest {
     }
 
     @Test
-    fun `no catch-up while no sender registry is loaded`() = runTest {
+    fun `catch-up runs with an empty sender directory`() = runTest {
         val cursor = MemoryCursor()
-        val backfill = InboxBackfill(FakeInbox(listOf(InboxMessage(1, incoming(MATCHING_BODY)))), senderFilter(), pipeline, cursor, derived, { null }, { true })
+        val backfill = InboxBackfill(FakeInbox(listOf(InboxMessage(1, incoming(MATCHING_BODY)))), senderFilter(), pipeline, cursor, derived, { emptySet() }, { true })
         val report = SmsBacklogProcessor(pipeline, queries, backfill, derived).run(reparse = false, canReadInbox = true)
-        assertNull(report.catchUp)
-        assertEquals(0L, cursor.row)
+        assertEquals(true, report.catchUp?.finished)
+        assertEquals(1L, cursor.row)
         assertEquals(4, report.retried)
+    }
+
+    @Test
+    fun `a re-parse also tries structural parses from the senders the new templates name`() = runTest {
+        val queries = MemoryBacklogQueries(
+            mutableListOf(
+                rawSms("s1", ParseStatus.PARSED, parsedBy = ParsedBy.STRUCTURAL),
+                rawSms("s2", ParseStatus.PARSED, parsedBy = ParsedBy.STRUCTURAL).copy(senderKey = "TDWTRB"),
+                rawSms("llm", ParseStatus.PARSED, parsedBy = ParsedBy.ON_DEVICE_LLM),
+                rawSms("tpl", ParseStatus.PARSED, templateId = "t", parsedBy = ParsedBy.TEMPLATE),
+            ),
+        )
+        val pipeline = FakePipeline()
+        fun processor() = SmsBacklogProcessor(pipeline, queries, null, derived)
+
+        processor().run(reparse = true, canReadInbox = false, reparseSenders = setOf(SENDER_KEY))
+        assertEquals(listOf("s1"), pipeline.reparsed.flatten().map { it.value })
+
+        pipeline.reparsed.clear()
+        processor().run(reparse = true, canReadInbox = false, reparseSenders = null)
+        assertEquals("senders not known: every structural parse", listOf("s1", "s2"), pipeline.reparsed.flatten().map { it.value })
+
+        pipeline.reparsed.clear()
+        processor().run(reparse = true, canReadInbox = false, reparseSenders = emptySet())
+        processor().run(reparse = false, canReadInbox = false, reparseSenders = setOf(SENDER_KEY))
+        assertTrue(pipeline.reparsed.isEmpty())
     }
 
     @Test

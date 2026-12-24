@@ -10,6 +10,7 @@ import dev.thecodepapaya.cardmaxxing.llm.GeminiNanoLlm
 import dev.thecodepapaya.cardmaxxing.llm.MlKitPromptModel
 import dev.thecodepapaya.cardmaxxing.llm.NoPromptModel
 import dev.thecodepapaya.cardmaxxing.llm.PromptModel
+import dev.thecodepapaya.cardmaxxing.net.CatalogStore
 import dev.thecodepapaya.cardmaxxing.net.NetBuildConfig
 import dev.thecodepapaya.cardmaxxing.net.NetGraph
 import dev.thecodepapaya.cardmaxxing.net.RepositoryCatalogStore
@@ -20,6 +21,7 @@ import dev.thecodepapaya.cardmaxxing.sms.CatalogMerchants
 import dev.thecodepapaya.cardmaxxing.sms.SmsModule
 import dev.thecodepapaya.cardmaxxing.sms.SmsWork
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultEventFactory
@@ -33,6 +35,8 @@ import dev.thecodepapaya.cardmaxxing.core.ports.TemplateRequest
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateSync
 import dev.thecodepapaya.cardmaxxing.core.ports.UploadConsent
 import java.time.Clock
+import java.time.Instant
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -114,11 +118,15 @@ class AppContainer(context: Context, openDatabase: (Context) -> AppDatabase = { 
                     catalogKeys = BuildConfig.CATALOG_KEYS,
                     debug = BuildConfig.DEBUG,
                 ),
-                catalogStore = RepositoryCatalogStore(opened),
+                catalogStore = DirectoryCatalogStore(RepositoryCatalogStore(opened)) { directoryChanged() },
                 templateStore = RepositoryTemplateStore(opened),
                 syncState = RepositorySyncStateStore(opened),
-                // D54: new or changed templates re-run over unparsed and queued messages.
-                onTemplatesChanged = { SmsWork.enqueueReparse(appContext) },
+                // D54: new or changed templates re-run over unparsed and queued messages, and over the structural
+                // parses from the senders they name. Their senders join the phone's directory (8.5).
+                onTemplatesChanged = { applied ->
+                    directoryChanged()
+                    SmsWork.enqueueReparse(appContext, applied.changed.flatMap { it.senders })
+                },
                 clock = clock,
             )
         }.onFailure { Log.e(TAG, "network sync disabled: ${it.javaClass.simpleName}") }
@@ -147,15 +155,31 @@ class AppContainer(context: Context, openDatabase: (Context) -> AppDatabase = { 
             backend = currentBackend,
             factory = eventFactory,
             installedCatalogVersion = { data.syncState.catalogVersion() },
-            loadSenders = {
-                // Corrections must be in memory before the pipeline categorises anything.
-                categoryOverrides.load()
-                activeCatalog()?.also(merchants::update)?.senders
-            },
+            loadSenders = { activeCatalog()?.also(merchants::update)?.senders },
             clock = clock,
             // D54: a template the backend wrote for one message re-runs over the other waiting messages too.
-            onDirectTemplateStored = { SmsWork.enqueueReparse(appContext) },
+            onDirectTemplateStored = { SmsWork.enqueueReparse(appContext, it.senders) },
+            // Corrections must be in memory before the pipeline categorises anything; messages are read with no
+            // catalog too (8.5), so this cannot wait for one to load.
+            beforeMessages = { categoryOverrides.load() },
+            // A sender the directory did not know: the next charging batch reads the inbox once more for it (8.1).
+            onDirectoryGrew = { SmsWork.enqueueBatch(appContext) },
         )
+    }
+
+    /**
+     * A catalog was installed or templates were synced: the phone's sender directory is rebuilt at once, which also
+     * moves cards found under a sender to the bank a new catalog names for it (8.7). Never fails the sync that called
+     * it: every later message brings the directory up to date as well.
+     */
+    private suspend fun directoryChanged() {
+        try {
+            sms?.directoryChanged()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "sender directory not rebuilt: ${e.javaClass.simpleName}")
+        }
     }
 
     /** SMS ingestion graph. Null while the encrypted database does not open; the next use tries again. */
@@ -169,6 +193,14 @@ class AppContainer(context: Context, openDatabase: (Context) -> AppDatabase = { 
 
     private companion object {
         const val TAG = "AppContainer"
+    }
+}
+
+/** [CatalogStore] that says when a snapshot was installed, so what depends on the catalog's senders follows at once. */
+internal class DirectoryCatalogStore(private val delegate: CatalogStore, private val onInstalled: suspend () -> Unit) : CatalogStore by delegate {
+    override suspend fun install(bytes: ByteArray, envelope: SignatureEnvelope, snapshot: CatalogSnapshot, installedAt: Instant) {
+        delegate.install(bytes, envelope, snapshot, installedAt)
+        onInstalled()
     }
 }
 

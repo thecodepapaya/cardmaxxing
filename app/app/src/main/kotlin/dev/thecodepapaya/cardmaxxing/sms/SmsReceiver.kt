@@ -12,8 +12,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Receives every incoming SMS (RECEIVE_SMS). Parts are joined into whole messages and handed to the pipeline at once
- * in ON_ARRIVAL mode. The sender filter runs before anything is stored: messages from unregistered or promotional
- * senders are dropped and never written anywhere (D18). The message text is never logged.
+ * in ON_ARRIVAL mode. The sender directory is asked before anything is stored: a message from a personal number or a
+ * promotional sender is dropped from its header alone, and one from a business sender in no directory unless it passes
+ * the admission gate; neither is written anywhere (D18, P34). The message text is never logged.
  *
  * Work runs under [goAsync] with a time budget. Whatever does not finish in time is picked up by the inbox catch-up
  * of the next batch run (the RawSmsId is the same, so nothing is stored twice).

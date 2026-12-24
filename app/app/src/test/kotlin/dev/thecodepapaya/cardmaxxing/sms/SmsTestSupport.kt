@@ -9,6 +9,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
@@ -26,7 +27,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.template.FieldSpec
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateOriginKind
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.RegistrySenderFilter
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.DirectorySenderFilter
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsStore
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.TemplateRepository
 import dev.thecodepapaya.cardmaxxing.core.ports.EventFactory
@@ -50,9 +51,10 @@ val SENDERS = listOf(
     Sender("NWBOFR", ISSUER, SenderKind.PROMOTIONAL),
 )
 
-fun senderFilter() = RegistrySenderFilter(SENDERS)
+/** The directory of a phone whose catalog lists [SENDERS] and that has no template or learned sender. */
+fun senderFilter() = DirectorySenderFilter.of(SENDERS)
 
-/** Keys [senderFilter] accepts, as SenderRegistry.acceptedSenderKeys reports them. */
+/** Keys [senderFilter] knows, as SenderRegistry.knownKeys reports them. */
 val ACCEPTED_KEYS: Set<String> = setOf(SENDER_KEY)
 
 val T0: Instant = Instant.parse("2026-12-20T09:15:00Z")
@@ -154,10 +156,29 @@ class MemoryInstrumentStore : InstrumentStore {
     val items = LinkedHashMap<String, Instrument>()
     var failNextInsertWith: Instrument? = null
 
+    /** Ids of instruments that have events from messages, and from how many. */
+    val messages = HashMap<InstrumentId, Int>()
+
     override suspend fun all(): List<Instrument> = items.values.toList()
+
+    override suspend fun get(id: InstrumentId): Instrument? = items[id.value]
 
     override suspend fun find(issuerId: String, kind: InstrumentKind, last4: String): Instrument? =
         items.values.firstOrNull { it.issuerId == issuerId && it.kind == kind && it.last4 == last4 }
+
+    override suspend fun findByDigits(kinds: Set<InstrumentKind>, last4: String): List<Instrument> =
+        items.values.filter { it.kind in kinds && it.last4 == last4 }.sortedBy { it.discoveredAt }
+
+    override suspend fun isSoft(instrument: Instrument): Boolean =
+        IssuerKeys.isLocal(instrument.issuerId) || (instrument.discoveredFrom == null && (messages[instrument.id] ?: 0) == 0)
+
+    override suspend fun smsMessageCount(id: InstrumentId): Int = messages[id] ?: 0
+
+    override suspend fun rekey(id: InstrumentId, issuerId: String): Instrument? {
+        val moving = items[id.value] ?: return null
+        check(find(issuerId, moving.kind, moving.last4) == null) { "the fake does not merge" }
+        return moving.copy(issuerId = issuerId).also { items[id.value] = it }
+    }
 
     override suspend fun insert(instrument: Instrument) {
         failNextInsertWith?.let {
@@ -167,12 +188,12 @@ class MemoryInstrumentStore : InstrumentStore {
             throw IllegalStateException("UNIQUE constraint failed")
         }
         check(find(instrument.issuerId!!, instrument.kind, instrument.last4) == null) { "duplicate" }
+        check(instrument.id.value !in items) { "duplicate id" }
         items[instrument.id.value] = instrument
     }
 
-    override suspend fun save(instrument: Instrument) {
-        items[instrument.id.value] = instrument
-    }
+    override suspend fun update(id: InstrumentId, change: (Instrument) -> Instrument): Instrument? =
+        items[id.value]?.let(change)?.also { items[id.value] = it }
 
     override suspend fun deleteIfUnused(id: InstrumentId) {
         if (items[id.value]?.productId == null) items.remove(id.value)
@@ -197,6 +218,9 @@ class MemoryDerivedStore(
     override suspend fun instruments(): List<Instrument> = instruments
 
     override suspend fun allEvents(): List<Event> = events
+
+    var arrivals: Map<RawSmsId, Arrival> = emptyMap()
+    override suspend fun arrivals(ids: List<RawSmsId>): Map<RawSmsId, Arrival> = arrivals.filterKeys { it in ids }
 
     override suspend fun markDuplicates(duplicateOf: Map<EventId, EventId>) {
         duplicates = duplicateOf
@@ -252,6 +276,9 @@ class MemoryBacklogQueries(
 
     override suspend fun withdrawnTemplateIds(): List<String> = withdrawn
 
+    override suspend fun rawParsedStructurally(senderKeys: Set<String>?): List<RawSms> =
+        raws.filter { it.status == ParseStatus.PARSED && it.parsedBy == ParsedBy.STRUCTURAL && (senderKeys == null || it.senderKey in senderKeys) }
+
     override suspend fun raw(id: RawSmsId): RawSms? = raws.firstOrNull { it.id == id }
 }
 
@@ -268,6 +295,11 @@ class MemoryCursor : BackfillCursorStore {
     override fun progress() = savedProgress
     override fun setProgress(progress: ImportProgress?) {
         savedProgress = progress
+    }
+    var reread = false
+    override fun rereading() = reread
+    override fun setRereading(rereading: Boolean) {
+        reread = rereading
     }
     override fun senderKeys() = keys
     override fun setSenderKeys(keys: Set<String>) {

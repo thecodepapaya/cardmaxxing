@@ -58,4 +58,50 @@ class DerivedViewsRefresherTest {
         assertEquals(emptyMap<EventId, EventId>(), store.duplicates)
         assertEquals(0, store.anchors.size)
     }
+
+    private fun cardSpend(id: String, instrument: dev.thecodepapaya.cardmaxxing.core.model.Instrument, balance: Long? = null) =
+        upiSpend(id, instrument, balance).copy(rail = Rail.CARD, upiRef = null)
+
+    private fun refresher(store: MemoryDerivedStore, listed: Set<String>) = DerivedViewsRefresher(
+        store, DefaultUpiDeduplicator(), DefaultBalanceTracker(),
+        crossSender = dev.thecodepapaya.cardmaxxing.core.domain.DefaultCrossSenderDeduplicator(),
+        isListed = { it in listed },
+    )
+
+    @Test
+    fun `a payment a shop also reported is marked, keeping the listed bank's copy and the shop's balance reading`() = runTest {
+        val creditCard = card("4821")
+        val fromShop = cardSpend("shop", creditCard, balance = 4_000_000)
+        val fromBank = cardSpend("bank", creditCard)
+        val store = MemoryDerivedStore(listOf(creditCard), listOf(fromShop, fromBank))
+        store.arrivals = mapOf(
+            RawSmsId("shop") to Arrival("ACMEST", T0),
+            RawSmsId("bank") to Arrival(SENDER_KEY, T0.plusSeconds(120)),
+        )
+
+        refresher(store, listed = setOf(SENDER_KEY)).refresh()
+
+        assertEquals(mapOf(fromShop.id to fromBank.id), store.duplicates)
+        assertEquals(Paise(4_000_000), store.anchors.single().amount)
+    }
+
+    @Test
+    fun `two listed senders, messages far apart, and the same sender twice are all left alone`() = runTest {
+        val creditCard = card("4821")
+        val a = cardSpend("a", creditCard)
+        val b = cardSpend("bb", creditCard)
+        val store = MemoryDerivedStore(listOf(creditCard), listOf(a, b))
+
+        store.arrivals = mapOf(RawSmsId("a") to Arrival(SENDER_KEY, T0), RawSmsId("bb") to Arrival("TDWTRB", T0.plusSeconds(60)))
+        refresher(store, listed = setOf(SENDER_KEY, "TDWTRB")).refresh()
+        assertEquals(emptyMap<EventId, EventId>(), store.duplicates)
+
+        store.arrivals = mapOf(RawSmsId("a") to Arrival(SENDER_KEY, T0), RawSmsId("bb") to Arrival("ACMEST", T0.plusSeconds(3_600)))
+        refresher(store, listed = setOf(SENDER_KEY)).refresh()
+        assertEquals(emptyMap<EventId, EventId>(), store.duplicates)
+
+        store.arrivals = mapOf(RawSmsId("a") to Arrival("ACMEST", T0), RawSmsId("bb") to Arrival("ACMEST", T0.plusSeconds(60)))
+        refresher(store, listed = emptySet()).refresh()
+        assertEquals(emptyMap<EventId, EventId>(), store.duplicates)
+    }
 }

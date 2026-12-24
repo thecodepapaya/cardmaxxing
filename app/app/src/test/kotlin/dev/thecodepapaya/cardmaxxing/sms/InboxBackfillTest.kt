@@ -8,12 +8,14 @@ import dev.thecodepapaya.cardmaxxing.core.domain.DefaultUpiDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.RegistrySenderFilter
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.DirectorySenderFilter
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsIds
 import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
+import dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
+import dev.thecodepapaya.cardmaxxing.core.ports.SenderVerdict
 import dev.thecodepapaya.cardmaxxing.ui.source.AndroidUiHooks.Companion.toProgress
 import dev.thecodepapaya.cardmaxxing.ui.source.BackfillProgress
 import java.time.Clock
@@ -52,7 +54,7 @@ class InboxBackfillTest {
         }
     }
 
-    private var keys: Set<String>? = ACCEPTED_KEYS
+    private var keys: Set<String> = ACCEPTED_KEYS
     private var now: Instant = T0
 
     /** What the storage check says; false is an outage. */
@@ -69,7 +71,7 @@ class InboxBackfillTest {
 
     @Test
     fun `only registered senders reach the pipeline, in backfill mode with slow stages deferred`() = runTest {
-        val run = backfill().run()!!
+        val run = backfill().run()
 
         assertEquals(listOf(MATCHING_BODY, UNMATCHED_BODY, "Rs 10.00 balance note"), pipeline.processed.map { it.first.body })
         assertTrue(pipeline.processed.all { it.second == ParseMode.BACKFILL })
@@ -104,24 +106,26 @@ class InboxBackfillTest {
 
     @Test
     fun `an empty inbox finishes at once`() = runTest {
-        val run = InboxBackfill(FakeInbox(emptyList()), senderFilter(), pipeline, cursor, derived, { keys }, { true }).run()!!
+        val run = InboxBackfill(FakeInbox(emptyList()), senderFilter(), pipeline, cursor, derived, { keys }, { true }).run()
         assertTrue(run.finished)
         assertTrue(pipeline.processed.isEmpty())
         assertEquals(0, derivedStore.refreshes)
     }
 
     @Test
-    fun `nothing is read or skipped while no sender registry is loaded`() = runTest {
-        keys = null
-        assertNull(backfill().run())
-        assertTrue(inbox.calls.isEmpty())
-        assertTrue(pipeline.processed.isEmpty())
-        assertEquals(0L, cursor.row)
-        assertFalse(cursor.saved.finished)
+    fun `with no catalog the inbox is still read - every business sender goes to the pipeline, which decides`() = runTest {
+        keys = emptySet()
+        // What the pipeline's admission gate does with a sender in no directory: one message is let in, the rest are not.
+        pipeline.onProcess = { sms, _ ->
+            if (sms.body == MATCHING_BODY) ParseOutcome.Parsed(RawSmsId("p"), ParsedBy.STRUCTURAL, null, emptyList())
+            else ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER)
+        }
+        val run = backfill(filter = DirectorySenderFilter()).run()
 
-        keys = ACCEPTED_KEYS
-        backfill().run()
-        assertEquals(3, pipeline.processed.size)
+        assertEquals(listOf(MATCHING_BODY, UNMATCHED_BODY, "Rs 10.00 balance note"), pipeline.processed.map { it.first.body })
+        assertEquals("the promotional sender and the phone number never reach it", 3, pipeline.processed.size)
+        assertEquals(BackfillStats(read = 5, accepted = 1, parsed = 1, finished = true), run)
+        assertEquals(12L, cursor.row)
     }
 
     @Test
@@ -129,7 +133,7 @@ class InboxBackfillTest {
         pipeline.onProcess = { sms, _ ->
             if (sms.body == UNMATCHED_BODY) error("store failed") else ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT)
         }
-        val run = backfill(batch = 2).run()!!
+        val run = backfill(batch = 2).run()
         assertEquals(1, run.failed)
         assertFalse(run.finished)
         assertFalse(cursor.saved.finished)
@@ -143,14 +147,14 @@ class InboxBackfillTest {
     fun `a fault on every message loses nothing - the next run imports them all`() = runTest {
         val healthy = pipeline.onProcess
         pipeline.onProcess = { _, _ -> error("disk full") }
-        val broken = backfill().run()!!
+        val broken = backfill().run()
         assertEquals(3, broken.failed)
         assertFalse(broken.finished)
         assertEquals(listOf(3L, 8L, 12L).map { FailedRow(it, 0, null) }, cursor.failed)
 
         pipeline.processed.clear()
         pipeline.onProcess = healthy
-        val run = backfill().run()!!
+        val run = backfill().run()
         assertEquals(listOf(MATCHING_BODY, UNMATCHED_BODY, "Rs 10.00 balance note"), pipeline.processed.map { it.first.body })
         assertTrue(run.finished)
         assertTrue(cursor.failed.isEmpty())
@@ -173,19 +177,19 @@ class InboxBackfillTest {
     fun `a bad row is given up after three attempts a day apart, while later rows are imported`() = runTest {
         healthy()
         inbox.rows = listOf(row(1, "bad"), row(2, "good"))
-        assertFalse(backfill().run()!!.finished)
+        assertFalse(backfill().run().finished)
         assertEquals(listOf(FailedRow(1, 1, now)), cursor.failed)
         assertEquals(2L, cursor.row)
 
         later(25)
         inbox.rows += row(3, "good")
-        assertFalse(backfill().run()!!.finished)
+        assertFalse(backfill().run().finished)
         assertEquals(listOf(FailedRow(1, 2, now)), cursor.failed)
         assertEquals(0, cursor.saved.missed)
 
         later(25)
         inbox.rows += row(4, "good")
-        val third = backfill().run()!!
+        val third = backfill().run()
         assertTrue(third.finished)
         assertEquals(0 to 1, third.failed to third.missed)
         assertTrue(cursor.failed.isEmpty())
@@ -193,7 +197,7 @@ class InboxBackfillTest {
         assertEquals(3, cursor.saved.parsed)
 
         pipeline.processed.clear()
-        assertTrue(backfill().run()!!.finished)
+        assertTrue(backfill().run().finished)
         assertTrue(pipeline.processed.isEmpty())
         assertEquals(1, cursor.saved.missed)
     }
@@ -228,14 +232,14 @@ class InboxBackfillTest {
         pipeline.onProcess = { _, _ -> error("disk full") }
         repeat(12) { n ->
             pipeline.processed.clear()
-            assertFalse(backfill(batch = 7).run()!!.finished)
+            assertFalse(backfill(batch = 7).run().finished)
             assertEquals("run $n stops early", InboxBackfill.MAX_FAILURES_IN_A_ROW, pipeline.processed.size)
             later(if (n % 2 == 0) 0 else 30)
         }
         assertEquals(0, cursor.saved.missed)
 
         healthy()
-        assertTrue(backfill(batch = 7).run()!!.finished)
+        assertTrue(backfill(batch = 7).run().finished)
         assertEquals(20 to 0, cursor.saved.parsed to cursor.saved.missed)
         assertTrue(cursor.saved.finished)
     }
@@ -274,7 +278,7 @@ class InboxBackfillTest {
         assertEquals(InboxBackfill.MAX_WAITING, cursor.failed.size)
         assertEquals(InboxBackfill.MAX_WAITING.toLong(), cursor.row)
         healthy()
-        assertTrue(backfill().run()!!.finished)
+        assertTrue(backfill().run().finished)
         assertEquals(count, cursor.saved.parsed)
     }
 
@@ -311,16 +315,16 @@ class InboxBackfillTest {
         cursor.keys = ACCEPTED_KEYS
         cursor.row = 20L
         cursor.failed = listOf(FailedRow(15, 1, null))
-        assertTrue(backfill().run()!!.finished)
+        assertTrue(backfill().run().finished)
         assertTrue(cursor.failed.isEmpty())
     }
 
     @Test
     fun `progress is counted once, follows every row and ends full`() = runTest {
-        val seen = mutableListOf<ImportProgress>()
+        val seen = mutableListOf<ImportProgress?>()
         backfill(batch = 2).run(onProgress = { seen += it })
         assertEquals((0..5).map { ImportProgress(it, 5) }, seen.distinct())
-        assertEquals("the whole inbox and what is left of it, no more", 2, inbox.counts)
+        assertEquals("the whole inbox and what is left of it, and the whole inbox at the end", 3, inbox.counts)
         assertEquals(ImportProgress(5, 5), cursor.savedProgress)
     }
 
@@ -329,7 +333,7 @@ class InboxBackfillTest {
         var batches = 0
         backfill(batch = 2).run(shouldStop = { batches >= 1 }, onBatch = { batches++ })
         assertEquals(ImportProgress(2, 5), cursor.savedProgress)
-        val seen = mutableListOf<ImportProgress>()
+        val seen = mutableListOf<ImportProgress?>()
         backfill(batch = 2).run(onProgress = { seen += it })
         assertEquals(ImportProgress(2, 5), seen.first())
         // An older app version saved a cursor but no progress.
@@ -344,8 +348,8 @@ class InboxBackfillTest {
     fun `an inbox that cannot be counted is still read`() = runTest {
         val uncounted = InboxReader(inbox::readBatch)
         val run = InboxBackfill(uncounted, senderFilter(), pipeline, cursor, derived, { keys }, { true })
-            .run(onProgress = { error("nothing to show") })
-        assertTrue(run!!.finished)
+            .run(onProgress = { assertNull("no count to show", it) })
+        assertTrue(run.finished)
         assertNull(cursor.savedProgress)
     }
 
@@ -404,38 +408,177 @@ class InboxBackfillTest {
         assertEquals(3, pipeline.processed.size)
     }
 
+    /** A pipeline whose admission gate lets nothing in: senders are kept only when the directory knows them. */
+    private fun onlyKnownSenders(filter: () -> SenderFilter) {
+        val inner = pipeline.onProcess
+        pipeline.onProcess = { sms, mode ->
+            if (filter().classify(sms.senderHeader) is SenderVerdict.Known) inner(sms, mode) else ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER)
+        }
+    }
+
     @Test
-    fun `a catalog that adds a sender rescans the inbox from the start`() = runTest {
-        // An earlier catalog without this bank's sender: every row is passed over.
+    fun `a catalog that adds a sender has the inbox read once more, and no row is counted twice`() = runTest {
+        var filter: SenderFilter = DirectorySenderFilter()
+        onlyKnownSenders { filter }
+        // No catalog yet: every row is passed over.
         keys = emptySet()
-        backfill(filter = RegistrySenderFilter(emptyList())).run()
+        val first = backfill(filter = filter).run()
         assertEquals(12L, cursor.row)
-        assertTrue(pipeline.processed.isEmpty())
+        assertEquals(BackfillStats(read = 5, finished = true), first)
+        pipeline.processed.clear()
 
+        filter = senderFilter()
         keys = ACCEPTED_KEYS
-        val run = backfill().run()!!
+        val seen = mutableListOf<ImportProgress?>()
+        val run = backfill().run(onProgress = { seen += it })
         assertEquals(3, pipeline.processed.size)
-        assertEquals(5, run.read)
-        assertEquals(5, cursor.saved.read)
+        assertEquals("only what is new to the ledger is counted", BackfillStats(accepted = 2, parsed = 1, queued = 1, finished = true), run)
+        assertEquals(BackfillStats(read = 5, accepted = 2, parsed = 1, queued = 1, finished = true), cursor.saved)
         assertEquals(ACCEPTED_KEYS, cursor.keys)
+        assertFalse(cursor.reread)
+        // The count never goes back to zero: the place it had, then no count while reading again, then the full one.
+        assertEquals(listOf(ImportProgress(5, 5), null, ImportProgress(5, 5)), seen.fold(mutableListOf<ImportProgress?>()) { l, p -> if (l.lastOrNull() != p || l.isEmpty()) l += p; l })
     }
 
     @Test
-    fun `the same or a smaller registry does not rescan`() = runTest {
+    fun `a finished import stays finished while the inbox is read again`() = runTest {
+        backfill().run()
+        assertTrue(cursor.saved.finished)
+        keys = ACCEPTED_KEYS + "TDWTRB"
+        val finishedAtEachBatch = mutableListOf<Boolean>()
+        backfill().run(onBatch = { finishedAtEachBatch += it.finished })
+        assertTrue(finishedAtEachBatch.isNotEmpty() && finishedAtEachBatch.all { it })
+        assertEquals(5, cursor.saved.read)
+    }
+
+    @Test
+    fun `senders learned while reading cause one more read, not one each`() = runTest {
+        keys = emptySet()
+        // The pipeline learns a sender at two different rows of the first read.
+        pipeline.onProcess = { sms, _ ->
+            if (sms.body == MATCHING_BODY) keys = keys + "NWBANK"
+            if (sms.body == "Rs 10.00 balance note") keys = keys + "TDWTRB"
+            ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT)
+        }
+        val run = backfill(filter = DirectorySenderFilter()).run()
+        assertEquals("three rows reach the pipeline in each of two reads", 6, pipeline.processed.size)
+        assertTrue(run.finished)
+        assertEquals(setOf("NWBANK", "TDWTRB"), cursor.keys)
+        assertEquals(5, cursor.saved.read)
+
+        backfill(filter = DirectorySenderFilter()).run()
+        assertEquals("nothing new: no further read", 6, pipeline.processed.size)
+    }
+
+    @Test
+    fun `a read that was stopped goes on from its place even though a sender was learned, then reads once more`() = runTest {
+        keys = emptySet()
+        pipeline.onProcess = { sms, _ ->
+            if (sms.body == MATCHING_BODY) keys = keys + "NWBANK"
+            ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT)
+        }
+        var batches = 0
+        backfill(batch = 2, filter = DirectorySenderFilter()).run(shouldStop = { batches >= 1 }, onBatch = { batches++ })
+        assertEquals(5L, cursor.row)
+        assertEquals(ImportProgress(2, 5), cursor.savedProgress)
+
+        val seen = mutableListOf<ImportProgress?>()
+        backfill(batch = 2, filter = DirectorySenderFilter()).run(onProgress = { seen += it })
+        assertEquals("not a restart from zero", ImportProgress(2, 5), seen.first())
+        assertFalse(ImportProgress(0, 5) in seen)
+        assertEquals(ImportProgress(5, 5), seen.last())
+        assertEquals("1 before the stop, 2 after it, 3 in the one more read", 6, pipeline.processed.size)
+        assertTrue(cursor.saved.finished)
+    }
+
+    @Test
+    fun `a read again that was stopped goes on as one, without a count`() = runTest {
+        backfill().run()
+        keys = ACCEPTED_KEYS + "TDWTRB"
+        var batches = 0
+        backfill(batch = 2).run(shouldStop = { batches >= 1 }, onBatch = { batches++ })
+        assertTrue(cursor.reread)
+        assertNull(cursor.savedProgress)
+        assertEquals(5L, cursor.row)
+
+        val seen = mutableListOf<ImportProgress?>()
+        backfill(batch = 2).run(onProgress = { seen += it })
+        assertNull(seen.first())
+        assertEquals(ImportProgress(5, 5), seen.last())
+        assertFalse(cursor.reread)
+        assertEquals(5, cursor.saved.read)
+    }
+
+    @Test
+    fun `the same or a smaller directory does not read again`() = runTest {
         backfill().run()
         backfill().run()
         keys = emptySet()
-        backfill(filter = RegistrySenderFilter(emptyList())).run()
+        backfill().run()
         assertEquals(3, pipeline.processed.size)
     }
 
     @Test
-    fun `a cursor saved without sender keys is rescanned once`() = runTest {
+    fun `a cursor from before senders were admitted by the phone is read again once`() = runTest {
+        // Version 0.1.0 after its import: the cursor at the end, no directory keys saved.
         cursor.row = 12L
+        cursor.saved = BackfillStats(read = 5, accepted = 3, parsed = 1, queued = 1, finished = true)
         backfill().run()
         assertEquals(3, pipeline.processed.size)
+        assertEquals(ACCEPTED_KEYS, cursor.keys)
+        assertTrue(cursor.saved.finished)
         backfill().run()
         assertEquals(3, pipeline.processed.size)
+    }
+
+    @Test
+    fun `rows that failed and are waiting show no count, not a full one`() = runTest {
+        pipeline.onProcess = { sms, _ -> if (sms.body == UNMATCHED_BODY) error("store failed") else ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT) }
+        val seen = mutableListOf<ImportProgress?>()
+        val run = backfill().run(onProgress = { seen += it })
+        assertFalse(run.finished)
+        assertNull("a full count would look stuck", seen.last())
+        assertNull(cursor.savedProgress)
+        assertEquals(BackfillStatus.State.RUNNING, SmsWork.backfillStatus(WorkInfo.State.ENQUEUED, Data.EMPTY, cursor.saved, cursor.savedProgress).state)
+        assertNull(SmsWork.backfillStatus(WorkInfo.State.ENQUEUED, Data.EMPTY, cursor.saved, cursor.savedProgress).progress)
+    }
+
+    @Test
+    fun `an import waiting for the batch that has the inbox shows the batch's progress, then goes on after it`() = runTest {
+        val live = ImportLive(intervalMs = 0, now = { 0L })
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slow = object : SmsPipeline by pipeline {
+            override suspend fun process(sms: IncomingSms, mode: ParseMode): ParseOutcome {
+                if (sms.body == UNMATCHED_BODY) gate.await()
+                return pipeline.process(sms, mode)
+            }
+        }
+        val shared = InboxBackfill(inbox, senderFilter(), slow, cursor, derived, { keys }, { true }, 2, live = live)
+        // The charging batch reads the inbox first, with nobody to show its progress to.
+        val batch = launch { shared.run() }
+        advanceTimeBy(1)
+        val seen = mutableListOf<ImportProgress?>()
+        val import = launch { shared.run(onProgress = { seen += it }) }
+        advanceTimeBy(1)
+        assertEquals("what the batch has read so far", ImportProgress(2, 5), seen.last())
+        assertTrue(live.state.value.active)
+        gate.complete(Unit)
+        batch.join()
+        import.join()
+        assertEquals(ImportProgress(5, 5), seen.last())
+        assertEquals("the import read nothing twice", 3, pipeline.processed.size)
+        assertFalse(live.state.value.active)
+    }
+
+    @Test
+    fun `the screen follows the read that is running, whoever runs it`() {
+        val saved = BackfillStats(read = 2)
+        val running = SmsWork.backfillStatus(WorkInfo.State.ENQUEUED, Data.EMPTY, saved, ImportProgress(2, 5), ImportLive.State(true, ImportProgress(4, 5)))
+        assertEquals(ImportProgress(4, 5), running.progress)
+        val reading = SmsWork.backfillStatus(WorkInfo.State.RUNNING, saved.toData(ImportProgress(3, 5)), saved, ImportProgress(2, 5), ImportLive.State(true, null))
+        assertNull("no count while the inbox is read again", reading.progress)
+        val idle = SmsWork.backfillStatus(WorkInfo.State.RUNNING, saved.toData(ImportProgress(3, 5)), saved, ImportProgress(2, 5), ImportLive.State(false, null))
+        assertEquals(ImportProgress(3, 5), idle.progress)
     }
 
     @Test
@@ -443,14 +586,14 @@ class InboxBackfillTest {
         healthy()
         storageWorks = true
         inbox.rows = (1L..400L).map { row(it, if (it % 2 == 0L) "bad" else "good") }
-        assertFalse(backfill(batch = 50).run()!!.finished)
+        assertFalse(backfill(batch = 50).run().finished)
         assertEquals(200, cursor.saved.parsed)
         assertEquals(200, cursor.failed.size)
         later(25)
-        assertFalse(backfill(batch = 50).run()!!.finished)
+        assertFalse(backfill(batch = 50).run().finished)
         assertEquals(0, cursor.saved.missed)
         later(25)
-        assertTrue(backfill(batch = 50).run()!!.finished)
+        assertTrue(backfill(batch = 50).run().finished)
         assertEquals(200 to 200, cursor.saved.parsed to cursor.saved.missed)
     }
 
@@ -489,11 +632,11 @@ class InboxBackfillTest {
         cursor.row = 2
         cursor.failed = listOf(FailedRow(2, 0, null))
         repeat(2) {
-            assertFalse(backfill().run()!!.finished)
+            assertFalse(backfill().run().finished)
             later(25)
         }
         assertEquals(0, cursor.saved.parsed)
-        assertTrue(backfill().run()!!.finished)
+        assertTrue(backfill().run().finished)
         assertTrue(cursor.saved.finished)
         assertEquals(1, cursor.saved.missed)
     }

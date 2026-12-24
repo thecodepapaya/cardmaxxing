@@ -2,14 +2,19 @@ package dev.thecodepapaya.cardmaxxing.sms
 
 import android.util.Log
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsIds
+import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
+import dev.thecodepapaya.cardmaxxing.core.ports.SenderVerdict
 import java.time.Clock
 import java.time.Duration
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -17,14 +22,26 @@ import kotlinx.coroutines.withContext
 /**
  * Imports historical SMS from the inbox, a batch at a time, from where the last run stopped.
  *
- * Messages from unregistered or promotional senders are skipped before the pipeline sees them and are never
- * stored. The rest run in BACKFILL mode with the slow stages deferred ([DeferSlowStages]): templates parse what
- * they can at once; a likely event no template matched is stored and queued, and [SmsBatchWorker] runs the
- * on-device LLM and backend steps for it later while the phone charges.
+ * A personal number, a numeric short code and a promotional sender are skipped from the header alone and never reach
+ * the pipeline. Every other message goes to it: a sender in the phone's directory is kept by the usual rules, and a
+ * business sender in no directory only when its message passes the admission gate (phone-data-model.md 8.5); what
+ * fails is stored nowhere. So the import needs no card list. Messages run in BACKFILL mode with the slow stages
+ * deferred ([DeferSlowStages]): templates and the structural extractor parse what they can at once; a likely event
+ * neither could read is stored and queued, and [SmsBatchWorker] runs the on-device LLM and backend steps for it later
+ * while the phone charges.
  *
  * The cursor (largest inbox `_id` handled) is saved after every batch, so a stopped run resumes without redoing
  * work. Running it again later is the catch-up for anything the receiver missed; a message already stored has the
  * same RawSmsId and is skipped by the pipeline.
+ *
+ * **Reading again for new senders.** The cursor remembers the keys the directory knew when its read began
+ * ([BackfillCursorStore.senderKeys]). When a read reaches the end of the inbox and the directory knows a key that set
+ * lacks (a catalog or template sync added a sender, or one was learned: its earlier bills have no transaction verb and
+ * were passed over), the inbox is read once more from the start, given-up rows included. However many keys were added
+ * meanwhile, that is one more read, and a read in progress is never started over. Such a read shows no count
+ * ([ImportProgress] null): it is the end of the same import, not a new one from zero. A cursor written before the
+ * phone admitted senders by itself (P34) has no such set and is read again once, so an upgraded install picks up the
+ * senders it ignored before.
  *
  * Nothing is lost when a message fails, for example because the disk is full: its row joins a list of waiting rows
  * ([BackfillCursorStore.failedRows]) that later runs try again, the least recently tried first. After [MAX_ATTEMPTS]
@@ -43,8 +60,8 @@ class InboxBackfill(
     private val pipeline: SmsPipeline,
     private val cursor: BackfillCursorStore,
     private val derived: DerivedViewsRefresher,
-    /** Keys the filter accepts now ([SenderRegistry.acceptedSenderKeys]); null while no catalog is loaded. */
-    private val acceptedSenderKeys: () -> Set<String>?,
+    /** Every key the sender directory knows now ([SenderRegistry.knownKeys]); empty with no catalog, template or learned sender. */
+    private val knownKeys: () -> Set<String>,
     /** Writes to the encrypted database and deletes it again. False, or an exception, when that does not work. */
     private val storageWorks: suspend () -> Boolean,
     private val batchSize: Int = DEFAULT_BATCH,
@@ -53,6 +70,8 @@ class InboxBackfill(
     private val clock: Clock = Clock.systemUTC(),
     /** Asks the phone's model once per run, unless the batch this run is part of already did ([ModelAtStart]). */
     private val modelAtStart: suspend () -> ModelAtStart? = { null },
+    /** Where every run shows how far it is, whoever started it, so the screen and a waiting import can follow it. */
+    private val live: ImportLive = ImportLive(),
 ) {
     init {
         require(batchSize > 0)
@@ -64,14 +83,11 @@ class InboxBackfill(
     /**
      * Runs until the inbox is exhausted or [shouldStop] returns true between messages. Returns this run's counts;
      * [onBatch] receives the cumulative counts (all runs) after each batch, and [onProgress] how far the inbox is read, at
-     * the start and after every new message (so the caller has to throttle it); it is not called when the inbox cannot be counted.
+     * the start and after every new message (so the caller has to throttle it). It gets null while there is no count to
+     * show: the inbox could not be counted, it is being read again for new senders, or only failed rows are left.
      *
-     * Returns null, touching nothing, while no sender registry is loaded: with an empty filter every row would be
-     * rejected and the cursor would move past the whole inbox. The caller should try again later.
-     *
-     * When the registry accepts a sender key the cursor was not advanced under (a newer catalog added a sender),
-     * the cursor goes back to the start so older rows from that sender are imported; rows already stored come back
-     * as ALREADY_STORED from the pipeline.
+     * While another run has the inbox (the charging batch, when this is the import), [onProgress] gets that run's
+     * progress, so the caller's display keeps moving; this run then goes on from where the other stopped.
      *
      * A message another run is working on is waited for, not passed over: the cursor would move past it for good, and
      * that run may fail before it stores anything. Afterwards the pipeline skips it when it was stored.
@@ -81,36 +97,51 @@ class InboxBackfill(
      */
     suspend fun run(
         shouldStop: () -> Boolean = { false },
-        onProgress: suspend (ImportProgress) -> Unit = {},
+        onProgress: suspend (ImportProgress?) -> Unit = {},
         onBatch: suspend (BackfillStats) -> Unit = {},
-    ): BackfillStats? = oneRun.withLock { runLocked(shouldStop, onProgress, onBatch) }
+    ): BackfillStats {
+        if (!oneRun.tryLock()) {
+            coroutineScope {
+                val mirror = launch { live.state.collect { if (it.active) onProgress(it.progress) } }
+                try {
+                    oneRun.lock()
+                } finally {
+                    mirror.cancelAndJoin()
+                }
+            }
+        }
+        try {
+            return runLocked(shouldStop, onProgress, onBatch)
+        } finally {
+            oneRun.unlock()
+        }
+    }
 
     private suspend fun runLocked(
         shouldStop: () -> Boolean,
-        onProgress: suspend (ImportProgress) -> Unit,
+        onProgress: suspend (ImportProgress?) -> Unit,
         onBatch: suspend (BackfillStats) -> Unit,
-    ): BackfillStats? {
-        val keys = acceptedSenderKeys() ?: return null
-        val prior = cursor.senderKeys()
-        val rescan = if (prior == null) cursor.lastRowId() > 0 else !prior.containsAll(keys)
-        if (rescan) {
-            cursor.setLastRowId(0)
-            cursor.setFailedRows(emptyList())
-            // Parsed and queued totals stay right (re-read rows that were stored are not counted again); the rest
-            // are recounted by the rescan.
-            cursor.setStats(cursor.stats().copy(read = 0, accepted = 0, failed = 0, missed = 0, finished = false))
-        }
-        if (prior != keys) cursor.setSenderKeys(keys)
+    ): BackfillStats {
         val model = currentCoroutineContext()[ModelAtStart] ?: modelAtStart()
-        return withContext(model ?: EmptyCoroutineContext) { Run(shouldStop, onProgress, onBatch).toEnd() }
+        return try {
+            withContext(model ?: EmptyCoroutineContext) { Run(shouldStop, onProgress, onBatch).toEnd() }
+        } finally {
+            live.end()
+        }
     }
 
     /** One run: rows after the cursor first, then the rows that were already waiting. */
     private inner class Run(
         private val shouldStop: () -> Boolean,
-        private val onProgress: suspend (ImportProgress) -> Unit,
+        private val onProgress: suspend (ImportProgress?) -> Unit,
         private val onBatch: suspend (BackfillStats) -> Unit,
     ) {
+        /** A cursor from before P34: it moved, but under no recorded set of keys. */
+        private val legacy = cursor.senderKeys() == null && cursor.lastRowId() > 0
+
+        /** The inbox is being read again for new senders: no count is shown and rows are not counted as read twice. */
+        private var rereading = cursor.rereading()
+
         /** Rows waiting for another try, least recently tried first. */
         private val waiting = LinkedHashMap<Long, FailedRow>().apply { cursor.failedRows().forEach { put(it.rowId, it) } }
         private val failedNow = LinkedHashSet<Long>()
@@ -146,25 +177,76 @@ class InboxBackfill(
         suspend fun toEnd(): BackfillStats {
             val retries = waiting.keys.toList()
             if (retries.isNotEmpty()) cursor.setStats(cursor.stats().copy(failed = retries.size, finished = false))
-            place = placeInInbox()
-            cursor.setProgress(place)
-            place?.let { onProgress(it) }
-            val readAll = readNew()
-            if (readAll) {
-                // Messages deleted or received since the count.
-                place = place?.let { it.copy(done = it.total) }
-                cursor.setProgress(place)
-                place?.let { onProgress(it) }
+            if (cursor.senderKeys() == null && !legacy) cursor.setSenderKeys(knownKeys())
+            place = if (rereading) null else placeInInbox()
+            show()
+            var readAll = readNew()
+            var rereads = 0
+            while (readAll && grown() && rereads < MAX_REREADS && !stop()) {
+                rereads++
+                readAgain()
+                readAll = readNew()
             }
-            retry(retries)
+            val complete = readAll && !grown()
+            if (complete && rereading) {
+                rereading = false
+                cursor.setRereading(false)
+            }
+            if (readAll && waiting.isNotEmpty()) {
+                // Only rows that failed before are left: no count, or a full one would look stuck.
+                place = null
+                show()
+            }
+            retry(retries.filter { it in waiting && it !in failedNow })
             val missed = countAttempts()
             cursor.setFailedRows(waiting.values.toList())
             val saved = cursor.stats()
-            val finished = readAll && waiting.isEmpty()
+            val finished = complete && waiting.isEmpty()
             cursor.setStats(
                 saved.copy(failed = waiting.size, missed = saved.missed + missed, finished = if (readAll) finished else saved.finished),
             )
+            if (readAll) {
+                // Finished: the whole inbox, messages deleted or received since the count included. Else nothing to count.
+                place = if (finished) placeAtEnd() else null
+                show()
+            }
             return total.copy(failed = waiting.size, missed = missed, finished = finished)
+        }
+
+        /** The directory knows a key the read the cursor belongs to did not start with. */
+        private fun grown(): Boolean {
+            val prior = cursor.senderKeys() ?: return legacy
+            return !prior.containsAll(knownKeys())
+        }
+
+        /**
+         * Starts the one more read. The cursor goes back first: a process killed between these writes reads the inbox
+         * again anyway. Parsed and queued totals stay right, because a stored message is skipped (ALREADY_STORED).
+         */
+        private suspend fun readAgain() {
+            rereading = true
+            cursor.setRereading(true)
+            cursor.setLastRowId(0)
+            cursor.setSenderKeys(knownKeys())
+            // Given-up rows are read again too, and counted again if they are given up again.
+            cursor.setStats(cursor.stats().copy(missed = 0))
+            place = null
+            show()
+        }
+
+        /** Saves and shows [place] now. */
+        private suspend fun show() {
+            cursor.setProgress(place)
+            live.show(place, now = true)
+            onProgress(place)
+        }
+
+        private fun placeAtEnd(): ImportProgress? = try {
+            reader.count(0)?.takeIf { it > 0 }?.let { ImportProgress(it, it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
         }
 
         /** From the saved cursor, so a new run goes on where the last one stopped. Only for show: a failed count is not an error. */
@@ -192,8 +274,12 @@ class InboxBackfill(
                         goOn = handle(m)
                         if (!goOn) break
                         lastHandled = m.rowId
-                        place = place?.let { it.copy(done = (it.done + 1).coerceAtMost(it.total)) }
-                        place?.let { onProgress(it) }
+                        place?.let { at ->
+                            val next = at.copy(done = (at.done + 1).coerceAtMost(at.total))
+                            place = next
+                            live.show(next)
+                            onProgress(next)
+                        }
                     }
                 }
                 save(lastHandled)
@@ -225,43 +311,51 @@ class InboxBackfill(
 
         /** False when the run must stop before [m]: told to stop while waiting for it, or it failed and the list is full. */
         private suspend fun handle(m: InboxMessage): Boolean {
-            val accepted = senderFilter.accept(m.sms.senderHeader) != null
-            if (accepted) {
-                val id = senderFilter.normalise(m.sms.senderHeader)?.let { RawSmsIds.of(it, m.sms.receivedAt, m.sms.body) }
-                if (id != null && !inFlight.acquire(id, shouldStop)) return false
-                val outcome = try {
-                    pipeline.process(m.sms, ParseMode.BACKFILL)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "backfill message failed: ${e.javaClass.simpleName}")
-                    null
-                } finally {
-                    if (id != null) inFlight.release(id)
-                }
-                if (outcome == null) {
-                    failuresInARow++
-                    if (m.rowId !in waiting && waiting.size >= MAX_WAITING) {
-                        checkStorage()
-                        return false
-                    }
-                    // Moved to the end: the others get their turn first next time.
-                    waiting[m.rowId] = waiting.remove(m.rowId) ?: FailedRow(m.rowId, attempts = 0, lastAttemptAt = null)
-                    failedNow += m.rowId
-                    if (failuresInARow >= MAX_FAILURES_IN_A_ROW) checkStorage()
-                }
-                when (outcome) {
-                    is ParseOutcome.Parsed -> delta = delta.copy(parsed = delta.parsed + 1)
-                    is ParseOutcome.Queued -> delta = delta.copy(queued = delta.queued + 1)
-                    is ParseOutcome.Ignored, null -> Unit
-                }
-                if (outcome.changesLedger()) failuresInARow = 0
-                delta = delta.copy(accepted = delta.accepted + 1)
-                if (outcome != null) waiting.remove(m.rowId)
-            } else {
-                waiting.remove(m.rowId)
+            val key = when (val verdict = senderFilter.classify(m.sms.senderHeader)) {
+                is SenderVerdict.Rejected -> null
+                is SenderVerdict.Known -> verdict.key
+                // The pipeline's admission gate decides; a message it does not admit is stored nowhere.
+                is SenderVerdict.Unknown -> verdict.key
             }
-            delta = delta.copy(read = delta.read + 1)
+            if (key == null) {
+                waiting.remove(m.rowId)
+                if (!rereading) delta = delta.copy(read = delta.read + 1)
+                return true
+            }
+            val id = RawSmsIds.of(key, m.sms.receivedAt, m.sms.body)
+            if (!inFlight.acquire(id, shouldStop)) return false
+            val outcome = try {
+                pipeline.process(m.sms, ParseMode.BACKFILL)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "backfill message failed: ${e.javaClass.simpleName}")
+                null
+            } finally {
+                inFlight.release(id)
+            }
+            if (outcome == null) {
+                failuresInARow++
+                if (m.rowId !in waiting && waiting.size >= MAX_WAITING) {
+                    checkStorage()
+                    return false
+                }
+                // Moved to the end: the others get their turn first next time.
+                waiting[m.rowId] = waiting.remove(m.rowId) ?: FailedRow(m.rowId, attempts = 0, lastAttemptAt = null)
+                failedNow += m.rowId
+                if (failuresInARow >= MAX_FAILURES_IN_A_ROW) checkStorage()
+            }
+            when (outcome) {
+                is ParseOutcome.Parsed -> delta = delta.copy(parsed = delta.parsed + 1)
+                is ParseOutcome.Queued -> delta = delta.copy(queued = delta.queued + 1)
+                is ParseOutcome.Ignored, null -> Unit
+            }
+            if (outcome.changesLedger()) failuresInARow = 0
+            // Read again: only what is new to the ledger is counted, the rest was counted the first time.
+            val counts = if (rereading) outcome.changesLedger() else outcome !is ParseOutcome.Ignored || outcome.reason !in NOT_ADMITTED
+            if (counts) delta = delta.copy(accepted = delta.accepted + 1)
+            if (outcome != null) waiting.remove(m.rowId)
+            if (!rereading) delta = delta.copy(read = delta.read + 1)
             return true
         }
 
@@ -271,7 +365,9 @@ class InboxBackfill(
             cursor.setFailedRows(waiting.values.toList())
             lastHandled?.let(cursor::setLastRowId)
             cursor.setProgress(place)
-            val saved = (cursor.stats() + delta).copy(failed = waiting.size, finished = false)
+            val before = cursor.stats()
+            // A finished import stays finished while the inbox is read again for a new sender, unless a row fails.
+            val saved = (before + delta).copy(failed = waiting.size, finished = before.finished && rereading && waiting.isEmpty())
             cursor.setStats(saved)
             total += delta
             delta = BackfillStats()
@@ -314,6 +410,11 @@ class InboxBackfill(
 
         /** Failed rows remembered at once. */
         const val MAX_WAITING = 1_000
+
+        /** Reads from the start in one run for keys added meanwhile; one is the rule, the rest is for keys added during it. */
+        const val MAX_REREADS = 3
+
+        private val NOT_ADMITTED = setOf(IgnoreReason.UNREGISTERED_SENDER, IgnoreReason.PROMOTIONAL_SENDER)
         private const val TAG = "InboxBackfill"
     }
 }

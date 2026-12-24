@@ -19,18 +19,31 @@ class TemplateReparser(
     private val store: TemplateStore,
 ) {
     /**
-     * Which stored messages need re-running after a sync: those PENDING or IN_REVIEW, and those parsed by a
-     * template that is now withdrawn. DISMISSED messages are never re-parsed automatically.
+     * Which stored messages need re-running after a sync: those PENDING or IN_REVIEW, those parsed by a template
+     * that is now withdrawn, and those the structural extractor parsed from a sender one of the added or changed
+     * templates names ([changedSenders], normalised keys): a template, where one matches, replaces the structural
+     * parse (phone-data-model.md 8.1). DISMISSED messages are never re-parsed automatically.
      */
-    fun selectForReparse(messages: List<RawSms>, withdrawnIds: Set<String> = currentlyWithdrawn()): List<RawSms> =
+    fun selectForReparse(
+        messages: List<RawSms>,
+        withdrawnIds: Set<String> = currentlyWithdrawn(),
+        changedSenders: Set<String> = emptySet(),
+    ): List<RawSms> =
         messages.filter { m ->
             when (m.status) {
                 ParseStatus.PENDING, ParseStatus.IN_REVIEW -> true
-                ParseStatus.PARSED ->
-                    (m.parsedBy == ParsedBy.TEMPLATE || m.parsedBy == ParsedBy.BACKEND_TEMPLATE) && m.templateId in withdrawnIds
+                ParseStatus.PARSED -> when (m.parsedBy) {
+                    ParsedBy.TEMPLATE, ParsedBy.BACKEND_TEMPLATE -> m.templateId in withdrawnIds
+                    ParsedBy.STRUCTURAL -> m.senderKey in changedSenders
+                    else -> false
+                }
                 ParseStatus.DISMISSED -> false
             }
         }
+
+    /** Sender keys named by the templates [applied] inserted or changed. */
+    fun changedSenders(applied: TemplateApplyResult): Set<String> =
+        store.all.filter { it.template.id in applied.changedIds }.flatMapTo(HashSet()) { it.template.senders }
 
     /** Ids of templates now withdrawn in the store. */
     fun currentlyWithdrawn(): Set<String> =
@@ -51,6 +64,6 @@ class TemplateReparser(
      */
     fun afterSync(applied: TemplateApplyResult, messages: List<RawSms>): List<ReparseResult> {
         if (!applied.anyChange) return emptyList()
-        return reparse(selectForReparse(messages, currentlyWithdrawn() + applied.newlyWithdrawnIds))
+        return reparse(selectForReparse(messages, currentlyWithdrawn() + applied.newlyWithdrawnIds, changedSenders(applied)))
     }
 }

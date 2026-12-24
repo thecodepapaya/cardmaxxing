@@ -46,4 +46,33 @@ class PrefsBackfillCursorStoreTest {
         // New work starts at run 0 with a new count.
         assertEquals(listOf(0, 1), (0..1).map(store::countedAttempt))
     }
+
+    @Test
+    fun `a cursor from version 0_1_0 has no directory keys, so its inbox is read once more`() {
+        // What 0.1.0 left after its import: the cursor at the end and the catalog's keys under the older name.
+        context.getSharedPreferences("sms_backfill", Context.MODE_PRIVATE).edit()
+            .putLong("last_row_id", 4_000).putBoolean("finished", true).putStringSet("sender_keys", setOf("NWBANK")).commit()
+        val store = PrefsBackfillCursorStore(context)
+        assertEquals(null, store.senderKeys())
+        assertTrue(store.readBeforeAdmission())
+
+        store.setSenderKeys(setOf("NWBANK", "TDWTRB"))
+        assertEquals(setOf("NWBANK", "TDWTRB"), PrefsBackfillCursorStore(context).senderKeys())
+        assertEquals(false, PrefsBackfillCursorStore(context).readBeforeAdmission())
+        assertEquals(false, context.getSharedPreferences("sms_backfill", Context.MODE_PRIVATE).contains("sender_keys"))
+    }
+
+    @Test
+    fun `a new install is not taken for one from before`() {
+        assertEquals(false, PrefsBackfillCursorStore(context).readBeforeAdmission())
+    }
+
+    @Test
+    fun `reading again is remembered across the process`() {
+        assertEquals(false, PrefsBackfillCursorStore(context).rereading())
+        PrefsBackfillCursorStore(context).setRereading(true)
+        assertTrue(PrefsBackfillCursorStore(context).rereading())
+        PrefsBackfillCursorStore(context).setRereading(false)
+        assertEquals(false, PrefsBackfillCursorStore(context).rereading())
+    }
 }

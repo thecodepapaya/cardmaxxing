@@ -1862,9 +1862,9 @@ The reason is only ever a first one: a message that has moved on does not go bac
 - A run stops when the storage check fails. The rest of the inbox is left for the next run.
 - At most 1,000 rows wait. When the list is full, reading new rows stops before the next one that fails, so the cursor never passes a row that is not on the list. The waiting rows are still tried, and those given up make room for the next run.
 - An inbox that cannot be read (the provider gives no cursor) is a failed run, tried again later. A waiting row is dropped as deleted only when the inbox was read and the row is not in it.
-- The import's worker retries 3 times with growing delays (from 1 minute), then leaves the rest to the daily batch. Runs that only waited for the card list or for the database to open are not counted. It starts a charging batch only when something was stored or nothing is waiting.
+- The import's worker retries 3 times with growing delays (1, 2 and 3 minutes), then leaves the rest to the daily batch. Runs that only waited for the database to open, or that the system stopped, are not counted. It starts a charging batch only when something was stored or nothing is waiting.
 - While a failed message waits, the backfill is not finished and setup does not show it as done.
-- The inbox is read again from the start, given-up messages included, whenever the set of keys the directory knows has grown since the last complete read: a catalog or a template sync that adds a sender, or a newly learned sender (its earlier bills and reminders have no transaction verb, so they were passed over before it was learned). A message already stored is skipped (`ALREADY_STORED`). Several additions while a read runs cause one more read, not one each.
+- The inbox is read again from the start, given-up messages included, whenever the set of keys the directory knows has grown since the last complete read: a catalog or a template sync that adds a sender, or a newly learned sender (its earlier bills and reminders have no transaction verb, so they were passed over before it was learned). A message already stored is skipped (`ALREADY_STORED`). Several additions while a read runs cause one more read, not one each: a read in progress goes on to the end of the inbox first and is never started over. Rows are not counted as read a second time. An install from before P34 saved no such set of keys and is read again once, at the next app start, so the banks it ignored show up.
 - One backfill runs at a time.
 
 **How the import runs (D99, P33).** The import is WorkManager job `sms.backfill` (`InboxBackfillWorker`), never app-scope work:
@@ -1877,9 +1877,9 @@ The reason is only ever a first one: a message that has moved on does not go bac
 
 - The import runs as a foreground service of type `dataSync` with a notification (ui-design.md, "Reading past messages"). Android ends an ordinary job's process when the app is swiped away; it leaves a foreground service running. The slow stages stay in the charging batch.
 - Foreground is asked for only while the app is on screen: Android 12+ refuses it otherwise, and a refused request would leave WorkManager holding a wake lock and ignoring stops. In the background, or if Android still refuses, the import runs as an ordinary job, and moves to the foreground when the app is next on screen.
-- With no card list yet, a foreground run waits up to 2 minutes for the download before it gives up its turn and retries with backoff.
+- With no card list yet, a foreground run waits up to 2 minutes for the download, so cards of listed banks get their bank at once, and then reads the inbox without it (8.5). A run in the background does not wait. Meanwhile the notification says "Getting ready to read your bank messages", with no count.
 - When Android stops it (6 hours of `dataSync` in 24 hours on Android 15+, a job time limit, memory) the job is queued again and goes on from the cursor. A stop does not count as one of the 3 retries.
-- Progress is inbox rows up to the cursor out of all inbox rows. The total is counted once, when a run starts. It is published at most twice a second, as WorkManager progress and in the notification, and saved with the cursor so a reopened app or restarted job shows the right place at once. A batch that was cut short is read again, so the count may go back by up to one batch (200).
+- Progress is inbox rows up to the cursor out of all inbox rows. The total is counted once, when a run starts. It is published at most twice a second, as WorkManager progress and in the notification, and saved with the cursor so a reopened app or restarted job shows the right place at once. A batch that was cut short is read again, so the count may go back by up to one batch (200). It never goes back further: while the inbox is read once more for new senders, and while only failed rows are left to try, there is no count (the moving bar), and a finished import ends on the full count. Whichever job reads the inbox publishes its place (`ImportLive`), so the screen and an import waiting for the charging batch keep moving.
 
 As a second guard, both saves are a compare-and-set in one transaction. A refused save writes nothing and the outcome is `Ignored(ALREADY_STORED)`:
 
@@ -2315,8 +2315,8 @@ personal data and are not rebuilt from raw SMS. Not backed up (D33 turns backup 
 | `theme_mode` | string | `Dark` (default when missing or unknown), `Light`, `System` (a `ThemeMode` name) | `ThemePreference.set`, from Settings → Appearance; read by `MainActivity` before the first frame (ui-design.md 2.1) |
 
 The inbox backfill keeps its place in a second file, `sms_backfill`: the last inbox row id handled, the failed rows that
-wait for another try (row id, counted attempts, time of the last counted one; at most 1,000), the sender keys it ran under
-(public catalog data), running counts, how many inbox rows are read out of how many, and how many worker runs only waited or were stopped. Nothing from any message.
+wait for another try (row id, counted attempts, time of the last counted one; at most 1,000), the sender keys the directory
+knew when the current read began (`directory_keys`: catalog and template keys are public, learned keys stay on the phone like this file), whether the inbox is being read again (`rereading`), running counts, how many inbox rows are read out of how many, and how many worker runs only waited or were stopped. Nothing from any message.
 
 ## 11. Deviations and open points
 

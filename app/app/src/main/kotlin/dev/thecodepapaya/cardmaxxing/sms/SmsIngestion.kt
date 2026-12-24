@@ -5,6 +5,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsIds
 import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
+import dev.thecodepapaya.cardmaxxing.core.ports.SenderVerdict
 import dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms
 import dev.thecodepapaya.cardmaxxing.core.ports.ModelRun
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
@@ -16,8 +17,9 @@ import kotlinx.coroutines.withContext
 /**
  * Entry points of SMS ingestion for the receiver and the review screen.
  *
- * The sender filter runs first, before anything else touches the message: a message from an unregistered or
- * promotional sender is dropped here and never stored (D18). Accepted messages go straight into the pipeline.
+ * The sender directory is asked first, before anything else touches the message: a message from a personal number or
+ * a promotional sender is dropped here from its header alone and never stored (D18, P34). The rest go straight into the
+ * pipeline, where a business sender in no directory is kept only if its message passes the admission gate (8.5).
  * After anything that can change the ledger, the derived views are refreshed.
  */
 class SmsIngestion(
@@ -30,8 +32,8 @@ class SmsIngestion(
     /** The scrubbed text of a stored message exactly as it would be sent, or null when the message is unknown. */
     private val scrubbedPreview: suspend (RawSmsId) -> String?,
 ) {
-    /** True when [header] belongs to a registered, non-promotional sender. No I/O. */
-    fun accepts(header: String): Boolean = senderFilter.accept(header) != null
+    /** False when a message with [header] is never read: a personal number, a short code or a promotional sender. No I/O. */
+    fun mayKeep(header: String): Boolean = senderFilter.classify(header) !is SenderVerdict.Rejected
 
     /**
      * Messages that just arrived (ON_ARRIVAL; D22: the on-device LLM runs on arrival too). A message that throws is
@@ -45,12 +47,15 @@ class SmsIngestion(
         var busy = 0
         var modelMissed = 0
         val outcomes = messages.mapNotNull { sms ->
-            if (!accepts(sms.senderHeader)) {
-                ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER)
-            } else {
-                val id = senderFilter.normalise(sms.senderHeader)?.let { RawSmsIds.of(it, sms.receivedAt, sms.body) }
+            val key = when (val verdict = senderFilter.classify(sms.senderHeader)) {
+                is SenderVerdict.Rejected -> return@mapNotNull ParseOutcome.Ignored(verdict.reason)
+                is SenderVerdict.Known -> verdict.key
+                is SenderVerdict.Unknown -> verdict.key
+            }
+            run {
+                val id = RawSmsIds.of(key, sms.receivedAt, sms.body)
                 // Taken: another run is processing it now. That run may still fail before it stores the message.
-                if (id != null && !inFlight.tryAcquire(id)) {
+                if (!inFlight.tryAcquire(id)) {
                     busy++
                     return@mapNotNull ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
                 }
@@ -65,7 +70,7 @@ class SmsIngestion(
                     failed++
                     null
                 } finally {
-                    if (id != null) inFlight.release(id)
+                    inFlight.release(id)
                 }
             }
         }

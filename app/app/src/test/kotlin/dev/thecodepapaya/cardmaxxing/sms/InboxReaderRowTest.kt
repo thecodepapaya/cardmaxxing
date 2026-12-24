@@ -1,7 +1,9 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
 import java.time.Instant
+import dev.thecodepapaya.cardmaxxing.core.ports.SenderVerdict
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InboxReaderRowTest {
@@ -26,7 +28,7 @@ class InboxReaderRowTest {
         for (m in listOf(row(null, "x", 1, 1), row(" ", "x", 1, 1), row(SENDER_HEADER, null, 1, 1), row(SENDER_HEADER, "", 1, 1))) {
             assertEquals(7L, m.rowId)
             assertEquals("", m.sms.senderHeader)
-            assertEquals(null, senderFilter().accept(m.sms.senderHeader))
+            assertTrue(senderFilter().classify(m.sms.senderHeader) is SenderVerdict.Rejected)
         }
     }
 }

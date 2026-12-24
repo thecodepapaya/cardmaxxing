@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -17,9 +18,46 @@ import androidx.work.ForegroundInfo
 import dev.thecodepapaya.cardmaxxing.R
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /** How far reading past messages has got: inbox rows up to the cursor, out of all inbox rows when the run started. */
 data class ImportProgress(val done: Int, val total: Int)
+
+/** What the import is doing, for the wording of its notification. Never anything from a message. */
+enum class ImportPhase {
+    /** The app is on screen and the list of cards is still downloading: reading starts in a moment, with or without it. */
+    GETTING_READY,
+    READING,
+}
+
+/**
+ * How far the inbox read that is running now has got, whoever started it: the import's own job or the charging batch.
+ * The import's job follows it while it waits for the inbox, and the setup screen shows it in place of the job's own
+ * numbers ([SmsWork.observeBackfill]). Counts only. Shown at most once in [intervalMs], except where a caller says [show] now.
+ */
+class ImportLive(intervalMs: Long = InboxBackfillWorker.PROGRESS_MS, now: () -> Long = SystemClock::elapsedRealtime) {
+    /** [progress] is null while a read runs that has no count to show. Only meaningful while [active]. */
+    data class State(val active: Boolean, val progress: ImportProgress?)
+
+    private val due = Throttle(intervalMs, now)
+    private val current = MutableStateFlow(State(active = false, progress = null))
+    val state: StateFlow<State> = current
+
+    fun show(progress: ImportProgress?, now: Boolean = false) {
+        if (now || due.ready()) current.value = State(true, progress)
+    }
+
+    /** The read ended or stopped: what it showed last is no longer how far reading is. */
+    fun end() {
+        current.value = State(false, null)
+    }
+
+    companion object {
+        /** The one the app's own import publishes to and its screens read. */
+        val shared = ImportLive()
+    }
+}
 
 /**
  * The notification Android shows while past messages are being read (ui-design.md, "Reading past messages"). It holds
@@ -32,13 +70,18 @@ class ImportNotification(context: Context) {
     /** Whether the last [update] could show anything. Permission may be granted while the import runs. */
     private var couldNotify = SmsPermissions.canNotify(this.context)
 
+    /** What [build], [foregroundInfo] and [update] say next. Set by the import's job, read on its thread. */
+    @Volatile
+    var phase: ImportPhase = ImportPhase.READING
+
     fun build(progress: ImportProgress?): Notification {
         ensureChannel()
+        val counted = progress.takeIf { phase == ImportPhase.READING }
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_brand_mark)
             .setContentTitle(TITLE)
-            .setContentText(text(progress))
-            .setProgress(progress?.total ?: 0, progress?.done ?: 0, progress == null)
+            .setContentText(text(counted, phase))
+            .setProgress(counted?.total ?: 0, counted?.done ?: 0, counted == null)
             .setContentIntent(openAppIntent(context, REQUEST_CODE))
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -95,8 +138,16 @@ class ImportNotification(context: Context) {
 
         internal const val TITLE = "Finding your spending"
 
-        internal fun text(progress: ImportProgress?): String =
-            progress?.let { Format.messagesRead(it.done, it.total) } ?: "Reading your bank messages"
+        internal const val GETTING_READY = "Getting ready to read your bank messages"
+
+        /** No count yet, or none to show: the inbox is not counted, or is being gone over once more at the end. */
+        internal const val READING = "Reading your bank messages"
+
+        internal fun text(progress: ImportProgress?, phase: ImportPhase = ImportPhase.READING): String = when {
+            phase == ImportPhase.GETTING_READY -> GETTING_READY
+            progress != null -> Format.messagesRead(progress.done, progress.total)
+            else -> READING
+        }
     }
 }
 

@@ -61,4 +61,37 @@ class AppContainerTest {
         assertNull(container.syncCoordinator())
         assertNotNull(container.syncCoordinator())
     }
+
+    @Test
+    fun `an installed catalog is announced once it is stored`() = kotlinx.coroutines.runBlocking {
+        val order = mutableListOf<String>()
+        val stored = object : dev.thecodepapaya.cardmaxxing.net.CatalogStore {
+            override suspend fun installedVersion(): Long? = 7
+            override suspend fun install(
+                bytes: ByteArray,
+                envelope: dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope,
+                snapshot: dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot,
+                installedAt: java.time.Instant,
+            ) {
+                order += "stored"
+            }
+        }
+        val store = DirectoryCatalogStore(stored) { order += "announced" }
+        assertEquals(7L, store.installedVersion())
+        assertEquals(emptyList<String>(), order)
+        val snapshot = dev.thecodepapaya.cardmaxxing.ui.preview.FakeData.catalog
+        store.install(ByteArray(0), dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope(1, "ed25519", "k", 7, 0, "", ""), snapshot, java.time.Instant.EPOCH)
+        assertEquals(listOf("stored", "announced"), order)
+    }
+
+    @Test
+    fun `the sms graph reads messages with no catalog installed`() = kotlinx.coroutines.runBlocking {
+        val sms = container.sms!!
+        assertEquals(false, sms.hasCardList())
+        assertEquals(emptySet<String>(), sms.senders.knownKeys())
+        assertEquals(
+            dev.thecodepapaya.cardmaxxing.core.ports.SenderVerdict.Unknown("TDWTRB", 'S'),
+            sms.senders.filter.classify("AD-TDWTRB-S"),
+        )
+    }
 }

@@ -13,7 +13,7 @@ import kotlinx.coroutines.withContext
 
 /** What one batch run did. Counts only. */
 data class BacklogReport(
-    /** Null when the inbox could not be read or no sender registry is loaded yet. */
+    /** Null when the inbox could not be read. */
     val catchUp: BackfillStats?,
     val reparsed: Int,
     val retried: Int,
@@ -30,7 +30,8 @@ data class BacklogReport(
  * The body of [SmsBatchWorker], which runs while the phone charges:
  * 1. inbox catch-up (templates only) when READ_SMS is granted;
  * 2. when templates changed (D54, template-format.md 11): re-parse in mode REPARSE every stored message that is
- *    PENDING or IN_REVIEW, and every message parsed by a template that is now withdrawn;
+ *    PENDING or IN_REVIEW, every message parsed by a template that is now withdrawn, and every message the structural
+ *    extractor parsed from a sender one of the added or changed templates names;
  * 3. the slow stages (on-device LLM, then backend templating as consent allows) for messages left PENDING and for
  *    open review items that were deferred or hit an unavailable backend.
  * Then the derived views are refreshed once.
@@ -54,12 +55,27 @@ class SmsBacklogProcessor(
     private val inFlight: InFlightIds = InFlightIds(),
     private val modelAtStart: suspend () -> ModelAtStart? = { null },
 ) {
-    suspend fun run(reparse: Boolean, canReadInbox: Boolean, shouldStop: () -> Boolean = { false }): BacklogReport {
+    /**
+     * [reparseSenders]: with [reparse], the senders the added or changed templates name, whose structurally parsed
+     * messages a template may now replace (8.1); null when they are not known, and every such message is tried.
+     */
+    suspend fun run(
+        reparse: Boolean,
+        canReadInbox: Boolean,
+        shouldStop: () -> Boolean = { false },
+        reparseSenders: Set<String>? = null,
+    ): BacklogReport {
         val model = modelAtStart()
-        return withContext(model ?: EmptyCoroutineContext) { runSteps(reparse, canReadInbox, shouldStop, model) }
+        return withContext(model ?: EmptyCoroutineContext) { runSteps(reparse, reparseSenders, canReadInbox, shouldStop, model) }
     }
 
-    private suspend fun runSteps(reparse: Boolean, canReadInbox: Boolean, shouldStop: () -> Boolean, model: ModelAtStart?): BacklogReport {
+    private suspend fun runSteps(
+        reparse: Boolean,
+        reparseSenders: Set<String>?,
+        canReadInbox: Boolean,
+        shouldStop: () -> Boolean,
+        model: ModelAtStart?,
+    ): BacklogReport {
         var parsed = 0
         var queued = 0
         var failed = 0
@@ -89,6 +105,10 @@ class SmsBacklogProcessor(
             val withdrawn = queries.withdrawnTemplateIds()
             if (withdrawn.isNotEmpty()) {
                 queries.rawParsedByTemplates(withdrawn).filter { it.status == ParseStatus.PARSED }.forEach { ids += it.id }
+            }
+            // A template, where one matches now, replaces a structural parse; one that matches none keeps its parse.
+            if (reparseSenders == null || reparseSenders.isNotEmpty()) {
+                queries.rawParsedStructurally(reparseSenders).forEach { ids += it.id }
             }
             // One message at a time, so each is held only while it is worked on and a failure costs only itself.
             for (id in ids) {

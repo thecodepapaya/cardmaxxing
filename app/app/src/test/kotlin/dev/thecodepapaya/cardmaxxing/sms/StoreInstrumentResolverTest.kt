@@ -118,4 +118,141 @@ class StoreInstrumentResolverTest {
         resolver.onSaved(result!!)
         assertTrue(notifier.seen.isEmpty())
     }
+
+    // ------------------------------------------------------------ 8.7: unknown senders, hand-added cards, joins
+
+    private val templated = extraction().copy(templateId = "t", templateVersion = 1)
+    private val debit = extraction(FundingSource.BANK_ACCOUNT, ParsedFields(amount = Paise(100), cardLast4 = "4821"))
+    private val local = "sender:TDWTRB"
+
+    /** A card the user added by hand: no message it was found in, and none has reached it yet. */
+    private fun byHand(issuer: String, kind: InstrumentKind = InstrumentKind.CREDIT_CARD, last4: String = "4821") =
+        card(last4, kind, issuer).copy(discoveredFrom = null, nickname = "mine").also { store.items[it.id.value] = it }
+
+    @Test
+    fun `a card from a sender nobody listed is created under the sender's key`() = runTest {
+        val found = resolver.resolve(local, extraction(), T0, RawSmsId("a"))!!
+        assertEquals(local, found.issuerId)
+        assertEquals(InstrumentId("cc:sender:TDWTRB:4821"), found.id)
+        assertNull(found.productId)
+        assertTrue(found.needsAnswer)
+    }
+
+    @Test
+    fun `a parse with no template takes the same issuer's card of the other kind, a template never does`() = runTest {
+        val credit = card("4821").also { store.items[it.id.value] = it }
+        assertEquals("credit taken for debit by a rule-based parse", credit, resolver.resolve(ISSUER, debit, T0, RawSmsId("a")))
+        assertEquals(1, store.items.size)
+
+        val made = resolver.resolve(ISSUER, debit.copy(templateId = "t", templateVersion = 1), T0, RawSmsId("b"))!!
+        assertEquals(InstrumentKind.DEBIT_CARD, made.kind)
+        assertEquals(2, store.items.size)
+    }
+
+    @Test
+    fun `a hidden card with the exact identity is found, not made again`() = runTest {
+        val hidden = card("4821").copy(archived = true).also { store.items[it.id.value] = it }
+        assertEquals(hidden, resolver.resolve(ISSUER, templated, T0, RawSmsId("a")))
+        assertEquals(1, store.items.size)
+    }
+
+    @Test
+    fun `a message from an unlisted sender joins the card added by hand, which keeps its bank`() = runTest {
+        val mine = byHand("user:tidewater")
+        assertEquals(mine, resolver.resolve(local, extraction(), T0, RawSmsId("a")))
+        val listed = byHand(ISSUER, last4 = "9087")
+        val joined = resolver.resolve(local, extraction(fields = ParsedFields(amount = Paise(1), cardLast4 = "9087")), T0, RawSmsId("b"))!!
+        assertEquals("a catalog issuer is never replaced by a local key", listed, joined)
+        assertEquals(2, store.items.size)
+        resolver.onSaved(joined)
+        assertTrue("a card the user already has is not announced", notifier.seen.isEmpty())
+    }
+
+    @Test
+    fun `a message from a listed bank joins a soft card, which takes that bank and keeps its id`() = runTest {
+        val typed = byHand("user:tidewater")
+        val joined = resolver.resolve(ISSUER, templated, T0, RawSmsId("a"))!!
+        assertEquals(typed.id, joined.id)
+        assertEquals(ISSUER, joined.issuerId)
+        assertEquals("mine", joined.nickname)
+        assertEquals(1, store.items.size)
+
+        // Found again by identity, though its id still says "user:tidewater".
+        assertEquals(joined, resolver.resolve(ISSUER, templated, T0, RawSmsId("b")))
+        assertEquals(1, store.items.size)
+    }
+
+    @Test
+    fun `a card found under a sender key joins the listed bank's later message`() = runTest {
+        val found = resolver.resolve(local, extraction(), T0, RawSmsId("a"))!!
+        store.messages[found.id] = 3
+        val joined = resolver.resolve(ISSUER, templated, T0.plusSeconds(60), RawSmsId("b"))!!
+        assertEquals(found.id, joined.id)
+        assertEquals(ISSUER, joined.issuerId)
+        assertEquals(1, store.items.size)
+    }
+
+    @Test
+    fun `a listed bank's card with messages of its own is not joined by another listed bank`() = runTest {
+        val theirs = card("4821", issuer = "otherbank").also { store.items[it.id.value] = it }
+        store.messages[theirs.id] = 2
+        val made = resolver.resolve(ISSUER, templated, T0, RawSmsId("a"))!!
+        assertEquals(ISSUER, made.issuerId)
+        assertEquals(2, store.items.size)
+
+        // Added by hand under a listed bank but with messages already: no longer soft.
+        val hand = byHand("thirdbank", last4 = "9087")
+        store.messages[hand.id] = 1
+        resolver.resolve(ISSUER, extraction(fields = ParsedFields(amount = Paise(1), cardLast4 = "9087")), T0, RawSmsId("b"))
+        assertEquals(4, store.items.size)
+    }
+
+    @Test
+    fun `a join needs exactly one candidate, of the same kind for a template and either card kind without one`() = runTest {
+        byHand("user:tidewater", InstrumentKind.DEBIT_CARD)
+        val made = resolver.resolve(ISSUER, templated, T0, RawSmsId("a"))!!
+        assertEquals("a template's credit card is not the debit card", InstrumentKind.CREDIT_CARD, made.kind)
+        assertEquals(2, store.items.size)
+        store.items.remove(made.id.value)
+
+        val joined = resolver.resolve(local, extraction(), T0, RawSmsId("b"))!!
+        assertEquals("a rule-based parse may have the kind wrong", InstrumentKind.DEBIT_CARD, joined.kind)
+        assertEquals(1, store.items.size)
+
+        // Two cards it could be: neither is taken.
+        byHand("user:meridian", InstrumentKind.CREDIT_CARD)
+        val third = resolver.resolve("sender:LKSHOR", extraction(), T0, RawSmsId("c"))!!
+        assertEquals("sender:LKSHOR", third.issuerId)
+        assertEquals(3, store.items.size)
+    }
+
+    @Test
+    fun `hidden cards and bank accounts of other kinds are never joined`() = runTest {
+        byHand("user:tidewater").let { store.items[it.id.value] = it.copy(archived = true) }
+        card("482", InstrumentKind.BANK_ACCOUNT, "user:tidewater").copy(discoveredFrom = null).also { store.items[it.id.value] = it }
+        val made = resolver.resolve(local, extraction(), T0, RawSmsId("a"))!!
+        assertEquals(local, made.issuerId)
+        assertEquals(3, store.items.size)
+    }
+
+    @Test
+    fun `a new card gets the next free id when one that moved to another bank still has it`() = runTest {
+        // Found under the sender key, then moved to the listed bank by a catalog: the id stays.
+        val moved = card("4821", issuer = local).copy(issuerId = ISSUER, archived = true)
+        store.items[moved.id.value] = moved
+        val made = resolver.resolve(local, extraction(), T0, RawSmsId("a"))!!
+        assertEquals(InstrumentId("cc:sender:TDWTRB:4821#2"), made.id)
+        assertEquals(made, resolver.resolve(local, extraction(), T0, RawSmsId("b")))
+        assertEquals(2, store.items.size)
+    }
+
+    @Test
+    fun `under a sender key the only card is taken for a message with no digits only after two messages`() = runTest {
+        val noDigits = extraction(fields = ParsedFields(totalDue = Paise(5000)))
+        val found = resolver.resolve(local, extraction(), T0, RawSmsId("a"))!!
+        store.messages[found.id] = 1
+        assertNull("one message from a shop does not make the card its own", resolver.resolve(local, noDigits, T0, RawSmsId("x")))
+        store.messages[found.id] = 2
+        assertEquals(found, resolver.resolve(local, noDigits, T0, RawSmsId("x")))
+    }
 }

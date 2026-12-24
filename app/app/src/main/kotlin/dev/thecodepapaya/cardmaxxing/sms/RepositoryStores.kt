@@ -8,6 +8,11 @@ import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
+import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
+import dev.thecodepapaya.cardmaxxing.data.repository.RekeyResult
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
@@ -111,22 +116,35 @@ class RepositoryBacklogQueries(private val data: DataModule) : BacklogQueries {
 
     override suspend fun withdrawnTemplateIds(): List<String> = data.templates.idsWithStatus(TemplateStatus.WITHDRAWN)
 
+    override suspend fun rawParsedStructurally(senderKeys: Set<String>?): List<RawSms> =
+        data.rawSms.withStatus(ParseStatus.PARSED).filter { it.parsedBy == ParsedBy.STRUCTURAL && (senderKeys == null || it.senderKey in senderKeys) }
+
     override suspend fun raw(id: RawSmsId): RawSms? = data.rawSms.get(id)
 }
 
 class RepositoryInstrumentStore(private val data: DataModule) : InstrumentStore {
     override suspend fun all(): List<Instrument> = data.instruments.getAll()
 
+    override suspend fun get(id: InstrumentId): Instrument? = data.instruments.get(id)
+
     override suspend fun find(issuerId: String, kind: InstrumentKind, last4: String): Instrument? =
         data.instruments.find(issuerId, kind, last4)
+
+    override suspend fun findByDigits(kinds: Set<InstrumentKind>, last4: String): List<Instrument> =
+        data.instruments.findByDigits(kinds, last4)
+
+    override suspend fun isSoft(instrument: Instrument): Boolean = data.instruments.isSoft(instrument)
+
+    override suspend fun smsMessageCount(id: InstrumentId): Int = data.instruments.smsMessageCount(id)
+
+    override suspend fun rekey(id: InstrumentId, issuerId: String): Instrument? =
+        data.instrumentMerger.rekey(id, issuerId).id?.let { data.instruments.get(it) }
 
     override suspend fun insert(instrument: Instrument) {
         data.instruments.insert(instrument)
     }
 
-    override suspend fun save(instrument: Instrument) {
-        data.instruments.save(instrument)
-    }
+    override suspend fun update(id: InstrumentId, change: (Instrument) -> Instrument): Instrument? = data.instruments.update(id, change)
 
     override suspend fun deleteIfUnused(id: InstrumentId) {
         data.instruments.deleteIfUnused(id)
@@ -138,6 +156,9 @@ class RepositoryDerivedStore(private val data: DataModule) : DerivedStore {
 
     override suspend fun allEvents(): List<Event> = data.events.getAll()
 
+    override suspend fun arrivals(ids: List<RawSmsId>): Map<RawSmsId, Arrival> =
+        data.rawSms.getMany(ids).associate { it.id to Arrival(it.senderKey, it.receivedAt) }
+
     override suspend fun markDuplicates(duplicateOf: Map<EventId, EventId>) {
         data.events.markDuplicates(duplicateOf)
     }
@@ -145,4 +166,20 @@ class RepositoryDerivedStore(private val data: DataModule) : DerivedStore {
     override suspend fun replaceAnchors(anchors: List<BalanceAnchor>) {
         data.derivedCaches.replaceAnchors(anchors)
     }
+}
+
+/**
+ * 8.7 "Merge", first row: the installed catalog names an issuer for a sender, so every card found under
+ * `sender:<KEY>` takes that issuer, merging with the card that already has that identity. True when any card changed.
+ */
+suspend fun rekeyForCatalog(data: DataModule, senders: List<Sender>): Boolean {
+    val local = data.instruments.getAll().mapNotNullTo(HashSet()) { IssuerKeys.senderOf(it.issuerId) }
+    if (local.isEmpty()) return false
+    var changed = false
+    for (sender in senders) {
+        if (sender.kind == SenderKind.PROMOTIONAL || sender.key !in local) continue
+        val results = data.instrumentMerger.rekeyIssuer(IssuerKeys.forSender(sender.key), sender.issuerId)
+        if (results.any { it is RekeyResult.Rekeyed || it is RekeyResult.Merged }) changed = true
+    }
+    return changed
 }

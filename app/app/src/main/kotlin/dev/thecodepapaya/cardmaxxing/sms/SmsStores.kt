@@ -50,18 +50,43 @@ interface BacklogQueries {
 
     suspend fun withdrawnTemplateIds(): List<String>
 
+    /**
+     * Messages parsed by the structural extractor from one of [senderKeys]; from any sender when [senderKeys] is null.
+     * A template added or changed for their sender may now match them (8.1).
+     */
+    suspend fun rawParsedStructurally(senderKeys: Set<String>?): List<RawSms>
+
     suspend fun raw(id: RawSmsId): RawSms?
 }
 
 interface InstrumentStore {
     suspend fun all(): List<Instrument>
 
+    suspend fun get(id: InstrumentId): Instrument?
+
+    /** The instrument with exactly this identity, hidden or not. */
     suspend fun find(issuerId: String, kind: InstrumentKind, last4: String): Instrument?
 
-    /** Throws when an instrument with the same identity (issuer, kind, last4) exists. */
+    /** Every instrument of one of [kinds] with these digits, under any issuer key, hidden ones included, oldest first. */
+    suspend fun findByDigits(kinds: Set<InstrumentKind>, last4: String): List<Instrument>
+
+    /** 8.7: its issuer key is local, or it was added by hand and no message has given it an event yet. */
+    suspend fun isSoft(instrument: Instrument): Boolean
+
+    /** How many different messages have given [id] an event (8.7, step 5). */
+    suspend fun smsMessageCount(id: InstrumentId): Int
+
+    /**
+     * Gives [id] the issuer key [issuerId], merging it with the instrument that already has that identity, if any.
+     * Returns the instrument that has the identity now, or null when [id] is unknown.
+     */
+    suspend fun rekey(id: InstrumentId, issuerId: String): Instrument?
+
+    /** Throws when an instrument with the same identity (issuer, kind, last4), or the same id, exists. */
     suspend fun insert(instrument: Instrument)
 
-    suspend fun save(instrument: Instrument)
+    /** Applies [change] to the stored instrument in one transaction; null when [id] is unknown. The identity must not change. */
+    suspend fun update(id: InstrumentId, change: (Instrument) -> Instrument): Instrument?
 
     /** Deletes the instrument unless it has events or the user has changed it (product, nickname, dates, hidden). */
     suspend fun deleteIfUnused(id: InstrumentId)
@@ -89,13 +114,20 @@ interface BackfillCursorStore {
     fun setProgress(progress: ImportProgress?)
 
     /**
-     * Sender keys of the registry the cursor was last advanced under, or null before the first batch. Sender keys
-     * are public catalog data. When a newer catalog adds a key, rows already passed over may now be accepted, so
-     * [InboxBackfill] rescans from the start (RawSmsId dedup makes that safe).
+     * The keys the sender directory knew when the read the cursor belongs to began, or null before the first read (and
+     * for a cursor written before the phone admitted senders by itself, P34). Keys only: catalog and template senders
+     * are public, learned ones stay on the phone like this file. When the directory knows a key this set lacks, rows
+     * already passed over may now be kept, so [InboxBackfill] reads the inbox once more from the start (RawSmsId
+     * dedup makes that safe).
      */
     fun senderKeys(): Set<String>?
 
     fun setSenderKeys(keys: Set<String>)
+
+    /** True while the inbox is being read again for senders the directory has since come to know. */
+    fun rereading(): Boolean
+
+    fun setRereading(rereading: Boolean)
 
     /** Inbox rows the pipeline failed on and has not given up, least recently tried first; later runs try them again. */
     fun failedRows(): List<FailedRow>
@@ -108,9 +140,9 @@ data class FailedRow(val rowId: Long, val attempts: Int, val lastAttemptAt: Inst
 
 /** Counts of what the backfill did so far. */
 data class BackfillStats(
-    /** Inbox rows read. A row read again after a failure counts again. */
+    /** Inbox rows read. A row read again after a failure counts again; one read again for a new sender does not. */
     val read: Int = 0,
-    /** Rows from registered, non-promotional senders. */
+    /** Rows from senders in the phone's directory, and rows that got a sender admitted to it. */
     val accepted: Int = 0,
     val parsed: Int = 0,
     /** Stored and queued: no template matched; the slow stages run later in the charging batch. */

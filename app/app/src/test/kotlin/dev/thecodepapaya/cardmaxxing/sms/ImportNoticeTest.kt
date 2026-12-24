@@ -66,6 +66,18 @@ class ImportNoticeTest {
     }
 
     @Test
+    fun `while it waits for the card list it does not claim to be reading, and shows no count`() {
+        val notification = ImportNotification(app)
+        notification.phase = ImportPhase.GETTING_READY
+        val n = notification.build(some)
+        assertEquals(ImportNotification.GETTING_READY, n.text(Notification.EXTRA_TEXT))
+        assertFalse(n.text(Notification.EXTRA_TEXT)!!.contains("Read "))
+        assertTrue(n.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE))
+        notification.phase = ImportPhase.READING
+        assertEquals(ImportNotification.text(some), notification.build(some).text(Notification.EXTRA_TEXT))
+    }
+
+    @Test
     fun `its channel is quiet and has no badge`() {
         ImportNotification(app).build(some)
         val channel = manager.getNotificationChannel(ImportNotification.CHANNEL_ID)
@@ -192,6 +204,24 @@ class ImportNoticeTest {
     fun `coming back leaves a running import alone, only Try again replaces it`() {
         assertEquals(ExistingWorkPolicy.KEEP, SmsWork.backfillPolicy(again = false))
         assertEquals(ExistingWorkPolicy.REPLACE, SmsWork.backfillPolicy(again = true))
+    }
+
+    @Test
+    fun `runs that only waited do not push the next try out to hours`() {
+        val spec = SmsWork.backfillRequest().workSpec
+        assertEquals(androidx.work.BackoffPolicy.LINEAR, spec.backoffPolicy)
+        assertEquals(60_000L, spec.backoffDelayDuration)
+    }
+
+    @Test
+    fun `a re-parse names the senders of the new templates, or none when there are too many to pass`() {
+        val named = SmsWork.reparseData(listOf("NWBANK", "TDWTRB", "NWBANK"))
+        assertTrue(named.getBoolean(SmsBatchWorker.KEY_REPARSE, false))
+        assertEquals(listOf("NWBANK", "TDWTRB"), named.getStringArray(SmsBatchWorker.KEY_REPARSE_SENDERS)!!.toList())
+        assertNull(SmsWork.reparseData(null).getStringArray(SmsBatchWorker.KEY_REPARSE_SENDERS))
+        val many = SmsWork.reparseData((1..SmsWork.MAX_REPARSE_SENDERS + 1).map { "KEY$it" })
+        assertTrue(many.getBoolean(SmsBatchWorker.KEY_REPARSE, false))
+        assertNull("every structural parse is tried instead", many.getStringArray(SmsBatchWorker.KEY_REPARSE_SENDERS))
     }
 
     @Test

@@ -1,0 +1,339 @@
+package dev.thecodepapaya.cardmaxxing.sms
+
+import android.app.Application
+import dev.thecodepapaya.cardmaxxing.core.model.Event
+import dev.thecodepapaya.cardmaxxing.core.model.Instrument
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
+import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
+import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
+import dev.thecodepapaya.cardmaxxing.core.model.Spend
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
+import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultEventFactory
+import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.RuleScrubber
+import dev.thecodepapaya.cardmaxxing.core.parsing.template.DefaultTemplateEngine
+import dev.thecodepapaya.cardmaxxing.core.parsing.template.LiteralExtractionGuard
+import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
+import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
+import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
+import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
+import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackend
+import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackendResult
+import dev.thecodepapaya.cardmaxxing.core.ports.TemplateRequest
+import dev.thecodepapaya.cardmaxxing.core.ports.TemplateSync
+import dev.thecodepapaya.cardmaxxing.core.ports.UploadConsent
+import dev.thecodepapaya.cardmaxxing.data.DataModule
+import dev.thecodepapaya.cardmaxxing.data.TestDatabase
+import java.time.Instant
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * Any bank, any card (P34 to P36), through the real sms graph: the database, the parse pipeline with the admission
+ * gate and the structural extractor, the resolver, the merger and the stored views. No bank here is in any list
+ * until a test installs a catalog. Every name, sender and number is invented.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class AnyBankWiringTest {
+    private val app: Application = RuntimeEnvironment.getApplication()
+    private val database = TestDatabase.open(app)
+    private val data = DataModule(database)
+
+    private var catalogVersion: Long? = null
+    private var catalogSenders: List<Sender> = emptyList()
+    private val uploads = mutableListOf<TemplateRequest>()
+    private var grew = 0
+    private val backend = object : TemplateBackend {
+        override suspend fun requestTemplate(request: TemplateRequest): TemplateBackendResult {
+            uploads += request
+            return TemplateBackendResult.Unavailable(null)
+        }
+
+        override suspend fun fetchTemplates(sinceVersion: Long): TemplateSync = error("not used")
+    }
+    private val live = ImportLive(intervalMs = 0, now = { 0L })
+    private val sms = SmsModule(
+        context = app,
+        data = data,
+        engine = DefaultTemplateEngine(),
+        detector = KeywordEventDetector(),
+        llm = null,
+        guard = LiteralExtractionGuard(),
+        scrubber = RuleScrubber(),
+        consent = UploadConsent { _, _, _, _ -> ConsentDecision.ASK_LATER },
+        backend = backend,
+        factory = DefaultEventFactory(CatalogMerchants().normaliser),
+        installedCatalogVersion = { catalogVersion },
+        loadSenders = { catalogSenders },
+        onDirectoryGrew = { grew++ },
+        live = live,
+    )
+
+    @After
+    fun close() {
+        database.close()
+    }
+
+    private val spend = "Rs 640.50 spent on Tidewater Bank Credit Card XX4321 at BLUE KETTLE CAFE on 20-12-26."
+    private val secondSpend = "Rs 1,250.00 spent on Tidewater Bank Credit Card XX4321 at ACME STORE on 21-12-26."
+    private val reminder = "Tidewater Bank: payment of Rs 5,000.00 for Credit Card XX4321 is due on 28-12-2026. Min due Rs 250.00."
+    private val shopCopy = "Rs 640.50 paid using Credit Card XX4321 at ACME STORE. Thank you for shopping with us."
+    private val bank = "AD-TDWTRB-S"
+    private val shop = "VM-ACMEST-S"
+
+    private fun at(minutes: Long): Instant = T0.plusSeconds(minutes * 60)
+
+    private suspend fun arrive(body: String, header: String = bank, at: Instant = T0): ParseOutcome =
+        sms.onArrival(listOf(incoming(body, header, at))).outcomes.single()
+
+    private suspend fun cards(): List<Instrument> = data.instruments.getAll()
+
+    private fun byHand(issuer: String, product: String? = null) = Instrument(
+        id = InstrumentId("hand:$issuer:4321"),
+        kind = InstrumentKind.CREDIT_CARD,
+        issuerId = issuer,
+        last4 = "4321",
+        productId = product,
+        nickname = "Travel card",
+        discoveredAt = T0.minusSeconds(86_400),
+        discoveredFrom = null,
+        cardSince = null,
+        statementDayOverride = 12,
+        archived = false,
+    )
+
+    @Test
+    fun `with no catalog a card from a bank nobody listed appears from its first message, and nothing is sent`() = runBlocking {
+        val outcome = arrive(spend)
+
+        assertEquals(ParsedBy.STRUCTURAL, (outcome as ParseOutcome.Parsed).by)
+        val card = cards().single()
+        assertEquals("sender:TDWTRB", card.issuerId)
+        assertEquals(InstrumentKind.CREDIT_CARD to "4321", card.kind to card.last4)
+        assertTrue(card.needsAnswer)
+        val event = data.events.getAll().single() as Spend
+        assertEquals(card.id to Paise(64050), event.instrumentId to event.amount)
+        assertEquals(setOf("TDWTRB"), data.learnedSenders.keys())
+        assertEquals("the key is stored normalised, as the screens read it", "TDWTRB", data.rawSms.getAll().single().senderKey)
+        assertTrue("nothing left the phone", uploads.isEmpty())
+    }
+
+    @Test
+    fun `a message from an unknown sender that is not a transaction is stored nowhere`() = runBlocking {
+        for (body in listOf("Your parcel is out for delivery today.", "Your OTP is 482913. Do not share it.", reminder)) {
+            assertEquals(ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), arrive(body, "AD-MRDNBK-S"))
+        }
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), arrive(spend, "+919000000001"))
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.PROMOTIONAL_SENDER), arrive(spend, "AD-MRDNBK-P"))
+        assertTrue(data.rawSms.getAll().isEmpty())
+        assertTrue(data.learnedSenders.keys().isEmpty())
+        assertTrue(cards().isEmpty())
+        assertTrue(data.reviewQueue.open().isEmpty())
+        assertTrue(uploads.isEmpty())
+    }
+
+    @Test
+    fun `once a sender is learned its bills are kept too`() = runBlocking {
+        arrive(spend)
+        val outcome = arrive(reminder, at = at(5))
+        assertFalse(outcome is ParseOutcome.Ignored)
+        assertEquals(2, data.rawSms.getAll().size)
+        assertEquals(1, cards().size)
+    }
+
+    @Test
+    fun `a card added by hand first and its messages end as one card`() = runBlocking {
+        val mine = byHand("user:tidewater")
+        data.instruments.insert(mine)
+
+        arrive(spend)
+        arrive(secondSpend, at = at(60))
+
+        val card = cards().single()
+        assertEquals(mine.id, card.id)
+        assertEquals("user:tidewater", card.issuerId)
+        assertEquals("Travel card", card.nickname)
+        assertEquals(setOf(mine.id), data.events.getAll().map { it.instrumentId }.toSet())
+        assertEquals(2, data.events.getAll().size)
+    }
+
+    @Test
+    fun `a catalog that arrives later moves the card to its bank, and the next message finds it there`() = runBlocking {
+        arrive(spend)
+        val found = cards().single()
+
+        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
+        catalogVersion = 1
+        sms.directoryChanged()
+
+        val moved = cards().single()
+        assertEquals("the id never changes", found.id, moved.id)
+        assertEquals("tidewater", moved.issuerId)
+        assertTrue(sms.hasCardList())
+
+        arrive(secondSpend, at = at(60))
+        assertEquals(1, cards().size)
+        assertEquals(setOf(found.id), data.events.getAll().map { it.instrumentId }.toSet())
+        assertEquals(2, data.events.getAll().size)
+    }
+
+    @Test
+    fun `a catalog that arrives later merges the card from messages into the listed one, and nothing is lost`() = runBlocking {
+        arrive(spend)
+        arrive(secondSpend, at = at(60))
+        val found = cards().single()
+        // The same card under its bank, with what the user said about it. (addCard offers the found card back; a
+        // restored backup or an older install can still hold both.)
+        val listed = byHand("tidewater", product = "tidewater-summit")
+        data.instruments.insert(listed)
+
+        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
+        catalogVersion = 1
+        sms.directoryChanged()
+
+        val card = cards().single()
+        assertEquals("the one with a product survives", listed.id, card.id)
+        assertEquals("tidewater" to "tidewater-summit", card.issuerId to card.productId)
+        assertEquals("Travel card" to 12, card.nickname to card.statementDayOverride)
+        assertEquals(found.discoveredFrom, card.discoveredFrom)
+        val events = data.events.getAll()
+        assertEquals(2, events.size)
+        assertEquals(setOf(listed.id), events.map { it.instrumentId }.toSet())
+        assertEquals(2, data.rawSms.getAll().count { it.status == ParseStatus.PARSED })
+
+        // Later messages, and a second look at the catalog, change nothing more.
+        arrive("Rs 99.00 spent on Tidewater Bank Credit Card XX4321 at BLUE KETTLE CAFE on 22-12-26.", at = at(120))
+        sms.directoryChanged()
+        assertEquals(listOf(card.id), cards().map { it.id })
+        assertEquals(3, data.events.getAll().size)
+    }
+
+    @Test
+    fun `a rebuild from the stored messages gives the same cards and events`() = runBlocking {
+        data.instruments.insert(byHand("user:tidewater"))
+        arrive(spend)
+        arrive(secondSpend, at = at(60))
+        arrive("Rs 300.00 debited from A/c XX8842 towards LAKESHORE POWER on 21-12-26. Avl bal Rs 12,000.00", "JD-LKSHOR-S", at(90))
+        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
+        catalogVersion = 1
+        sms.directoryChanged()
+        // The card added under a typed bank takes the listed bank with the next message from it (8.7, step 3).
+        arrive("Rs 99.00 spent on Tidewater Bank Credit Card XX4321 at BLUE KETTLE CAFE on 22-12-26.", at = at(120))
+        assertEquals("tidewater", cards().single { it.last4 == "4321" }.issuerId)
+        val cardsBefore = cards().toSet()
+        val eventsBefore = data.events.getAll().toSet()
+        assertEquals(2, cardsBefore.size)
+        assertEquals(4, eventsBefore.size)
+
+        data.events.resetDerived()
+        assertTrue(data.events.getAll().isEmpty())
+        for (raw in data.rawSms.getAll()) {
+            data.rawSms.update(raw.copy(status = ParseStatus.PENDING, parsedBy = null, templateId = null, parserVersion = null, lastParsedAt = null))
+            assertTrue(sms.pipeline.retry(raw.id, ParseMode.BACKFILL) is ParseOutcome.Parsed)
+        }
+
+        assertEquals(cardsBefore, cards().toSet())
+        assertEquals(eventsBefore.map(::comparable).toSet(), data.events.getAll().map(::comparable).toSet())
+    }
+
+    /** An event without the time it was parsed at, which a rebuild is allowed to change. */
+    private fun comparable(e: Event): Triple<String, InstrumentId, String> = Triple(e.id.value, e.instrumentId, e.toString().substringAfter("amount="))
+
+    @Test
+    fun `a payment a shop also reports is counted once, on the one card`() = runBlocking {
+        arrive(spend)
+        arrive(shopCopy, shop, at(2))
+
+        val card = cards().single()
+        assertEquals("the shop's message did not invent a second card", "sender:TDWTRB", card.issuerId)
+        assertEquals(2, data.events.getAll().size)
+        val counted = data.events.getCounted()
+        assertEquals(1, counted.size)
+        assertEquals("the earlier report is kept", data.rawSms.getAll().first { it.senderKey == "TDWTRB" }.id.value, counted.single().id.value.removePrefix("sms:").removeSuffix(":0"))
+
+        // The same amount at the same shop an hour later is a second payment.
+        arrive(shopCopy, shop, at(62))
+        assertEquals(2, data.events.getCounted().size)
+    }
+
+    @Test
+    fun `once the catalog lists the bank its report is the one kept`() = runBlocking {
+        arrive(shopCopy, shop, at(0))
+        arrive(spend, at = at(2))
+        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
+        catalogVersion = 1
+        sms.directoryChanged()
+        sms.derived.refresh()
+
+        val counted = data.events.getCounted().single()
+        val fromBank = data.rawSms.getAll().single { it.senderKey == "TDWTRB" }.id.value
+        assertEquals("sms:$fromBank:0", counted.id.value)
+        assertEquals(1, cards().size)
+    }
+
+    @Test
+    fun `the first import completes with no catalog, and reads the inbox once more for the senders it learned`() = runBlocking {
+        val inbox = FakeInbox(
+            listOf(
+                InboxMessage(1, incoming("See you at 6?", "+919000000001", at(0))),
+                // Before the bank's first transaction: not admitted in the first read, kept in the second.
+                InboxMessage(2, incoming(reminder, bank, at(1))),
+                InboxMessage(3, incoming("Flat 20% off this weekend only!", "AD-ACMEST-P", at(2))),
+                InboxMessage(4, incoming(spend, bank, at(3))),
+                InboxMessage(5, incoming("Your parcel is out for delivery today.", "AD-MRDNBK-S", at(4))),
+                InboxMessage(6, incoming("Rs 300.00 debited from A/c XX8842 towards LAKESHORE POWER on 21-12-26. Avl bal Rs 12,000.00", "JD-LKSHOR-S", at(5))),
+            ),
+        )
+        val cursor = MemoryCursor()
+        val backfill = InboxBackfill(inbox, sms.senders.filter, sms.pipeline, cursor, sms.derived, sms.senders::knownKeys, { true }, batchSize = 4, live = live)
+        sms.senders.refresh()
+        assertFalse(sms.hasCardList())
+        val seen = mutableListOf<ImportProgress?>()
+
+        val run = backfill.run(onProgress = { seen += it })
+
+        assertTrue(run.finished)
+        assertTrue(cursor.saved.finished)
+        assertEquals(setOf("TDWTRB", "LKSHOR"), cursor.keys)
+        assertEquals("two reads of six rows in batches of four, each ending on an empty batch", listOf(0L, 4L, 6L, 0L, 4L, 6L), inbox.calls.map { it.first })
+        assertEquals(setOf("TDWTRB", "LKSHOR"), data.rawSms.getAll().map { it.senderKey }.toSet())
+        assertEquals(3, data.rawSms.getAll().size)
+        assertEquals(6, cursor.saved.read)
+        assertEquals(setOf("sender:TDWTRB", "sender:LKSHOR"), cards().map { it.issuerId }.toSet())
+        // The count goes up to the end once and never back to zero.
+        val counts = seen.filterNotNull()
+        assertEquals(counts.sortedBy { it.done }, counts)
+        assertEquals(ImportProgress(6, 6), seen.last())
+        assertTrue("no count while the inbox is read again", null in seen)
+        assertTrue(uploads.isEmpty())
+
+        backfill.run()
+        assertEquals("nothing new: no third read", 7, inbox.calls.size)
+    }
+
+    @Test
+    fun `learning a sender on arrival asks for the inbox to be read again only when it was read before`() = runBlocking {
+        arrive(spend)
+        assertEquals("no import yet: it will read everything anyway", 0, grew)
+
+        sms.cursor.setSenderKeys(setOf("TDWTRB"))
+        arrive("Rs 300.00 debited from A/c XX8842 towards LAKESHORE POWER on 21-12-26. Avl bal Rs 12,000.00", "JD-LKSHOR-S", at(5))
+        assertEquals(1, grew)
+        assertNotNull(cards().singleOrNull { it.issuerId == "sender:LKSHOR" })
+        assertNull(cards().singleOrNull { it.issuerId == "sender:MRDNBK" })
+    }
+}
