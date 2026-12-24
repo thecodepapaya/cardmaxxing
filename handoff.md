@@ -2,11 +2,11 @@
 
 State of the project as of 2026-12-24, written so a new person or agent can pick it up without the chat history. It covers what the project is, what exists, how it got here (the owner's requests in order, with what was done about each), what was checked, and what is still open.
 
-For day-to-day rules and commands read [CLAUDE.md](CLAUDE.md). For the design read [docs/notes/architecture.md](docs/notes/architecture.md). For what is decided, proposed or open read [docs/notes/decisions.md](docs/notes/decisions.md) (D1 to D92, Q1, Q4 to Q15, P1 to P23). This file summarises them; where they disagree, they win.
+For day-to-day rules and commands read [CLAUDE.md](CLAUDE.md). For the design read [docs/notes/architecture.md](docs/notes/architecture.md). For what is decided, proposed or open read [docs/notes/decisions.md](docs/notes/decisions.md) (D1 to D98, Q1, Q4 to Q19, P1 to P29). This file summarises them; where they disagree, they win.
 
 ## 1. What it is
 
-A personal spend and card-benefits tracker for India, Android only, for one user (the owner, on a Pixel 10). It may be open-sourced later.
+A personal spend and card-benefits tracker for India, Android only, for one user (the owner, on a Pixel 10). The repo is public: github.com/thecodepapaya/cardmaxxing.
 
 - The user picks the card products they hold from a catalog.
 - The app reads bank SMS on the phone to detect cards and transactions, and tracks spend, balances and billing cycles. It covers credit cards, debit cards and UPI.
@@ -33,7 +33,7 @@ These came from the owner and shape most of the design.
 
 - Implementation goes to Sonnet or Opus subagents, as many in parallel as the task allows. The main session orchestrates, checks results itself and is the final gate.
 - Chat replies use numbered points, kept short. No walls of text.
-- Commit as code lands.
+- Commit each finished piece of work straight to `main`, history linear, no branches (D98).
 - UI: dark by default, sharp and slick rather than bubbly, smooth animations, highly polished. No extra confirmation toggles or "are you sure" steps. Copy short, not verbose.
 - Open questions stay open until the owner answers; remind them at natural pauses.
 
@@ -42,11 +42,11 @@ These came from the owner and shape most of the design.
 | Part | What | Where |
 |---|---|---|
 | API | One Go service (Go 1.27, pgx v5). Public API on `:8080`, owner review page on its own listener with HTTP Basic auth. | `api/` |
-| Scraper | Python 3.12, uv. Nightly stages: fetch, extract, reconcile, publish, lounges, snapshot. | `scraper/` |
-| Database | Postgres 18. Migrations plus generated seed SQL. | `db/` |
+| Scraper | Python 3.15, uv. Nightly stages: fetch, extract, reconcile, publish, lounges, snapshot. | `scraper/` |
+| Database | Postgres 19. Migrations plus generated seed SQL. | `db/` |
 | App | Kotlin, Jetpack Compose, Room, SQLCipher, WorkManager, ML Kit GenAI. JVM modules `core-model`, `core-parsing`, `core-domain`, `core-benefits`, `core-merchant`; Android module `app`. | `app/` |
 | Deploy | Docker Compose for an Oracle Cloud free-tier ARM VM, behind the VM's existing Nginx Proxy Manager and Cloudflare. No Caddy. | `compose.yaml`, `deploy/` |
-| CI/CD | GitHub Actions: checks, images to GHCR, deploy over SSH. Never run (no remote yet). | `.github/` |
+| CI/CD | GitHub Actions: checks, arm64 images to GHCR that the VM pulls, signed app releases. | `.github/` |
 | Checks | Contract checker, fake OpenRouter, end-to-end harness. | `tools/`, `tests/e2e/` |
 | Specs | Binding contracts and shared fixtures. | `docs/specs/` |
 | Notes | The project's memory. | `docs/notes/` |
@@ -66,7 +66,7 @@ Server LLM calls go through OpenRouter. The scraper signs each catalog snapshot 
 
 ## 6. History: what the owner asked and what was done
 
-Two working days: 2026-12-23 (121 commits) and 2026-12-24 (7 commits). The owner's words are quoted as typed.
+Two working days: 2026-12-23 and 2026-12-24. The owner's words are quoted as typed.
 
 ### Brainstorm and architecture
 
@@ -118,9 +118,18 @@ Two working days: 2026-12-23 (121 commits) and 2026-12-24 (7 commits). The owner
 22. "I just checked the UI and flow, it looks like you are trying to explain the app to a user as if the user is an engineer"; "that's neither good ui nor an enjoyable app"; "the ux and ui nitty gritties are also not taken care of". Every screen's wording, structure and navigation was rewritten (D90, P11 to P17), and a polish pass on interaction details followed (D91). "get the coed changes done by the agents swarms right now and we test them later": written without building, then built and tested in an integration pass the same day. A fix round by three agents and a second integration pass followed (section 7).
 23. "setup the signing key and all and put a password and all in the key properties for the app". Release signing set up (D92, P23): a keystore and `app/key.properties`, both gitignored; a release without them fails instead of using the debug key. How to build, back up and restore: [app/README.md](app/README.md#release-signing).
 
+### Publishing and production (2026-12-24)
+
+24. The owner asked for a short README, then for no licence or release-status sections in it.
+25. The repo was published on GitHub. Automatic build and deploy followed: CD publishes `-api`, `-scraper` and `-deploy` images, the VM pulls them, and one production target exists (D93, P25 to P27). `gh` was used to set the app signing secrets.
+26. Signed app releases: per-ABI APKs, a universal APK and the bundle as a GitHub release on a `v*` tag (D94, P28, P29). No release tagged yet.
+27. The owner created the DNS record for `cardmaxxing.thecodepapaya.dev` and limited Nginx Proxy Manager changes to one new proxy host (D95, D96). db and api were started on the VM from GHCR by hand.
+28. Dependabot's bumps were applied (D97): Postgres 19.0, Python 3.15, uiautomator 2.4.1, psycopg floor 3.3.10.
+29. Inbox import now retries failed rows, and two related SMS and crash fixes landed (commit `cf86de4`); its review was in progress when this was written.
+
 ## 7. What was checked, and what was not
 
-Last results, all on 2026-12-24 unless noted.
+Last results, all on 2026-12-24. The Go, contract, seed, scraper, end-to-end and smoke rows are local runs made before the Postgres 19 and Python 3.15 bumps; CI re-ran the server checks after them, but not `make smoke`.
 
 | Check | Result |
 |---|---|
@@ -130,24 +139,27 @@ Last results, all on 2026-12-24 unless noted.
 | Scraper: ruff, pytest | clean, 1,337 passed |
 | End-to-end (scraper → Postgres → API, fake model) | 42 of 42 |
 | Compose smoke test of the production stack | pass (re-run 2026-12-24 after the dependency update and the toolchain move) |
-| Kotlin unit tests, lint, debug build, screenshots | after the UI rewrite, fix round and two rounds of independent review fixes: 2,222 tests (2 added with release signing), 0 failed, 1 skipped (PRODUCTION build only); lint 0 errors, 14 warnings; debug build passes; 525 screenshots (no blanks, harness retry removed); instrumented tests compile |
+| Kotlin unit tests, lint, debug build, screenshots | at commit `cf86de4`: 2,235 tests, 0 failed, 1 skipped (PRODUCTION build only); lint 0 errors, 14 warnings; 525 screenshots; instrumented tests compile |
+| GitHub Actions | CI and CD passed at `a38dbfc`, after the dependency bumps (three images published) |
 | Release build | pass after the UI rewrite, signed with the release key (v2 signature, `apksigner verify`), with a throwaway catalog key and placeholder API URL; not installed anywhere |
 | Emulator tests (API 37) | 12 of 12, before the toolchain migration and the UI rewrite; since then compiled, not re-run |
 | Debug app on an emulator (Android 17, local dev stack) | installs and cold-starts, no crash; only empty states seen (SMS-off empty Home) |
 
 Not verified:
 
-0. The UI rewrite of 2026-12-24 (screens, navigation, onboarding, adding a card, polish pass) has not been seen with data on a device, and haptics, TalkBack, 320dp width and font scale 2 are unchecked. The release build has not been installed or run. The independent review of the fix round is done and its findings are fixed.
+0. The UI rewrite of 2026-12-24 (screens, navigation, onboarding, adding a card, polish pass) has not been seen with data on a device, and haptics, TalkBack, 320dp width and font scale 2 are unchecked. The release build has not been installed or run.
 1. Nothing has run on a physical phone: motion and haptics, Gemini Nano, real SMS, themed and round icon.
-2. CI/CD has never run on GitHub; there is no remote.
-3. Deployment has never run on the real VM or under systemd.
+2. `app-release.yml` has not run; no release is tagged.
+3. Production: only db and api have run on the VM. No request through Nginx Proxy Manager, no nightly run, no timer-driven deploy.
 4. Templates have not been checked against a real inbox.
 5. The Card switch in the Spend breakdown has unit tests but no screenshot.
 6. Two sources returned 403 during the D86 audit (the AU ixigo page and the YES Uni document), so AU rules rest on a partner page and YES Uni was not checked.
 
 ## 8. Current state of the machine and repo
 
-- Branch `main`, no remote. Uncommitted work from 2026-12-24 is in the working tree: the dependency update, the toolchain migration, the local dev stack, the local/production switch, and the UI rewrite (built and unit-tested, not device-verified with data).
+- Branch `main`, pushed to github.com/thecodepapaya/cardmaxxing, linear.
+- Production: db and api in `/opt/cardmaxxing` on the VM. The OpenRouter key there is a placeholder, the nightly and auto-deploy timers are installed but disabled, and no catalog snapshot is published.
+- A local dev database made on Postgres 18 needs `dev/dev.sh down` once, then `app-reset`.
 - The Android build uses the tools installed on the machine: Android Studio's JDK 25, SDK platform 37.2, build-tools 36.1.0 (D89). The old project-local `.tools/` was deleted on 2026-12-24 at the owner's request. Gradle's cache is `~/.gradle`.
 - `dev/dev.sh` and `.vscode/` start the API, the scraper and the app on an emulator together (D88).
 - `dist/app-debug.apk` (gitignored) is the last debug build from the old toolchain, so it predates the UI rewrite. The current debug build is `app/app/build/outputs/apk/debug/app-debug.apk`.
@@ -160,21 +172,21 @@ From [docs/notes/decisions.md](docs/notes/decisions.md) and the last sessions. T
 
 1. **Q1:** where the six-month clock for retiring unused templates lives. Working assumption: on the phone.
 2. **Q4:** whether Google's ML Kit GenAI library sends its own usage data. Not verified.
-3. **P1 to P23:** done without being asked, awaiting confirmation. Additions built (P1 to P4): the merchant categoriser, templates for more banks, lounge seed data, the end-to-end harness and contract checker. Choices made during a dependency update (P5 to P7): the Go toolchain pin, the uv version pin, and the Dependabot limits on Postgres and Python. Choices behind the local dev setup and toolchain move (P8 to P10): how the local/production switch works, the dev stack's published credentials, and build-tools 36.1.0 with JDK 25. Choices behind the UI rewrite (P11 to P17): four tabs, Home's new order, onboarding, adding a card by hand, diagnostics in debug builds only, the level-meter rule, the consent wording. Unasked-for choices (P18 to P22): the card reveal, the lounge finder sheet, the category filter, three lines per card, the 21-day expected bill. Release signing (P23): the key's algorithm, location, alias and CI variable names.
+3. **P1 to P29:** done without being asked, awaiting confirmation. Additions built (P1 to P4): the merchant categoriser, templates for more banks, lounge seed data, the end-to-end harness and contract checker. Choices made during a dependency update (P5 to P7): the Go toolchain pin, the uv version pin, and the Dependabot limits on Postgres and Python. Choices behind the local dev setup and toolchain move (P8 to P10): how the local/production switch works, the dev stack's published credentials, and build-tools 36.1.0 with JDK 25. Choices behind the UI rewrite (P11 to P17): four tabs, Home's new order, onboarding, adding a card by hand, diagnostics in debug builds only, the level-meter rule, the consent wording. Unasked-for choices (P18 to P22): the card reveal, the lounge finder sheet, the category filter, three lines per card, the 21-day expected bill. Release signing (P23): the key's algorithm, location, alias and CI variable names. The Postgres and Python limits (P24). Delivery and release (P25 to P29): pull-based deploy, arm64 only, generated review password, version codes, tag-triggered release.
 4. **Three readings from the D86 audit:**
    - HDFC "Govt related" and Axis "Government Institutions" are read as covering tax.
    - HDFC Millennia's 1% rule keeps gift cards eligible, because its terms contradict themselves and the newer page was followed.
    - ICICI Amazon Pay now excludes only tax, not other government payments.
-5. **VM deploy inputs:** Cloudflare, Nginx Proxy Manager proxy hosts, VM secrets. Runbook: [deploy/README.md](deploy/README.md).
-6. **GitHub remote and deploy secrets**, for the first CI/CD run. Name the repo `cardmaxxing` so the image paths match.
+5. **Production, to make it work** (runbook: [deploy/README.md](deploy/README.md)): the Nginx Proxy Manager proxy host (needs the owner's login, and nothing else there may change), TLS Full (strict) (Q16), the real OpenRouter key, then the two timers and a first catalog snapshot.
+6. **Also open:** NPM admin port 81 (Q17), a licence (Q18), the review-page hostname (Q19), and the first `v*` tag.
 7. **Pixel 10 install** and a check of templates against the real inbox.
 8. **Go module path** `thecodepapaya.dev/cardmaxxing/...` was chosen without asking; change it if wanted.
 9. **Q5 to Q13 and Q15:** questions from the UI rewrite (scan order, notifications, undo, card year, catalog size, reminders, last-month comparison, sending rules, segmented control contrast). Listed in [docs/notes/decisions.md](docs/notes/decisions.md) under "Open questions".
-10. **Back up the release key:** `app/keystore/cardmaxxing-release.jks` and `app/key.properties` exist only on this machine. Without them an installed release can never be updated.
+10. **Back up the release key:** `app/keystore/cardmaxxing-release.jks` and `app/key.properties` are on this machine, and GitHub secrets cannot be read back, so keep your own copy. Without them an installed release can never be updated.
 
 ## 10. Known leftovers
 
-0. The UI rewrite is built and unit-tested, but not device-verified with data and the fix round's independent review not finished: finish it, try it with real or synthetic SMS on an emulator, and re-run the 12 emulator tests. Known mismatches are listed in ui-design.md, "Voice and wording".
+0. The UI rewrite is built and unit-tested, but not device-verified with data: try it with real or synthetic SMS on an emulator, and re-run the 12 emulator tests. Known mismatches are listed in ui-design.md, "Voice and wording".
 1. Settings and Cards have no hero; their signature is slant ticks and card faces only.
 2. Very long card names shorten in Spend at large font size (digits are never cut).
 3. Unlit level-meter bars are faint in the light theme.

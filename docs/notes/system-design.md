@@ -1,6 +1,6 @@
 # System design
 
-Last updated: 2026-12-23
+Last updated: 2026-12-24
 
 The diagrams below are the reference picture of the system. Update them whenever a component or a data flow changes. Detail and reasoning live in [architecture.md](architecture.md).
 
@@ -27,7 +27,7 @@ flowchart LR
         BAK[("Local dumps<br/>deploy/backups, on the VM only")]
     end
 
-    CF["Cloudflare<br/>proxy, Full strict TLS"]
+    CF["Cloudflare<br/>proxy, TLS<br/>(Full strict to the VM: not yet)"]
 
     subgraph PHONE["Android app, Kotlin and Jetpack Compose"]
         CAT["Catalog store<br/>rules, lounges, senders, templates"]
@@ -68,6 +68,17 @@ What crosses the phone boundary:
 
 - **Down:** the signed catalog snapshot and the SMS templates, fetched on first launch and checked once a day by a WorkManager job. A template written for an unmatched message also comes back directly. The scraper signs the snapshot; the API checks the signature and serves the bytes unchanged; the app verifies them against public keys built into it (`ccCatalogKeys`) before installing.
 - **Up:** scrubbed text of messages no template matched. Nothing else.
+
+## Build and release
+
+```mermaid
+flowchart LR
+    PUSH["Push to main<br/>(server files)"] --> CD["GitHub Actions CD<br/>all server checks"]
+    CD --> GHCR[("GHCR, arm64<br/>api, scraper, deploy images")]
+    GHCR -- "VM pulls, timer every 5 minutes" --> VM["deploy.sh on the VM<br/>health check, else roll back"]
+    TAG["v* tag"] --> REL["App release workflow<br/>sign, checksum"]
+    REL --> GHR["GitHub release<br/>per-ABI APKs, universal APK,<br/>AAB, SHA256SUMS"]
+```
 
 ## Nightly pipeline
 

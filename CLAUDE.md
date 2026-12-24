@@ -4,15 +4,30 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-Every component is built: the Go API, the Python scraper, Postgres migrations and seeds, the Android app, Docker Compose deploy files, CI/CD in `.github/`, the contract checker and the end-to-end harness. All are tested; the app's UI rewrite (below) is built and unit-tested but not device-verified with data.
+As of 2026-12-24. History is in [handoff.md](handoff.md); decisions in [docs/notes/decisions.md](docs/notes/decisions.md).
 
-- The UI follows the design system in [docs/specs/ui-design.md](docs/specs/ui-design.md); change the spec first.
-- The launcher icon is Slant Meter (D79): vector layers in `app/app/src/main/res/drawable/ic_launcher_*.xml`, adaptive icons in `res/mipmap-anydpi/`; `ic_brand_mark.xml` is the bars alone as an asset (in the app, `BrandMark` draws the same bars from theme tokens; the slant motif is the UI signature, D84). Sources and the other concepts are in `design/icon-options/`.
-- Last full check, 2026-12-23: Go, scraper, Kotlin unit tests, lint, contract checker, end-to-end, Compose smoke and 12 emulator tests all passed. After that day's UI restyle (D80, D84) and server rename (D81), and the 2026-12-24 category work (D85 to D87), the server checks, Kotlin unit tests (2,100), lint, debug build and screenshots passed again; on 2026-12-24 a local release build (throwaway catalog key) and the 12 emulator tests also passed. Later on 2026-12-24, after the server-side dependency updates (Go toolchain pin, psycopg 3.3.11, uv 0.14.0, Postgres 18 everywhere): `go vet` and tests (api, spec-check, fake-openrouter), scraper ruff and 1,337 tests, seed checks, contract checker, end-to-end, Compose smoke and actionlint passed; golangci-lint was not re-run. After the move to the installed Android toolchain (JDK 25, build-tools 36.1.0, D89) and the local dev stack (D88), the same day: 2,103 Kotlin unit tests (0 failed; 1 skipped, it applies only to a `PRODUCTION` build), lint (0 errors), debug build, a local release build with a throwaway key, 451 screenshots, the contract checker, the Compose smoke test and actionlint passed, and the app synced from the dev stack on an API 37 emulator. The 12 emulator tests were not re-run on it. Nothing has run on a physical phone, and CI/CD has never run on GitHub (no remote yet).
-- On 2026-12-24 the app's UI was rewritten: plain wording, four-tab navigation, new onboarding, adding a card by hand, and a polish pass on interaction details (D90, D91, P11 to P22 in [docs/notes/decisions.md](docs/notes/decisions.md)). It was written without building and integrated the same day; three agents then did a fix round, followed by a second integration pass. That pass: `:app:assembleDebug` passed, `./gradlew test` 2,181 tests (0 failed, 1 skipped), `:app:lintDebug` 0 errors and 14 warnings, 525 screenshots, `:app:compileDebugAndroidTestKotlin` passed, and the debug app cold-started on an emulator with no crash, showing the SMS-off empty Home. Not done since the rewrite: the 12 emulator tests and device checks of screens with data, haptics, TalkBack, 320dp width and font scale 2. No dependency was added. An independent review of the fix round followed and its findings were fixed the same day (consent tied to one message and its exact text, one run per message at a time, UPI dedup and hidden cards, rotation, blank picker sheets). After that: `:app:assembleDebug` passed, `./gradlew test` 2,202 tests (0 failed, 1 skipped), `:app:lintDebug` 0 errors and 14 warnings, 525 screenshots with no blanks and no harness retry, `:app:compileDebugAndroidTestKotlin` passed, contract checker 673 checks, and the debug app cold-started on an emulator with no crash. A second review round the same day (a skip or "Not now" made while a run is working stands, the backfill takes part in one run per message, choices made while leaving a screen are saved in the app scope) ended with `./gradlew test` at 2,220 tests (0 failed, 1 skipped) and the other checks unchanged.
-- Release signing for the app is set up (D92, P23), 2026-12-24: `app/keystore/cardmaxxing-release.jks` and `app/key.properties`, both gitignored and only on the owner's machine until backed up. Checked the same day: a signed release build (throwaway catalog key, `apksigner verify`), the failure without a key, `./gradlew test` 2,222 tests (0 failed, 1 skipped), lint 0 errors and 14 warnings, debug build. The release APK has not been installed anywhere.
-- Deployment to the Oracle VM is production-ready in the repo (runbook and checklist: [deploy/README.md](deploy/README.md)) but waits on the user's infrastructure: Cloudflare, Nginx Proxy Manager proxy hosts, VM secrets, GitHub deploy secrets.
-- Open questions and unconfirmed proposals are in [docs/notes/decisions.md](docs/notes/decisions.md).
+**Built:** Go API, Python scraper, Postgres migrations and seeds, Android app, Compose deploy, CI/CD and app release workflows, contract checker, end-to-end harness. The repo is public at github.com/thecodepapaya/cardmaxxing, with linear history on `main`.
+
+**In production:** db and api run on the owner's VM (`/opt/cardmaxxing`) for `cardmaxxing.thecodepapaya.dev`, deployed by hand from GHCR, healthy, migrations and seeds applied.
+
+**Last verified, 2026-12-24:**
+
+- App: 2,235 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 14 warnings, 525 screenshots.
+- GitHub Actions: CI and CD passed at `a38dbfc`, after the dependency bumps, and the three images were published.
+
+**Not verified:** the 12 instrumented emulator tests (not re-run since the UI rewrite); screens with data, haptics, TalkBack, 320dp width and font scale 2; anything on a physical phone; templates against a real inbox; `app-release.yml` (no release tagged yet).
+
+**Not working yet, waits on the owner:**
+
+- The Nginx Proxy Manager proxy host for the API hostname (needs the owner's NPM login).
+- TLS from Cloudflare to the VM is plain HTTP ("Flexible"). It must be Full (strict) for this hostname before phones use the API.
+- The real OpenRouter key (a placeholder is in place), so template generation and the nightly scraper do not work, and no catalog snapshot is published.
+- The nightly and auto-deploy timers are installed but disabled.
+- The review page has no hostname yet.
+- Back up the release key (`app/keystore/`, `app/key.properties`); GitHub secrets cannot be read back.
+- Open questions and unconfirmed proposals: decisions.md.
+
+The UI follows [docs/specs/ui-design.md](docs/specs/ui-design.md); change the spec first. The launcher icon is Slant Meter (D79): vector layers in `app/app/src/main/res/drawable/ic_launcher_*.xml`, adaptive icons in `res/mipmap-anydpi/`; `ic_brand_mark.xml` is the bars alone as an asset (in the app, `BrandMark` draws the same bars from theme tokens; the slant motif is the UI signature, D84). Sources and the other concepts are in `design/icon-options/`.
 
 ## Commands
 
@@ -25,7 +40,7 @@ Every component is built: the Go API, the Python scraper, Postgres migrations an
 - Lint: `cd api && go vet ./...` and `golangci-lint run` (v2; CI runs it on `api/` and both `tools/` modules).
 - Test: `make api-test`, or `cd api && go test ./...`. One test: `cd api && go test ./internal/ratelimit -run TestBurstThenRefill`.
 - The scrubbed-text rules are embedded from a copy: after editing `docs/specs/scrub-check/scrub-check.json`, run `cd api && go generate ./internal/scrubcheck` (a test and spec-check fail while the copy differs). The app's generated fixture is refreshed with `UPDATE_SCRUB_FIXTURES=1 ./gradlew --no-daemon :app:testDebugUnitTest --tests '*ScrubbedPayloadGuardRulesTest*'` (see docs/specs/scrub-check.md).
-- Database tests use `TEST_DATABASE_URL` (a superuser URL; each test makes its own database). Without it they start a `postgres:18` container through Docker, and without Docker they skip. `REQUIRE_DB=1` (or `CI`) makes the `catalog` and `templates` packages fail instead of skipping.
+- Database tests use `TEST_DATABASE_URL` (a superuser URL; each test makes its own database). Without it they start a `postgres:19` container through Docker, and without Docker they skip. `REQUIRE_DB=1` (or `CI`) makes the `catalog` and `templates` packages fail instead of skipping.
 
 ### Python scraper (`scraper/`)
 
@@ -46,12 +61,13 @@ Gradle uses the tools installed on the machine (D89); the versions are an agent'
 - Lint: `./gradlew :app:lintDebug`.
 - Test: `make app-test` (`./gradlew test`, every JVM unit test). One test: `./gradlew :core-parsing:test --tests 'dev.thecodepapaya.cardmaxxing.core.parsing.detect.SenderKeysTest'`; app module: `./gradlew :app:testDebugUnitTest --tests '<class>'`.
 - Screenshots: `./gradlew :app:recordRoborazziDebug` (PNGs in `app/app/build/outputs/roborazzi/`; a blank image fails the test). Test classes extend `ScreenshotTest`, see docs/specs/ui-design.md section 10.
+- GitHub release: a `v*` tag runs `.github/workflows/app-release.yml`: per-ABI APKs (`cardmaxxing-<versionName>-<abi>.apk`), a universal APK, the AAB (its own Gradle run) and `SHA256SUMS`. Raise `versionCode`, and set `versionName` to the tag without `v`, first. Secrets and variables: [.github/README.md](.github/README.md).
 - Release: `./gradlew :app:assembleRelease -PccApiBaseUrl=https://... -PccAppToken=... -PccCatalogKeys='<keyId>=<base64 public key>'`. `ccCatalogKeys` (env fallback `CC_CATALOG_KEYS`) is required: a release without a real key, or with the test key, fails. So does one without an https, non-local `ccApiBaseUrl`, or whose `ccAppToken` is blank or the committed local dev token. It is signed with the key named in the gitignored `app/key.properties` (template: `app/key.properties.example`), or by `CC_KEYSTORE_FILE`, `CC_KEYSTORE_PASSWORD`, `CC_KEY_ALIAS`, `CC_KEY_PASSWORD` when that file is absent; with neither it fails (`checkReleaseSigning`), never using the debug key. Never print, commit or regenerate the keystore or its password. Details: [app/README.md](app/README.md#release-signing).
 - Instrumented tests on the emulator (`./gradlew :app:connectedDebugAndroidTest`): follow [app/app/src/androidTest/README.md](app/app/src/androidTest/README.md). Any running API 37 emulator; the tests add SMS to it and uninstall the app.
 
 ### Local dev from VS Code (`dev/`, `.vscode/`)
 
-- Start an emulator, then F5 on "Everything (API + scraper + app)", or `dev/dev.sh all`. It starts Postgres and the API in Docker, runs the scraper container once, builds and opens the app. Stop: task `dev: stop`, or `dev/dev.sh stop` (keeps the dev database). `dev/dev.sh down` also deletes it; then run `dev/dev.sh app-reset`. `dev/dev.sh` with no argument lists the commands.
+- Start an emulator, then F5 on "Everything (API + scraper + app)", or `dev/dev.sh all`. It starts Postgres and the API in Docker, runs the scraper container once, builds and opens the app. Stop: task `dev: stop`, or `dev/dev.sh stop` (keeps the dev database). `dev/dev.sh down` also deletes it; then run `dev/dev.sh app-reset`. A dev database made before the Postgres 19 move needs that `down` once. `dev/dev.sh` with no argument lists the commands.
 - Local or production API: `debugApiTarget` near the top of `app/app/build.gradle.kts`, `ApiTarget.LOCAL` (default) or `ApiTarget.PRODUCTION` (needs the three `cc*` properties). Release builds ignore it and refuse `localhost`, loopback and `10.0.2.2`. After switching: `dev/dev.sh app-reset`.
 - `dev/compose.yaml` is its own Compose project (`cardmaxxing-dev`), separate from production; it uses the published test signing key, a fake model and synthetic documents, and reads nothing from `deploy/.env` or `deploy/secrets`. Its token, key and port must match the `LOCAL` values in `build.gradle.kts` (`LocalStackContractTest`).
 - Details: [dev/README.md](dev/README.md) (stack and commands), [app/README.md](app/README.md#local-or-production) (the local/production switch).
@@ -73,6 +89,7 @@ Gradle uses the tools installed on the machine (D89); the versions are an agent'
 
 ### Production deploy (`compose.yaml`, `deploy/`)
 
+- One target, production; no staging. A push to `main` that touches server files runs CD, which publishes `ghcr.io/thecodepapaya/cardmaxxing-{api,scraper,deploy}` (arm64). The VM needs no checkout (`-deploy` carries the Compose files and scripts) and pulls: with its timer on, `deploy.sh auto` runs every 5 minutes, checks health and rolls back. `make deploy` runs it now; `make smoke-deploy` tests that path locally.
 - Entry point: `compose.yaml` at the root includes `deploy/docker-compose.yml` with `deploy/.env`; plain `docker compose ...` from the root acts on production. Runbook, NPM/Cloudflare settings and checklist: [deploy/README.md](deploy/README.md).
 - `make secrets` (files in `deploy/secrets/`), `make up` (build, start, roll back if unhealthy), `make status`, `make logs`, `make backup`, `make restore-verify`, `make rollback`, `make down`. `make compose-config` validates (needs `deploy/.env` and the secret files).
 - No Caddy: TLS and ports 80/443 belong to the VM's existing Nginx Proxy Manager behind Cloudflare; the api joins NPM's Docker network (`NPM_NETWORK`) and publishes no host port.
@@ -85,10 +102,10 @@ Design and reasons are in [docs/notes/architecture.md](docs/notes/architecture.m
 
 **Components.**
 
-- `api/`: one Go module. `cmd/server` wires feature packages in `internal/` (`catalog`, `templates`, `templating`, `review`, `ratelimit`, `openrouter`), each with a `Register` function; `internal/platform` holds config, the database pool, the migrations runner and HTTP helpers. Public API on `:8080`; the review page on its own listener (`127.0.0.1:8081` by default; in Compose `:8081`, served by Nginx Proxy Manager on its own hostname and then HTTP Basic auth is mandatory; the deploy ships a committed default password, see deploy/README.md). `cmd/server` also has `healthcheck` and `status` subcommands for the distroless image.
+- `api/`: one Go module. `cmd/server` wires feature packages in `internal/` (`catalog`, `templates`, `templating`, `review`, `ratelimit`, `openrouter`), each with a `Register` function; `internal/platform` holds config, the database pool, the migrations runner and HTTP helpers. Public API on `:8080`; the review page on its own listener (`127.0.0.1:8081` by default; in Compose `:8081`, served by Nginx Proxy Manager on its own hostname and then HTTP Basic auth is mandatory; `init-secrets.sh` generates the password, and `deploy.sh` refuses the old committed default). `cmd/server` also has `healthcheck` and `status` subcommands for the distroless image.
 - `scraper/`: one uv project. `scraper run` runs the stages in order: `fetch`, `extract`, `reconcile`, `publish`, `lounges`, `snapshot` (the last is in `scraper/publish`). `scraper/core` holds config, db, the OpenRouter client, keys and the CLI.
 - `app/`: one Gradle build. Plain JVM modules `core-model` (types, ports, JSON), `core-parsing`, `core-domain` (balances, billing cycles, UPI dedup, spend), `core-benefits`, `core-merchant`; the Android module `app` has packages `data`, `sms`, `llm`, `net`, `ui`.
-- `deploy/`: Compose (db on an internal network, api on NPM's network, scraper under profile `jobs`), secrets as files, hardened containers, Dockerfiles, scripts (init-secrets, deploy with rollback, nightly with lock, backup, restore, status, smoke, keygen), systemd timer. `.github/` builds images to GHCR and deploys over SSH.
+- `deploy/`: Compose (db on an internal network, api on NPM's network, scraper under profile `jobs`), secrets as files, hardened containers, Dockerfiles, scripts (init-secrets, deploy with rollback, nightly with lock, backup, restore, status, smoke, keygen), systemd timer. `.github/` builds images to GHCR (the VM pulls them) and publishes app releases.
 
 **Catalog snapshot flow.** The scraper turns cited facts into a snapshot, signs it with Ed25519 (`SNAPSHOT_SIGNING_KEY`, scraper only) and stores bytes plus signature envelope in `catalog_snapshots`. The API checks the signature against `SNAPSHOT_PUBLIC_KEY` and serves the bytes unchanged (`GET /v1/catalog/*`). The app's daily `DailySyncWorker` downloads it, `SignedSnapshotVerifier` checks key id, size, SHA-256 and signature against the keys built in through `ccCatalogKeys`, then the schema and cross-reference rules, and only then installs it.
 
@@ -103,13 +120,14 @@ Design and reasons are in [docs/notes/architecture.md](docs/notes/architecture.m
 
 ## Working style (set by the user)
 
+- **Commit each finished piece of work straight to `main`,** history linear, no branches.
 - **Implementation goes to subagents.** Use Sonnet or Opus subagents for the actual implementation work, and run as many in parallel as the task allows.
 - **Chat replies use numbered points,** so the user can refer to each one by number when giving feedback.
 - **No walls of text, ever.** Keep each point short.
 
 ## What this is
 
-The Android app is called CardMaxxing (package `dev.thecodepapaya.cardmaxxing`), and the server side uses the same name (Go module `thecodepapaya.dev/cardmaxxing/api`, images `cardmaxxing-api`/`cardmaxxing-scraper`, Compose project `cardmaxxing`, D81), as does the repo folder. A personal spend and card-benefits tracker for India, Android only. It may be open-sourced later. It covers credit cards, debit cards and UPI, and it:
+The Android app is called CardMaxxing (package `dev.thecodepapaya.cardmaxxing`), and the server side uses the same name (Go module `thecodepapaya.dev/cardmaxxing/api`, images `cardmaxxing-api`/`cardmaxxing-scraper`, Compose project `cardmaxxing`, D81), as does the repo folder. A personal spend and card-benefits tracker for India, Android only. Its repo is public. It covers credit cards, debit cards and UPI, and it:
 
 - tracks which card products the user holds (picked manually from a catalog)
 - detects cards and transactions from bank SMS

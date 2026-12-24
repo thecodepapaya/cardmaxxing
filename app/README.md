@@ -98,6 +98,8 @@ Do not generate a new keystore for an app that is already installed: its updates
 
 ### In CI
 
+`.github/workflows/app-release.yml` runs on a `v*` tag (or by hand with a tag name): it builds the APKs and then the bundle, checks the signatures, and publishes a GitHub release with the five APKs, the bundle as `cardmaxxing-<version>.aab` and `SHA256SUMS`. Before tagging, raise `versionCode` and set `versionName` to the tag without its `v`. The repository secrets and variables it needs are listed in [.github/README.md](../.github/README.md#secrets-and-variables). No release has been tagged yet (2026-12-24).
+
 | Environment variable | Same as |
 |---|---|
 | `CC_KEYSTORE_FILE` | `storeFile`: path of the keystore on the runner |
@@ -123,7 +125,7 @@ val debugApiTarget = ApiTarget.LOCAL        // or ApiTarget.PRODUCTION
 | `PRODUCTION` | `ccApiBaseUrl` | `ccAppToken`, `ccCatalogKeys`; `assembleDebug` and `bundleDebug` fail if any of the three is missing, the URL is not https or is local, or the keys include the test key |
 
 - **Release builds ignore the switch.** They always use the properties. Packaging fails without an https, non-local `ccApiBaseUrl` (task `checkReleaseApiBaseUrl`), when `ccAppToken` is blank or is the committed local dev token (`checkReleaseAppToken`), and without real `ccCatalogKeys` (`checkReleaseCatalogKeys`). It also fails without a signing key (`checkReleaseSigning`, see [Release signing](#release-signing)). "Local" means `localhost`, loopback or `10.0.2.2`; a release build refuses those at run time too.
-- There is no production hostname in the repo yet, so `PRODUCTION` needs the properties, for example in `~/.gradle/gradle.properties`.
+- The production hostname is `cardmaxxing.thecodepapaya.dev`, but no build default names it: `PRODUCTION` needs the properties, for example in `~/.gradle/gradle.properties`.
 - After switching, erase the app's data (`dev/dev.sh app-reset`). The two servers number their snapshots separately, and the app never installs a lower number than it has.
 - Plain http is allowed in debug builds only, and only to `10.0.2.2`, `localhost` and `127.0.0.1` (`src/debug/res/xml/network_security_config.xml`).
 - Android 17 drops an app's connections to local addresses unless the user granted `ACCESS_LOCAL_NETWORK`. Only the debug manifest declares it, and `dev/dev.sh` grants it on every launch. If you launch from Android Studio instead, grant it once: `adb shell pm grant dev.thecodepapaya.cardmaxxing android.permission.ACCESS_LOCAL_NETWORK`.

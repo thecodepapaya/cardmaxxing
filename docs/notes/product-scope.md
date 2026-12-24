@@ -1,8 +1,8 @@
 # Product scope
 
-Last updated: 2026-12-23
+Last updated: 2026-12-24
 
-The app is called **CardMaxxing** (package `dev.thecodepapaya.cardmaxxing`, D73). A personal spend and card-benefits tracker for India, Android only, for one user. It may be open-sourced later. It covers credit cards, debit cards and UPI.
+The app is called **CardMaxxing** (package `dev.thecodepapaya.cardmaxxing`, D73). A personal spend and card-benefits tracker for India, Android only, for one user. Its repo is public. It covers credit cards, debit cards and UPI.
 
 ## Core features
 

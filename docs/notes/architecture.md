@@ -31,9 +31,9 @@ See [system-design.md](system-design.md) for the diagrams.
 - Serves the catalog snapshot and changelog to the phone. It checks each snapshot's signature with the public key, then serves the stored bytes unchanged; it never signs.
 - Serves SMS templates to the phone, as a delta by version.
 - Generates an SMS template from a scrubbed message, through OpenRouter. The endpoint needs the app token and is rate limited per client plus a daily cap on model calls.
-- Backs the internal review page and the change ledger. The page has its own listener. In production Nginx Proxy Manager serves it on its own hostname, and the API then requires HTTP Basic auth (it refuses to start without a password off loopback). Owner decision, 2026-12-23 (D74). The deploy ships a committed default password (user `owner`), which the owner should change before the repo is public (D82).
+- Backs the internal review page and the change ledger. The page has its own listener. In production Nginx Proxy Manager serves it on its own hostname, and the API then requires HTTP Basic auth (it refuses to start without a password off loopback). Owner decision, 2026-12-23 (D74). `init-secrets.sh` generates a random password (user `owner`), and `deploy.sh` refuses the old committed default, which is public in the repo's history (P27, refines D82).
 - Owns and applies database migrations and then the seed files at start-up, since two services share one database.
-- Sits behind the VM's existing Nginx Proxy Manager, which sits behind Cloudflare. TLS ends at Cloudflare and again at NPM (D74).
+- Sits behind the VM's existing Nginx Proxy Manager, which sits behind Cloudflare. By design TLS ends at Cloudflare and again at NPM (D74); today the second leg is not set up (Hosting notes).
 
 ## Catalog pipeline
 
@@ -175,9 +175,11 @@ Spend, refund or reversal, payment received, statement generated, due reminder, 
 
 ## Hosting notes
 
-Full runbook and checklist: [deploy/README.md](../../deploy/README.md).
+Full runbook and checklist: [deploy/README.md](../../deploy/README.md). One deployment, production, at `cardmaxxing.thecodepapaya.dev` (D93, D95); no staging.
 
-- **Request chain:** client → Cloudflare (Full strict TLS) → Nginx Proxy Manager (already on the VM, in Docker) → api. There is no Caddy (D74).
+State on 2026-12-24: db and api run healthy on the VM, deployed by hand from GHCR. The NPM proxy host, the real OpenRouter key, the two timers, the first catalog snapshot and the review hostname are still to come.
+
+- **Request chain:** client → Cloudflare → Nginx Proxy Manager (already on the VM, in Docker) → api. There is no Caddy (D74). The target is Full (strict) TLS; today Cloudflare reaches the VM over plain HTTP ("Flexible"), which must change for this hostname before phones use the API (Q16). On NPM this project may only add its own proxy-host entry (D96).
 - **Compose:** `compose.yaml` at the repo root includes `deploy/docker-compose.yml`. It runs:
   - Postgres, on an internal network with no route out and no published port;
   - the API, which joins NPM's Docker network (`NPM_NETWORK`) and publishes no host port;
@@ -186,11 +188,15 @@ Full runbook and checklist: [deploy/README.md](../../deploy/README.md).
 - **Containers:** non-root, read-only root filesystems, all capabilities dropped, `no-new-privileges`. CPU and memory limits are sized for the smallest Ampere shape, and logs rotate.
 - **Secrets** are files read through `<NAME>_FILE` (Compose secrets); the signing key is mounted only into the scraper (D75).
 - **Nightly:** a systemd timer (`Persistent=true`) runs `deploy/scripts/nightly.sh`: a locked scraper run with a timeout, then the backup, which runs even if the scraper failed (D76).
-- **Backups:** dumps go to `deploy/backups` with rotation and a tested restore (`restore.sh verify`), (D77, reverses D26). They stay on the VM: an off-VM copy is not set up, the owner skipped it on 2026-12-23 (D83). A reclaimed free-tier VM loses them.
+- **Backups:** dumps go to `deploy/backups`, nightly and before each deploy, with rotation and a tested restore (`restore.sh verify`), (D77, reverses D26). They stay on the VM: an off-VM copy is not set up, the owner skipped it on 2026-12-23 (D83). A reclaimed free-tier VM loses them.
 - **Watching it:** `make status` and the API's `/status` show catalog freshness, the last nightly run and backup age, with no external service.
-- **Images** are built for both arm64 and amd64. CD pushes them to GHCR, syncs the Compose files to the VM, and switches with `deploy/scripts/deploy.sh`, which waits for health and rolls back to the previous images on failure. The nightly scraper runs the pulled image without rebuilding.
+- **Images** are built for arm64 only (P26): `cardmaxxing-api`, `cardmaxxing-scraper` and `cardmaxxing-deploy` on GHCR. The `-deploy` image carries the Compose files and scripts, so the VM needs no git checkout.
+- **Delivery:** the VM pulls (P25). A systemd timer runs `deploy.sh auto` every 5 minutes, which dumps the database, switches to a newly published commit, waits for health and rolls back images and Compose files on failure. GitHub holds no key to the VM. The nightly scraper runs the pulled image without rebuilding.
+- **App release:** a `v*` tag makes GitHub Actions sign the app and publish a GitHub release with per-ABI APKs, a universal APK, the app bundle and `SHA256SUMS` (D94, P28, P29; [app/README.md](../../app/README.md#release-signing)).
 
-## Open-sourcing later
+## Public repository
+
+The repo is public at github.com/thecodepapaya/cardmaxxing. A licence is not settled (Q18).
 
 - No personal data in the repo. Test fixtures use anonymised SMS. [user-cards.md](user-cards.md) lists only the names of the card products the user holds; the user decided it is not sensitive and stays in the repo (D69).
 - Play Store restricts SMS permissions, which only matters if the app is distributed there.
