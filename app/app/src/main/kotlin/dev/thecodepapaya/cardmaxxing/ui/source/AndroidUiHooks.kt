@@ -21,6 +21,7 @@ import dev.thecodepapaya.cardmaxxing.sms.SmsWork
 import dev.thecodepapaya.cardmaxxing.ui.common.attempt
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBillingCycleEstimator
+import dev.thecodepapaya.cardmaxxing.core.domain.DefaultCrossSenderDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultUpiDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.benefits.DefaultBenefitsEngine
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
@@ -156,6 +157,11 @@ class AndroidUiHooks(
         return module.retryWithConsent(id, previewedText).also { storeTouched.value++ }
     }
 
+    /** The stored duplicate marks and balance anchors, recomputed from the events as after any parse. */
+    override suspend fun refreshDerivedViews() {
+        sms()?.derived?.refresh()
+    }
+
     companion object {
         private const val TAG = "AndroidUiHooks"
         private const val PREFS = "ui"
@@ -205,6 +211,7 @@ fun buildUiEnv(container: AppContainer, onDeviceLlm: OnDeviceLlm? = null): UiEnv
         store = RepositoryUiStore(data),
         hooks = hooks,
         deduplicator = DefaultUpiDeduplicator(),
+        crossSenderDeduplicator = DefaultCrossSenderDeduplicator(),
         balanceTracker = DefaultBalanceTracker(),
         cycleEstimator = DefaultBillingCycleEstimator(),
         benefitsEngine = DefaultBenefitsEngine(),

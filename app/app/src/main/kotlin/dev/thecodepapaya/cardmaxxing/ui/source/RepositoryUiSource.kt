@@ -11,18 +11,25 @@ import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
-import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.ManualEntry
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
+import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
+import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.ProductKind
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendCategory
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.INDIA
 import dev.thecodepapaya.cardmaxxing.core.ports.BalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.ports.BenefitsEngine
 import dev.thecodepapaya.cardmaxxing.core.ports.BillingCycleEstimator
+import dev.thecodepapaya.cardmaxxing.core.ports.CrossSenderDeduplicator
+import dev.thecodepapaya.cardmaxxing.core.ports.DedupResult
+import dev.thecodepapaya.cardmaxxing.core.ports.EventOrigin
 import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.OnDeviceLlm
@@ -31,6 +38,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.ScrubResult
 import dev.thecodepapaya.cardmaxxing.core.ports.Scrubber
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateEngine
 import dev.thecodepapaya.cardmaxxing.core.ports.UpiDeduplicator
+import dev.thecodepapaya.cardmaxxing.data.repository.RekeyResult
 import dev.thecodepapaya.cardmaxxing.sms.ConsentRetry
 import dev.thecodepapaya.cardmaxxing.sms.StoreInstrumentResolver
 import java.time.Clock
@@ -38,6 +46,8 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -74,15 +84,25 @@ interface UiHooks {
      * locally (D43). Any other text is refused at the point of sending.
      */
     suspend fun retryWithConsent(id: RawSmsId, previewedText: String): ConsentRetry
+
+    /**
+     * Two cards have just become one: recompute what the app stores from the events (duplicate marks, balance
+     * anchors), as after any parse. The screens do not wait on it; they compute their own views from the events.
+     */
+    suspend fun refreshDerivedViews() {}
 }
 
-/** Events after UPI deduplication, plus the balance readings the removed duplicates carried (phone-data-model 8.2). */
+/** Events after deduplication, plus the balance readings the removed duplicates carried (phone-data-model 8.2). */
 internal data class DedupedLedger(val counted: List<Event>, val forBalances: List<Event>)
 
 /**
  * [UiSource] over the app's storage ([UiStore], normally [RepositoryUiStore]) and the pure core ports. Derived views
- * are recomputed from the event table whenever it changes: deduplicated events, balance estimates, billing-cycle
- * estimates (BillingCycleEstimator, the user's override included) and entitlements. Nothing derived is written back.
+ * are recomputed from the event table whenever it changes: deduplicated events (one UPI payment reported twice, then
+ * one payment reported by two senders, P34), balance estimates, billing-cycle estimates (BillingCycleEstimator, the
+ * user's overrides included) and entitlements. Nothing derived is written back.
+ *
+ * Adding and identifying cards follows phone-data-model.md 8.7: it needs no list of cards, never makes a second card
+ * for one the phone has, and merges two records of one card when the user's answer shows they are the same.
  *
  * The derived flows are shared in [scope] while anything collects them (5 s grace), so one database change runs
  * deduplication, cycle estimation and the benefits engine once however many screens listen. [today] re-emits at
@@ -104,6 +124,8 @@ class RepositoryUiSource(
     today: Flow<LocalDate> = indiaDates(clock),
     /** Merchant category corrections; null where they are not wired (setMerchantCategory then throws). */
     private val merchantCategories: MerchantCategories? = null,
+    /** Removes a payment a second sender also reported (P34); null leaves such pairs in. */
+    private val crossSenderDeduplicator: CrossSenderDeduplicator? = null,
 ) : UiSource {
 
     private val sharing = SharingStarted.WhileSubscribed(5_000)
@@ -114,10 +136,46 @@ class RepositoryUiSource(
     override val instruments: Flow<List<Instrument>> = store.observeInstruments().shared(scope)
     override val catalog: Flow<CatalogSnapshot?> = hooks.catalog.shared(scope)
 
-    private val ledger: Flow<DedupedLedger> = combine(store.observeEvents(), instruments) { all, inst ->
-        val r = deduplicator.dedupe(all, inst)
-        DedupedLedger(r.kept, r.kept + r.readingsFromRemoved)
+    override val banks: Flow<List<BankChoice>> = catalog.map { bankChoices(it) }.distinctUntilChanged()
+
+    override val nowListedOffers: Flow<List<NowListedOffer>> =
+        combine(instruments, catalog) { cards, list -> nowListedOffers(cards, list) }.distinctUntilChanged()
+
+    /** Keys of the senders the installed list names, promotional ones left out (SenderStanding.LISTED, 8.5). */
+    private val listedSenders: Flow<Set<String>> = catalog.map { list ->
+        list?.senders.orEmpty().filter { it.kind != SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key }
+    }.distinctUntilChanged()
+
+    private val ledger: Flow<DedupedLedger> = combine(store.observeEvents(), instruments, listedSenders) { all, inst, listed ->
+        val upi = deduplicator.dedupe(all, inst)
+        val cross = crossSender(upi.kept, listed)
+        DedupedLedger(cross.kept, cross.kept + upi.readingsFromRemoved + cross.readingsFromRemoved)
     }.shared(scope)
+
+    /** Sender key and arrival time of a stored message; neither ever changes, so they are read once. */
+    private val arrivals = ConcurrentHashMap<RawSmsId, Pair<String, Instant>>()
+
+    /**
+     * Cross-sender de-duplication (CrossSenderDeduplicator) of what the UPI step kept. Only events that share card,
+     * type and amount with another can be duplicates, so only their messages are looked up; a message's text is
+     * never used.
+     */
+    private suspend fun crossSender(events: List<Event>, listed: Set<String>): DedupResult {
+        val unchanged = DedupResult(events, emptyMap(), emptyList())
+        val dedup = crossSenderDeduplicator ?: return unchanged
+        val messages = events
+            .mapNotNull { e -> (e.source as? EventSource.Sms)?.let { sms -> e.amountKey()?.let { key -> key to (e.id to sms.rawSmsId) } } }
+            .groupBy({ it.first }, { it.second })
+            .values.filter { it.size > 1 }.flatten().toMap()
+        if (messages.isEmpty()) return unchanged
+        val unread = messages.values.filterNot(arrivals::containsKey).distinct()
+        if (unread.isNotEmpty()) store.rawSms(unread).forEach { arrivals[it.id] = it.senderKey to it.receivedAt }
+        val origins = messages.mapNotNull { (event, sms) ->
+            arrivals[sms]?.let { (sender, at) -> event to EventOrigin(sender, sender in listed, at) }
+        }.toMap()
+        if (origins.values.distinctBy { it.senderKey }.size < 2) return unchanged
+        return dedup.dedupe(events, origins::get)
+    }
 
     override val events: Flow<List<Event>> = ledger.map { it.counted }
 
@@ -175,45 +233,147 @@ class RepositoryUiSource(
 
     override suspend fun llmAvailability(): LlmAvailability = onDeviceLlm.availability()
 
-    override suspend fun addCard(productId: String, last4: String): AddCardResult {
-        requireLast4(last4)
-        val product = requireNotNull(hooks.catalog.first()?.products?.firstOrNull { it.id == productId }) { "unknown product" }
-        val kind = if (product.kind == ProductKind.CREDIT) InstrumentKind.CREDIT_CARD else InstrumentKind.DEBIT_CARD
-        val existing = store.observeInstruments().first()
-            .firstOrNull { it.issuerId == product.issuerId && it.kind == kind && it.last4 == last4 }
-        if (existing != null) {
-            if (existing.productId != null && !existing.archived) return AddCardResult.AlreadyAdded(existing)
-            store.saveInstrument(existing.copy(productId = productId, archived = false))
-            return AddCardResult.Added(existing.id)
+    override suspend fun addCard(spec: AddCardSpec): AddCardResult {
+        val checked = checkCard(spec, hooks.catalog.first())
+        var merged = false
+        val result = store.transaction {
+            val existing = findExistingCard(store.instruments(), checked.issuerKey, checked.kind, checked.last4)?.card
+            if (existing == null) {
+                val card = newCard(checked)
+                store.saveInstrument(card)
+                return@transaction AddCardResult.Added(card.id)
+            }
+            // 8.7 step 3: the bank the user names becomes the bank of a soft card; a catalog issuer never turns local.
+            val takesBank = !IssuerKeys.isLocal(checked.issuerKey) && existing.issuerId != checked.issuerKey && store.isSoft(existing)
+            val id = if (takesBank) store.rekey(existing.id, checked.issuerKey).also { merged = merged || it is RekeyResult.Merged }.id ?: existing.id else existing.id
+            val after = store.updateInstrument(id) { it.filledFrom(checked) } ?: existing
+            if (countsAsAdded(existing, after)) AddCardResult.Added(id) else AddCardResult.AlreadyAdded(after)
         }
-        // The id an SMS about this card would get, so both ways of adding it lead to one card.
-        val id = StoreInstrumentResolver.idFor(product.issuerId, kind, last4)
-        store.saveInstrument(
-            Instrument(
-                id = id,
-                kind = kind,
-                issuerId = product.issuerId,
-                last4 = last4,
-                productId = productId,
-                nickname = null,
-                discoveredAt = clock.instant(),
-                discoveredFrom = null,
-                cardSince = null,
-                statementDayOverride = null,
-                archived = false,
-            ),
-        )
-        return AddCardResult.Added(id)
+        if (merged) refreshStoredViews()
+        return result
     }
 
-    override suspend fun mapInstrument(id: InstrumentId, productId: String?) = store.setProduct(id, productId)
+    /**
+     * After two cards became one. The merge is stored and stands whatever happens here: what this recomputes are
+     * caches, which the next parse recomputes anyway, so a failure is not the user's failed save.
+     */
+    private suspend fun refreshStoredViews() {
+        try {
+            hooks.refreshDerivedViews()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * A new card added by hand. Its id is the one a message about it would give it, so a rebuild finds the same card;
+     * when a card that has since moved to another bank still has that id, the next free one.
+     */
+    private suspend fun newCard(checked: CheckedCard): Instrument {
+        val base = StoreInstrumentResolver.idFor(checked.issuerKey, checked.kind, checked.last4)
+        var id = base
+        var n = 2
+        while (store.instrument(id) != null) id = InstrumentId("${base.value}#${n++}")
+        return Instrument(
+            id = id,
+            kind = checked.kind,
+            issuerId = checked.issuerKey,
+            last4 = checked.last4,
+            productId = null,
+            nickname = null,
+            discoveredAt = clock.instant(),
+            discoveredFrom = null,
+            cardSince = null,
+            statementDayOverride = null,
+            archived = false,
+        ).describedBy(checked)
+    }
+
+    /**
+     * Inside a transaction: card [card] takes the listed bank [issuerId] when its own bank is not one the list
+     * can know (a local key, or none). Returns the id that holds the card now and whether two cards became one.
+     */
+    private suspend fun takeListedBank(card: Instrument, issuerId: String): Pair<InstrumentId, Boolean> {
+        if (card.issuerId != null && !IssuerKeys.isLocal(card.issuerId)) return card.id to false
+        val result = store.rekey(card.id, issuerId)
+        return (result.id ?: card.id) to (result is RekeyResult.Merged)
+    }
+
+    override suspend fun chooseProduct(id: InstrumentId, productId: String): InstrumentId {
+        val product = requireNotNull(hooks.catalog.first()?.products?.firstOrNull { it.id == productId }) { "unknown product" }
+        var merged = false
+        val now = store.transaction {
+            val card = store.instrument(id) ?: return@transaction id
+            require(card.isCard) { "bank accounts map to no product" }
+            val (at, one) = takeListedBank(card, product.issuerId)
+            merged = one
+            store.setProduct(at, productId)
+            at
+        }
+        if (merged) refreshStoredViews()
+        return now
+    }
+
+    @Deprecated("Use chooseProduct(id, productId), which returns the card's id after a merge; markUnlisted for a card that is not listed.")
+    override suspend fun mapInstrument(id: InstrumentId, productId: String?) {
+        // A product the installed list does not hold is stored as given, as before: only the list can say whose it is.
+        if (productId != null && hooks.catalog.first()?.products?.any { it.id == productId } == true) {
+            chooseProduct(id, productId)
+        } else {
+            store.setProduct(id, productId)
+        }
+    }
+
+    /** The parts of [markUnlisted] and [setCardDetails] that say which bank a card is from. */
+    private suspend fun describe(id: InstrumentId, bank: BankRef?, change: (Instrument, merged: Boolean) -> Instrument): InstrumentId {
+        val typedBank = (bank as? BankRef.Typed)?.let(::typedBankName)
+        val listedBank = (bank as? BankRef.Listed)?.let { requireListedBank(it, hooks.catalog.first()) }
+        var merged = false
+        val now = store.transaction {
+            val card = store.instrument(id) ?: return@transaction id
+            val at = if (listedBank == null) id else takeListedBank(card, listedBank).also { merged = it.second }.first
+            store.updateInstrument(at) { change(it.copy(bankName = typedBank ?: it.bankName), merged) }
+            at
+        }
+        if (merged) refreshStoredViews()
+        return now
+    }
+
+    override suspend fun markUnlisted(id: InstrumentId, cardName: String?, bank: BankRef?): InstrumentId {
+        val name = typedName(cardName)
+        return describe(id, bank) { card, merged ->
+            require(card.isCard) { "only a card can be not listed" }
+            // The card it has just become one with may have a product the user chose earlier: that answer stands.
+            val keepsProduct = merged && card.productId != null
+            card.copy(productId = if (keepsProduct) card.productId else null, unlisted = !keepsProduct, cardName = name ?: card.cardName)
+        }
+    }
+
+    override suspend fun setCardDetails(id: InstrumentId, details: CardDetails): InstrumentId {
+        val name = typedName(details.cardName)
+        return describe(id, details.bank) { card, _ ->
+            requireCreditLimit(details.creditLimit, card.kind)
+            card.copy(cardName = name, network = details.network, creditLimit = details.creditLimit)
+        }
+    }
 
     override suspend fun renameInstrument(id: InstrumentId, nickname: String?) {
-        store.instrument(id)?.let { store.saveInstrument(it.copy(nickname = nickname)) }
+        store.updateInstrument(id) { it.copy(nickname = nickname) }
     }
 
     override suspend fun setStatementDayOverride(id: InstrumentId, day: Int?) {
-        store.instrument(id)?.let { store.saveInstrument(it.copy(statementDayOverride = day)) }
+        store.updateInstrument(id) { it.copy(statementDayOverride = day) }
+    }
+
+    override suspend fun setDueDayOverride(id: InstrumentId, day: Int?) {
+        require(day == null || day in 1..31) { "the pay-by day is a day from 1 to 31" }
+        store.updateInstrument(id) { it.copy(dueDayOverride = day) }
+    }
+
+    override suspend fun declineProducts(id: InstrumentId, productIds: Collection<String>) {
+        if (productIds.isEmpty()) return
+        store.updateInstrument(id) { it.copy(declinedProductIds = (it.declinedProductIds + productIds).distinct()) }
     }
 
     override suspend fun archiveInstrument(id: InstrumentId, archived: Boolean) = store.setArchived(id, archived)
@@ -299,4 +459,12 @@ class RepositoryUiSource(
             return ManualEntry(eventId, at, BenefitUsageLogged(eventId, id, at, EventSource.Manual, type, 1))
         }
     }
+}
+
+/** Card, kind of money movement and amount: two events that differ in any of them are never one payment. */
+private fun Event.amountKey(): Triple<InstrumentId, String, Paise>? = when (this) {
+    is Spend -> Triple(instrumentId, "spend", amount)
+    is Refund -> Triple(instrumentId, "refund", amount)
+    is PaymentReceived -> Triple(instrumentId, "payment", amount)
+    else -> null
 }

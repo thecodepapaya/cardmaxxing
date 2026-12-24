@@ -2,6 +2,7 @@ package dev.thecodepapaya.cardmaxxing.ui.source
 
 import androidx.room3.withWriteTransaction
 import dev.thecodepapaya.cardmaxxing.data.DataModule
+import dev.thecodepapaya.cardmaxxing.data.repository.RekeyResult
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
@@ -25,8 +26,32 @@ import kotlinx.coroutines.flow.flow
 interface UiStore {
     fun observeInstruments(): Flow<List<Instrument>>
     suspend fun instrument(id: InstrumentId): Instrument?
+
+    /** Every instrument as stored now, hidden ones included. */
+    suspend fun instruments(): List<Instrument>
     suspend fun saveInstrument(instrument: Instrument)
+
+    /**
+     * Reads, changes and writes one instrument in one step, so two edits never lose each other's values. [change]
+     * keeps the id and the identity (issuer key, kind, digits). Returns what is stored now, or null when there is no
+     * such instrument.
+     */
+    suspend fun updateInstrument(id: InstrumentId, change: (Instrument) -> Instrument): Instrument?
+
+    /** Sets or clears the product. Setting one also clears "not listed". */
     suspend fun setProduct(id: InstrumentId, productId: String?)
+
+    /** phone-data-model.md 8.7: the issuer key is local, or the card was added by hand and no message has reached it. */
+    suspend fun isSoft(instrument: Instrument): Boolean
+
+    /**
+     * Gives instrument [id] the issuer key [issuerKey]; when another instrument already has that identity the two
+     * become one (8.7, "Merge"). The result's id is the instrument that has the identity afterwards.
+     */
+    suspend fun rekey(id: InstrumentId, issuerKey: String): RekeyResult
+
+    /** Runs [block] as one write: all of it is stored or none of it, and no other writer comes in between. */
+    suspend fun <T> transaction(block: suspend () -> T): T
     suspend fun setArchived(id: InstrumentId, archived: Boolean)
 
     /** Every event, SMS-derived and manual, duplicates included. */
@@ -66,7 +91,16 @@ class RepositoryUiStore(private val data: suspend () -> DataModule) : UiStore {
 
     override fun observeInstruments(): Flow<List<Instrument>> = observe { it.instruments.observeAll() }
     override suspend fun instrument(id: InstrumentId): Instrument? = data().instruments.get(id)
+    override suspend fun instruments(): List<Instrument> = data().instruments.getAll()
     override suspend fun saveInstrument(instrument: Instrument) = data().instruments.save(instrument)
+    override suspend fun updateInstrument(id: InstrumentId, change: (Instrument) -> Instrument): Instrument? =
+        data().instruments.update(id, change)
+    override suspend fun isSoft(instrument: Instrument): Boolean = data().instruments.isSoft(instrument)
+    override suspend fun rekey(id: InstrumentId, issuerKey: String): RekeyResult = data().instrumentMerger.rekey(id, issuerKey)
+    override suspend fun <T> transaction(block: suspend () -> T): T {
+        val data = data()
+        return data.database.withWriteTransaction { block() }
+    }
     override suspend fun setProduct(id: InstrumentId, productId: String?) { data().instruments.setProduct(id, productId) }
     override suspend fun setArchived(id: InstrumentId, archived: Boolean) { data().instruments.setArchived(id, archived) }
 

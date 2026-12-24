@@ -1,8 +1,19 @@
 package dev.thecodepapaya.cardmaxxing.ui.preview
 
 import dev.thecodepapaya.cardmaxxing.ui.source.AddCardResult
-import dev.thecodepapaya.cardmaxxing.ui.source.requireLast4
+import dev.thecodepapaya.cardmaxxing.ui.source.AddCardSpec
 import dev.thecodepapaya.cardmaxxing.ui.source.BackfillProgress
+import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
+import dev.thecodepapaya.cardmaxxing.ui.source.CardDetails
+import dev.thecodepapaya.cardmaxxing.ui.source.checkCard
+import dev.thecodepapaya.cardmaxxing.ui.source.countsAsAdded
+import dev.thecodepapaya.cardmaxxing.ui.source.describedBy
+import dev.thecodepapaya.cardmaxxing.ui.source.filledFrom
+import dev.thecodepapaya.cardmaxxing.ui.source.findExistingCard
+import dev.thecodepapaya.cardmaxxing.ui.source.requireCreditLimit
+import dev.thecodepapaya.cardmaxxing.ui.source.requireListedBank
+import dev.thecodepapaya.cardmaxxing.ui.source.typedBankName
+import dev.thecodepapaya.cardmaxxing.ui.source.typedName
 import dev.thecodepapaya.cardmaxxing.ui.source.ReviewEntry
 import dev.thecodepapaya.cardmaxxing.ui.source.SetupProgress
 import dev.thecodepapaya.cardmaxxing.ui.source.SyncStatus
@@ -16,13 +27,16 @@ import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.ProductKind
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendCategory
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.Placeholder
@@ -72,31 +86,142 @@ class FakeUiSource(
     private fun updateInstrument(id: InstrumentId, f: (Instrument) -> Instrument) =
         instruments.update { list -> list.map { if (it.id == id) f(it) else it } }
 
-    override suspend fun addCard(productId: String, last4: String): AddCardResult {
+    /** 8.7: a local issuer key, or added by hand with no message about it yet. */
+    private fun isSoft(card: Instrument): Boolean = IssuerKeys.isLocal(card.issuerId) ||
+        (card.discoveredFrom == null && events.value.none { it.instrumentId == card.id && it.source is EventSource.Sms })
+
+    /**
+     * Gives card [id] the issuer key [issuerKey], like the real source: in place, or, when another card already has
+     * that identity, as one card (the one with a product, else the older, keeps its id and both cards' values).
+     * Returns the id the card has afterwards.
+     */
+    private fun rekey(id: InstrumentId, issuerKey: String): InstrumentId {
+        val moving = instruments.value.firstOrNull { it.id == id } ?: return id
+        if (moving.issuerId == issuerKey) return id
+        val there = instruments.value.firstOrNull { it.id != id && it.issuerId == issuerKey && it.kind == moving.kind && it.last4 == moving.last4 }
+        if (there == null) {
+            updateInstrument(id) { it.copy(issuerId = issuerKey) }
+            return id
+        }
+        val keep = when {
+            (moving.productId != null) != (there.productId != null) -> if (moving.productId != null) moving else there
+            else -> minOf(moving, there, compareBy<Instrument>({ it.discoveredAt }, { it.id.value }))
+        }
+        val drop = if (keep.id == moving.id) there else moving
+        val product = keep.productId ?: drop.productId
+        val one = keep.copy(
+            issuerId = issuerKey, productId = product, nickname = keep.nickname ?: drop.nickname,
+            discoveredAt = minOf(keep.discoveredAt, drop.discoveredAt), discoveredFrom = keep.discoveredFrom ?: drop.discoveredFrom,
+            cardSince = keep.cardSince ?: drop.cardSince, statementDayOverride = keep.statementDayOverride ?: drop.statementDayOverride,
+            archived = keep.archived && drop.archived, bankName = keep.bankName ?: drop.bankName, cardName = keep.cardName ?: drop.cardName,
+            network = keep.network ?: drop.network, unlisted = product == null && (keep.unlisted || drop.unlisted),
+            creditLimit = keep.creditLimit ?: drop.creditLimit, dueDayOverride = keep.dueDayOverride ?: drop.dueDayOverride,
+            declinedProductIds = (keep.declinedProductIds + drop.declinedProductIds).distinct(),
+        )
+        instruments.update { list -> list.filterNot { it.id == drop.id }.map { if (it.id == keep.id) one else it } }
+        return keep.id
+    }
+
+    /** Recorded as "add <productId> <last4>" for a card from the list, "add unlisted <issuer key> <last4>" otherwise. */
+    override suspend fun addCard(spec: AddCardSpec): AddCardResult {
         writeError?.let { throw it }
-        requireLast4(last4)
-        val product = requireNotNull(catalog.value?.products?.firstOrNull { it.id == productId }) { "unknown product" }
-        val kind = if (product.kind == ProductKind.CREDIT) InstrumentKind.CREDIT_CARD else InstrumentKind.DEBIT_CARD
-        val existing = instruments.value.firstOrNull { it.issuerId == product.issuerId && it.kind == kind && it.last4 == last4 }
-        if (existing != null && existing.productId != null && !existing.archived) return AddCardResult.AlreadyAdded(existing)
-        actions += "add $productId $last4"
-        val id = existing?.id ?: InstrumentId("added:$productId:$last4")
-        if (existing != null) {
-            updateInstrument(id) { it.copy(productId = productId, archived = false) }
-        } else {
+        val checked = checkCard(spec, catalog.value)
+        val existing = findExistingCard(instruments.value, checked.issuerKey, checked.kind, checked.last4)?.card
+        val action = if (checked.productId != null) "add ${checked.productId} ${checked.last4}" else "add unlisted ${checked.issuerKey} ${checked.last4}"
+        if (existing == null) {
+            actions += action
+            val id = InstrumentId("added:${checked.productId ?: checked.issuerKey}:${checked.last4}")
             val base = FakeData.instruments.first()
             instruments.update {
-                it + base.copy(
-                    id = id, kind = kind, issuerId = product.issuerId, last4 = last4,
-                    productId = productId, discoveredAt = FakeData.NOW,
-                )
+                it + base.copy(id = id, kind = checked.kind, issuerId = checked.issuerKey, last4 = checked.last4, discoveredAt = FakeData.NOW)
+                    .describedBy(checked)
             }
+            return AddCardResult.Added(id)
         }
+        val takesBank = !IssuerKeys.isLocal(checked.issuerKey) && existing.issuerId != checked.issuerKey && isSoft(existing)
+        val id = if (takesBank) rekey(existing.id, checked.issuerKey) else existing.id
+        val before = instruments.value.first { it.id == id }
+        val after = before.filledFrom(checked)
+        updateInstrument(id) { after }
+        if (!countsAsAdded(existing, after)) return AddCardResult.AlreadyAdded(after)
+        actions += action
         return AddCardResult.Added(id)
     }
 
+    /** Recorded as "map <id> <productId>". */
+    override suspend fun chooseProduct(id: InstrumentId, productId: String): InstrumentId {
+        writeError?.let { throw it }
+        val product = requireNotNull(catalog.value?.products?.firstOrNull { it.id == productId }) { "unknown product" }
+        val card = instruments.value.firstOrNull { it.id == id } ?: return id
+        require(card.isCard) { "bank accounts map to no product" }
+        actions += "map ${id.value} $productId"
+        val now = if (card.issuerId == null || IssuerKeys.isLocal(card.issuerId)) rekey(id, product.issuerId) else id
+        updateInstrument(now) { it.copy(productId = productId, unlisted = false) }
+        return now
+    }
+
+    @Deprecated("Use chooseProduct(id, productId), which returns the card's id after a merge; markUnlisted for a card that is not listed.")
     override suspend fun mapInstrument(id: InstrumentId, productId: String?) {
-        actions += "map ${id.value} $productId"; updateInstrument(id) { it.copy(productId = productId) }
+        if (productId != null && catalog.value?.products?.any { it.id == productId } == true) {
+            chooseProduct(id, productId)
+        } else {
+            actions += "map ${id.value} $productId"; updateInstrument(id) { it.copy(productId = productId, unlisted = false) }
+        }
+    }
+
+    private fun applyBank(id: InstrumentId, bank: BankRef?): InstrumentId = when (bank) {
+        null -> id
+        is BankRef.Typed -> typedBankName(bank).let { name -> updateInstrument(id) { it.copy(bankName = name) }; id }
+        is BankRef.Listed -> {
+            val issuer = requireListedBank(bank, catalog.value)
+            val card = instruments.value.first { it.id == id }
+            if (card.issuerId == null || IssuerKeys.isLocal(card.issuerId)) rekey(id, issuer) else id
+        }
+    }
+
+    /** Recorded as "unlisted <id>". */
+    override suspend fun markUnlisted(id: InstrumentId, cardName: String?, bank: BankRef?): InstrumentId {
+        writeError?.let { throw it }
+        val name = typedName(cardName)
+        val card = instruments.value.firstOrNull { it.id == id } ?: return id
+        require(card.isCard) { "only a card can be not listed" }
+        actions += "unlisted ${id.value}"
+        val count = instruments.value.size
+        val now = applyBank(id, bank)
+        val merged = instruments.value.size < count
+        updateInstrument(now) {
+            val keepsProduct = merged && it.productId != null
+            it.copy(
+                productId = if (keepsProduct) it.productId else null, unlisted = !keepsProduct,
+                cardName = name ?: it.cardName,
+            )
+        }
+        return now
+    }
+
+    /** Recorded as "details <id>". */
+    override suspend fun setCardDetails(id: InstrumentId, details: CardDetails): InstrumentId {
+        writeError?.let { throw it }
+        val name = typedName(details.cardName)
+        val card = instruments.value.firstOrNull { it.id == id } ?: return id
+        requireCreditLimit(details.creditLimit, card.kind)
+        actions += "details ${id.value}"
+        val now = applyBank(id, details.bank)
+        updateInstrument(now) { it.copy(cardName = name, network = details.network, creditLimit = details.creditLimit) }
+        return now
+    }
+
+    /** Recorded as "dueday <id> <day>". */
+    override suspend fun setDueDayOverride(id: InstrumentId, day: Int?) {
+        writeError?.let { throw it }
+        actions += "dueday ${id.value} $day"; updateInstrument(id) { it.copy(dueDayOverride = day) }
+    }
+
+    /** Recorded as "declined <id> <productId>,<productId>". */
+    override suspend fun declineProducts(id: InstrumentId, productIds: Collection<String>) {
+        writeError?.let { throw it }
+        actions += "declined ${id.value} ${productIds.joinToString(",")}"
+        updateInstrument(id) { it.copy(declinedProductIds = (it.declinedProductIds + productIds).distinct()) }
     }
 
     override suspend fun renameInstrument(id: InstrumentId, nickname: String?) {
@@ -177,4 +302,59 @@ class FakeUiSource(
     override fun startBackfill(again: Boolean) { actions += "backfill" }
     override fun syncNow() { actions += "sync" }
     override suspend fun completeOnboarding() { actions += "onboarded"; onboardingDone.value = true }
+
+    companion object {
+        /** A credit card of a listed bank that the user said is not listed, with what they typed. */
+        val UNLISTED = InstrumentId("card-unlisted")
+
+        /** A card found in messages from a sender the list has no bank for; it still needs an answer. */
+        val FROM_MESSAGES = InstrumentId("cc:sender:TDWTRB:4321")
+
+        /** A debit card of a bank the user typed, added by hand. */
+        val TYPED_BANK = InstrumentId("dc:user:tidewater:5566")
+
+        private fun card(id: InstrumentId, kind: InstrumentKind, issuer: String, last4: String, at: String) =
+            FakeData.instruments.first().copy(
+                id = id, kind = kind, issuerId = issuer, last4 = last4, productId = null, discoveredAt = Instant.parse(at),
+            )
+
+        /** "Northwind Summit", credit: a bank on the list, a card that is not, bill and pay-by days and a limit typed. */
+        val unlistedCard: Instrument = card(UNLISTED, InstrumentKind.CREDIT_CARD, "nwb", "7001", "2026-12-20T09:00:00Z").copy(
+            unlisted = true, cardName = "Summit", network = Network.MASTERCARD,
+            creditLimit = Paise(20_000_000), statementDayOverride = 12, dueDayOverride = 2,
+        )
+
+        /** Found in "TDWTRB" messages: no bank name, no card name, no product. */
+        val cardFromMessages: Instrument =
+            card(FROM_MESSAGES, InstrumentKind.CREDIT_CARD, IssuerKeys.forSender("TDWTRB"), "4321", "2026-12-22T08:15:00Z")
+
+        /** "Tidewater Harbour Debit": the user typed the bank and the card. */
+        val typedBankCard: Instrument =
+            card(TYPED_BANK, InstrumentKind.DEBIT_CARD, IssuerKeys.forTypedBank("Tidewater"), "5566", "2026-12-19T09:00:00Z")
+                .copy(unlisted = true, bankName = "Tidewater", cardName = "Harbour Debit")
+
+        /** The usual sample with one more card, which the list does not have ([unlistedCard]). */
+        fun withUnlistedCard(): FakeUiSource = FakeUiSource(instruments = FakeData.instruments + unlistedCard)
+
+        /** The usual sample with two cards of banks the list lacks ([cardFromMessages], [typedBankCard]). */
+        fun withUnknownBanks(): FakeUiSource = FakeUiSource(instruments = FakeData.instruments + cardFromMessages + typedBankCard)
+
+        /**
+         * No list of cards on the phone yet (first launch offline): only cards under local keys, no benefits. Adding
+         * a card still works.
+         */
+        fun withoutCatalog(): FakeUiSource = FakeUiSource(
+            catalog = null, instruments = listOf(cardFromMessages, typedBankCard), events = emptyList(), balances = emptyList(),
+            cycles = emptyList(), entitlements = null, review = emptyList(),
+        )
+
+        /** A list that has no banks and no cards in it: every picker has only its "isn't here" row. */
+        fun withEmptyCatalog(): FakeUiSource = FakeUiSource(
+            catalog = FakeData.catalog.copy(
+                issuers = emptyList(), products = emptyList(), benefitRules = emptyList(), cardProgrammes = emptyList(), senders = emptyList(),
+            ),
+            instruments = listOf(cardFromMessages, typedBankCard), events = emptyList(), balances = emptyList(),
+            cycles = emptyList(), entitlements = null, review = emptyList(),
+        )
+    }
 }

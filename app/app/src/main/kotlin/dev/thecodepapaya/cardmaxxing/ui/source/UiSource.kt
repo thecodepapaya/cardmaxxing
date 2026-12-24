@@ -8,15 +8,21 @@ import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Issuer
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Product
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendCategory
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.ScrubResult
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 /** An open review queue item with its message. The body never leaves the phone; only a scrub preview is shown for upload. */
@@ -67,14 +73,75 @@ enum class UploadResult {
     SETTLED_MEANWHILE,
 }
 
+/** The bank of a card the user adds or describes (P36). */
+sealed interface BankRef {
+    /** A bank on the list: [issuerId] is a catalog issuer id, one of [UiSource.banks]. */
+    data class Listed(val issuerId: String) : BankRef
+
+    /** "My bank isn't here": the name the user typed, 1 to 60 characters once trimmed. */
+    data class Typed(val name: String) : BankRef
+}
+
+/** What the user said about a card they add by hand ("Add a card", ui-design.md). */
+sealed interface AddCardSpec {
+    /** The card's last four digits: with the bank and kind they are its identity. */
+    val last4: String
+
+    /** A card picked from the list. Its bank and kind are the product's. */
+    data class Listed(val productId: String, override val last4: String) : AddCardSpec
+
+    /**
+     * "My card isn't listed": any card of any bank, with or without a list of cards on the phone. [kind] is
+     * CREDIT_CARD or DEBIT_CARD (bank accounts are never added by hand). [cardName] is the name printed on the card,
+     * at most 60 characters; blank counts as not given. [statementDay] (the bill date, 1 to 31) and [creditLimit]
+     * (more than zero, credit cards only) are the optional last step; they can also be set afterwards.
+     */
+    data class Unlisted(
+        val bank: BankRef,
+        val kind: InstrumentKind,
+        override val last4: String,
+        val cardName: String? = null,
+        val network: Network? = null,
+        val statementDay: Int? = null,
+        val creditLimit: Paise? = null,
+    ) : AddCardSpec
+}
+
+/**
+ * What the user typed about a card, as "Card details" saves it: [cardName], [network] and [creditLimit] replace the
+ * stored values (null clears one). [bank]: null leaves the bank as it is; [BankRef.Typed] stores the name;
+ * [BankRef.Listed] says which listed bank the card is from, see [UiSource.setCardDetails].
+ */
+data class CardDetails(
+    val bank: BankRef? = null,
+    val cardName: String?,
+    val network: Network?,
+    val creditLimit: Paise?,
+)
+
+/** One row of "Which bank is it from?": a bank on the list. [cardCount] can be 0 (a bank listed with no cards yet). */
+data class BankChoice(val issuerId: String, val name: String, val fullName: String, val cardCount: Int)
+
+/**
+ * "Now listed" (P36): the list has gained [products] that could be the user's unlisted [card]. [bank] is the bank
+ * whose cards they are when they are all one bank's ("We now list Northwind cards"), else null. Nothing is matched
+ * until the user picks one ([UiSource.chooseProduct]) or says none of them ([UiSource.declineProducts]).
+ */
+data class NowListedOffer(val card: Instrument, val bank: Issuer?, val products: List<Product>)
+
 /** What happened when the user added a card by hand. */
 sealed interface AddCardResult {
-    /** The card is in the list now (new, or one found in an SMS that had no product chosen or was hidden). */
+    /**
+     * The card is in the list now: a new one, or one the phone already had that was hidden, or that had no card from
+     * the list chosen and now has the one picked.
+     */
     data class Added(val id: InstrumentId) : AddCardResult
 
     /**
-     * A card of that bank and kind with those digits is already in the list; nothing changed. [card] is the one in the
-     * list, whose product may differ from the one just picked, so messages name this one.
+     * The phone already has a card with those digits that could be this one (found in messages, or added before), so
+     * no second one was made: "You already have this card". [card] is that card as it is stored now. It may be under
+     * another bank or kind than the one just given, and it has taken whatever the user just said that it had no value
+     * for (never a different product).
      */
     data class AlreadyAdded(val card: Instrument) : AddCardResult
 }
@@ -97,8 +164,8 @@ data class SyncStatus(
  * Everything the screens read and the few things they write. The ViewModels depend on this interface only, so they
  * run against fakes in unit tests; [RepositoryUiSource] implements it over the data package.
  *
- * Every flow emits the current value first. [events] are already deduplicated (UpiDeduplicator), manual entries
- * included. [entitlements] is the benefits engine's output for today's India date.
+ * Every flow emits the current value first. [events] are already deduplicated (UpiDeduplicator, then
+ * CrossSenderDeduplicator), manual entries included. [entitlements] is the benefits engine's output for today's India date.
  */
 interface UiSource {
     val instruments: Flow<List<Instrument>>
@@ -116,15 +183,86 @@ interface UiSource {
 
     // ---------------------------------------------------------------- instruments
     /**
-     * Adds a card the user holds, picked from the catalog. [last4] are its last four digits: with the bank and kind
-     * they are the card's identity, so a bank SMS about the same card later joins this one. Throws
-     * [IllegalArgumentException] for an unknown product or anything but four digits.
+     * The banks "Add a card" and "Which card is this?" list: every issuer of the installed list of cards, with or
+     * without a card on it, A to Z by short name. Empty before a list is installed.
      */
-    suspend fun addCard(productId: String, last4: String): AddCardResult =
-        throw UnsupportedOperationException("adding a card is not available from this source")
+    val banks: Flow<List<BankChoice>>
+        get() = catalog.map { bankChoices(it) }
+
+    /**
+     * "Now listed" offers, the card found most recently first; the screens show the first only. A card is offered
+     * while it is unlisted and not hidden and the list has a card of its bank and kind, or one of its kind whose name
+     * or other names contain the card name the user typed, that the user has not said no to. Empty with no list.
+     */
+    val nowListedOffers: Flow<List<NowListedOffer>>
+        get() = combine(instruments, catalog) { cards, list -> nowListedOffers(cards, list) }
+
+    /**
+     * Adds a card the user holds. It works with no list of cards installed and offline. The same search a bank
+     * message goes through runs first (phone-data-model.md 8.7), so a card the phone already has is given back as
+     * [AddCardResult.AlreadyAdded] and a later message about this card joins it.
+     *
+     * Throws [IllegalArgumentException] for anything but four digits, a product or listed bank the installed list
+     * does not hold, a kind that is not a card, a bank or card name that is too long (or a blank typed bank), a bill
+     * date outside 1 to 31, or a credit limit on a debit card.
+     */
+    suspend fun addCard(spec: AddCardSpec): AddCardResult
+
+    /** [addCard] for a card from the list. */
+    @Deprecated("Use addCard(AddCardSpec.Listed(productId, last4)).", ReplaceWith("addCard(AddCardSpec.Listed(productId, last4))"))
+    suspend fun addCard(productId: String, last4: String): AddCardResult = addCard(AddCardSpec.Listed(productId, last4))
+
+    /**
+     * "This is my card": maps card [id] to a product of the installed list and ends its "Which card is this?"
+     * prompts. A card whose bank the list did not know takes the product's bank; when the phone already has that
+     * bank's card with the same kind and digits the two become one, with nothing the user entered and no message
+     * lost. Returns the id the card has afterwards: [id], or the other card's when that one was kept. Returns [id],
+     * changing nothing, when there is no such card.
+     *
+     * Throws [IllegalArgumentException] for a product the installed list does not hold, or a bank account.
+     */
+    suspend fun chooseProduct(id: InstrumentId, productId: String): InstrumentId
+
+    /** Maps a card to a product ([chooseProduct], without the id), or with null takes its product away. */
+    @Deprecated("Use chooseProduct(id, productId), which returns the card's id after a merge; markUnlisted for a card that is not listed.")
     suspend fun mapInstrument(id: InstrumentId, productId: String?)
+
+    /**
+     * "My card isn't listed" for card [id]: ends its "Which card is this?" prompts, and takes away a product chosen
+     * before. [cardName] is the name on the card (null or blank keeps the stored one). [bank] is asked only when the
+     * bank is not known: a typed name is stored; a listed bank becomes the card's bank when its bank was not on the
+     * list (ignored otherwise), which can make it one card with another, as in [chooseProduct]. Returns the id the
+     * card has afterwards. Returns [id], changing nothing, when there is no such card.
+     *
+     * Throws [IllegalArgumentException] for a bank account, a name that is too long, or a bank the list does not hold.
+     */
+    suspend fun markUnlisted(id: InstrumentId, cardName: String? = null, bank: BankRef? = null): InstrumentId
+
+    /**
+     * Saves "Card details" for card [id], see [CardDetails]. A typed bank name is stored and the card keeps its
+     * place, so later messages still find it; a listed bank is handled as in [markUnlisted]. Returns the id the card
+     * has afterwards, or [id], changing nothing, when there is no such card.
+     *
+     * Throws [IllegalArgumentException] for a name that is too long, a bank the list does not hold, a credit limit
+     * that is not more than zero or not on a credit card, or a card name or network on a bank account.
+     */
+    suspend fun setCardDetails(id: InstrumentId, details: CardDetails): InstrumentId
+
     suspend fun renameInstrument(id: InstrumentId, nickname: String?)
     suspend fun setStatementDayOverride(id: InstrumentId, day: Int?)
+
+    /**
+     * "Pay by": the day of the month (1 to 31) the user pays this card's bill by, or null to clear it. Used for an
+     * expected bill's date only when nothing better is known (phone-data-model.md 8.3).
+     */
+    suspend fun setDueDayOverride(id: InstrumentId, day: Int?)
+
+    /**
+     * "None of these": the user was offered [productIds] for card [id] and said no. They are remembered on the card
+     * and not offered for it again ([nowListedOffers]).
+     */
+    suspend fun declineProducts(id: InstrumentId, productIds: Collection<String>)
+
     suspend fun archiveInstrument(id: InstrumentId, archived: Boolean)
 
     // ---------------------------------------------------------------- benefits
