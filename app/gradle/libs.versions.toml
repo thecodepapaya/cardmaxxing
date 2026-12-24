@@ -23,7 +23,7 @@ androidx-test-rules = "1.7.0"
 androidx-test-ext-junit = "1.3.0"
 androidx-test-orchestrator = "1.6.1"
 androidx-test-services = "1.6.0"
-uiautomator = "2.3.0"
+uiautomator = "2.4.1"
 mockwebserver = "5.5.1"
 mlkit-genai-prompt = "1.0.0"
 # JVM screenshot rendering (ui-design.md section 10): Roborazzi on Robolectric native graphics.
