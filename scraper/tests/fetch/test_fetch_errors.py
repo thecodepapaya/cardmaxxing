@@ -13,7 +13,7 @@ from scraper.core.models import Run
 from scraper.fetch import fetch_sources
 from scraper.fetch.http import FetchError, HttpResponse, PoliteFetcher
 from scraper.fetch.normalise import decode_html, sha256_hex
-from scraper.fetch.stage import DUE_GRACE, fetch_document, is_due
+from scraper.fetch.stage import DUE_GRACE, NeedsRender, fetch_document, is_due
 
 NOW = datetime(2026, 12, 23, 20, 30, tzinfo=UTC)
 PDF = b"%PDF-1.7\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
@@ -42,20 +42,21 @@ def mock_fetcher(handler, **kw) -> tuple[PoliteFetcher, list[float], list[httpx.
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("status", [408, 425, 429, 500, 502, 503, 504])
-def test_transient_statuses_are_retried(status) -> None:
+@pytest.mark.parametrize("status", [500, 502, 503, 504])
+def test_server_faults_are_retried(status) -> None:
     answers = [status, 200]
     f, sleeps, seen = mock_fetcher(lambda r: httpx.Response(answers.pop(0), content=b"ok"))
     assert f.get("http://bank.test/p").body == b"ok"
     assert len(seen) == 2 and len(sleeps) == 1
 
 
-@pytest.mark.parametrize("status", [400, 401, 403, 404, 410, 451, 501])
-def test_permanent_statuses_fail_at_once(status) -> None:
-    f, sleeps, seen = mock_fetcher(lambda r: httpx.Response(status))
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 408, 410, 425, 429, 451, 501])
+def test_other_statuses_fail_at_once(status) -> None:
+    f, sleeps, seen = mock_fetcher(lambda r: httpx.Response(status), retries=3)
     with pytest.raises(FetchError, match=f"HTTP {status}") as e:
         f.get("http://bank.test/p")
     assert e.value.http_status == status
+    assert e.value.refusal == (status in (403, 429))  # what back-off counts
     assert len(seen) == 1 and sleeps == []
 
 
@@ -107,9 +108,9 @@ def test_connection_error_status_is_not_carried_over() -> None:
         raise httpx.ConnectError("refused", request=request)
 
     f, _, _ = mock_fetcher(handler, retries=1)
-    with pytest.raises(FetchError, match="ConnectError") as e:
+    with pytest.raises(FetchError, match="connection failed: ConnectError") as e:
         f.get("http://bank.test/p")
-    assert e.value.http_status is None
+    assert e.value.http_status is None and e.value.refusal
 
 
 def test_politeness_is_per_host_and_case_insensitive() -> None:
@@ -136,6 +137,9 @@ class StubFetcher:
     def get(self, url: str) -> HttpResponse:
         return self.resp
 
+    def charge(self, url: str) -> None:
+        pass
+
 
 @pytest.mark.parametrize(
     ("body", "content_type", "fmt", "error"),
@@ -146,13 +150,25 @@ class StubFetcher:
         (b"<html>not a pdf</html>", "application/PDF; charset=binary", "html", "not a PDF"),
         (RICH.encode(), "text/html", "pdf", "expected a PDF"),
         (b"plain words", "", "pdf", "unknown content type"),
-        (b"<html><body><script>x()</script></body></html>", "text/html", "html", "no extractable"),
-        (b"<html><body>   </body></html>", "text/html", "html", "no extractable"),
     ],
 )
 def test_unusable_responses_are_fetch_errors(body, content_type, fmt, error) -> None:
     with pytest.raises(FetchError, match=error):
         fetch_document(StubFetcher(body, content_type), "http://bank.test/x", fmt, None)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"<html><body><script>x()</script></body></html>",
+        b"<html><body>   </body></html>",
+        b"<html><body><p>Closed for maintenance.</p></body></html>",
+    ],
+)
+def test_a_page_with_almost_no_text_needs_render(body) -> None:
+    with pytest.raises(NeedsRender) as e:
+        fetch_document(StubFetcher(body, "text/html"), "http://bank.test/x", "html", None)
+    assert e.value.http_status == 200 and e.value.chars < 200
 
 
 @pytest.mark.parametrize(

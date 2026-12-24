@@ -120,10 +120,11 @@ def test_html_new_then_unchanged_despite_timestamp(conn, site, client):
     assert (len(r2.changed), r2.unchanged) == (0, 1)
     f2 = fetches(conn, run2)[sid]
     assert f2["outcome"] == "unchanged"
-    # The new bytes are stored as they are, under their own hash ...
-    assert f2["document_sha256"] == hashlib.sha256(served2).hexdigest()
-    assert conn.execute("SELECT count(*) AS n FROM raw_documents").fetchone()["n"] == 2
-    # ... but the source still names the document its facts came from.
+    # Unchanged HTML is not stored again: the fetch row points at the document
+    # already stored and no bytes are written (server-interfaces.md 4.4).
+    assert f2["document_sha256"] == ch.sha256
+    assert conn.execute("SELECT count(*) AS n FROM raw_documents").fetchone()["n"] == 1
+    # The source still names the document its facts came from.
     s = source(conn, sid)
     assert s["last_fetched_at"] == later and s["last_changed_at"] == NOW
     assert s["last_sha256"] == ch.sha256 and s["last_text_sha256"] == text1
@@ -131,7 +132,7 @@ def test_html_new_then_unchanged_despite_timestamp(conn, site, client):
     # Same bytes again on a third night: nothing new stored.
     r3 = go(conn, new_run(conn, date(2026, 12, 26)), client, now=later + timedelta(days=1))
     assert (len(r3.changed), r3.unchanged) == (0, 1)
-    assert conn.execute("SELECT count(*) AS n FROM raw_documents").fetchone()["n"] == 2
+    assert conn.execute("SELECT count(*) AS n FROM raw_documents").fetchone()["n"] == 1
 
 
 def test_html_source_without_text_hash_falls_back_to_bytes(conn, site, client):
@@ -158,6 +159,26 @@ def test_html_real_change_is_new_and_old_document_kept(conn, site, client):
     r = go(conn, new_run(conn, date(2026, 12, 25)), client, now=NOW + timedelta(days=1))
     assert len(r.changed) == 1
     assert conn.execute("SELECT count(*) AS n FROM raw_documents").fetchone()["n"] == 2
+
+
+def test_pdf_is_unchanged_only_when_its_bytes_are(conn, site, client):
+    site.serve("/terms.pdf", PDF, content_type="application/pdf")
+    sid = add_source(conn, site.url("/terms.pdf"), source_type="issuer_document", fmt="pdf")
+    first = go(conn, new_run(conn), client)
+    assert len(first.changed) == 1
+
+    same = go(conn, new_run(conn, date(2026, 12, 25)), client, now=NOW + timedelta(days=1))
+    assert (len(same.changed), same.unchanged) == (0, 1)
+    assert conn.execute("SELECT count(*) AS n FROM raw_documents").fetchone()["n"] == 1
+
+    # One byte of trailing whitespace: the text is the same, the bytes are not.
+    site.serve("/terms.pdf", PDF + b"\n", content_type="application/pdf")
+    run3 = new_run(conn, date(2026, 12, 26))
+    again = go(conn, run3, client, now=NOW + timedelta(days=2))
+    assert [c.sha256 for c in again.changed] == [hashlib.sha256(PDF + b"\n").hexdigest()]
+    assert fetches(conn, run3)[sid]["outcome"] == "new"
+    assert conn.execute("SELECT count(*) AS n FROM raw_documents").fetchone()["n"] == 2
+    assert source(conn, sid)["last_text_sha256"] is None
 
 
 def test_pdf_hashed_over_bytes(conn, site, client):
@@ -294,7 +315,7 @@ def test_js_shell_falls_back_to_renderer(conn, site, client):
     assert doc["sha256"] == hashlib.sha256(BODY.encode()).hexdigest()
 
 
-def test_renderer_not_used_for_rich_pages_and_failure_keeps_http_text(conn, site, client):
+def test_renderer_not_used_for_rich_pages_and_failure_leaves_a_shell(conn, site, client):
     site.serve("/rich", BODY)
     site.serve("/spa", "<html><body><p>Offer closed for now.</p></body></html>")
     add_source(conn, site.url("/rich"))
@@ -303,30 +324,50 @@ def test_renderer_not_used_for_rich_pages_and_failure_keeps_http_text(conn, site
     run = new_run(conn)
     r = go(conn, run, client, renderer=rend)
     assert rend.calls == [site.url("/spa")]
-    # thin plain-HTTP text is kept when the browser fails
-    assert (len(r.changed), r.errors) == (2, 0)
-    assert fetches(conn, run)[spa]["outcome"] == "new"
+    assert (len(r.changed), r.errors, r.needs_render) == (1, 0, 1)
+    assert fetches(conn, run)[spa]["outcome"] == "skipped"
+    assert source(conn, spa)["fetch_state"] == "needs_render"
 
 
-def test_render_failure_with_no_text_is_an_error(conn, site, client):
-    site.serve("/spa", "<html><body><script>x()</script></body></html>")
+def test_rendered_page_that_is_still_thin_needs_render(conn, site, client):
+    site.serve("/spa", SHELL)
     sid = add_source(conn, site.url("/spa"))
-    run = new_run(conn)
-    r = go(conn, run, client, renderer=FakeRenderer(error="browser crashed"))
-    assert r.errors == 1 and "browser crashed" in fetches(conn, run)[sid]["error"]
+    r = go(conn, new_run(conn), client, renderer=FakeRenderer("<html><body>Loading</body></html>"))
+    assert (r.needs_render, r.changed) == (1, [])
+    assert source(conn, sid)["fetch_state"] == "needs_render"
 
 
-def test_empty_js_page_without_renderer_is_an_error(conn, site, client, monkeypatch):
+@pytest.mark.parametrize(
+    "page",
+    [
+        SHELL,
+        "<html><body><script>x()</script></body></html>",
+        "<html><body><p>Closed for maintenance.</p></body></html>",
+    ],
+)
+def test_script_shell_needs_render_and_is_not_sent_on(conn, site, client, monkeypatch, page):
+    """Under 200 characters of text: fetch_state 'needs_render', nothing stored,
+    nothing for the model (server-interfaces.md 4.4)."""
     monkeypatch.delenv("SCRAPER_ENABLE_PLAYWRIGHT", raising=False)
-    site.serve("/spa", "<html><body><script>x()</script></body></html>")
+    site.serve("/spa", page)
     sid = add_source(conn, site.url("/spa"))
     run = new_run(conn)
     r = go(conn, run, client)
-    assert r.errors == 1 and "no extractable text" in fetches(conn, run)[sid]["error"]
+    assert (r.changed, r.signals, r.errors, r.skipped, r.needs_render) == ([], 0, 0, 1, 1)
+    assert conn.execute("SELECT count(*) AS n FROM raw_documents").fetchone()["n"] == 0
+    f = fetches(conn, run)[sid]
+    assert (f["outcome"], f["http_status"], f["document_sha256"]) == ("skipped", 200, None)
+    s = source(conn, sid)
+    assert s["fetch_state"] == "needs_render" and s["active"] and s["last_sha256"] is None
+    assert s["last_fetched_at"] == NOW  # it follows its cadence like any fetched page
 
+    # A second pass the same night asks for nothing and reports the same.
+    hits = len(site.requests)
+    again = go(conn, run, client)
+    assert len(site.requests) == hits and (again.skipped, again.needs_render) == (1, 1)
 
-def test_thin_page_without_renderer_is_still_stored(conn, site, client, monkeypatch):
-    monkeypatch.delenv("SCRAPER_ENABLE_PLAYWRIGHT", raising=False)
-    site.serve("/short", "<html><body><p>Closed for maintenance.</p></body></html>")
-    add_source(conn, site.url("/short"))
-    assert len(go(conn, new_run(conn), client).changed) == 1
+    # The site starts serving real text: the state clears and the page goes on.
+    site.serve("/spa", BODY)
+    later = go(conn, new_run(conn, date(2026, 12, 25)), client, now=NOW + timedelta(days=1))
+    assert [c.source_id for c in later.changed] == [sid] and later.needs_render == 0
+    assert source(conn, sid)["fetch_state"] == "ok"

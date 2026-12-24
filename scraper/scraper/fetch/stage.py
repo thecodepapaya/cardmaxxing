@@ -1,4 +1,4 @@
-"""The fetch stage: load due sources, fetch, hash, store, record."""
+"""The fetch stage: load due sources, fetch politely, hash, store, record."""
 
 from __future__ import annotations
 
@@ -11,11 +11,30 @@ from typing import Any
 
 import httpx
 
-from scraper.core.models import ChangedDocument, FetchResult, Run
+from scraper.core.config import (
+    DEFAULT_FETCH_HOST_DELAY_S,
+    DEFAULT_FETCH_MAX_PER_HOST,
+    DEFAULT_FETCH_MAX_REQUESTS,
+    ConfigError,
+    Settings,
+    load_settings,
+)
+from scraper.core.models import ChangedDocument, FetchStageResult, Run
 
-from .http import FetchError, PoliteFetcher
+from .http import (
+    CAP_TOTAL,
+    Budget,
+    BudgetReached,
+    Disallowed,
+    FetchError,
+    HostHeld,
+    PoliteFetcher,
+    host_of,
+    was_refusal,
+)
 from .normalise import decode_html, html_main_text, sha256_hex
 from .render import Renderer, default_renderer
+from .robots import RobotsCache
 
 log = logging.getLogger("scraper.fetch")
 
@@ -23,8 +42,13 @@ CADENCE_DAYS = {"daily": 1, "weekly": 7, "monthly": 30}
 # A nightly cron fires a few seconds earlier or later than the night before; without
 # a grace period a daily source would be skipped every other night.
 DUE_GRACE = timedelta(hours=1)
-# Plain-HTTP HTML with less main text than this is probably a JavaScript shell.
+# HTML with less main text than this is only a script shell (fetch_state 'needs_render').
 THIN_TEXT_CHARS = 200
+# sources.consecutive_errors: at HOLD_AFTER the source waits HOLD_FOR before the
+# next try (and again after each further refusal); at BLOCK_AFTER it is set inactive.
+HOLD_AFTER = 3
+BLOCK_AFTER = 6
+HOLD_FOR = timedelta(days=7)
 
 TEXT_CONTENT_TYPE = "text/plain; charset=utf-8"
 HTML_CONTENT_TYPE = "text/html; charset=utf-8"
@@ -52,6 +76,16 @@ def _looks_like_pdf(body: bytes, content_type: str) -> bool:
     return body[:1024].lstrip().startswith(b"%PDF-") or "application/pdf" in content_type.lower()
 
 
+class NeedsRender(Exception):
+    """The page is only a script shell: under THIN_TEXT_CHARS characters of text,
+    and no browser made more of it. Not stored and not sent to the model."""
+
+    def __init__(self, http_status: int, chars: int) -> None:
+        super().__init__(f"only {chars} characters of text")
+        self.http_status = http_status
+        self.chars = chars
+
+
 def fetch_document(
     fetcher: PoliteFetcher, url: str, fmt: str, renderer: Renderer | None
 ) -> FetchedDocument:
@@ -62,6 +96,10 @@ def fetch_document(
     HTML), stored under the sha256 of those exact bytes so citations point at
     exact bytes. Alongside, the sha256 of the normalised main text, which the
     stage uses only to decide whether the page meaningfully changed.
+
+    Raises NeedsRender for an HTML page with almost no text, FetchError for a
+    failed fetch, and whatever the fetcher raises for a request it did not make
+    (Disallowed, BudgetReached, HostHeld).
     """
     resp = fetcher.get(url)
     if not resp.body:
@@ -80,20 +118,19 @@ def fetch_document(
     text = html_main_text(decode_html(body, resp.content_type))
     if len(text) < THIN_TEXT_CHARS and renderer is not None:
         log.info("thin html from %s (%d chars); rendering with a browser", url, len(text))
+        fetcher.charge(url)  # the browser's request counts and waits its turn too
         try:
             rendered_html = renderer.render(url)
             rendered = html_main_text(rendered_html)
         except FetchError as exc:
-            if not text:
-                raise
-            log.warning("render failed for %s (%s); keeping plain-HTTP text", url, exc)
+            log.warning("render failed for %s (%s)", url, exc)
         else:
             if len(rendered) > len(text):
                 text = rendered
                 body = rendered_html.encode("utf-8")
                 content_type = HTML_CONTENT_TYPE
-    if not text:
-        raise FetchError("page has no extractable text", resp.status)
+    if len(text) < THIN_TEXT_CHARS:
+        raise NeedsRender(resp.status, len(text))
     return FetchedDocument(
         body,
         content_type,
@@ -121,37 +158,87 @@ def _tier4_stub(url: str, text_sha256: str) -> FetchedDocument:
     return FetchedDocument(data, TEXT_CONTENT_TYPE, sha256_hex(data), 200)
 
 
+def _limits(
+    settings: Settings | None,
+    delay: float | None,
+    max_requests: int | None,
+    max_per_host: int | None,
+) -> tuple[float, int, int]:
+    """The gap and the two caps: an explicit argument, else `settings`, else the
+    environment (section 2), else the defaults."""
+    if settings is None and None in (delay, max_requests, max_per_host):
+        try:
+            settings = load_settings(require_llm=False)
+        except ConfigError:
+            settings = None
+    return (
+        delay
+        if delay is not None
+        else (settings.fetch_host_delay_s if settings else DEFAULT_FETCH_HOST_DELAY_S),
+        max_requests
+        if max_requests is not None
+        else (settings.fetch_max_requests if settings else DEFAULT_FETCH_MAX_REQUESTS),
+        max_per_host
+        if max_per_host is not None
+        else (settings.fetch_max_per_host if settings else DEFAULT_FETCH_MAX_PER_HOST),
+    )
+
+
+def _settled(row: Any) -> bool:
+    """Whether an earlier row of this night stands: everything but an error that
+    was not a refusal. A refused source is not asked twice in one night."""
+    return row["outcome"] != "error" or was_refusal(row["http_status"], row["error"])
+
+
 def fetch_sources(
     conn: Any,
     run: Run,
     *,
     http: httpx.Client,
     now: datetime,
+    settings: Settings | None = None,
     renderer: Renderer | None = None,
-    delay: float = 2.0,
+    delay: float | None = None,
+    max_requests: int | None = None,
+    max_per_host: int | None = None,
     sleep: Callable[[float], None] = time.sleep,
-) -> FetchResult:
-    """Fetch every due source, then write everything in one short transaction.
+    clock: Callable[[], float] = time.monotonic,
+) -> FetchStageResult:
+    """Fetch the due sources politely, then write everything in one short transaction.
 
     Network work happens first with no transaction held open; re-running a night
-    reuses its earlier rows and retries only the errors.
+    reuses its earlier rows and retries only the errors that were not refusals.
+
+    Order: priority, highest first; then the longest unfetched (never fetched
+    first); then id. robots.txt is read once per site and obeyed. Requests are
+    capped per host and in all (robots.txt, redirects and retries count); a due
+    source the caps leave out gets no row and stays due. A 403, a 429, a time-out
+    or a connection error is never retried: it raises sources.consecutive_errors,
+    which holds the source for 7 days at 3 and blocks it at 6.
+
+    Every source ends in exactly one of changed, signals, unchanged, errors or
+    skipped, except those a cap left out. disallowed, needs_render and a source
+    passed over for its back-off are also in skipped; a source put on hold or
+    blocked tonight is also in errors.
     """
     if renderer is None:
         renderer = default_renderer(
             user_agent=http.headers.get("User-Agent", "cardmaxxing-scraper/1.0")
         )
-    fetcher = PoliteFetcher(http, delay=delay, sleep=sleep)
+    delay, max_requests, max_per_host = _limits(settings, delay, max_requests, max_per_host)
 
     try:
         sources = conn.execute(
             """SELECT id, url, tier, format, cadence, active, last_fetched_at, last_sha256,
-                      last_text_sha256
-               FROM sources ORDER BY id"""
+                      last_text_sha256, next_fetch_after
+               FROM sources
+               ORDER BY priority DESC, last_fetched_at ASC NULLS FIRST, id"""
         ).fetchall()
         earlier = {
             r["source_id"]: r
             for r in conn.execute(
-                "SELECT source_id, outcome, document_sha256 FROM source_fetches WHERE run_id = %s",
+                """SELECT source_id, outcome, document_sha256, http_status, error
+                   FROM source_fetches WHERE run_id = %s""",
                 (run.id,),
             ).fetchall()
         }
@@ -159,39 +246,107 @@ def fetch_sources(
     except BaseException:
         conn.rollback()
         raise
-    tiers = {s["id"]: s["tier"] for s in sources}
+
+    # A second pass on the same night starts from what the first one spent: one
+    # request for every source it asked for, and one for that host's robots.txt
+    # (redirects and retries are not known).
+    spent: dict[str, int] = {}
+    for src in sources:
+        row = earlier.get(src["id"])
+        if row is not None and (row["outcome"] != "skipped" or row["http_status"] is not None):
+            host = host_of(src["url"])
+            spent[host] = spent.get(host, 1) + 1
+    budget = Budget(
+        max_requests, max_per_host, spent_total=sum(spent.values()), spent_per_host=spent
+    )
+    fetcher = PoliteFetcher(http, delay=delay, sleep=sleep, clock=clock, budget=budget)
+    robots = RobotsCache(fetcher, http.headers.get("User-Agent", "cardmaxxing-scraper/1.0"))
+    fetcher.gate = robots.check
 
     changed: list[ChangedDocument] = []
     unchanged = errors = skipped = signals = 0
+    disallowed = backed_off = blocked = needs_render = left_due = 0
+    budget_reached: str | None = None
     skips: list[int] = []
+    forbidden: list[int] = []
+    thin: list[tuple[int, int]] = []
     failures: list[tuple[int, FetchError]] = []
     docs: list[tuple[Any, FetchedDocument]] = []
 
     for src in sources:
         sid = src["id"]
-        if sid in earlier and earlier[sid]["outcome"] != "error":
-            row = earlier[sid]
+        row = earlier.get(sid)
+        if row is not None and _settled(row):
             if row["outcome"] == "new":
-                if tiers[sid] == 4:
+                if src["tier"] == 4:
                     signals += 1
                 else:
-                    changed.append(ChangedDocument(sid, row["document_sha256"], tiers[sid]))
+                    changed.append(ChangedDocument(sid, row["document_sha256"], src["tier"]))
             elif row["outcome"] == "unchanged":
                 unchanged += 1
+            elif row["outcome"] == "error":
+                errors += 1
             else:
                 skipped += 1
+                if row["http_status"] is not None:
+                    needs_render += 1
             continue
-        if sid not in earlier and (
-            not src["active"] or not is_due(src["last_fetched_at"], src["cadence"], now)
-        ):
-            skips.append(sid)
-            skipped += 1
-            continue
-        if not src["active"]:
+        if row is None:
+            if not src["active"] or not is_due(src["last_fetched_at"], src["cadence"], now):
+                skips.append(sid)
+                skipped += 1
+                continue
+            if src["next_fetch_after"] is not None and src["next_fetch_after"] > now:
+                skips.append(sid)
+                skipped += 1
+                backed_off += 1
+                continue
+        elif not src["active"]:
             skipped += 1  # inactive source with an earlier error row: leave the row alone
+            continue
+
+        host = host_of(src["url"])
+        if host in fetcher.held:
+            if row is None:
+                skips.append(sid)
+                skipped += 1
+            else:
+                errors += 1  # its earlier error row stands
+            continue
+        cap = budget.exhausted(host)
+        if cap is not None:
+            budget_reached = cap if cap == CAP_TOTAL else (budget_reached or cap)
+            left_due += 1
+            if row is not None:
+                errors += 1
             continue
         try:
             doc = fetch_document(fetcher, src["url"], src["format"], renderer)
+        except BudgetReached as exc:
+            budget_reached = exc.cap if exc.cap == CAP_TOTAL else (budget_reached or exc.cap)
+            left_due += 1
+            if row is not None:
+                errors += 1
+            continue
+        except HostHeld:
+            if row is None:
+                skips.append(sid)
+                skipped += 1
+            else:
+                errors += 1
+            continue
+        except Disallowed:
+            log.warning("robots.txt forbids source %s; setting it inactive", sid)
+            forbidden.append(sid)
+            skipped += 1
+            disallowed += 1
+            continue
+        except NeedsRender as exc:
+            log.info("source %s is a script shell (%s)", sid, exc)
+            thin.append((sid, exc.http_status))
+            skipped += 1
+            needs_render += 1
+            continue
         except FetchError as exc:
             log.warning("fetch failed for source %s: %s", sid, exc)
             failures.append((sid, exc))
@@ -206,6 +361,9 @@ def fetch_sources(
             doc = _tier4_stub(src["url"], doc.text_sha256 or doc.sha256)
         docs.append((src, doc))
 
+    if budget_reached is not None:
+        log.warning("%s reached; %d due sources left for a later night", budget_reached, left_due)
+
     try:
         for sid in skips:
             conn.execute(
@@ -213,12 +371,56 @@ def fetch_sources(
                    VALUES (%s, %s, %s, 'skipped') ON CONFLICT (run_id, source_id) DO NOTHING""",
                 (run.id, sid, now),
             )
+        for sid in forbidden:
+            _record_skip(conn, run.id, sid, now, None)
+            conn.execute(
+                "UPDATE sources SET fetch_state = 'disallowed', active = false WHERE id = %s",
+                (sid,),
+            )
+        for sid, status in thin:
+            _record_skip(conn, run.id, sid, now, status)
+            conn.execute(
+                """UPDATE sources SET last_fetched_at = %s, fetch_state = 'needs_render',
+                                      consecutive_errors = 0, next_fetch_after = NULL
+                   WHERE id = %s""",
+                (now, sid),
+            )
         for sid, exc in failures:
             _record_error(conn, run.id, sid, now, exc)
+            if not exc.refusal:
+                continue
+            count = conn.execute(
+                """UPDATE sources SET consecutive_errors = consecutive_errors + 1
+                   WHERE id = %s RETURNING consecutive_errors""",
+                (sid,),
+            ).fetchone()["consecutive_errors"]
+            if count >= BLOCK_AFTER:
+                log.warning("source %s refused %d times in a row; blocked", sid, count)
+                conn.execute(
+                    "UPDATE sources SET fetch_state = 'blocked', active = false WHERE id = %s",
+                    (sid,),
+                )
+                blocked += 1
+            elif count >= HOLD_AFTER:
+                conn.execute(
+                    "UPDATE sources SET next_fetch_after = %s WHERE id = %s",
+                    (now + HOLD_FOR, sid),
+                )
+                backed_off += 1
         for src, doc in docs:
             sid = src["id"]
-            _store_document(conn, doc)
             is_new = _is_new(doc, src)
+            stored_sha = doc.sha256
+            if (
+                not is_new
+                and doc.text_sha256 is not None
+                and doc.text_sha256 == src["last_text_sha256"]
+                and _document_exists(conn, src["last_sha256"])
+            ):
+                # Same text as last time: point at the document already stored.
+                stored_sha = src["last_sha256"]
+            else:
+                _store_document(conn, doc)
             conn.execute(
                 """INSERT INTO source_fetches (run_id, source_id, fetched_at, outcome, http_status, document_sha256)
                    VALUES (%s, %s, %s, %s, %s, %s)
@@ -226,12 +428,13 @@ def fetch_sources(
                    SET fetched_at = EXCLUDED.fetched_at, outcome = EXCLUDED.outcome,
                        http_status = EXCLUDED.http_status, document_sha256 = EXCLUDED.document_sha256,
                        error = NULL""",
-                (run.id, sid, now, "new" if is_new else "unchanged", doc.http_status, doc.sha256),
+                (run.id, sid, now, "new" if is_new else "unchanged", doc.http_status, stored_sha),
             )
             if is_new:
                 conn.execute(
                     """UPDATE sources SET last_fetched_at = %s, last_changed_at = %s, last_sha256 = %s,
-                                          last_text_sha256 = %s
+                                          last_text_sha256 = %s, consecutive_errors = 0,
+                                          next_fetch_after = NULL, fetch_state = 'ok'
                        WHERE id = %s""",
                     (now, now, doc.sha256, doc.text_sha256, sid),
                 )
@@ -243,7 +446,9 @@ def fetch_sources(
                 # last_sha256 keeps naming the document the current facts came from.
                 conn.execute(
                     """UPDATE sources SET last_fetched_at = %s,
-                                          last_text_sha256 = coalesce(last_text_sha256, %s)
+                                          last_text_sha256 = coalesce(last_text_sha256, %s),
+                                          consecutive_errors = 0, next_fetch_after = NULL,
+                                          fetch_state = 'ok'
                        WHERE id = %s""",
                     (now, doc.text_sha256, sid),
                 )
@@ -252,8 +457,42 @@ def fetch_sources(
     except BaseException:
         conn.rollback()
         raise
-    return FetchResult(
-        changed=changed, unchanged=unchanged, errors=errors, skipped=skipped, signals=signals
+    return FetchStageResult(
+        changed=changed,
+        unchanged=unchanged,
+        errors=errors,
+        skipped=skipped,
+        signals=signals,
+        disallowed=disallowed,
+        backed_off=backed_off,
+        blocked=blocked,
+        needs_render=needs_render,
+        requests=budget.requests,
+        budget_reached=budget_reached,
+    )
+
+
+def _document_exists(conn: Any, sha256: str | None) -> bool:
+    if sha256 is None:
+        return False
+    return (
+        conn.execute("SELECT 1 FROM raw_documents WHERE sha256 = %s", (sha256,)).fetchone()
+        is not None
+    )
+
+
+def _record_skip(
+    conn: Any, run_id: int, source_id: int, now: datetime, http_status: int | None
+) -> None:
+    """A source looked at tonight and not kept: robots.txt forbids it (no status),
+    or its page is a script shell (the status it answered with)."""
+    conn.execute(
+        """INSERT INTO source_fetches (run_id, source_id, fetched_at, outcome, http_status)
+           VALUES (%s, %s, %s, 'skipped', %s)
+           ON CONFLICT (run_id, source_id) DO UPDATE
+           SET fetched_at = EXCLUDED.fetched_at, outcome = 'skipped',
+               http_status = EXCLUDED.http_status, document_sha256 = NULL, error = NULL""",
+        (run_id, source_id, now, http_status),
     )
 
 

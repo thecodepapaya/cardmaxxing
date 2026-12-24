@@ -29,7 +29,7 @@ def test_retries_server_errors_then_succeeds(site, client):
 
 
 def test_honours_retry_after(site, client):
-    site.serve("/p", "ok", fail_first=[429], headers={"Retry-After": "7"})
+    site.serve("/p", "ok", fail_first=[503], headers={"Retry-After": "7"})
     f, sleeps = fetcher(client)
     f.get(site.url("/p"))
     assert sleeps == [7.0]
@@ -51,10 +51,11 @@ def test_client_errors_are_not_retried(site, client):
     assert len(site.requests) == 1
 
 
-def test_connection_failure_is_a_fetch_error(client):
-    f, _ = fetcher(client, retries=1)
-    with pytest.raises(FetchError, match="after 2 attempts"):
+def test_connection_failure_is_a_refusal_and_not_retried(client):
+    f, sleeps = fetcher(client, retries=3)
+    with pytest.raises(FetchError, match="connection failed: ") as e:
         f.get("http://127.0.0.1:1/")
+    assert e.value.refusal and e.value.http_status is None and sleeps == []
 
 
 def test_follows_redirects(site, client):
@@ -88,15 +89,15 @@ def test_oversized_body_rejected(site, client, monkeypatch):
         f.get(site.url("/big"))
 
 
-def test_mock_transport_timeout_retried():
+def test_timeout_is_a_refusal_and_not_retried():
     calls = []
 
     def handler(request):
         calls.append(1)
-        if len(calls) < 2:
-            raise httpx.ReadTimeout("slow", request=request)
-        return httpx.Response(200, content=b"fine")
+        raise httpx.ReadTimeout("slow", request=request)
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as c:
-        f, _ = fetcher(c)
-        assert f.get("http://example.test/").body == b"fine"
+        f, sleeps = fetcher(c, retries=3)
+        with pytest.raises(FetchError, match="timed out: ReadTimeout") as e:
+            f.get("http://example.test/")
+        assert e.value.refusal and len(calls) == 1 and sleeps == []
