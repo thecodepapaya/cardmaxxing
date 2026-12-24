@@ -60,24 +60,12 @@ class StructuralGenericFixturesTest {
         return "${wire(x.eventType)}|${x.rail?.let(::wire)}|${wire(x.fundingSource)}|$fields"
     }
 
-    private fun render(o: JsonObject?, without: Set<String> = emptySet()): String? {
+    private fun render(o: JsonObject?): String? {
         if (o == null) return null
-        val type = o["event_type"]!!.jsonPrimitive.content
-        if (type == "due_reminder" && "due_date" in without) return null
         val rail = o["rail"].takeIf { it != null && it !is JsonNull }?.jsonPrimitive?.content
-        val fields = o["fields"]!!.jsonObject.filter { it.key !in without }
-            .map { it.key to it.value.jsonPrimitive.content }.sortedBy { it.first }
-        return "$type|$rail|${o["funding_source"]!!.jsonPrimitive.content}|$fields"
+        val fields = o["fields"]!!.jsonObject.map { it.key to it.value.jsonPrimitive.content }.sortedBy { it.first }
+        return "${o["event_type"]!!.jsonPrimitive.content}|$rail|${o["funding_source"]!!.jsonPrimitive.content}|$fields"
     }
-
-    /**
-     * The guard checks a claimed date against [FieldConversion.COMMON_DATE_FORMATS]. While that list lacks the
-     * two formats of 8.6 with no separator (`05Nov26`, `05Nov2026`), the guard drops such a date, so the
-     * extractor leaves it out. Until the list has them, a case with such a date is compared without its dates.
-     */
-    private val guardReadsCompactDates = FieldConversion.COMMON_DATE_FORMATS.containsAll(listOf("ddMMMyy", "ddMMMyyyy"))
-    private val compactDate = Regex("""(?<![0-9A-Za-z])[0-9]{2}[A-Za-z]{3}[0-9]{2}(?:[0-9]{2})?(?![0-9A-Za-z])""")
-    private val dateFields = setOf("txn_date", "due_date", "statement_date")
 
     private fun wire(v: Enum<*>): String = v.name.lowercase()
 
@@ -85,21 +73,12 @@ class StructuralGenericFixturesTest {
     fun `every stored case gets exactly the expected answer`() {
         val all = cases().filter { it.stored }
         assertTrue(all.size > 400, "only ${all.size} stored cases")
-        var blocked = 0
         val wrong = all.mapNotNull { c ->
-            val got = extractor.extract(c.body, c.receivedAt, null)
-            var want = render(c.expected)
-            if (!guardReadsCompactDates && compactDate.containsMatchIn(c.body) && render(got) != want) {
-                // Each date field is checked on its own: one the guard can read must still be there.
-                val unread = c.expected?.get("fields")?.jsonObject?.keys.orEmpty()
-                    .filter { it in dateFields && got?.fields?.none { f -> f.name == it } != false }.toSet()
-                want = render(c.expected, without = unread)
-                blocked++
-            }
-            if (render(got) == want) null else "${c.id}\n  body: ${c.body}\n  want: $want\n  got:  ${render(got)}"
+            val got = render(extractor.extract(c.body, c.receivedAt, null))
+            val want = render(c.expected)
+            if (got == want) null else "${c.id}\n  body: ${c.body}\n  want: $want\n  got:  $got"
         }
-        println("generic fixtures: ${all.size - wrong.size - blocked} of ${all.size} stored cases agree exactly; " +
-            "$blocked agree but for a compact date the guard cannot read yet; ${wrong.size} disagree")
+        println("generic fixtures: ${all.size - wrong.size} of ${all.size} stored cases agree exactly")
         assertEquals(emptyList<String>(), wrong, "${wrong.size} of ${all.size} stored cases disagree")
     }
 

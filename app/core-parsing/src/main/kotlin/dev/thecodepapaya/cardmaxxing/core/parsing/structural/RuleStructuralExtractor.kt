@@ -114,6 +114,10 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
                 directions == setOf(Direction.IN) -> EventType.PAYMENT_RECEIVED
                 // "Refund of Rs 500 credited to your card": a refund, said twice.
                 Direction.OUT !in directions -> EventType.REFUND
+                // "Txn of Rs 500 reversed": the payment is named as a noun, and what happened is the reversal.
+                verbs.any { it.direction == Direction.REFUND && it.completed } &&
+                    verbs.filter { it.direction == Direction.OUT }.all { PAYMENT_NOUN.matchesAt(sentence, it.range.first) } ->
+                    EventType.REFUND
                 else -> return null
             }
 
@@ -382,6 +386,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
         private val SAVINGS = Regex(
             """\bsavings?\b|\bcurrent\b(?! (?:bal|balance|outstanding|o/s|dues?|limit|lmt|statement|bill|month|cycle)\b)""",
         )
+        private val PAYMENT_NOUN = Regex("""(?:txn|transaction|purchase) of\b""")
         private val UPI = Regex("""\bupi\b""")
         private val TRANSFER = Regex("""\b(?:neft|imps|rtgs)\b""")
         private val ATM = Regex("""\batm\b|\bcash withdrawal\b""")
@@ -397,6 +402,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
         private val COMMON_STOPS = listOf(
             " on ", " ref", " upi", " avl", " bal", " not you", " via ", " using ", " through ", " thru ", " vide ",
             " rrn", " utr", " txn", "(", ",", ";", ":", " - ",
+            " reversed", " refunded", " has ", " is ", " was ",
         )
         private val PAYEE_STOPS = COMMON_STOPS + listOf(" from ", " by ")
         private val PAYER_STOPS = COMMON_STOPS + listOf(" to ", " in ", " at ", " for ")

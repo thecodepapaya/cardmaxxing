@@ -186,9 +186,45 @@ class RuleStructuralExtractorTest {
     }
 
     @Test
+    fun `a payment named as a noun beside reversed or refunded is a refund`() {
+        for (text in listOf(
+            "Txn of Rs.125 on credit card XX4321 reversed.",
+            "Transaction of Rs.125 on credit card XX4321 has been reversed.",
+            "Purchase of Rs.125 on credit card XX4321 at ACME STORE refunded.",
+            "Your txn of Rs.125 on credit card XX4321 at ACME STORE was reversed on 05-11-26.",
+            "Txn of Rs.125 on credit card XX4321 reversed and credited.",
+        )) {
+            val x = answered(text)
+            assertEquals(EventType.REFUND, x.eventType, text)
+            assertEquals("12500", x.value("amount"), text)
+            assertEquals(Rail.CARD, x.rail, text)
+        }
+        assertEquals("ACME STORE", answered("Purchase of Rs.125 on credit card XX4321 at ACME STORE refunded.").value("merchant"))
+        assertEquals("2026-11-05", answered("Your txn of Rs.125 on credit card XX4321 was reversed on 05-11-26.").value("txn_date"))
+        // Look-alikes: nothing came back, or not yet, or the out word is a verb, or only the noun "refund".
+        for (text in listOf(
+            "Txn of Rs.125 on credit card XX4321 at ACME STORE declined.",
+            "Txn of Rs.125 on credit card XX4321 will be reversed.",
+            "Txn of Rs.125 on credit card XX4321 will be reversed in 5 days.",
+            "Transaction of Rs.125 on credit card XX4321 failed. Amount will be refunded.",
+            "Txn of Rs.125 on credit card XX4321 is to be refunded.",
+            "Reversal of txn of Rs.125 on credit card XX4321 initiated.",
+            "Rs.125 debited from A/c XX5566 reversed.",
+            "Rs.125 paid for purchase of goods refunded to A/c XX5566.",
+            "Refund for txn of Rs.125 on credit card XX4321.",
+            "Purchase of Rs.125 on credit card XX4321.".replace("Purchase", "Reversal of purchase"),
+        )) {
+            assertNull(read(text), text)
+        }
+        // A plain purchase is still a spend.
+        assertEquals(EventType.SPEND, answered("Purchase of Rs.125 on credit card XX4321.").eventType)
+    }
+
+    @Test
     fun `two directions, no verb, or a verb in another sentence is null`() {
         assertNull(read("Rs.125 debited from A/c XX5566 and credited to TEST USER."))
-        assertNull(read("Txn of Rs.125 on credit card XX4321 reversed."))
+        assertNull(read("Rs.125 spent on credit card XX4321 reversed."))
+        assertNull(read("Rs.125 debited from A/c XX5566 and refunded."))
         assertNull(read("Rs.125 on credit card XX4321 at ACME STORE."))
         assertNull(read("Alert for credit card XX4321: Rs.125 at ACME STORE. Amount was debited."))
         // "refund" alone names a direction but does not say it happened.
@@ -371,7 +407,7 @@ class RuleStructuralExtractorTest {
     // ------------------------------------------------------------------------------------- date and time
 
     @Test
-    fun `every date format the guard also reads`() {
+    fun `every date format of the list`() {
         val formats = mapOf(
             "dd-MM-yy" to "05-11-26", "dd-MM-yyyy" to "05-11-2026", "dd/MM/yy" to "05/11/26", "dd/MM/yyyy" to "05/11/2026",
             "dd-MMM-yy" to "05-Nov-26", "dd-MMM-yyyy" to "05-NOV-2026", "dd MMM yyyy" to "05 Nov 2026", "dd MMM yy" to "05 Nov 26",
@@ -382,14 +418,11 @@ class RuleStructuralExtractorTest {
         for ((format, written) in formats) {
             val x = answered("Rs.50 spent on credit card XX4321 at ACME STORE on $written.")
             assertEquals("ACME STORE", x.value("merchant"), format)
-            // The guard, not the extractor, has the last word on a date (see the fixture test for the two it lacks).
-            if (format in FieldConversion.COMMON_DATE_FORMATS) {
-                assertEquals("2026-11-05", x.value("txn_date"), format)
-                assertEquals(written, x.raw("txn_date"), format)
-            } else {
-                assertNull(x.value("txn_date"), "$format is now read by the guard: expect the date here")
-            }
+            assertEquals("2026-11-05", x.value("txn_date"), format)
+            assertEquals(written, x.raw("txn_date"), format)
         }
+        // The guard reads every one of them, so none is dropped on the way to an event.
+        assertTrue(FieldConversion.COMMON_DATE_FORMATS.containsAll(RuleStructuralExtractor.DATE_FORMATS))
     }
 
     @Test
