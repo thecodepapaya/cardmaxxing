@@ -5,6 +5,8 @@ import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsIds
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
+import java.time.Clock
+import java.time.Duration
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -22,10 +24,12 @@ import kotlinx.coroutines.withContext
  * work. Running it again later is the catch-up for anything the receiver missed; a message already stored has the
  * same RawSmsId and is skipped by the pipeline.
  *
- * Nothing is lost when a message fails, for example because the disk is full: the lowest failed row is saved with the
- * number of attempts ([BackfillCursorStore.failedRow]) and the next run starts again from it. After [MAX_ATTEMPTS]
- * the row is given up, so one bad message cannot hold the import back for ever; it is then counted in
- * [BackfillStats.missed]. A run that leaves a failed row behind is not finished.
+ * Nothing is lost when a message fails, for example because the disk is full: its row joins a list of waiting rows
+ * ([BackfillCursorStore.failedRows]) that later runs try again, the least recently tried first. A failed try counts as
+ * an attempt only when the same run also stored something, and once per [ATTEMPT_SPACING] at most, so an outage gives up
+ * nothing. After [MAX_ATTEMPTS] counted attempts the row is given up and counted in [BackfillStats.missed]. A run stops
+ * after [MAX_FAILURES_IN_A_ROW] failures with nothing stored in between, and before a failing row that no longer fits on
+ * the list ([MAX_WAITING]). A run that leaves rows waiting is not finished.
  */
 class InboxBackfill(
     private val reader: InboxReader,
@@ -38,6 +42,7 @@ class InboxBackfill(
     private val batchSize: Int = DEFAULT_BATCH,
     /** Shared with [SmsIngestion] and [SmsBacklogProcessor], so no two runs work on one message at once. */
     private val inFlight: InFlightIds = InFlightIds(),
+    private val clock: Clock = Clock.systemUTC(),
 ) {
     init {
         require(batchSize > 0)
@@ -60,8 +65,8 @@ class InboxBackfill(
      * A message another run is working on is waited for, not passed over: the cursor would move past it for good, and
      * that run may fail before it stores anything. Afterwards the pipeline skips it when it was stored.
      *
-     * A message the pipeline throws on is counted in [BackfillStats.failed] and the run goes on with the next one. The
-     * next run starts again from the first such row (see the class comment). Only the exception type is logged.
+     * A message the pipeline throws on waits for a later run ([BackfillStats.failed]) and this one goes on with the next
+     * (see the class comment). Only the exception type is logged.
      */
     suspend fun run(shouldStop: () -> Boolean = { false }, onBatch: suspend (BackfillStats) -> Unit = {}): BackfillStats? =
         oneRun.withLock { runLocked(shouldStop, onBatch) }
@@ -72,90 +77,161 @@ class InboxBackfill(
         val rescan = if (prior == null) cursor.lastRowId() > 0 else !prior.containsAll(keys)
         if (rescan) {
             cursor.setLastRowId(0)
-            cursor.setFailedRow(null)
+            cursor.setFailedRows(emptyList())
             // Parsed and queued totals stay right (re-read rows that were stored are not counted again); the rest
             // are recounted by the rescan.
             cursor.setStats(cursor.stats().copy(read = 0, accepted = 0, failed = 0, missed = 0, finished = false))
         }
         if (prior != keys) cursor.setSenderKeys(keys)
+        return Run(shouldStop, onBatch).toEnd()
+    }
 
-        // The row to retry, and the lowest one that failed in this run. Every waiting row is at or after the former.
-        val retry = cursor.failedRow()
-        var firstFailed: FailedRow? = null
-        if (retry != null) {
-            cursor.setLastRowId(minOf(cursor.lastRowId(), retry.rowId - 1))
-            cursor.setStats(cursor.stats().copy(failed = 0, finished = false))
+    /** One run: rows after the cursor first, then the rows that were already waiting. */
+    private inner class Run(private val shouldStop: () -> Boolean, private val onBatch: suspend (BackfillStats) -> Unit) {
+        /** Rows waiting for another try, least recently tried first. */
+        private val waiting = LinkedHashMap<Long, FailedRow>().apply { cursor.failedRows().forEach { put(it.rowId, it) } }
+        private val failedNow = LinkedHashSet<Long>()
+        private var failuresInARow = 0
+        private var total = BackfillStats()
+
+        /** Counts since the last [save]. */
+        private var delta = BackfillStats()
+
+        private fun stop() = failuresInARow >= MAX_FAILURES_IN_A_ROW || shouldStop()
+
+        suspend fun toEnd(): BackfillStats {
+            val retries = waiting.keys.toList()
+            if (retries.isNotEmpty()) cursor.setStats(cursor.stats().copy(failed = retries.size, finished = false))
+            val readAll = readNew()
+            retry(retries)
+            val missed = countAttempts()
+            cursor.setFailedRows(waiting.values.toList())
+            val saved = cursor.stats()
+            val finished = readAll && waiting.isEmpty()
+            cursor.setStats(
+                saved.copy(failed = waiting.size, missed = saved.missed + missed, finished = if (readAll) finished else saved.finished),
+            )
+            return total.copy(failed = waiting.size, missed = missed, finished = finished)
         }
 
-        var run = BackfillStats()
-        while (!shouldStop()) {
-            val batch = reader.readBatch(cursor.lastRowId(), batchSize)
-            if (batch.isEmpty()) {
-                // Also clears a row that is no longer in the inbox.
-                cursor.setFailedRow(firstFailed)
-                run = run.copy(finished = firstFailed == null)
-                cursor.setStats(cursor.stats().copy(finished = firstFailed == null))
-                break
-            }
-            var delta = BackfillStats()
-            var lastHandled: Long? = null
-            withContext(DeferSlowStages) {
-                for (m in batch) {
-                    if (shouldStop()) break
-                    val accepted = senderFilter.accept(m.sms.senderHeader) != null
-                    val id = if (accepted) {
-                        senderFilter.normalise(m.sms.senderHeader)?.let { RawSmsIds.of(it, m.sms.receivedAt, m.sms.body) }
-                    } else null
-                    // Told to stop while waiting: the cursor stays before this message.
-                    if (id != null && !inFlight.acquire(id, shouldStop)) break
-                    delta = delta.copy(read = delta.read + 1)
-                    if (accepted) {
-                        delta = delta.copy(accepted = delta.accepted + 1)
-                        val outcome = try {
-                            pipeline.process(m.sms, ParseMode.BACKFILL)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            Log.w(TAG, "backfill message failed: ${e.javaClass.simpleName}")
-                            val attempts = (if (retry?.rowId == m.rowId) retry.attempts else 0) + 1
-                            if (attempts >= MAX_ATTEMPTS) {
-                                delta = delta.copy(missed = delta.missed + 1)
-                            } else {
-                                delta = delta.copy(failed = delta.failed + 1)
-                                if (firstFailed == null) firstFailed = FailedRow(m.rowId, attempts)
-                            }
-                            null
-                        } finally {
-                            if (id != null) inFlight.release(id)
-                        }
-                        when (outcome) {
-                            is ParseOutcome.Parsed -> delta = delta.copy(parsed = delta.parsed + 1)
-                            is ParseOutcome.Queued -> delta = delta.copy(queued = delta.queued + 1)
-                            is ParseOutcome.Ignored, null -> Unit
-                        }
+        /** True when the inbox was read to its end. */
+        private suspend fun readNew(): Boolean {
+            var goOn = true
+            while (goOn && !stop()) {
+                val batch = reader.readBatch(cursor.lastRowId(), batchSize)
+                if (batch.isEmpty()) return true
+                var lastHandled: Long? = null
+                withContext(DeferSlowStages) {
+                    for (m in batch) {
+                        if (stop()) break
+                        goOn = handle(m)
+                        if (!goOn) break
+                        lastHandled = m.rowId
                     }
-                    lastHandled = m.rowId
+                }
+                save(lastHandled)
+            }
+            return false
+        }
+
+        private suspend fun retry(rowIds: List<Long>) {
+            for (chunk in rowIds.chunked(batchSize)) {
+                if (stop()) return
+                withContext(DeferSlowStages) {
+                    for (rowId in chunk) {
+                        if (stop()) break
+                        val m = reader.readBatch(rowId - 1, 1).firstOrNull()?.takeIf { it.rowId == rowId }
+                        // Null: no longer in the inbox.
+                        if (m == null) waiting.remove(rowId) else if (!handle(m)) break
+                    }
+                }
+                save(lastHandled = null)
+            }
+        }
+
+        /** False when the run must stop before [m]: told to stop while waiting for it, or it failed and the list is full. */
+        private suspend fun handle(m: InboxMessage): Boolean {
+            val accepted = senderFilter.accept(m.sms.senderHeader) != null
+            if (accepted) {
+                val id = senderFilter.normalise(m.sms.senderHeader)?.let { RawSmsIds.of(it, m.sms.receivedAt, m.sms.body) }
+                if (id != null && !inFlight.acquire(id, shouldStop)) return false
+                val outcome = try {
+                    pipeline.process(m.sms, ParseMode.BACKFILL)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "backfill message failed: ${e.javaClass.simpleName}")
+                    null
+                } finally {
+                    if (id != null) inFlight.release(id)
+                }
+                if (outcome == null) {
+                    failuresInARow++
+                    if (m.rowId !in waiting && waiting.size >= MAX_WAITING) return false
+                    // Moved to the end: the others get their turn first next time.
+                    waiting[m.rowId] = waiting.remove(m.rowId) ?: FailedRow(m.rowId, attempts = 0, lastAttemptAt = null)
+                    failedNow += m.rowId
+                }
+                when (outcome) {
+                    is ParseOutcome.Parsed -> delta = delta.copy(parsed = delta.parsed + 1)
+                    is ParseOutcome.Queued -> delta = delta.copy(queued = delta.queued + 1)
+                    is ParseOutcome.Ignored, null -> Unit
+                }
+                if (outcome.changesLedger()) failuresInARow = 0
+                delta = delta.copy(accepted = delta.accepted + 1)
+                if (outcome != null) waiting.remove(m.rowId)
+            } else {
+                waiting.remove(m.rowId)
+            }
+            delta = delta.copy(read = delta.read + 1)
+            return true
+        }
+
+        private suspend fun save(lastHandled: Long?) {
+            if (delta.stored > 0) derived.refresh()
+            // The waiting rows first: a process killed between the two writes must not have moved past one.
+            cursor.setFailedRows(waiting.values.toList())
+            lastHandled?.let(cursor::setLastRowId)
+            val saved = (cursor.stats() + delta).copy(failed = waiting.size, finished = false)
+            cursor.setStats(saved)
+            total += delta
+            delta = BackfillStats()
+            onBatch(saved)
+        }
+
+        /** Counts this run's failures as attempts if it proved that storing works. Returns how many rows were given up. */
+        private fun countAttempts(): Int {
+            if (total.stored == 0) return 0
+            val now = clock.instant()
+            var givenUp = 0
+            for (rowId in failedNow) {
+                val row = waiting[rowId] ?: continue
+                if (row.lastAttemptAt != null && now.isBefore(row.lastAttemptAt.plus(ATTEMPT_SPACING))) continue
+                if (row.attempts + 1 >= MAX_ATTEMPTS) {
+                    waiting.remove(rowId)
+                    givenUp++
+                } else {
+                    waiting[rowId] = row.copy(attempts = row.attempts + 1, lastAttemptAt = now)
                 }
             }
-            if (delta.parsed + delta.queued > 0) derived.refresh()
-            lastHandled?.let {
-                // The failed row first: a process killed between the two writes must not have moved past it.
-                cursor.setFailedRow(firstFailed)
-                cursor.setLastRowId(it)
-            }
-            val total = (cursor.stats() + delta).copy(finished = false)
-            cursor.setStats(total)
-            run += delta
-            onBatch(total)
+            return givenUp
         }
-        return run
     }
 
     companion object {
         const val DEFAULT_BATCH = 200
 
-        /** Runs that try a failing row before it is given up. */
+        /** Counted attempts before a failing row is given up. */
         const val MAX_ATTEMPTS = 3
+
+        /** At most one attempt per row is counted in this time. */
+        val ATTEMPT_SPACING: Duration = Duration.ofHours(24)
+
+        /** Failures with nothing stored in between that end a run: storing does not work now. */
+        const val MAX_FAILURES_IN_A_ROW = 10
+
+        /** Failed rows remembered at once. */
+        const val MAX_WAITING = 100
         private const val TAG = "InboxBackfill"
     }
 }

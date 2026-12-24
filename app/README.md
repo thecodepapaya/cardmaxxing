@@ -72,7 +72,7 @@ With the signing files in place, run the `assembleRelease` command under [`ccCat
 | `apk/release/cardmaxxing-0.1.0-x86_64.apk` | emulators, Chromebooks | base × 10 + 4 |
 | `bundle/release/app-release.aab` | Play Store upload; cannot be installed directly | base × 10 |
 
-- **Two runs, not one.** `assembleRelease` and `bundleRelease` must be separate Gradle commands: the Android plugin cannot build a bundle with shrunk resources next to several APKs. Asking for both at once fails with a message that says so.
+- **Two runs, not one.** `assembleRelease` and `bundleRelease` must be separate Gradle commands: the Android plugin cannot build a bundle with shrunk resources next to several APKs. Asking for both at once fails with a message that says so. The check looks at the tasks that will run, so abbreviated names (`:app:aR`) are caught too; ask for the bundle by its full name, `bundleRelease`.
 - **Version codes.** "Base" is `versionCode` in `app/build.gradle.kts`. A phone can move from the universal APK to its own ABI's, but not back within the same version (Android refuses a lower code). Any APK of the next version updates all of them.
 - The checks below (signing, URL, token, catalog keys) run once for all APKs, and again for the bundle.
 - Debug builds are not split: always the one `app/build/outputs/apk/debug/app-debug.apk`, with the plain `versionCode`.

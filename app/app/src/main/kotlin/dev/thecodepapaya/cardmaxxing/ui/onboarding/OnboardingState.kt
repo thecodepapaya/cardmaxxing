@@ -170,6 +170,8 @@ data class OnboardingUiState(
     /** Cards found so far, at most [OnboardingPresenter.MAX_CARDS]; [moreCards] says how many are not listed. */
     val cards: List<FoundCard> = emptyList(),
     val moreCards: String? = null,
+    /** The app's data could not be read; "Try again" reads it afresh. */
+    val loadFailed: Boolean = false,
 )
 
 object OnboardingPresenter {
@@ -253,6 +255,7 @@ object OnboardingPresenter {
      * then counts as failed, with a retry. Its text is never shown.
      * @param found what has turned up in the user's messages so far.
      * @param batteryLow the phone's battery is low: past messages are not read until it is charged.
+     * @param loadFailed the app's data could not be read, so [progress] and [found] are not known. The intro needs neither.
      */
     fun build(
         permission: PermissionStatus,
@@ -260,6 +263,7 @@ object OnboardingPresenter {
         syncError: String? = null,
         found: Found = Found(),
         batteryLow: Boolean = false,
+        loadFailed: Boolean = false,
     ): OnboardingUiState {
         fun download(installed: Boolean?) = ProgressStep(
             when {
@@ -284,11 +288,23 @@ object OnboardingPresenter {
         val canFinish = catalog.state == StepState.DONE && formats.state == StepState.DONE && historySettled
         val steps = listOf(catalog, formats, history)
 
-        return when (permission) {
+        val state = when (permission) {
             PermissionStatus.GRANTED, PermissionStatus.RECEIVE_ONLY -> setupState(permission, steps, canFinish, progress, found, batteryLow)
             else -> introState(permission, steps, canFinish)
         }
+        return when {
+            !loadFailed -> state
+            state.phase == OnboardingPhase.Setup -> state.copy(title = "Almost there", inbox = loadError, loadFailed = true)
+            else -> state.copy(loadFailed = true)
+        }
     }
+
+    private val loadError = InboxUi(
+        InboxKind.Failed,
+        title = "Couldn't open your spending",
+        body = "Your messages are safe. Give it another try.",
+        action = ActionUi("Try again", OnboardingAction.Retry),
+    )
 
     private fun introState(permission: PermissionStatus, steps: List<ProgressStep>, canFinish: Boolean): OnboardingUiState {
         val notice = when (permission) {

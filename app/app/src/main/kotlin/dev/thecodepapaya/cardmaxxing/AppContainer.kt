@@ -42,7 +42,7 @@ import kotlinx.coroutines.SupervisorJob
  * [CardMaxxingApplication]. Everything is created lazily so the encrypted database is opened only when first used;
  * the application warms the SMS graph on a background thread at start-up.
  */
-class AppContainer(context: Context) {
+class AppContainer(context: Context, openDatabase: (Context) -> AppDatabase = { DatabaseFactory.open(it) }) {
     val appContext: Context = context.applicationContext
 
     /** Application-lifetime scope for work that must outlive a screen. */
@@ -50,7 +50,7 @@ class AppContainer(context: Context) {
 
     val clock: Clock = Clock.systemUTC()
 
-    val database: AppDatabase by lazy { DatabaseFactory.open(appContext) }
+    val database: AppDatabase by lazy { openDatabase(appContext) }
 
     val data: DataModule by lazy { DataModule(database) }
 
@@ -92,9 +92,14 @@ class AppContainer(context: Context) {
 
     /**
      * Null when the build is misconfigured (for example a release build without a token or catalog key): sync and
-     * backend templating are then off, and everything local keeps working.
+     * backend templating are then off for good, and everything local keeps working. Also null while the encrypted
+     * database does not open; the next use tries again.
      */
-    val net: NetGraph? by lazy {
+    val net: NetGraph? get() = netGraph.getOrNull()?.getOrNull()
+
+    /** The inner result is the build's configuration, which cannot change; only opening [data] is tried again. */
+    private val netGraph = KeptOnSuccess(TAG, "network sync") {
+        val opened = data
         if (BuildConfig.DEBUG) Log.i(TAG, "API target ${BuildConfig.API_TARGET}: ${BuildConfig.API_BASE_URL}")
         runCatching {
             NetGraph(
@@ -104,48 +109,52 @@ class AppContainer(context: Context) {
                     catalogKeys = BuildConfig.CATALOG_KEYS,
                     debug = BuildConfig.DEBUG,
                 ),
-                catalogStore = RepositoryCatalogStore(data),
-                templateStore = RepositoryTemplateStore(data),
-                syncState = RepositorySyncStateStore(data),
+                catalogStore = RepositoryCatalogStore(opened),
+                templateStore = RepositoryTemplateStore(opened),
+                syncState = RepositorySyncStateStore(opened),
                 // D54: new or changed templates re-run over unparsed and queued messages.
                 onTemplatesChanged = { SmsWork.enqueueReparse(appContext) },
                 clock = clock,
             )
-        }.onFailure { Log.e(TAG, "network sync disabled: ${it.javaClass.simpleName}") }.getOrNull()
+        }.onFailure { Log.e(TAG, "network sync disabled: ${it.javaClass.simpleName}") }
     }
 
     val templateBackend: TemplateBackend get() = net?.templateBackend ?: OfflineTemplateBackend
 
     // ------------------------------------------------------------------ sms package
 
-    private val smsModule: SmsModule? by lazy {
-        runCatching {
-            SmsModule(
-                context = appContext,
-                data = data,
-                engine = templateEngine,
-                detector = detector,
-                llm = geminiNano,
-                guard = guard,
-                scrubber = scrubber,
-                consent = consent,
-                backend = templateBackend,
-                factory = eventFactory,
-                installedCatalogVersion = { data.syncState.catalogVersion() },
-                loadSenders = {
-                    // Corrections must be in memory before the pipeline categorises anything.
-                    categoryOverrides.load()
-                    activeCatalog()?.also(merchants::update)?.senders
-                },
-                clock = clock,
-                // D54: a template the backend wrote for one message re-runs over the other waiting messages too.
-                onDirectTemplateStored = { SmsWork.enqueueReparse(appContext) },
-            )
-        }.onFailure { Log.e(TAG, "SMS processing unavailable: ${it.javaClass.simpleName}") }.getOrNull()
+    /** Asks for [templateBackend] on every call: it may be [OfflineTemplateBackend] only until the database opens. */
+    private val currentBackend = object : TemplateBackend {
+        override suspend fun requestTemplate(request: TemplateRequest) = templateBackend.requestTemplate(request)
+        override suspend fun fetchTemplates(sinceVersion: Long) = templateBackend.fetchTemplates(sinceVersion)
     }
 
-    /** SMS ingestion graph. Null only if the encrypted database could not be opened. */
-    val sms: SmsModule? get() = smsModule
+    private val smsModule = KeptOnSuccess(TAG, "SMS processing") {
+        SmsModule(
+            context = appContext,
+            data = data,
+            engine = templateEngine,
+            detector = detector,
+            llm = geminiNano,
+            guard = guard,
+            scrubber = scrubber,
+            consent = consent,
+            backend = currentBackend,
+            factory = eventFactory,
+            installedCatalogVersion = { data.syncState.catalogVersion() },
+            loadSenders = {
+                // Corrections must be in memory before the pipeline categorises anything.
+                categoryOverrides.load()
+                activeCatalog()?.also(merchants::update)?.senders
+            },
+            clock = clock,
+            // D54: a template the backend wrote for one message re-runs over the other waiting messages too.
+            onDirectTemplateStored = { SmsWork.enqueueReparse(appContext) },
+        )
+    }
+
+    /** SMS ingestion graph. Null while the encrypted database does not open; the next use tries again. */
+    val sms: SmsModule? get() = smsModule.getOrNull()
 
     /** The active, verified catalog snapshot, decoded; null when none is installed or it does not decode. */
     suspend fun activeCatalog(): CatalogSnapshot? {
@@ -155,6 +164,22 @@ class AppContainer(context: Context) {
 
     private companion object {
         const val TAG = "AppContainer"
+    }
+}
+
+/**
+ * A value built on first use and then kept. When [create] fails, the exception's type is logged, the caller gets null and
+ * the next call tries again, so one failed database open does not switch a feature off for the life of the process.
+ */
+internal class KeptOnSuccess<T : Any>(private val tag: String, private val what: String, private val create: () -> T) {
+    @Volatile
+    private var value: T? = null
+
+    fun getOrNull(): T? = value ?: synchronized(this) {
+        value ?: runCatching(create)
+            .onSuccess { value = it }
+            .onFailure { Log.e(tag, "$what unavailable: ${it.javaClass.simpleName}") }
+            .getOrNull()
     }
 }
 

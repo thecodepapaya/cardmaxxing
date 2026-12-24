@@ -5,8 +5,14 @@ import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import dev.thecodepapaya.cardmaxxing.ui.source.BackfillProgress
 import dev.thecodepapaya.cardmaxxing.ui.source.SetupProgress
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
+import dev.thecodepapaya.cardmaxxing.ui.source.UiSource
+import dev.thecodepapaya.cardmaxxing.core.model.Event
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -73,6 +79,31 @@ class OnboardingViewModelTest {
         vm.retry()
         assertEquals(2, source.actions.count { it == "backfill" })
         assertTrue(source.actions.none { it == "sync" })
+    }
+
+    @Test fun aFailedReadShowsTryAgainOnSetupAndRetryRecovers() = runTest(dispatcher) {
+        var failing = true
+        val flaky = object : UiSource by source {
+            override val events: Flow<List<Event>> = flow {
+                if (failing) throw IOException("database unavailable")
+                emitAll(source.events)
+            }
+        }
+        val vm = OnboardingViewModel(UiEnv(flaky, env.clock))
+        backgroundScope.launch(dispatcher) { vm.state.collect {} }
+        assertEquals("the intro needs no data", OnboardingPhase.Intro, vm.state.value.phase)
+
+        vm.onPermission(PermissionStatus.GRANTED)
+        assertEquals(OnboardingPhase.Setup, vm.state.value.phase)
+        assertEquals(InboxKind.Failed, vm.state.value.inbox.kind)
+        assertEquals(OnboardingAction.Retry, vm.state.value.inbox.action?.action)
+        assertEquals(OnboardingAction.Finish, vm.state.value.primary.action)
+
+        failing = false
+        vm.retry()
+        assertFalse(vm.state.value.loadFailed)
+        assertEquals(InboxKind.Running, vm.state.value.inbox.kind)
+        assertTrue("only the read is repeated", source.actions.none { it == "sync" })
     }
 
     @Test fun finishingTwiceLeavesOnboardingOnce() = runTest(dispatcher) {

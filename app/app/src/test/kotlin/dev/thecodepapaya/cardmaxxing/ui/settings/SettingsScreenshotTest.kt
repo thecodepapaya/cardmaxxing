@@ -46,6 +46,11 @@ class SettingsScreenshotTest : ScreenshotTest() {
 
     @Test fun loading() = captureVariants("settings_loading") { SettingsScreen(s.loading) }
 
+    @Test fun error() = captureVariants("settings_error") { SettingsScreen(s.error) }
+
+    @Config(qualifiers = TALL)
+    @Test fun missed() = captureVariants("settings_missed", heightDp = 2200) { SettingsScreen(s.missed) }
+
     @Config(qualifiers = TALL)
     @Test fun basic() = captureVariants("settings_basic", heightDp = 2200) { SettingsScreen(s.basic) }
 

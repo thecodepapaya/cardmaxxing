@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
 import androidx.work.Data
+import androidx.work.ListenableWorker
 import androidx.work.WorkInfo
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultUpiDeduplicator
@@ -15,6 +16,11 @@ import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
 import dev.thecodepapaya.cardmaxxing.ui.source.AndroidUiHooks.Companion.toProgress
 import dev.thecodepapaya.cardmaxxing.ui.source.BackfillProgress
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
@@ -47,9 +53,15 @@ class InboxBackfillTest {
     }
 
     private var keys: Set<String>? = ACCEPTED_KEYS
+    private var now: Instant = T0
+    private val clock = object : Clock() {
+        override fun instant(): Instant = now
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+        override fun withZone(zone: ZoneId): Clock = this
+    }
 
     private fun backfill(batch: Int = 2, filter: SenderFilter = senderFilter()) =
-        InboxBackfill(inbox, filter, pipeline, cursor, derived, { keys }, batch)
+        InboxBackfill(inbox, filter, pipeline, cursor, derived, { keys }, batch, clock = clock)
 
     @Test
     fun `only registered senders reach the pipeline, in backfill mode with slow stages deferred`() = runTest {
@@ -117,7 +129,7 @@ class InboxBackfillTest {
         assertEquals(1, run.failed)
         assertFalse(run.finished)
         assertFalse(cursor.saved.finished)
-        assertEquals(FailedRow(8, 1), cursor.failed)
+        assertEquals(listOf(FailedRow(8, 0, null)), cursor.failed)
         assertEquals(12L, cursor.row)
         assertEquals(1, cursor.saved.failed)
         assertEquals(listOf(MATCHING_BODY, UNMATCHED_BODY, "Rs 10.00 balance note"), pipeline.processed.map { it.first.body })
@@ -130,32 +142,51 @@ class InboxBackfillTest {
         val broken = backfill().run()!!
         assertEquals(3, broken.failed)
         assertFalse(broken.finished)
-        assertEquals(FailedRow(3, 1), cursor.failed)
+        assertEquals(listOf(3L, 8L, 12L).map { FailedRow(it, 0, null) }, cursor.failed)
 
         pipeline.processed.clear()
         pipeline.onProcess = healthy
         val run = backfill().run()!!
         assertEquals(listOf(MATCHING_BODY, UNMATCHED_BODY, "Rs 10.00 balance note"), pipeline.processed.map { it.first.body })
         assertTrue(run.finished)
-        assertNull(cursor.failed)
+        assertTrue(cursor.failed.isEmpty())
         assertEquals(0, cursor.saved.failed)
         assertEquals(1 to 1, cursor.saved.parsed to cursor.saved.queued)
         assertTrue(cursor.saved.finished)
     }
 
+    /** A message no other test row has, with its own text, so its own RawSmsId. */
+    private fun row(id: Long, text: String) = InboxMessage(id, incoming("$text $id"))
+
+    private fun later(hours: Long) { now = now.plus(Duration.ofHours(hours)) }
+
+    /** "good" rows are stored, "bad" ones throw. */
+    private fun healthy() {
+        pipeline.onProcess = { sms, _ -> if (sms.body.startsWith("bad")) error("bad row") else FakePipeline.parsed(RawSmsId(sms.body)) }
+    }
+
     @Test
-    fun `a row that keeps failing is given up after three runs and counted`() = runTest {
-        pipeline.onProcess = { sms, _ ->
-            if (sms.body == UNMATCHED_BODY) error("bad row") else ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT)
-        }
+    fun `a bad row is given up after three attempts a day apart, while later rows are imported`() = runTest {
+        healthy()
+        inbox.rows = listOf(row(1, "bad"), row(2, "good"))
         assertFalse(backfill().run()!!.finished)
+        assertEquals(listOf(FailedRow(1, 1, now)), cursor.failed)
+        assertEquals(2L, cursor.row)
+
+        later(25)
+        inbox.rows += row(3, "good")
         assertFalse(backfill().run()!!.finished)
-        assertEquals(FailedRow(8, 2), cursor.failed)
+        assertEquals(listOf(FailedRow(1, 2, now)), cursor.failed)
+        assertEquals(0, cursor.saved.missed)
+
+        later(25)
+        inbox.rows += row(4, "good")
         val third = backfill().run()!!
         assertTrue(third.finished)
         assertEquals(0 to 1, third.failed to third.missed)
-        assertNull(cursor.failed)
+        assertTrue(cursor.failed.isEmpty())
         assertEquals(0 to 1, cursor.saved.failed to cursor.saved.missed)
+        assertEquals(3, cursor.saved.parsed)
 
         pipeline.processed.clear()
         assertTrue(backfill().run()!!.finished)
@@ -164,15 +195,98 @@ class InboxBackfillTest {
     }
 
     @Test
-    fun `giving up one row goes back to the next failed one, not past it`() = runTest {
-        pipeline.onProcess = { _, _ -> error("still broken") }
-        repeat(3) { backfill().run() }
-        assertEquals(FailedRow(8, 1), cursor.failed)
-        assertEquals(1 to 2, cursor.saved.missed to cursor.saved.failed)
-        pipeline.processed.clear()
-        pipeline.onProcess = { _, _ -> ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT) }
+    fun `at most one attempt a day counts, and none in a run that stored nothing`() = runTest {
+        healthy()
+        inbox.rows = listOf(row(1, "bad"), row(2, "good"))
+        val first = now
+        backfill().run()
+        repeat(5) { n ->
+            later(1)
+            inbox.rows += row(3L + n, "good")
+            backfill().run()
+        }
+        assertEquals(listOf(FailedRow(1, 1, first)), cursor.failed)
+
+        // Nothing new to store: the row is tried but proves nothing. Messages that are only ignored prove nothing either.
+        repeat(5) { n ->
+            later(48)
+            pipeline.onProcess = { sms, _ -> if (sms.body.startsWith("bad")) error("bad") else ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT) }
+            inbox.rows += row(100L + n, "good")
+            backfill().run()
+        }
+        assertEquals(listOf(FailedRow(1, 1, first)), cursor.failed)
+        assertEquals(0, cursor.saved.missed)
+    }
+
+    @Test
+    fun `an outage loses none of twenty good messages, however many runs it lasts`() = runTest {
+        inbox.rows = (1L..20L).map { row(it, "good") }
+        pipeline.onProcess = { _, _ -> error("disk full") }
+        repeat(12) { n ->
+            pipeline.processed.clear()
+            assertFalse(backfill(batch = 7).run()!!.finished)
+            assertEquals("run $n stops early", InboxBackfill.MAX_FAILURES_IN_A_ROW, pipeline.processed.size)
+            later(if (n % 2 == 0) 0 else 30)
+        }
+        assertEquals(0, cursor.saved.missed)
+
+        healthy()
+        assertTrue(backfill(batch = 7).run()!!.finished)
+        assertEquals(20 to 0, cursor.saved.parsed to cursor.saved.missed)
+        assertTrue(cursor.saved.finished)
+    }
+
+    @Test
+    fun `several bad rows are counted side by side and given up together`() = runTest {
+        healthy()
+        inbox.rows = (1L..12L).map { row(it, if (it % 2 == 0L) "bad" else "good") }
+        repeat(3) { n ->
+            backfill().run()
+            later(25)
+            inbox.rows += row(20L + n, "good")
+        }
+        assertEquals(6, cursor.saved.missed)
+        assertTrue(cursor.failed.isEmpty())
+    }
+
+    @Test
+    fun `rows that always fail do not keep the ones behind them from being tried`() = runTest {
+        inbox.rows = (1L..12L).map { row(it, "bad") } + row(13, "good")
+        pipeline.onProcess = { _, _ -> error("disk full") }
+        repeat(2) { backfill().run() }
+        assertEquals(13, cursor.failed.size)
+        healthy()
+        repeat(2) { backfill().run() }
+        assertEquals(1, cursor.saved.parsed)
+        assertEquals((1L..12L).toSet(), cursor.failed.map { it.rowId }.toSet())
+    }
+
+    @Test
+    fun `a full list of waiting rows stops the import instead of moving past a failed one`() = runTest {
+        val count = InboxBackfill.MAX_WAITING + 25
+        inbox.rows = (1L..count.toLong()).map { row(it, "good") }
+        pipeline.onProcess = { _, _ -> error("disk full") }
+        repeat(20) { backfill().run() }
+        assertEquals(InboxBackfill.MAX_WAITING, cursor.failed.size)
+        assertEquals(InboxBackfill.MAX_WAITING.toLong(), cursor.row)
+        healthy()
         assertTrue(backfill().run()!!.finished)
-        assertEquals(listOf(UNMATCHED_BODY, "Rs 10.00 balance note"), pipeline.processed.map { it.first.body })
+        assertEquals(count, cursor.saved.parsed)
+    }
+
+    @Test
+    fun `the worker succeeds only when everything is read, retries three times, then fails`() {
+        val done = BackfillStats(read = 3, finished = true)
+        val waiting = BackfillStats(read = 3, failed = 3)
+        assertEquals(ListenableWorker.Result.success(done.toData()), InboxBackfillWorker.result(done, 0))
+        for (attempt in 0..2) assertEquals(ListenableWorker.Result.retry(), InboxBackfillWorker.result(waiting, attempt))
+        assertEquals(ListenableWorker.Result.failure(waiting.toData()), InboxBackfillWorker.result(waiting, 3))
+        // Stopped early and gave its rows up: nothing waits, but the inbox is not read.
+        assertEquals(ListenableWorker.Result.retry(), InboxBackfillWorker.result(BackfillStats(missed = 10), 0))
+
+        assertFalse("a batch would only repeat the failure", InboxBackfillWorker.needsBatch(waiting))
+        assertTrue(InboxBackfillWorker.needsBatch(waiting.copy(queued = 1)))
+        assertTrue(InboxBackfillWorker.needsBatch(done))
     }
 
     @Test
@@ -181,7 +295,7 @@ class InboxBackfillTest {
         backfill().run()
         var batches = 0
         pipeline.onProcess = { _, _ -> ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT) }
-        backfill(batch = 2).run(shouldStop = { batches >= 1 }, onBatch = { batches++ })
+        backfill(batch = 1).run(shouldStop = { batches >= 1 }, onBatch = { batches++ })
         assertFalse(cursor.saved.finished)
         pipeline.processed.clear()
         backfill().run()
@@ -192,9 +306,9 @@ class InboxBackfillTest {
     fun `a failed row deleted from the inbox does not hold up the import`() = runTest {
         cursor.keys = ACCEPTED_KEYS
         cursor.row = 20L
-        cursor.failed = FailedRow(15, 1)
+        cursor.failed = listOf(FailedRow(15, 1, null))
         assertTrue(backfill().run()!!.finished)
-        assertNull(cursor.failed)
+        assertTrue(cursor.failed.isEmpty())
     }
 
     @Test

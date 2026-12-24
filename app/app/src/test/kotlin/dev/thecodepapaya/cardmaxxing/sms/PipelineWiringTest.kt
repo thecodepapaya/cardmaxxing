@@ -157,6 +157,7 @@ class PipelineWiringTest {
         val mode = dev.thecodepapaya.cardmaxxing.core.ports.ParseMode.ON_ARRIVAL
         assertEquals(ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED), pipeline(refusing).process(incoming(MATCHING_BODY), mode))
         assertTrue(notifier.seen.isEmpty())
+        assertTrue("the card created for it is gone again", instruments.items.isEmpty())
         assertTrue(pipeline(raws).process(incoming(MATCHING_BODY), mode) is ParseOutcome.Parsed)
         assertEquals(instruments.items.values.toList(), notifier.seen)
     }

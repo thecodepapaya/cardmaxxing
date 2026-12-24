@@ -684,7 +684,8 @@ Theme.
 
 **Settings** (the layout of the Settings screen). Opened from Home, with a back button. Only what a cardholder would
 change, one card per group, in this order: Your messages (SMS access as it stands, opening Android's settings;
-"Messages we couldn't read" with a quiet count; "Your messages stay on this phone"), Bill dates (each credit
+"Messages we couldn't read" with a quiet count; when past messages were given up, a plain row that is not a button, "2 past messages
+are missing", "We couldn't read them, so some spending may be missing."; "Your messages stay on this phone"), Bill dates (each credit
 card's date in words with "Estimated" or "Set by you"; tap opens the bill date sheet, "What day does this bill arrive?"; with no credit card, "Your
 credit cards show here once you add them or we find them in your bank SMS."), Notifications (on or off,
 opening Android's settings), Appearance (Theme segmented control),
@@ -693,6 +694,7 @@ About (brand mark, app name and version; an "Update card info" row with when it 
 offline. We'll check when you're connected.", and after a failure the row says "Couldn't check. Tap to try again."; Open-source licences, a sheet with one
 disclosure row per bundled font whose OFL text, read from `assets/licenses/fonts/`, springs open). Say "Checked",
 never "Up to date": later checks may have failed unseen. A failure says what to do, never the cause.
+When the app's data can't be read, the whole screen is an `ErrorState`: "Couldn't open your settings", "Give it another try."
 In debug builds only, seven taps on the version row (snackbar "Diagnostics on"; kept until the app's process ends) add a
 "Diagnostics" disclosure at the bottom (`SettingsUiState.showDiagnostics`, P15):
 billing-cycle confidence (nowhere else, D23), versions and the on-device model. `AnimatedReveal` springs it open and
@@ -738,7 +740,9 @@ rises in, then the "No sign-up. No bank login." caption fades in (`ui/onboarding
    button "See my spending" (or "Open the app" when no spending was found). If some messages could not be read because of
    an error, it never says it is done: "Almost there" with "Couldn't get all your past spending" and "Try again". Messages
    given up after several tries are named under "You're all set": "We couldn't read 2 past messages, so some spending may
-   be missing." Notifications are an optional card here, with
+   be missing." If the app's own data can't be opened, the title is "Almost there" and the hero says "Couldn't open your
+   spending", "Your messages are safe. Give it another try." with "Try again"; the intro pages, which need no data, are not
+   affected and "Start now" still works. Notifications are an optional card here, with
    their reason.
 
 Onboarding runs outside `AppShell`, so `OnboardingScreen` provides `LocalContentColor` (`onBackground`) itself.
@@ -818,7 +822,8 @@ lit bar by bar), `titleLarge` title, one short sentence that says what will appe
 **Copy.** See "Voice and wording" at the top.
 
 **Error state** (`ErrorState`). A 56dp `MeterGlyph(MeterMood.Error)` that pops in (dim bars, the top one red: the
-meter that stopped short), plain title, one short sentence on what to do (or that nothing was lost), "Try again".
+meter that stopped short), plain title, one short sentence on what to do (or that nothing was lost), "Try again". Every screen that reads the
+app's data has one (onboarding shows it in its hero): a failed read never closes the app, and "Try again" reads afresh.
 
 **Skeleton** (`ScreenSkeleton`, `SkeletonRow`, `SkeletonLine`, `Modifier.skeleton()`). Every loading state. Shapes
 match the content they replace. No centred spinners; a spinner appears only inside a button or row that is working or a

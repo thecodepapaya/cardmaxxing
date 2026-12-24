@@ -18,7 +18,8 @@ import kotlinx.coroutines.sync.withLock
  * credit_card + card_last4 -> CREDIT_CARD, bank_account + card_last4 -> DEBIT_CARD, bank_account + account_suffix
  * -> BANK_ACCOUNT. Identity is (issuer, kind, digits). A new instrument starts unmapped (productId null). It is stored
  * before the parse, whose events refer to it; [notifier] prompts the user to map it to a catalog product only once a
- * parse about it is saved ([onSaved]), so a message the user skipped meanwhile announces nothing.
+ * parse about it is saved ([onSaved]), so a message the user skipped meanwhile announces nothing, and its card is
+ * removed again ([onRefused]).
  *
  * A message that names no card or account (many statement and reward SMS) resolves to the issuer's only active
  * instrument of a matching kind, if there is exactly one; otherwise null, and the message goes to review.
@@ -29,53 +30,66 @@ class StoreInstrumentResolver(
 ) : InstrumentResolver {
     private val mutex = Mutex()
 
-    /** Instruments created here that no saved parse has used yet. */
-    private val unannounced: MutableSet<InstrumentId> = ConcurrentHashMap.newKeySet()
+    /** Instruments created here that no saved parse has used yet, with how many parses that hold one are not done. */
+    private val unannounced = ConcurrentHashMap<InstrumentId, Int>()
 
     override fun onSaved(instrument: Instrument) {
-        if (unannounced.remove(instrument.id)) notifier.onDiscovered(instrument)
+        if (unannounced.remove(instrument.id) != null) notifier.onDiscovered(instrument)
+    }
+
+    override suspend fun onRefused(instrument: Instrument) = mutex.withLock {
+        val users = unannounced.computeIfPresent(instrument.id) { _, n -> n - 1 }
+        // Another message about the same card may be between resolve and its save, which needs the card.
+        if (users != null && users <= 0) {
+            store.deleteIfUnused(instrument.id)
+            unannounced.remove(instrument.id)
+        }
     }
 
     override suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument? =
         mutex.withLock {
-            val fields = extraction.fields
-            val kind = instrumentKindOf(extraction.fundingSource, fields)
-                ?: return@withLock soleInstrument(issuerId, extraction.fundingSource)
-            val digits = (if (kind == InstrumentKind.BANK_ACCOUNT) fields.accountSuffix else fields.cardLast4)
-                ?.takeIf { isValidDigits(kind, it) }
-                ?: return@withLock soleInstrument(issuerId, extraction.fundingSource)
-
-            val existing = store.find(issuerId, kind, digits)
-            if (existing != null) {
-                // Backfill can meet older messages after newer ones: keep the earliest sighting.
-                if (seenAt.isBefore(existing.discoveredAt) && existing.discoveredFrom != null) {
-                    store.save(existing.copy(discoveredAt = seenAt, discoveredFrom = from))
-                }
-                return@withLock existing
-            }
-
-            val created = Instrument(
-                id = idFor(issuerId, kind, digits),
-                kind = kind,
-                issuerId = issuerId,
-                last4 = digits,
-                productId = null,
-                nickname = null,
-                discoveredAt = seenAt,
-                discoveredFrom = from,
-                cardSince = null,
-                statementDayOverride = null,
-                archived = false,
-            )
-            try {
-                store.insert(created)
-            } catch (e: Exception) {
-                // Another writer (for example the receiver while a backfill runs) inserted it first.
-                return@withLock store.find(issuerId, kind, digits) ?: throw e
-            }
-            unannounced += created.id
-            created
+            find(issuerId, extraction, seenAt, from)?.also { found -> unannounced.computeIfPresent(found.id) { _, n -> n + 1 } }
         }
+
+    private suspend fun find(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument? {
+        val fields = extraction.fields
+        val kind = instrumentKindOf(extraction.fundingSource, fields)
+            ?: return soleInstrument(issuerId, extraction.fundingSource)
+        val digits = (if (kind == InstrumentKind.BANK_ACCOUNT) fields.accountSuffix else fields.cardLast4)
+            ?.takeIf { isValidDigits(kind, it) }
+            ?: return soleInstrument(issuerId, extraction.fundingSource)
+
+        val existing = store.find(issuerId, kind, digits)
+        if (existing != null) {
+            // Backfill can meet older messages after newer ones: keep the earliest sighting.
+            if (seenAt.isBefore(existing.discoveredAt) && existing.discoveredFrom != null) {
+                store.save(existing.copy(discoveredAt = seenAt, discoveredFrom = from))
+            }
+            return existing
+        }
+
+        val created = Instrument(
+            id = idFor(issuerId, kind, digits),
+            kind = kind,
+            issuerId = issuerId,
+            last4 = digits,
+            productId = null,
+            nickname = null,
+            discoveredAt = seenAt,
+            discoveredFrom = from,
+            cardSince = null,
+            statementDayOverride = null,
+            archived = false,
+        )
+        try {
+            store.insert(created)
+        } catch (e: Exception) {
+            // Another writer (for example the receiver while a backfill runs) inserted it first.
+            return store.find(issuerId, kind, digits) ?: throw e
+        }
+        unannounced[created.id] = 0
+        return created
+    }
 
     private suspend fun soleInstrument(issuerId: String, funding: FundingSource): Instrument? {
         val kinds = when (funding) {

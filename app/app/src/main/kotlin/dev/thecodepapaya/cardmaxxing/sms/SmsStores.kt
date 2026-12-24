@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
@@ -12,6 +13,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import kotlinx.coroutines.delay
+import java.time.Instant
 
 /*
  * Small interfaces the sms package codes against. RepositoryStores.kt implements the storage ones over the data
@@ -60,6 +62,9 @@ interface InstrumentStore {
     suspend fun insert(instrument: Instrument)
 
     suspend fun save(instrument: Instrument)
+
+    /** Deletes the instrument unless it has events or the user has changed it (product, nickname, dates, hidden). */
+    suspend fun deleteIfUnused(id: InstrumentId)
 }
 
 /** Shown when SMS reveal a card or account the phone did not know: the user maps it to a catalog product. */
@@ -87,14 +92,14 @@ interface BackfillCursorStore {
 
     fun setSenderKeys(keys: Set<String>)
 
-    /** The lowest inbox row the pipeline failed on and has not given up, where the next run starts again; else null. */
-    fun failedRow(): FailedRow?
+    /** Inbox rows the pipeline failed on and has not given up, least recently tried first; later runs try them again. */
+    fun failedRows(): List<FailedRow>
 
-    fun setFailedRow(row: FailedRow?)
+    fun setFailedRows(rows: List<FailedRow>)
 }
 
-/** An inbox row the pipeline threw on, and how many runs have tried it. */
-data class FailedRow(val rowId: Long, val attempts: Int)
+/** An inbox row the pipeline threw on, its counted attempts and when the last was counted ([InboxBackfill]). */
+data class FailedRow(val rowId: Long, val attempts: Int, val lastAttemptAt: Instant?)
 
 /** Counts of what the backfill did so far. */
 data class BackfillStats(
@@ -107,11 +112,13 @@ data class BackfillStats(
     val queued: Int = 0,
     /** The whole inbox was read and no failed message is waiting for another run. */
     val finished: Boolean = false,
-    /** Messages the pipeline threw on that the next run tries again. */
+    /** Messages the pipeline threw on that are waiting for another run. */
     val failed: Int = 0,
-    /** Messages given up after [InboxBackfill.MAX_ATTEMPTS] runs. */
+    /** Messages given up after [InboxBackfill.MAX_ATTEMPTS] counted attempts. */
     val missed: Int = 0,
 ) {
+    val stored: Int get() = parsed + queued
+
     /** Adds the counts; [finished] comes from [o]. */
     operator fun plus(o: BackfillStats) =
         BackfillStats(

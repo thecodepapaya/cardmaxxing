@@ -19,7 +19,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 class GeminiNanoLlm(private val model: PromptModel) : OnDeviceLlm {
 
     override suspend fun availability(): LlmAvailability = try {
-        map(model.status())
+        map(status())
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -35,7 +35,7 @@ class GeminiNanoLlm(private val model: PromptModel) : OnDeviceLlm {
      * Downloads model weights only; no SMS data is involved. Never throws except for cancellation.
      */
     suspend fun downloadModelIfNeeded(): LlmAvailability = try {
-        when (model.status()) {
+        when (status()) {
             ModelStatus.DOWNLOADABLE -> map(model.downloadIfNeeded())
             else -> availability()
         }
@@ -46,6 +46,9 @@ class GeminiNanoLlm(private val model: PromptModel) : OnDeviceLlm {
     } catch (e: LinkageError) {
         LlmAvailability.UNAVAILABLE
     }
+
+    /** A model service that does not answer within [STATUS_TIMEOUT_MS] counts as unavailable for now. */
+    private suspend fun status(): ModelStatus = withTimeoutOrNull(STATUS_TIMEOUT_MS) { model.status() } ?: ModelStatus.UNAVAILABLE
 
     private fun map(status: ModelStatus): LlmAvailability = when (status) {
         ModelStatus.AVAILABLE -> LlmAvailability.AVAILABLE
@@ -72,6 +75,9 @@ class GeminiNanoLlm(private val model: PromptModel) : OnDeviceLlm {
     }
 
     companion object {
+        /** How long the availability check may take; it normally answers at once. */
+        const val STATUS_TIMEOUT_MS = 5_000L
+
         /**
          * How long one generation may take. An answer takes a few seconds; a stuck call would hold its message, and with
          * it the inbox import, which waits for messages other runs are working on.

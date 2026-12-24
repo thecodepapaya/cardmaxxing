@@ -98,6 +98,7 @@ class SmsModule(
         derived,
         acceptedSenderKeys = senders::acceptedSenderKeys,
         inFlight = inFlight,
+        clock = clock,
     )
     val backlog = SmsBacklogProcessor(pipeline, queries, backfill, derived, inFlight = inFlight)
 

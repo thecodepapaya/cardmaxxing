@@ -6,6 +6,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.BalanceAnchor
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
@@ -125,6 +126,10 @@ class RepositoryInstrumentStore(private val data: DataModule) : InstrumentStore 
 
     override suspend fun save(instrument: Instrument) {
         data.instruments.save(instrument)
+    }
+
+    override suspend fun deleteIfUnused(id: InstrumentId) {
+        data.instruments.deleteIfUnused(id)
     }
 }
 

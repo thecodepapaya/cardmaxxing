@@ -255,6 +255,9 @@ interface InstrumentResolver {
 
     /** The parse that [resolve] gave [instrument] for was saved: a newly created card now prompts the user to map it. */
     fun onSaved(instrument: Instrument) = Unit
+
+    /** The parse that [resolve] gave [instrument] for was refused at the save: a card created for it alone goes again. */
+    suspend fun onRefused(instrument: Instrument) = Unit
 }
 
 /**

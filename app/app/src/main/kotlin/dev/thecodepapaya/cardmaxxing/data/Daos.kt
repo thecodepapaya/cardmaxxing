@@ -33,6 +33,13 @@ interface InstrumentDao {
 
     @Query("UPDATE instruments SET archived = :archived WHERE id = :id")
     suspend fun setArchived(id: String, archived: Boolean): Int
+
+    @Query(
+        "DELETE FROM instruments WHERE id = :id AND product_id IS NULL AND nickname IS NULL AND card_since IS NULL " +
+            "AND statement_day_override IS NULL AND archived = 0 " +
+            "AND NOT EXISTS (SELECT 1 FROM events WHERE instrument_id = :id)",
+    )
+    suspend fun deleteIfUnused(id: String): Int
 }
 
 @Dao

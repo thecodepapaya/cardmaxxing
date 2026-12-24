@@ -80,6 +80,8 @@ data class LlmRow(val headline: String, val detail: String, val chip: String, va
 @Immutable
 data class SettingsUiState(
     val loading: Boolean = true,
+    /** The app's data could not be read. */
+    val error: Boolean = false,
     /** Whether the diagnostics group exists at all: debug builds only, after seven taps on the version. */
     val showDiagnostics: Boolean = false,
     /** Whether the diagnostics group is open. */
@@ -91,6 +93,8 @@ data class SettingsUiState(
     val llmRow: LlmRow = SettingsPresenter.llmRow(null),
     /** Messages the app could not read that the user has neither skipped nor chosen not to send. */
     val reviewCount: Int = 0,
+    /** Past messages given up after repeated errors: not stored, so nothing about them can be shown but the number. */
+    val missedCount: Int = 0,
     /** What the phone allows this app to do; null while it is not known (those rows are then left out). */
     val access: PhoneAccess? = null,
     val about: AboutRow = SettingsPresenter.aboutRow("0.1.0"),
@@ -250,6 +254,11 @@ object SettingsPresenter {
         PhoneAccess.SmsAccess.NewOnly -> "On for new messages. We can't read past ones."
         PhoneAccess.SmsAccess.Off -> "Off. Tap to turn it on and see your spends and bills."
     }
+
+    fun missedBody(count: Int): String = "We couldn't read ${if (count == 1) "it" else "them"}, so some spending may be missing."
+
+    fun missedTitle(count: Int): String =
+        if (count == 1) "1 past message is missing" else Format.indianGrouping(count.toLong()) + " past messages are missing"
 
     fun notificationsLine(on: Boolean): String =
         if (on) "On. We tell you when we find a new card." else "Off. New cards still show up under Cards."

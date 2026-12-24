@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.map
  * Inbox backfill: imports historical SMS in batches through the fast stages (sender filter, templates, detection).
  * No charging requirement, so the ledger fills in soon after the user grants READ_SMS. When it finishes it
  * schedules [SmsBatchWorker] for the messages it deferred. While messages are waiting after a failure it retries, and
- * ends as failed when they still are after [MAX_ATTEMPTS] retries; the daily batch then goes on trying.
+ * ends as failed when they still are after [MAX_ATTEMPTS] retries; the daily batch then goes on trying ([result]).
  */
 class InboxBackfillWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
@@ -35,12 +35,8 @@ class InboxBackfillWorker(context: Context, params: WorkerParameters) : Coroutin
             val run = module.runBackfill(shouldStop = { isStopped }) { total ->
                 setProgress(total.toData())
             } ?: return Result.retry() // No sender registry yet: reading now would skip the whole inbox.
-            SmsWork.enqueueBatch(applicationContext)
-            when {
-                run.failed == 0 -> Result.success(run.toData())
-                runAttemptCount < MAX_ATTEMPTS -> Result.retry()
-                else -> Result.failure(run.toData())
-            }
+            if (needsBatch(run)) SmsWork.enqueueBatch(applicationContext)
+            result(run, runAttemptCount)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -50,9 +46,19 @@ class InboxBackfillWorker(context: Context, params: WorkerParameters) : Coroutin
         }
     }
 
-    private companion object {
-        const val TAG = "InboxBackfill"
+    companion object {
+        private const val TAG = "InboxBackfill"
         const val MAX_ATTEMPTS = 3
+
+        /** Success once everything is read; else [MAX_ATTEMPTS] retries (1, 2 and 4 minutes apart), then failure. */
+        internal fun result(run: BackfillStats, attempt: Int): Result = when {
+            run.finished -> Result.success(run.toData())
+            attempt < MAX_ATTEMPTS -> Result.retry()
+            else -> Result.failure(run.toData())
+        }
+
+        /** The batch reads the inbox too, so after a run that stored nothing and left rows waiting it would only repeat the failure. */
+        internal fun needsBatch(run: BackfillStats): Boolean = run.finished || run.stored > 0
     }
 }
 

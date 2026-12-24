@@ -63,6 +63,9 @@ class InstrumentRepository(private val db: AppDatabase) {
     }
 
     suspend fun setArchived(id: InstrumentId, archived: Boolean): Boolean = dao.setArchived(id.value, archived) == 1
+
+    /** Deletes an instrument that has no events and that the user has not changed. False when it was kept or unknown. */
+    suspend fun deleteIfUnused(id: InstrumentId): Boolean = dao.deleteIfUnused(id.value) == 1
 }
 
 /** Raw SMS, the source of truth (D21). */

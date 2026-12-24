@@ -97,6 +97,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.BrandMark
 import dev.thecodepapaya.cardmaxxing.ui.design.SegmentedControl
 import dev.thecodepapaya.cardmaxxing.ui.design.SheetContent
 import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonLine
+import dev.thecodepapaya.cardmaxxing.ui.design.ErrorState
 import dev.thecodepapaya.cardmaxxing.ui.design.TileRowInset
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.design.entrance
@@ -145,6 +146,7 @@ fun SettingsRoute(onOpenReview: () -> Unit = {}, onBack: (() -> Unit)? = null) {
         saveFailed = saveFailed,
         onSaveFailureShown = vm::saveFailureShown,
         onVersionTap = if (BuildConfig.DEBUG) vm::versionTapped else null,
+        onRetry = vm::retry,
     )
 }
 
@@ -220,6 +222,7 @@ fun SettingsScreen(
     saveFailed: Boolean = false,
     onSaveFailureShown: () -> Unit = {},
     onVersionTap: (() -> Boolean)? = null,
+    onRetry: () -> Unit = {},
 ) {
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var showLicences by rememberSaveable { mutableStateOf(false) }
@@ -278,10 +281,21 @@ fun SettingsScreen(
             item(key = "loading", contentType = "loading") { SettingsSkeleton(Modifier.animateItem()) }
             return@ScreenScaffold
         }
+        if (state.error) {
+            item(key = "error", contentType = "error") {
+                ErrorState(
+                    title = "Couldn't open your settings",
+                    body = "Give it another try.",
+                    onRetry = onRetry,
+                    modifier = Modifier.animateItem().padding(top = Spacing.xxl),
+                )
+            }
+            return@ScreenScaffold
+        }
 
         sectionHeader("privacy", "Your messages")
         item(key = "privacy", contentType = "card") {
-            MessagesCard(state.reviewCount, state.access?.sms, onOpenReview, { openSettings(onOpenAppPermissions) }, Modifier.animateItem().gutter())
+            MessagesCard(state.reviewCount, state.missedCount, state.access?.sms, onOpenReview, { openSettings(onOpenAppPermissions) }, Modifier.animateItem().gutter())
         }
 
         sectionHeader("cards", "Bill dates")
@@ -352,6 +366,7 @@ private fun AppearanceCard(theme: ThemeController, modifier: Modifier = Modifier
 @Composable
 private fun MessagesCard(
     reviewCount: Int,
+    missedCount: Int,
     sms: PhoneAccess.SmsAccess?,
     onOpenReview: () -> Unit,
     onOpenAppPermissions: () -> Unit,
@@ -378,6 +393,14 @@ private fun MessagesCard(
             onClickLabel = "See these messages",
         )
         Hairline(Modifier.padding(start = TileRowInset, end = Spacing.lg))
+        if (missedCount > 0) {
+            NoteRow(
+                title = SettingsPresenter.missedTitle(missedCount),
+                body = SettingsPresenter.missedBody(missedCount),
+                leading = { IconTile(CcIcons.Message) },
+            )
+            Hairline(Modifier.padding(start = TileRowInset, end = Spacing.lg))
+        }
         NoteRow(
             title = "Your messages stay on this phone",
             body = "Unless you choose to send us a copy of one, with your personal details hidden.",

@@ -162,6 +162,17 @@ class GeminiNanoLlmTest {
     }
 
     @Test
+    fun aModelServiceThatNeverReportsItsStatusCountsAsUnavailable() = runTest {
+        val stuck = object : PromptModel {
+            override suspend fun status(): ModelStatus = awaitCancellation()
+            override suspend fun generate(systemInstruction: String, prompt: String, maxOutputTokens: Int): String? = error("not reached")
+        }
+        assertNull(GeminiNanoLlm(stuck).extract(sms, null))
+        assertEquals(GeminiNanoLlm.STATUS_TIMEOUT_MS, testScheduler.currentTime)
+        assertEquals(LlmAvailability.UNAVAILABLE, GeminiNanoLlm(stuck).downloadModelIfNeeded())
+    }
+
+    @Test
     fun downloadableModelIsFetchedAndThenUsed() {
         val model = FakeModel(status = ModelStatus.DOWNLOADABLE)
         val llm = GeminiNanoLlm(model)

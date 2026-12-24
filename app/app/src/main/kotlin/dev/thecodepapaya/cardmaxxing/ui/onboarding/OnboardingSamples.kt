@@ -68,11 +68,14 @@ object OnboardingSamples {
         PermissionStatus.GRANTED, p(true, true, BackfillProgress.Failed("stopped")), found = foundSoFar,
     )
 
+    /** The app's data could not be read. */
+    val loadFailed = OnboardingPresenter.build(PermissionStatus.GRANTED, null, loadFailed = true)
+
     /** Receive-only: new SMS work, history needs inbox access. */
     val receiveOnly = OnboardingPresenter.build(PermissionStatus.RECEIVE_ONLY, p(true, true, BackfillProgress.NotStarted))
 
     val all: List<Pair<String, OnboardingUiState>> = listOf(
         "intro" to intro, "denied" to denied, "blocked" to blocked, "loading" to loading, "waiting" to waiting, "running_early" to runningEarly, "running" to running,
-        "offline" to offline, "done" to done, "empty" to empty, "failed" to failed, "receive_only" to receiveOnly,
+        "offline" to offline, "done" to done, "empty" to empty, "failed" to failed, "load_failed" to loadFailed, "receive_only" to receiveOnly,
     )
 }

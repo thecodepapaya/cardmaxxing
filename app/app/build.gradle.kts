@@ -138,17 +138,22 @@ val releaseSigning: ReleaseSigning = run {
 val apkAbis = linkedMapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86" to 3, "x86_64" to 4)
 
 /**
- * False when this Gradle run builds an app bundle: with resource shrinking on, AGP cannot build one while it also builds
- * several APKs (https://issuetracker.google.com/402800800). A bundle is split when it is delivered and loses nothing.
- * Asking for both in one run would quietly leave out the per-ABI APKs, so that fails.
+ * False when this Gradle run is asked for an app bundle: with resource shrinking on, AGP cannot build one while it also
+ * builds several APKs (https://issuetracker.google.com/402800800). A bundle is split when it is delivered and loses
+ * nothing. This has to be known before there is a task graph, so it goes by the requested names; the check below then
+ * looks at the tasks that will really run, however they were asked for (abbreviated names, other tasks' dependencies).
  */
-val splitApks: Boolean = run {
-    val requested = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
-    val bundle = requested.any { it == "bundle" || it == "bundleRelease" }
-    if (bundle && requested.any { it in setOf("build", "assemble", "assembleRelease", "packageRelease") }) {
+val splitApks: Boolean = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }.none { it == "bundle" || it == "bundleRelease" }
+
+gradle.taskGraph.whenReady {
+    val apks = hasTask("${project.path}:packageRelease")
+    val bundle = hasTask("${project.path}:packageReleaseBundle")
+    if (apks && bundle) {
+        // Would quietly leave out the per-ABI APKs.
         throw GradleException("Build the release APKs and the app bundle in two Gradle runs: assembleRelease, then bundleRelease. See app/README.md.")
     }
-    !bundle
+    if (bundle && splitApks) throw GradleException("Ask for the app bundle by its full task name: bundleRelease. See app/README.md.")
+    if (apks && !splitApks) throw GradleException("Ask for the release APKs in a run without a bundle task. See app/README.md.")
 }
 
 android {

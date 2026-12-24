@@ -97,6 +97,7 @@ class AndroidUiHooks(
             catalogInstalled = data().syncState.catalogVersion() != null,
             templatesInstalled = data().syncState.templateSetVersion() > 0,
             backfill = backfill.toProgress(),
+            missedMessages = backfill.stats.missed,
         )
     }
 

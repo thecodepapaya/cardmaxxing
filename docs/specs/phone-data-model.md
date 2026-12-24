@@ -1484,6 +1484,9 @@ interface InstrumentResolver {
 
     /** The parse that [resolve] gave [instrument] for was saved: a newly created card now prompts the user to map it. */
     fun onSaved(instrument: Instrument) = Unit
+
+    /** The parse that [resolve] gave [instrument] for was refused at the save: a card created for it alone goes again. */
+    suspend fun onRefused(instrument: Instrument) = Unit
 }
 
 /**
@@ -1664,7 +1667,7 @@ fun instrumentKindOf(fundingSource: FundingSource, fields: ParsedFields): Instru
 2. **Templates.** `TemplateEngine.match`, mode `NEW` for `ON_ARRIVAL` and `BACKFILL`, `REPARSE` for `REPARSE`.
 3. **Likely event?** `EventDetector`. Not an event (OTPs, offers): ignored, nothing stored.
 4. **Store** the `RawSms` (status `PENDING`).
-5. **On-device LLM** if `availability()` is `AVAILABLE`; `DOWNLOADABLE` counts as unavailable for this message, and so does a model that has not answered after 30 seconds. Output passes `ExtractionGuard` or is discarded.
+5. **On-device LLM** if `availability()` is `AVAILABLE`; `DOWNLOADABLE` counts as unavailable for this message, and so does a model that has not reported its availability after 5 seconds or has not answered after 30. Output passes `ExtractionGuard` or is discarded.
 6. **Backend templating** (not in `REPARSE`): `Scrubber` on the canonical text; the pipeline refuses to upload if the scrubbed text fails the shared scrubbed-text check ([scrub-check.md](scrub-check.md)); `UploadConsent`, asked with the message id and the exact text that would be sent (`ASK_LATER` queues with `AWAITING_UPLOAD_CONSENT`); `TemplateBackend.requestTemplate`; `TemplateEngine.test` against the original. A pass stores the template as returned (normally status `candidate`, D55) with fresh local state and parses; a fail queues with `TEMPLATE_TEST_FAILED`.
 7. **Review queue** otherwise, with the matching `ReviewReason`.
 
@@ -1672,8 +1675,12 @@ One message is worked on by one run at a time (arrival, inbox backfill, consent 
 
 **A message that fails during the inbox backfill is tried again.** Raw SMS is what everything is rebuilt from, so an error before step 4 must not drop one:
 
-- The run goes on with the next message and saves the lowest failed inbox row with its number of attempts (counts and row ids only, in the `sms_backfill` preferences, section 10a). The next run, from the import's own retry, "Try again" or the daily batch, starts again from that row. Messages already stored are recognised by their `RawSmsId` and skipped.
-- After 3 runs the row is given up and the next lowest failed one takes its place, so one bad message cannot hold up the import. Given-up messages are counted and the setup screen says how many there were.
+- The run goes on with the next message and saves the failed inbox row in a list of waiting rows: row id, counted attempts and when the last one was counted (nothing from the message, in the `sms_backfill` preferences, section 10a). The next run, from the import's own retry, "Try again" or the daily batch, first reads new rows and then tries each waiting row again, the least recently tried first.
+- A failed try counts as an attempt only if the same run also stored something (`Parsed` or `Queued`; `Ignored` proves nothing about writing), and at most once per row in 24 hours. After 3 counted attempts the row is given up. So an outage, however long, gives up nothing, and one bad message cannot hold up the import. While nothing new is stored, a bad row just keeps waiting.
+- Given-up messages are counted. The setup screen and Settings say how many there were.
+- A run stops after 10 failures with nothing stored in between. The rest of the inbox is left for the next run.
+- At most 100 rows wait. When the list is full, the run stops before the next row that fails, so the cursor never passes a row that is not on the list.
+- The import's worker retries 3 times with growing delays (from 1 minute), then leaves the rest to the daily batch. It starts a charging batch only when something was stored or nothing is waiting.
 - While a failed message waits, the backfill is not finished and setup does not show it as done.
 - A catalog that adds a sender rescans the whole inbox, given-up messages included.
 - One backfill runs at a time.
@@ -1685,7 +1692,7 @@ As a second guard, both saves are a compare-and-set in one transaction. A refuse
 
 Dismissing a message ("Skip") resolves its review item, sets `DISMISSED` and deletes the events derived from it, in one transaction, so a parse that landed just before the tap is not counted. The `RawSms` stays stored.
 
-After a parse: `InstrumentResolver` (null result queues with `INSTRUMENT_UNKNOWN`), then `EventFactory`. A new card is stored before the parse, because its events refer to it, but only if the user has not settled the message by then; it is announced (`onSaved`) only once the parse is saved. Every parsed `RawSms` records the `ParserVersion` (`pipeline` = the app's parser code version, `templateSet` = the template dataset version held at the time) and `parsedBy`, and template matches update `TemplateLocalState.matched(receivedAt)`.
+After a parse: `InstrumentResolver` (null result queues with `INSTRUMENT_UNKNOWN`), then `EventFactory`. A new card is stored before the parse, because its events refer to it, but only if the user has not settled the message by then; it is announced (`onSaved`) only once the parse is saved. If the save is refused (`onRefused`), a card created for that message is removed again, unless another message is using it, it has events, or the user has changed it. Every parsed `RawSms` records the `ParserVersion` (`pipeline` = the app's parser code version, `templateSet` = the template dataset version held at the time) and `parsedBy`, and template matches update `TemplateLocalState.matched(receivedAt)`.
 
 When a template sync adds or changes templates (D54), the daily job calls `reparse` on every `RawSms` that is `PENDING` or `IN_REVIEW`, and on messages parsed by a template that became `withdrawn`.
 
@@ -1993,8 +2000,9 @@ personal data and are not rebuilt from raw SMS. Not backed up (D33 turns backup 
 | `onboarding_done` | boolean | `true` once onboarding is completed | `AndroidUiHooks.completeOnboarding` |
 | `theme_mode` | string | `Dark` (default when missing or unknown), `Light`, `System` (a `ThemeMode` name) | `ThemePreference.set`, from Settings → Appearance; read by `MainActivity` before the first frame (ui-design.md 2.1) |
 
-The inbox backfill keeps its place in a second file, `sms_backfill`: the last inbox row id handled, the lowest failed row
-id with its attempts, the sender keys it ran under (public catalog data) and running counts. Nothing from any message.
+The inbox backfill keeps its place in a second file, `sms_backfill`: the last inbox row id handled, the failed rows that
+wait for another try (row id, counted attempts, time of the last counted one; at most 100), the sender keys it ran under
+(public catalog data) and running counts. Nothing from any message.
 
 ## 11. Deviations and open points
 

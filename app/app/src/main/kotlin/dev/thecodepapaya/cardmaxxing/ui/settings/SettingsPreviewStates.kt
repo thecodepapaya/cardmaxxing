@@ -53,6 +53,12 @@ object SettingsPreviewStates {
 
     val failed = basic.copy(sync = sync(synced.copy(lastError = "Couldn't download card details")), reviewCount = 0)
 
+    /** The app's data could not be read. */
+    val error = SettingsUiState(loading = false, error = true)
+
+    /** Two past messages were given up. */
+    val missed = basic.copy(missedCount = 2)
+
     val checking = basic.copy(
         sync = sync(synced.copy(running = true)),
         showDiagnostics = true,

@@ -27,6 +27,8 @@ data class SetupProgress(
     val catalogInstalled: Boolean,
     val templatesInstalled: Boolean,
     val backfill: BackfillProgress,
+    /** Past messages given up so far, whatever [backfill] is doing now; Settings names them. */
+    val missedMessages: Int = 0,
 )
 
 sealed interface BackfillProgress {

@@ -301,7 +301,10 @@ class DefaultParsePipeline(
             lastParsedAt = now,
         )
         val events = eventFactory.build(parsed, extraction, instrument, version)
-        if (!store.saveParsed(parsed, events, at = now, readAs = raw)) return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
+        if (!store.saveParsed(parsed, events, at = now, readAs = raw)) {
+            attempt { instrumentResolver.onRefused(instrument) }
+            return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
+        }
         instrumentResolver.onSaved(instrument)
         return ParseOutcome.Parsed(raw.id, by, templateId, events)
     }

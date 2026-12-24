@@ -7,6 +7,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
@@ -172,6 +173,10 @@ class MemoryInstrumentStore : InstrumentStore {
     override suspend fun save(instrument: Instrument) {
         items[instrument.id.value] = instrument
     }
+
+    override suspend fun deleteIfUnused(id: InstrumentId) {
+        if (items[id.value]?.productId == null) items.remove(id.value)
+    }
 }
 
 class RecordingNotifier : NewInstrumentNotifier {
@@ -254,10 +259,10 @@ class MemoryCursor : BackfillCursorStore {
     var row = 0L
     var saved = BackfillStats()
     var keys: Set<String>? = null
-    var failed: FailedRow? = null
-    override fun failedRow() = failed
-    override fun setFailedRow(row: FailedRow?) {
-        failed = row
+    var failed: List<FailedRow> = emptyList()
+    override fun failedRows() = failed
+    override fun setFailedRows(rows: List<FailedRow>) {
+        failed = rows
     }
     override fun senderKeys() = keys
     override fun setSenderKeys(keys: Set<String>) {
@@ -274,7 +279,7 @@ class MemoryCursor : BackfillCursorStore {
 }
 
 /** Inbox rows by `_id`, read in ascending order like the content provider. */
-class FakeInbox(val rows: List<InboxMessage>) : InboxReader {
+class FakeInbox(var rows: List<InboxMessage>) : InboxReader {
     val calls = mutableListOf<Pair<Long, Int>>()
     override fun readBatch(afterRowId: Long, limit: Int): List<InboxMessage> {
         calls += afterRowId to limit

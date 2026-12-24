@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.data
 
+import android.content.Context
 import android.content.ContextWrapper
 import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -11,8 +12,8 @@ import kotlinx.coroutines.Dispatchers
  * except where noted in [RoomTransactionTest].
  */
 object TestDatabase {
-    fun open(): AppDatabase =
-        Room.inMemoryDatabaseBuilder(ContextWrapper(null), AppDatabase::class.java)
+    fun open(context: Context = ContextWrapper(null)): AppDatabase =
+        Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .setDriver(BundledSQLiteDriver())
             .setQueryCoroutineContext(Dispatchers.IO)
             .build()

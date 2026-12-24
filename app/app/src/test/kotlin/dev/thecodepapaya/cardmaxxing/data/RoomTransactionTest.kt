@@ -95,6 +95,22 @@ class RoomTransactionTest(private val path: String) {
     private fun <T> run(block: suspend () -> T): T = runBlocking { block() }
 
     @Test
+    fun onlyAnInstrumentWithNoEventsAndNoChangeByTheUserIsDeletedAsUnused() = run {
+        val used = card("1111")
+        val named = card("2222").copy(nickname = "Travel")
+        val hidden = card("3333").copy(archived = true)
+        listOf(instrument, used, named, hidden).forEach { data.instruments.insert(it) }
+        val store = RepositoryRawSmsStore(data)
+        val raw = rawSms("m1", ParseStatus.PENDING)
+        store.insertPending(raw)
+        assertTrue(store.saveParsed(raw.copy(status = ParseStatus.PARSED), listOf(spend("m1", used.id)), at = T0, readAs = raw))
+
+        listOf(used, named, hidden).forEach { assertFalse(data.instruments.deleteIfUnused(it.id)) }
+        assertTrue(data.instruments.deleteIfUnused(instrument.id))
+        assertEquals(setOf(used.id, named.id, hidden.id), data.instruments.getAll().map { it.id }.toSet())
+    }
+
+    @Test
     fun parsingAMessageWritesTheMessageItsEventsAndTheResolvedReviewTogether() = run {
         data.instruments.insert(instrument)
         val store = RepositoryRawSmsStore(data)

@@ -37,6 +37,25 @@ class StoreInstrumentResolverTest {
     }
 
     @Test
+    fun `a card whose only parse is refused is removed, unless something else needs it`() = runTest {
+        val first = resolver.resolve(ISSUER, extraction(), T0, RawSmsId("a"))!!
+        resolver.onRefused(first)
+        assertTrue(store.items.isEmpty())
+
+        // Two messages about a new card at once: refusing one leaves the card for the other.
+        val a = resolver.resolve(ISSUER, extraction(), T0, RawSmsId("a"))!!
+        val b = resolver.resolve(ISSUER, extraction(), T0, RawSmsId("b"))!!
+        resolver.onRefused(a)
+        assertEquals(1, store.items.size)
+        resolver.onSaved(b)
+        assertEquals(listOf(b), notifier.seen)
+
+        // A card known from before is never removed.
+        resolver.onRefused(resolver.resolve(ISSUER, extraction(), T0, RawSmsId("c"))!!)
+        assertEquals(1, store.items.size)
+    }
+
+    @Test
     fun `bank account funding with card digits is a debit card, with account suffix a bank account`() = runTest {
         val debit = resolver.resolve(
             ISSUER,

@@ -14,6 +14,7 @@ import androidx.core.content.edit
 import dev.thecodepapaya.cardmaxxing.R
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import java.time.Instant
 
 /**
  * Backfill cursor in SharedPreferences. Holds an inbox row id and counts only, nothing from any message, so it does
@@ -22,10 +23,14 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
     private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    override fun lastRowId(): Long = prefs.getLong(K_ROW, 0L)
+    override fun lastRowId(): Long {
+        val row = prefs.getLong(K_ROW, 0L)
+        // Older versions kept only the lowest failed row and moved past the others: read on from it.
+        return if (prefs.contains(K_OLD_FAILED_ROW)) minOf(row, prefs.getLong(K_OLD_FAILED_ROW, 0L) - 1) else row
+    }
 
     override fun setLastRowId(rowId: Long) {
-        prefs.edit().putLong(K_ROW, rowId).apply()
+        prefs.edit { putLong(K_ROW, rowId).remove(K_OLD_FAILED_ROW).remove(K_OLD_FAILED_ATTEMPTS) }
     }
 
     override fun stats(): BackfillStats = BackfillStats(
@@ -56,18 +61,16 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
         prefs.edit().putStringSet(K_KEYS, HashSet(keys)).apply()
     }
 
-    override fun failedRow(): FailedRow? =
-        if (prefs.contains(K_FAILED_ROW)) FailedRow(prefs.getLong(K_FAILED_ROW, 0L), prefs.getInt(K_FAILED_ATTEMPTS, 0)) else null
+    /** Stored as "row:attempts:millis" items joined by commas, in order; no millis when no attempt was counted yet. */
+    override fun failedRows(): List<FailedRow> =
+        prefs.getString(K_FAILED_ROWS, null).orEmpty().split(',').filter { it.isNotEmpty() }.map { item ->
+            val (row, attempts, at) = item.split(':')
+            FailedRow(row.toLong(), attempts.toInt(), at.toLongOrNull()?.let(Instant::ofEpochMilli))
+        }
 
-    override fun setFailedRow(row: FailedRow?) {
+    override fun setFailedRows(rows: List<FailedRow>) {
         prefs.edit {
-            if (row == null) {
-                remove(K_FAILED_ROW)
-                remove(K_FAILED_ATTEMPTS)
-            } else {
-                putLong(K_FAILED_ROW, row.rowId)
-                putInt(K_FAILED_ATTEMPTS, row.attempts)
-            }
+            putString(K_FAILED_ROWS, rows.joinToString(",") { "${it.rowId}:${it.attempts}:${it.lastAttemptAt?.toEpochMilli() ?: ""}" })
         }
     }
 
@@ -84,8 +87,9 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
         const val K_FINISHED = "finished"
         const val K_FAILED = "failed"
         const val K_MISSED = "missed"
-        const val K_FAILED_ROW = "failed_row_id"
-        const val K_FAILED_ATTEMPTS = "failed_attempts"
+        const val K_FAILED_ROWS = "failed_rows"
+        const val K_OLD_FAILED_ROW = "failed_row_id"
+        const val K_OLD_FAILED_ATTEMPTS = "failed_attempts"
         const val K_KEYS = "sender_keys"
     }
 }

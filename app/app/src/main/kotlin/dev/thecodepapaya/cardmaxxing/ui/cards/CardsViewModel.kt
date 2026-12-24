@@ -88,7 +88,9 @@ class CardsViewModel(private val env: UiEnv) : ViewModel() {
         added.value = Add(added.value.attempt)
     }
 
-    private suspend fun nameOf(card: Instrument): String = keepEnding(Names(s.catalog.first(), listOf(card)).withEnding(card))
+    /** Without the catalog, when it cannot be read, the card is still named by its kind and digits. */
+    private suspend fun nameOf(card: Instrument): String =
+        keepEnding(Names(attempt { s.catalog.first() }.getOrNull(), listOf(card)).withEnding(card))
 
     fun messageShown() { message.value = null }
 
