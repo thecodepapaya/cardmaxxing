@@ -1,0 +1,11 @@
+[Unit]
+Description=CardMaxxing: check GHCR for new images every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+# Also start counting when the timer is first enabled on a VM that booted long ago.
+OnActiveSec=5min
+
+[Install]
+WantedBy=timers.target

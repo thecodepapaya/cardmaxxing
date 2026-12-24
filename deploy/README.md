@@ -28,22 +28,24 @@ To run the backend on your own machine for the emulator, use the separate dev st
 | `compose.yaml` (repo root) | Entry point; includes `deploy/docker-compose.yml` with `deploy/.env` |
 | `deploy/docker-compose.yml` | The production stack |
 | `deploy/.env.example` → `deploy/.env` | Non-secret settings: hostnames, NPM network, key id, limits. It holds no secrets. |
-| `deploy/secrets/` | One file per secret: `postgres_password`, `app_token`, `openrouter_api_key`, `review_password`, `snapshot_signing_key`. Created by `init-secrets.sh` (`review_password` gets the committed default, see [Review page login](#review-page-login)). Gitignored. |
+| `deploy/secrets/` | One file per secret: `postgres_password`, `app_token`, `openrouter_api_key`, `review_password`, `snapshot_signing_key`. Created by `init-secrets.sh`. Gitignored. |
 | `deploy/api.Dockerfile`, `deploy/scraper.Dockerfile` | Images. The build context is the repo root, filtered by the root `.dockerignore` allowlist. |
-| `deploy/scripts/` | `bootstrap-vm.sh`, `init-secrets.sh`, `deploy.sh` (switch images, roll back on failure), `nightly.sh`, `backup.sh`, `restore.sh`, `status.sh`, `gen-signing-key.sh`, `smoke.sh` (local only) |
-| `deploy/systemd/` | `cardmaxxing-nightly.service` and `.timer` |
+| `deploy/bundle.Dockerfile` | The `deploy` image: `compose.yaml`, `Makefile` and `deploy/` of one commit, which `deploy.sh` unpacks on the VM. Its own allowlist is next to it. |
+| `deploy/scripts/` | `bootstrap-vm.sh`, `init-secrets.sh`, `deploy.sh` (switch images, roll back on failure), `nightly.sh`, `backup.sh`, `restore.sh`, `status.sh`, `gen-signing-key.sh`, `cd-ssh.sh` (GitHub's SSH entry point, optional), `smoke.sh` and `smoke-deploy.sh` (local only) |
+| `deploy/systemd/` | `cardmaxxing-nightly` (scraper and backup) and `cardmaxxing-deploy` (new images every 5 minutes), each a `.service` and a `.timer` |
 | `deploy/compose.smoke.yml`, `deploy/smoke/` | Local smoke test only: an nginx stand-in for NPM behind Cloudflare, a fake OpenRouter and a docs server |
 | `deploy/backups/`, `deploy/state/` | Dumps, plus the nightly status file and locks, on the VM. Gitignored. |
 
 ## Commands
 
-Run from the repo root (on the VM, from `DEPLOY_PATH`).
+Run from the repo root (on the VM, from `/opt/cardmaxxing`).
 
 | Command | Does |
 |---|---|
 | `make secrets` | Creates any missing secret files. Fills in `SNAPSHOT_KEY_ID`, `SNAPSHOT_PUBLIC_KEY` and `SECRETS_GID` in `deploy/.env`. |
-| `make up` | Saves the running images as `:previous` and builds the images here. Then starts db and api and waits until both are healthy, rolling back if the api is not. |
-| `make status` | Shows container health, catalog freshness (the API's `/status`), the last nightly run and the newest backup. Exits 1 if anything is wrong. |
+| `make deploy` | Deploys the newest commit CD published, now instead of at the next timer run. |
+| `make up` | Needs the source code, so not on a VM set up as below. Saves the running images as `:previous` and builds the images here. Then starts db and api and waits until both are healthy, rolling back if the api is not. |
+| `make status` | Shows container health, the last deploy, catalog freshness (the API's `/status`), the last nightly run and the newest backup. Exits 1 if anything is wrong. |
 | `make logs` / `make ps` | Follows the api logs / lists the containers. |
 | `make nightly` | Runs what the timer runs: the scraper (locked, with a timeout), then a backup. |
 | `make scraper-once` | Runs the scraper once, with no lock and no backup. |
@@ -52,39 +54,39 @@ Run from the repo root (on the VM, from `DEPLOY_PATH`).
 | `make rollback` | Puts back the images that ran before the last deploy. |
 | `make down` / `make down-volumes` | Stops the stack / also deletes the database volume. |
 | `make compose-config` | Validates the config. Needs `deploy/.env` and the secret files. |
+| `make smoke-deploy` | **Local only.** Tests the CD path against a throwaway registry: deploy, broken release, rollback, SSH entry point. |
 | `make smoke` | **Local only.** Runs the whole production stack with test secrets and checks about 80 things (see the top-level README). |
 
 ## First deploy
 
-The VM already runs Docker and NPM. Shape assumption: Ampere A1, 1 OCPU, 6 GB RAM. The stack is limited to about 1.3 GB (db 768 MB, api 256 MB, scraper 1 GB while it runs).
+The VM runs published images, so it needs no git checkout and builds nothing. It must already have Docker with Compose 2.20 or later, Nginx Proxy Manager (NPM), `make` and `openssl`. The stack is limited to about 2 GB of memory (db 768 MB, api 256 MB, scraper 1 GB while it runs).
 
-1. **Get the files onto the VM.** Clone the repo into a directory, for example `/opt/cardmaxxing` (the default `DEPLOY_PATH` of CD), as a normal user in the `docker` group (`sudo usermod -aG docker $USER`, then log in again). CD later keeps `compose.yaml` and `deploy/` there in sync.
-2. **Find NPM's network:** `docker network ls`. A stock NPM Compose project uses `<project>_default`, for example `npm_default`.
-3. **Settings:** `cp deploy/.env.example deploy/.env && chmod 600 deploy/.env`, then set:
-   - `NPM_NETWORK`
-   - `API_HOST` and `REVIEW_HOST` (two hostnames on your Cloudflare zone)
-   - `SNAPSHOT_KEY_ID`, for example `prod-2027-01`
-4. **Prepare the VM:** `deploy/scripts/bootstrap-vm.sh` (idempotent, uses sudo). It:
-   - checks Docker and Compose (version 2.20 or later), and adds 2 GB of swap if there is none;
-   - turns on unattended security updates (apt `unattended-upgrades` or `dnf-automatic`);
-   - checks that `NPM_NETWORK` exists, and creates `deploy/{secrets,backups,state}` with mode 0700;
-   - installs and enables the nightly systemd timer.
-5. **Secrets:** `OPENROUTER_API_KEY=... deploy/scripts/init-secrets.sh` (or run it with no variable and type the key when asked). Add `REVIEW_PASSWORD=...` (16 characters or more) to choose the review password now instead of the default.
-   - It creates the five secret files: directory mode 0700, files 0640, group = your primary group. `review_password` gets the committed default unless `REVIEW_PASSWORD` is set ([Review page login](#review-page-login)).
-   - It writes that group id to `deploy/.env` as `SECRETS_GID`. The containers get it as a supplementary group, so their non-root users can read the files.
-   - It prints the snapshot **public** key. Build the app with `-PccCatalogKeys='<key id>=<public key>'` and `-PccAppToken="$(cat deploy/secrets/app_token)"`. A debug build uses them only with `debugApiTarget` set to `PRODUCTION` ([app/README.md](../app/README.md#local-or-production)).
-6. **Start:** `make up`. On first start the API applies migrations and the seeds baked into its image. Check with `make status`. It shows `catalog: empty` and `no nightly run` until the first nightly run, which is expected.
-7. **Proxy:** set up the two NPM proxy hosts ([below](#nginx-proxy-manager)). Then do [Cloudflare](#cloudflare) and [Origin lock-down](#origin-lock-down).
-8. **First catalog:** `make nightly`, or wait for 03:00 IST. Then `make status` should say OK. Open `https://$REVIEW_HOST` (user `owner`, password in `deploy/secrets/review_password`, by default `cardmaxxing-review-default`) and confirm the seeded lounges on **Seeded**.
+1. **Publish images.** Push to `main` and wait for the CD run to go green.
+2. **Copy the deploy files to the VM,** from this repo on your computer:
+
+   ```sh
+   ssh VM 'sudo install -d -o "$(id -un)" -g "$(id -gn)" /opt/cardmaxxing'
+   git archive HEAD compose.yaml Makefile deploy | ssh VM 'tar -x -C /opt/cardmaxxing'
+   ```
+
+   The rest runs on the VM in `/opt/cardmaxxing`, as a user in the `docker` group.
+3. **Settings:** `cp deploy/.env.example deploy/.env`, then set `NPM_NETWORK` (`docker network ls`, often `<npm project>_default`), `API_HOST` and `REVIEW_HOST`.
+4. **Secrets:** `make secrets`. It asks for the OpenRouter key and generates the rest. It prints the snapshot **public** key, which the app release needs.
+5. **Timers and checks:** `deploy/scripts/bootstrap-vm.sh` (uses sudo, safe to repeat). It checks Docker and the NPM network, installs the nightly timer and, with `AUTO_DEPLOY=pull`, the deploy timer. It adds swap only on a VM with under 4 GB of RAM and turns on unattended security updates only if they are off.
+6. **Start:** `make deploy`. The API applies migrations and seeds on its first start. If the first deploy fails there is nothing to roll back to: fix the cause it prints, then `deploy/scripts/deploy.sh pull sha-<commit>`.
+7. **Proxy:** add the [NPM proxy host](#nginx-proxy-manager) for the API, then check that `https://$API_HOST/healthz` says `ok`. Check the [Cloudflare](#cloudflare) settings.
+8. **First catalog:** `make nightly`, or wait for 03:00 IST. Then `make status` should say OK.
+9. **App release:** set the secrets and variables in [.github/README.md](../.github/README.md#secrets-and-variables) and push a `v*` tag.
+
+The review page is not reachable from outside until it has its own proxy host, so that can wait. When you want it: a DNS record for `REVIEW_HOST`, the second proxy host, then confirm the seeded lounges on **Seeded**.
 
 ## Review page login
 
-The review page uses HTTP Basic auth with a committed default (owner decision, 2026-12-23, D82), so the stack starts without you choosing a password:
+HTTP Basic auth, user `owner` (`REVIEW_USER` in `deploy/.env`). `init-secrets.sh` generates the password; read it on the VM with `cat deploy/secrets/review_password`.
 
-- **Default:** user `owner`, password `cardmaxxing-review-default`. The values live in `deploy/scripts/lib.sh` (`DEFAULT_REVIEW_USER`, `DEFAULT_REVIEW_PASSWORD`); `init-secrets.sh` writes the password to `deploy/secrets/review_password`.
-- **This default is public as soon as the repo is. Change it before the repo is opened.**
-- **Change the password:** `umask 027; printf '%s\n' '<new password, 16+ characters>' > deploy/secrets/review_password; chgrp $SECRETS_GID deploy/secrets/review_password`, then `docker compose up -d --force-recreate api`. On a fresh VM, `REVIEW_PASSWORD=... deploy/scripts/init-secrets.sh` writes your value instead of the default.
-- **Change the user:** set `REVIEW_USER` in `deploy/.env`, then recreate `api`.
+- **Choose your own:** `REVIEW_PASSWORD=... make secrets` before the file exists, 16 characters or more.
+- **Change it:** `umask 027; printf '%s\n' '<new password>' > deploy/secrets/review_password; chgrp $SECRETS_GID deploy/secrets/review_password`, then `docker compose up -d --force-recreate api`.
+- The old default (`cardmaxxing-review-default`, D82) is in this public repo's history. `deploy.sh` refuses to start with it.
 - The API keeps its own guard: with no password it refuses to start on a non-loopback review listener, and it rejects passwords under 16 characters.
 
 ## Nginx Proxy Manager
@@ -95,13 +97,14 @@ NPM forwards to the api over the shared Docker network. The api publishes no hos
 
 - Details:
   - Scheme `http`
-  - Forward hostname `cardmaxxing-api`, port `8080`
+  - Forward hostname `cardmaxxing-api`, port `8080` (NPM resolves it on the shared network; no host port)
   - **Block Common Exploits** on
   - Websockets off
   - Cache Assets **off**
 - SSL:
-  - A certificate valid for Cloudflare Full (strict): a Cloudflare Origin Certificate added as a Custom certificate (recommended), or Let's Encrypt with the DNS challenge.
-  - **Force SSL** on, **HTTP/2** on.
+  - If the Cloudflare zone is in **Flexible** mode, choose no certificate and leave Force SSL **off**: Cloudflare then calls NPM over HTTP, and a redirect to HTTPS would loop forever. See [Cloudflare](#cloudflare) for what that costs.
+  - Otherwise, a certificate valid for Cloudflare Full (strict): a Cloudflare Origin Certificate added as a Custom certificate (recommended), or Let's Encrypt with the DNS challenge.
+  - With a certificate: **Force SSL** on, **HTTP/2** on.
   - **HSTS** on. Leave HSTS subdomains off unless every subdomain is HTTPS.
 - Advanced, custom Nginx configuration:
 
@@ -133,9 +136,9 @@ NPM forwards to the api over the shared Docker network. The api publishes no hos
   ```
 
 - What the API does on this listener:
-  - Every page needs **HTTP Basic auth** (`REVIEW_USER`, default `owner`, and `deploy/secrets/review_password`, default `cardmaxxing-review-default`; see [Review page login](#review-page-login)). Wrong passwords are rate limited per client (10, then about one try every 90 s).
+  - Every page needs **HTTP Basic auth** ([Review page login](#review-page-login)). Wrong passwords are rate limited per client (10, then about one try every 90 s).
   - It answers only to `REVIEW_HOST`. Cross-origin form POSTs get 403.
-  - The API refuses to start without a review password, because the listener is not loopback-only in Docker. `init-secrets.sh` always writes one (the default unless you supplied one).
+  - The API refuses to start without a review password, because the listener is not loopback-only in Docker. `init-secrets.sh` always writes one.
 - Optional, stronger:
   - An NPM **Access List** (allow only your IPs, or add a second password).
   - **Cloudflare Access** (Zero Trust, free for a few users) in front of `REVIEW_HOST`, which adds SSO or email OTP before the request reaches the VM.
@@ -147,7 +150,7 @@ NPM must pass the original `Host` header through (its default). The API's `REVIE
 The chain is client → Cloudflare → NPM → api.
 
 - **DNS:** `API_HOST` and `REVIEW_HOST` as proxied (orange cloud) A/AAAA records to the VM's public IP.
-- **SSL/TLS mode: Full (strict).** Never "Flexible": with Flexible, Cloudflare talks to the origin over plain HTTP. Turn on Always Use HTTPS. Minimum TLS 1.2.
+- **SSL/TLS mode: Full (strict).** With "Flexible", Cloudflare talks to the origin over plain HTTP, so the app token and scrubbed messages cross the internet between Cloudflare and the VM unencrypted. The mode is zone-wide; to change it for one hostname only, add a certificate to its proxy host and a Cloudflare Configuration Rule that sets SSL to Full (strict) for that hostname. Turn on Always Use HTTPS. Minimum TLS 1.2.
 - **Client address:** Cloudflare sets `CF-Connecting-IP` to the real client and overwrites any value the client sent. The API uses it for rate limiting (`CLIENT_IP_HEADER=CF-Connecting-IP`, the default in `.env.example`). It trusts the header only when the direct peer is a private address (NPM on the Docker network).
   - Without Cloudflare's header, the last `X-Forwarded-For` entry would be a Cloudflare edge address, and every user would share one rate-limit bucket.
   - The header is only trustworthy if nobody can reach NPM without going through Cloudflare: see [Origin lock-down](#origin-lock-down).
@@ -179,7 +182,7 @@ The chain is client → Cloudflare → NPM → api.
      - keep SSH (22), ideally limited to your own IP.
   3. Re-check the list every few months. Cloudflare rarely changes it.
 - Check from a machine outside Cloudflare: `curl -m 5 -k https://<VM public IP>/healthz -H 'Host: api.example.com'` must time out.
-- Caveat: other sites on the same NPM that are **not** behind Cloudflare stop working. Put them behind Cloudflare too, or use the next option.
+- **Check first:** other sites on the same NPM that are **not** behind Cloudflare stop working. Put them behind Cloudflare too, or use the next option.
 
 Also possible:
 
@@ -211,12 +214,10 @@ Also possible:
 - **Restore test:** `make restore-verify`. Run it after changes and now and then.
 - **Restore for real:** `deploy/scripts/restore.sh replace deploy/backups/<file>.dump --yes`. It stops the api, recreates the database, runs `pg_restore`, then starts the api and waits until it is healthy. A dump copied in from elsewhere restores the same way.
 - **Update:**
-  - CD does it on every push to `main` (`.github/workflows/cd.yml`):
-    1. syncs `compose.yaml` and `deploy/` (never `.env`, secrets, backups or state) into `DEPLOY_PATH`;
-    2. runs `deploy/scripts/deploy.sh pull <repo> sha-<7>`, which keeps the running images as `:previous`, pulls and retags the new ones as `cardmaxxing-{api,scraper}:latest`, and runs `up --no-build --wait`;
-    3. rolls back automatically, failing the job, if the api is not healthy within 180 s.
-  - By hand: `git pull && make up`.
-- **Roll back by hand:** `make rollback` (`:previous`), or `deploy/scripts/deploy.sh pull <owner>/<repo> sha-<older>` for any older pushed image.
+  - Automatic after every push to `main` that touches the server: CD publishes the images and the `cardmaxxing-deploy` timer deploys them within about 5 minutes, or puts the old version back if the new one is not healthy within 180 s. How it works, and the SSH alternative: [.github/README.md](../.github/README.md#how-the-vm-gets-a-new-version).
+  - Now: `make deploy`. Pause: `sudo systemctl disable --now cardmaxxing-deploy.timer`, or `AUTO_DEPLOY=off` and run `bootstrap-vm.sh` again.
+  - A new image waits while the nightly run is active.
+- **Roll back by hand:** `make rollback` (`:previous`), or `deploy/scripts/deploy.sh pull sha-<older>` for any older published commit. Either stays in force until a newer commit is published.
   - Migrations only move forward. Old images must tolerate a newer schema, and migrations are additive by convention.
 - **Graceful shutdown:** on SIGTERM the API stops accepting new connections, finishes in-flight requests for up to `SHUTDOWN_TIMEOUT` (10s), then exits. Compose waits 20 s (`stop_grace_period`) before killing it. Postgres gets 60 s for its shutdown checkpoint.
 - **Migrations** run at API start under a Postgres advisory lock, so two starts cannot race. Each file is applied once and recorded in `schema_migrations`.
@@ -227,7 +228,7 @@ Each secret is a file in `deploy/secrets/`. Services read their secrets at start
 
 | Secret | Procedure |
 |---|---|
-| `review_password` | Replace the file, recreate `api` ([Review page login](#review-page-login)). Replace the committed default before the repo is public. |
+| `review_password` | Replace the file, recreate `api` ([Review page login](#review-page-login)). |
 | `openrouter_api_key` | Create the new key at OpenRouter, replace the file, recreate `api`, then revoke the old key. |
 | `app_token` | Built into the app (`ccAppToken`), and the API accepts one token. Build and install the app with the new token, then replace the file and recreate `api`. In between, only template generation from an old app fails (401); catalog and template sync need no token. |
 | `postgres_password` | 1. `docker compose exec db psql -U app -d postgres -c '\password app'` (asks for the new password twice; it stays out of shell history). 2. Write the same value to the file. 3. Recreate `api`. `POSTGRES_PASSWORD_FILE` only matters on the first initialisation. |
@@ -257,7 +258,7 @@ Each secret is a file in `deploy/secrets/`. Services read their secrets at start
   - pinned by version and multi-arch digest (Dependabot bumps them);
   - multi-stage builds; distroless static API; slim non-root scraper without uv;
   - OCI labels (source, revision);
-  - built for linux/arm64 and linux/amd64 (CD).
+  - built natively for the VM's CPU type, arm64 (CD).
 - [x] Review page: Basic auth is required off loopback, failed logins are rate limited, it answers to an allowed host only, and CSRF checks stay.
 - [x] Client address behind Cloudflare: `CF-Connecting-IP`, trusted only from a private peer; spoofing is tested.
 - [x] Migrations run once, under an advisory lock.
@@ -266,36 +267,27 @@ Each secret is a file in `deploy/secrets/`. Services read their secrets at start
   - restore tested (`restore.sh verify` compares row counts);
   - off-VM copy: not set up, owner skipped on 2026-12-23 (D83).
 - [x] Nightly job: systemd timer (`Persistent=true`), lock, timeout, journald, status file, `make status`.
-- [x] CD:
-  - syncs the Compose files;
-  - pulls by commit tag and waits for health;
-  - rolls back automatically.
+- [x] CD (`make smoke-deploy`):
+  - publishes images only after every server test passed;
+  - the VM pulls by commit, waits for health, and rolls back images and Compose files automatically.
 
 **The owner must do by hand:**
 
 - [ ] DNS: proxied records for `API_HOST` and `REVIEW_HOST`.
-- [ ] Cloudflare: SSL **Full (strict)**, Bot Fight Mode off, WAF *Skip* rule for the API host, Rocket Loader and Email Obfuscation off for the review host.
+- [ ] Cloudflare: SSL **Full (strict)** (or accept Flexible, see [Cloudflare](#cloudflare)), Bot Fight Mode off, WAF *Skip* rule for the API host, Rocket Loader and Email Obfuscation off for the review host.
 - [ ] Origin lock-down: Oracle security list limiting 80/443 to Cloudflare's ranges (or Authenticated Origin Pulls / Tunnel).
-- [ ] NPM: two proxy hosts with the settings above, and an origin certificate.
-- [ ] VM: `bootstrap-vm.sh`, `deploy/.env`, `init-secrets.sh` (OpenRouter key), `make up`.
-- [ ] Review page: replace the committed default password before the repo is public ([Review page login](#review-page-login)).
-- [ ] App build: `ccApiBaseUrl=https://$API_HOST`, `ccAppToken`, `ccCatalogKeys` with the printed public key; for a debug build also `debugApiTarget = ApiTarget.PRODUCTION` in `app/app/build.gradle.kts`.
-- [ ] GitHub, for CD:
-  - secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, optionally `DEPLOY_PORT`;
-  - variable `DEPLOY_PATH`;
-  - an optional `production` environment with reviewers.
-
-  See [.github/README.md](../.github/README.md).
+- [ ] NPM: a proxy host for the API, and one for the review page when wanted.
+- [ ] VM: [First deploy](#first-deploy).
+- [ ] App release: the secrets and variables in [.github/README.md](../.github/README.md#secrets-and-variables).
 
 **Known limits:**
 
 - One VM, no high availability. A reboot or a reclaimed free-tier VM means downtime. The app keeps working offline from its last catalog.
 - Backups sit on the same disk as the database. An off-VM copy is not set up (owner skipped on 2026-12-23), so a lost or reclaimed VM loses them too.
 - `CF-Connecting-IP` is only as trustworthy as the origin lock-down.
-- The review page is reachable from the internet behind a password (owner decision, 2026-12-23), and that password is the committed default until you change it. Add an Access List or Cloudflare Access for more.
+- Once it has a proxy host, the review page is reachable from the internet behind a password (owner decision, 2026-12-23). Add an Access List or Cloudflare Access for more.
 - Not verified locally:
   - the arm64 runtime on the real VM (images build for arm64, and the local test host is arm64 Docker Desktop);
   - real Cloudflare and NPM behaviour (stood in by an nginx in the smoke test);
-  - the GitHub Actions run;
   - the systemd units on the VM;
-  - group-readable secret files on a Linux host (Docker Desktop does not enforce host file modes).
+  - `app-release.yml` and the SSH deploy job on GitHub.

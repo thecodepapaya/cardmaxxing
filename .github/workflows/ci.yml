@@ -1,5 +1,8 @@
 name: CI
 
+# Who runs what: on a pull request or a branch, the jobs whose files changed. On main, this
+# workflow runs only the Android job; CD calls it with `server: true` and that runs every
+# server job (whatever the last push touched) before anything is published or deployed.
 on:
   push:
     paths:
@@ -11,6 +14,10 @@ on:
       - "docs/specs/**"
       - "tools/**"
       - "tests/**"
+      - "deploy/**"
+      - "compose.yaml"
+      - "Makefile"
+      - ".dockerignore"
       - ".github/workflows/ci.yml"
   pull_request:
     paths:
@@ -22,15 +29,26 @@ on:
       - "docs/specs/**"
       - "tools/**"
       - "tests/**"
+      - "deploy/**"
+      - "compose.yaml"
+      - "Makefile"
+      - ".dockerignore"
       - ".github/workflows/ci.yml"
   workflow_dispatch:
   workflow_call:
+    inputs:
+      server:
+        description: Run every server job, whatever changed, and not the Android job
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # On main every commit gets its own run: the path filter looks at one push only, so a
+  # cancelled run would leave that push's app changes untested.
+  group: ci-${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -44,6 +62,7 @@ jobs:
       contracts: ${{ steps.f.outputs.contracts }}
       seeds: ${{ steps.f.outputs.seeds }}
       e2e: ${{ steps.f.outputs.e2e }}
+      deploy: ${{ steps.f.outputs.deploy }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -54,8 +73,14 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.sha }}
+          SERVER: ${{ inputs.server }}
+          REF: ${{ github.ref }}
         run: |
           set -euo pipefail
+          if [ "$SERVER" = "true" ]; then
+            { echo "app=false"; for c in api scraper contracts seeds e2e deploy; do echo "$c=true"; done; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           files=""
           if [ "$EVENT" != "workflow_dispatch" ] && [ -n "${BASE:-}" ] && ! echo "$BASE" | grep -qE '^0+$'; then
             git fetch --no-tags --depth=1 origin "$BASE" 2>/dev/null || true
@@ -65,12 +90,15 @@ jobs:
           fi
           has() { echo "$files" | grep -qE "$1"; }
           out() { if has '^__ALL__$' || has '^(db|docs/specs|\.github/workflows/ci\.yml)/?' || has "$2"; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
+          out app '^(app|dev)/'
+          # CD runs the server jobs for main (see the top of this file).
+          if [ "$EVENT" = "push" ] && [ "$REF" = "refs/heads/main" ]; then exit 0; fi
           out api '^api/'
           out scraper '^scraper/'
-          out app '^(app|dev)/'
           out contracts '^tools/'
           out seeds '^db/seeds/'
           out e2e '^(tests|tools)/'
+          out deploy '^(deploy/|compose\.yaml$|Makefile$|\.dockerignore$)'
 
   go:
     name: Go (api)
@@ -272,6 +300,21 @@ jobs:
         run: python3 db/seeds/build.py --check
       - name: Load twice into Postgres and prove idempotence
         run: db/seeds/verify.sh
+
+  deploy:
+    name: Deploy path
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck -x -S warning deploy/scripts/*.sh
+      # Builds the three images, publishes them to a throwaway registry and deploys from it:
+      # first deploy, a broken release that must roll back, the SSH entry point, rollback.
+      - run: deploy/scripts/smoke-deploy.sh
 
   e2e:
     name: End-to-end

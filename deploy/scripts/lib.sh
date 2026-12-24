@@ -7,14 +7,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DEPLOY="$ROOT/deploy"
 ENV_FILE="${ENV_FILE:-$DEPLOY/.env}"
 
-# Committed default HTTP Basic credentials of the review page (owner decision,
-# 2026-12-23, D82). init-secrets.sh writes the password to deploy/secrets/review_password
-# unless REVIEW_PASSWORD is given; REVIEW_USER in deploy/.env overrides the user.
-# Both are public once the repo is: change them before opening it (deploy/README.md).
+# The review page's former default password (D82). The repo is public, so everyone knows it:
+# init-secrets.sh now generates a random one and deploy.sh refuses to start with this value.
 # shellcheck disable=SC2034  # used by the scripts that source this file
-DEFAULT_REVIEW_USER=owner
-# shellcheck disable=SC2034
-DEFAULT_REVIEW_PASSWORD=cardmaxxing-review-default
+PUBLISHED_REVIEW_PASSWORD=cardmaxxing-review-default
 
 # Load deploy/.env for the scripts' own settings (BACKUP_DIR, BACKUP_KEEP_DAILY, ...).
 # Compose reads it itself through compose.yaml.

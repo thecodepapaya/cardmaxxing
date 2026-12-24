@@ -5,6 +5,7 @@
 #   containers   docker compose ps (db and api must be healthy)
 #   catalog      the API's own GET /status (snapshot age, last pipeline run), via
 #                `/app/server status` inside the api container
+#   deploy       deploy/state/deploy.status written by deploy.sh (not for `make up`)
 #   nightly      deploy/state/nightly.status written by nightly.sh
 #   backups      newest dump in BACKUP_DIR and its age
 set -uo pipefail
@@ -32,6 +33,17 @@ if out="$(compose exec -T api /app/server status 2>&1)"; then
   echo "  $out"
 else
   echo "  NOT OK: $out"; rc=1
+fi
+
+echo "== deploy"
+DSTATUS="${STATE_DIR:-$DEPLOY/state}/deploy.status"
+if [ -f "$DSTATUS" ]; then
+  echo "  $(status_get "$DSTATUS" tag): $(status_get "$DSTATUS" result) at $(status_get "$DSTATUS" at)"
+  if [ "$(status_get "$DSTATUS" result)" = failed ]; then
+    echo "  that commit did not become healthy: journalctl -u cardmaxxing-deploy"; rc=1
+  fi
+else
+  echo "  no published images deployed yet"
 fi
 
 echo "== nightly"

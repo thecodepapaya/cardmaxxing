@@ -12,7 +12,7 @@
 #   success; `make status` reads it.
 #
 # Uses the cardmaxxing-scraper:latest image already on the host (no --build):
-# CD pulls and retags it; before the first deploy Compose builds it if missing.
+# deploy.sh pulls and retags it together with the api. Run a deploy first.
 set -uo pipefail
 export LOG_TAG=nightly
 . "$(dirname "$0")/lib.sh"

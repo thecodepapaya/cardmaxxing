@@ -1,0 +1,11 @@
+# Allowlist for deploy/bundle.Dockerfile (BuildKit reads this instead of the root
+# .dockerignore). Never add deploy/.env, deploy/secrets, deploy/backups or deploy/state.
+# Keep in step with BUNDLE_FILES in deploy/scripts/deploy.sh.
+*
+!compose.yaml
+!Makefile
+!deploy/docker-compose.yml
+!deploy/.env.example
+!deploy/README.md
+!deploy/scripts/
+!deploy/systemd/

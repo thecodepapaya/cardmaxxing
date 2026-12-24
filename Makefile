@@ -7,12 +7,12 @@ IMAGE_LABEL_ARGS = --build-arg VCS_REF=$(VCS_REF)
 PLATFORMS      ?= linux/arm64,linux/amd64
 
 .PHONY: help build test run api-build api-test api-run scraper-build scraper-test scraper-run \
-        app-build app-test db-up db-down seeds images images-multiarch secrets up rollback down down-volumes \
-        ps logs status scraper-once nightly backup restore-verify keygen compose-config smoke
+        app-build app-test db-up db-down seeds images images-multiarch secrets up deploy rollback down down-volumes \
+        ps logs status scraper-once nightly backup restore-verify keygen compose-config smoke smoke-deploy
 
 help:
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/' || true
-	@echo "Targets: build test run | api-{build,test,run} | scraper-{build,test,run} | app-{build,test} | db-up db-down seeds | images images-multiarch secrets up rollback down down-volumes ps logs status scraper-once nightly backup restore-verify keygen compose-config smoke"
+	@echo "Targets: build test run | api-{build,test,run} | scraper-{build,test,run} | app-{build,test} | db-up db-down seeds | images images-multiarch secrets up deploy rollback down down-volumes ps logs status scraper-once nightly backup restore-verify keygen compose-config smoke smoke-deploy"
 
 build: api-build scraper-build app-build  ## build every component
 test: api-test scraper-test app-test      ## run every component's tests
@@ -70,6 +70,8 @@ up:                                       ## build images here, start db + api, 
 	deploy/scripts/deploy.sh save-previous
 	$(MAKE) images
 	deploy/scripts/deploy.sh local
+deploy:                                   ## on the VM: deploy the newest images CD published now, instead of waiting for the timer
+	deploy/scripts/deploy.sh auto
 rollback:                                 ## put back the images that ran before the last deploy
 	deploy/scripts/deploy.sh rollback
 down:                                     ## stop the stack (keeps the database volume)
@@ -94,3 +96,5 @@ keygen:                                   ## print a new snapshot signing key pa
 	deploy/scripts/gen-signing-key.sh $(KEY_ID)
 smoke:                                    ## local end-to-end check of the production Compose stack; removes everything after
 	deploy/scripts/smoke.sh
+smoke-deploy:                             ## local check of the CD path: registry, pull, switch, failed deploy, rollback
+	deploy/scripts/smoke-deploy.sh

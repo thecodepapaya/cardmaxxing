@@ -78,8 +78,8 @@ CLIENT_IP_HEADER=CF-Connecting-IP
 TEMPLATE_RATE_BURST=3
 LOG_LEVEL=info
 EOF
-# As on the VM: init-secrets.sh writes every secret file, the committed default
-# review password (no REVIEW_PASSWORD given), the key pair and SECRETS_GID.
+# As on the VM: init-secrets.sh writes every secret file, a random review password
+# (no REVIEW_PASSWORD given), the key pair and SECRETS_GID.
 if OPENROUTER_API_KEY=fake-key-for-smoke-only REVIEW_PASSWORD='' deploy/scripts/init-secrets.sh >"$WORK/init-secrets.log" 2>&1 </dev/null; then
   pass "init-secrets.sh created the secret files"
 else
@@ -89,18 +89,17 @@ APP_TOKEN="$(cat "$SECRETS_DIR/app_token")"
 REVIEW_PW="$(cat "$SECRETS_DIR/review_password")"
 PG_PW="$(cat "$SECRETS_DIR/postgres_password")"
 PUBKEY="$(sed -n 's/^SNAPSHOT_PUBLIC_KEY=//p' "$ENV_FILE")"
-DEFAULT_REVIEW_PW="$(sed -n 's/^DEFAULT_REVIEW_PASSWORD=//p' deploy/scripts/lib.sh)"
-[ -n "$DEFAULT_REVIEW_PW" ] && [ "$REVIEW_PW" = "$DEFAULT_REVIEW_PW" ] && pass "review_password is the committed default" || fail "review_password is not the committed default"
-grep -q 'committed default' "$WORK/init-secrets.log" && pass "init-secrets.sh warned about the default password" || fail "no default-password warning"
+[ "${#REVIEW_PW}" -ge 32 ] && ! grep -rqF "$REVIEW_PW" deploy/scripts && pass "review_password is random, not a committed value" || fail "review_password is not a random value"
+grep -qF "$REVIEW_PW" "$WORK/init-secrets.log" && fail "init-secrets.sh printed the review password" || pass "init-secrets.sh did not print the review password"
 [ -n "$PUBKEY" ] && grep -q "^SECRETS_GID=$(id -g)$" "$ENV_FILE" && pass "SNAPSHOT_PUBLIC_KEY and SECRETS_GID written to the env file" || fail "env file not filled in"
-# Override: REVIEW_PASSWORD wins over the default (only review_password is missing here).
+# Override: REVIEW_PASSWORD wins over a random one (only review_password is missing here).
 mkdir -p "$WORK/secrets-override" && chmod 700 "$WORK/secrets-override"
 for n in postgres_password app_token openrouter_api_key snapshot_signing_key; do cp "$SECRETS_DIR/$n" "$WORK/secrets-override/"; done
 cp "$ENV_FILE" "$WORK/override.env"
 if SECRETS_DIR="$WORK/secrets-override" ENV_FILE="$WORK/override.env" REVIEW_PASSWORD=override-password-0123456789 \
   deploy/scripts/init-secrets.sh >"$WORK/init-override.log" 2>&1 </dev/null &&
   [ "$(cat "$WORK/secrets-override/review_password")" = override-password-0123456789 ]; then
-  pass "REVIEW_PASSWORD given to init-secrets.sh overrides the default"
+  pass "REVIEW_PASSWORD given to init-secrets.sh is used"
 else
   fail "REVIEW_PASSWORD override:"; cat "$WORK/init-override.log"
 fi
