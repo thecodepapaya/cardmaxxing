@@ -12,12 +12,14 @@ import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsStore
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.TemplateRepository
 import dev.thecodepapaya.cardmaxxing.core.ports.StoredTemplate
+import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 
 /*
@@ -35,23 +37,25 @@ class RepositoryRawSmsStore(private val data: DataModule) : RawSmsStore {
 
     override suspend fun reviewItem(id: RawSmsId): ReviewItem? = data.reviewQueue.get(id)
 
-    override suspend fun saveParsed(sms: RawSms, events: List<Event>, resolvedReview: ReviewItem?) {
+    override suspend fun saveParsed(sms: RawSms, events: List<Event>, at: Instant, readAs: RawSms): Boolean =
         data.database.withWriteTransaction {
+            if (RawSmsStore.settledByUser(data.rawSms.get(sms.id), readAs)) return@withWriteTransaction false
             data.rawSms.update(sms)
             data.events.replaceForRawSms(sms.id, events)
-            val resolution = resolvedReview?.resolution
-            val at = resolvedReview?.resolvedAt
-            if (resolution != null && at != null) data.reviewQueue.resolve(sms.id, resolution, at)
+            val open = data.reviewQueue.get(sms.id)?.takeIf { it.resolvedAt == null }
+            if (open != null) data.reviewQueue.resolve(sms.id, ReviewResolution.PARSED_BY_NEW_TEMPLATE, at)
+            true
         }
-    }
 
-    override suspend fun saveQueued(sms: RawSms, item: ReviewItem) {
+    override suspend fun saveQueued(sms: RawSms, item: ReviewItem, readAs: RawSms, readItem: ReviewItem?): Boolean =
         data.database.withWriteTransaction {
+            if (RawSmsStore.supersedes(data.rawSms.get(sms.id), readAs)) return@withWriteTransaction false
+            if (RawSmsStore.declinedSince(data.reviewQueue.get(sms.id), readItem)) return@withWriteTransaction false
             data.rawSms.update(sms)
             data.events.replaceForRawSms(sms.id, emptyList())
             data.reviewQueue.enqueue(item)
+            true
         }
-    }
 }
 
 /** Template set and local state for the pipeline. */

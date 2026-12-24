@@ -5,6 +5,7 @@ import dev.thecodepapaya.cardmaxxing.net.ApiClient
 import dev.thecodepapaya.cardmaxxing.net.ApiConfig
 import dev.thecodepapaya.cardmaxxing.net.HttpTemplateBackend
 import dev.thecodepapaya.cardmaxxing.net.ScrubbedPayloadGuard
+import dev.thecodepapaya.cardmaxxing.sms.ConsentRetry
 import dev.thecodepapaya.cardmaxxing.sms.SmsModule
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
@@ -15,6 +16,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
+import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.ports.UploadConsent
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
@@ -58,7 +60,7 @@ class T7BackendTemplatingTest {
             llm = c.geminiNano,
             guard = c.guard,
             scrubber = c.scrubber,
-            consent = UploadConsent { _, _, _ -> ConsentDecision.ASK_LATER }, // as the app: ask on the review screen
+            consent = UploadConsent { _, _, _, _ -> ConsentDecision.ASK_LATER }, // as the app: ask on the review screen
             backend = HttpTemplateBackend(ApiClient(ApiConfig(api.baseUrl, "it-token", allowCleartext = true))),
             factory = c.eventFactory,
             installedCatalogVersion = { c.data.syncState.catalogVersion() },
@@ -69,6 +71,13 @@ class T7BackendTemplatingTest {
 
     @After
     fun tearDown() = api.close()
+
+    /** What the review screen does: preview the scrubbed text, then approve exactly that. */
+    private suspend fun approve(id: RawSmsId): ParseOutcome? {
+        val c = It.container
+        val preview = c.scrubber.scrub(c.templateEngine.canonicalText(c.data.rawSms.get(id)!!.body)).scrubbedText
+        return (module.retryWithConsent(id, preview) as ConsentRetry.Ran).outcome
+    }
 
     private fun generatedTemplate(id: String, pattern: String) =
         It.spendTemplate(id = id, version = 1, pattern = pattern, status = "candidate", origin = "generated")
@@ -90,7 +99,7 @@ class T7BackendTemplatingTest {
         assertEquals("request before consent: ${api.paths()}", 0, api.requests.size)
 
         // 2. The user approves the scrubbed preview: exactly that text goes out, once.
-        val outcome = module.retryWithConsent(queued.rawSmsId)
+        val outcome = approve(queued.rawSmsId)
         assertEquals(1, api.requests.size)
         val request = api.requests.single()
         assertEquals("POST", request.method)
@@ -129,7 +138,7 @@ class T7BackendTemplatingTest {
         api.route("POST /v1/templates/generate") { api.json(200, """{"template":${It.templateJson(wrong)},"cached":false}""") }
         val queued = module.onArrival(listOf(IncomingSms(It.CARD_SENDER_HEADER, body, Instant.now()))).outcomes.single() as ParseOutcome.Queued
         assertEquals(0, api.requests.size)
-        val outcome = module.retryWithConsent(queued.rawSmsId)
+        val outcome = approve(queued.rawSmsId)
         assertEquals(1, api.requests.size)
         assertTrue("expected Queued, got $outcome", outcome is ParseOutcome.Queued)
         assertEquals(ReviewReason.TEMPLATE_TEST_FAILED, (outcome as ParseOutcome.Queued).item.reason)

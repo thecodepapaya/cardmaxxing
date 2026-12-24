@@ -1,6 +1,5 @@
 package dev.thecodepapaya.cardmaxxing.ui.benefits
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -19,17 +18,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.thecodepapaya.cardmaxxing.shell.LocalShellNavigator
 import dev.thecodepapaya.cardmaxxing.shell.TopLevelDestination
+import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
+import dev.thecodepapaya.cardmaxxing.theme.Motion
+import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
-import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
+import dev.thecodepapaya.cardmaxxing.ui.carddetail.BenefitRowItem
 import dev.thecodepapaya.cardmaxxing.ui.design.CcPreviews
+import dev.thecodepapaya.cardmaxxing.ui.design.DisclosureRow
 import dev.thecodepapaya.cardmaxxing.ui.design.EmptyState
 import dev.thecodepapaya.cardmaxxing.ui.design.ErrorState
 import dev.thecodepapaya.cardmaxxing.ui.design.GroupLabel
-import dev.thecodepapaya.cardmaxxing.ui.design.InlineEmpty
 import dev.thecodepapaya.cardmaxxing.ui.design.PreviewSurface
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenScaffold
-import dev.thecodepapaya.cardmaxxing.ui.design.SearchField
-import dev.thecodepapaya.cardmaxxing.ui.design.TextAction
 import dev.thecodepapaya.cardmaxxing.ui.design.groupedItems
 import dev.thecodepapaya.cardmaxxing.ui.design.gutter
 import dev.thecodepapaya.cardmaxxing.ui.design.sectionHeader
@@ -41,8 +41,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 
 /**
- * Benefits tab. [onOpenCards] opens the Cards tab, where cards are matched to catalog products; when the caller passes
- * none it goes through the shell's navigator, so the "match your cards" prompts always carry their action.
+ * Benefits tab. [onOpenCards] opens the Cards tab, where the user says which cards they have; when the caller passes
+ * none it goes through the shell's navigator, so those prompts always carry their action.
  */
 @Composable
 fun BenefitsRoute(onOpenCards: (() -> Unit)? = null) {
@@ -62,10 +62,9 @@ fun BenefitsRoute(onOpenCards: (() -> Unit)? = null) {
 }
 
 /**
- * Every entitlement across the user's cards with the engine's reason for it, the lounges those cards open, and a
- * one-tap log of a lounge visit (D24). Reading order, top to bottom: the hero (airport and railway visits available
- * now), a slim notice for unmatched cards, each lounge benefit by card as a compact card whose reason opens on tap,
- * other benefits, then the lounge directory, which is the longest and least urgent.
+ * The user's benefits, each fact said once. Top to bottom: lounge visits left (the hero), the way into the lounge finder
+ * ([LoungeFinderSheet]), a slim notice for new cards, what can be used now by kind with one row per card, what a little
+ * more spending unlocks (closest first), what spending has earned, and everything else folded away.
  */
 @Composable
 fun BenefitsScreen(
@@ -78,14 +77,20 @@ fun BenefitsScreen(
     listState: LazyListState = rememberLazyListState(),
     /** Row keys of benefit cards that start open (previews and screenshots). */
     initiallyExpanded: List<String> = emptyList(),
+    /** Starts with the folded benefits open (previews and screenshots). */
+    initiallyShowRest: Boolean = false,
 ) {
-    // Long lounge runs open collapsed; a search always shows every match.
-    var showAllLounges by rememberSaveable { mutableStateOf(false) }
-    // Benefit cards the user opened to read the engine's reason (progressive disclosure), by row key.
+    var findingLounge by rememberSaveable { mutableStateOf(false) }
+    var showRest by rememberSaveable { mutableStateOf(initiallyShowRest) }
+    // Benefits the user opened to read more, by row key.
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
     val snackbar = remember { SnackbarHostState() }
     val haptics = rememberHaptics()
-    LaunchedEffect(state.message) {
+    // The search survives the app being killed in the background; the view model does not.
+    var savedQuery by rememberSaveable { mutableStateOf(state.query) }
+    LaunchedEffect(Unit) { if (savedQuery.isNotEmpty() && savedQuery != state.query) onQuery(savedQuery) }
+    val search: (String) -> Unit = { savedQuery = it; onQuery(it) }
+    LaunchedEffect(state.messageId, state.message) {
         state.message?.let {
             if (state.messageFailed) haptics.reject() else haptics.confirm()
             snackbar.showSnackbar(it)
@@ -99,44 +104,67 @@ fun BenefitsScreen(
             state.loading -> item(key = "loading", contentType = "loading") { BenefitsSkeleton(Modifier.animateItem()) }
             state.error -> item(key = "error", contentType = "state") {
                 ErrorState(
-                    "Couldn't load your benefits",
-                    "Nothing was lost.",
+                    "We couldn't open your benefits",
+                    "Try again. If it keeps happening, close the app and open it again.",
                     Modifier.animateItem().padding(top = Spacing.xxl),
                     onRetry = onRetry,
                 )
             }
             !state.catalogReady -> item(key = "no-catalog", contentType = "state") {
                 EmptyState(
-                    "Card catalog on its way",
-                    "Benefits appear once the card catalog downloads.",
+                    "Your benefits are on their way",
+                    "Connect to the internet to see your cards' benefits.",
                     Modifier.animateItem().padding(top = Spacing.xxl),
                 )
             }
             state.isEmpty -> item(key = "empty", contentType = "state") {
-                val unmatched = state.unmappedCards > 0
+                val unnamed = state.unmappedCards > 0
                 EmptyState(
-                    if (unmatched) "Match your cards to see benefits" else "No benefits yet",
-                    if (unmatched) "Pick which card each one is."
-                    else "Cards appear once a bank SMS mentions them.",
+                    when {
+                        unnamed && state.unmappedCards == 1 -> "Which card do you have?"
+                        unnamed -> "Which cards do you have?"
+                        state.hasCards -> "No benefits listed yet"
+                        else -> "No cards yet"
+                    },
+                    when {
+                        state.unmappedCards == 1 -> "Choose your card to see its benefits."
+                        unnamed -> "Choose your cards to see their benefits."
+                        state.hasCards -> "We don't have benefits listed for your cards yet."
+                        else -> "Add a card to see its benefits."
+                    },
                     Modifier.animateItem().padding(top = Spacing.xxl),
-                    actionLabel = if (unmatched) "Open Cards" else null,
+                    actionLabel = when {
+                        unnamed -> "Choose"
+                        state.hasCards -> null
+                        else -> "Go to Cards"
+                    },
                     onAction = onOpenCards,
                 )
             }
-            else -> content(state, onQuery, onLog, onOpenCards, expanded, onToggle, showAllLounges) { showAllLounges = true }
+            else -> content(state, { findingLounge = true }, onLog, onOpenCards, expanded, onToggle, showRest) { showRest = !showRest }
         }
     }
+
+    LoungeFinderSheet(
+        visible = findingLounge,
+        state = state,
+        onQuery = search,
+        onDismiss = {
+            findingLounge = false
+            search("")
+        },
+    )
 }
 
 private fun LazyListScope.content(
     state: BenefitsUiState,
-    onQuery: (String) -> Unit,
+    onFindLounge: () -> Unit,
     onLog: (InstrumentId, BenefitType, String) -> Unit,
     onOpenCards: () -> Unit,
     expanded: List<String>,
     onToggle: (String) -> Unit,
-    showAllLounges: Boolean,
-    onShowAllLounges: () -> Unit,
+    showRest: Boolean,
+    onToggleRest: () -> Unit,
 ) {
     if (state.summary.isNotEmpty()) {
         item(key = "summary", contentType = "summary") {
@@ -144,69 +172,83 @@ private fun LazyListScope.content(
         }
     }
 
+    if (state.loungeTotal > 0) {
+        item(key = "find-lounge", contentType = "notice") {
+            FindLoungeRow(state.loungeTotal, onFindLounge, Modifier.animateItem().gutter().padding(top = if (state.summary.isEmpty()) Spacing.sm else Spacing.xl))
+        }
+    }
+
     if (state.unmappedCards > 0) {
         item(key = "unmapped", contentType = "notice") {
-            UnmatchedNotice(state.unmappedCards, onOpenCards, Modifier.animateItem().gutter().padding(top = Spacing.xl))
+            UnmatchedNotice(state.unmappedCards, onOpenCards, Modifier.animateItem().gutter().padding(top = Spacing.md))
         }
     }
 
     if (state.entitlementsPending) {
-        sectionHeader("visits", "Lounge visits")
-        item(key = "visits-pending", contentType = "loading") { PendingBenefits(Modifier.animateItem()) }
-    } else if (state.loungeEntitlements.isNotEmpty()) {
-        sectionHeader("visits", "Lounge visits")
-        items(state.loungeEntitlements, key = { it.key }, contentType = { "benefit" }) { row ->
-            CardBenefitItem(row, row.key in expanded, onToggle, onLog, Modifier.animateItem().gutter().padding(bottom = Spacing.md))
+        sectionHeader("ready", "Ready to use")
+        item(key = "ready-pending", contentType = "loading") { PendingBenefits(Modifier.animateItem()) }
+    }
+
+    val ready = state.ready
+    if (ready.isNotEmpty()) {
+        sectionHeader("ready", "Ready to use")
+        ready.forEach { group ->
+            item(key = "ready-group-${group.title}", contentType = "group-label") { GroupLabel(group.title, Modifier.animateItem()) }
+            groupedItems(group.rows, key = { it.key }, contentType = "ready", dividerInset = Spacing.lg + Sizes.cardGlyph + Spacing.md) { row ->
+                ReadyRow(row, row.key in expanded, onToggle, onLog, logging = (row.instrumentId to row.type) in state.loggingUse)
+            }
         }
     }
 
-    if (state.otherBenefits.isNotEmpty()) {
-        sectionHeader("other", "Other benefits")
-        items(state.otherBenefits, key = { it.key }, contentType = { "benefit" }) { row ->
-            CardBenefitItem(row, row.key in expanded, onToggle, onLog, Modifier.animateItem().gutter().padding(bottom = Spacing.md))
-        }
-    }
+    benefitCards("close", "Spend to unlock", state.close, expanded, onToggle)
+    benefitCards("earned", "Earned from your spending", state.earned, expanded, onToggle)
 
-    if (state.loungeTotal > 0) {
-        sectionHeader("lounges", "Lounges your cards open")
-        if (state.loungeTotal > SEARCH_FROM || state.query.isNotEmpty()) {
-            item(key = "lounge-search", contentType = "search") {
-                SearchField(state.query, onQuery, "City, airport or station code", Modifier.animateItem().gutter().padding(top = Spacing.xs, bottom = Spacing.xs))
-            }
+    val rest = state.rest
+    if (rest.isNotEmpty()) {
+        item(key = "rest-toggle", contentType = "disclosure") {
+            DisclosureRow(
+                if (rest.size == 1) "1 other benefit" else "${rest.size} other benefits",
+                expanded = showRest,
+                onToggle = onToggleRest,
+                modifier = Modifier.animateItem().gutter().padding(top = Spacing.lg),
+            )
         }
-        if (state.loungeGroups.isEmpty()) {
-            item(key = "lounge-none", contentType = "inline-empty") {
-                InlineEmpty("No lounge matches \u201c${state.query.trim()}\u201d. Try a city, an airport code such as BLR, or a station code.",
-                    Modifier.animateItem().gutter().padding(top = Spacing.sm))
-            }
-        }
-        val collapse = !showAllLounges && state.query.isBlank()
-        state.loungeGroups.forEach { group ->
-            item(key = "lounge-group-${group.key}", contentType = "group-label") {
-                GroupLabel(group.title, Modifier.animateItem(), trailing = group.rows.size.toString())
-            }
-            val rows = if (collapse && group.rows.size > LOUNGES_COLLAPSED + 1) group.rows.take(LOUNGES_COLLAPSED) else group.rows
-            groupedItems(rows, key = { "lounge-" + it.id }, contentType = "lounge", dividerInset = LOUNGE_DIVIDER_INSET) { row ->
-                LoungeListRow(row)
-            }
-            if (rows.size < group.rows.size) {
-                item(key = "lounge-more-${group.key}", contentType = "more") {
-                    TextAction(
-                        "Show all ${group.rows.size} ${group.title.lowercase()} lounges",
-                        onShowAllLounges,
-                        Modifier.animateItem().gutter().padding(top = Spacing.xs),
-                    )
-                }
+        if (showRest) {
+            items(rest, key = { it.key }, contentType = { "benefit" }) { row ->
+                // Rows of a lazy list cannot sit inside one AnimatedReveal, so each fades in on the same tokens.
+                val reduce = LocalReduceMotion.current
+                BenefitOnCard(
+                    row,
+                    expanded,
+                    onToggle,
+                    Modifier.animateItem(
+                        fadeInSpec = if (reduce) null else Motion.enter(Motion.MEDIUM, delay = 60),
+                        placementSpec = if (reduce) null else Motion.gentle(),
+                        fadeOutSpec = if (reduce) null else Motion.exit(),
+                    ),
+                )
             }
         }
     }
 }
 
-/** The search field appears once the lounge list is longer than this. */
-private const val SEARCH_FROM = 4
+private fun LazyListScope.benefitCards(key: String, title: String, rows: List<CardBenefitRow>, expanded: List<String>, onToggle: (String) -> Unit) {
+    if (rows.isEmpty()) return
+    sectionHeader(key, title)
+    items(rows, key = { it.key }, contentType = { "benefit" }) { row -> BenefitOnCard(row, expanded, onToggle, Modifier.animateItem()) }
+}
 
-/** Lounges shown per group before "Show all"; a group only one longer shows whole rather than hide one row. */
-private const val LOUNGES_COLLAPSED = 6
+@Composable
+private fun BenefitOnCard(row: CardBenefitRow, expanded: List<String>, onToggle: (String) -> Unit, modifier: Modifier = Modifier) {
+    BenefitRowItem(
+        row.benefit,
+        expanded = row.key in expanded,
+        onToggle = { onToggle(row.key) },
+        modifier = modifier.gutter().padding(bottom = Spacing.md),
+        cardLabel = row.cardLabel,
+        cardName = row.cardName,
+    )
+}
 
 @CcPreviews
 @Composable

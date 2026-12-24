@@ -2,6 +2,7 @@ package dev.thecodepapaya.cardmaxxing.ui
 
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
+import dev.thecodepapaya.cardmaxxing.ui.source.AddCardResult
 import dev.thecodepapaya.cardmaxxing.ui.source.BackfillProgress
 import dev.thecodepapaya.cardmaxxing.ui.source.MerchantCategories
 import dev.thecodepapaya.cardmaxxing.ui.source.RepositoryUiSource
@@ -9,6 +10,8 @@ import dev.thecodepapaya.cardmaxxing.ui.source.SetupProgress
 import dev.thecodepapaya.cardmaxxing.ui.source.UiHooks
 import dev.thecodepapaya.cardmaxxing.ui.source.UiStore
 import dev.thecodepapaya.cardmaxxing.ui.source.UploadResult
+import dev.thecodepapaya.cardmaxxing.sms.ConsentRetry
+import dev.thecodepapaya.cardmaxxing.ui.common.Ledger
 import dev.thecodepapaya.cardmaxxing.core.benefits.DefaultBenefitsEngine
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBillingCycleEstimator
@@ -86,7 +89,7 @@ private class FakeUiStore(
     override fun observeInstruments(): Flow<List<Instrument>> = instruments
     override suspend fun instrument(id: InstrumentId) = instruments.value.firstOrNull { it.id == id }
     override suspend fun saveInstrument(instrument: Instrument) {
-        instruments.update { l -> l.map { if (it.id == instrument.id) instrument else it } }
+        instruments.update { l -> if (l.any { it.id == instrument.id }) l.map { if (it.id == instrument.id) instrument else it } else l + instrument }
     }
     override suspend fun setProduct(id: InstrumentId, productId: String?) {
         instruments.update { l -> l.map { if (it.id == id) it.copy(productId = productId) else it } }
@@ -116,7 +119,15 @@ private class FakeHooks(var outcome: ParseOutcome? = null) : UiHooks {
     override fun startBackfill() = Unit
     override fun syncNow() = Unit
     override suspend fun completeOnboarding() = Unit
-    override suspend fun retryWithConsent(id: RawSmsId): ParseOutcome? = outcome
+    var retries = 0
+    /** Reported instead of [outcome] when set. */
+    var refusal: ConsentRetry? = null
+    var sentText: String? = null
+    override suspend fun retryWithConsent(id: RawSmsId, previewedText: String): ConsentRetry {
+        retries++
+        sentText = previewedText
+        return refusal ?: ConsentRetry.Ran(outcome)
+    }
 }
 
 private object NoLlm : OnDeviceLlm {
@@ -175,6 +186,41 @@ class RepositoryUiSourceTest {
         assertNull(lastStatementDays!![FakeData.COMPASS])
     }
 
+    @Test fun addingACardByHandCreatesItOnceAndNamesOneAlreadySeen() = runTest(UnconfinedTestDispatcher()) {
+        val store = FakeUiStore(FakeData.instruments, FakeData.events)
+        val s = source(store, FakeHooks(), backgroundScope)
+        val first = s.addCard("lsb-harbor-credit", "1234")
+        val added = store.instruments.value.single { it.last4 == "1234" }
+        assertEquals(AddCardResult.Added(added.id), first)
+        assertEquals("lsb-harbor-credit", added.productId)
+        assertEquals("lsb", added.issuerId)
+        assertEquals(AddCardResult.AlreadyAdded(added), s.addCard("lsb-harbor-credit", "1234"))
+        // The card an SMS already found is named, not doubled.
+        assertEquals(AddCardResult.Added(FakeData.NEW_CARD), s.addCard("nwb-pulse-upi-credit", "9087"))
+        assertEquals("nwb-pulse-upi-credit", store.instruments.value.single { it.last4 == "9087" }.productId)
+        assertEquals(FakeData.instruments.size + 1, store.instruments.value.size)
+    }
+
+    @Test fun addingACardWithTheDigitsOfAnotherReturnsTheOneThatIsThere() = runTest(UnconfinedTestDispatcher()) {
+        val store = FakeUiStore(FakeData.instruments, FakeData.events)
+        val s = source(store, FakeHooks(), backgroundScope)
+        // Aurora 4401 is in the list; the user picks another card of the same bank with the same digits.
+        val result = s.addCard("nwb-pulse-upi-credit", "4401") as AddCardResult.AlreadyAdded
+        assertEquals(FakeData.AURORA, result.card.id)
+        assertEquals("nwb-aurora-credit", result.card.productId)
+        assertEquals("nothing is overwritten", "nwb-aurora-credit", store.instruments.value.single { it.id == FakeData.AURORA }.productId)
+    }
+
+    @Test fun addingACardNeedsExactlyFourDigits() = runTest(UnconfinedTestDispatcher()) {
+        val store = FakeUiStore(FakeData.instruments, FakeData.events)
+        val s = source(store, FakeHooks(), backgroundScope)
+        for (bad in listOf("", "123", "12345", "12a4", " 123", "१२३४")) {
+            val thrown = runCatching { s.addCard("lsb-harbor-credit", bad) }.exceptionOrNull()
+            assertTrue("'$bad' must be refused", thrown is IllegalArgumentException)
+        }
+        assertEquals(FakeData.instruments, store.instruments.value)
+    }
+
     @Test fun overrideChangesTheCycleWithoutAnyCacheWrite() = runTest(UnconfinedTestDispatcher()) {
         val store = FakeUiStore(FakeData.instruments, FakeData.events)
         val s = source(store, FakeHooks(), backgroundScope)
@@ -230,6 +276,18 @@ class RepositoryUiSourceTest {
         assertEquals(Paise(1_234_500), savings.amount)
     }
 
+    @Test fun aPaymentAlsoSeenOnAHiddenCardStillCountsOnce() = runTest(UnconfinedTestDispatcher()) {
+        val onCard = Spend(EventId("sms:x1:0"), FakeData.HARBOR, at("2026-12-22T10:00:00Z"), src(31), Paise(77_700), Rail.UPI,
+            "TEST MERCHANT", "test merchant", null, "611100000001", null)
+        val onAccount = Spend(EventId("sms:x2:0"), FakeData.SAVINGS, at("2026-12-22T10:00:05Z"), src(32), Paise(77_700), Rail.UPI,
+            "TEST MERCHANT", "test merchant", null, "611100000001", null)
+        val store = FakeUiStore(FakeData.instruments, listOf(onCard, onAccount))
+        val s = source(store, FakeHooks(), backgroundScope)
+        s.archiveInstrument(FakeData.HARBOR, true)
+        val counted = Ledger.counted(s.events.first(), s.instruments.first())
+        assertEquals(listOf(onAccount.id), counted.map { it.id })
+    }
+
     @Test fun reviewQueueJoinsOpenItemsWithTheirMessages() = runTest(UnconfinedTestDispatcher()) {
         val a = RawSmsId("r-a")
         val gone = RawSmsId("r-gone")
@@ -259,19 +317,51 @@ class RepositoryUiSourceTest {
 
     @Test fun approveReportsWhatThePipelineDid() = runTest(UnconfinedTestDispatcher()) {
         val hooks = FakeHooks()
-        val s = source(FakeUiStore(FakeData.instruments, emptyList()), hooks, backgroundScope)
         val id = RawSmsId("r1")
+        val sms = RawSms(id, "AD-NWBANK-S", "NWBANK", at("2026-12-22T08:00:00Z"), "Txn of INR 10.00 on NWB card XX0000 at TEST SHOP",
+            ParseStatus.IN_REVIEW, null, null, null, null)
+        val s = source(FakeUiStore(FakeData.instruments, emptyList(), emptyList(), listOf(sms)), hooks, backgroundScope)
+        val shown = s.scrubPreview(id)!!.scrubbedText
         fun queued(r: ReviewReason) = ParseOutcome.Queued(id, ReviewItem(id, r, null, FakeData.NOW, 1, null, null))
         hooks.outcome = ParseOutcome.Parsed(id, ParsedBy.BACKEND_TEMPLATE, "t1", emptyList())
-        assertEquals(UploadResult.PARSED, s.approveUpload(id))
+        assertEquals(UploadResult.PARSED, s.approveUpload(id, shown))
+        // Read without a new template: nothing was sent or learned, and the result says so.
+        hooks.outcome = ParseOutcome.Parsed(id, ParsedBy.ON_DEVICE_LLM, null, emptyList())
+        assertEquals(UploadResult.PARSED_ON_PHONE, s.approveUpload(id, shown))
+        hooks.outcome = ParseOutcome.Parsed(id, ParsedBy.TEMPLATE, "t1", emptyList())
+        assertEquals(UploadResult.PARSED_ON_PHONE, s.approveUpload(id, shown))
         hooks.outcome = queued(ReviewReason.TEMPLATE_TEST_FAILED)
-        assertEquals(UploadResult.STILL_QUEUED, s.approveUpload(id))
+        assertEquals(UploadResult.STILL_QUEUED, s.approveUpload(id, shown))
         hooks.outcome = queued(ReviewReason.BACKEND_UNAVAILABLE)
-        assertEquals(UploadResult.BACKEND_UNAVAILABLE, s.approveUpload(id))
+        assertEquals(UploadResult.BACKEND_UNAVAILABLE, s.approveUpload(id, shown))
         hooks.outcome = ParseOutcome.Ignored(IgnoreReason.entries.first())
-        assertEquals(UploadResult.NOT_PROCESSED, s.approveUpload(id))
+        assertEquals(UploadResult.NOT_PROCESSED, s.approveUpload(id, shown))
         hooks.outcome = null
-        assertEquals(UploadResult.NOT_PROCESSED, s.approveUpload(id))
+        assertEquals(UploadResult.NOT_PROCESSED, s.approveUpload(id, shown))
+        // Skipped or read elsewhere while the approved send ran: the copy may have gone, so "nothing to send" is wrong.
+        hooks.outcome = ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
+        assertEquals(UploadResult.SETTLED_MEANWHILE, s.approveUpload(id, shown))
+        // Refused on the way down: nothing went out.
+        hooks.refusal = ConsentRetry.Busy
+        assertEquals(UploadResult.BUSY, s.approveUpload(id, shown))
+        hooks.refusal = ConsentRetry.Changed
+        assertEquals(UploadResult.CHANGED, s.approveUpload(id, shown))
+    }
+
+    /** Only the text the user was shown may go: any other one is refused before the pipeline is asked. */
+    @Test fun approvalCoversOnlyTheTextThatWasShown() = runTest(UnconfinedTestDispatcher()) {
+        val id = RawSmsId("r-a")
+        val sms = RawSms(id, "AD-NWBANK-S", "NWBANK", at("2026-12-22T08:00:00Z"), "Txn of INR 10.00 on NWB card XX0000 at TEST SHOP",
+            ParseStatus.IN_REVIEW, null, null, null, null)
+        val hooks = FakeHooks(ParseOutcome.Parsed(id, ParsedBy.BACKEND_TEMPLATE, "t1", emptyList()))
+        val s = source(FakeUiStore(FakeData.instruments, emptyList(), emptyList(), listOf(sms)), hooks, backgroundScope)
+        val shown = s.scrubPreview(id)!!.scrubbedText
+        assertEquals(UploadResult.CHANGED, s.approveUpload(id, "$shown more"))
+        assertEquals(UploadResult.NOT_PROCESSED, s.approveUpload(RawSmsId("gone"), shown))
+        assertEquals(0, hooks.retries)
+        assertEquals(UploadResult.PARSED, s.approveUpload(id, shown))
+        assertEquals(1, hooks.retries)
+        assertEquals("the approval carries the text that was shown", shown, hooks.sentText)
     }
 
     @Test fun statementDaysPreferOverrideAndSkipMethodNone() {

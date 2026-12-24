@@ -60,8 +60,8 @@ fun Modifier.gutter(): Modifier = padding(horizontal = Spacing.gutter)
 val GutterPadding = PaddingValues(horizontal = Spacing.gutter)
 
 /** Light and dark previews at phone width. Put it on every component preview. */
-@Preview(name = "Light", widthDp = 360, showBackground = true, backgroundColor = 0xFFF5F6F8)
-@Preview(name = "Dark", widthDp = 360, showBackground = true, backgroundColor = 0xFF0C0E11, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Light", widthDp = 360, showBackground = true, backgroundColor = 0xFFF3F3F5)
+@Preview(name = "Dark", widthDp = 360, showBackground = true, backgroundColor = 0xFF060708, uiMode = Configuration.UI_MODE_NIGHT_YES)
 annotation class CcPreviews
 
 /** Theme plus screen background, for previews and screenshots. */

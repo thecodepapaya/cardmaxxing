@@ -77,6 +77,15 @@ class LedgerTest {
         assertNull(Bills.effectiveEstimate(inst(FakeData.NEW_CARD), null, 20))
     }
 
+    @Test fun onlyHiddenCardsAreLeftOutOfWhatCounts() {
+        val events = FakeData.events
+        assertEquals(events, Ledger.counted(events, FakeData.instruments))
+        val hidden = FakeData.instruments.map { if (it.id == FakeData.HARBOR) it.copy(archived = true) else it }
+        assertEquals(events.filterNot { it.instrumentId == FakeData.HARBOR }, Ledger.counted(events, hidden))
+        // An event whose card is not in the list is kept: only the user hides one.
+        assertEquals(events, Ledger.counted(events, emptyList()))
+    }
+
     @Test fun forecastPredictsStatementFromUnbilledPlusCarryOver() {
         val f = Bills.forecast(inst(FakeData.AURORA), FakeData.events, est(FakeData.AURORA), FakeData.TODAY)!!
         assertEquals(DateWindow(d("2026-12-06"), d("2027-01-05")), f.cycle)

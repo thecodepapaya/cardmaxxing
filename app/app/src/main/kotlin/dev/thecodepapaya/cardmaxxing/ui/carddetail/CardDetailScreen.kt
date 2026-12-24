@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.text.style.TextAlign
 import dev.thecodepapaya.cardmaxxing.theme.Radii
+import dev.thecodepapaya.cardmaxxing.ui.common.OnLeave
 import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedReveal
 import dev.thecodepapaya.cardmaxxing.ui.design.CardPlate
 import dev.thecodepapaya.cardmaxxing.ui.design.CardPlateHeight
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +37,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -52,6 +55,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.thecodepapaya.cardmaxxing.shell.LocalShellNavigator
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
+import dev.thecodepapaya.cardmaxxing.ui.cards.MappingSheet
 import dev.thecodepapaya.cardmaxxing.ui.common.BalanceRow
 import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedMoneyText
 import dev.thecodepapaya.cardmaxxing.ui.design.BalanceLine
@@ -62,6 +66,9 @@ import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
 import dev.thecodepapaya.cardmaxxing.ui.design.CcPreviews
 import dev.thecodepapaya.cardmaxxing.ui.design.DateBadge
 import dev.thecodepapaya.cardmaxxing.ui.design.EmptyState
+import dev.thecodepapaya.cardmaxxing.ui.design.EndOrBelow
+import dev.thecodepapaya.cardmaxxing.ui.design.TileRowInset
+import dev.thecodepapaya.cardmaxxing.ui.design.rememberHaptics
 import dev.thecodepapaya.cardmaxxing.ui.design.ErrorState
 import dev.thecodepapaya.cardmaxxing.ui.design.Hairline
 import dev.thecodepapaya.cardmaxxing.ui.design.InlineEmpty
@@ -72,17 +79,20 @@ import dev.thecodepapaya.cardmaxxing.ui.design.PreviewSurface
 import dev.thecodepapaya.cardmaxxing.ui.design.ProgressBar
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenScaffold
 import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonLine
-import dev.thecodepapaya.cardmaxxing.ui.design.StatTile
-import dev.thecodepapaya.cardmaxxing.ui.design.StatTileRow
 import dev.thecodepapaya.cardmaxxing.ui.design.StatusChip
+import dev.thecodepapaya.cardmaxxing.ui.design.TextAction
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
+import dev.thecodepapaya.cardmaxxing.ui.design.CcBottomSheet
+import dev.thecodepapaya.cardmaxxing.ui.design.ListRow
+import dev.thecodepapaya.cardmaxxing.ui.design.IconTile
+import dev.thecodepapaya.cardmaxxing.ui.design.AmountTone
 import dev.thecodepapaya.cardmaxxing.ui.design.TransactionRow
+import dev.thecodepapaya.cardmaxxing.ui.settings.StatementDaySheet
 import dev.thecodepapaya.cardmaxxing.ui.design.colors
 import dev.thecodepapaya.cardmaxxing.ui.design.gap
 import dev.thecodepapaya.cardmaxxing.ui.design.groupedItems
 import dev.thecodepapaya.cardmaxxing.ui.design.gutter
 import dev.thecodepapaya.cardmaxxing.ui.design.sectionHeader
-import dev.thecodepapaya.cardmaxxing.ui.design.tile
 import dev.thecodepapaya.cardmaxxing.ui.preview.CardDetailSamples
 import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
 import dev.thecodepapaya.cardmaxxing.ui.source.envFactory
@@ -97,8 +107,13 @@ fun CardDetailRoute(instrumentId: InstrumentId, onMapCard: () -> Unit) {
     val vm: CardDetailViewModel = viewModel(key = "card-" + instrumentId.value, factory = envFactory(env) { CardDetailViewModel(it, instrumentId) })
     val state by vm.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(state.message) {
-        state.message?.let { snackbar.showSnackbar(it); vm.messageShown() }
+    val haptics = rememberHaptics()
+    LaunchedEffect(state.messageId, state.message) {
+        state.message?.let {
+            if (state.messageFailed) haptics.reject() else haptics.confirm()
+            snackbar.showSnackbar(it)
+            vm.messageShown()
+        }
     }
     CardDetailScreen(
         state,
@@ -106,15 +121,18 @@ fun CardDetailRoute(instrumentId: InstrumentId, onMapCard: () -> Unit) {
         onMapCard = onMapCard,
         onBack = nav.back,
         onRetry = vm::retry,
+        onChoose = vm::choose,
+        onHide = vm::hide,
+        onSetBillDay = vm::setBillDay,
         snackbarHostState = snackbar,
     )
 }
 
 /**
- * One card or account in depth (ui-design.md patterns): the card glyph by the name, the cycle's spend as the hero (an
- * account's balance, for a bank account), unbilled and the predicted
- * statement beside each other, the bill and how it stands, limit or balance with provenance, benefits with their
- * explanations and progress, then recent activity. Loading, error and "gone" states keep the same frame.
+ * One card or account in depth (ui-design.md patterns). For a credit card the bill leads (what is left to pay and
+ * when), then what was spent since the last one; a debit card leads with the month's spend, an account with its balance.
+ * Then the limit or balance, what the card gives (usable first), and recent activity. "Which card is this?" opens here
+ * as a sheet. Loading, error and "gone" states keep the same frame.
  */
 @Composable
 fun CardDetailScreen(
@@ -124,9 +142,31 @@ fun CardDetailScreen(
     onBack: (() -> Unit)? = null,
     onRetry: () -> Unit = {},
     snackbarHostState: SnackbarHostState? = null,
-    /** Opens the payment card's "Statement details" at first (screenshots). */
+    /** Opens the payment card's "Bill details" at first (screenshots). */
     paymentDetailsOpen: Boolean = false,
+    /** The user said which card this is. */
+    onChoose: (productId: String) -> Unit = {},
+    onHide: () -> Unit = {},
+    /** The user said which day of the month the bill comes; null goes back to the estimate. */
+    onSetBillDay: (Int?) -> Unit = {},
 ) {
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    // Applied once the sheet has slid away, so the screen changes in view.
+    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    var hide by rememberSaveable { mutableStateOf(false) }
+    var settingBillDay by rememberSaveable { mutableStateOf(false) }
+    val haptics = rememberHaptics()
+    val settle by rememberUpdatedState {
+        chosen?.let(onChoose) ?: run { if (hide) onHide() }
+        choosing = false
+        chosen = null
+        hide = false
+    }
+    // Leaving the screen with a decision made but the sheet still open or closing: keep the decision.
+    OnLeave { if (chosen != null || hide) settle() }
+    var expanded by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val pick = if (state.picker != null) ({ choosing = true }) else onMapCard
+    val onToggle: (String) -> Unit = remember { { id -> expanded = if (id in expanded) expanded - id else expanded + id } }
     val ready = !state.loading && !state.error && !state.notFound
     ScreenScaffold(
         // While nothing is known the large title is blank and the state below is drawn into its place.
@@ -137,53 +177,74 @@ fun CardDetailScreen(
         snackbarHostState = snackbarHostState,
     ) {
         when {
-            state.loading -> item(key = "loading", contentType = "loading") { CardDetailSkeleton(Modifier.intoTitleSlot()) }
+            state.loading -> item(key = "loading", contentType = "loading") { CardDetailSkeleton(Modifier.animateItem().intoTitleSlot()) }
             state.error -> item(key = "error", contentType = "state") {
                 ErrorState(
-                    title = "Could not open this card",
-                    body = "Nothing was lost.",
-                    modifier = Modifier.intoTitleSlot().padding(top = Spacing.xxl),
+                    title = "We couldn't open this card",
+                    body = "Try again. If it keeps happening, close the app and open it again.",
+                    modifier = Modifier.animateItem().intoTitleSlot().padding(top = Spacing.xxl),
                     onRetry = onRetry,
                 )
             }
             state.notFound -> item(key = "not-found", contentType = "state") {
                 EmptyState(
                     title = "This card is no longer here",
-                    body = "It may have been removed or merged.",
-                    modifier = Modifier.intoTitleSlot().padding(top = Spacing.xxl),
+                    body = "Your other cards are in Cards.",
+                    modifier = Modifier.animateItem().intoTitleSlot().padding(top = Spacing.xxl),
                     actionLabel = if (onBack != null) "Go back" else null,
                     onAction = onBack,
                 )
             }
             else -> {
                 item(key = "identity", contentType = "identity") { Identity(state, Modifier.underTitle()) }
-                content(state, onLogUse, onMapCard, paymentDetailsOpen)
+                content(state, onLogUse, pick, { settingBillDay = true }, paymentDetailsOpen, expanded, onToggle)
             }
         }
     }
+
+    MappingSheet(
+        row = state.picker?.takeIf { choosing },
+        catalogReady = true,
+        onDismiss = { settle() },
+        onConfirm = { chosen = it },
+        onHide = { hide = true },
+        perks = state.perks,
+    )
+    CcBottomSheet(item = state.billDate?.takeIf { settingBillDay }, onDismiss = { settingBillDay = false }) { row ->
+        val save: (Int?) -> Unit = { day ->
+            onSetBillDay(day)
+            haptics.confirm()
+            settingBillDay = false
+        }
+        StatementDaySheet(row, onSave = save, onUseEstimate = { save(null) })
+    }
 }
 
-private fun LazyListScope.content(state: CardDetailUiState, onLogUse: (BenefitType) -> Unit, onMapCard: () -> Unit, paymentDetailsOpen: Boolean) {
-    notices(state, onMapCard)
+private fun LazyListScope.content(
+    state: CardDetailUiState,
+    onLogUse: (BenefitType) -> Unit,
+    onPick: () -> Unit,
+    onSetBillDay: () -> Unit,
+    paymentDetailsOpen: Boolean,
+    expanded: List<String>,
+    onToggle: (String) -> Unit,
+) {
+    notices(state, onPick, onSetBillDay)
 
     val cycle = state.cycle
     if (cycle != null) {
-        item(key = "hero", contentType = "hero") { CycleHero(cycle, Modifier.animateItem().padding(top = Spacing.sm)) }
-        gap("hero", Spacing.xl)
-        item(key = "tiles", contentType = "tiles") {
-            Column(Modifier.animateItem()) {
-                CycleTiles(cycle)
-                // Bottom padding plus the header's own top padding give the 24dp section rhythm.
-                cycle.caveat?.let { Footnote(it, Modifier.gutter().padding(top = Spacing.md, bottom = Spacing.md)) }
-            }
-        }
-        if (cycle.dueDate != null) {
-            sectionHeader("payment", "Payment")
+        val billShown = cycle.dueDate != null
+        if (billShown) {
             item(key = "payment", contentType = "payment") {
-                // While "Statement details" springs open, the reveal holds the scaffold's ListFold: the items below
+                // While "Bill details" springs open, the reveal holds the scaffold's ListFold: the items below
                 // follow the card's growing edge exactly instead of sliding over it.
-                PaymentCard(cycle, Modifier.animateItem().gutter(), initiallyOpen = paymentDetailsOpen)
+                PaymentCard(cycle, Modifier.animateItem().gutter().padding(top = Spacing.sm), initiallyOpen = paymentDetailsOpen)
             }
+            gap("payment", Spacing.lg)
+        }
+        item(key = "cycle", contentType = "cycle") {
+            // The expected bill is one figure on this screen: in the bill card when that is what it shows, else here.
+            CycleCard(cycle, showNextBill = !billShown || cycle.standing != PaymentStanding.PREDICTED, Modifier.animateItem().gutter())
         }
     } else if (state.kind == InstrumentKind.BANK_ACCOUNT && state.balances.isNotEmpty()) {
         // A bank account is opened for its balance: that is the hero, the month's spend is the detail.
@@ -232,27 +293,24 @@ private fun LazyListScope.content(state: CardDetailUiState, onLogUse: (BenefitTy
         item(key = "balances", contentType = "balances") { Balances(otherBalances, Modifier.animateItem().gutter()) }
     }
 
-    if (state.showsBenefits) {
+    // Until the card is known the notice at the top asks for it, once; an empty section would only ask again.
+    if (state.showsBenefits && !state.catalogMissing && !state.needsMapping) {
         sectionHeader("benefits", "Benefits")
         if (state.benefits.isEmpty()) {
             item(key = "benefits-empty", contentType = "inline-empty") {
-                InlineEmpty(
-                    when {
-                        state.catalogMissing -> "Benefits appear here once the card catalog has downloaded."
-                        state.needsMapping -> "Pick which card this is to see its benefits."
-                        else -> "The catalog lists no tracked benefits for this card."
-                    },
-                    Modifier.animateItem().gutter(),
-                )
+                InlineEmpty("We don't have benefits listed for this card yet.", Modifier.animateItem().gutter())
             }
         } else {
             state.benefits.forEachIndexed { i, row ->
                 item(key = "benefit-" + row.ruleId, contentType = "benefit") {
-                    BenefitRowCard(
+                    BenefitRowItem(
                         row,
-                        Modifier.animateItem().gutter().padding(top = if (i == 0) 0.dp else Spacing.md),
+                        expanded = row.ruleId in expanded,
+                        onToggle = { onToggle(row.ruleId) },
+                        modifier = Modifier.animateItem().gutter().padding(top = if (i == 0) 0.dp else Spacing.md),
                         cardName = state.name,
                         onLogUse = { onLogUse(row.type) },
+                        logging = row.type in state.loggingUse,
                     )
                 }
             }
@@ -262,22 +320,38 @@ private fun LazyListScope.content(state: CardDetailUiState, onLogUse: (BenefitTy
     sectionHeader("recent", "Recent activity")
     if (state.recent.isEmpty()) {
         item(key = "recent-empty", contentType = "inline-empty") {
-            InlineEmpty("They appear as their SMS arrive.", Modifier.animateItem().gutter())
+            InlineEmpty("Payments show up here as your bank messages you about them.", Modifier.animateItem().gutter())
         }
     } else {
-        groupedItems(state.recent, key = { "txn-" + it.key }, contentType = "txn") { t ->
-            TransactionRow(t.title, t.subtitle, t.amount, credit = t.credit)
+        groupedItems(state.recent, key = { "txn-" + it.key }, contentType = "txn", dividerInset = TileRowInset) { t ->
+            if (t.payment) {
+                // "PR" would read as a shop.
+                ListRow(
+                    t.title,
+                    supporting = t.subtitle,
+                    leading = { IconTile(CcIcons.Check, tone = Tone.Positive) },
+                    trailing = { MoneyText(t.amount, tone = AmountTone.Credit) },
+                )
+            } else {
+                TransactionRow(t.title, t.subtitle, t.amount, credit = t.credit)
+            }
+        }
+    }
+
+    if (state.picker != null && !state.needsMapping) {
+        item(key = "change-card", contentType = "action") {
+            // The button's own 12dp inner padding is pulled back, so its label starts on the page's margin.
+            TextAction("Wrong card? Change it", onPick, Modifier.animateItem().gutter().padding(top = Spacing.lg).offset(x = -Spacing.md), tone = Tone.Neutral)
         }
     }
 }
 
-/** Setup notices that sit between the title and the figures. */
-private fun LazyListScope.notices(state: CardDetailUiState, onMapCard: () -> Unit) {
+/** What still needs the user, between the title and the figures. */
+private fun LazyListScope.notices(state: CardDetailUiState, onPick: () -> Unit, onSetBillDay: () -> Unit) {
     if (state.catalogMissing) {
         item(key = "notice-catalog", contentType = "banner") {
             Banner(
-                title = "Card catalog not downloaded yet",
-                body = "Names and benefits arrive with it.",
+                body = "Connect to the internet to see your cards' benefits.",
                 tone = Tone.Neutral,
                 icon = CcIcons.Info,
                 modifier = Modifier.animateItem().gutter().padding(bottom = Spacing.xl),
@@ -286,29 +360,41 @@ private fun LazyListScope.notices(state: CardDetailUiState, onMapCard: () -> Uni
     } else if (state.needsMapping) {
         item(key = "notice-mapping", contentType = "banner") {
             Banner(
-                title = "Which card is this?",
-                body = "Pick the product so its benefits can be tracked.",
-                tone = Tone.Warning,
+                title = state.issuer?.let { "Which $it card is this?" } ?: "Which card is this?",
+                body = "Choose it to see its benefits.",
+                tone = Tone.Accent,
                 actionLabel = "Choose",
-                onAction = onMapCard,
+                onAction = onPick,
                 modifier = Modifier.animateItem().gutter().padding(bottom = Spacing.xl),
             )
+        }
+    }
+    state.cycleMissingHint?.let { hint ->
+        item(key = "notice-cycle", contentType = "note") {
+            Column(Modifier.animateItem().gutter().padding(bottom = if (state.billDate == null) Spacing.lg else Spacing.xs)) {
+                Footnote(hint)
+                // Lined up with the note's text: past its 14dp icon and gap, less the button's inner padding.
+                if (state.billDate != null) TextAction("Set bill date", onSetBillDay, Modifier.offset(x = 14.dp + Spacing.sm - Spacing.md))
+            }
         }
     }
 }
 
 /**
- * The hero: what this cycle has cost so far, then the cycle itself as a bar that fills to today (it fills from empty
- * as the screen enters) with its first day, the days left and its last day under it. One TalkBack stop for the bar.
+ * What was spent since the last bill, then the time to the next one as a bar that fills to today, with its first and
+ * last day. [showNextBill] adds what the next bill is expected to come to. An expected amount always says so, and is
+ * never added to a real one.
  */
 @Composable
-private fun CycleHero(cycle: CycleSection, modifier: Modifier = Modifier) {
-    Column(modifier.gutter().padding(top = Spacing.sm)) {
-        MoneyHeadline(label = "Spent this cycle", amount = cycle.spendThisCycle)
-        Spacer(Modifier.height(Spacing.lg))
+private fun CycleCard(cycle: CycleSection, showNextBill: Boolean, modifier: Modifier = Modifier) {
+    CcCard(modifier, spacing = Spacing.md) {
+        Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Text("Spent since your last bill", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            AnimatedMoneyText(cycle.spendThisCycle, style = CcTheme.numbers.large)
+        }
         Column(
             Modifier.fillMaxWidth().clearAndSetSemantics {
-                contentDescription = "Statement cycle ${cycle.window}, ${cycle.daysLeft.lowercase()}"
+                contentDescription = "${cycle.window}, ${cycle.daysLeft.lowercase()}"
                 progressBarRangeInfo = ProgressBarRangeInfo(cycle.cycleFraction, 0f..1f)
             },
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -317,14 +403,13 @@ private fun CycleHero(cycle: CycleSection, modifier: Modifier = Modifier) {
             if (cycle.cycleStartShort.isNotEmpty() && cycle.cycleEndShort.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(cycle.cycleStartShort, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 1, softWrap = false)
+                    // Wraps between the two dates at large font sizes rather than being cut.
                     Text(
                         cycle.daysLeft,
                         Modifier.weight(1f).padding(horizontal = Spacing.sm),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        softWrap = false,
                     )
                     Text(cycle.cycleEndShort, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 1, softWrap = false)
                 }
@@ -332,12 +417,17 @@ private fun CycleHero(cycle: CycleSection, modifier: Modifier = Modifier) {
                 Text(cycle.window + " · " + cycle.daysLeft, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
             }
         }
+        if (showNextBill) {
+            Hairline()
+            KeyValueRow("Expected bill on ${cycle.predictedStatementShort}", cycle.predictedStatement, estimated = true)
+        }
+        cycle.caveat?.let { Footnote(it) }
     }
 }
 
 /**
- * The bill, kept calm: the amount leads with how it stands (a chip) beside it, then when it is due. The statement's
- * figures (total, minimum, paid) wait behind "Statement details", which springs open in place.
+ * The bill, the hero of a credit card: what is left to pay leads with how it stands (a chip) beside it, then when it is
+ * due. How that figure came about (total, minimum, paid) waits behind "Bill details", which springs open in place.
  */
 @Composable
 private fun PaymentCard(cycle: CycleSection, modifier: Modifier = Modifier, initiallyOpen: Boolean = false) {
@@ -348,23 +438,23 @@ private fun PaymentCard(cycle: CycleSection, modifier: Modifier = Modifier, init
     }
     val predicted = cycle.standing == PaymentStanding.PREDICTED
     val chip: Pair<String, Tone>? = when (cycle.standing) {
-        // "Predicted" is already the amount's label.
+        // "Expected" is already the amount's label.
         PaymentStanding.PREDICTED -> null
         PaymentStanding.UNPAID -> "Not paid" to urgencyTone
         PaymentStanding.PART_PAID -> "Part paid" to urgencyTone
         PaymentStanding.MINIMUM_PAID -> "Minimum paid" to Tone.Neutral
-        PaymentStanding.PAYMENT_SEEN -> "Payment seen" to Tone.Neutral
-        // Overdue already reads in red in the due line ("Overdue by 3 days"); a chip would repeat it.
+        PaymentStanding.PAYMENT_SEEN -> "Payment received" to Tone.Neutral
+        // The due line already says it in red ("Was due 3 days ago"); a chip would repeat it.
         PaymentStanding.OVERDUE -> null
     }
     val amount = if (predicted) cycle.predictedStatement else cycle.dueAmount
-    val amountLabel = if (predicted) "Predicted bill" else "Left to pay"
+    val amountLabel = if (predicted) "Expected bill" else "Left to pay"
     val dueText = (cycle.dueWhen ?: "").replaceFirstChar { it.uppercase() }
     val dueColor = if (urgencyTone == Tone.Neutral) MaterialTheme.colorScheme.onSurface else urgencyTone.colors().content
     val support = when {
-        predicted -> "After the ${cycle.predictedStatementShort} statement"
-        cycle.statementDate != null -> "Statement of ${cycle.statementDate}"
-        else -> "From a payment reminder"
+        predicted -> "Your bill comes on ${cycle.predictedStatementShort}"
+        cycle.statementDate != null -> "Bill of ${cycle.statementDate}"
+        else -> "From a reminder your bank sent"
     }
     val details = !predicted && (cycle.statementTotal != null || cycle.minimumDue != null || cycle.paidSoFar != null)
     // An overdue bill opens with its figures showing: the minimum due is what to act on.
@@ -374,14 +464,14 @@ private fun PaymentCard(cycle: CycleSection, modifier: Modifier = Modifier, init
         spacing = Spacing.lg,
         contentPadding = if (details) PaddingValues(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg, bottom = Spacing.xs) else PaddingValues(Spacing.lg),
     ) {
-        if (amount != null) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    Text(amountLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    AnimatedMoneyText(amount, style = CcTheme.numbers.large, estimated = predicted)
-                }
+        Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            // The chip shares the label's line, so a lakh amount has the full width.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(amountLabel, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 chip?.let { (label, tone) -> StatusChip(label, Modifier.padding(start = Spacing.sm), tone = tone) }
             }
+            if (amount != null) AnimatedMoneyText(amount, style = CcTheme.numbers.hero, estimated = predicted)
+            else Text("Amount not known", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
         }
         Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
             if (cycle.dueDay != null && cycle.dueMonth != null) {
@@ -396,11 +486,11 @@ private fun PaymentCard(cycle: CycleSection, modifier: Modifier = Modifier, init
         if (details) {
             Column {
                 Hairline()
-                DisclosureRow("Statement details", expanded = open, onToggle = { open = !open }, modifier = Modifier.testTag(PAYMENT_DETAILS_TAG))
+                DisclosureRow("Bill details", expanded = open, onToggle = { open = !open }, modifier = Modifier.testTag(PAYMENT_DETAILS_TAG))
                 AnimatedReveal(open) {
-                    // How the amount above was reached: the statement, its minimum, what has been paid.
+                    // How the amount above was reached: the bill, its minimum, what has been paid.
                     Column(Modifier.padding(bottom = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        cycle.statementTotal?.let { KeyValueRow("Statement total", it) }
+                        cycle.statementTotal?.let { KeyValueRow("Total bill", it) }
                         cycle.minimumDue?.let { KeyValueRow("Minimum due", it) }
                         cycle.paidSoFar?.let { KeyValueRow("Paid so far", it) }
                     }
@@ -410,39 +500,16 @@ private fun PaymentCard(cycle: CycleSection, modifier: Modifier = Modifier, init
     }
 }
 
-/** Test tag of the payment card's "Statement details" toggle (filmstrips). */
+/** Test tag of the payment card's "Bill details" toggle (filmstrips). */
 internal const val PAYMENT_DETAILS_TAG = "payment-details"
-
-/**
- * Unbilled and the predicted statement as two stat tiles side by side; at large font sizes (where "≈ ₹12,699" no
- * longer fits half the width) they stack, so no figure is clipped.
- */
-@Composable
-private fun CycleTiles(cycle: CycleSection) {
-    val stacked = LocalDensity.current.fontScale >= 1.2f
-    val unbilled: @Composable (Modifier) -> Unit = { m -> StatTile("Unbilled", cycle.unbilled, m, supporting = "Not yet billed") }
-    val next: @Composable (Modifier) -> Unit = { m ->
-        StatTile("Next statement", cycle.predictedStatement, m, supporting = "Predicted · ${cycle.predictedStatementShort}", estimated = true)
-    }
-    if (stacked) {
-        Column(Modifier.gutter(), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            unbilled(Modifier.fillMaxWidth())
-            next(Modifier.fillMaxWidth())
-        }
-    } else {
-        StatTileRow {
-            unbilled(tile())
-            next(tile())
-        }
-    }
-}
 
 /** A bank account's spend this month, as one quiet row under the balance hero. */
 @Composable
 private fun MonthSpendCard(spend: String, window: String?, modifier: Modifier = Modifier) {
     CcCard(modifier) {
-        Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = Spacing.md), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // A large amount takes its own line instead of squeezing the label.
+        EndOrBelow(endAlign = Alignment.End, modifier = Modifier.semantics(mergeDescendants = true) {}) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Spent this month", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                 window?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
             }
@@ -492,7 +559,7 @@ private fun Footnote(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Loading: the title, the plate, the hero, its cycle bar and the two tiles as skeletons, where the real ones will appear. */
+/** Loading: the title, the plate, the bill and the spending under it as skeletons, where the real ones will appear. */
 @Composable
 private fun CardDetailSkeleton(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading card" }) {
@@ -505,14 +572,9 @@ private fun CardDetailSkeleton(modifier: Modifier = Modifier) {
                 SkeletonLine(0.45f, height = 12.dp)
             }
         }
-        Column(Modifier.gutter().padding(top = Spacing.xxl), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            SkeletonLine(0.32f, height = 12.dp)
-            SkeletonLine(0.5f, height = 40.dp)
-            SkeletonLine(1f, Modifier.padding(top = Spacing.sm), height = 6.dp)
-        }
-        Row(Modifier.gutter().padding(top = Spacing.xxl), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            Box(Modifier.weight(1f).height(104.dp).skeleton(CardShape))
-            Box(Modifier.weight(1f).height(104.dp).skeleton(CardShape))
+        Column(Modifier.gutter().padding(top = Spacing.xxl), verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+            Box(Modifier.fillMaxWidth().height(176.dp).skeleton(CardShape))
+            Box(Modifier.fillMaxWidth().height(128.dp).skeleton(CardShape))
         }
     }
 }

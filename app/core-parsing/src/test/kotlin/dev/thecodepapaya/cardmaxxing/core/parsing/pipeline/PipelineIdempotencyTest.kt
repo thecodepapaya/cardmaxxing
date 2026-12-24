@@ -1,6 +1,12 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.pipeline
 
+import dev.thecodepapaya.cardmaxxing.core.model.EventType
+import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
+import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
+import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
@@ -13,8 +19,10 @@ import dev.thecodepapaya.cardmaxxing.core.ports.GuardVerdict
 import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
 import dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
+import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
+import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackendResult
 import dev.thecodepapaya.cardmaxxing.core.ports.StoredTemplate
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateMode
 import java.time.Clock
@@ -39,13 +47,16 @@ class PipelineIdempotencyTest {
     private val backend = FakeBackend()
     private val store = FakeRawStore()
 
+    private val llm = FakeLlm(availability = LlmAvailability.UNAVAILABLE)
+    private val guard = FakeGuard { GuardVerdict.Rejected("amount") }
+
     private val pipeline = DefaultParsePipeline(
         senderFilter = RegistrySenderFilter(listOf(Sender("SMPLBK", "sample-bank", SenderKind.TRANSACTIONAL))),
         templateEngine = engine,
         templateRepository = templates,
         detector = KeywordEventDetector(),
-        llm = FakeLlm(availability = LlmAvailability.UNAVAILABLE),
-        guard = FakeGuard { GuardVerdict.Rejected("amount") },
+        llm = llm,
+        guard = guard,
         scrubber = { text -> RuleScrubber().scrub(text) },
         consent = consent,
         backend = backend,
@@ -97,6 +108,92 @@ class PipelineIdempotencyTest {
         pipeline.process(sms, ParseMode.ON_ARRIVAL)
         pipeline.process(sms, ParseMode.BACKFILL)
         assertEquals(sent, backend.requests.size)
+    }
+
+    @Test
+    fun `a slow run that gives up does not undo a parse another run stored meanwhile`() = runTest {
+        consent.decision = ConsentDecision.ALLOW
+        backend.answer = { _ ->
+            // While this run waits for the server, another one parses the message.
+            val raw = store.raws.values.single()
+            store.raws[raw.id] = raw.copy(status = ParseStatus.PARSED, lastParsedAt = now)
+            store.events[raw.id] = emptyList()
+            TemplateBackendResult.Unavailable(null)
+        }
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED), pipeline.process(sms, ParseMode.ON_ARRIVAL))
+        assertEquals(ParseStatus.PARSED, store.raws.values.single().status)
+        assertTrue(store.events.containsKey(store.raws.keys.single()))
+        assertTrue(store.reviews.isEmpty())
+    }
+
+    /** Queues the message, then lets the phone's model read it, running [meanwhile] while it does. */
+    private suspend fun retryOnPhone(meanwhile: (RawSmsId) -> Unit): Pair<RawSmsId, ParseOutcome?> {
+        pipeline.process(sms, ParseMode.ON_ARRIVAL)
+        val id = store.raws.keys.single()
+        llm.availability = LlmAvailability.AVAILABLE
+        llm.result = LlmExtraction(EventType.SPEND, Rail.CARD, FundingSource.CREDIT_CARD, emptyList())
+        guard.verdict = {
+            meanwhile(id)
+            GuardVerdict.Accepted(spendExtraction(null), emptyList())
+        }
+        return id to pipeline.retry(id, ParseMode.BACKFILL)
+    }
+
+    @Test
+    fun `a parse does not undo a skip made while it was running`() = runTest {
+        val (id, outcome) = retryOnPhone { store.raws[it] = store.raws.getValue(it).copy(status = ParseStatus.DISMISSED) }
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED), outcome)
+        assertEquals(ParseStatus.DISMISSED, store.raws.getValue(id).status)
+        assertTrue(store.events[id].isNullOrEmpty())
+    }
+
+    @Test
+    fun `a parse does not undo a manual entry made while it was running`() = runTest {
+        val (id, outcome) = retryOnPhone {
+            store.raws[it] = store.raws.getValue(it).copy(status = ParseStatus.PARSED, parsedBy = ParsedBy.MANUAL)
+        }
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED), outcome)
+        assertEquals(ParsedBy.MANUAL, store.raws.getValue(id).parsedBy)
+    }
+
+    @Test
+    fun `a parse may replace another parse stored meanwhile, and resolves the review item`() = runTest {
+        val (id, outcome) = retryOnPhone {
+            store.raws[it] = store.raws.getValue(it).copy(status = ParseStatus.PARSED, parsedBy = ParsedBy.TEMPLATE, lastParsedAt = now)
+        }
+        assertTrue(outcome is ParseOutcome.Parsed)
+        assertEquals(ParsedBy.ON_DEVICE_LLM, store.raws.getValue(id).parsedBy)
+        assertEquals(now, store.reviews.getValue(id).resolvedAt)
+    }
+
+    private fun decline(id: RawSmsId) {
+        store.reviews[id] = store.reviews.getValue(id).copy(reason = ReviewReason.UPLOAD_DECLINED)
+    }
+
+    @Test
+    fun `not now said while a retry runs is not asked again`() = runTest {
+        pipeline.process(sms, ParseMode.ON_ARRIVAL)
+        val id = store.raws.keys.single()
+        llm.availability = LlmAvailability.AVAILABLE
+        llm.result = LlmExtraction(EventType.SPEND, Rail.CARD, FundingSource.CREDIT_CARD, emptyList())
+        guard.verdict = { decline(id); GuardVerdict.Rejected("amount") }
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED), pipeline.retry(id, ParseMode.BACKFILL))
+        assertEquals(ReviewReason.UPLOAD_DECLINED, store.reviews.getValue(id).reason)
+        assertEquals(ParseStatus.IN_REVIEW, store.raws.getValue(id).status)
+    }
+
+    @Test
+    fun `not now said before the batch reaches the message is not asked again, but the user can still send it`() = runTest {
+        pipeline.process(sms, ParseMode.ON_ARRIVAL)
+        val id = store.raws.keys.single()
+        decline(id)
+        assertEquals(null, pipeline.retry(id, ParseMode.BACKFILL))
+        assertEquals(ReviewReason.UPLOAD_DECLINED, store.reviews.getValue(id).reason)
+
+        consent.decision = ConsentDecision.ALLOW
+        val sent = pipeline.retry(id, ParseMode.ON_ARRIVAL) as ParseOutcome.Queued
+        assertEquals(1, backend.requests.size)
+        assertEquals(ReviewReason.BACKEND_UNAVAILABLE, sent.item.reason)
     }
 
     @Test

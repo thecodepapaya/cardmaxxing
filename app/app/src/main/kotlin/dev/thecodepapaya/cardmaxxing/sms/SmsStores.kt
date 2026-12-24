@@ -11,6 +11,7 @@ import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultParsePipeline
 import dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
+import kotlinx.coroutines.delay
 
 /*
  * Small interfaces the sms package codes against. RepositoryStores.kt implements the storage ones over the data
@@ -106,8 +107,9 @@ data class BackfillStats(
 }
 
 /**
- * RawSmsIds being worked on right now by the receiver or a consent retry. The charging batch skips these, so the
- * same message is not run through the slow stages (and uploaded) twice at once.
+ * RawSmsIds being worked on right now by the receiver, a consent retry, the inbox backfill or the charging batch (its
+ * re-parse included). Whoever finds an id taken leaves the message alone (the backfill waits for it), so it is never run (and uploaded) twice at once, and a slow run
+ * cannot replace what a faster one stored.
  */
 class InFlightIds {
     private val ids: MutableSet<RawSmsId> = java.util.concurrent.ConcurrentHashMap.newKeySet()
@@ -115,9 +117,22 @@ class InFlightIds {
     /** True when [id] was not in flight and now is; the caller must [release] it. */
     fun tryAcquire(id: RawSmsId): Boolean = ids.add(id)
 
+    /** Waits until [id] is free and takes it; false when [giveUp] said so first. The caller must [release] it. */
+    suspend fun acquire(id: RawSmsId, giveUp: () -> Boolean): Boolean {
+        while (!tryAcquire(id)) {
+            if (giveUp()) return false
+            delay(POLL_MS)
+        }
+        return true
+    }
+
     fun release(id: RawSmsId) {
         ids.remove(id)
     }
 
     operator fun contains(id: RawSmsId): Boolean = id in ids
+
+    private companion object {
+        const val POLL_MS = 100L
+    }
 }

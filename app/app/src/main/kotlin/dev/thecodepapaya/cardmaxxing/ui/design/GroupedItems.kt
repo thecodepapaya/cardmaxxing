@@ -24,7 +24,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -33,13 +32,12 @@ import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
+import dev.thecodepapaya.cardmaxxing.theme.LocalCcColors
 import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
 import dev.thecodepapaya.cardmaxxing.theme.Motion
-import dev.thecodepapaya.cardmaxxing.theme.PRESS_DEPTH
 import dev.thecodepapaya.cardmaxxing.theme.Radii
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
-import dev.thecodepapaya.cardmaxxing.theme.pressScale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -62,8 +60,7 @@ enum class GroupPosition {
 
 /**
  * The press source of the [GroupSlice] a row sits in, or null outside one. A row's own click (`rowClick`) reports its
- * presses here, so the slice's fill sinks together with the row's content instead of the content sinking inside a
- * fixed box.
+ * presses here, and the slice draws the press over its whole area in its own shape.
  */
 val LocalSlicePress = staticCompositionLocalOf<MutableInteractionSource?> { null }
 
@@ -74,7 +71,8 @@ val LocalSlicePress = staticCompositionLocalOf<MutableInteractionSource?> { null
  *
  * Motion (draw phase only, snaps when animations are off): when the slice's [position] changes (a row above or below
  * arrived or left) its corners round or square off over [Motion.MEDIUM] instead of snapping; with a [press] source
- * the fill sinks with the pressed row (same depth and springs as the press indication).
+ * the whole slice, padding included, takes the press tint in its own shape. A grouped row never shrinks: that would
+ * open a gap to its neighbours.
  */
 fun Modifier.groupSlice(
     position: GroupPosition,
@@ -89,7 +87,7 @@ fun Modifier.groupSlice(
     .padding(top = if (position.isFirst) Spacing.xs else 0.dp, bottom = if (position.isLast) Spacing.xs else 0.dp)
 
 /**
- * One [groupSlice] around [content], wired for press: rows inside that use the design system's row click sink the
+ * One [groupSlice] around [content], wired for press: rows inside that use the design system's row click tint the
  * whole slice. Use this rather than a bare `groupSlice` for rows that are tappable.
  */
 @Composable
@@ -204,33 +202,37 @@ private class GroupSliceNode(
         val bottomY = size.height + 2 * r * (1f - bottom.value)
         val inset = dividerInset.toPx()
         val endInset = Spacing.lg.toPx()
-        val s = pressScale(size.width, size.height, PRESS_DEPTH.toPx(), pressed.value)
-        scale(s) {
-            clipRect {
-                drawRoundRect(card, topLeft = Offset(0f, topY), size = Size(size.width, bottomY - topY), cornerRadius = CornerRadius(r, r))
-                // The raised-surface edge: light catches the first slice's top and fades out down the group.
-                val first = top.value > 0.5f
-                drawRoundRect(
-                    if (first && edgeTop != edgeBottom) Brush.verticalGradient(listOf(edgeTop, edgeBottom), startY = 0f, endY = size.height) else SolidColor(edgeBottom),
-                    topLeft = Offset(stroke / 2, topY + stroke / 2),
-                    size = Size(size.width - stroke, bottomY - topY - stroke),
-                    cornerRadius = CornerRadius(r - stroke / 2, r - stroke / 2),
-                    style = Stroke(stroke),
-                )
-                // The divider fades as the slice becomes the first of its group.
-                val divider = 1f - top.value
-                if (divider > 0f) drawRect(line.copy(alpha = line.alpha * divider), topLeft = Offset(inset, 0f), size = Size(size.width - inset - endInset, stroke))
-            }
+        clipRect {
+            drawRoundRect(card, topLeft = Offset(0f, topY), size = Size(size.width, bottomY - topY), cornerRadius = CornerRadius(r, r))
+            // The raised-surface edge: light catches the first slice's top and fades out down the group.
+            val first = top.value > 0.5f
+            drawRoundRect(
+                if (first && edgeTop != edgeBottom) Brush.verticalGradient(listOf(edgeTop, edgeBottom), startY = 0f, endY = size.height) else SolidColor(edgeBottom),
+                topLeft = Offset(stroke / 2, topY + stroke / 2),
+                size = Size(size.width - stroke, bottomY - topY - stroke),
+                cornerRadius = CornerRadius(r - stroke / 2, r - stroke / 2),
+                style = Stroke(stroke),
+            )
+            // The divider fades as the slice becomes the first of its group.
+            val divider = 1f - top.value
+            if (divider > 0f) drawRect(line.copy(alpha = line.alpha * divider), topLeft = Offset(inset, 0f), size = Size(size.width - inset - endInset, stroke))
         }
         drawContent()
+        val p = pressed.value.coerceIn(0f, 1f)
+        if (p > 0f) {
+            val overlay = currentValueOf(LocalCcColors).pressOverlay
+            clipRect {
+                drawRoundRect(overlay.copy(alpha = overlay.alpha * p), topLeft = Offset(0f, topY), size = Size(size.width, bottomY - topY), cornerRadius = CornerRadius(r, r))
+            }
+        }
     }
 }
 
 /**
  * Rows of one card as separate lazy items, for lists longer than a [CardGroup] should hold (ui-design.md "List row":
  * longer lists go straight into the LazyColumn). Looks exactly like a [CardGroup] at the gutter, but each row is
- * keyed, composed lazily and animated on its own; each row is a [GroupSlice], so a pressed row sinks with its fill and
- * corners morph when rows arrive or leave.
+ * keyed, composed lazily and animated on its own; each row is a [GroupSlice], so a pressed row tints its whole slice (it never
+ * shrinks) and corners morph when rows arrive or leave.
  */
 fun <T> LazyListScope.groupedItems(
     items: List<T>,

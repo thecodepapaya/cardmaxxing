@@ -1,14 +1,15 @@
 package dev.thecodepapaya.cardmaxxing.ui.design
 
+import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,34 +23,36 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
 import dev.thecodepapaya.cardmaxxing.theme.Motion
-import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
 
 // =====================================================================================================================
 // The benefit family (ui-design.md "Benefit card"). One anatomy, two arrangements:
 //
-//   [BenefitCard]  everything visible: for a screen that shows a few benefits (Home "Spend to unlock", Card detail).
-//   [BenefitItem]  the same card with its detail (status, explanation) behind a tap: for a screen that lists many
-//                  benefits across cards (Benefits).
+//   [BenefitCard]  everything visible: for a screen that shows a single benefit.
+//   [BenefitItem]  the same card with its detail behind a tap: for lists of benefits (Benefits, Card detail).
 //
 // Both draw, top to bottom: header (glyph tile tinted by the status tone, headline, supporting line, and on the
 // item a turning chevron), the one figure (rolling count + caption, else the progress slot, else the status chip),
-// the status line (status chip + caption) and the engine's explanation, then at most one action with the caption
-// beside it. Glyphs come only from [BenefitType.icon], tones only from [EntitlementStatus.tone].
+// the caption and a plain sentence on why, how to use it and where the terms come from ([BenefitMore]), then at most
+// one action with the caption beside it. The status is written only where no figure already says it. Glyphs come only from [BenefitType.icon], tones only from [EntitlementStatus.tone].
 // =====================================================================================================================
 
 /**
  * The benefit card with everything visible (see the family note above). [headline] is what the screen leads with
  * (the benefit's title where the screen is about one card; [supporting] names the card where several cards share the
- * screen, the presenter keeping "x4401" with the word before it). The status chip sits with the caption under the
+ * screen, the presenter keeping "ending 4401" with the word before it). The status chip sits with the caption under the
  * figure, so the headline gets the full width beside the glyph and never wraps beside a chip.
  */
 @Composable
@@ -76,15 +79,15 @@ fun BenefitCard(
     CcCard(modifier, onClick = onClick, onClickLabel = onClickLabel, spacing = Spacing.md) {
         BenefitHeader(icon, statusTone, headline, supporting, chevronTurn = null)
         BenefitFigure(status, statusTone, count, countCaption, countTotal, progress)
-        BenefitDetails(status, statusTone, explanation, caption.takeIf { !hasAction }, showChip = count != null || progress != null)
-        if (hasAction) BenefitAction(actionLabel!!, onAction!!, actionDescription, caption, enabled = true)
+        BenefitMore(explanation, caption = caption.takeIf { !hasAction })
+        if (hasAction) BenefitAction(actionLabel, onAction, actionDescription, caption, enabled = true)
     }
 }
 
 /**
  * The compact member of the family (see the note above) for screens that list many benefits across cards
- * (Benefits): the same header (with a chevron that turns on a spring as it opens), the same figure, and the status
- * line with the explanation shown while [expanded] through [AnimatedReveal]. The action row ("Log a visit" + caption)
+ * (Benefits): the same header (with a chevron that turns on a spring as it opens), the same figure, and the
+ * [BenefitMore] detail shown while [expanded] through [AnimatedReveal]. The action row ("Mark a visit used" + caption)
  * stays visible and collapses away through [AnimatedReveal] once the action no longer applies (the last visit
  * logged), drawing the last action while it leaves. The whole card toggles [onToggle]; TalkBack hears "Show details"
  * / "Hide details" and the expanded state.
@@ -108,12 +111,22 @@ fun BenefitItem(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     actionDescription: String? = null,
+    /** How to use it, where the terms come from, and opening the bank's page: shown with the explanation. */
+    howTo: String? = null,
+    terms: String? = null,
+    onOpenTerms: (() -> Unit)? = null,
+    /** The action is being saved: its button shows progress and takes no more taps. */
+    actionBusy: Boolean = false,
 ) {
     val hasAction = actionLabel != null && onAction != null
     val reduce = LocalReduceMotion.current
-    val turn by animateFloatAsState(if (expanded) 180f else 0f, if (reduce) Motion.standard(0) else Motion.gentle(), label = "chevron")
+    // The same turn as DisclosureRow's chevron.
+    val turn by animateFloatAsState(if (expanded) 180f else 0f, if (reduce) Motion.standard(0) else Motion.snappy(), label = "chevron")
     CcCard(
-        modifier.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+        modifier.semantics {
+            role = Role.Button
+            stateDescription = if (expanded) "Expanded" else "Collapsed"
+        },
         onClick = onToggle,
         onClickLabel = if (expanded) "Hide details" else "Show details",
         spacing = Spacing.md,
@@ -121,15 +134,13 @@ fun BenefitItem(
         BenefitHeader(icon, statusTone, headline, supporting, chevronTurn = { turn })
         BenefitFigure(status, statusTone, count, countCaption, countTotal, progress)
         AnimatedReveal(expanded) {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                BenefitDetails(status, statusTone, explanation, caption.takeIf { !hasAction }, showChip = count != null || progress != null)
-            }
+            BenefitMore(explanation, howTo = howTo, terms = terms, onOpenTerms = onOpenTerms, caption = caption.takeIf { !hasAction })
         }
         // Keep drawing the last action while its row collapses, so the button leaves with the row instead of vanishing.
         val held = remember { arrayOfNulls<HeldAction>(1) }
-        if (hasAction) held[0] = HeldAction(actionLabel!!, onAction!!, actionDescription)
+        if (hasAction) held[0] = HeldAction(actionLabel, onAction, actionDescription)
         AnimatedReveal(hasAction) {
-            held[0]?.let { a -> BenefitAction(a.label, a.onClick, a.description, caption, enabled = hasAction) }
+            held[0]?.let { a -> BenefitAction(a.label, a.onClick, a.description, caption, enabled = hasAction, busy = actionBusy) }
         }
     }
 }
@@ -141,7 +152,7 @@ private fun BenefitHeader(icon: ImageVector, tone: Tone, headline: String, suppo
         IconTile(icon, tone = tone)
         Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f).padding(top = Spacing.xxs), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-            Text(headline, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(headline, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
             supporting?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -151,7 +162,7 @@ private fun BenefitHeader(icon: ImageVector, tone: Tone, headline: String, suppo
             Icon(
                 CcIcons.ChevronDown,
                 contentDescription = null,
-                modifier = Modifier.padding(top = Spacing.xs).size(Sizes.icon).graphicsLayer { rotationZ = chevronTurn() },
+                modifier = Modifier.padding(top = Spacing.xs).size(18.dp).graphicsLayer { rotationZ = chevronTurn() },
                 tint = CcTheme.colors.inkFaint,
             )
         }
@@ -161,7 +172,7 @@ private fun BenefitHeader(icon: ImageVector, tone: Tone, headline: String, suppo
 /**
  * The one figure: a rolling count with its caption (a used-up 0 drawn muted, so "nothing left" does not shout) and,
  * when the quota is known, a [LevelMeter] of it at the end of the line,
- * else the progress slot, else the status chip. TalkBack reads count and caption as one sentence.
+ * else the progress slot, else the status chip (nothing when [status] is blank). TalkBack reads count and caption as one sentence.
  */
 @Composable
 private fun BenefitFigure(status: String, tone: Tone, count: Int?, countCaption: String?, countTotal: Int?, progress: (@Composable () -> Unit)?) {
@@ -173,57 +184,73 @@ private fun BenefitFigure(status: String, tone: Tone, count: Int?, countCaption:
                 style = CcTheme.numbers.large,
                 color = if (count > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            // The quota as a level meter right beside the figure, standing on its baseline: the visits left mapped
-            // onto at least four stepped bars (the brand motif as the figure's picture, D84); an unknown quota is
-            // four dim bars.
-            Spacer(Modifier.width(Spacing.sm + Spacing.xxs))
-            LevelMeter(count, countTotal ?: 0, Modifier.alignBy { it.measuredHeight })
+            // One bar per visit, standing on the figure's baseline. A single visit needs no picture.
+            if (countTotal != null && Format.showsMeter(countTotal)) {
+                Spacer(Modifier.width(Spacing.sm + Spacing.xxs))
+                LevelMeter(count, countTotal, Modifier.alignBy { it.measuredHeight })
+            }
             countCaption?.let {
                 Spacer(Modifier.width(Spacing.md))
                 Text(it, Modifier.alignByBaseline().weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         progress != null -> progress()
-        else -> StatusChip(status, tone = tone)
+        status.isNotBlank() -> StatusChip(status, tone = tone)
     }
-}
-
-/** The status chip (when a figure took its place) with the caption beside it, then the engine's explanation. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ColumnScope.BenefitDetails(status: String, tone: Tone, explanation: String, caption: String?, showChip: Boolean) {
-    if (showChip || caption != null) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (showChip) StatusChip(status, tone = tone)
-            caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
-        }
-    }
-    Text(explanation, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /**
- * The one action (secondary button) with the caption ("Valid till 31 Dec") at the end of its line; when both do not
+ * The detail behind a benefit, in plain words: why it stands where it does, how to use it, then quietly where the
+ * terms come from and when they were checked, with the bank's page one tap away.
+ */
+@Composable
+fun BenefitMore(
+    explanation: String,
+    modifier: Modifier = Modifier,
+    howTo: String? = null,
+    terms: String? = null,
+    onOpenTerms: (() -> Unit)? = null,
+    caption: String? = null,
+) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        if (explanation.isNotBlank()) Text(explanation, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        howTo?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
+        terms?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
+        // The button's own 12dp inner padding is pulled back so its label lines up with the text above.
+        if (onOpenTerms != null) TextAction("Read the full terms", onOpenTerms, Modifier.offset(x = -Spacing.md))
+    }
+}
+
+/**
+ * The one action (secondary button) with the caption ("Use by 31 Dec") at the end of its line; when both do not
  * fit (font scale 1.3) the caption moves under the button whole instead of wrapping into a narrow column.
  */
 @Composable
-private fun BenefitAction(label: String, onClick: () -> Unit, description: String?, caption: String?, enabled: Boolean) {
+private fun BenefitAction(label: String, onClick: () -> Unit, description: String?, caption: String?, enabled: Boolean, busy: Boolean = false) {
     EndOrBelow(endAlign = Alignment.Start) {
-        SecondaryButton(
-            label,
-            { if (enabled) onClick() },
-            modifier = if (description != null) Modifier.semantics { contentDescription = description } else Modifier,
-            icon = CcIcons.Plus,
-        )
+        Box(Modifier.swallowTaps(busy)) {
+            SecondaryButton(
+                label,
+                { if (enabled) onClick() },
+                modifier = if (description != null) Modifier.semantics { contentDescription = description } else Modifier,
+                loading = busy,
+                icon = CcIcons.Plus,
+            )
+        }
         if (caption != null) {
-            Text(caption, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 1, softWrap = false)
+            Text(caption, Modifier.padding(vertical = Spacing.xs), style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 1, softWrap = false)
         } else {
             Spacer(Modifier)
         }
     }
 }
+
+/**
+ * While [busy], a disabled button's second tap stops here instead of falling through to the card or row around it
+ * and opening or closing it.
+ */
+internal fun Modifier.swallowTaps(busy: Boolean): Modifier =
+    if (busy) pointerInput(Unit) { detectTapGestures {} } else this
 
 private class HeldAction(val label: String, val onClick: () -> Unit, val description: String?)

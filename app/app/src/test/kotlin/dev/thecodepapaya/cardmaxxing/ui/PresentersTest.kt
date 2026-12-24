@@ -31,12 +31,12 @@ import org.junit.Test
 class PresentersTest {
     private val f = FakeData
 
-    @Test fun homeShowsTotalsWithReasonsGatesBalancesAndDues() {
-        val s = HomePresenter.build(f.catalog, f.instruments, f.events, f.balances, f.cycles, f.entitlements, 2, f.NOW, f.TODAY)
+    @Test fun homeShowsTotalsWithReasonsGatesAndDues() {
+        val s = HomePresenter.build(f.catalog, f.instruments, f.events, f.cycles, f.entitlements, 2, f.TODAY)
         val lounge = s.benefitTotals.first { it.type == BenefitType.DOMESTIC_AIRPORT_LOUNGE }
         assertEquals(4, lounge.available)
-        assertEquals(listOf("Northwind Aurora Credit x4401", "Meridian Compass Debit x5566", "Lakeshore Harbor Credit x7720"), lounge.byCard.map { it.cardName })
-        assertEquals("until 31 Dec", lounge.byCard.first().until)
+        assertEquals(listOf("Northwind Aurora Credit ending 4401", "Meridian Compass Debit ending 5566", "Lakeshore Harbor Credit ending 7720"), lounge.byCard.map { it.cardName })
+        assertEquals("use by 31 Dec", lounge.byCard.first().until)
         assertTrue(lounge.byCard[2].why.contains("unlocked by ₹61,000 spend last quarter"))
 
         // Only the current-period gate still to be met is listed.
@@ -44,35 +44,27 @@ class PresentersTest {
         assertEquals("Railway lounge access", s.gatesInProgress.single().title)
         assertEquals("₹14,000", s.gatesInProgress.single().gate.remaining)
 
-        assertEquals(2, s.balances.size)
-        val savings = s.balances.first { it.instrumentId == f.SAVINGS }
-        assertTrue(savings.estimated)
-        assertEquals("₹42,110", savings.amount)
-        assertTrue(savings.provenance.startsWith("Last observed"))
-        assertEquals("Observed 2 days ago", s.balances.first { it.instrumentId == f.HARBOR }.provenance)
-
-        assertEquals(listOf(f.AURORA, f.HARBOR), s.dues.map { it.instrumentId })
+        // Only the stated bill is due; the one expected in 40 days is too far off to show.
+        assertEquals(listOf(f.AURORA), s.dues.map { it.instrumentId })
         assertEquals("₹8,450", s.dues[0].amount)
-        assertFalse(s.dues[0].predicted)
         assertEquals("due today", s.dues[0].whenText)
-        assertTrue(s.dues[1].predicted)
-        assertEquals("₹4,500", s.dues[1].amount)
+        assertTrue(s.laterBills.isEmpty())
 
         assertEquals(1, s.unmappedCards)
         assertEquals(2, s.reviewCount)
     }
 
     @Test fun homeWithoutCatalogOrDataIsEmptyNotCrashing() {
-        val s = HomePresenter.build(null, emptyList(), emptyList(), emptyList(), emptyList(), null, 0, f.NOW, f.TODAY)
+        val s = HomePresenter.build(null, emptyList(), emptyList(), emptyList(), null, 0, f.TODAY)
         assertFalse(s.loading)
-        assertTrue(s.benefitTotals.isEmpty() && s.balances.isEmpty() && s.dues.isEmpty())
+        assertTrue(s.benefitTotals.isEmpty() && s.laterBills.isEmpty() && s.dues.isEmpty())
     }
 
     @Test fun cardsSplitNewlyDetectedAndOfferSameIssuerProductsFirst() {
         val s = CardsPresenter.build(f.catalog, f.instruments, f.balances, f.NOW, f.TODAY)
         val newCard = s.newlyDetected.single()
         assertEquals(f.NEW_CARD, newCard.id)
-        assertEquals("Northwind credit card x9087", newCard.name)
+        assertEquals("Northwind credit card ending 9087", newCard.name)
         assertTrue(newCard.needsMapping)
         // Only credit products, Northwind first.
         assertEquals(listOf("nwb-aurora-credit", "nwb-pulse-upi-credit", "lsb-harbor-credit"), newCard.mappingOptions.map { it.productId })
@@ -87,7 +79,7 @@ class PresentersTest {
         val s = CardDetailPresenter.build(f.AURORA, f.catalog, f.instruments, f.events, f.balances, f.cycles, f.entitlements, f.NOW, f.TODAY)
         val c = s.cycle!!
         assertEquals("6 Dec – 5 Jan 2027", c.window)
-        assertEquals("₹4,809", c.spendThisCycle)
+        assertEquals("₹4,249", c.spendThisCycle) // ₹4,809 less a ₹560 refund
         assertEquals("₹4,249", c.unbilled)
         assertEquals("₹12,699", c.predictedStatement)
         assertNull(c.caveat)
@@ -137,7 +129,7 @@ class PresentersTest {
         assertEquals(mapOf("CARD" to "₹5,148", "UPI" to "₹4,750"), all.byRail.associate { it.key to it.amount })
         assertEquals("Card", all.byRail.first().label)
         assertEquals(1f, all.byRail.first().fraction)
-        assertEquals("Uncategorised", all.byCategory.first { it.key == "" }.label)
+        assertEquals("Other", all.byCategory.first { it.key == "" }.label)
 
         val upi = SpendPresenter.build(f.catalog, f.instruments, f.events, SpendFilters(rail = Rail.UPI), f.TODAY)
         assertEquals("₹4,750", upi.total)
@@ -185,7 +177,7 @@ class PresentersTest {
         assertEquals("83%", aurora.confidence)
         assertEquals("5 of 6 observations agree", aurora.evidence)
         assertEquals("5th of the month", aurora.statementDay)
-        assertEquals("From statement SMS", aurora.method)
+        assertEquals("From your bill messages", aurora.method)
         val unknown = rows.first { it.instrumentId == f.NEW_CARD }
         assertEquals("Unknown", unknown.statementDay)
         assertEquals("0%", unknown.confidence)
@@ -209,7 +201,7 @@ class PresentersTest {
     @Test fun onboardingFinishesOnlyWhenSetupSettles() {
         val running = OnboardingPresenter.build(PermissionStatus.GRANTED, SetupProgress(true, true, BackfillProgress.Running(10, 40)))
         assertFalse(running.canFinish)
-        assertEquals(0.25f, running.steps[2].fraction!!, 1e-6f)
+        assertEquals(StepState.RUNNING, running.steps[2].state)
         assertTrue(OnboardingPresenter.build(PermissionStatus.GRANTED, SetupProgress(true, true, BackfillProgress.Done(40, 12, 2))).canFinish)
         val receiveOnly = OnboardingPresenter.build(PermissionStatus.RECEIVE_ONLY, SetupProgress(true, true, BackfillProgress.NotStarted))
         assertEquals(StepState.SKIPPED, receiveOnly.steps[2].state)

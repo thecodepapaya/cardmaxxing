@@ -86,4 +86,18 @@ class UpiDeduplicatorTest {
         assertEquals(listOf(events[0]), r.kept)
         assertEquals(mapOf(EventId("2") to EventId("1"), EventId("3") to EventId("1")), r.duplicateOf)
     }
+
+    @Test
+    fun `a copy on a hidden instrument is kept only when there is no other`() {
+        val hiddenCard = listOf(instrument(CARD).copy(archived = true)) + instruments.drop(1)
+        val cardSide = spend(CARD, "2026-12-05", rupees(250), rail = Rail.UPI, upiRef = "R1", time = "10:00", id = "a")
+        val bankSide = spend(BANK, "2026-12-05", rupees(250), rail = Rail.UPI, upiRef = "R1", time = "10:02", id = "b")
+        assertEquals(listOf(cardSide), dedupe.dedupe(listOf(cardSide, bankSide), instruments).kept)
+        val r = dedupe.dedupe(listOf(cardSide, bankSide), hiddenCard)
+        assertEquals(listOf(bankSide), r.kept)
+        assertEquals(mapOf(EventId("a") to EventId("b")), r.duplicateOf)
+        // Every copy hidden: still one payment, by the usual order.
+        val allHidden = instruments.map { it.copy(archived = true) }
+        assertEquals(listOf(cardSide), dedupe.dedupe(listOf(cardSide, bankSide), allHidden).kept)
+    }
 }

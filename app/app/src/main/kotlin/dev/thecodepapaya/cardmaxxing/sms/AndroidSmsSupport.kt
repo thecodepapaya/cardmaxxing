@@ -10,6 +10,7 @@ import android.content.SharedPreferences
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import dev.thecodepapaya.cardmaxxing.R
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 
@@ -81,7 +82,6 @@ class NotificationInstrumentNotifier(context: Context) : NewInstrumentNotifier {
         if (!instrument.isCard || instrument.productId != null) return
         if (!SmsPermissions.canNotify(context)) return
         ensureChannel()
-        val kind = if (instrument.kind == InstrumentKind.CREDIT_CARD) "credit card" else "debit card"
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             putExtra(EXTRA_OPEN, OPEN_CARDS)
@@ -90,9 +90,9 @@ class NotificationInstrumentNotifier(context: Context) : NewInstrumentNotifier {
             PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("New $kind found")
-            .setContentText("A $kind ending ${instrument.last4} appeared in your SMS. Tap to choose which card it is.")
+            .setSmallIcon(R.drawable.ic_brand_mark)
+            .setContentTitle(title(instrument))
+            .setContentText(TEXT)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
@@ -105,13 +105,13 @@ class NotificationInstrumentNotifier(context: Context) : NewInstrumentNotifier {
         }
     }
 
+    /** Creating a channel that exists updates its name and description, so older installs get today's wording too. */
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "New cards and accounts", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Asks you to map a card found in your SMS to its product"
+            NotificationChannel(CHANNEL_ID, "New cards", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Tells you when we find a card in your bank SMS"
             },
         )
     }
@@ -120,7 +120,14 @@ class NotificationInstrumentNotifier(context: Context) : NewInstrumentNotifier {
         const val CHANNEL_ID = "sms.new_instruments"
         private const val NOTIFICATION_ID = 1001
 
-        /** Intent extra the main activity can read to open the cards screen. */
+        internal const val TEXT = "Tap to see its benefits."
+
+        internal fun title(instrument: Instrument): String {
+            val kind = if (instrument.kind == InstrumentKind.CREDIT_CARD) "credit card" else "debit card"
+            return "New $kind found, ending ${instrument.last4}"
+        }
+
+        /** Intent extra MainActivity reads to open the cards screen (shell/LaunchTarget.kt). */
         const val EXTRA_OPEN = "dev.thecodepapaya.cardmaxxing.open"
         const val OPEN_CARDS = "cards"
     }

@@ -1,8 +1,20 @@
 package dev.thecodepapaya.cardmaxxing.ui.home
 
+import dev.thecodepapaya.cardmaxxing.ui.benefits.BenefitsPresenter
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
+import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
+import dev.thecodepapaya.cardmaxxing.core.model.Event
+import dev.thecodepapaya.cardmaxxing.core.model.EventId
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
+import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
+import dev.thecodepapaya.cardmaxxing.core.model.Refund
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
+import dev.thecodepapaya.cardmaxxing.core.model.Spend
+import java.time.Instant
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -14,8 +26,8 @@ class HomePresenterTest {
     private val f = FakeData
     private val nbsp = '\u00A0'
 
-    private fun full(reviewCount: Int = 2) =
-        HomePresenter.build(f.catalog, f.instruments, f.events, f.balances, f.cycles, f.entitlements, reviewCount, f.NOW, f.TODAY)
+    private fun full(notCounted: Int = 2) =
+        HomePresenter.build(f.catalog, f.instruments, f.events, f.cycles, f.entitlements, 2, f.TODAY, notCounted = notCounted)
 
     @Test fun headlineIsTheBenefitWithMostAvailableAndSaysTheExpiryOnce() {
         val s = full()
@@ -23,8 +35,8 @@ class HomePresenterTest {
         assertEquals(BenefitType.DOMESTIC_AIRPORT_LOUNGE, h.type)
         assertEquals(4, h.available)
         assertEquals("domestic airport lounge${nbsp}visits", h.unit)
-        assertEquals("until 31 Dec", h.sharedUntil)
-        assertEquals("Across${nbsp}3${nbsp}cards · until${nbsp}31${nbsp}Dec", h.summary)
+        assertEquals("use by 31 Dec", h.sharedUntil)
+        assertEquals("On${nbsp}3${nbsp}cards · use${nbsp}by${nbsp}31${nbsp}Dec", h.summary)
         // Railway lounge has nothing available, so it is not listed under the headline.
         assertTrue(s.moreAvailable.isEmpty())
     }
@@ -33,24 +45,163 @@ class HomePresenterTest {
         val rows = full().headline!!.byCard
         assertEquals(listOf("4401", "5566", "7720"), rows.map { it.last4 })
         assertEquals(listOf("Aurora Credit", "Compass Debit", "Harbor Credit"), rows.map { it.shortName })
-        assertEquals("Included with the${nbsp}card", rows[0].reason)
+        assertEquals("Comes with your${nbsp}card.", rows[0].reason)
         assertEquals("1 of 2 used", rows[0].usage)
         assertNull(rows[1].usage)
         assertEquals("1 of 2 used", rows[0].caption)
         assertNull(rows[1].caption)
-        assertEquals("Unlocked by ₹61,000 spend last${nbsp}quarter", rows[2].reason)
+        assertEquals("Unlocked because you spent ₹61,000 last${nbsp}quarter.", rows[2].reason)
         // The verbatim engine text stays available.
         assertTrue(rows[2].why.startsWith("2 domestic airport lounge visits this quarter on Lakeshore Harbor Credit x7720"))
     }
 
-    @Test fun attentionListsNewCardThenReview() {
-        val a = full().attention
-        assertEquals(listOf(AttentionKind.NEW_CARD, AttentionKind.REVIEW), a.map { it.kind })
-        assertEquals("Match your new card", a[0].title)
-        assertEquals("Northwind credit card${nbsp}x9087", a[0].body)
-        assertEquals("2 messages to review", a[1].title)
-        assertEquals("1 message to review", full(reviewCount = 1).attention[1].title)
-        assertTrue(full(reviewCount = 0).attention.none { it.kind == AttentionKind.REVIEW })
+    @Test fun attentionAsksWhichCardThisIsAndLeavesReviewToTheSettingsDot() {
+        val s = full()
+        val a = s.attention.single()
+        assertEquals(AttentionKind.NEW_CARD, a.kind)
+        assertEquals("Which card is this?", a.title)
+        assertEquals("Northwind credit card ending${nbsp}9087", a.body)
+        assertEquals(2, s.reviewCount)
+    }
+
+    @Test fun spentThisMonthLeadsAndMatchesSpend() {
+        val spent = full().spent!!
+        assertEquals("₹9,898", spent.amount)
+        // No messages from before last month, so there is nothing fair to compare with: the dates it covers instead.
+        assertEquals("1 – 23 Dec", spent.caption.replace(nbsp, ' '))
+        assertEquals("2 messages not counted", spent.note)
+        assertEquals("1 message not counted", full(notCounted = 1).spent!!.note)
+        assertNull(full(notCounted = 0).spent!!.note)
+    }
+
+    @Test fun spentThisMonthComparesOnlyWithAFullLastMonth() {
+        val any = f.events.filterIsInstance<Spend>().first()
+        fun spend(id: String, at: String, paise: Long) = any.copy(id = EventId(id), occurredAt = Instant.parse(at), amount = Paise(paise))
+        val november = spend("nov", "2026-11-10T06:00:00Z", 1_000_000)
+        val lateNovember = spend("nov-late", "2026-11-28T06:00:00Z", 5_000_000)
+        val october = spend("oct", "2026-10-10T06:00:00Z", 100_000)
+        fun caption(events: List<Event>) = HomePresenter.spentThisMonth(events, f.TODAY, readingMessages = false).caption.replace(nbsp, ' ')
+        // ₹9,898 against ₹10,000 by the 23rd; what came after the 23rd is left out.
+        assertEquals("₹102 less than this time last month", caption(f.events + november + lateNovember + october))
+        // Messages begin inside last month: its figure may be short, so no comparison.
+        assertEquals("1 – 23 Dec", caption(f.events + november + lateNovember))
+        assertEquals("No spends found yet this month", caption(emptyList()))
+        val refund = f.events.filterIsInstance<Refund>().first()
+        fun back(paise: Long) = refund.copy(id = EventId("back"), amount = Paise(paise))
+        val lunch = spend("lunch", "2026-12-10T06:00:00Z", 50_000)
+        // Refunds took it all off: there were spends, so the zero never claims there were none.
+        assertEquals("After ₹500 in refunds", caption(listOf(lunch, back(50_000))))
+        assertEquals("₹0", HomePresenter.spentThisMonth(listOf(lunch, back(50_000)), f.TODAY, readingMessages = false).amount)
+        assertEquals("No spends found yet this month", caption(listOf(back(50_000))))
+    }
+
+    @Test fun hiddenCardsAreLeftOutOfTheTotalAndTheComparison() {
+        val any = f.events.filterIsInstance<Spend>().first()
+        fun spend(id: String, card: InstrumentId, at: String, paise: Long) =
+            any.copy(id = EventId(id), instrumentId = card, occurredAt = Instant.parse(at), amount = Paise(paise))
+        val events = f.events + listOf(
+            spend("oct", f.AURORA, "2026-10-10T06:00:00Z", 100_000),
+            spend("nov-a", f.AURORA, "2026-11-10T06:00:00Z", 1_000_000),
+            spend("nov-h", f.HARBOR, "2026-11-11T06:00:00Z", 700_000),
+        )
+        fun spent(hideHarbor: Boolean) = HomePresenter.build(
+            f.catalog, f.instruments.map { if (it.id == f.HARBOR) it.copy(archived = hideHarbor) else it },
+            events, f.cycles, f.entitlements, 0, f.TODAY,
+        ).spent!!
+        assertEquals("₹9,898", spent(false).amount)
+        assertEquals("₹7,102 less than this time last month", spent(false).caption.replace(nbsp, ' '))
+        // Without Harbor: ₹4,500 less this month, ₹7,000 less in the month before.
+        assertEquals("₹5,398", spent(true).amount)
+        assertEquals("₹4,602 less than this time last month", spent(true).caption.replace(nbsp, ' '))
+        // Everything on hidden cards is the same as nothing at all.
+        val none = HomePresenter.build(f.catalog, f.instruments.map { it.copy(archived = true) }, events, f.cycles, null, 0, f.TODAY)
+        assertFalse(none.hasActivity)
+        assertEquals("₹0", none.spent!!.amount)
+    }
+
+    @Test fun onlyThisMonthsUnreadMessagesAreNotCounted() {
+        val e = f.review.first()
+        fun at(time: String, r: ReviewReason = e.item.reason) =
+            e.copy(item = e.item.copy(reason = r), sms = e.sms.copy(receivedAt = Instant.parse(time)))
+        val august = at("2026-08-10T06:00:00Z")
+        val declined = at("2026-12-10T06:00:00Z", ReviewReason.UPLOAD_DECLINED)
+        val resolved = e.copy(item = e.item.copy(resolvedAt = f.NOW))
+        // 30 November, 23:00 UTC is already 1 December in India.
+        val firstNight = at("2026-11-30T23:00:00Z")
+        assertEquals(0, HomePresenter.notCountedThisMonth(listOf(august, resolved), f.TODAY))
+        assertEquals(3, HomePresenter.notCountedThisMonth(listOf(august, declined, firstNight, e), f.TODAY))
+        assertEquals(f.review.size, HomePresenter.notCountedThisMonth(f.review, f.TODAY))
+    }
+
+    @Test fun meterScaleMatchesBenefits() {
+        val ents = f.entitlements.entitlements
+        assertEquals(5, full().headline!!.quota)
+        // Aurora's visits are used up: it gives nothing now, but its visits stay part of the scale. Locked ones never are.
+        val used = f.entitlements.copy(
+            entitlements = ents.map {
+                when (it.instrumentId) {
+                    f.AURORA -> it.copy(status = EntitlementStatus.EXHAUSTED, used = 2, available = 0)
+                    f.COMPASS -> it.copy(status = EntitlementStatus.LOCKED, available = 0)
+                    else -> it
+                }
+            },
+            totals = f.entitlements.totals.map { t ->
+                t.contributions.filter { it.instrumentId == f.HARBOR }.let { c -> t.copy(available = c.sumOf { it.available }, contributions = c) }
+            },
+        )
+        val h = HomePresenter.build(f.catalog, f.instruments, f.events, f.cycles, used, 0, f.TODAY).headline!!
+        assertEquals(2 to 4, h.available to h.quota)
+        val benefits = BenefitsPresenter.build(f.catalog, f.instruments, used, "", f.TODAY)
+        assertEquals(benefits.summary.first { it.key == "airport" }.quota, h.quota)
+    }
+
+    @Test fun aPaidMinimumIsSaidNotAskedForAgain() {
+        val row = full().dues.single()
+        assertTrue(row.minimumPaid)
+        assertNull(row.minimumDue)
+        // Nothing paid yet: the minimum is what the row asks for.
+        val unpaid = HomePresenter.build(f.catalog, f.instruments, f.events.filterNot { it is PaymentReceived }, f.cycles, f.entitlements, 0, f.TODAY).dues.single()
+        assertFalse(unpaid.minimumPaid)
+        assertEquals("₹923", unpaid.minimumDue)
+        assertEquals("₹18,450", unpaid.amount)
+    }
+
+    @Test fun anExpectedBillShowsOnlyWhenItIsClose() {
+        assertTrue(full().laterBills.isEmpty())
+        val s = HomePresenter.build(f.catalog, f.instruments, f.events, f.cycles, f.entitlements, 0, LocalDate.of(2027, 1, 12))
+        val harbor = s.laterBills.single { it.instrumentId == f.HARBOR }
+        assertTrue(harbor.predicted)
+        assertEquals("around 1 Feb", harbor.whenText.replace(nbsp, ' '))
+        assertEquals(Tone.Neutral, harbor.urgency)
+        assertTrue(s.dues.none { it.predicted })
+    }
+
+    @Test fun noBillsIsOnlySaidWhenTheMessagesWereRead() {
+        assertEquals("No bills right now. They show here when your bank texts you.", noBills(smsOff = false, reading = false).replace(nbsp, ' '))
+        assertFalse(noBills(smsOff = true, reading = false).contains("No bills"))
+        assertFalse(noBills(smsOff = false, reading = true).contains("No bills"))
+    }
+
+    @Test fun aCardAddedByHandWithoutSmsHasBenefitsButNoActivity() {
+        val s = HomePreviewStates.handAdded()
+        assertFalse(s.hasActivity)
+        assertTrue(s.hasCards)
+        assertEquals(1, s.headline!!.available)
+        assertTrue(full().hasActivity)
+    }
+
+    @Test fun whileMessagesAreReadTheTotalSaysItMayGrow() {
+        val s = HomePresenter.build(f.catalog, f.instruments, f.events, f.cycles, f.entitlements, 0, f.TODAY, readingMessages = true)
+        assertTrue(s.readingMessages)
+        assertEquals("So far. We're still reading your bank messages", s.spent!!.caption.replace(nbsp, ' '))
+    }
+
+    @Test fun onlyMessagesTheUserCanHelpWithAreRaised() {
+        val e = f.review.first()
+        fun with(r: ReviewReason) = e.copy(item = e.item.copy(reason = r))
+        assertEquals(f.review.size, HomePresenter.needingTheUser(f.review))
+        // One the user kept to themself is not raised; one that could not be sent needs their OK again, so it is.
+        assertEquals(1, HomePresenter.needingTheUser(listOf(with(ReviewReason.BACKEND_UNAVAILABLE), with(ReviewReason.UPLOAD_DECLINED))))
     }
 
     @Test fun headlineLabelAgreesWithItsCount() {
@@ -63,20 +214,19 @@ class HomePresenterTest {
     @Test fun gateSaysWhatItUnlocks() {
         val g = full().gatesInProgress.single()
         assertEquals(BenefitType.RAILWAY_LOUNGE, g.type)
-        assertEquals("Unlocks 1 railway lounge visit this quarter", g.unlocks)
-        assertEquals("Lakeshore Harbor Credit${nbsp}x7720", g.cardName)
+        assertEquals("Unlocks 1 railway lounge${nbsp}visit", g.reward)
+        assertEquals("Spend ₹14,000 more by 31 Dec", g.ask.replace(nbsp, ' '))
+        assertEquals("Harbor Credit ending${nbsp}7720", g.cardName)
     }
 
-    @Test fun duesUseCompactNamesSoTheDigitsStayVisible() {
+    @Test fun billNamesAreShortButSpokenInFull() {
         val s = full()
-        assertEquals(listOf("Aurora Credit${nbsp}x4401", "Harbor Credit${nbsp}x7720"), s.dues.map { it.instrumentName })
+        assertEquals(listOf("Aurora Credit ending${nbsp}4401"), s.dues.map { it.instrumentName })
+        assertEquals(listOf("Aurora${nbsp}··4401"), s.dues.map { it.shortName })
         // Without a catalog there is no product name to shorten.
-        val bare = HomePresenter.build(null, f.instruments, f.events, f.balances, f.cycles, null, 0, f.NOW, f.TODAY)
-        assertTrue(bare.dues.first().instrumentName.endsWith("x4401"))
-        // Only credit cards have bills, so a generic name drops "credit" and the digits stay within two lines.
-        assertEquals("Card${nbsp}x4401", bare.dues.first().instrumentName)
-        assertEquals("Lakeshore card x7720", HomePresenter.dueName("Lakeshore credit card x7720"))
-        assertEquals("Harbor Credit x7720", HomePresenter.dueName("Harbor Credit x7720"))
+        val bare = HomePresenter.build(null, f.instruments, f.events, f.cycles, null, 0, f.TODAY)
+        assertTrue(bare.dues.first().instrumentName.endsWith("ending${nbsp}4401"))
+        assertEquals("Card${nbsp}··4401", bare.dues.first().shortName)
     }
 
     @Test fun contributionCountsCarryTheirUnit() {
@@ -85,20 +235,9 @@ class HomePresenterTest {
         assertEquals("uses", HomePresenter.shortNoun(BenefitType.FEE_WAIVER, 3))
     }
 
-    @Test fun duesTotalIsTheMoneyHeadline() {
-        val s = full()
-        val t = s.duesTotal!!
-        // ₹8,450 stated plus ₹4,500 predicted: an estimate, so it carries ≈ on screen.
-        assertEquals("₹12,950", t.amount)
-        assertTrue(t.estimated)
-        assertEquals("Across 2 cards · next due today · 1 predicted", t.caption.replace(nbsp, ' '))
-        // Parts wrap only between each other.
-        assertTrue(t.caption.contains("next${nbsp}due${nbsp}today"))
-    }
-
     @Test fun dueUrgencyIsWorkedOutInThePresenter() {
         val s = full()
-        assertEquals(listOf(Tone.Warning, Tone.Neutral), s.dues.map { it.urgency })
+        assertEquals(listOf(Tone.Warning), s.dues.map { it.urgency })
         assertEquals("23" to "Dec", s.dues[0].day to s.dues[0].month)
         assertEquals(Tone.Negative, HomePresenter.dueTone(-1))
         assertEquals(Tone.Warning, HomePresenter.dueTone(0))
@@ -106,26 +245,8 @@ class HomePresenterTest {
         assertEquals(Tone.Neutral, HomePresenter.dueTone(4))
         val overdue = HomePreviewStates.overdue().dues
         assertEquals(listOf(Tone.Negative, Tone.Warning), overdue.map { it.urgency })
-        assertEquals("overdue by 2 days", overdue[0].whenText)
+        assertEquals("was due 2 days ago", overdue[0].whenText)
         assertEquals("21 Dec", overdue[0].dueDateText)
-        assertEquals("Across 2 cards · 1 overdue · 1 predicted", HomePreviewStates.overdue().duesTotal!!.caption.replace(nbsp, ' '))
-    }
-
-    @Test fun balancesLeadWithAGlyphAndSayEstimatedOnce() {
-        val s = full()
-        val savings = s.balances.first { it.instrumentId == f.SAVINGS }
-        assertTrue(savings.estimated)
-        assertFalse(savings.isCard)
-        // The full honest line stays; the caption drops the word the chip already shows.
-        assertTrue(savings.provenance.startsWith("Last observed"))
-        assertTrue(savings.caption.startsWith("Last observed"))
-        // An account has no glyph to carry its digits, so its name keeps them.
-        assertTrue(savings.instrumentName.endsWith("x${savings.last4}"))
-        val harbor = s.balances.first { it.instrumentId == f.HARBOR }
-        assertTrue(harbor.isCard)
-        assertEquals("7720", harbor.last4)
-        assertEquals("Harbor Credit", harbor.instrumentName)
-        assertEquals("Observed 2 days ago", harbor.caption)
     }
 
     @Test fun noBenefitsStateAsksForTheMappingOnce() {
@@ -145,17 +266,17 @@ class HomePresenterTest {
         assertNull(s.error)
     }
 
-    @Test fun catalogNotDownloadedStillShowsDuesAndBalances() {
-        val s = HomePresenter.build(null, f.instruments, f.events, f.balances, f.cycles, null, 0, f.NOW, f.TODAY)
+    @Test fun catalogNotDownloadedStillShowsSpendAndDues() {
+        val s = HomePresenter.build(null, f.instruments, f.events, f.cycles, null, 0, f.TODAY)
         assertFalse(s.catalogReady)
         assertNull(s.headline)
         assertTrue(s.hasInstruments)
-        assertEquals(2, s.balances.size)
+        assertEquals("₹9,898", s.spent!!.amount)
         assertTrue(s.dues.isNotEmpty())
     }
 
     @Test fun nothingKnownYetIsTheEmptyState() {
-        val s = HomePresenter.build(f.catalog, emptyList(), emptyList(), emptyList(), emptyList(), null, 0, f.NOW, f.TODAY)
+        val s = HomePresenter.build(f.catalog, emptyList(), emptyList(), emptyList(), null, 0, f.TODAY)
         assertFalse(s.loading)
         assertFalse(s.hasInstruments)
         assertTrue(s.attention.isEmpty())
@@ -164,10 +285,6 @@ class HomePresenterTest {
     @Test fun textShapingHelpers() {
         assertEquals("a b${nbsp}c", HomePresenter.noWidow("a b c"))
         assertEquals("single", HomePresenter.noWidow("single"))
-        assertEquals("Meridian bank account${nbsp}x778", HomePresenter.keepLast4("Meridian bank account x778"))
-        assertEquals("Card xray", HomePresenter.keepLast4("Card xray"))
-        assertEquals("Included with the card", HomePresenter.reasonOf("1 visit this month on A x1: included with the card"))
-        assertEquals("No colon here", HomePresenter.reasonOf("no colon here"))
         assertEquals("1 of 2 used", HomePresenter.usageOf("1 visit this month on A x1: included with the card (1 of 2 used)"))
         assertNull(HomePresenter.usageOf("1 visit this month on A x1: included with the card"))
         assertEquals("use", HomePresenter.noun(BenefitType.FEE_WAIVER, 1))
@@ -178,7 +295,7 @@ class HomePresenterTest {
         assertTrue(HomePreviewStates.loading().loading)
         assertEquals(HomeViewModel.LOAD_ERROR, HomePreviewStates.error().error)
         assertTrue(HomePreviewStates.settled().attention.isEmpty())
-        assertTrue(HomePreviewStates.overdue().dues.first().whenText.startsWith("overdue"))
+        assertTrue(HomePreviewStates.overdue().dues.first().whenText.startsWith("was due"))
         assertNull(HomePreviewStates.noBenefits().headline)
     }
 }

@@ -2,6 +2,7 @@ package dev.thecodepapaya.cardmaxxing.sms
 
 import android.util.Log
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsIds
 import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
 import dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms
@@ -22,7 +23,7 @@ class SmsIngestion(
     private val pipeline: SmsPipeline,
     private val derived: DerivedViewsRefresher,
     private val consent: GatedConsent,
-    /** Shared with [SmsBacklogProcessor] so the batch skips messages being processed here. */
+    /** Shared with [SmsBacklogProcessor] and [InboxBackfill] so no two runs work on one message at once. */
     private val inFlight: InFlightIds = InFlightIds(),
     /** The scrubbed text of a stored message exactly as it would be sent, or null when the message is unknown. */
     private val scrubbedPreview: suspend (RawSmsId) -> String?,
@@ -42,7 +43,8 @@ class SmsIngestion(
                 ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER)
             } else {
                 val id = senderFilter.normalise(sms.senderHeader)?.let { RawSmsIds.of(it, sms.receivedAt, sms.body) }
-                val held = id != null && inFlight.tryAcquire(id)
+                // Taken: a duplicate broadcast is processing it now, or it is stored and being retried. Nothing to add.
+                if (id != null && !inFlight.tryAcquire(id)) return@mapNotNull ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
                 try {
                     pipeline.process(sms, ParseMode.ON_ARRIVAL)
                 } catch (e: CancellationException) {
@@ -52,7 +54,7 @@ class SmsIngestion(
                     failed++
                     null
                 } finally {
-                    if (held) inFlight.release(id!!)
+                    if (id != null) inFlight.release(id)
                 }
             }
         }
@@ -61,27 +63,43 @@ class SmsIngestion(
     }
 
     /**
-     * The user approved the previewed scrubbed text of a stored message (D42; UiHooks.retryWithConsent): run it again
-     * with that exact text allowed, so it goes to the backend and the returned template is tested locally (D43).
-     * Null when the message is unknown or already parsed or dismissed.
+     * The user approved [previewedText], the scrubbed text of stored message [id] they were shown (D42;
+     * UiHooks.retryWithConsent): run the message again with exactly that text allowed, so it goes to the backend and
+     * the returned template is tested locally (D43). Nothing is sent when the message is being worked on elsewhere
+     * ([ConsentRetry.Busy]) or would now give another text ([ConsentRetry.Changed]).
      */
-    suspend fun retryWithConsent(id: RawSmsId): ParseOutcome? {
-        val preview = scrubbedPreview(id) ?: return null
-        val held = inFlight.tryAcquire(id)
-        consent.approve(preview)
+    suspend fun retryWithConsent(id: RawSmsId, previewedText: String): ConsentRetry {
+        if (!inFlight.tryAcquire(id)) return ConsentRetry.Busy
         val outcome = try {
+            val current = scrubbedPreview(id) ?: return ConsentRetry.Ran(null)
+            if (current != previewedText) return ConsentRetry.Changed
+            consent.approve(id, previewedText)
             pipeline.retry(id, ParseMode.ON_ARRIVAL)
         } finally {
-            consent.revoke(preview)
-            if (held) inFlight.release(id)
+            consent.revoke(id)
+            inFlight.release(id)
         }
         if (outcome.changesLedger()) derived.refresh()
-        return outcome
+        // The gate always allows the approved text, so "still waiting for consent" means the pipeline had another one.
+        if (outcome is ParseOutcome.Queued && outcome.item.reason == ReviewReason.AWAITING_UPLOAD_CONSENT) return ConsentRetry.Changed
+        return ConsentRetry.Ran(outcome)
     }
 
     private companion object {
         const val TAG = "SmsIngestion"
     }
+}
+
+/** What [SmsIngestion.retryWithConsent] did. */
+sealed interface ConsentRetry {
+    /** The pipeline ran. [outcome] is null when the message is unknown, or already parsed or dismissed. */
+    data class Ran(val outcome: ParseOutcome?) : ConsentRetry
+
+    /** Not sent: the message no longer gives the text the user approved. */
+    data object Changed : ConsentRetry
+
+    /** Not sent: the receiver or a batch run is working on the message right now. */
+    data object Busy : ConsentRetry
 }
 
 /** What [SmsIngestion.onArrival] did: outcomes of the messages processed without an error, in order, and how many threw. */

@@ -52,6 +52,8 @@ object Sizes {
     val primaryButton: Dp = 52.dp
     val iconSmall: Dp = 16.dp
     val icon: Dp = 22.dp
+    /** A chevron at the end of a row or inside a chip. */
+    val chevron: Dp = 18.dp
     /** Leading tile of a list row (icon in a rounded square). */
     val leading: Dp = 40.dp
     /** A `CardGlyph` (card face) leading a row; 44dp wide so card and account rows line up. */
@@ -132,6 +134,16 @@ object Motion {
     const val STAGGER = 35
     /** Items after this index enter together with it. */
     const val STAGGER_MAX = 8
+    /** Content that follows a surface: the text of an opening section starts this long after the section does. */
+    const val FOLLOW = 60
+    /** A screen sliding in on the shared X axis starts to appear this long after the one before it starts to leave. */
+    const val AXIS_DELAY = 50
+    /** How fast the screen leaving on the shared X axis fades. */
+    const val AXIS_FADE_OUT = 120
+    /** A pop-in waits this long, so the content around it has started to arrive. */
+    const val POP_DELAY = 120
+    /** One sweep of the loading shimmer. */
+    const val SHIMMER = 1600
     /** How far an entering item rises, in dp. */
     const val ENTER_RISE_DP = 14
 

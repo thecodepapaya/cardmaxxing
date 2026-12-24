@@ -236,9 +236,13 @@ enum class ParseMode {
 
 enum class ConsentDecision { ALLOW, DENY, ASK_LATER }
 
-/** D42: decides whether a scrubbed preview may be sent. ASK_LATER queues the message with AWAITING_UPLOAD_CONSENT. */
+/**
+ * D42: decides whether the scrubbed preview of message [id] may be sent. ASK_LATER queues the message with
+ * AWAITING_UPLOAD_CONSENT. An approval is for one message and one exact text, never for another message that happens
+ * to scrub to the same text.
+ */
 fun interface UploadConsent {
-    suspend fun decide(preview: ScrubResult, senderKey: String, mode: ParseMode): ConsentDecision
+    suspend fun decide(id: RawSmsId, preview: ScrubResult, senderKey: String, mode: ParseMode): ConsentDecision
 }
 
 /**
@@ -377,7 +381,9 @@ data class DedupResult(
 /**
  * D35: one UPI payment can produce several SMS. Pure. Groups Spend, Refund and PaymentReceived events that share
  * (upiRef, event type, amount), upiRef non-null. Keeps one per group: an event on a CREDIT_CARD instrument if there is
- * one (UPI on a RuPay credit card is card spend), else the earliest by (occurredAt, id).
+ * one (UPI on a RuPay credit card is card spend), else the earliest by (occurredAt, id). Events on archived (hidden)
+ * instruments are kept only when the whole group is on archived ones: hidden instruments are left out of every total,
+ * so keeping the hidden copy would lose a payment that a visible account also reported.
  * Each removed event that carried balanceAfter is re-emitted as a BalanceUpdate with id "<removed id>#balance".
  */
 fun interface UpiDeduplicator {

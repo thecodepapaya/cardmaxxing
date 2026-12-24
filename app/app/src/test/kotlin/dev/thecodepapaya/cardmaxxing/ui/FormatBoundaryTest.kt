@@ -89,6 +89,6 @@ class FormatBoundaryTest {
     fun dueInAcrossMonthEndsAndLeapDays() {
         assertEquals("due in 2 days", Format.dueIn(LocalDate.of(2028, 3, 1), LocalDate.of(2028, 2, 28)))
         assertEquals("due tomorrow", Format.dueIn(LocalDate.of(2027, 3, 1), LocalDate.of(2027, 2, 28)))
-        assertEquals("overdue by 366 days", Format.dueIn(LocalDate.of(2028, 1, 1), LocalDate.of(2029, 1, 1)))
+        assertEquals("was due 366 days ago", Format.dueIn(LocalDate.of(2028, 1, 1), LocalDate.of(2029, 1, 1)))
     }
 }

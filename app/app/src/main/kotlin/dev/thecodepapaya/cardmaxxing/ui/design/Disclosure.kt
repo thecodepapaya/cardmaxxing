@@ -1,5 +1,13 @@
 package dev.thecodepapaya.cardmaxxing.ui.design
 
+import dev.thecodepapaya.cardmaxxing.theme.ccPressIndication
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
@@ -33,33 +41,66 @@ import dev.thecodepapaya.cardmaxxing.theme.Spacing
  * The toggle of a progressive-disclosure section inside a card (ui-design.md "Disclosure"): a 48dp row with a muted
  * label and a chevron that turns over on the [Motion.snappy] spring (draw phase) when [expanded] changes. Pair it with
  * an [AnimatedReveal] holding the detail. Toggle haptic on tap; TalkBack hears the label as a button with
- * "expanded"/"collapsed". The caller owns the state (use `rememberSaveable`).
+ * "expanded"/"collapsed". The caller owns the state (use `rememberSaveable`). A press tints [shape] and never shrinks
+ * it, because the row rests on its card.
+ *
+ * With [supporting] it reads as a list row (ink title over a muted line). [trailing] sits before the chevron.
+ * [expandLabel] and [collapseLabel] are what TalkBack offers as the action. A row that fills a card edge to edge passes
+ * its [contentPadding] and a rectangle as [shape].
  */
 @Composable
-fun DisclosureRow(label: String, expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+fun DisclosureRow(
+    label: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    expandLabel: String? = null,
+    collapseLabel: String? = null,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    shape: Shape = DisclosureShape,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     val haptics = rememberHaptics()
     val reduce = LocalReduceMotion.current
     val turn by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = if (reduce) Motion.standard(0) else Motion.snappy(),
+        animationSpec = if (reduce) snap() else Motion.snappy(),
         label = "chevron",
     )
+    val press = remember(shape) { ccPressIndication(shape, sink = false) }
     Row(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Radii.md))
-            .clickable(role = Role.Button) { haptics.toggle(!expanded); onToggle() }
+            .clip(shape)
+            .clickable(
+                interactionSource = null,
+                indication = press,
+                onClickLabel = if (expanded) collapseLabel else expandLabel,
+                role = Role.Button,
+            ) { haptics.toggle(!expanded); onToggle() }
             .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
-            .heightIn(min = Sizes.touch),
+            .heightIn(min = if (supporting == null) Sizes.touch else Sizes.rowTwoLine)
+            .padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (supporting == null) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(supporting, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        trailing?.invoke()
         Spacer(Modifier.width(Spacing.sm))
         Icon(
             CcIcons.ChevronDown,
             contentDescription = null,
-            Modifier.size(18.dp).graphicsLayer { rotationZ = turn },
+            Modifier.size(Sizes.chevron).graphicsLayer { rotationZ = turn },
             tint = CcTheme.colors.inkFaint,
         )
     }
 }
+
+private val DisclosureShape = RoundedCornerShape(Radii.md)

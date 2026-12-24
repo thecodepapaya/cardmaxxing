@@ -34,25 +34,28 @@ object SettingsPreviewStates {
         llmAvailability = LlmAvailability.AVAILABLE,
         llmRow = SettingsPresenter.llmRow(LlmAvailability.AVAILABLE),
         reviewCount = 2,
+        access = PhoneAccess(PhoneAccess.SmsAccess.On, notifications = true),
     )
 
-    val advanced = basic.copy(showAdvanced = true)
+    /** A debug build with diagnostics open. */
+    val advanced = basic.copy(showDiagnostics = true, showAdvanced = true)
 
-    /** First run: catalog not downloaded yet, nothing synced, no cards, model downloadable, review queue empty. */
+    /** First run without SMS access: card details not downloaded yet, no cards, nothing unread. */
     val firstRun = SettingsUiState(
         loading = false,
-        showAdvanced = true,
         cycles = emptyList(),
         sync = sync(SyncStatus(120, 36, null, null, null, false)),
         llmAvailability = LlmAvailability.DOWNLOADABLE,
         llmRow = SettingsPresenter.llmRow(LlmAvailability.DOWNLOADABLE),
         reviewCount = 0,
+        access = PhoneAccess(PhoneAccess.SmsAccess.Off, notifications = false),
     )
 
-    val failed = basic.copy(sync = sync(synced.copy(lastError = "The server couldn't be reached")), reviewCount = 0)
+    val failed = basic.copy(sync = sync(synced.copy(lastError = "Couldn't download card details")), reviewCount = 0)
 
     val checking = basic.copy(
         sync = sync(synced.copy(running = true)),
+        showDiagnostics = true,
         showAdvanced = true,
         cycles = estimatedCycles,
         llmAvailability = null,

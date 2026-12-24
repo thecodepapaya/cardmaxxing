@@ -7,6 +7,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.SpendFakeData
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.Refund
+import dev.thecodepapaya.cardmaxxing.core.model.Spend
+import dev.thecodepapaya.cardmaxxing.ui.home.HomePresenter
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,10 +22,10 @@ class SpendPresenterTest {
     private fun build(filters: SpendFilters = SpendFilters()) =
         SpendPresenter.build(f.catalog, f.instruments, f.events, filters, f.TODAY)
 
-    @Test fun heroLabelAndCaptionSayPeriodCountAndRefunds() {
+    @Test fun heroLabelAndCaptionSayPeriodAndRefunds() {
         val s = build()
         assertEquals("Spent this month", s.heroLabel)
-        assertEquals("1 – 23 Dec · 5 spends, net of ₹560 refunded", s.heroCaption)
+        assertEquals("1 – 23 Dec · after ₹560 in refunds", s.heroCaption.replace('\u00A0', ' '))
         assertEquals("Spent last month", build(SpendFilters(period = SpendPeriod.LAST_MONTH)).heroLabel)
     }
 
@@ -74,20 +77,20 @@ class SpendPresenterTest {
         val cafe = s.transactions.first { it.id == "sms:a1:0" }
         assertEquals("Blue Kettle Cafe", cafe.title)
         assertEquals("Dining", cafe.subtitle)
-        assertEquals("Aurora Credit x4401 · Card", cafe.caption)
+        assertEquals("Aurora Credit ending 4401 · Card", cafe.caption)
         assertEquals("dining", cafe.categoryId)
         assertTrue(cafe.canRecategorise)
         val person = s.transactions.first { it.id == "sms:u1:0" }
-        assertEquals("Uncategorised", person.categoryLabel)
+        assertEquals("Other", person.categoryLabel)
         // With one card selected the card name gives way to the rail.
         val aurora = build(SpendFilters(instrumentId = f.AURORA)).transactions.first { it.id == "sms:a1:0" }
         assertEquals("Dining", aurora.subtitle)
         assertEquals("Card · 6:42\u00A0PM", aurora.caption)
         // The row's split fields: the card (or the time with one card picked) beside the category, the rail under the amount.
-        assertEquals("Aurora Credit\u00A0x4401", cafe.detail)
+        assertEquals("Aurora Credit ending\u00A04401", cafe.detail)
         assertEquals("Card", cafe.rail)
-        assertEquals("Aurora Credit", cafe.detailName)
-        assertEquals("x4401", cafe.detailDigits)
+        assertEquals("Aurora", cafe.detailName)
+        assertEquals("··4401", cafe.detailDigits)
         assertEquals("6:42\u00A0PM", aurora.detail)
         assertEquals("6:42\u00A0PM", aurora.detailName)
         assertEquals("", aurora.detailDigits)
@@ -104,18 +107,19 @@ class SpendPresenterTest {
 
     @Test fun filterLabelsAndChoices() {
         val s = build(SpendFilters(instrumentId = f.HARBOR, rail = Rail.UPI))
-        assertEquals("Harbor Credit x7720", s.cardLabel)
+        assertEquals("Harbor ··7720", s.cardLabel)
+        assertEquals("Meridian ··778", build(SpendFilters(instrumentId = f.SAVINGS)).cardLabel)
         // The card and rail picked are on the chips; the hero caption does not repeat them.
-        assertEquals("1 – 23 Dec · 1 spend", s.heroCaption)
-        assertEquals("Meridian bank account x778", SpendPresenter.cardLabel(dev.thecodepapaya.cardmaxxing.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = true))
-        assertEquals("Meridian bank account x778", SpendPresenter.cardLabel(dev.thecodepapaya.cardmaxxing.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = false))
+        assertEquals("1 – 23 Dec", s.heroCaption.replace('\u00A0', ' '))
+        assertEquals("Meridian bank account ending 778", SpendPresenter.cardLabel(dev.thecodepapaya.cardmaxxing.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = true))
+        assertEquals("Meridian bank account ending 778", SpendPresenter.cardLabel(dev.thecodepapaya.cardmaxxing.ui.common.Names(f.catalog, f.instruments), f.SAVINGS, medium = false))
         val harbor = build().byCard.first { it.key == f.HARBOR.value }
-        assertEquals("Harbor Credit x7720", harbor.label)
+        assertEquals("Harbor Credit ending 7720", harbor.label)
         // Drawn in two parts, so the name can ellipsize and the last four never do.
         assertEquals("Harbor Credit", harbor.name)
-        assertEquals("x7720", harbor.digits)
+        assertEquals("ending 7720", harbor.digits)
         assertEquals("", build().byCategory.first().digits)
-        assertEquals("Northwind credit card x9087", SpendPresenter.cardLabel(dev.thecodepapaya.cardmaxxing.ui.common.Names(f.catalog, f.instruments), f.NEW_CARD, medium = false))
+        assertEquals("Northwind credit card ending 9087", SpendPresenter.cardLabel(dev.thecodepapaya.cardmaxxing.ui.common.Names(f.catalog, f.instruments), f.NEW_CARD, medium = false))
         assertEquals("UPI", s.railLabel)
         assertTrue(s.filtered)
         assertEquals(SpendPeriod.entries.size, s.periodChoices.size)
@@ -125,6 +129,63 @@ class SpendPresenterTest {
         assertTrue(s.categoryChoices.all { it.used })
         assertTrue(s.cardChoices.first { it.id == f.SAVINGS }.account)
         assertFalse(build().filtered)
+    }
+
+    @Test fun aCategoryRowNarrowsTheScreenToThatCategory() {
+        val all = build()
+        val groceries = build(SpendFilters(category = "groceries"))
+        assertTrue(groceries.filtered)
+        assertEquals("Groceries", groceries.categoryLabel)
+        assertTrue(groceries.transactions.isNotEmpty() && groceries.transactions.all { it.categoryId == "groceries" })
+        assertEquals(all.transactions.filter { it.categoryId == "groceries" }.map { it.id }, groceries.transactions.map { it.id })
+        assertEquals(all.byCategory.first { it.key == "groceries" }.amount, groceries.total)
+        // "Other" (the empty key) is a category to pick, not the absence of a filter.
+        val other = build(SpendFilters(category = ""))
+        assertTrue(other.filtered)
+        assertEquals("Other", other.categoryLabel)
+        assertEquals(listOf("sms:u1:0"), other.transactions.map { it.id })
+        assertEquals("Any category", all.categoryLabel)
+    }
+
+    @Test fun theCategoryFilterOffersWhatTheOtherFiltersLeave() {
+        val all = build()
+        assertEquals(all.byCategory.map { it.key to it.amount }, all.categoryFilters.map { it.key to it.amount })
+        // Picking one does not empty the sheet it is changed from.
+        assertEquals(all.categoryFilters, build(SpendFilters(category = "dining")).categoryFilters)
+        // The picked one stays listed when another filter leaves nothing in it.
+        val none = build(SpendFilters(rail = Rail.UPI, category = "dining"))
+        assertTrue(none.transactions.isEmpty())
+        assertEquals("₹0", none.categoryFilters.single { it.key == "dining" }.amount)
+    }
+
+    @Test fun aPaymentsTileHasItsCategorysColour() {
+        for (s in listOf(build(), SpendPresenter.build(SpendFakeData.catalog, f.instruments, SpendFakeData.events, SpendFilters(), f.TODAY))) {
+            val slots = s.byCategory.associate { it.key to it.seriesIndex }
+            val shown = s.transactions.filter { it.categoryId.orEmpty() in slots }
+            assertTrue(shown.isNotEmpty())
+            shown.forEach { assertEquals(it.title, slots.getValue(it.categoryId.orEmpty()), it.categorySeries) }
+        }
+    }
+
+    @Test fun hiddenCardsAreLeftOutOfEveryFigureAndList() {
+        val hidden = f.instruments.map { if (it.id == f.HARBOR) it.copy(archived = true) else it }
+        val s = SpendPresenter.build(f.catalog, hidden, f.events, SpendFilters(), f.TODAY)
+        assertEquals("₹5,398", s.total)
+        assertTrue(s.byCard.none { it.key == f.HARBOR.value })
+        assertTrue(s.byCategory.none { it.key == "travel" })
+        assertTrue(s.transactions.none { it.id == "sms:h1:0" })
+        assertTrue(s.cardChoices.none { it.id == f.HARBOR })
+        // Home and Spend say the same.
+        assertEquals(s.total, HomePresenter.build(f.catalog, hidden, f.events, f.cycles, f.entitlements, 0, f.TODAY).spent!!.amount)
+        assertFalse(SpendPresenter.build(f.catalog, f.instruments.map { it.copy(archived = true) }, f.events, SpendFilters(), f.TODAY).hasAnyActivity)
+    }
+
+    @Test fun missingCatalogIsOnlyMentionedWhenNothingIsSorted() {
+        assertFalse(SpendPresenter.build(null, f.instruments, f.events, SpendFilters(), f.TODAY).uncategorised)
+        val bare = f.events.map { if (it is Spend) it.copy(category = null) else if (it is Refund) it.copy(category = null) else it }
+        assertTrue(SpendPresenter.build(null, f.instruments, bare, SpendFilters(), f.TODAY).uncategorised)
+        assertFalse(SpendPresenter.build(f.catalog, f.instruments, bare, SpendFilters(), f.TODAY).uncategorised)
+        assertFalse(SpendPresenter.build(null, f.instruments, emptyList(), SpendFilters(), f.TODAY).uncategorised)
     }
 
     @Test fun noCatalogIsAPartialStateAndBlocksCorrections() {

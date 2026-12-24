@@ -7,9 +7,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.LastBaseline
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,6 +48,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.isSpecified
@@ -81,7 +97,8 @@ fun moneyAnnotated(text: String, style: TextStyle, muted: Color, addPlus: Boolea
 
 /**
  * An amount, as formatted by `Format.money` (pass the string the presenter built). Tabular figures, smaller symbol
- * and paise. With [estimated] a muted `≈` is prefixed, which is how every estimate is marked (D46).
+ * and paise. With [estimated] a muted `≈` is prefixed, which is how every estimate is marked (D46). An amount too long
+ * for its place is drawn smaller ([shrinkToFitWidth]); it is never cut, wrapped or ellipsized.
  */
 @Composable
 fun MoneyText(
@@ -97,13 +114,68 @@ fun MoneyText(
     val annotated = remember(full, style, muted, tone) { moneyAnnotated(full, style, muted, addPlus = tone == AmountTone.Credit) }
     Text(
         annotated,
-        modifier = modifier.clearAndSetSemantics { contentDescription = spoken(full, tone) },
+        modifier = modifier.clearAndSetSemantics { contentDescription = spoken(full, tone) }.shrinkToFitWidth(),
         style = style,
         color = if (color.isSpecified) color else tone.color(),
         maxLines = 1,
         overflow = TextOverflow.Clip,
         softWrap = false,
     )
+}
+
+/**
+ * Fits one line of figures into the width it is given: the content is measured at its natural width and, when that is
+ * more than there is room for, scaled down as a whole (glyphs, tracking and baselines together) until it fits. An
+ * amount must stay complete, so there is no lower limit and no ellipsis: `₹12,34,56,789.00` in the hero style at font
+ * scale 2 on a 320dp screen still reads in full, at a little under half that size. Text that fits is not touched.
+ * Works inside intrinsic-height rows (a [StatTileRow]), and because the size comes from the final text, a counting
+ * figure keeps one size from the first frame to the last. The content must not wrap (`softWrap = false`).
+ */
+internal fun Modifier.shrinkToFitWidth(): Modifier = this then ShrinkToFitElement
+
+private object ShrinkToFitElement : ModifierNodeElement<ShrinkToFitNode>() {
+    override fun create() = ShrinkToFitNode()
+    override fun update(node: ShrinkToFitNode) = Unit
+    override fun hashCode(): Int = 17
+    override fun equals(other: Any?): Boolean = other === this
+}
+
+private class ShrinkToFitNode : Modifier.Node(), LayoutModifierNode {
+    private fun fit(natural: Int, available: Int): Float =
+        if (available == Constraints.Infinity || natural <= available || natural == 0) 1f else available / natural.toFloat()
+
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val placeable = measurable.measure(constraints.copy(minHeight = 0, maxWidth = Constraints.Infinity, maxHeight = Constraints.Infinity))
+        val s = fit(placeable.width, constraints.maxWidth)
+        if (s == 1f) {
+            return layout(placeable.width, placeable.height.coerceAtLeast(constraints.minHeight)) { placeable.place(0, 0) }
+        }
+        val lines = buildMap<AlignmentLine, Int> {
+            for (line in listOf(FirstBaseline, LastBaseline)) {
+                val at = placeable[line]
+                if (at != AlignmentLine.Unspecified) put(line, (at * s).roundToInt())
+            }
+        }
+        val height = ceil(placeable.height * s).toInt().coerceAtLeast(constraints.minHeight)
+        return layout(constraints.maxWidth, height, lines) {
+            placeable.placeWithLayer(0, 0) {
+                scaleX = s
+                scaleY = s
+                transformOrigin = TransformOrigin(0f, 0f)
+            }
+        }
+    }
+
+    // Spelled out because the default implementations run `measure` with stand-ins whose width is not the text's.
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int): Int = heightAt(measurable, width)
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int): Int = heightAt(measurable, width)
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int): Int = measurable.minIntrinsicWidth(height)
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int): Int = measurable.maxIntrinsicWidth(height)
+
+    private fun heightAt(measurable: IntrinsicMeasurable, width: Int): Int {
+        val s = fit(measurable.maxIntrinsicWidth(Constraints.Infinity), width)
+        return ceil(measurable.maxIntrinsicHeight(Constraints.Infinity) * s).toInt()
+    }
 }
 
 private fun spoken(text: String, tone: AmountTone): String {
@@ -117,7 +189,8 @@ private fun spoken(text: String, tone: AmountTone): String {
  * counts up from zero when it first appears during a screen's entrance. Every intermediate figure keeps Indian
  * grouping, the small `₹` and the paise format. The figures are drawn in the draw phase from one measured layout of
  * the final text: no recomposition and no relayout per frame, and tabular figures keep the width steady. Snaps when
- * motion is reduced. Use for figures that update while the user looks at them: hero totals, stat tiles.
+ * motion is reduced, and when the value keeps changing (again within [RAPID_CHANGE_NS]), so a figure never keeps rolling.
+ * Too long for its place, it is drawn smaller ([shrinkToFitWidth]). Use for hero totals and stat tiles.
  */
 @Composable
 fun AnimatedMoneyText(
@@ -173,8 +246,13 @@ internal fun CountingText(
     var from by remember { mutableLongStateOf(start) }
     val progress = remember { Animatable(if (start == target) 1f else 0f) }
     var shownTarget by remember { mutableLongStateOf(if (start == target) target else start) }
+    val changes = remember { ChangeClock() }
     LaunchedEffect(target) {
-        if (shownTarget != target || progress.value < 1f) {
+        if (changes.isRapid()) {
+            from = target
+            shownTarget = target
+            progress.snapTo(1f)
+        } else if (shownTarget != target || progress.value < 1f) {
             // Start from whatever is on screen now, so a change mid-count continues smoothly.
             from = if (progress.value < 1f) lerp(from, shownTarget, progress.value) else shownTarget
             shownTarget = target
@@ -186,13 +264,16 @@ internal fun CountingText(
     val resolved = style.copy(color = color)
     Text(
         finalText,
-        modifier.drawWithContent {
+        modifier.shrinkToFitWidth().drawWithContent {
             val p = progress.value
             if (p >= 1f) {
                 drawContent()
             } else {
                 val value = lerp(from, shownTarget, p)
-                drawText(measurer.measure(format(value), resolved, softWrap = false, maxLines = 1))
+                val frame = measurer.measure(format(value), resolved, softWrap = false, maxLines = 1)
+                // Counting down from a longer figure: early frames are wider than the final one, so they are fitted to it.
+                val fit = if (frame.size.width > size.width && size.width > 0f) size.width / frame.size.width else 1f
+                if (fit == 1f) drawText(frame) else scale(fit, fit, pivot = Offset(0f, size.height)) { drawText(frame) }
             }
         },
         style = style,
@@ -203,11 +284,32 @@ internal fun CountingText(
     )
 }
 
+/** A value that changes again within this time is updating often: it is shown at once instead of counted. */
+private const val RAPID_CHANGE_NS = 1_000_000_000L
+
+/** Notes when a figure last changed. The first call is its first appearance, not a change. */
+private class ChangeClock {
+    private var seen = false
+    private var last: Long? = null
+
+    /** Records a change now; true when the one before it was less than [RAPID_CHANGE_NS] ago. */
+    fun isRapid(): Boolean {
+        if (!seen) {
+            seen = true
+            return false
+        }
+        val now = System.nanoTime()
+        val before = last
+        last = now
+        return before != null && now - before < RAPID_CHANGE_NS
+    }
+}
+
 private fun lerp(a: Long, b: Long, t: Float): Long = a + ((b - a) * t.toDouble()).roundToLong()
 
 /**
  * The hero figure of a screen: a label, the amount, and one supporting line (ui-design.md "Amount display").
- * At most one per screen. [caption] carries provenance ("Observed 2 h ago") or the count behind the total.
+ * At most one per screen. [caption] says where the figure comes from ("Updated 2 hours ago") or the count behind the total.
  */
 @Composable
 fun MoneyHeadline(

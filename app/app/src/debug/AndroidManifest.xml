@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Debug builds only. Android 17 drops connections to local addresses, the emulator's host 10.0.2.2 included,
+         unless the user granted this. dev/dev.sh grants it before launching. Release builds never request it. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
     <application android:networkSecurityConfig="@xml/network_security_config" />
 </manifest>

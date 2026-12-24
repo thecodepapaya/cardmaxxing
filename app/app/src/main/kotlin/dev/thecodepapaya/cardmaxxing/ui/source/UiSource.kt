@@ -41,6 +41,15 @@ enum class UploadResult {
     /** Sent; the returned template passed the local test and the message is now parsed. */
     PARSED,
 
+    /** Not sent: the phone could read the message by itself now (a template it already had, or the on-device model). */
+    PARSED_ON_PHONE,
+
+    /** Not sent: the text is no longer the one the user approved, so they have to look again. */
+    CHANGED,
+
+    /** Not sent: the app is reading this message right now (a new SMS or a background run); trying again soon works. */
+    BUSY,
+
     /** Sent, but the message is still in review (for example the returned template failed the local test). */
     STILL_QUEUED,
 
@@ -49,7 +58,26 @@ enum class UploadResult {
 
     /** The pipeline did not process the message (it is gone, or no longer from a registered sender). */
     NOT_PROCESSED,
+
+    /** The message was read or skipped elsewhere while this ran, and that stands. The copy may or may not have gone. */
+    SETTLED_MEANWHILE,
 }
+
+/** What happened when the user added a card by hand. */
+sealed interface AddCardResult {
+    /** The card is in the list now (new, or one found in an SMS that had no product chosen or was hidden). */
+    data class Added(val id: InstrumentId) : AddCardResult
+
+    /**
+     * A card of that bank and kind with those digits is already in the list; nothing changed. [card] is the one in the
+     * list, whose product may differ from the one just picked, so messages name this one.
+     */
+    data class AlreadyAdded(val card: Instrument) : AddCardResult
+}
+
+/** Throws [IllegalArgumentException] unless [last4] is exactly four digits 0 to 9: they identify the card. */
+internal fun requireLast4(last4: String) =
+    require(last4.length == 4 && last4.all { it in '0'..'9' }) { "last4 must be exactly four digits" }
 
 /** What the settings screen shows about the daily sync (D49, D52, D53). */
 data class SyncStatus(
@@ -83,6 +111,13 @@ interface UiSource {
     suspend fun llmAvailability(): LlmAvailability
 
     // ---------------------------------------------------------------- instruments
+    /**
+     * Adds a card the user holds, picked from the catalog. [last4] are its last four digits: with the bank and kind
+     * they are the card's identity, so a bank SMS about the same card later joins this one. Throws
+     * [IllegalArgumentException] for an unknown product or anything but four digits.
+     */
+    suspend fun addCard(productId: String, last4: String): AddCardResult =
+        throw UnsupportedOperationException("adding a card is not available from this source")
     suspend fun mapInstrument(id: InstrumentId, productId: String?)
     suspend fun renameInstrument(id: InstrumentId, nickname: String?)
     suspend fun setStatementDayOverride(id: InstrumentId, day: Int?)
@@ -96,8 +131,12 @@ interface UiSource {
     /** The scrubbed text exactly as it would be sent (D42). Computed on the phone; nothing is sent. */
     suspend fun scrubPreview(id: RawSmsId): ScrubResult?
 
-    /** The user approved sending the previewed scrubbed text; the pipeline retries this message now. */
-    suspend fun approveUpload(id: RawSmsId): UploadResult
+    /**
+     * The user approved sending [previewedText], the scrubbed text they were shown; the pipeline retries this message
+     * now. Only exactly that text can be sent: when the message would now give a different one, nothing is sent and the
+     * result is [UploadResult.CHANGED].
+     */
+    suspend fun approveUpload(id: RawSmsId, previewedText: String): UploadResult
     suspend fun declineUpload(id: RawSmsId)
     suspend fun dismissReview(id: RawSmsId)
 

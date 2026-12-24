@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import dev.thecodepapaya.cardmaxxing.ui.common.attempt
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.ScrubRules
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,7 +29,12 @@ class ReviewViewModel(private val env: UiEnv) : ViewModel() {
         val preparing: RawSmsId? = null,
         val sending: Boolean = false,
         val outcome: SendOutcome? = null,
+        val messageId: Int = 0,
+        /** Messages being skipped right now: a second tap on one is ignored. */
+        val skipping: Set<RawSmsId> = emptySet(),
     )
+
+    private var declining = false
 
     private val local = MutableStateFlow(Local())
     private val reload = MutableStateFlow(0)
@@ -44,11 +51,18 @@ class ReviewViewModel(private val env: UiEnv) : ViewModel() {
                 sending = l.sending,
                 outcome = l.outcome,
                 messageFailed = l.messageFailed,
+                messageId = l.messageId,
+                skippingIds = l.skipping,
             )
         }.catch { emit(ReviewUiState(loading = false, loadFailed = true)) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReviewUiState())
 
-    private fun say(text: String, failed: Boolean) = local.update { it.copy(message = text, messageFailed = failed) }
+    init {
+        // Reads the rule file off the main thread, so opening the first copy does not wait for it.
+        viewModelScope.launch(Dispatchers.IO) { runCatching { ScrubRules.shared } }
+    }
+
+    private fun say(text: String, failed: Boolean) = local.update { it.copy(message = text, messageFailed = failed, messageId = it.messageId + 1) }
 
     /** Reads the queue again after it failed to load. */
     fun retry() { reload.value++ }
@@ -58,13 +72,19 @@ class ReviewViewModel(private val env: UiEnv) : ViewModel() {
         if (local.value.preparing != null) return
         local.update { it.copy(preparing = id, outcome = null) }
         viewModelScope.launch {
-            val body = state.value.items.firstOrNull { it.id == id }?.body.orEmpty()
+            val row = state.value.items.firstOrNull { it.id == id }
             val r = attempt { s.scrubPreview(id) }.getOrNull()
-            if (r == null) say("Could not prepare a preview for this message", failed = true)
+            if (r == null) say("Couldn't open this message. Try again.", failed = true)
             local.update {
                 it.copy(
                     preparing = null,
-                    preview = r?.let { res -> ScrubPreview(id, body, res.scrubbedText, res.spans.size, unsafe = !ReviewPresenter.isUploadSafe(res.scrubbedText)) },
+                    preview = r?.let { res ->
+                        ScrubPreview(
+                            id, row?.body.orEmpty(), res.scrubbedText, res.spans.size,
+                            unsafe = !ReviewPresenter.isUploadSafe(res.scrubbedText),
+                            senderName = row?.senderName.orEmpty(),
+                        )
+                    },
                 )
             }
         }
@@ -74,20 +94,22 @@ class ReviewViewModel(private val env: UiEnv) : ViewModel() {
     fun closePreview() { local.update { if (it.sending) it else it.copy(preview = null, outcome = null) } }
 
     /**
-     * Sends only the previewed scrubbed text; refused locally if digits survived scrubbing. The sheet stays open and
-     * shows what happened ([ReviewUiState.outcome]) until the user closes it.
+     * Sends only the previewed scrubbed text: the text on screen goes with the approval, and the source refuses when
+     * the message would now give a different one. Refused here when the copy fails the shared check, and while
+     * "Not now" is being saved. The sheet stays open and shows what happened ([ReviewUiState.outcome]) until the user
+     * closes it.
      */
     fun approve() {
         val l = local.value
         val p = l.preview ?: return
         if (p.unsafe) {
-            say("Not sent: the scrubbed text still contains a long number", failed = true)
+            say(ReviewPresenter.CANNOT_SEND, failed = true)
             return
         }
-        if (l.sending || l.outcome != null) return
+        if (declining || l.sending || l.outcome != null) return
         local.update { it.copy(sending = true) }
         viewModelScope.launch {
-            val result = attempt { s.approveUpload(p.id) }
+            val result = attempt { s.approveUpload(p.id, p.text) }
             val outcome = result.fold(ReviewPresenter::outcome) { ReviewPresenter.sendFailed }
             local.update { it.copy(sending = false, outcome = outcome) }
         }
@@ -95,20 +117,26 @@ class ReviewViewModel(private val env: UiEnv) : ViewModel() {
 
     fun decline() {
         val p = local.value.preview ?: return
+        if (declining || local.value.sending) return
+        declining = true
         viewModelScope.launch {
-            attempt { s.declineUpload(p.id) }.onFailure { say("Could not update the message; try again", failed = true) }
-            local.update { it.copy(preview = null, outcome = null) }
+            attempt { s.declineUpload(p.id) }.onFailure { say("Couldn't save that. Try again.", failed = true) }
+            local.update { if (it.preview?.id == p.id) it.copy(preview = null, outcome = null) else it }
+            declining = false
         }
     }
 
     fun dismiss(id: RawSmsId) {
+        if (id in local.value.skipping) return
+        local.update { it.copy(skipping = it.skipping + id) }
         viewModelScope.launch {
             attempt { s.dismissReview(id) }
                 .onSuccess {
                     local.update { if (it.preview?.id == id) it.copy(preview = null, outcome = null) else it }
-                    say("Dismissed. The message stays stored on this phone", failed = false)
+                    say("Skipped. This message won't be counted.", failed = false)
                 }
-                .onFailure { say("Could not dismiss the message; try again", failed = true) }
+                .onFailure { say("Couldn't skip this message. Try again.", failed = true) }
+            local.update { it.copy(skipping = it.skipping - id) }
         }
     }
 

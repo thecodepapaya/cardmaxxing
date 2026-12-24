@@ -14,6 +14,7 @@ import dev.thecodepapaya.cardmaxxing.data.DataModule
 import dev.thecodepapaya.cardmaxxing.net.DailySyncWorker
 import dev.thecodepapaya.cardmaxxing.net.SyncStateStore
 import dev.thecodepapaya.cardmaxxing.sms.BackfillStatus
+import dev.thecodepapaya.cardmaxxing.sms.ConsentRetry
 import dev.thecodepapaya.cardmaxxing.sms.SmsModule
 import dev.thecodepapaya.cardmaxxing.sms.SmsWork
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBalanceTracker
@@ -27,7 +28,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.OnDeviceLlm
-import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -118,8 +118,8 @@ class AndroidUiHooks(
     /** A sync that failed and is waiting to retry, or gave up. Never contains message content. */
     override val lastSyncError: Flow<String?> = syncWork.map { infos ->
         when {
-            infos.any { it.state == WorkInfo.State.FAILED } -> "The last sync failed"
-            infos.any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount > 0 } -> "The last sync failed; it will retry"
+            infos.any { it.state == WorkInfo.State.FAILED } -> "Couldn't download card details"
+            infos.any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount > 0 } -> "Couldn't download card details. The app will try again"
             else -> null
         }
     }
@@ -138,16 +138,17 @@ class AndroidUiHooks(
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
             .build()
-        work.enqueueUniqueWork(SYNC_NOW_WORK, ExistingWorkPolicy.KEEP, request)
+        // Replace, not keep: a check waiting to retry would otherwise swallow the user's "Try again".
+        work.enqueueUniqueWork(SYNC_NOW_WORK, ExistingWorkPolicy.REPLACE, request)
     }
 
     override suspend fun completeOnboarding() {
         withContext(Dispatchers.IO) { prefs.edit().putBoolean(KEY_ONBOARDED, true).apply() }
     }
 
-    override suspend fun retryWithConsent(id: RawSmsId): ParseOutcome? {
+    override suspend fun retryWithConsent(id: RawSmsId, previewedText: String): ConsentRetry {
         val module = sms() ?: throw IllegalStateException("SMS processing is not set up yet")
-        return module.retryWithConsent(id).also { storeTouched.value++ }
+        return module.retryWithConsent(id, previewedText).also { storeTouched.value++ }
     }
 
     companion object {
@@ -159,7 +160,7 @@ class AndroidUiHooks(
             BackfillStatus.State.NOT_STARTED -> BackfillProgress.NotStarted
             BackfillStatus.State.RUNNING -> BackfillProgress.Running(stats.read, null)
             BackfillStatus.State.DONE -> BackfillProgress.Done(stats.read, stats.parsed, stats.queued)
-            BackfillStatus.State.FAILED -> BackfillProgress.Failed("Reading the inbox stopped; it resumes on the next start")
+            BackfillStatus.State.FAILED -> BackfillProgress.Failed("Some of your past messages haven't been read yet")
         }
     }
 }
@@ -209,7 +210,7 @@ fun buildUiEnv(container: AppContainer, onDeviceLlm: OnDeviceLlm? = null): UiEnv
             CatalogMerchantCategories(container.merchants, container.categoryOverrides, container::activeCatalog)
         },
     )
-    return UiEnv(source)
+    return UiEnv(source, appScope = container.appScope)
 }
 
 /** [MerchantCategories] built on first use, on the IO dispatcher (the categoriser reads the encrypted database). */

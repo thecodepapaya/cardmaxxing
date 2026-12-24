@@ -1,8 +1,10 @@
 package dev.thecodepapaya.cardmaxxing.ui.spend
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.thecodepapaya.cardmaxxing.ui.common.attempt
+import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
@@ -18,9 +20,14 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class SpendViewModel(private val env: UiEnv, initial: SpendFilters = SpendFilters()) : ViewModel() {
+class SpendViewModel(
+    private val env: UiEnv,
+    initial: SpendFilters = SpendFilters(),
+    /** Keeps the picked filters across process death. */
+    private val saved: SavedStateHandle,
+) : ViewModel() {
     private val s = env.source
-    private val filters = MutableStateFlow(initial)
+    private val filters = MutableStateFlow(restored(initial))
     private val message = MutableStateFlow<Msg?>(null)
 
     private data class Msg(val text: String, val error: Boolean)
@@ -31,12 +38,37 @@ class SpendViewModel(private val env: UiEnv, initial: SpendFilters = SpendFilter
         combine(s.catalog, s.instruments, s.events, filters, message) { catalog, instruments, events, f, msg ->
             SpendPresenter.build(catalog, instruments, events, f, env.today()).copy(message = msg?.text, messageIsError = msg?.error == true)
         }.catch { emit(SpendUiState(loading = false, filters = filters.value, error = true)) }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SpendUiState(filters = initial))
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SpendUiState(filters = filters.value))
 
-    fun setPeriod(p: SpendPeriod) = filters.update { it.copy(period = p) }
-    fun setInstrument(id: InstrumentId?) = filters.update { it.copy(instrumentId = id) }
-    fun setRail(r: Rail?) = filters.update { it.copy(rail = r) }
-    fun clearFilters() = filters.update { it.copy(instrumentId = null, rail = null) }
+    fun setPeriod(p: SpendPeriod) = change { it.copy(period = p) }
+    fun setInstrument(id: InstrumentId?) = change { it.copy(instrumentId = id) }
+    fun setRail(r: Rail?) = change { it.copy(rail = r) }
+    /** [key] is a breakdown row's key: empty for "Other", null for every category. */
+    fun setCategoryFilter(key: String?) = change { it.copy(category = key) }
+    fun clearFilters() = change { it.copy(instrumentId = null, rail = null, category = null) }
+
+    private fun change(edit: (SpendFilters) -> SpendFilters) {
+        filters.update(edit)
+        val f = filters.value
+        saved[KEY_PERIOD] = f.period.name
+        saved[KEY_CARD] = f.instrumentId?.value
+        saved[KEY_RAIL] = f.rail?.name
+        saved[KEY_CATEGORY] = f.category
+    }
+
+    /** The saved filters, or [initial] when nothing was saved. */
+    private fun restored(initial: SpendFilters): SpendFilters {
+        val period = saved.get<String>(KEY_PERIOD) ?: return initial
+        return SpendFilters(
+            period = SpendPeriod.entries.firstOrNull { it.name == period } ?: initial.period,
+            instrumentId = saved.get<String>(KEY_CARD)?.let { InstrumentId(it) },
+            rail = saved.get<String>(KEY_RAIL)?.let { name -> Rail.entries.firstOrNull { it.name == name } },
+            category = saved.get<String>(KEY_CATEGORY),
+        )
+    }
+
+    /** SMS access was just allowed from here: read the bank messages already on the phone. */
+    fun smsAllowed() = s.startBackfill()
 
     /** Loading failed: subscribe to the sources again. */
     fun retry() { attemptNo.update { it + 1 } }
@@ -47,14 +79,21 @@ class SpendViewModel(private val env: UiEnv, initial: SpendFilters = SpendFilter
      */
     fun setCategory(txn: SpendTxn, categoryId: String?) {
         if (!txn.canRecategorise || categoryId == txn.categoryId) return
-        val label = state.value.categoryChoices.firstOrNull { it.id == categoryId }?.label ?: "Uncategorised"
+        val label = state.value.categoryChoices.firstOrNull { it.id == categoryId }?.label ?: Format.NO_CATEGORY
         viewModelScope.launch {
             message.value = attempt { s.setMerchantCategory(EventId(txn.id), categoryId) }.fold(
-                { changed -> if (changed) Msg("${txn.title} is now $label, here and from now on", false) else Msg("This transaction has no merchant to recategorise", true) },
-                { Msg("Could not change the category; try again", true) },
+                { changed -> if (changed) Msg("All ${txn.title} spends now count as $label", false) else Msg("This one can't be moved to another category", true) },
+                { Msg("Couldn't change the category. Try again", true) },
             )
         }
     }
 
     fun messageShown() { message.value = null }
+
+    private companion object {
+        const val KEY_PERIOD = "spend.period"
+        const val KEY_CARD = "spend.card"
+        const val KEY_RAIL = "spend.rail"
+        const val KEY_CATEGORY = "spend.category"
+    }
 }

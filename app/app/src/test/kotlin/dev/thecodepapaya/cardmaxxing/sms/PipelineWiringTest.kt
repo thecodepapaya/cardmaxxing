@@ -92,7 +92,7 @@ class PipelineWiringTest {
     private val templates = MemoryTemplateRepository(listOf(spendTemplate()))
     private val instruments = MemoryInstrumentStore()
     private val notifier = RecordingNotifier()
-    private val consent = GatedConsent { _, _, _ -> ConsentDecision.ASK_LATER }
+    private val consent = GatedConsent { _, _, _, _ -> ConsentDecision.ASK_LATER }
     private val engine = DefaultTemplateEngine()
     private val scrubber = RuleScrubber()
 
@@ -212,7 +212,7 @@ class PipelineWiringTest {
         assertEquals(ReviewReason.AWAITING_UPLOAD_CONSENT, queued.item.reason)
         assertTrue(backend.requests.isEmpty())
 
-        val outcome = ing.retryWithConsent(queued.rawSmsId) as ParseOutcome.Parsed
+        val outcome = (ing.retryWithConsent(queued.rawSmsId, scrubber.scrub(engine.canonicalText(UNMATCHED_BODY)).scrubbedText) as ConsentRetry.Ran).outcome as ParseOutcome.Parsed
         assertEquals(ParsedBy.BACKEND_TEMPLATE, outcome.by)
 
         val sent = backend.requests.single()

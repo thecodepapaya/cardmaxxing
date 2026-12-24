@@ -39,16 +39,16 @@ fun ActionBesideOrBelow(
             val ap = a.measure(Constraints(maxWidth = actionW))
             val h = max(tp.height, ap.height)
             layout(width, h) {
-                tp.place(0, (h - tp.height) / 2)
-                ap.place(width - ap.width, (h - ap.height) / 2)
+                tp.placeRelative(0, (h - tp.height) / 2)
+                ap.placeRelative(width - ap.width, (h - ap.height) / 2)
             }
         } else {
             val tp = t.measure(Constraints(maxWidth = width))
             val offset = belowStartOffset.roundToPx()
             val ap = a.measure(Constraints(maxWidth = width + offset))
             layout(width, tp.height + ap.height) {
-                tp.place(0, 0)
-                ap.place(-offset, tp.height)
+                tp.placeRelative(0, 0)
+                ap.placeRelative(-offset, tp.height)
             }
         }
     }

@@ -10,9 +10,10 @@ import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
-import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.INDIA
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
+import dev.thecodepapaya.cardmaxxing.ui.design.MAX_BARS
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -80,14 +81,14 @@ object Format {
     }
 
     /**
-     * Relative age of an observation: `just now`, `12 min ago`, `3 h ago`, `yesterday`, `4 days ago`,
-     * then the date. Used for "balance last observed".
+     * Relative age of an observation: `just now`, `12 min ago`, `3 hours ago`, `yesterday`, `4 days ago`,
+     * then the date. Used for "Updated …" lines.
      */
     fun ago(then: Instant, now: Instant): String {
         val d = Duration.between(then, now)
         if (d.isNegative || d.toMinutes() < 1) return "just now"
         if (d.toMinutes() < 60) return "${d.toMinutes()} min ago"
-        if (d.toHours() < 24) return "${d.toHours()} h ago"
+        if (d.toHours() < 24) return if (d.toHours() == 1L) "1 hour ago" else "${d.toHours()} hours ago"
         val thenDate = then.atZone(INDIA).toLocalDate()
         val today = now.atZone(INDIA).toLocalDate()
         if (thenDate == today.minusDays(1)) return "yesterday"
@@ -97,40 +98,43 @@ object Format {
         return "on " + date(thenDate, today)
     }
 
-    /** `due in 3 days`, `due today`, `due tomorrow`, `overdue by 2 days`. */
+    /**
+     * `due in 3 days`, `due today`, `due tomorrow`, `was due yesterday`, `was due 2 days ago`. A past date says only that
+     * the date has gone by: the app may not have seen the payment, so it never accuses the user of missing one.
+     */
     fun dueIn(due: LocalDate, today: LocalDate): String {
         val days = java.time.temporal.ChronoUnit.DAYS.between(today, due)
         return when {
             days == 0L -> "due today"
             days == 1L -> "due tomorrow"
             days > 1L -> "due in $days days"
-            days == -1L -> "overdue by 1 day"
-            else -> "overdue by ${-days} days"
+            days == -1L -> "was due yesterday"
+            else -> "was due ${-days} days ago"
         }
     }
 
     /**
-     * Balance provenance line (D46): whether the figure is what the SMS said or an estimate, and when it was last
-     * observed. An estimate reads "Last observed yesterday, 3 transactions since": the `≈` and the "Estimated" chip
-     * beside it (`BalanceLine`) carry the word. Never mentions re-anchoring or disagreement (D47).
+     * How fresh a balance is (D46), in the user's words: "Updated 2 hours ago" when it is the figure the bank texted,
+     * "Last bank update yesterday" when later spends were taken off it. The `≈` and the "Estimated" chip beside an
+     * estimate carry that word, and [eventsApplied] stays out of the line. Never mentions a correction (D47).
      */
+    @Suppress("UNUSED_PARAMETER")
     fun balanceProvenance(basis: BalanceBasis, eventsApplied: Int, observedAt: Instant, now: Instant): String = when (basis) {
-        BalanceBasis.OBSERVED -> "Observed ${ago(observedAt, now)}"
-        BalanceBasis.ESTIMATED -> "Last observed ${ago(observedAt, now)}, " +
-            if (eventsApplied == 1) "1 transaction since" else "$eventsApplied transactions since"
+        BalanceBasis.OBSERVED -> "Updated ${ago(observedAt, now)}"
+        BalanceBasis.ESTIMATED -> "Last bank update ${ago(observedAt, now)}"
     }
 
     fun balanceKind(kind: BalanceKind): String = when (kind) {
         BalanceKind.AVAILABLE_BALANCE -> "Available balance"
         BalanceKind.AVAILABLE_CREDIT_LIMIT -> "Available limit"
-        BalanceKind.OUTSTANDING -> "Outstanding"
+        BalanceKind.OUTSTANDING -> "You owe"
     }
 
     fun rail(r: Rail?): String = when (r) {
         Rail.CARD -> "Card"
         Rail.UPI -> "UPI"
         Rail.BANK_TRANSFER -> "Bank transfer"
-        Rail.ATM -> "ATM"
+        Rail.ATM -> "ATM cash"
         Rail.OTHER, null -> "Other"
     }
 
@@ -142,21 +146,33 @@ object Format {
 
     /**
      * Display name of an instrument: nickname, else catalog product short name, else issuer and kind; always ends
-     * with the masked digits, as the explanation strings do (`Northwind Aurora Credit x4401`).
+     * with the masked digits (`Northwind Aurora Credit ending 4401`) when they are known.
      */
     fun instrumentName(i: Instrument, productShortName: String?, issuerShortName: String?): String {
         val base = i.nickname?.takeIf { it.isNotBlank() }
             ?: productShortName
             ?: listOfNotNull(issuerShortName, instrumentKind(i.kind).lowercase().takeIf { issuerShortName != null })
                 .joinToString(" ").ifBlank { instrumentKind(i.kind) }
-        return "$base ${last4(i.last4)}"
+        return if (i.last4.isEmpty()) base else "$base ${last4(i.last4)}"
     }
 
     /** A card's series-colour seed (its instrument id), shared by its glyph, breakdown bar and lounge swatch. */
     fun cardSeries(id: dev.thecodepapaya.cardmaxxing.core.model.InstrumentId): Int = id.value.hashCode()
 
-    /** The one way the app writes masked digits in text: `x7720`. A `CardGlyph` shows the bare digits instead. */
-    fun last4(digits: String): String = "x$digits"
+    /**
+     * The one way the app writes masked digits in text: `ending 7720` (empty when there are none). A `CardGlyph` shows
+     * the bare digits instead.
+     */
+    fun last4(digits: String): String = if (digits.isEmpty()) "" else "ending $digits"
+
+    /** [last4] where space is tight (bill rows, the payments list, Spend's card chip): `··7720`. Give TalkBack [last4]. */
+    fun tightLast4(digits: String): String = if (digits.isEmpty()) "" else "··$digits"
+
+    /**
+     * Whether an "x of y" count gets a level meter: a single step needs no picture, and more than [MAX_BARS] are left
+     * to the number.
+     */
+    fun showsMeter(total: Int): Boolean = total in 2..MAX_BARS
 
     /**
      * Bank SMS give merchants in capitals ("BLUE KETTLE CAFE"); shown as "Blue Kettle Cafe". Mixed-case names are kept,
@@ -173,7 +189,7 @@ object Format {
 
     fun benefitType(t: BenefitType): String = when (t) {
         BenefitType.DOMESTIC_AIRPORT_LOUNGE -> "Domestic airport lounge"
-        BenefitType.INTERNATIONAL_AIRPORT_LOUNGE -> "International airport lounge"
+        BenefitType.INTERNATIONAL_AIRPORT_LOUNGE -> "International lounge"
         BenefitType.RAILWAY_LOUNGE -> "Railway lounge"
         BenefitType.MILESTONE_REWARD -> "Milestone reward"
         BenefitType.FEE_WAIVER -> "Fee waiver"
@@ -184,60 +200,78 @@ object Format {
         BenefitType.OTHER -> "Other"
     }
 
+    /**
+     * The name shown for a spend category. The catalog's names are kept except where they read like a bank statement;
+     * the ids, the catalog and the rules are untouched. Null or empty is a spend no category fits yet.
+     */
+    fun spendCategory(id: String?, catalogName: String?): String = when {
+        id.isNullOrEmpty() -> NO_CATEGORY
+        catalogName == null -> id.replace('_', ' ').replaceFirstChar { it.uppercase() }
+        else -> when (id) {
+            "telecom" -> "Phone and internet"
+            "transport" -> "Cabs, metro and bus"
+            "utilities" -> "Electricity, gas and water"
+            "pharmacy" -> "Medicines"
+            "healthcare" -> "Doctors and hospitals"
+            "government" -> "Government fees"
+            "tax" -> "Taxes"
+            "wallet_load" -> "Money added to wallets"
+            else -> catalogName
+        }
+    }
+
+    /** What a spend with no category is filed under. */
+    const val NO_CATEGORY = "Other"
+
     fun isLounge(t: BenefitType): Boolean = t == BenefitType.DOMESTIC_AIRPORT_LOUNGE ||
         t == BenefitType.INTERNATIONAL_AIRPORT_LOUNGE || t == BenefitType.RAILWAY_LOUNGE
 
-    fun status(s: EntitlementStatus): String = when (s) {
-        EntitlementStatus.UNLOCKED -> "Available"
-        EntitlementStatus.LOCKED -> "Locked"
+    /**
+     * Where a benefit stands, in two or three words. Empty for [EntitlementStatus.INFO], which has no standing to report:
+     * leave the label out. Pass the rule's [period] so a missing detail can be named; only the bill date can be added.
+     */
+    fun status(s: EntitlementStatus, period: PeriodType? = null): String = when (s) {
+        EntitlementStatus.UNLOCKED -> "Ready to use"
+        EntitlementStatus.LOCKED -> "Not unlocked yet"
         EntitlementStatus.EXHAUSTED -> "Used up"
         EntitlementStatus.ACHIEVED -> "Achieved"
         EntitlementStatus.IN_PROGRESS -> "In progress"
         EntitlementStatus.MISSED -> "Missed"
         EntitlementStatus.EARNING -> "Earning"
-        EntitlementStatus.CAPPED -> "Cap reached"
-        EntitlementStatus.INFO -> "Info"
-        EntitlementStatus.NEEDS_SETUP -> "Needs setup"
+        EntitlementStatus.CAPPED -> "Limit reached"
+        EntitlementStatus.INFO -> ""
+        EntitlementStatus.NEEDS_SETUP -> if (period == PeriodType.STATEMENT_CYCLE) "Add bill date" else "Needs a detail"
     }
 
     fun eventType(t: EventType?): String = when (t) {
         EventType.SPEND -> "Spend"
         EventType.REFUND -> "Refund"
         EventType.PAYMENT_RECEIVED -> "Payment received"
-        EventType.STATEMENT_GENERATED -> "Statement"
-        EventType.DUE_REMINDER -> "Due reminder"
-        EventType.BALANCE_UPDATE -> "Balance update"
+        EventType.STATEMENT_GENERATED -> "Bill"
+        EventType.DUE_REMINDER -> "Bill reminder"
+        EventType.BALANCE_UPDATE -> "Balance"
         EventType.FEE_CHARGED -> "Fee"
-        EventType.EMI_CONVERSION -> "EMI conversion"
+        EventType.EMI_CONVERSION -> "Changed to EMI"
         EventType.REWARD_POINTS_CREDITED -> "Reward points"
         EventType.LOUNGE_VOUCHER_ISSUED -> "Lounge voucher"
-        EventType.TERMS_CHANGE -> "Terms change"
+        EventType.TERMS_CHANGE -> "Card terms changed"
         null -> "Unknown"
-    }
-
-    fun reviewReason(r: ReviewReason): String = when (r) {
-        ReviewReason.TEMPLATE_TEST_FAILED -> "The server's template did not fit this message"
-        ReviewReason.LLM_GUARD_REJECTED -> "On-device reading could not be verified"
-        ReviewReason.AWAITING_UPLOAD_CONSENT -> "Waiting for your OK to send the scrubbed text"
-        ReviewReason.UPLOAD_DECLINED -> "You chose not to send it"
-        ReviewReason.BACKEND_UNAVAILABLE -> "Server unreachable, will retry daily"
-        ReviewReason.INSTRUMENT_UNKNOWN -> "Could not tell which card or account"
     }
 
     fun billingMethod(m: BillingCycleMethod): String = when (m) {
         BillingCycleMethod.USER_OVERRIDE -> "Set by you"
-        BillingCycleMethod.STATEMENT_HISTORY -> "From statement SMS"
-        BillingCycleMethod.DUE_DATE_MINUS_GRACE -> "From due dates minus grace period"
-        BillingCycleMethod.NONE -> "Not enough data"
+        BillingCycleMethod.STATEMENT_HISTORY -> "From your bill messages"
+        BillingCycleMethod.DUE_DATE_MINUS_GRACE -> "Worked out from your due dates"
+        BillingCycleMethod.NONE -> "Not known yet"
     }
 
     /** Confidence 0.0..1.0 as a whole percentage. Shown only in advanced settings (D23). */
     fun percent(c: Double): String = "${(c.coerceIn(0.0, 1.0) * 100).toInt()}%"
 
     fun llmAvailability(a: LlmAvailability?): String = when (a) {
-        LlmAvailability.AVAILABLE -> "Available on this phone"
-        LlmAvailability.DOWNLOADABLE -> "Supported, model not downloaded yet"
-        LlmAvailability.UNAVAILABLE -> "Not available; unmatched SMS use server templates"
+        LlmAvailability.AVAILABLE -> "Works on this phone"
+        LlmAvailability.DOWNLOADABLE -> "Works on this phone after a download"
+        LlmAvailability.UNAVAILABLE -> "Not available on this phone"
         null -> "Checking…"
     }
 

@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
+import dev.thecodepapaya.cardmaxxing.theme.ccPressIndication
 import dev.thecodepapaya.cardmaxxing.theme.Radii
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
@@ -47,8 +48,8 @@ val CardShape = RoundedCornerShape(Radii.lg)
 /**
  * The look of every raised surface (ui-design.md section 6): surface-1 fill, and a 1dp edge that catches light at the
  * top and fades out towards the bottom in dark (a plain hairline in light). No shadow. With [onClick] the whole
- * surface is one target and gets the press feedback: it is clipped first, then made clickable, then filled, so the
- * fill sinks with the content.
+ * surface is one target and gets the press feedback in its own shape (no haptic: cards open things): it is clipped first, then made clickable, then filled, so the
+ * fill sinks with the content. TalkBack announces it as a button unless [role] says otherwise.
  */
 @Composable
 fun Modifier.raisedSurface(
@@ -60,16 +61,15 @@ fun Modifier.raisedSurface(
 ): Modifier {
     val c = CcTheme.colors
     val edge = remember(c.edgeTop, c.edgeBottom) { Brush.verticalGradient(listOf(c.edgeTop, c.edgeBottom)) }
-    val haptics = rememberHaptics()
     return this
         .clip(shape)
-        .then(if (onClick != null) Modifier.clickable(onClickLabel = onClickLabel, role = role) { haptics.tap(); onClick() } else Modifier)
+        .then(if (onClick != null) Modifier.clickable(interactionSource = null, indication = ccPressIndication(shape), onClickLabel = onClickLabel, role = role ?: Role.Button, onClick = onClick) else Modifier)
         .background(color, shape)
         .border(Sizes.hairline, edge, shape)
 }
 
 /**
- * A raised content block (ui-design.md "Card"): surface 1, 24dp corners, the light-catching edge, no shadow. Callers
+ * A raised content block (ui-design.md "Card"): surface 1, [Radii.lg] corners, the light-catching edge, no shadow. Callers
  * add the gutter (`Modifier.gutter()`). With [onClick] the whole card is one touch target that sinks when pressed.
  */
 @Composable
@@ -107,22 +107,22 @@ fun <T> CardGroup(
     }
 }
 
-/** 1dp separator in the hairline colour. */
 /** Divider inset in a [CardGroup] whose rows lead with a 40dp tile: dividers start under the text. */
 val TileRowInset = Spacing.lg + Sizes.leading + Spacing.md
 
 /** Divider inset in a [CardGroup] whose rows lead with a `CardGlyph`. */
 val GlyphRowInset = Spacing.lg + Sizes.cardGlyph + Spacing.md
 
+/** 1dp separator in the hairline colour. */
 @Composable
 fun Hairline(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(Sizes.hairline).background(CcTheme.colors.hairline))
 }
 
 /**
- * Section header (ui-design.md "Section header"): a small overline in tracked capitals, muted, 28dp above and 10dp
- * below, with an optional trailing text action ("See all"). The capitals are drawn only: semantics keep the sentence-
- * case title, so TalkBack reads "Upcoming dues" (as a heading) and tests find it by its text.
+ * Section header (ui-design.md "Section header"): an iris [SlantTick], then a small overline in tracked capitals in ink,
+ * 20dp above a row at least 40dp tall, with an optional trailing text action ("See all"). The capitals are drawn only:
+ * semantics keep the sentence-case title, so TalkBack reads "Bills to pay" (as a heading) and tests find it by its text.
  */
 @Composable
 fun SectionTitle(
@@ -132,7 +132,7 @@ fun SectionTitle(
     onAction: (() -> Unit)? = null,
 ) {
     Row(
-        modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = Spacing.gutter, end = Spacing.gutter - Spacing.sm, top = Spacing.xl - Spacing.xs),
+        modifier.fillMaxWidth().padding(start = Spacing.gutter, end = Spacing.gutter - Spacing.sm, top = Spacing.gutter).heightIn(min = 40.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The brand's slanted tick leads every section (the signature, D84); decorative.

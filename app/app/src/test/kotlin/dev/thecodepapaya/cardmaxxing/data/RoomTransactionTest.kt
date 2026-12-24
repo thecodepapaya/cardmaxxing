@@ -39,7 +39,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -100,15 +100,94 @@ class RoomTransactionTest(private val path: String) {
         val store = RepositoryRawSmsStore(data)
         val raw = rawSms("m1", ParseStatus.IN_REVIEW)
         store.insertPending(raw)
-        store.saveQueued(raw, reviewItem("m1", ReviewReason.AWAITING_UPLOAD_CONSENT))
+        store.saveQueued(raw, reviewItem("m1", ReviewReason.AWAITING_UPLOAD_CONSENT), readAs = raw, readItem = null)
         assertEquals(1, data.reviewQueue.get(RawSmsId("m1"))?.attempts)
 
-        val resolved = reviewItem("m1", ReviewReason.AWAITING_UPLOAD_CONSENT).copy(resolvedAt = T0, resolution = ReviewResolution.PARSED_BY_NEW_TEMPLATE)
-        store.saveParsed(raw.copy(status = ParseStatus.PARSED), listOf(spend("m1")), resolved)
+        assertTrue(store.saveParsed(raw.copy(status = ParseStatus.PARSED), listOf(spend("m1")), at = T0, readAs = raw))
 
         assertEquals(ParseStatus.PARSED, data.rawSms.get(RawSmsId("m1"))?.status)
         assertEquals(listOf(EventId("sms:m1:0")), data.events.forRawSms(RawSmsId("m1")).map { it.id })
-        assertNotNull(data.reviewQueue.get(RawSmsId("m1"))?.resolvedAt)
+        assertEquals(T0, data.reviewQueue.get(RawSmsId("m1"))?.resolvedAt)
+        assertEquals(ReviewResolution.PARSED_BY_NEW_TEMPLATE, data.reviewQueue.get(RawSmsId("m1"))?.resolution)
+    }
+
+    @Test
+    fun aStaleQueuedSaveNeverReplacesAParsedOrDismissedMessage() = run {
+        data.instruments.insert(instrument)
+        val store = RepositoryRawSmsStore(data)
+        val raw = rawSms("m4", ParseStatus.PENDING)
+        store.insertPending(raw)
+        val parsed = raw.copy(status = ParseStatus.PARSED, lastParsedAt = T0)
+        store.saveParsed(parsed, listOf(spend("m4")), at = T0, readAs = raw)
+
+        // A slower run that read the message while it was PENDING gives up last.
+        val item = reviewItem("m4", ReviewReason.AWAITING_UPLOAD_CONSENT)
+        assertEquals(false, store.saveQueued(raw.copy(status = ParseStatus.IN_REVIEW), item, readAs = raw, readItem = null))
+        assertEquals(ParseStatus.PARSED, data.rawSms.get(raw.id)?.status)
+        assertEquals(1, data.events.forRawSms(raw.id).size)
+        assertEquals(null, data.reviewQueue.get(raw.id))
+
+        // A re-parse that started from the parsed message (its template was withdrawn) may queue it.
+        assertEquals(true, store.saveQueued(raw.copy(status = ParseStatus.IN_REVIEW), item, readAs = data.rawSms.get(raw.id)!!, readItem = null))
+        assertTrue(data.events.forRawSms(raw.id).isEmpty())
+    }
+
+    @Test
+    fun aParseNeverUndoesASkipMadeWhileItRan() = run {
+        data.instruments.insert(instrument)
+        val store = RepositoryRawSmsStore(data)
+        val raw = rawSms("m5", ParseStatus.IN_REVIEW)
+        store.insertPending(raw)
+        data.reviewQueue.enqueue(reviewItem("m5", ReviewReason.AWAITING_UPLOAD_CONSENT))
+        RepositoryUiStore(data).dismiss(raw.id, T0)
+
+        assertFalse(store.saveParsed(raw.copy(status = ParseStatus.PARSED), listOf(spend("m5")), at = T0.plusSeconds(1), readAs = raw))
+        assertEquals(ParseStatus.DISMISSED, data.rawSms.get(raw.id)?.status)
+        assertTrue(data.events.forRawSms(raw.id).isEmpty())
+        assertEquals(ReviewResolution.DISMISSED, data.reviewQueue.get(raw.id)?.resolution)
+    }
+
+    @Test
+    fun skippingAMessageParsedJustBeforeTheTapRemovesItsEventsAndKeepsTheMessage() = run {
+        data.instruments.insert(instrument)
+        val store = RepositoryRawSmsStore(data)
+        val raw = rawSms("m6", ParseStatus.IN_REVIEW)
+        store.insertPending(raw)
+        data.reviewQueue.enqueue(reviewItem("m6", ReviewReason.AWAITING_UPLOAD_CONSENT))
+        assertTrue(store.saveParsed(raw.copy(status = ParseStatus.PARSED), listOf(spend("m6")), at = T0, readAs = raw))
+
+        RepositoryUiStore(data).dismiss(raw.id, T0.plusSeconds(1))
+        assertTrue(data.events.forRawSms(raw.id).isEmpty())
+        assertEquals(ParseStatus.DISMISSED, data.rawSms.get(raw.id)?.status)
+        assertEquals(raw.body, data.rawSms.get(raw.id)?.body)
+    }
+
+    @Test
+    fun aParseResolvesAReviewItemItsRunNeverSaw() = run {
+        data.instruments.insert(instrument)
+        val store = RepositoryRawSmsStore(data)
+        val raw = rawSms("m7", ParseStatus.PENDING)
+        store.insertPending(raw)
+        // Another run queued it after this one read it.
+        assertTrue(store.saveQueued(raw.copy(status = ParseStatus.IN_REVIEW), reviewItem("m7", ReviewReason.AWAITING_UPLOAD_CONSENT), readAs = raw, readItem = null))
+        assertTrue(store.saveParsed(raw.copy(status = ParseStatus.PARSED), listOf(spend("m7")), at = T0, readAs = raw))
+        assertTrue(data.reviewQueue.open().isEmpty())
+    }
+
+    @Test
+    fun notNowSaidWhileARunWasWorkingIsKept() = run {
+        val store = RepositoryRawSmsStore(data)
+        val raw = rawSms("m8", ParseStatus.IN_REVIEW)
+        store.insertPending(raw)
+        val asked = data.reviewQueue.enqueue(reviewItem("m8", ReviewReason.AWAITING_UPLOAD_CONSENT))
+        RepositoryUiStore(data).setReviewReason(raw.id, ReviewReason.UPLOAD_DECLINED)
+        assertFalse(store.saveQueued(raw, asked, readAs = raw, readItem = asked))
+        val declined = data.reviewQueue.get(raw.id)!!
+        assertEquals(ReviewReason.UPLOAD_DECLINED, declined.reason)
+
+        // A run the user started from the declined message ("Send after all") may change it.
+        assertTrue(store.saveQueued(raw, asked.copy(reason = ReviewReason.BACKEND_UNAVAILABLE), readAs = raw, readItem = declined))
+        assertEquals(ReviewReason.BACKEND_UNAVAILABLE, data.reviewQueue.get(raw.id)?.reason)
     }
 
     @Test
@@ -120,7 +199,7 @@ class RoomTransactionTest(private val path: String) {
         try {
             // The event names an instrument that does not exist: the events foreign key fails inside
             // replaceForRawSms, after the outer transaction already updated the message.
-            store.saveParsed(raw.copy(status = ParseStatus.PARSED), listOf(spend("m2", InstrumentId("no-such-card"))), null)
+            store.saveParsed(raw.copy(status = ParseStatus.PARSED), listOf(spend("m2", InstrumentId("no-such-card"))), at = T0, readAs = raw)
             fail("a broken foreign key was stored")
         } catch (expected: Exception) {
         }

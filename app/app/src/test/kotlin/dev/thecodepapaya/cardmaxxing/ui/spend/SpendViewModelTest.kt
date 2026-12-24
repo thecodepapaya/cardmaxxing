@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.spend
 
+import androidx.lifecycle.SavedStateHandle
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
@@ -48,15 +49,31 @@ class SpendViewModelTest {
         backgroundScope.launch(dispatcher) { flow.collect {} }
     }
 
+    @Test fun pickedFiltersComeBackFromSavedState() = runTest(dispatcher) {
+        val saved = SavedStateHandle()
+        val first = SpendViewModel(env, saved = saved)
+        first.setPeriod(SpendPeriod.LAST_MONTH)
+        first.setInstrument(FakeData.HARBOR)
+        first.setRail(Rail.UPI)
+        first.setCategoryFilter("travel")
+        fun again() = SpendViewModel(env, saved = saved).state.value.filters
+        assertEquals(SpendFilters(SpendPeriod.LAST_MONTH, FakeData.HARBOR, Rail.UPI, "travel"), again())
+        // "Other" survives as itself; no category filter survives as none.
+        first.setCategoryFilter("")
+        assertEquals("", again().category)
+        first.setCategoryFilter(null)
+        assertNull(again().category)
+    }
+
     @Test fun correctingACategoryRecategorisesTheMerchantAndSaysSo() = runTest(dispatcher) {
-        val vm = SpendViewModel(env)
+        val vm = SpendViewModel(env, saved = SavedStateHandle())
         collect(vm.state)
         val acme = vm.state.value.transactions.first { it.id == "sms:a2:0" }
         vm.setCategory(acme, "dining")
         assertEquals("category sms:a2:0 dining", source.actions.last())
         // The refund at the same merchant moved too, so groceries lost both.
         assertTrue(vm.state.value.transactions.filter { it.title == "Acme Store" }.all { it.categoryId == "dining" })
-        assertEquals("Acme Store is now Dining, here and from now on", vm.state.value.message)
+        assertEquals("All Acme Store spends now count as Dining", vm.state.value.message)
         assertFalse(vm.state.value.messageIsError)
         vm.messageShown()
         assertNull(vm.state.value.message)
@@ -75,7 +92,7 @@ class SpendViewModelTest {
                 return source.setMerchantCategory(eventId, categoryId)
             }
         }
-        val vm = SpendViewModel(UiEnv(recording, Clock.fixed(FakeData.NOW, ZoneOffset.UTC)))
+        val vm = SpendViewModel(UiEnv(recording, Clock.fixed(FakeData.NOW, ZoneOffset.UTC)), saved = SavedStateHandle())
         collect(vm.state)
         val state = vm.state.value
         assertEquals(FakeData.catalog.spendCategories.map { it.id }.toSet(), state.categoryChoices.map { it.id }.toSet())
@@ -86,11 +103,11 @@ class SpendViewModelTest {
 
         assertEquals(listOf<Pair<String?, String?>>("acme store" to "travel"), calls)
         assertTrue(vm.state.value.transactions.filter { it.title == "Acme Store" }.all { it.categoryId == "travel" })
-        assertEquals("Acme Store is now Travel, here and from now on", vm.state.value.message)
+        assertEquals("All Acme Store spends now count as Travel", vm.state.value.message)
     }
 
     @Test fun sameCategoryOrNoMerchantDoesNothing() = runTest(dispatcher) {
-        val vm = SpendViewModel(env)
+        val vm = SpendViewModel(env, saved = SavedStateHandle())
         collect(vm.state)
         val cafe = vm.state.value.transactions.first { it.id == "sms:a1:0" }
         vm.setCategory(cafe, "dining")
@@ -99,23 +116,29 @@ class SpendViewModelTest {
     }
 
     @Test fun aFailedCorrectionShowsAMessageInsteadOfCrashing() = runTest(dispatcher) {
-        val vm = SpendViewModel(env)
+        val vm = SpendViewModel(env, saved = SavedStateHandle())
         collect(vm.state)
         source.writeError = IllegalStateException("disk full")
         vm.setCategory(vm.state.value.transactions.first { it.id == "sms:a1:0" }, "travel")
-        assertEquals("Could not change the category; try again", vm.state.value.message)
+        assertEquals("Couldn't change the category. Try again", vm.state.value.message)
         assertTrue(vm.state.value.messageIsError)
     }
 
     @Test fun clearFiltersKeepsThePeriod() = runTest(dispatcher) {
-        val vm = SpendViewModel(env)
+        val vm = SpendViewModel(env, saved = SavedStateHandle())
         collect(vm.state)
         vm.setPeriod(SpendPeriod.THIS_YEAR)
         vm.setInstrument(FakeData.HARBOR)
         vm.setRail(Rail.UPI)
+        vm.setCategoryFilter("travel")
         assertTrue(vm.state.value.filtered)
         vm.clearFilters()
         assertEquals(SpendFilters(period = SpendPeriod.THIS_YEAR), vm.state.value.filters)
+    }
+
+    @Test fun allowingSmsFromSpendReadsPastMessages() = runTest(dispatcher) {
+        SpendViewModel(env, saved = SavedStateHandle()).smsAllowed()
+        assertEquals("backfill", source.actions.last())
     }
 
     @Test fun aFailingSourceShowsTheErrorStateAndRetryRecovers() = runTest(dispatcher) {
@@ -126,7 +149,7 @@ class SpendViewModelTest {
                 emitAll(source.events)
             }
         }
-        val vm = SpendViewModel(UiEnv(failing, Clock.fixed(FakeData.NOW, ZoneOffset.UTC)))
+        val vm = SpendViewModel(UiEnv(failing, Clock.fixed(FakeData.NOW, ZoneOffset.UTC)), saved = SavedStateHandle())
         collect(vm.state)
         assertTrue(vm.state.value.error)
         assertFalse(vm.state.value.loading)

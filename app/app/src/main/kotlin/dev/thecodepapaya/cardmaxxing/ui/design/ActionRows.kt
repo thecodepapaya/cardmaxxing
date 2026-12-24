@@ -18,9 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -32,6 +29,7 @@ import dev.thecodepapaya.cardmaxxing.theme.Spacing
  * A full-width action at the bottom of a [CcCard] or [CardGroup] ("Check for updates", "Check again"): accent glyph in
  * the leading-tile column so it lines up with the rows above, accent label, the whole row one 48dp+ target. While
  * [busy], the glyph becomes a [Spinner] and the row is disabled: this is the "busy button" case of the spinner rule.
+ * Like a button it gives a light haptic and takes a double tap as one, so callers add neither.
  */
 @Composable
 fun ActionRow(
@@ -44,15 +42,13 @@ fun ActionRow(
     tone: Tone = Tone.Accent,
     contentPadding: PaddingValues = RowPadding,
 ) {
+    val haptics = rememberHaptics()
+    val click = rememberSingleTap(label) { haptics.tap(); onClick() }
     val color = if (busy) MaterialTheme.colorScheme.onSurfaceVariant else tone.colors().content
     Row(
         modifier
             .fillMaxWidth()
-            .rowClick(if (busy) null else onClick, null)
-            .semantics(mergeDescendants = true) {
-                role = Role.Button
-                if (busy) disabled()
-            }
+            .rowClick(click, null, enabled = !busy)
             .heightIn(min = Sizes.rowMin)
             .padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
@@ -112,6 +108,6 @@ fun NoteRow(
 fun StackedValue(label: String, value: String, modifier: Modifier = Modifier, valueColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface) {
     Column(modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(value, style = CcTheme.numbers.row.copy(fontSize = MaterialTheme.typography.titleMedium.fontSize), color = valueColor, maxLines = 1)
+        Text(value, style = CcTheme.numbers.row.copy(fontSize = MaterialTheme.typography.titleMedium.fontSize), color = valueColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

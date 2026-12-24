@@ -2,6 +2,9 @@ package dev.thecodepapaya.cardmaxxing.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.thecodepapaya.cardmaxxing.ui.source.BackfillProgress
+import dev.thecodepapaya.cardmaxxing.ui.source.ReviewEntry
+import dev.thecodepapaya.cardmaxxing.ui.source.SetupProgress
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -23,19 +26,19 @@ class HomeViewModel(private val env: UiEnv) : ViewModel() {
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<HomeUiState> = attempt.flatMapLatest { n ->
         combine(
-            s.catalog, s.instruments, s.events, s.balances, s.billingCycles, s.entitlements, s.reviewQueue,
+            s.catalog, s.instruments, s.events, s.billingCycles, s.entitlements, s.reviewQueue, s.setupProgress,
         ) { a ->
             @Suppress("UNCHECKED_CAST")
             HomePresenter.build(
                 catalog = a[0] as dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot?,
                 instruments = a[1] as List<dev.thecodepapaya.cardmaxxing.core.model.Instrument>,
                 events = a[2] as List<dev.thecodepapaya.cardmaxxing.core.model.Event>,
-                balances = a[3] as List<dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate>,
-                cycles = a[4] as List<dev.thecodepapaya.cardmaxxing.core.model.BillingCycleEstimate>,
-                entitlements = a[5] as dev.thecodepapaya.cardmaxxing.core.model.EntitlementState?,
-                reviewCount = (a[6] as List<*>).size,
-                now = env.now(),
+                cycles = a[3] as List<dev.thecodepapaya.cardmaxxing.core.model.BillingCycleEstimate>,
+                entitlements = a[4] as dev.thecodepapaya.cardmaxxing.core.model.EntitlementState?,
+                reviewCount = HomePresenter.needingTheUser(a[5] as List<ReviewEntry>),
                 today = env.today(),
+                readingMessages = (a[6] as SetupProgress).backfill is BackfillProgress.Running,
+                notCounted = HomePresenter.notCountedThisMonth(a[5] as List<ReviewEntry>, env.today()),
             )
         }
             // A retry shows the skeleton again rather than leaving the error on screen.
@@ -46,12 +49,15 @@ class HomeViewModel(private val env: UiEnv) : ViewModel() {
             }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState(dateLine = HomePresenter.dateLine(env.today())))
 
+    /** SMS access was just allowed from Home: read the bank messages already on the phone. */
+    fun smsAllowed() = s.startBackfill()
+
     /** Reloads after an error. */
     fun retry() {
         attempt.value += 1
     }
 
     companion object {
-        const val LOAD_ERROR = "Nothing was lost."
+        const val LOAD_ERROR = "Give it another try."
     }
 }

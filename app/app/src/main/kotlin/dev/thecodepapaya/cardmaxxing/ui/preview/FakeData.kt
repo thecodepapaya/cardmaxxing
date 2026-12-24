@@ -39,6 +39,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.StatementGenerated
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.BenefitRule
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CardProgramme
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Citation
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.DatasetVersion
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Datasets
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Delivery
@@ -78,7 +79,11 @@ object FakeData {
         id = id, series = id.substringBeforeLast(".v"), productId = product, benefitType = type, title = title, period = period,
         quota = quota, spendGate = gate, earn = null, cap = null, eligibleCategories = emptyList(), eligibleMerchants = emptyList(),
         excludedCategories = emptyList(), upiSpendCounts = true, delivery = Delivery.SWIPE, rewardDescription = null,
-        effectiveFrom = LocalDate.of(2025, 1, 1), effectiveTo = null, citations = emptyList(),
+        effectiveFrom = LocalDate.of(2025, 1, 1), effectiveTo = null,
+        citations = listOf(
+            Citation("$product-terms", tier = 1, url = "https://bank.example/terms/$product", documentSha256 = "0".repeat(64),
+                quote = title, retrievedAt = Instant.parse("2026-12-12T21:00:00Z")),
+        ),
     )
 
     private fun product(id: String, issuer: String, name: String, kind: ProductKind, network: Network, upi: Boolean = false) = Product(

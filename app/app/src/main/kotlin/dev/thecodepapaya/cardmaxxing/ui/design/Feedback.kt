@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -97,8 +98,9 @@ fun Banner(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(Radii.md))
-            .background(c.container)
+            // The click before the fill, so a pressed banner sinks as one surface.
             .rowClick(onClick, null)
+            .background(c.container)
             .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
             .padding(start = Spacing.lg, end = if (hasAction) Spacing.xs else Spacing.lg, top = Spacing.md, bottom = if (hasAction) Spacing.xs else Spacing.md),
     ) {
@@ -108,7 +110,7 @@ fun Banner(
             // The action sits beside the text while that costs the text no extra line; otherwise it drops under
             // the text, its label lined up with the text's start (font scale 1.3, long copy).
             ActionBesideOrBelow(
-                text = { Box(Modifier.padding(bottom = Spacing.md - Spacing.xs)) { text() } },
+                text = { Box(Modifier.padding(end = Spacing.md, bottom = Spacing.md - Spacing.xs)) { text() } },
                 action = { TextAction(actionLabel!!, onAction!!, tone = if (tone == Tone.Neutral) Tone.Accent else tone) },
                 // The button's 12dp inner padding then puts its label exactly under the text column (glyph + 12dp).
                 belowStartOffset = -BannerIcon,
@@ -140,7 +142,7 @@ fun EmptyState(
     ) {
         MeterGlyph(mood, Modifier.popIn())
         Spacer(Modifier.height(Spacing.md))
-        Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center)
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center)
         Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(Spacing.sm))
@@ -176,7 +178,7 @@ fun ErrorState(
     ) {
         MeterGlyph(MeterMood.Error, Modifier.popIn())
         Spacer(Modifier.height(Spacing.md))
-        Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center)
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center)
         Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (onRetry != null) {
             Spacer(Modifier.height(Spacing.sm))
@@ -188,7 +190,7 @@ fun ErrorState(
 // ----- Skeletons ----------------------------------------------------------------------------------------------------
 
 /**
- * Skeleton fill (ui-design.md "Skeleton"): a surface-2 shape with one soft highlight band that sweeps across the whole
+ * Skeleton fill (ui-design.md "Skeleton"): a shape in the skeleton tone with one soft highlight band that sweeps across the whole
  * screen, so every placeholder shimmers as part of a single wave (the band's position comes from where each shape
  * sits on screen). 1.6s per sweep, eased, low contrast on dark. Draw-phase only; static when motion is reduced.
  * Apply to placeholder boxes shaped like the content they stand for.
@@ -202,7 +204,7 @@ private object SkeletonElement : ModifierNodeElement<SkeletonNode>() {
     override fun equals(other: Any?): Boolean = other === this
 }
 
-private const val SHIMMER_PERIOD_MS = 1600L
+private const val SHIMMER_PERIOD_MS = Motion.SHIMMER.toLong()
 
 private class SkeletonNode : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode, CompositionLocalConsumerModifierNode {
     private var phase by mutableFloatStateOf(-1f)

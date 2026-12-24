@@ -14,6 +14,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import dev.thecodepapaya.cardmaxxing.core.model.template.FieldSpec
@@ -119,16 +120,22 @@ class FakeRawStore : RawSmsStore {
     }
 
     override suspend fun reviewItem(id: RawSmsId): ReviewItem? = reviews[id]
-    override suspend fun saveParsed(sms: RawSms, events: List<Event>, resolvedReview: ReviewItem?) {
+    override suspend fun saveParsed(sms: RawSms, events: List<Event>, at: Instant, readAs: RawSms): Boolean {
+        if (RawSmsStore.settledByUser(raws[sms.id], readAs)) return false
         raws[sms.id] = sms
         this.events[sms.id] = events
-        if (resolvedReview != null) reviews[sms.id] = resolvedReview
+        reviews[sms.id]?.takeIf { it.resolvedAt == null }?.let {
+            reviews[sms.id] = it.copy(resolvedAt = at, resolution = ReviewResolution.PARSED_BY_NEW_TEMPLATE)
+        }
+        return true
     }
 
-    override suspend fun saveQueued(sms: RawSms, item: ReviewItem) {
+    override suspend fun saveQueued(sms: RawSms, item: ReviewItem, readAs: RawSms, readItem: ReviewItem?): Boolean {
+        if (RawSmsStore.supersedes(raws[sms.id], readAs) || RawSmsStore.declinedSince(reviews[sms.id], readItem)) return false
         raws[sms.id] = sms
         events.remove(sms.id)
         reviews[sms.id] = item
+        return true
     }
 }
 
@@ -153,7 +160,7 @@ class FakeGuard(var verdict: (LlmExtraction) -> GuardVerdict) : ExtractionGuard 
 class FakeConsent(var decision: ConsentDecision = ConsentDecision.ALLOW) : UploadConsent {
     val previews = mutableListOf<ScrubResult>()
     val modes = mutableListOf<ParseMode>()
-    override suspend fun decide(preview: ScrubResult, senderKey: String, mode: ParseMode): ConsentDecision {
+    override suspend fun decide(id: RawSmsId, preview: ScrubResult, senderKey: String, mode: ParseMode): ConsentDecision {
         previews += preview
         modes += mode
         return decision

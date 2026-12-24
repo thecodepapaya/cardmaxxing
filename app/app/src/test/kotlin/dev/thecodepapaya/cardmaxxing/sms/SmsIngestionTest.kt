@@ -3,6 +3,7 @@ package dev.thecodepapaya.cardmaxxing.sms
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultUpiDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsIds
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
@@ -12,14 +13,13 @@ import dev.thecodepapaya.cardmaxxing.core.ports.ScrubResult
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SmsIngestionTest {
     private val derivedStore = MemoryDerivedStore()
     private val derived = DerivedViewsRefresher(derivedStore, DefaultUpiDeduplicator(), DefaultBalanceTracker())
-    private val consent = GatedConsent { _, _, _ -> ConsentDecision.ASK_LATER }
+    private val consent = GatedConsent { _, _, _, _ -> ConsentDecision.ASK_LATER }
     private val pipeline = FakePipeline { sms, _ ->
         if (sms.body == "boom") error("parser crashed") else FakePipeline.parsed(RawSmsId(sms.body))
     }
@@ -79,23 +79,64 @@ class SmsIngestionTest {
     fun `retry with consent allows exactly the previewed text during the retry only`() = runTest {
         val seen = mutableListOf<ConsentDecision>()
         pipeline.onRetry = { id, _ ->
-            seen += consent.decide(ScrubResult(previews.getValue(id), emptyList()), SENDER_KEY, ParseMode.ON_ARRIVAL)
+            seen += consent.decide(RawSmsId("q1"), ScrubResult(previews.getValue(id), emptyList()), SENDER_KEY, ParseMode.ON_ARRIVAL)
             FakePipeline.parsed(id)
         }
-        val outcome = ingestion.retryWithConsent(RawSmsId("q1"))
-        assertTrue(outcome is ParseOutcome.Parsed)
+        val outcome = ingestion.retryWithConsent(RawSmsId("q1"), previews.getValue(RawSmsId("q1")))
+        assertTrue((outcome as ConsentRetry.Ran).outcome is ParseOutcome.Parsed)
         assertEquals(listOf(ConsentDecision.ALLOW), seen)
         assertEquals(listOf(RawSmsId("q1") to ParseMode.ON_ARRIVAL), pipeline.retried)
         // The approval was consumed or revoked: a later decision falls back to the user's setting.
         assertEquals(
             ConsentDecision.ASK_LATER,
-            consent.decide(ScrubResult(previews.getValue(RawSmsId("q1")), emptyList()), SENDER_KEY, ParseMode.ON_ARRIVAL),
+            consent.decide(RawSmsId("q1"), ScrubResult(previews.getValue(RawSmsId("q1")), emptyList()), SENDER_KEY, ParseMode.ON_ARRIVAL),
         )
     }
 
     @Test
     fun `retry with consent of an unknown message does nothing`() = runTest {
-        assertNull(ingestion.retryWithConsent(RawSmsId("missing")))
+        assertEquals(ConsentRetry.Ran(null), ingestion.retryWithConsent(RawSmsId("missing"), "x"))
         assertTrue(pipeline.retried.isEmpty())
+    }
+
+    @Test
+    fun `a message being worked on is not retried, and the other run keeps it`() = runTest {
+        val q1 = RawSmsId("q1")
+        val inFlight = InFlightIds().apply { tryAcquire(q1) }
+        val ing = SmsIngestion(senderFilter(), pipeline, derived, consent, inFlight) { previews[it] }
+        assertEquals(ConsentRetry.Busy, ing.retryWithConsent(q1, previews.getValue(q1)))
+        assertTrue(pipeline.retried.isEmpty())
+        assertTrue(q1 in inFlight)
+        inFlight.release(q1)
+        assertTrue(ing.retryWithConsent(q1, previews.getValue(q1)) is ConsentRetry.Ran)
+        assertFalse(q1 in inFlight)
+    }
+
+    @Test
+    fun `a text other than the one previewed is refused before the pipeline runs`() = runTest {
+        val q1 = RawSmsId("q1")
+        assertEquals(ConsentRetry.Changed, ingestion.retryWithConsent(q1, previews.getValue(q1) + " "))
+        assertTrue(pipeline.retried.isEmpty())
+        assertEquals(ConsentDecision.ASK_LATER, consent.decide(q1, ScrubResult(previews.getValue(q1), emptyList()), SENDER_KEY, ParseMode.ON_ARRIVAL))
+    }
+
+    @Test
+    fun `a text that changes on its way to the backend is refused and reported as changed`() = runTest {
+        val decisions = mutableListOf<ConsentDecision>()
+        pipeline.onRetry = { id, _ ->
+            decisions += consent.decide(id, ScrubResult("something else", emptyList()), SENDER_KEY, ParseMode.ON_ARRIVAL)
+            ParseOutcome.Queued(id, reviewItem(id.value, ReviewReason.AWAITING_UPLOAD_CONSENT))
+        }
+        val q1 = RawSmsId("q1")
+        assertEquals(ConsentRetry.Changed, ingestion.retryWithConsent(q1, previews.getValue(q1)))
+        assertEquals(listOf(ConsentDecision.ASK_LATER), decisions)
+    }
+
+    @Test
+    fun `an arrival already being processed is not run a second time`() = runTest {
+        val inFlight = InFlightIds().apply { tryAcquire(RawSmsIds.of(SENDER_KEY, T0, MATCHING_BODY)) }
+        val out = SmsIngestion(senderFilter(), pipeline, derived, consent, inFlight) { null }.onArrival(listOf(incoming(MATCHING_BODY)))
+        assertEquals(listOf(ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)), out.outcomes)
+        assertTrue(pipeline.processed.isEmpty())
     }
 }

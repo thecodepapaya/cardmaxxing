@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui
 
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
 import dev.thecodepapaya.cardmaxxing.ui.benefits.BenefitsViewModel
 import dev.thecodepapaya.cardmaxxing.ui.cards.CardsViewModel
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailViewModel
@@ -11,17 +13,21 @@ import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import dev.thecodepapaya.cardmaxxing.ui.review.ReviewViewModel
 import dev.thecodepapaya.cardmaxxing.ui.settings.SettingsViewModel
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
+import dev.thecodepapaya.cardmaxxing.ui.source.UiSource
 import dev.thecodepapaya.cardmaxxing.ui.source.UploadResult
 import dev.thecodepapaya.cardmaxxing.ui.spend.SpendPeriod
 import dev.thecodepapaya.cardmaxxing.ui.spend.SpendViewModel
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.ScrubResult
 import java.time.Clock
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -73,23 +79,47 @@ class ViewModelsTest {
         vm.map(FakeData.NEW_CARD, "nwb-pulse-upi-credit")
         assertTrue(source.actions.contains("map card-new nwb-pulse-upi-credit"))
         assertTrue(vm.state.value.newlyDetected.isEmpty())
-        assertTrue(vm.state.value.creditCards.any { it.id == FakeData.NEW_CARD && it.name == "Northwind Pulse UPI x9087" })
+        assertTrue(vm.state.value.creditCards.any { it.id == FakeData.NEW_CARD && it.name == "Northwind Pulse UPI ending 9087" })
         vm.rename(FakeData.NEW_CARD, "  ")
         assertTrue(source.actions.contains("rename card-new null"))
         vm.setArchived(FakeData.NEW_CARD, true)
         assertTrue(vm.state.value.archived.any { it.id == FakeData.NEW_CARD })
     }
 
+    /** Holds every card write until [gate] opens, as a database busy with something else would. */
+    private class SlowSource(val fake: FakeUiSource) : UiSource by fake {
+        val gate = CompletableDeferred<Unit>()
+        override suspend fun mapInstrument(id: InstrumentId, productId: String?) { gate.await(); fake.mapInstrument(id, productId) }
+        override suspend fun archiveInstrument(id: InstrumentId, archived: Boolean) { gate.await(); fake.archiveInstrument(id, archived) }
+    }
+
+    /** Leaving the screen clears its ViewModel at once, before or after the sheet's choice is handed over. */
+    @Test fun aChoiceMadeWhileLeavingIsStillSaved() = runTest(dispatcher) {
+        val slow = SlowSource(source)
+        val slowEnv = UiEnv(slow, env.clock)
+        val store = ViewModelStore()
+        val cards = CardsViewModel(slowEnv).also { store.put("cards", it) }
+        val detail = CardDetailViewModel(slowEnv, FakeData.NEW_CARD).also { store.put("detail", it) }
+        cards.map(FakeData.NEW_CARD, "nwb-pulse-upi-credit")
+        store.clear()
+        detail.hide()
+        assertTrue(source.actions.isEmpty())
+        slow.gate.complete(Unit)
+        val saved = source.instruments.value.single { it.id == FakeData.NEW_CARD }
+        assertEquals("nwb-pulse-upi-credit", saved.productId)
+        assertTrue(saved.archived)
+    }
+
     @Test fun cardDetailLogsAVisitAtTheClockTime() = runTest(dispatcher) {
         val vm = CardDetailViewModel(env, FakeData.AURORA)
         collect(vm.state)
-        assertEquals("Northwind Aurora Credit x4401", vm.state.value.name)
+        assertEquals("Northwind Aurora Credit ending 4401", vm.state.value.name)
         vm.logUse(BenefitType.DOMESTIC_AIRPORT_LOUNGE)
         assertEquals("log card-a DOMESTIC_AIRPORT_LOUNGE ${FakeData.NOW}", source.actions.last())
     }
 
     @Test fun spendFilters() = runTest(dispatcher) {
-        val vm = SpendViewModel(env)
+        val vm = SpendViewModel(env, saved = SavedStateHandle())
         collect(vm.state)
         assertEquals("₹9,898", vm.state.value.total)
         vm.setRail(dev.thecodepapaya.cardmaxxing.core.model.Rail.UPI)
@@ -103,9 +133,9 @@ class ViewModelsTest {
     @Test fun oneTapLoungeLogShowsAMessage() = runTest(dispatcher) {
         val vm = BenefitsViewModel(env)
         collect(vm.state)
-        vm.logVisit(FakeData.HARBOR, BenefitType.DOMESTIC_AIRPORT_LOUNGE, "Lakeshore Harbor Credit x7720")
+        vm.logVisit(FakeData.HARBOR, BenefitType.DOMESTIC_AIRPORT_LOUNGE, "Lakeshore Harbor Credit ending 7720")
         assertTrue(source.actions.last().startsWith("log card-h DOMESTIC_AIRPORT_LOUNGE"))
-        assertEquals("Logged a domestic airport lounge visit on Lakeshore Harbor Credit x7720", vm.state.value.message)
+        assertEquals("Marked one lounge visit as used on Lakeshore Harbor Credit ending 7720", vm.state.value.message)
         vm.messageShown()
         assertNull(vm.state.value.message)
         vm.setQuery("ndls")
@@ -124,7 +154,7 @@ class ViewModelsTest {
         vm.approve()
         assertEquals("approve r1", source.actions.last())
         // The sheet stays open and shows what happened; nothing goes to the snackbar.
-        assertEquals("Sent. Message read", vm.state.value.outcome?.title)
+        assertEquals("Done, we can read it now", vm.state.value.outcome?.title)
         assertNull(vm.state.value.message)
         vm.closePreview()
         assertNull(vm.state.value.preview)
@@ -136,14 +166,14 @@ class ViewModelsTest {
         source.approveResult = UploadResult.BACKEND_UNAVAILABLE
         vm.openPreview(RawSmsId("r1"))
         vm.approve()
-        assertEquals("Couldn't reach the server", vm.state.value.outcome?.title)
+        assertEquals("That didn't go through", vm.state.value.outcome?.title)
         assertFalse(vm.state.value.outcome!!.sent)
         vm.closePreview()
         // A failure in the pipeline or network is reported, not thrown into viewModelScope.
         source.approveError = IllegalStateException("boom")
         vm.openPreview(RawSmsId("r1"))
         vm.approve()
-        assertEquals("Couldn't send", vm.state.value.outcome?.title)
+        assertEquals("That didn't work", vm.state.value.outcome?.title)
         vm.closePreview()
         assertNull(vm.state.value.preview)
     }
@@ -152,19 +182,19 @@ class ViewModelsTest {
         source.writeError = IllegalStateException("disk full")
         val benefits = BenefitsViewModel(env)
         collect(benefits.state)
-        benefits.logVisit(FakeData.HARBOR, BenefitType.DOMESTIC_AIRPORT_LOUNGE, "Lakeshore Harbor Credit x7720")
-        assertEquals("Could not log the visit; try again", benefits.state.value.message)
+        benefits.logVisit(FakeData.HARBOR, BenefitType.DOMESTIC_AIRPORT_LOUNGE, "Lakeshore Harbor Credit ending 7720")
+        assertEquals("Couldn't save that. Please try again.", benefits.state.value.message)
         val detail = CardDetailViewModel(env, FakeData.AURORA)
         collect(detail.state)
         detail.logUse(BenefitType.DOMESTIC_AIRPORT_LOUNGE)
-        assertEquals("Could not log the visit; try again", detail.state.value.message)
+        assertEquals("Couldn't save that. Please try again.", detail.state.value.message)
         val review = ReviewViewModel(env)
         collect(review.state)
         review.dismiss(RawSmsId("r2"))
-        assertEquals("Could not dismiss the message; try again", review.state.value.message)
+        assertEquals("Couldn't skip this message. Try again.", review.state.value.message)
         review.openPreview(RawSmsId("r1"))
         review.decline()
-        assertEquals("Could not update the message; try again", review.state.value.message)
+        assertEquals("Couldn't save that. Try again.", review.state.value.message)
     }
 
     @Test fun reviewRefusesToSendTextWithLongDigitRuns() = runTest(dispatcher) {
@@ -199,9 +229,24 @@ class ViewModelsTest {
         vm.setOverride(FakeData.AURORA, 9)
         assertEquals("Set by you", vm.state.value.cycles.first { it.instrumentId == FakeData.AURORA }.method)
         vm.setOverride(FakeData.AURORA, null)
-        assertEquals("From statement SMS", vm.state.value.cycles.first { it.instrumentId == FakeData.AURORA }.method)
+        assertEquals("From your bill messages", vm.state.value.cycles.first { it.instrumentId == FakeData.AURORA }.method)
         vm.syncNow()
         assertEquals("sync", source.actions.last())
+    }
+
+    @Test fun sevenTapsOnTheVersionTurnDiagnosticsOnForTheSession() = runTest(dispatcher) {
+        val session = MutableStateFlow(false)
+        val vm = SettingsViewModel(env, session)
+        collect(vm.state)
+        repeat(6) { assertFalse(vm.versionTapped()) }
+        assertFalse(vm.state.value.showDiagnostics)
+        assertTrue(vm.versionTapped())
+        assertTrue(vm.state.value.showDiagnostics)
+        assertFalse(vm.versionTapped()) // already on: nothing more to say
+        // Opening Settings again keeps it.
+        val again = SettingsViewModel(env, session)
+        collect(again.state)
+        assertTrue(again.state.value.showDiagnostics)
     }
 
     @Test(expected = IllegalArgumentException::class)

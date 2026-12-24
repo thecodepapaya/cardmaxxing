@@ -13,7 +13,6 @@ import dev.thecodepapaya.cardmaxxing.core.ports.EventFactory
 import dev.thecodepapaya.cardmaxxing.core.ports.ExtractionGuard
 import dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms
 import dev.thecodepapaya.cardmaxxing.core.ports.OnDeviceLlm
-import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.Scrubber
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackend
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateEngine
@@ -60,7 +59,7 @@ class SmsModule(
     val cursor = PrefsBackfillCursorStore(appContext)
     val queries: BacklogQueries = RepositoryBacklogQueries(data)
 
-    /** Messages the receiver or a consent retry is processing; the charging batch skips them. */
+    /** Messages the receiver, a consent retry, the backfill or the charging batch is working on: one run per message at a time. */
     val inFlight = InFlightIds()
 
     val corePipeline = DefaultParsePipeline(
@@ -98,6 +97,7 @@ class SmsModule(
         cursor,
         derived,
         acceptedSenderKeys = senders::acceptedSenderKeys,
+        inFlight = inFlight,
     )
     val backlog = SmsBacklogProcessor(pipeline, queries, backfill, derived, inFlight = inFlight)
 
@@ -123,8 +123,8 @@ class SmsModule(
     }
 
     /** The user approved the scrubbed preview of a stored message (UiHooks.retryWithConsent). */
-    suspend fun retryWithConsent(id: RawSmsId): ParseOutcome? {
+    suspend fun retryWithConsent(id: RawSmsId, previewedText: String): ConsentRetry {
         senders.refresh()
-        return ingestion.retryWithConsent(id)
+        return ingestion.retryWithConsent(id, previewedText)
     }
 }

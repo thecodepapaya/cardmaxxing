@@ -3,6 +3,7 @@ package dev.thecodepapaya.cardmaxxing.ui.common
 import dev.thecodepapaya.cardmaxxing.core.model.DateWindow
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.FeeCharged
+import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
@@ -34,6 +35,16 @@ object Ledger {
     }
 
     fun month(x: LocalDate): DateWindow = YearMonth.from(x).let { DateWindow(it.atDay(1), it.atEndOfMonth()) }
+
+    /**
+     * The events that count towards spending: everything except what happened on a hidden card or account, which the app
+     * promises is "not counted in your spending". The one place that rule lives, so the totals of Home, Spend and first
+     * launch always agree. An event whose card is not in [instruments] is kept: only the user hides one.
+     */
+    fun counted(events: List<Event>, instruments: List<Instrument>): List<Event> {
+        val hidden = instruments.filter { it.archived }.mapTo(HashSet()) { it.id }
+        return if (hidden.isEmpty()) events else events.filterNot { it.instrumentId in hidden }
+    }
 
     fun inWindow(e: Event, instrumentId: InstrumentId?, w: DateWindow, today: LocalDate): Boolean {
         if (instrumentId != null && e.instrumentId != instrumentId) return false

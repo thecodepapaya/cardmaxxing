@@ -6,7 +6,9 @@ import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -38,7 +40,7 @@ class BenefitsPresenterTest {
         assertTrue(airport.available)
         val railway = s.summary[1]
         assertEquals("0", railway.value)
-        // The engine's gate remainder, verbatim money formatting.
+        // What is left to spend, as the benefits code worked it out.
         assertEquals("Spend ₹14,000 more to unlock", railway.supporting)
         assertFalse(railway.available)
     }
@@ -50,7 +52,7 @@ class BenefitsPresenterTest {
         assertEquals(f.HARBOR, harbor.instrumentId)
         assertEquals(2, harbor.benefit.count)
         assertEquals("of 2 visits left this quarter", harbor.benefit.countCaption)
-        assertEquals("Valid till 31 Dec", harbor.benefit.caption)
+        assertEquals("Use by 31 Dec", harbor.benefit.caption?.replace('\u00A0', ' '))
         assertNull("a met gate is explained in words, not drawn", harbor.benefit.gate)
         assertTrue(harbor.benefit.canLogUse)
 
@@ -66,7 +68,7 @@ class BenefitsPresenterTest {
         val used = s.loungeEntitlements.filter { it.benefit.status == EntitlementStatus.EXHAUSTED }
         assertEquals(3, used.size)
         assertTrue(used.all { it.benefit.count == 0 && !it.benefit.canLogUse })
-        assertEquals("All used this period", s.summary.first().supporting)
+        assertEquals("All used for now", s.summary.first().supporting)
     }
 
     @Test fun loungeDirectoryGroupsAirportBeforeRailwayAndLabelsAccess() {
@@ -76,7 +78,9 @@ class BenefitsPresenterTest {
         assertEquals(s.lounges.size, s.loungeGroups.sumOf { it.rows.size })
         assertEquals(s.lounges.size, s.loungeTotal)
         val sky = s.lounges.first { it.id == "blr-t1-sky-lounge" }
-        assertEquals("Bengaluru · BLR · T1 · Domestic", sky.detail)
+        // "Sky Lounge (Domestic)" says it already.
+        assertEquals("Bengaluru · BLR · T1", sky.detail)
+        assertEquals("New Delhi · DEL · T3 · Domestic", s.lounges.first { it.id == "del-t3-meadow" }.detail)
         // Most visits first.
         assertEquals(listOf("2 left", "1 left", "1 left"), sky.access.map { it.availableText })
         val horizon = s.lounges.first { it.id == "bom-t2-horizon" }
@@ -96,46 +100,94 @@ class BenefitsPresenterTest {
         val other = BenefitsPreviewData.populated.otherBenefits
         assertEquals(3, other.size)
         val fee = other.first { it.benefit.title == "Renewal fee waiver" }
-        assertEquals("Lakeshore Harbor Credit x7720", fee.cardName)
+        assertEquals("Lakeshore Harbor Credit ending 7720", fee.cardName)
         assertEquals("₹87,600", fee.benefit.gate!!.remaining)
         val cashback = other.first { it.benefit.title == "5% cashback on dining" }
-        assertEquals("₹320 of ₹500 cap", cashback.benefit.earn)
+        assertEquals("About ₹320 of ₹500 this month", cashback.benefit.earn)
         assertEquals(3, other.map { it.key }.toSet().size)
     }
 
-    @Test fun rowsLeadWithTheCardAndPutTheKindUnderIt() {
-        // Every lounge row is "Domestic airport lounge access"; the card is what tells them apart, so it leads.
+    @Test fun rowsNameTheCardWithoutBreakingItsDigits() {
         val lounge = BenefitsPreviewData.populated.loungeEntitlements.first()
-        assertEquals(lounge.cardLabel, lounge.headline)
-        assertEquals("Lakeshore Harbor Credit\u00A0x7720", lounge.headline)
-        assertEquals(lounge.benefit.title, lounge.kindLabel)
+        assertEquals("Lakeshore Harbor Credit ending\u00A07720", lounge.cardLabel)
+        assertEquals("Lakeshore Harbor Credit", lounge.cardTitle)
+        assertEquals("7720", lounge.last4)
     }
 
-    @Test fun reasonsDropTheCardNameTheCardAlreadyShows() {
+    @Test fun eachBenefitIsInOnePlaceReadyFirst() {
         val p = BenefitsPreviewData.populated
-        val harbor = p.loungeEntitlements.first()
-        assertEquals("Unlocked by ₹61,000 spend last quarter", harbor.reason)
-        // "(1 of 2 used)" repeats the count beside it.
-        val aurora = p.loungeEntitlements.first { it.instrumentId == f.AURORA }
-        assertEquals("Included with the card", aurora.reason)
-        val rail = p.loungeEntitlements.last()
-        assertEquals("Spend ₹14,000 more this quarter to unlock 1", rail.reason)
-        // No "<card> x1234:" marker: " on <card>" is cut out, the rest of the engine's sentence is kept.
-        val fee = p.otherBenefits.first { it.benefit.title == "Renewal fee waiver" }
-        assertEquals("Renewal fee waived with ₹3,00,000 spend this card year: spend ₹87,600 more by 4 Aug 2027", fee.reason)
-        val cashback = p.otherBenefits.first { it.benefit.title == "5% cashback on dining" }
-        assertEquals("₹320 cashback earned this month (cap ₹500)", cashback.reason)
-        // The full explanation is untouched for other screens.
-        assertTrue(fee.benefit.explanation.contains("Lakeshore Harbor Credit x7720"))
-        // Unknown shapes stay whole.
-        assertEquals("Something else entirely", BenefitsPresenter.reason("Something else entirely", "Card x1234", "1234", false))
+        val ready = p.ready.single()
+        // "Visits" is on every row under it.
+        assertEquals("Domestic airport lounge", ready.title)
+        assertEquals(listOf(f.HARBOR, f.COMPASS, f.AURORA), ready.rows.map { it.instrumentId })
+        // The closest to done comes first: ₹61,000 of ₹75,000, then ₹2,12,400 of ₹3,00,000.
+        assertEquals(listOf("Railway lounge visits", "Renewal fee waiver"), p.close.map { it.benefit.title })
+        assertEquals(setOf("5% cashback on dining", "2,000 bonus points"), p.earned.map { it.benefit.title }.toSet())
+        assertTrue(p.rest.isEmpty())
+        val keys = p.ready.flatMap { it.rows }.map { it.key } + (p.close + p.earned + p.rest).map { it.key }
+        assertEquals((p.loungeEntitlements + p.otherBenefits).map { it.key }.toSet(), keys.toSet())
+        assertEquals(keys.size, keys.toSet().size)
+        // Used-up visits move to the quiet end.
+        assertEquals(3, BenefitsPreviewData.usedUp.rest.size)
+        assertTrue(BenefitsPreviewData.usedUp.ready.isEmpty())
+    }
+
+    @Test fun spendingInAPeriodThatIsOverIsNotShownAsProgress() {
+        val missed = f.entitlements.entitlements.first { it.instrumentId == f.COMPASS }.let { e ->
+            e.copy(status = EntitlementStatus.LOCKED, available = 0,
+                gate = e.gate!!.copy(eligibleSpendPaise = Paise(400_000), remainingPaise = Paise(600_000), met = false))
+        }
+        val s = BenefitsPresenter.build(f.catalog, f.instruments, f.entitlements.copy(entitlements = listOf(missed)), "", f.TODAY)
+        assertTrue(s.close.isEmpty())
+        val row = s.rest.single().benefit
+        assertNull(row.gate)
+        assertEquals("This needed ₹10,000 spent last month. You spent ₹4,000. Spend ₹10,000 this month to get it next month.", row.explanation)
+        assertEquals("None right now", s.summary.single().supporting)
+    }
+
+    @Test fun aRailwayLoungeDoesNotBorrowTheAirportCount() {
+        val rail = BenefitsPreviewData.populated.lounges.first { it.id == "ndls-rail-rest" }
+        assertEquals(listOf("Not unlocked yet"), rail.access.map { it.availableText })
+        // The programme's rule series is the airport one: with no railway benefit on the card there is no count to show.
+        val airportOnly = BenefitsPreviewData.entitlements.copy(
+            entitlements = BenefitsPreviewData.entitlements.entitlements.filterNot { it.benefitType == BenefitType.RAILWAY_LOUNGE },
+        )
+        val s = BenefitsPresenter.build(BenefitsPreviewData.catalog, f.instruments, airportOnly, "", f.TODAY)
+        val access = s.lounges.first { it.id == "ndls-rail-rest" }.access.single()
+        assertEquals(f.HARBOR, access.instrumentId)
+        assertNull(access.available)
+        assertNull(access.availableText)
+    }
+
+    @Test fun visitCountKeepsUsedUpCardsAndLeavesOutLockedOnes() {
+        val lounge = f.entitlements.entitlements.filter { it.benefitType == BenefitType.DOMESTIC_AIRPORT_LOUNGE }
+        assertEquals(VisitCount(left = 4, of = 5), visitCount(lounge))
+        // Using a card up lowers what is left, never the total.
+        val oneUsedUp = lounge.map { if (it.instrumentId == f.HARBOR) it.copy(status = EntitlementStatus.EXHAUSTED, used = it.quota, available = 0) else it }
+        assertEquals(VisitCount(left = 2, of = 5), visitCount(oneUsedUp))
+        // A visit that is not unlocked is neither left nor used.
+        val oneLocked = lounge.map { if (it.instrumentId == f.HARBOR) it.copy(status = EntitlementStatus.LOCKED, available = 0) else it }
+        assertEquals(VisitCount(left = 2, of = 3), visitCount(oneLocked))
+        assertEquals(VisitCount(0, 0), visitCount(emptyList()))
+    }
+
+    @Test fun oneFigureOverTwoKindsOfLoungeSaysSo() {
+        val s = BenefitsPreviewData.populated.summary
+        assertEquals(listOf("Domestic airport", "Railway"), s.map { it.label })
+        val abroad = f.entitlements.entitlements.first { it.instrumentId == f.HARBOR }.copy(benefitType = BenefitType.INTERNATIONAL_AIRPORT_LOUNGE)
+        val both = BenefitsPresenter.build(f.catalog, f.instruments, f.entitlements.copy(entitlements = f.entitlements.entitlements + abroad), "", f.TODAY).summary.first()
+        assertEquals("Airport", both.label)
+        assertEquals("Domestic and international, on 3 cards", both.short)
+        assertEquals(6, both.count)
+        val only = BenefitsPresenter.build(f.catalog, f.instruments, f.entitlements.copy(entitlements = listOf(abroad)), "", f.TODAY).summary.single()
+        assertEquals("International airport", only.label)
     }
 
     @Test fun heroColumnsCarryShortStatus() {
         val s = BenefitsPreviewData.populated.summary
-        assertEquals(listOf("On 3 cards", "₹14,000 to unlock"), s.map { it.short })
+        assertEquals(listOf("On 3 cards", "₹14,000 more to unlock"), s.map { it.short })
         assertEquals(listOf(4, 0), s.map { it.count })
-        assertEquals("All used", BenefitsPreviewData.usedUp.summary.first().short)
+        assertEquals("All used for now", BenefitsPreviewData.usedUp.summary.first().short)
         assertEquals("3", BenefitsPreviewData.afterLog.summary.first().value)
     }
 
@@ -145,15 +197,16 @@ class BenefitsPresenterTest {
         assertEquals("1 Oct – 31 Dec", BenefitsPresenter.range(d(2026, 10, 1), d(2026, 12, 31), today))
         assertEquals("5 Aug 2026 – 4 Aug 2027", BenefitsPresenter.range(d(2026, 8, 5), d(2027, 8, 4), today))
         assertEquals("1 Jan – 31 Mar 2027", BenefitsPresenter.range(d(2027, 1, 1), d(2027, 3, 31), today))
-        // The card-year fee waiver in the preview data: period and gate window both carry their years.
+        // The card-year fee waiver in the preview data carries both years; with nothing to use by then, no caption.
         val fee = BenefitsPreviewData.populated.otherBenefits.first { it.benefit.title == "Renewal fee waiver" }
-        assertEquals("Period 5 Aug 2026 – 4 Aug 2027", fee.benefit.caption)
-        assertEquals("", fee.benefit.gate!!.window) // same as the period in the caption, so not repeated
+        assertEquals("5 Aug 2026 – 4 Aug 2027", fee.benefit.period?.replace('\u00A0', ' '))
+        assertNull(fee.benefit.caption)
+        assertEquals("", fee.benefit.gate!!.window) // the explanation says by when
     }
 
     @Test fun loungeChipsCarryLastFourDigits() {
         val sky = BenefitsPreviewData.populated.lounges.first { it.id == "blr-t1-sky-lounge" }
-        assertTrue(sky.access.all { it.last4.length == 4 && it.cardName.endsWith("x" + it.last4) })
+        assertTrue(sky.access.all { it.last4.length == 4 && it.cardName.endsWith("ending " + it.last4) })
     }
 
     @Test fun partialAndEmptyStates() {
@@ -218,8 +271,8 @@ class BenefitsViewModelErrorTest {
         val clock = java.time.Clock.fixed(FakeData.NOW, java.time.ZoneOffset.UTC)
         val ok = BenefitsViewModel(UiEnv(FakeUiSource(), clock))
         backgroundScope.launch { ok.state.collect {} }
-        ok.logVisit(FakeData.HARBOR, dev.thecodepapaya.cardmaxxing.core.model.BenefitType.DOMESTIC_AIRPORT_LOUNGE, "Lakeshore Harbor Credit x7720")
-        assertTrue(ok.state.value.message!!.startsWith("Logged"))
+        ok.logVisit(FakeData.HARBOR, dev.thecodepapaya.cardmaxxing.core.model.BenefitType.DOMESTIC_AIRPORT_LOUNGE, "Lakeshore Harbor Credit ending 7720")
+        assertTrue(ok.state.value.message!!.startsWith("Marked"))
         assertFalse(ok.state.value.messageFailed)
         ok.messageShown()
         assertNull(ok.state.value.message)

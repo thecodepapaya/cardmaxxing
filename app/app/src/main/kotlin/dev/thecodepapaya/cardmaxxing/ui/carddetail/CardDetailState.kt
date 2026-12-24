@@ -8,7 +8,13 @@ import dev.thecodepapaya.cardmaxxing.ui.common.Ledger
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.common.balanceRow
 import dev.thecodepapaya.cardmaxxing.ui.common.gateRow
+import dev.thecodepapaya.cardmaxxing.ui.cards.CardsPresenter
+import dev.thecodepapaya.cardmaxxing.ui.cards.CardPerks
+import dev.thecodepapaya.cardmaxxing.ui.cards.InstrumentRow
+import dev.thecodepapaya.cardmaxxing.ui.cards.withEnding
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
+import dev.thecodepapaya.cardmaxxing.ui.settings.CycleRow
+import dev.thecodepapaya.cardmaxxing.ui.settings.SettingsPresenter
 import dev.thecodepapaya.cardmaxxing.core.domain.DueStatus
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
@@ -19,15 +25,20 @@ import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.FeeCharged
+import dev.thecodepapaya.cardmaxxing.core.model.FeeKind
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
+import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.BenefitRule
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Delivery
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.EarnUnit
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.indiaDate
 import java.time.Instant
@@ -58,6 +69,7 @@ enum class DueUrgency { CALM, SOON, OVERDUE }
 @Immutable
 data class CycleSection(
     val window: String,
+    /** Purchases since the last bill, less refunds: the same net figure as every other "spent" in the app. */
     val spendThisCycle: String,
     val unbilled: String,
     val predictedStatement: String,
@@ -68,7 +80,7 @@ data class CycleSection(
     val dueWhen: String?,
     val dueAmount: String?,
     val minimumDue: String?,
-    /** "13 days left", "Statement today". */
+    /** "13 days to next bill", "Next bill tomorrow". */
     val daysLeft: String = "",
     /** Share of the cycle that has passed, 0..1. */
     val cycleFraction: Float = 0f,
@@ -91,9 +103,9 @@ data class CycleSection(
 )
 
 /**
- * One benefit on one card, ready for the design system's one `BenefitCard`. Built once by
- * [CardDetailPresenter.benefitRow] and used as-is by Card detail, Benefits and Home, so the same benefit reads the
- * same everywhere. Every string is final display text; nothing is parsed while drawing.
+ * One benefit on one card, ready to draw. Built once by [CardDetailPresenter.benefitRow] and used as-is by Card detail
+ * and Benefits, so the same benefit reads the same everywhere. Every string is final display text in plain words; the
+ * engine's own explanation is not shown.
  */
 @Immutable
 data class BenefitRow(
@@ -104,13 +116,13 @@ data class BenefitRow(
     val statusLabel: String,
     val explanation: String,
     /**
-     * Spend gate still to meet, drawn as threshold progress. Null once met (the status chip and the explanation say
-     * so). Its window is blank when it repeats [period].
+     * Spending that still unlocks this benefit, drawn as progress. Null once met, and null when the spending had to
+     * happen in a period that is already over: nothing the user does now changes that one.
      */
     val gate: GateRow?,
     /** "1 of 2 used" for quota benefits. */
     val usage: String?,
-    /** Earn progress, for example "₹120 of ₹500 cap". */
+    /** Earn progress, for example "About ₹120 of ₹500 this month". */
     val earn: String?,
     val earnFraction: Float?,
     /** "1 Oct – 31 Dec"; both years when the range crosses one. */
@@ -121,15 +133,40 @@ data class BenefitRow(
     val countCaption: String? = null,
     /** The quota [count] is out of ("of 4"): drawn as a level meter beside the count. */
     val countTotal: Int? = null,
-    /** [earn] split for drawing: the figure ("₹120") and the rest ("of ₹500 cap", "earned"). */
+    /** [earn] split for drawing: the figure ("About ₹120") and the rest ("of ₹500 this month"). */
     val earnValue: String? = null,
     val earnRest: String? = null,
-    /** The card's footer: "Valid till 31 Dec" beside a count, otherwise usage and period ("1 of 2 used · Period …"). */
+    /** "Use by 31 Dec" while something is left to use. */
     val caption: String? = null,
-)
+    /** What the user gets and how to claim it, "You get: 2,000 bonus points. It comes as a voucher." */
+    val howTo: String? = null,
+    /** Where this comes from and how fresh it is, "From Northwind's terms, checked 12 Dec. Confirm before you travel." */
+    val terms: String? = null,
+    /** The page behind [terms]; https only. */
+    val termsUrl: String? = null,
+) {
+    /** Where the benefit belongs on a screen that puts what matters now first. */
+    val stage: BenefitStage get() = when (status) {
+        EntitlementStatus.UNLOCKED -> BenefitStage.NOW
+        EntitlementStatus.LOCKED, EntitlementStatus.IN_PROGRESS -> if (gate != null) BenefitStage.CLOSE else BenefitStage.REST
+        EntitlementStatus.EARNING, EntitlementStatus.CAPPED, EntitlementStatus.ACHIEVED -> BenefitStage.EARNED
+        EntitlementStatus.EXHAUSTED, EntitlementStatus.MISSED, EntitlementStatus.INFO, EntitlementStatus.NEEDS_SETUP -> BenefitStage.REST
+    }
+}
+
+/** Usable now, unlocked by spending more, earned from spending, or everything quieter than that. */
+enum class BenefitStage { NOW, CLOSE, EARNED, REST }
 
 @Immutable
-data class TxnRow(val title: String, val subtitle: String, val amount: String, val credit: Boolean, val key: String = title + subtitle + amount)
+data class TxnRow(
+    val title: String,
+    val subtitle: String,
+    val amount: String,
+    val credit: Boolean,
+    val key: String = title + subtitle + amount,
+    /** A payment towards the bill: drawn with an icon, not with initials as if it were a shop. */
+    val payment: Boolean = false,
+)
 
 @Immutable
 data class CardDetailUiState(
@@ -144,10 +181,7 @@ data class CardDetailUiState(
     val needsMapping: Boolean = false,
     val balances: List<BalanceRow> = emptyList(),
     val cycle: CycleSection? = null,
-    /**
-     * Set instead of [cycle] on a credit card whose statement day is unknown. Not drawn on this screen: how sure the
-     * app is of a billing cycle belongs in advanced settings only (D23).
-     */
+    /** Set instead of [cycle] on a credit card whose bill date is unknown; the screen offers to set it. */
     val cycleMissingHint: String? = null,
     /** Debit cards, accounts, and credit cards without a known cycle: spend this calendar month. */
     val monthSpend: String? = null,
@@ -155,6 +189,12 @@ data class CardDetailUiState(
     val recent: List<TxnRow> = emptyList(),
     /** One-off feedback for a snackbar, such as a logged visit or a failed write. */
     val message: String? = null,
+    /** Tells two messages with the same words apart. */
+    val messageId: Int = 0,
+    /** [message] reports a failure: the screen plays the reject haptic instead of confirm. */
+    val messageFailed: Boolean = false,
+    /** Benefit kinds whose use is being saved right now. */
+    val loggingUse: Set<BenefitType> = emptySet(),
     /** Screen title: the name without the masked digits ("Northwind Aurora Credit"). */
     val title: String = "",
     val kind: InstrumentKind? = null,
@@ -167,6 +207,12 @@ data class CardDetailUiState(
     /** [subtitle]'s parts, drawn stacked beside the card plate: the kind ("Credit card", null when the title already says it) and the issuer. */
     val kindLabel: String? = null,
     val issuer: String? = null,
+    /** The card as the "Which card is this?" sheet needs it; null when there is nothing to pick from. */
+    val picker: InstrumentRow? = null,
+    /** What each card in the catalog gives, shown when the user says which one this is; null without a catalog. */
+    val perks: CardPerks? = null,
+    /** This card for the bill-date sheet; null for anything but a credit card. */
+    val billDate: CycleRow? = null,
 ) {
     val isCreditCard: Boolean get() = kind == InstrumentKind.CREDIT_CARD
     /** Bank accounts have no benefits section. */
@@ -190,96 +236,190 @@ object CardDetailPresenter {
 
     private val dayMonthYear: DateTimeFormatter get() = Format.dayMonthYear
 
-    private fun thisPeriod(type: PeriodType?): String? = when (type) {
-        PeriodType.CALENDAR_MONTH -> "this month"
-        PeriodType.CALENDAR_QUARTER -> "this quarter"
-        PeriodType.CALENDAR_YEAR -> "this year"
-        PeriodType.STATEMENT_CYCLE -> "this cycle"
-        PeriodType.CARD_ANNIVERSARY_YEAR -> "this card year"
-        null -> null
+    internal fun periodName(type: PeriodType): String = when (type) {
+        PeriodType.CALENDAR_MONTH -> "month"
+        PeriodType.CALENDAR_QUARTER -> "quarter"
+        PeriodType.CALENDAR_YEAR -> "year"
+        PeriodType.STATEMENT_CYCLE -> "billing cycle"
+        PeriodType.CARD_ANNIVERSARY_YEAR -> "card year"
     }
 
-    /** The one [BenefitRow] for an entitlement, the same on every screen that draws it. */
-    fun benefitRow(e: Entitlement, title: String, today: LocalDate): BenefitRow {
+    private val rs = Regex("""\bRs\.?\s?(?=\d)""")
+
+    /** The catalog writes "Rs 1,000"; the app writes "₹1,000". */
+    internal fun rupees(text: String): String = text.replace(rs, "₹")
+
+    /** What a benefit is called: the thing the user gets, never the name of a rule. */
+    fun benefitTitle(title: String, type: BenefitType, rule: BenefitRule? = null): String = when (type) {
+        BenefitType.DOMESTIC_AIRPORT_LOUNGE -> "Domestic airport lounge visits"
+        BenefitType.INTERNATIONAL_AIRPORT_LOUNGE -> "International lounge visits"
+        BenefitType.RAILWAY_LOUNGE -> "Railway lounge visits"
+        BenefitType.MILESTONE_REWARD -> rupees(rule?.rewardDescription?.trim()?.trimEnd('.')?.takeIf { it.isNotEmpty() } ?: title)
+        else -> rupees(title)
+    }
+
+    /**
+     * The one [BenefitRow] for an entitlement, the same on every screen that draws it. With the [rule] it also says how
+     * to claim the benefit and where the terms come from ([issuerName] names the bank).
+     */
+    fun benefitRow(e: Entitlement, title: String, today: LocalDate, rule: BenefitRule? = null, issuerName: String? = null): BenefitRow {
+        val periodType = e.period?.type ?: rule?.period
+        val thisPeriod = periodType?.let { "this " + periodName(it) }
         val p = e.earn
-        fun u(v: Long) = if (p?.unit == EarnUnit.PAISE) Format.money(Paise(v)) else Format.points(v)
-        val earnValue = p?.let { u(it.earned) }
-        val earnRest = p?.let { if (it.cap != null) "of ${u(it.cap!!)} cap" else "earned" }
+        val money = p?.unit == EarnUnit.PAISE
+        val capped = e.status == EntitlementStatus.CAPPED
+        val earnValue = p?.let { ep ->
+            val figure = when {
+                money -> Format.money(Paise(ep.earned))
+                ep.cap != null -> Format.indianGrouping(ep.earned.coerceAtLeast(0))
+                else -> Format.points(ep.earned)
+            }
+            // Worked out from the messages seen, so it is an estimate until it is nothing or the most there is.
+            if (ep.earned == 0L || capped) figure else "About $figure"
+        }
+        val earnRest = p?.let { ep ->
+            val cap = ep.cap
+            val what = when {
+                cap != null -> "of " + if (money) Format.money(Paise(cap)) else Format.points(cap)
+                e.benefitType == BenefitType.FUEL_SURCHARGE_WAIVER -> "saved"
+                else -> "earned"
+            }
+            listOfNotNull(what, thisPeriod).joinToString(" ")
+        }
         val earnFraction = p?.let { ep -> ep.cap?.takeIf { it > 0 }?.let { (ep.earned.toDouble() / it).coerceIn(0.0, 1.0).toFloat() } }
         val usable = e.quota != null && e.available != null &&
             (e.status == EntitlementStatus.UNLOCKED || e.status == EntitlementStatus.EXHAUSTED)
-        val unit = if (Format.isLounge(e.benefitType)) "visit" else "use"
-        val period = e.period?.let { range(it.start, it.end, today) }
-        val usage = if (e.quota != null && e.used != null) "${e.used} of ${e.quota} used" else null
-        val gate = gateRow(e, today)?.takeIf { !it.met }?.let { g ->
-            val window = e.gate?.window?.let { w -> range(w.start, w.end, today) } ?: g.window
-            g.copy(window = if (window == period) "" else window)
-        }
+        val shownTitle = benefitTitle(title, e.benefitType, rule)
+        val citation = rule?.citations?.maxByOrNull { it.retrievedAt }
         return BenefitRow(
             ruleId = e.ruleId,
-            title = title,
+            title = shownTitle,
             type = e.benefitType,
             status = e.status,
-            statusLabel = Format.status(e.status),
-            explanation = e.explanation,
-            gate = gate,
-            usage = usage,
+            statusLabel = Format.status(e.status, rule?.period),
+            explanation = explain(e, today, rule),
+            gate = gateRow(e, today)?.takeIf { !it.met && e.gate?.measuredOver == GateMeasuredOver.CURRENT_PERIOD }?.copy(window = ""),
+            usage = if (e.quota != null && e.used != null) "${e.used} of ${e.quota} used" else null,
             earn = if (earnValue != null) "$earnValue $earnRest" else null,
             earnFraction = earnFraction,
-            period = period,
+            period = e.period?.let { range(it.start, it.end, today) },
             canLogUse = Format.isLounge(e.benefitType) && e.status == EntitlementStatus.UNLOCKED,
             count = if (usable) e.available else null,
             countTotal = if (usable) e.quota else null,
-            countCaption = if (usable) {
-                listOfNotNull("of ${e.quota} ${unit}${if (e.quota == 1) "" else "s"} left", thisPeriod(e.period?.type)).joinToString(" ")
-            } else null,
+            countCaption = if (usable) listOfNotNull("of ${uses(e.quota!!, e.benefitType)} left", thisPeriod).joinToString(" ") else null,
             earnValue = earnValue,
             earnRest = earnRest,
-            caption = if (usable) {
-                e.period?.let { "Valid till " + Format.date(it.end, today) }
-            } else {
-                listOfNotNull(usage, period?.let { "Period $it" }).joinToString(" · ").ifEmpty { null }
+            caption = if (usable && e.available!! > 0) e.period?.let { "Use by " + Format.date(it.end, today) } else null,
+            howTo = rule?.let { howTo(it, shownTitle) },
+            terms = citation?.let { c ->
+                val from = if (c.tier == 1 && issuerName != null) "$issuerName's terms" else "published card terms"
+                val confirm = if (Format.isLounge(e.benefitType)) "Confirm before you travel." else "Confirm with your bank."
+                "From $from, checked ${Format.date(c.retrievedAt.indiaDate(), today)}. $confirm"
             },
+            termsUrl = citation?.url?.takeIf { it.startsWith("https://") },
         )
     }
 
-    private val usedNote = Regex("""\s*\(\d+ of \d+ used\)$""")
+    private fun uses(n: Int, type: BenefitType): String = "$n " + (if (Format.isLounge(type)) "visit" else "use") + if (n == 1) "" else "s"
 
-    /**
-     * The engine's explanation, scoped to this card: the engine writes "<count or title> on <card> x1234: <reason>",
-     * and this screen already shows the card, the title and the count, so only the reason is kept. With a count
-     * headline ("1 of 2 visits left") the trailing "(1 of 2 used)" repeats it and goes too. Explanations in any other
-     * shape are kept whole.
-     */
-    fun cardScopedExplanation(explanation: String, last4: String, hasHeadline: Boolean): String {
-        val marker = " x$last4: "
-        val at = explanation.indexOf(marker)
-        if (last4.isEmpty() || at < 0) return explanation
-        var reason = explanation.substring(at + marker.length).trim()
-        if (hasHeadline) reason = reason.replace(usedNote, "")
-        if (reason.isEmpty()) return explanation
-        return reason.replaceFirstChar { it.titlecase(Locale.ENGLISH) }
+    /** Why the benefit stands where it does and what to do next, from the engine's figures only. */
+    private fun explain(e: Entitlement, today: LocalDate, rule: BenefitRule?): String {
+        val g = e.gate
+        val name = (e.period?.type ?: rule?.period)?.let(::periodName) ?: "period"
+        val spentIn = if (g?.measuredOver == GateMeasuredOver.PREVIOUS_PERIOD) "last $name" else "this $name"
+        val renews = e.period?.end?.plusDays(1)?.let { Format.date(it, today) }
+        /** The rule is known to go on, so the next period can be promised the same terms. */
+        val continues = rule != null && rule.effectiveTo == null
+        return when (e.status) {
+            EntitlementStatus.UNLOCKED ->
+                if (g == null) "Comes with your card." else "Unlocked because you spent ${Format.money(g.eligibleSpendPaise)} $spentIn."
+            EntitlementStatus.EXHAUSTED -> {
+                val used = when (val q = e.quota) {
+                    null -> "You've used this up for this $name."
+                    1 -> "You've used your ${uses(1, e.benefitType)} for this $name."
+                    else -> "You've used all ${uses(q, e.benefitType)} for this $name."
+                }
+                used + if (g == null && continues && renews != null) " You get more from $renews." else ""
+            }
+            EntitlementStatus.LOCKED, EntitlementStatus.IN_PROGRESS, EntitlementStatus.MISSED -> when {
+                g == null -> "Not unlocked yet."
+                g.measuredOver == GateMeasuredOver.CURRENT_PERIOD && e.status != EntitlementStatus.MISSED -> {
+                    val reward = e.quota?.takeIf { it > 0 }?.let { "unlock " + uses(it, e.benefitType).replace(' ', '\u00A0') } ?: "get this"
+                    "Spend ${Format.money(g.remainingPaise)} more by ${Format.date(g.window.end, today)} to $reward."
+                }
+                else -> {
+                    val need = Format.money(g.thresholdPaise)
+                    val next = if (g.measuredOver == GateMeasuredOver.PREVIOUS_PERIOD && continues) " Spend $need this $name to get it next $name." else ""
+                    "This needed $need spent $spentIn. You spent ${Format.money(g.eligibleSpendPaise)}.$next"
+                }
+            }
+            EntitlementStatus.ACHIEVED ->
+                if (g == null) "Done." else "Done. You spent ${Format.money(g.eligibleSpendPaise)} $spentIn, and ${Format.money(g.thresholdPaise)} was needed."
+            EntitlementStatus.EARNING -> {
+                val earn = e.earn
+                if (earn == null || earn.earned == 0L) "Nothing earned yet this $name."
+                else "Worked out from ${Format.money(earn.eligibleSpendPaise)} you spent this $name. Your bank's figure may differ."
+            }
+            EntitlementStatus.CAPPED -> "That's the most you can get this $name." + if (continues && renews != null) " It starts again on $renews." else ""
+            EntitlementStatus.INFO -> "Check your card app to see if you've had this."
+            EntitlementStatus.NEEDS_SETUP -> when (rule?.period) {
+                PeriodType.STATEMENT_CYCLE -> "Set this card's bill date and we'll start counting."
+                PeriodType.CARD_ANNIVERSARY_YEAR -> {
+                    val need = rule.spendGate?.let { "Spend ${Format.money(it.thresholdPaise)} in your card year to get this. " }.orEmpty()
+                    need + "We can't show your progress because we don't know when your card year starts."
+                }
+                else -> "We don't have enough to work this out yet."
+            }
+        }
+    }
+
+    private fun howTo(rule: BenefitRule, shownTitle: String): String? {
+        val reward = rule.rewardDescription?.trim()?.trimEnd('.')?.takeIf { it.isNotEmpty() }?.let(::rupees)
+        val claim = when (rule.delivery) {
+            Delivery.SWIPE -> "Show this card at the lounge.".takeIf { Format.isLounge(rule.benefitType) }
+            Delivery.VOUCHER -> "It comes as a voucher."
+            Delivery.APP -> "You claim it in an app."
+            Delivery.STATEMENT_CREDIT -> "It's credited to your card."
+            Delivery.REWARD_POINTS -> "It's paid as reward points."
+            Delivery.ON_REQUEST -> "You have to ask for it."
+        }
+        val leftOut = if (rule.spendGate == null && rule.earn == null) emptyList() else
+            listOfNotNull("UPI payments".takeIf { !rule.upiSpendCounts }) +
+                rule.excludedCategories.map { Format.spendCategory(it, it.replace('_', ' ')).replaceFirstChar(Char::lowercase) }
+        return listOfNotNull(
+            reward?.takeIf { it != shownTitle }?.let { "You get: $it." },
+            claim,
+            leftOut.takeIf { it.isNotEmpty() }?.let { "Doesn't count: ${it.joinToString(", ")}." },
+        ).joinToString(" ").ifEmpty { null }
     }
 
     /** Order on the card screen: what can be used now first, then what is close, then the rest. */
-    private fun rank(s: EntitlementStatus): Int = when (s) {
-        EntitlementStatus.UNLOCKED, EntitlementStatus.EARNING -> 0
-        EntitlementStatus.NEEDS_SETUP -> 1
-        EntitlementStatus.IN_PROGRESS, EntitlementStatus.LOCKED -> 2
-        EntitlementStatus.ACHIEVED, EntitlementStatus.CAPPED, EntitlementStatus.EXHAUSTED -> 3
-        EntitlementStatus.INFO, EntitlementStatus.MISSED -> 4
+    private fun rank(row: BenefitRow): Int = row.stage.ordinal
+
+    /** "Card · 16 Dec"; the way it was paid is left out when it is not known. */
+    private fun paidBy(rail: Rail?, whenText: String): String =
+        if (rail == null || rail == Rail.OTHER) whenText else "${Format.rail(rail)} · $whenText"
+
+    private fun feeName(k: FeeKind): String = when (k) {
+        FeeKind.ANNUAL -> "Annual fee"
+        FeeKind.JOINING -> "Joining fee"
+        FeeKind.LATE_PAYMENT -> "Late payment fee"
+        FeeKind.INTEREST -> "Interest"
+        FeeKind.FOREX_MARKUP -> "Foreign currency fee"
+        FeeKind.TAX -> "Tax on charges"
+        FeeKind.OTHER -> "Bank charge"
     }
 
     fun txnRow(e: Event, names: Names, today: LocalDate): TxnRow? {
-        // Non-breaking spaces keep "16 Dec" and "3:10 PM" whole when a large font wraps the line.
-        val whenText = Format.dateTime(e.occurredAt, today).replace(' ', '\u00A0').replace(",\u00A0", ", ")
+        // The day is enough here, and stays on the line; non-breaking, so "16 Dec" is never split.
+        val whenText = Format.date(e.occurredAt.indiaDate(), today).replace(' ', '\u00A0')
         val key = e.id.value
         return when (e) {
-            is Spend -> TxnRow(e.merchantRaw?.let(Format::merchant) ?: "Spend", "${Format.rail(e.rail)} · $whenText", Format.money(e.amount), false, key)
-            is Refund -> TxnRow(e.merchantRaw?.let(Format::merchant) ?: if (e.isReversal) "Reversal" else "Refund", "${Format.rail(e.rail)} · $whenText", Format.money(e.amount), true, key)
-            is PaymentReceived -> TxnRow("Payment received", "${Format.rail(e.rail)} · $whenText", Format.money(e.amount), true, key)
-            is FeeCharged -> TxnRow("Fee: " + e.feeKind.name.lowercase().replace('_', ' '), whenText, Format.money(e.amount), false, key)
-            is EmiConversion -> TxnRow("Converted to EMI" + (e.tenureMonths?.let { " ($it months)" } ?: ""), whenText, Format.money(e.amount), false, key)
+            is Spend -> TxnRow(e.merchantRaw?.let(Format::merchant) ?: if (e.rail == Rail.ATM) "Cash withdrawal" else "Purchase", paidBy(e.rail, whenText), Format.money(e.amount), false, key)
+            is Refund -> TxnRow(e.merchantRaw?.let(Format::merchant) ?: if (e.isReversal) "Cancelled payment" else "Refund", paidBy(e.rail, whenText), Format.money(e.amount), true, key)
+            is PaymentReceived -> TxnRow("Payment received", paidBy(e.rail, whenText), Format.money(e.amount), true, key, payment = true)
+            is FeeCharged -> TxnRow(feeName(e.feeKind), whenText, Format.money(e.amount), false, key)
+            is EmiConversion -> TxnRow("Changed to EMI" + (e.tenureMonths?.let { " ($it months)" } ?: ""), whenText, Format.money(e.amount), false, key)
             else -> null
         }
     }
@@ -294,9 +434,9 @@ object CardDetailPresenter {
     }
 
     private fun daysLeftText(days: Long): String = when {
-        days <= 0L -> "Statement today"
-        days == 1L -> "1 day left"
-        else -> "$days days left"
+        days <= 0L -> "Next bill today"
+        days == 1L -> "Next bill tomorrow"
+        else -> "$days days to next bill"
     }
 
     fun build(
@@ -313,7 +453,7 @@ object CardDetailPresenter {
         val names = Names(catalog, instruments)
         val i = names.instrument(id) ?: return CardDetailUiState(loading = false, notFound = true, id = id)
         val product = names.product(i.productId)
-        val titles = catalog?.benefitRules?.associate { it.id to it.title }.orEmpty()
+        val rules = catalog?.benefitRules?.associateBy { it.id }.orEmpty()
         val estimate = Bills.effectiveEstimate(i, cycles.firstOrNull { it.instrumentId == id }, names.issuer(i.issuerId)?.typicalGraceDays)
 
         var cycle: CycleSection? = null
@@ -331,11 +471,11 @@ object CardDetailPresenter {
                 val daysToDue = dueDate?.let { ChronoUnit.DAYS.between(today, it) }
                 cycle = CycleSection(
                     window = Format.date(f.cycle.start, today) + " – " + Format.date(f.cycle.end, today),
-                    spendThisCycle = Format.money(f.unbilledActivity.spend),
+                    spendThisCycle = Format.money(f.unbilledSpend),
                     unbilled = Format.money(unbilled),
                     predictedStatement = Format.money(f.predictedAmount),
                     predictedStatementDate = Format.date(f.statementDate, today),
-                    caveat = if (f.hasBaseline) null else "No earlier statement seen, so any unpaid balance is not included",
+                    caveat = if (f.hasBaseline) null else "Your actual bill may be higher.",
                     dueDate = dueDate?.let { Format.date(it, today) },
                     dueWhen = dueDate?.let { Format.dueIn(it, today) },
                     dueAmount = stated?.let(Bills::remaining)?.let(Format::money),
@@ -359,7 +499,7 @@ object CardDetailPresenter {
                     cycleEndShort = f.cycle.end.format(dayMonth),
                 )
             } else {
-                hint = "Statement day not known yet. Set it in Settings."
+                hint = "We don't know this card's bill date yet."
             }
         }
         val month = Ledger.month(today)
@@ -371,7 +511,7 @@ object CardDetailPresenter {
             .mapNotNull { txnRow(it, names, today) }
             .take(20).toList()
 
-        val name = names.of(i)
+        val name = names.withEnding(i)
         val title = names.full(i)
         val kindLabel = Format.instrumentKind(i.kind).takeIf { !it.equals(title, ignoreCase = true) }
         val issuer = names.issuerName(i)
@@ -392,13 +532,15 @@ object CardDetailPresenter {
             monthSpend = monthSpend,
             monthWindow = if (cycle == null) Format.date(month.start, today).substringBefore('\u00A0') + " – " + Format.date(today, today) else null,
             benefits = entitlements?.entitlements.orEmpty().filter { it.instrumentId == id }
-                .map { benefitRow(it, titles[it.ruleId] ?: Format.benefitType(it.benefitType), today) }
-                .map { it.copy(explanation = cardScopedExplanation(it.explanation, i.last4, it.count != null)) }
-                .sortedBy { rank(it.status) },
+                .map { benefitRow(it, rules[it.ruleId]?.title ?: Format.benefitType(it.benefitType), today, rules[it.ruleId], issuer) }
+                .sortedBy(::rank),
             recent = recent,
             kind = i.kind,
             catalogMissing = catalog == null,
             last4 = i.last4,
+            picker = CardsPresenter.pickerRow(i, catalog, instruments, today),
+            perks = catalog?.let { CardPerks(it, today) },
+            billDate = SettingsPresenter.cycleRows(catalog, listOf(i), cycles, today).firstOrNull(),
         )
     }
 }

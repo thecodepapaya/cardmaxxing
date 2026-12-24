@@ -28,7 +28,7 @@ internal object Palette {
     val DS4 = Color(0xFF292A30)
     val DInk = Color(0xFFF3F4F6)
     val DMuted = Color(0xFFA3A6AE)
-    val DFaint = Color(0xFF878A93)
+    val DFaint = Color(0xFF8E919A)
     val DOutline = Color(0xFF5E616A)
     val DHairline = Color(0xFF1D1E23)
     val DAccent = Color(0xFFA39DFF)
@@ -53,20 +53,20 @@ internal object Palette {
     val LS4 = Color(0xFFD8D8DD)
     val LInk = Color(0xFF0A0B0D)
     val LMuted = Color(0xFF55585F)
-    val LFaint = Color(0xFF666970)
-    val LOutline = Color(0xFF8B8E96)
+    val LFaint = Color(0xFF60636A)
+    val LOutline = Color(0xFF85888F)
     val LHairline = Color(0xFFE4E4E8)
     val LAccent = Color(0xFF4B3FD6)
     val LOnAccent = Color(0xFFFFFFFF)
     val LAccentContainer = Color(0xFFE7E4FC)
     val LOnAccentContainer = Color(0xFF1C1470)
-    val LPositive = Color(0xFF0A7A4B)
+    val LPositive = Color(0xFF086C41)
     val LPositiveContainer = Color(0xFFDDF3E8)
     val LOnPositiveContainer = Color(0xFF05402A)
-    val LWarning = Color(0xFF8A5300)
+    val LWarning = Color(0xFF895200)
     val LWarningContainer = Color(0xFFFAEED6)
     val LOnWarningContainer = Color(0xFF4A2E00)
-    val LError = Color(0xFFC2342B)
+    val LError = Color(0xFFB22C25)
     val LErrorContainer = Color(0xFFFBE3E0)
     val LOnErrorContainer = Color(0xFF6E140E)
 
@@ -180,7 +180,7 @@ data class CcColors(
     val card: Color,
     /** 1dp separators inside a group (between rows), never around a card in dark. */
     val hairline: Color,
-    /** Third level of text: timestamps, provenance lines. Only for text 12sp and up, on canvas, surface 1 or 2. */
+    /** Third level of text: timestamps, provenance lines. Only for text 12sp and up; never on surface 4 in light. */
     val inkFaint: Color,
     val positive: Color,
     val positiveContainer: Color,
@@ -222,8 +222,9 @@ internal val LightCcColors = CcColors(
     warning = Palette.LWarning,
     warningContainer = Palette.LWarningContainer,
     onWarningContainer = Palette.LOnWarningContainer,
-    skeleton = Palette.LS2,
-    skeletonHighlight = Color(0xFFF8F8FA),
+    // One level darker than the dark theme's: placeholders also sit straight on the light canvas, where surface 2 vanishes.
+    skeleton = Palette.LS3,
+    skeletonHighlight = Palette.LS2,
     track = Palette.LS2,
     series = Palette.LSeries,
     cardFaces = Palette.CardFaces,

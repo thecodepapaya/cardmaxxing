@@ -1,11 +1,14 @@
 package dev.thecodepapaya.cardmaxxing.ui.settings
 
 import dev.thecodepapaya.cardmaxxing.theme.TileShape
-import dev.thecodepapaya.cardmaxxing.theme.ControlShape
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.provider.Settings as AndroidSettings
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,9 +23,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,27 +33,34 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.thecodepapaya.cardmaxxing.BuildConfig
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
+import dev.thecodepapaya.cardmaxxing.shell.LocalShellNavigator
+import dev.thecodepapaya.cardmaxxing.shell.TopLevelDestination
+import dev.thecodepapaya.cardmaxxing.sms.SmsPermissions
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
-import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
 import dev.thecodepapaya.cardmaxxing.theme.LocalThemeController
 import dev.thecodepapaya.cardmaxxing.theme.Motion
 import dev.thecodepapaya.cardmaxxing.theme.Radii
@@ -64,6 +74,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.CardGlyph
 import dev.thecodepapaya.cardmaxxing.ui.design.CardGroup
 import dev.thecodepapaya.cardmaxxing.ui.design.CcBottomSheet
 import dev.thecodepapaya.cardmaxxing.ui.design.CcCard
+import dev.thecodepapaya.cardmaxxing.ui.design.DisclosureRow
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
 import dev.thecodepapaya.cardmaxxing.ui.design.ContentSwap
 import dev.thecodepapaya.cardmaxxing.ui.design.GlyphRowInset
@@ -73,6 +84,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.InlineEmpty
 import dev.thecodepapaya.cardmaxxing.ui.design.KeyValueRow
 import dev.thecodepapaya.cardmaxxing.ui.design.ListRow
 import dev.thecodepapaya.cardmaxxing.ui.design.LocalEntrance
+import dev.thecodepapaya.cardmaxxing.ui.design.LocalSheetClose
 import dev.thecodepapaya.cardmaxxing.ui.design.NoteRow
 import dev.thecodepapaya.cardmaxxing.ui.design.PreviewSurface
 import dev.thecodepapaya.cardmaxxing.ui.design.PrimaryButton
@@ -88,36 +100,109 @@ import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonLine
 import dev.thecodepapaya.cardmaxxing.ui.design.TileRowInset
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.design.entrance
+import dev.thecodepapaya.cardmaxxing.ui.design.gap
 import dev.thecodepapaya.cardmaxxing.ui.design.gutter
 import dev.thecodepapaya.cardmaxxing.ui.design.rememberHaptics
+import dev.thecodepapaya.cardmaxxing.ui.design.rememberSingleTap
 import dev.thecodepapaya.cardmaxxing.ui.design.sectionHeader
 import dev.thecodepapaya.cardmaxxing.ui.design.skeleton
 import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
 import dev.thecodepapaya.cardmaxxing.ui.source.envFactory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * [onOpenReview] opens the messages the app could not read. [onBack] shows a back button; left null, one is shown only
+ * when Settings is not a bottom-bar tab, using the shell's own back.
+ */
 @Composable
-fun SettingsRoute(onOpenReview: () -> Unit = {}) {
+fun SettingsRoute(onOpenReview: () -> Unit = {}, onBack: (() -> Unit)? = null) {
     val env = LocalUiEnv.current
     val vm: SettingsViewModel = viewModel(factory = envFactory(env) { SettingsViewModel(it) })
     val state by vm.state.collectAsStateWithLifecycle()
-    SettingsScreen(state, vm::setAdvanced, vm::setOverride, vm::syncNow, vm::refreshLlm, onOpenReview)
+    val nav = LocalShellNavigator.current
+    val context = LocalContext.current
+    val saveFailed by vm.saveFailed.collectAsStateWithLifecycle()
+    // Read at once, so no row pops in after the first frame.
+    var access by remember { mutableStateOf(phoneAccess(context)) }
+    // Read again on every return, because the user changes these in Android's own settings.
+    LifecycleResumeEffect(context) {
+        access = phoneAccess(context)
+        onPauseOrDispose {}
+    }
+    SettingsScreen(
+        state = state.copy(access = access),
+        onAdvanced = vm::setAdvanced,
+        onOverride = vm::setOverride,
+        onSyncNow = vm::syncNow,
+        onRefreshLlm = vm::refreshLlm,
+        onOpenReview = onOpenReview,
+        onOpenAppPermissions = { context.openAppPermissions() },
+        onOpenNotifications = { context.openNotificationSettings() },
+        onBack = onBack ?: if (TopLevelDestination.SETTINGS.inBottomBar) null else nav.back,
+        saveFailed = saveFailed,
+        onSaveFailureShown = vm::saveFailureShown,
+        onVersionTap = if (BuildConfig.DEBUG) vm::versionTapped else null,
+    )
 }
 
-/** Parses the override field: a day 1..31, or blank for "use the estimate". Anything else is invalid (Result.failure). */
+private fun phoneAccess(context: Context) = PhoneAccess(
+    sms = when {
+        !SmsPermissions.canReceive(context) -> PhoneAccess.SmsAccess.Off
+        !SmsPermissions.canReadInbox(context) -> PhoneAccess.SmsAccess.NewOnly
+        else -> PhoneAccess.SmsAccess.On
+    },
+    notifications = NotificationManagerCompat.from(context).areNotificationsEnabled(),
+)
+
+/**
+ * This app's page in Android's settings, where SMS access is turned on or off; Android's settings home on a phone
+ * without that page. False when neither could be opened.
+ */
+private fun Context.openAppPermissions(): Boolean = tryStart(
+    Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
+) || tryStart(Intent(AndroidSettings.ACTION_SETTINGS))
+
+/** This app's notification settings; [openAppPermissions] on phones that do not have that screen. */
+private fun Context.openNotificationSettings(): Boolean = tryStart(
+    Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, packageName),
+) || openAppPermissions()
+
+private fun Context.tryStart(intent: Intent): Boolean = try {
+    startActivity(intent)
+    true
+} catch (_: ActivityNotFoundException) {
+    false
+} catch (_: SecurityException) {
+    false
+}
+
+/** False only when the phone says there is no internet connection; true when it cannot tell. */
+private fun Context.isOnline(): Boolean = runCatching {
+    val connectivity = getSystemService(ConnectivityManager::class.java)
+    connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+}.getOrDefault(true)
+
+/** Time for a finished check's error, if any, to reach the screen before the result is announced. */
+private const val SyncResultSettleMillis = 150L
+
+/** Parses the bill-date field: a day 1..31, or blank for "use the estimate". Anything else is invalid (Result.failure). */
 fun parseOverride(text: String): Result<Int?> {
     val t = text.trim()
     if (t.isEmpty()) return Result.success(null)
-    val n = t.toIntOrNull() ?: return Result.failure(IllegalArgumentException("Enter a day from 1 to 31"))
-    return if (n in 1..31) Result.success(n) else Result.failure(IllegalArgumentException("Enter a day from 1 to 31"))
+    val n = t.toIntOrNull() ?: return Result.failure(IllegalArgumentException("Enter a date from 1 to 31"))
+    return if (n in 1..31) Result.success(n) else Result.failure(IllegalArgumentException("Enter a date from 1 to 31"))
 }
 
 /**
- * Settings (ui-design.md "Settings"). Quiet, grouped and fast: Appearance, SMS and privacy, Data and sync, Cards,
- * Advanced, About, each one card of consistent rows. Cycle confidence, versions, on-device model
- * stay behind the Advanced disclosure (D23: confidence appears nowhere else). Opening it springs the section open and
- * reruns the entrance burst for what it reveals, so the confidence bars fill in.
+ * Settings (ui-design.md "Settings"): the things a cardholder would change, in the order they matter. Your messages
+ * (SMS access, what could not be read, the privacy promise), Bill dates, Notifications, Appearance, About. About
+ * is the one quiet place for the version, the check for new card details and the licences. In debug builds seven taps
+ * on the version ([onVersionTap], true on the tap that turned it on) add a diagnostics group at the very bottom (cycle
+ * confidence, D23, versions, the on-device model); users never see it.
  */
 @Composable
 fun SettingsScreen(
@@ -129,58 +214,122 @@ fun SettingsScreen(
     onOpenReview: () -> Unit = {},
     modifier: Modifier = Modifier,
     theme: ThemeController = LocalThemeController.current,
+    onOpenAppPermissions: () -> Boolean = { true },
+    onOpenNotifications: () -> Boolean = { true },
+    onBack: (() -> Unit)? = null,
+    saveFailed: Boolean = false,
+    onSaveFailureShown: () -> Unit = {},
+    onVersionTap: (() -> Boolean)? = null,
 ) {
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var showLicences by rememberSaveable { mutableStateOf(false) }
     val haptics = rememberHaptics()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    fun say(text: String) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(text)
+        }
+    }
+    val openSettings: (() -> Boolean) -> Unit = { open -> if (!open()) say("Couldn't open your phone's settings.") }
 
-    ScreenScaffold(title = "Settings", modifier = modifier) {
+    // A check the user asked for says how it ended; checks the app starts by itself stay quiet.
+    var checkRequested by rememberSaveable { mutableStateOf(false) }
+    val syncRunning = state.sync?.running
+    val latestSync by rememberUpdatedState(state.sync)
+    val wasRunning = remember { booleanArrayOf(false) }
+    LaunchedEffect(syncRunning) {
+        if (syncRunning == null) return@LaunchedEffect
+        val finished = wasRunning[0] && !syncRunning
+        wasRunning[0] = syncRunning
+        if (finished && checkRequested) {
+            // The error can arrive just after the running flag drops.
+            delay(SyncResultSettleMillis)
+            checkRequested = false
+            if (latestSync?.health == SyncHealth.Failed) {
+                haptics.reject()
+                say("Couldn't check for updates. Check your internet and try again.")
+            } else {
+                haptics.confirm()
+                say("Finished checking for updates.")
+            }
+        }
+    }
+    val checkForUpdates = {
+        checkRequested = true
+        if (!context.isOnline()) {
+            haptics.reject()
+            say("You're offline. We'll check when you're connected.")
+        }
+        onSyncNow()
+    }
+    LaunchedEffect(saveFailed) {
+        if (saveFailed) {
+            haptics.reject()
+            onSaveFailureShown()
+            say("Couldn't save the date. Try again.")
+        }
+    }
+
+    ScreenScaffold(title = "Settings", onBack = onBack, modifier = modifier, snackbarHostState = snackbar) {
         if (state.loading) {
             item(key = "loading", contentType = "loading") { SettingsSkeleton(Modifier.animateItem()) }
             return@ScreenScaffold
         }
 
-        sectionHeader("appearance", "Appearance")
-        item(key = "appearance", contentType = "card") { AppearanceCard(theme, Modifier.animateItem().gutter()) }
-
-        sectionHeader("privacy", "SMS and privacy")
-        item(key = "privacy", contentType = "card") { PrivacyCard(state.reviewCount, onOpenReview, Modifier.animateItem().gutter()) }
-
-        state.sync?.let { sync ->
-            sectionHeader("sync", "Data and sync")
-            item(key = "sync", contentType = "card") { SyncCard(sync, onSyncNow, Modifier.animateItem().gutter()) }
+        sectionHeader("privacy", "Your messages")
+        item(key = "privacy", contentType = "card") {
+            MessagesCard(state.reviewCount, state.access?.sms, onOpenReview, { openSettings(onOpenAppPermissions) }, Modifier.animateItem().gutter())
         }
 
-        sectionHeader("cards", "Cards")
+        sectionHeader("cards", "Bill dates")
         item(key = "cards", contentType = "card") {
             CardsCard(state.cycles, onEdit = { editingId = it.instrumentId.value }, Modifier.animateItem().gutter())
         }
 
-        sectionHeader("advanced", "Advanced")
-        item(key = "advanced", contentType = "advanced") {
-            AdvancedSection(state, onAdvanced, onRefreshLlm, Modifier.animateItem())
+        state.access?.let { access ->
+            sectionHeader("notifications", "Notifications")
+            item(key = "notifications", contentType = "card") {
+                NotificationsCard(access.notifications, { openSettings(onOpenNotifications) }, Modifier.animateItem().gutter())
+            }
         }
 
-        // Below the Advanced reveal: the reveal holds the scaffold's ListFold, so these follow its height exactly.
+        sectionHeader("appearance", "Appearance")
+        item(key = "appearance", contentType = "card") { AppearanceCard(theme, Modifier.animateItem().gutter()) }
+
         sectionHeader("about", "About")
         item(key = "about", contentType = "card") {
-            AboutCard(state.about, onLicences = { showLicences = true }, Modifier.animateItem().gutter())
+            AboutCard(
+                state.about, state.sync, checkForUpdates,
+                onLicences = { showLicences = true },
+                modifier = Modifier.animateItem().gutter(),
+                onVersionTap = onVersionTap?.let { tap -> { if (tap()) say("Diagnostics on") } },
+            )
+        }
+
+        if (state.showDiagnostics) {
+            gap("diagnostics", Spacing.xl)
+            item(key = "advanced", contentType = "advanced") {
+                AdvancedSection(state, onAdvanced, onRefreshLlm, Modifier.animateItem())
+            }
         }
     }
 
-    val editing = remember(editingId, state.cycles) { editingId?.let { id -> state.cycles.firstOrNull { it.instrumentId.value == id } } }
-    if (editing != null) {
-        CcBottomSheet(onDismiss = { editingId = null }) {
-            StatementDaySheet(
-                row = editing,
-                onSave = { day -> onOverride(editing.instrumentId, day); haptics.confirm(); editingId = null },
-                onUseEstimate = { onOverride(editing.instrumentId, null); haptics.confirm(); editingId = null },
-            )
+    // Both sheets stay composed and are opened by state, so they slide away after their own actions too.
+    CcBottomSheet(
+        item = editingId?.let { id -> state.cycles.firstOrNull { it.instrumentId.value == id } },
+        onDismiss = { editingId = null },
+    ) { row ->
+        val save: (Int?) -> Unit = { day ->
+            onOverride(row.instrumentId, day)
+            haptics.confirm()
+            editingId = null
         }
+        StatementDaySheet(row = row, onSave = save, onUseEstimate = { save(null) })
     }
-    if (showLicences) {
-        CcBottomSheet(onDismiss = { showLicences = false }) { LicencesSheet(SettingsPresenter.licences) }
-    }
+    CcBottomSheet(visible = showLicences, onDismiss = { showLicences = false }) { LicencesSheet(SettingsPresenter.licences) }
 }
 
 // ----- Groups ----------------------------------------------------------------------------------------------------------
@@ -195,91 +344,95 @@ private fun AppearanceCard(theme: ThemeController, modifier: Modifier = Modifier
             options = modes.map { if (it == ThemeMode.System) "System" else it.label },
             selectedIndex = modes.indexOf(theme.mode),
             onSelect = { theme.setMode(modes[it]) },
-            description = "Theme",
         )
-        ContentSwap(theme.mode, label = "themeCaption") { mode ->
-            Text(
-                SettingsPresenter.themeCaption(mode),
-                Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.bodySmall,
-                color = CcTheme.colors.inkFaint,
-            )
-        }
     }
 }
 
-/** What is waiting for review, and the on-device promise beneath it. */
+/** SMS access, messages the app could not read, and the promise about what leaves the phone. */
 @Composable
-private fun PrivacyCard(reviewCount: Int, onOpenReview: () -> Unit, modifier: Modifier = Modifier) {
+private fun MessagesCard(
+    reviewCount: Int,
+    sms: PhoneAccess.SmsAccess?,
+    onOpenReview: () -> Unit,
+    onOpenAppPermissions: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     CcCard(modifier, contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
+        if (sms != null) {
+            ListRow(
+                headline = "SMS access",
+                supporting = SettingsPresenter.smsAccessLine(sms),
+                leading = { IconTile(CcIcons.Message, tone = if (sms == PhoneAccess.SmsAccess.Off) Tone.Warning else Tone.Neutral) },
+                showChevron = true,
+                onClick = onOpenAppPermissions,
+                onClickLabel = "Open your phone's settings for this app",
+            )
+            Hairline(Modifier.padding(start = TileRowInset, end = Spacing.lg))
+        }
         ListRow(
-            headline = "Messages to review",
+            headline = "Messages we couldn't read",
             supporting = reviewSupporting(reviewCount),
-            leading = { IconTile(CcIcons.Review, tone = if (reviewCount > 0) Tone.Accent else Tone.Neutral) },
+            leading = { IconTile(CcIcons.Review) },
             showChevron = true,
             onClick = onOpenReview,
-            onClickLabel = "Open review",
+            onClickLabel = "See these messages",
         )
         Hairline(Modifier.padding(start = TileRowInset, end = Spacing.lg))
         NoteRow(
-            title = "Stays on this phone",
-            body = "Messages stay encrypted here. Only a scrubbed copy you have seen is ever sent.",
+            title = "Your messages stay on this phone",
+            body = "Unless you choose to send us a copy of one, with your personal details hidden.",
             leading = { IconTile(CcIcons.Lock) },
         )
     }
 }
 
-/** The count lives in the supporting line, so the headline keeps the full row width at large font scales. */
-internal fun reviewSupporting(count: Int): String = when (count) {
-    0 -> "Nothing waiting"
-    else -> "$count waiting for you"
+/** The count is only information: nothing breaks if the user never looks. */
+internal fun reviewSupporting(count: Int): String = if (count == 0) "None waiting" else "$count waiting"
+
+/** Whether the app may notify; the switch itself is in Android's settings. */
+@Composable
+private fun NotificationsCard(on: Boolean, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    CcCard(modifier, contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
+        ListRow(
+            headline = "New cards",
+            supporting = SettingsPresenter.notificationsLine(on),
+            leading = { IconTile(CcIcons.Cards) },
+            showChevron = true,
+            onClick = onOpen,
+            onClickLabel = "Open notification settings",
+        )
+    }
 }
 
 /**
- * Catalog and SMS-format sync. The status cross-fades when it changes (checking → up to date or failed), the action
- * cross-fades to its spinner while it runs, and the result lands with a confirm or reject haptic.
+ * One row that checks for new card details (names, benefits, lounges) and says when that was last done. It cross-fades
+ * when its words change and shows a spinner while it runs; the screen announces how a requested check ended.
  */
 @Composable
-private fun SyncCard(sync: SyncRow, onSyncNow: () -> Unit, modifier: Modifier = Modifier) {
+private fun UpdateRow(sync: SyncRow, onSyncNow: () -> Unit) {
     val haptics = rememberHaptics()
-    val wasRunning = remember { booleanArrayOf(sync.running) }
-    LaunchedEffect(sync.running, sync.health) {
-        if (wasRunning[0] && !sync.running) {
-            if (sync.health == SyncHealth.Failed) haptics.reject() else haptics.confirm()
-        }
-        wasRunning[0] = sync.running
-    }
-    CcCard(modifier, contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
-        // Swap on the whole row, and draw from the swapped value, so icon and words change together.
-        ContentSwap(sync.copy(running = false), label = "syncStatus") { shown ->
-            val (icon, tone) = when (shown.health) {
-                SyncHealth.UpToDate -> CcIcons.CheckCircle to Tone.Positive
-                SyncHealth.Checking -> CcIcons.Refresh to Tone.Accent
-                SyncHealth.Failed -> CcIcons.Alert to Tone.Negative
-                SyncHealth.NoCatalog -> CcIcons.Alert to Tone.Warning
-                SyncHealth.NeverChecked -> CcIcons.Info to Tone.Neutral
-            }
-            NoteRow(title = shown.headline, body = shown.detail, caption = shown.lastSync, leading = { IconTile(icon, tone = tone) })
-        }
-        Hairline(Modifier.padding(start = TileRowInset, end = Spacing.lg))
-        ContentSwap(sync.running to (sync.health == SyncHealth.Failed), label = "syncAction") { (running, failed) ->
-            ActionRow(
-                label = if (failed) "Try again" else "Check for updates",
-                icon = CcIcons.Refresh,
-                onClick = { haptics.tap(); onSyncNow() },
-                busy = running,
-                busyLabel = "Checking…",
-            )
-        }
+    val check = rememberSingleTap("sync") { haptics.tap(); onSyncNow() }
+    // Swap on the whole row, and draw from the swapped value, so icon, words and spinner change together.
+    ContentSwap(sync, label = "syncStatus") { shown ->
+        val tone = if (shown.health == SyncHealth.Failed || shown.health == SyncHealth.NoCatalog) Tone.Warning else Tone.Neutral
+        ListRow(
+            headline = shown.headline,
+            supporting = shown.detail,
+            leading = { IconTile(CcIcons.Refresh, tone = tone) },
+            showChevron = false,
+            onClick = check,
+            onClickLabel = "Check for updates",
+            loading = shown.running,
+        )
     }
 }
 
-/** Each credit card's statement day, in words; tap to set it. Estimates say so; confidence figures stay in Advanced. */
+/** Each credit card's bill date, in words; tap to set it. Estimates say so; confidence figures stay in diagnostics. */
 @Composable
 private fun CardsCard(cycles: List<CycleRow>, onEdit: (CycleRow) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier) {
         if (cycles.isEmpty()) {
-            InlineEmpty("Credit cards found in your SMS show here.")
+            InlineEmpty("Your credit cards show here once you add them or we find them in your bank SMS.")
             return@Column
         }
         CardGroup(cycles, dividerInset = GlyphRowInset) { c ->
@@ -290,11 +443,11 @@ private fun CardsCard(cycles: List<CycleRow>, onEdit: (CycleRow) -> Unit, modifi
                 leading = { CardGlyph(c.last4, c.instrumentId) },
                 showChevron = true,
                 onClick = { onEdit(c) },
-                onClickLabel = "Set statement day",
+                onClickLabel = "Set bill date",
             )
         }
         Text(
-            "From your bank SMS. Tap a card to set it.",
+            "Worked out from your bank SMS. Tap a card to correct it.",
             Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.sm),
             style = MaterialTheme.typography.bodySmall,
             color = CcTheme.colors.inkFaint,
@@ -303,7 +456,7 @@ private fun CardsCard(cycles: List<CycleRow>, onEdit: (CycleRow) -> Unit, modifi
 }
 
 /**
- * The Advanced disclosure and what it reveals. The body springs open ([AnimatedReveal]); opening also reopens the
+ * Diagnostics, in debug builds only: the disclosure and what it reveals. The body springs open ([AnimatedReveal]); opening also reopens the
  * screen's entrance burst, so the revealed sections rise in, staggered, and the confidence bars fill from empty.
  */
 @Composable
@@ -312,8 +465,8 @@ private fun AdvancedSection(state: SettingsUiState, onAdvanced: (Boolean) -> Uni
     Column(modifier.fillMaxWidth()) {
         CcCard(Modifier.gutter(), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
             DisclosureRow(
-                title = "Diagnostics",
-                supporting = "Cycle confidence, versions, on-device model",
+                label = "Diagnostics",
+                supporting = "Debug builds only",
                 expanded = state.showAdvanced,
                 onToggle = {
                     if (!state.showAdvanced) entrance?.reopen()
@@ -321,6 +474,8 @@ private fun AdvancedSection(state: SettingsUiState, onAdvanced: (Boolean) -> Uni
                 },
                 expandLabel = "Show diagnostics",
                 collapseLabel = "Hide diagnostics",
+                contentPadding = RowPadding,
+                shape = RectangleShape,
             )
         }
         AnimatedReveal(state.showAdvanced, joinEntrance = true) {
@@ -350,13 +505,13 @@ private fun ConfidenceSection(cycles: List<CycleRow>, modifier: Modifier = Modif
     Column(modifier) {
         SectionTitle("Billing-cycle confidence")
         Text(
-            "How sure the app is of each statement day.",
+            "How sure the app is of each bill date.",
             Modifier.gutter().padding(bottom = Spacing.md),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (cycles.isEmpty()) {
-            InlineEmpty("Appears after a statement SMS.", Modifier.gutter())
+            InlineEmpty("Appears after a bill SMS.", Modifier.gutter())
         } else {
             CardGroup(cycles, Modifier.gutter(), dividerInset = GlyphRowInset) { ConfidenceRow(it) }
         }
@@ -410,64 +565,38 @@ private fun LlmCard(llm: LlmRow, onRefresh: () -> Unit, modifier: Modifier = Mod
     }
 }
 
-/** App name and version, and the open-source licences of what the app bundles. */
+/** App name and version, the check for new card details, and the open-source licences. */
 @Composable
-private fun AboutCard(about: AboutRow, onLicences: () -> Unit, modifier: Modifier = Modifier) {
+private fun AboutCard(
+    about: AboutRow,
+    sync: SyncRow?,
+    onSyncNow: () -> Unit,
+    onLicences: () -> Unit,
+    modifier: Modifier = Modifier,
+    onVersionTap: (() -> Unit)? = null,
+) {
     CcCard(modifier, contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
         ListRow(
             headline = about.appName,
             supporting = about.version,
             // The brand mark (D79) in the leading tile's place, the same width so the text lines up.
             leading = { Box(Modifier.size(Sizes.leading), contentAlignment = Alignment.Center) { BrandMark(height = 22.dp) } },
+            showChevron = false,
+            onClick = onVersionTap,
         )
         Hairline(Modifier.padding(start = TileRowInset, end = Spacing.lg))
+        if (sync != null) {
+            UpdateRow(sync, onSyncNow)
+            Hairline(Modifier.padding(start = TileRowInset, end = Spacing.lg))
+        }
         ListRow(
             headline = "Open-source licences",
-            supporting = "Fonts bundled with the app",
+            supporting = "Fonts used in the app",
             leading = { IconTile(CcIcons.Info) },
             showChevron = true,
             onClick = onLicences,
             onClickLabel = "Show licences",
         )
-    }
-}
-
-/**
- * Shows or hides content in place. A chevron, not a switch: nothing about the app changes, only what is on screen.
- * The chevron turns on the standard curve with a toggle haptic; TalkBack hears "Expanded" or "Collapsed".
- */
-@Composable
-private fun DisclosureRow(
-    title: String,
-    supporting: String?,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    expandLabel: String,
-    collapseLabel: String,
-    modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = RowPadding,
-) {
-    val haptics = rememberHaptics()
-    val rotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = if (LocalReduceMotion.current) snap() else Motion.standard(Motion.MEDIUM),
-        label = "chevron",
-    )
-    Row(
-        modifier
-            .fillMaxWidth()
-            .clickable(onClickLabel = if (expanded) collapseLabel else expandLabel, role = Role.Button) { haptics.toggle(!expanded); onToggle() }
-            .semantics(mergeDescendants = true) { stateDescription = if (expanded) "Expanded" else "Collapsed" }
-            .heightIn(min = if (supporting == null) Sizes.rowMin else Sizes.rowTwoLine)
-            .padding(contentPadding),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            supporting?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-        Spacer(Modifier.width(Spacing.md))
-        Icon(CcIcons.ChevronDown, contentDescription = null, Modifier.size(20.dp).graphicsLayer { rotationZ = rotation }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -493,20 +622,20 @@ internal fun LicencesSheet(
     var open by rememberSaveable { mutableStateOf(initiallyOpen) }
     SheetContent(
         title = "Open-source licences",
-        supporting = "${SettingsPresenter.APP_NAME} bundles these fonts under the SIL Open Font License 1.1.",
+        supporting = "${SettingsPresenter.APP_NAME} uses these fonts under the SIL Open Font License 1.1.",
         modifier = modifier,
     ) {
         Column(Modifier.fillMaxWidth()) {
             licences.forEachIndexed { i, l ->
                 if (i > 0) Hairline()
                 DisclosureRow(
-                    title = l.name,
+                    label = l.name,
                     supporting = l.summary,
                     expanded = open == l.id,
                     onToggle = { open = if (open == l.id) null else l.id },
                     expandLabel = "Show the ${l.name} licence",
                     collapseLabel = "Hide the ${l.name} licence",
-                    contentPadding = PaddingValues(vertical = Spacing.md),
+                    contentPadding = PaddingValues(horizontal = Spacing.sm, vertical = Spacing.md),
                 )
                 AnimatedReveal(open == l.id) { LicenceText(l.assetPath, read) }
             }
@@ -516,7 +645,7 @@ internal fun LicencesSheet(
 
 @Composable
 private fun LicenceText(path: String, read: suspend (String) -> String) {
-    val text by produceState<String?>(null, path) { value = runCatching { read(path) }.getOrElse { "The licence text could not be read." } }
+    val text by produceState<String?>(null, path) { value = runCatching { read(path) }.getOrElse { "Couldn't open this licence." } }
     Box(
         Modifier.fillMaxWidth().padding(bottom = Spacing.md)
             .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(Radii.md))
@@ -532,38 +661,53 @@ private fun LicenceText(path: String, read: suspend (String) -> String) {
     }
 }
 
-/** The override editor, in a bottom sheet. Blank means "use the estimate". */
+/** Sets a card's bill date, in a bottom sheet. Going back to the estimate is its own button, never a blank field. */
 @Composable
 internal fun StatementDaySheet(row: CycleRow, onSave: (Int?) -> Unit, onUseEstimate: () -> Unit, modifier: Modifier = Modifier) {
     var text by rememberSaveable(row.instrumentId.value) { mutableStateOf(row.overrideDay?.toString().orEmpty()) }
     val parsed = remember(text) { parseOverride(text) }
+    val day = parsed.getOrNull()
+    // The sheet has one field: focus it once the sheet has arrived (not when drawn in place for previews).
+    val focus = remember { FocusRequester() }
+    val modal = LocalSheetClose.current != null
+    LaunchedEffect(modal) {
+        if (modal) {
+            delay(Motion.LONG.toLong())
+            focus.requestFocus()
+        }
+    }
     SheetContent(
-        title = "Statement day",
-        supporting = "The day of the month your ${row.cardName} statement is generated. Months shorter than this use their last day.",
+        title = "What day does this bill arrive?",
+        supporting = row.cardName,
         modifier = modifier,
         actions = {
-            PrimaryButton("Save", onClick = { onSave(parsed.getOrNull()) }, Modifier.fillMaxWidth(), enabled = parsed.isSuccess)
-            if (row.overrideDay != null) SecondaryButton("Use the estimate instead", onUseEstimate, Modifier.fillMaxWidth())
+            PrimaryButton("Save", onClick = { onSave(day) }, Modifier.fillMaxWidth(), enabled = day != null)
+            if (row.overrideDay != null) SecondaryButton("Go back to our estimate", onUseEstimate, Modifier.fillMaxWidth())
         },
     ) {
         if (row.confidenceLevel != ConfidenceLevel.NoData && row.overrideDay == null) {
-            KeyValueRow("Current estimate", "${row.statementDayShort} · ${row.confidence} sure")
+            KeyValueRow("Our estimate", row.statementDayShort)
         }
         OutlinedTextField(
             value = text,
             onValueChange = { text = it.filter(Char::isDigit).take(2) },
             singleLine = true,
-            label = { Text("Day of month") },
+            label = { Text("Date of the month") },
             placeholder = { Text("1 to 31") },
             isError = parsed.isFailure,
             supportingText = {
-                Text(parsed.exceptionOrNull()?.message ?: if (row.overrideDay == null) "Leave blank to keep the estimate." else "Leave blank to go back to the estimate.")
+                val hint = parsed.exceptionOrNull()?.message ?: when {
+                    day != null && day > 28 -> "In shorter months we use the last day."
+                    row.confidenceLevel == ConfidenceLevel.NoData -> "You'll find it on your last bill."
+                    else -> null
+                }
+                hint?.let { Text(it) }
             },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { if (parsed.isSuccess) onSave(parsed.getOrNull()) }),
+            keyboardActions = KeyboardActions(onDone = { if (day != null) onSave(day) }),
             shape = MaterialTheme.shapes.medium,
             textStyle = CcTheme.numbers.row,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
     }
 }
@@ -575,20 +719,20 @@ private fun SettingsSkeleton(modifier: Modifier = Modifier) {
         modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading settings" },
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        SkeletonLine(0.3f, Modifier.gutter().padding(top = Spacing.xl), height = 12.dp)
-        CcCard(Modifier.gutter()) {
-            SkeletonLine(0.25f, height = 14.dp)
-            Box(Modifier.fillMaxWidth().heightIn(min = Sizes.touch).skeleton(ControlShape))
-        }
         SkeletonLine(0.36f, Modifier.gutter().padding(top = Spacing.xl), height = 12.dp)
         CcCard(Modifier.gutter(), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
-            SkeletonSettingRow(0.5f, 0.3f)
-            SkeletonSettingRow(0.4f, 0.8f)
+            SkeletonSettingRow(0.35f, 0.7f)
+            SkeletonSettingRow(0.55f, 0.35f)
+            SkeletonSettingRow(0.6f, 0.9f)
         }
         SkeletonLine(0.3f, Modifier.gutter().padding(top = Spacing.xl), height = 12.dp)
         CcCard(Modifier.gutter(), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
-            SkeletonSettingRow(0.35f, 0.45f)
-            SkeletonSettingRow(0.45f, null)
+            SkeletonSettingRow(0.5f, 0.45f)
+            SkeletonSettingRow(0.45f, 0.45f)
+        }
+        SkeletonLine(0.3f, Modifier.gutter().padding(top = Spacing.xl), height = 12.dp)
+        CcCard(Modifier.gutter(), contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
+            SkeletonSettingRow(0.25f, 0.6f)
         }
     }
 }

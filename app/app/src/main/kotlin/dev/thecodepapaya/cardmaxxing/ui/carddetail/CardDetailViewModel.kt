@@ -3,7 +3,6 @@ package dev.thecodepapaya.cardmaxxing.ui.carddetail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.thecodepapaya.cardmaxxing.ui.common.attempt
-import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
@@ -14,7 +13,9 @@ import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,7 +30,10 @@ import kotlinx.coroutines.launch
 class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId) : ViewModel() {
     private val s = env.source
 
-    private val message = MutableStateFlow<String?>(null)
+    private val message = MutableStateFlow<Message?>(null)
+    private var messageCount = 0
+    /** Benefit kinds whose use is being saved; further taps on one are ignored until it is done. */
+    private val logging = MutableStateFlow(emptySet<BenefitType>())
     private val attempts = MutableStateFlow(0)
 
     private fun content(): Flow<CardDetailUiState> = combine(
@@ -61,20 +65,55 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
                 }
         },
         message,
-    ) { st, m -> st.copy(message = m) }
+        logging,
+    ) { st, m, busy -> st.copy(message = m?.text, messageId = m?.id ?: 0, messageFailed = m?.failed == true, loggingUse = busy) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CardDetailUiState(id = instrumentId))
 
     /** Reads the card's data again after a failure. */
     fun retry() { attempts.value++ }
 
+    /** One tap records one visit: taps while it is being saved, and just after, do nothing. */
     fun logUse(type: BenefitType) {
+        if (type in logging.value) return
+        logging.value += type
+        val name = state.value.name
         viewModelScope.launch {
-            message.value = attempt { s.logBenefitUse(instrumentId, type, env.now()) }.fold(
-                { "Logged a ${Format.benefitType(type).lowercase()} visit" },
-                { "Could not log the visit; try again" },
+            attempt { s.logBenefitUse(instrumentId, type, env.now()) }.fold(
+                { say("Marked one lounge visit as used" + if (name.isEmpty()) "" else " on $name") },
+                { say("Couldn't save that. Please try again.", failed = true) },
             )
+            // The write takes a few milliseconds, less than the gap between the taps of a double tap.
+            delay(TAP_GUARD_MS)
+            logging.value -= type
+        }
+    }
+
+    /** The user said which card this is. */
+    fun choose(productId: String) = save { s.mapInstrument(instrumentId, productId) }
+
+    /** The day of the month this card's bill comes; null goes back to the estimate. */
+    fun setBillDay(day: Int?) = save { s.setStatementDayOverride(instrumentId, day) }
+
+    /** "Not my card": it moves to the hidden cards. */
+    fun hide() = save { s.archiveInstrument(instrumentId, true) }
+
+    /** In the app's scope: a choice made in a sheet is saved as the screen is left, when viewModelScope is going or gone. */
+    private fun save(write: suspend () -> Unit) {
+        env.appScope.launch(Dispatchers.Main.immediate) {
+            attempt { write() }.onFailure { say("Couldn't save that. Please try again.", failed = true) }
         }
     }
 
     fun messageShown() { message.value = null }
+
+    /** Each message has its own id, so the same words twice in a row are shown twice. */
+    private fun say(text: String, failed: Boolean = false) {
+        message.value = Message(++messageCount, text, failed)
+    }
+
+    private data class Message(val id: Int, val text: String, val failed: Boolean)
+
+    private companion object {
+        const val TAP_GUARD_MS = 1_000L
+    }
 }

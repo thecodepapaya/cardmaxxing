@@ -64,6 +64,8 @@ data class DueRow(
     val amount: String?,
     val minimumDue: String?,
     val predicted: Boolean,
+    /** At least the minimum has been paid, so there is no minimum left to ask for ([minimumDue] is null then). */
+    val minimumPaid: Boolean = false,
 )
 
 /**
@@ -84,6 +86,8 @@ fun upcomingDues(
         val estimate = Bills.effectiveEstimate(i, cycleBy[i.id], names.issuer(i.issuerId)?.typicalGraceDays)
         val d = Bills.currentDue(i, events, estimate, today) ?: return@mapNotNull null
         val predicted = d.status == DueStatus.PREDICTED
+        val minimum = d.minimumDue
+        val minimumPaid = d.status == DueStatus.MINIMUM_PAID || (!predicted && minimum != null && minimum.value > 0 && d.paid.value >= minimum.value)
         DueRow(
             instrumentId = i.id,
             instrumentName = names.of(i),
@@ -91,8 +95,9 @@ fun upcomingDues(
             dueDateText = Format.date(d.dueDate, today),
             whenText = Format.dueIn(d.dueDate, today),
             amount = Bills.remaining(d)?.takeIf { !predicted || it.value > 0 }?.let(Format::money),
-            minimumDue = if (predicted) null else d.minimumDue?.let(Format::money),
+            minimumDue = if (predicted || minimumPaid) null else minimum?.let(Format::money),
             predicted = predicted,
+            minimumPaid = minimumPaid,
         )
     }.filter { !it.dueDate.isAfter(today.plusDays(horizonDays)) }.sortedBy { it.dueDate }
 }

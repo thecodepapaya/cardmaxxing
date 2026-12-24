@@ -7,9 +7,12 @@ import dev.thecodepapaya.cardmaxxing.ui.preview.ReviewFakeData
 import dev.thecodepapaya.cardmaxxing.ui.source.ReviewEntry
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
 import dev.thecodepapaya.cardmaxxing.ui.source.UiSource
+import dev.thecodepapaya.cardmaxxing.ui.source.UploadResult
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.ports.ScrubResult
 import java.time.Clock
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -45,47 +48,63 @@ class ReviewScreenLogicTest {
 
     private fun env(source: UiSource) = UiEnv(source, Clock.fixed(FakeData.NOW, ZoneOffset.UTC))
 
-    @Test fun rowsCarryStatusMetaAndAttempts() {
+    private val allText: (ReviewRow) -> String = { listOfNotNull(it.headline, it.meta, it.note).joinToString(" ") }
+
+    @Test fun rowsSayWhatTheMessageIsAndNeverWhyItFailed() {
         val rows = ReviewPresenter.build(ReviewFakeData.queue, FakeData.TODAY).associateBy { it.id.value }
         val r1 = rows.getValue("r1")
         assertEquals("NWBANK", r1.senderName)
-        assertEquals("Needs your OK", r1.status)
-        assertEquals(Tone.Accent, r1.statusTone)
         assertTrue(r1.meta.startsWith("NWBANK · "))
-        assertEquals(r1.reason, r1.detail) // never tried: no count
-        // Only messages waiting on the user's OK are accented; nothing on this screen is a warning.
-        assertEquals(Tone.Neutral, rows.getValue("r2").statusTone) // unknown card: nothing to do from here
-        assertEquals(Tone.Neutral, rows.getValue("r3").statusTone) // server unreachable: retried by the app
-        assertEquals(Tone.Neutral, rows.getValue("r5").statusTone) // template did not fit
-        assertTrue(rows.values.none { it.statusTone == Tone.Warning || it.statusTone == Tone.Negative })
-        assertTrue(rows.getValue("r3").detail.endsWith("tried 2 times"))
-        assertTrue(rows.getValue("r2").detail.endsWith("tried once"))
-        assertFalse(rows.getValue("r5").canSend) // the server's template did not fit: sending again would not help
+        assertEquals("Looks like a payment you made", rows.getValue("r3").headline)
+        assertEquals("Looks like a refund", rows.getValue("r4").headline)
+        assertEquals("Looks like a card statement", rows.getValue("r5").headline)
+        assertEquals("Message from your bank", ReviewPresenter.headline(null))
+        // The one note there is helps the user place the message.
+        assertEquals("We couldn't tell which card or account this is for.", rows.getValue("r2").note)
+        assertTrue(rows.filterKeys { it != "r2" }.values.all { it.note == null })
+        val internals = Regex("template|server|scrub|tried|queue|parse|format", RegexOption.IGNORE_CASE)
+        rows.values.forEach { assertFalse(allText(it), internals.containsMatchIn(allText(it))) }
+        assertFalse(rows.getValue("r5").canSend) // already tried: sending again would not help
     }
 
-    @Test fun sendLabelNeverContradictsTheStatus() {
-        val rows = ReviewPresenter.build(ReviewFakeData.queue, FakeData.TODAY).associateBy { it.id.value }
-        assertEquals("Check and send", rows.getValue("r1").sendLabel)
-        assertEquals("Try again now", rows.getValue("r3").sendLabel)
-        assertEquals("Send anyway", rows.getValue("r4").sendLabel) // "You chose not to send it"
-        assertEquals(Tone.Accent, ReviewPresenter.status(dev.thecodepapaya.cardmaxxing.core.model.ReviewReason.LLM_GUARD_REJECTED).second)
-    }
-
-    @Test fun summarySplitsReadyFromOthers() {
+    @Test fun messagesSplitIntoThoseACopyCouldHelpAndTheRest() {
         val state = ReviewUiState(loading = false, items = ReviewPresenter.build(ReviewFakeData.queue, FakeData.TODAY))
-        assertEquals("5 messages · 3 ready to send", state.summary)
-        assertEquals(3, state.sendable.size)
+        assertEquals(listOf("r1", "r3"), state.sendable.map { it.id.value })
         assertEquals(2, state.others.size)
-        assertNull(ReviewUiState(loading = false).summary)
-        val onlyOther = ReviewPresenter.build(FakeData.review.drop(1), FakeData.TODAY)
-        assertEquals("1 message · all stay on this phone", ReviewPresenter.summary(onlyOther))
+        // The user already said no to r4: it is kept apart, and can still be sent.
+        assertEquals(listOf("r4"), state.declined.map { it.id.value })
+        assertTrue(state.declined.single().canSend)
+        assertEquals(state.items.size, state.sendable.size + state.others.size + state.declined.size)
     }
 
-    @Test fun previewLegendCountsReplacements() {
-        val id = RawSmsId("r1")
-        assertTrue(ScrubPreview(id, "", "", 0, false).replacedSummary.startsWith("Nothing was replaced"))
-        assertTrue(ScrubPreview(id, "", "", 1, false).replacedSummary.startsWith("1 detail replaced"))
-        assertTrue(ScrubPreview(id, "", "", 5, false).replacedSummary.startsWith("5 details replaced"))
+    @Test fun theSheetShowsWordsInPlaceOfWhatWasHidden() {
+        val p = ScrubPreview(RawSmsId("r1"), "", ReviewFakeData.SCRUBBED, 5, false, senderName = "NWBANK")
+        assertEquals(listOf("amount", "card number", "shop or person", "date", "balance"), p.parts.filter { it.hidden }.map { it.text })
+        assertEquals(
+            "Txn of INR amount on NWB card XXcard number at shop or person on date. Avl lmt INR balance",
+            p.parts.joinToString("") { it.text },
+        )
+        assertEquals(ReviewFakeData.SCRUBBED, p.text) // what is sent stays exactly as it was
+        assertEquals("5 details hidden.", p.replacedSummary)
+        assertEquals("5 hidden", p.replacedChip)
+        assertEquals("We'd also see it came from NWBANK, and what kind of message it is.", p.alsoSent)
+        assertEquals("We'd also see who sent it, and what kind of message it is.", p.copy(senderName = "").alsoSent)
+        assertTrue(p.supporting.contains("Check your name isn't there"))
+        // Braces around anything else are ordinary text.
+        assertEquals(
+            listOf(CopyPart("INR ", false), CopyPart("amount", true), CopyPart(" {FOO}", false)),
+            ReviewPresenter.copyParts("INR {AMT} {FOO}"),
+        )
+    }
+
+    @Test fun nothingHiddenAsksTheUserToCheck() {
+        val p = ScrubPreview(RawSmsId("r1"), "", "Hello", 0, false)
+        assertEquals(listOf(CopyPart("Hello", false)), p.parts)
+        assertEquals("Nothing was hidden.", p.replacedSummary)
+        assertEquals("Nothing hidden", p.replacedChip)
+        assertTrue(p.supporting.contains("check it first"))
+        assertEquals("1 detail hidden.", p.copy(placeholders = 1).replacedSummary)
+        assertTrue(p.copy(unsafe = true).supporting.contains("we won't send it"))
     }
 
     @Test fun preparingFlagCoversOnlyTheScrub() = runTest(dispatcher) {
@@ -119,15 +138,78 @@ class ReviewScreenLogicTest {
         assertFalse(ReviewPresenter.sendFailed.sent)
     }
 
-    @Test fun heroCountsWhatWaitsForTheOwner() {
-        val full = ReviewUiState(loading = false, items = ReviewPresenter.build(ReviewFakeData.queue, FakeData.TODAY))
-        assertEquals("3", full.heroCount)
-        assertEquals("Waiting for your OK", full.heroLabel)
-        val onlyOther = ReviewPresenter.build(FakeData.review.drop(1), FakeData.TODAY)
-        assertEquals("1", ReviewPresenter.heroCount(onlyOther))
-        assertEquals("Message kept on this phone", ReviewPresenter.heroLabel(onlyOther))
-        assertEquals("5 replaced", ScrubPreview(RawSmsId("r1"), "", "", 5, false).replacedChip)
-        assertEquals("Blocked", ScrubPreview(RawSmsId("r1"), "", "", 5, true).replacedChip)
+    /** A refusal or a busy server also counts as "unavailable", after the copy arrived: never claim nothing was sent. */
+    @Test fun aMissingAnswerNeverClaimsNothingWasSent() {
+        val down = ReviewPresenter.outcome(dev.thecodepapaya.cardmaxxing.ui.source.UploadResult.BACKEND_UNAVAILABLE)
+        val settled = ReviewPresenter.outcome(UploadResult.SETTLED_MEANWHILE)
+        assertTrue(settled.body.contains("may already have been sent"))
+        listOf(down, settled, ReviewPresenter.sendFailed).forEach { assertFalse(Regex("(?i)nothing was sent|not sent|nothing to send").containsMatchIn(it.title + it.body)) }
+    }
+
+    @Test fun onlyWhatHappenedIsClaimed() {
+        val learned = ReviewPresenter.outcome(UploadResult.PARSED)
+        assertTrue(learned.body.contains("Messages like this one"))
+        val byPhone = ReviewPresenter.outcome(UploadResult.PARSED_ON_PHONE)
+        assertFalse(byPhone.body.contains("Messages like this one"))
+        assertTrue(byPhone.body.contains("didn't send"))
+    }
+
+    /** The rules are the shared ones, so Send is never offered for a copy the pipeline would refuse (finding 3). */
+    @Test fun aCopyWithALinkAUpiIdOrAnAmountCannotBeSent() = runTest(dispatcher) {
+        listOf("See https://example.com/a", "Paid to someone@okbank", "Rs 50 debited", "ref 600112345678").forEach { text ->
+            assertFalse(text, ReviewPresenter.isUploadSafe(text))
+            val source = FakeUiSource().apply { scrub = ScrubResult(text, emptyList()) }
+            val vm = ReviewViewModel(env(source))
+            collect(vm.state)
+            vm.openPreview(RawSmsId("r1"))
+            val p = vm.state.value.preview!!
+            assertTrue(text, p.unsafe)
+            assertEquals("We couldn't hide everything personal in this one, so we won't send it.", p.supporting)
+            vm.approve()
+            assertFalse(text, source.actions.any { it.startsWith("approve") })
+        }
+    }
+
+    @Test fun theTextOnScreenGoesWithTheApprovalAndAChangedMessageAsksForAnotherLook() = runTest(dispatcher) {
+        val source = FakeUiSource().apply { approveResult = UploadResult.CHANGED }
+        val vm = ReviewViewModel(env(source))
+        collect(vm.state)
+        vm.openPreview(RawSmsId("r1"))
+        val shown = vm.state.value.preview!!.text
+        vm.approve()
+        assertEquals(shown, source.approvedText)
+        val outcome = vm.state.value.outcome!!
+        assertFalse(outcome.sent)
+        assertEquals("This message changed", outcome.title)
+        assertEquals("Have another look before sending.", outcome.body)
+        vm.approve() // the approval was used up: only a new preview can send
+        assertEquals(1, source.actions.count { it.startsWith("approve") })
+    }
+
+    @Test fun aMessageBeingReadAsksToTryAgainInAMoment() {
+        val busy = ReviewPresenter.outcome(UploadResult.BUSY)
+        assertEquals("Still reading this one", busy.title)
+        assertEquals("Try again in a moment.", busy.body)
+        assertFalse(busy.sent)
+        assertEquals("nothing went wrong", Tone.Neutral, busy.tone)
+    }
+
+    @Test fun sendIsIgnoredWhileNotNowIsBeingSaved() = runTest(dispatcher) {
+        val fake = FakeUiSource()
+        val saved = CompletableDeferred<Unit>()
+        val source = object : UiSource by fake {
+            override suspend fun declineUpload(id: RawSmsId) { saved.await(); fake.declineUpload(id) }
+        }
+        val vm = ReviewViewModel(env(source))
+        collect(vm.state)
+        vm.openPreview(RawSmsId("r1"))
+        vm.decline()
+        vm.approve()
+        assertFalse(vm.state.value.sending)
+        saved.complete(Unit)
+        assertNull(vm.state.value.preview)
+        assertFalse(fake.actions.any { it.startsWith("approve") })
+        assertEquals("decline r1", fake.actions.last())
     }
 
     @Test fun dismissConfirmsWithASnackbar() = runTest(dispatcher) {
@@ -135,7 +217,7 @@ class ReviewScreenLogicTest {
         val vm = ReviewViewModel(env(source))
         collect(vm.state)
         vm.dismiss(RawSmsId("r2"))
-        assertEquals("Dismissed. The message stays stored on this phone", vm.state.value.message)
+        assertEquals("Skipped. This message won't be counted.", vm.state.value.message)
         assertFalse(vm.state.value.messageFailed)
         assertEquals(listOf(RawSmsId("r1")), vm.state.value.items.map { it.id })
     }

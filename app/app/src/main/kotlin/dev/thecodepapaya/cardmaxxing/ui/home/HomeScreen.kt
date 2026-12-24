@@ -1,35 +1,30 @@
 package dev.thecodepapaya.cardmaxxing.ui.home
 
 import dev.thecodepapaya.cardmaxxing.theme.TileShape
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -37,51 +32,50 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.shell.LocalShellNavigator
+import dev.thecodepapaya.cardmaxxing.shell.TopLevelDestination
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
 import dev.thecodepapaya.cardmaxxing.theme.Motion
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
-import dev.thecodepapaya.cardmaxxing.ui.carddetail.BenefitRowCard
 import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedCount
 import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedReveal
-import dev.thecodepapaya.cardmaxxing.ui.design.BalanceLine
 import dev.thecodepapaya.cardmaxxing.ui.design.Banner
 import dev.thecodepapaya.cardmaxxing.ui.design.CardGlyph
 import dev.thecodepapaya.cardmaxxing.ui.design.CardGlyphRow
 import dev.thecodepapaya.cardmaxxing.ui.design.CcCard
+import dev.thecodepapaya.cardmaxxing.ui.design.DisclosureRow
+import androidx.compose.ui.graphics.RectangleShape
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
 import dev.thecodepapaya.cardmaxxing.ui.design.DueLine
 import dev.thecodepapaya.cardmaxxing.ui.design.EmptyState
 import dev.thecodepapaya.cardmaxxing.ui.design.ErrorState
 import dev.thecodepapaya.cardmaxxing.ui.design.GlyphFace
 import dev.thecodepapaya.cardmaxxing.ui.design.GlyphRowInset
-import dev.thecodepapaya.cardmaxxing.ui.design.GroupPosition
-import dev.thecodepapaya.cardmaxxing.ui.design.SectionTitle
-import dev.thecodepapaya.cardmaxxing.ui.design.groupSlice
 import dev.thecodepapaya.cardmaxxing.ui.design.Hairline
 import dev.thecodepapaya.cardmaxxing.ui.design.IconTile
+import dev.thecodepapaya.cardmaxxing.ui.design.IconAction
 import dev.thecodepapaya.cardmaxxing.ui.design.InlineEmpty
 import dev.thecodepapaya.cardmaxxing.ui.design.ListRow
 import dev.thecodepapaya.cardmaxxing.ui.design.MoneyHeadline
-import dev.thecodepapaya.cardmaxxing.ui.design.HeroLabel
+import dev.thecodepapaya.cardmaxxing.ui.design.ProgressBar
 import dev.thecodepapaya.cardmaxxing.ui.design.LevelMeter
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenScaffold
+import dev.thecodepapaya.cardmaxxing.ui.design.WorkingBar
 import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonLine
 import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonRow
 import dev.thecodepapaya.cardmaxxing.ui.design.TextAction
@@ -92,109 +86,272 @@ import dev.thecodepapaya.cardmaxxing.ui.design.groupedItems
 import dev.thecodepapaya.cardmaxxing.ui.design.gutter
 import dev.thecodepapaya.cardmaxxing.ui.design.icon
 import dev.thecodepapaya.cardmaxxing.ui.design.raisedSurface
-import dev.thecodepapaya.cardmaxxing.ui.design.rememberHaptics
 import dev.thecodepapaya.cardmaxxing.ui.design.sectionHeader
 import dev.thecodepapaya.cardmaxxing.ui.design.skeleton
+import dev.thecodepapaya.cardmaxxing.ui.common.rememberSmsAccess
+import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
 import dev.thecodepapaya.cardmaxxing.ui.source.envFactory
 
+/**
+ * Home with its data and the SMS access check. Access can be turned off (or never given), and then nothing new can
+ * arrive, so Home says so and asks for it here ([rememberSmsAccess]). [onOpenReview] opens the messages behind "2
+ * messages not counted"; without one the shell's own screen for them opens.
+ */
 @Composable
 fun HomeRoute(
     onOpenCard: (InstrumentId) -> Unit,
     onOpenCards: () -> Unit,
-    onOpenReview: () -> Unit,
     onOpenBenefits: () -> Unit,
+    onOpenSpend: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onAddCard: () -> Unit = onOpenCards,
+    onOpenReview: (() -> Unit)? = null,
 ) {
     val env = LocalUiEnv.current
+    val nav = LocalShellNavigator.current
     val vm: HomeViewModel = viewModel(factory = envFactory(env) { HomeViewModel(it) })
     val state by vm.state.collectAsStateWithLifecycle()
-    HomeScreen(state, onOpenCard, onOpenCards, onOpenReview, onOpenBenefits, onRetry = vm::retry)
+    val sms = rememberSmsAccess(vm::smsAllowed)
+    HomeScreen(
+        state = state,
+        onOpenCard = onOpenCard,
+        onOpenCards = onOpenCards,
+        onOpenBenefits = onOpenBenefits,
+        onOpenSpend = onOpenSpend,
+        onOpenSettings = onOpenSettings,
+        onRetry = vm::retry,
+        smsOff = sms.off,
+        onTurnOnSms = sms.turnOn,
+        onAddCard = onAddCard,
+        onOpenReview = onOpenReview ?: { nav.openTab(TopLevelDestination.REVIEW) },
+    )
 }
 
+/** Bills shown before "See all". */
+private const val BILLS_PREVIEW = 3
+
 /**
- * The dashboard. Reading order: money first (what the card bills add up to, as the screen's one hero figure on the
- * canvas, then each bill), then what can be used now (the headline benefit count, with the cards behind it one tap
- * away), what needs the user, what spend would unlock next, then balances with their provenance. The first screenful
- * is the hero, the bills and the benefit headline; detail is below it or folded. Loading, empty, error and "catalog
- * not downloaded yet" are designed states of the same scaffold, so the title never jumps.
+ * The three answers people open the app for, in order: what they have spent this month (the one hero), which card bills
+ * are due and when, and what their cards give them right now. Below them at most one thing only the user can supply, and
+ * one benefit that is almost unlocked. A bill the app only expects follows the ones the bank has stated, as an estimate, and is
+ * never added to them. With SMS access off and no spending ever seen there is no money to lead with, so the benefits of
+ * the cards added by hand come first. Settings opens from the top bar; its dot says some bank messages could not be read. Loading, empty, error and
+ * "card details not here yet" are states of the same scaffold, so the title never jumps.
  *
- * [benefitsExpanded] is only the starting state of the benefit headline's "By card" breakdown (screenshots).
+ * [benefitsExpanded] is only the starting state of the "Which cards" breakdown (screenshots).
  */
 @Composable
 fun HomeScreen(
     state: HomeUiState,
     onOpenCard: (InstrumentId) -> Unit = {},
     onOpenCards: () -> Unit = {},
-    onOpenReview: () -> Unit = {},
     onOpenBenefits: () -> Unit = {},
+    onOpenSpend: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     onRetry: () -> Unit = {},
+    smsOff: Boolean = false,
+    onTurnOnSms: () -> Unit = {},
+    onAddCard: () -> Unit = {},
+    onOpenReview: () -> Unit = {},
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     benefitsExpanded: Boolean = false,
 ) {
     var expanded by rememberSaveable { mutableStateOf(benefitsExpanded) }
-    ScreenScaffold(title = "Home", subtitle = state.dateLine.ifEmpty { null }, modifier = modifier, listState = listState) {
+    var allBills by rememberSaveable { mutableStateOf(false) }
+    ScreenScaffold(
+        title = "Home",
+        subtitle = state.dateLine.ifEmpty { null },
+        modifier = modifier,
+        actions = { SettingsAction(state.reviewCount, onOpenSettings) },
+        listState = listState,
+    ) {
         when {
             state.loading -> item(key = "loading", contentType = "loading") { HomeSkeleton(Modifier.animateItem()) }
             state.error != null -> item(key = "error", contentType = "error") {
                 ErrorState(
-                    title = "Couldn't load your dashboard",
+                    title = "Couldn't load this page",
                     body = state.error,
                     onRetry = onRetry,
-                    modifier = Modifier.animateItem(),
-                )
-            }
-            !state.hasInstruments -> item(key = "empty", contentType = "empty") {
-                EmptyState(
-                    title = "Your dashboard fills in from bank SMS",
-                    body = "Cards appear as their SMS arrive. Pick yours to see\u00A0benefits.",
-                    actionLabel = "Add your cards",
-                    onAction = onOpenCards,
                     modifier = Modifier.animateItem().padding(top = Spacing.xxl),
                 )
             }
-            else -> populated(state, expanded, { expanded = it }, onOpenCard, onOpenCards, onOpenReview, onOpenBenefits)
+            !state.hasInstruments -> item(key = "empty", contentType = "empty") {
+                HomeEmpty(state.readingMessages, smsOff, onTurnOnSms, onAddCard, Modifier.animateItem().padding(top = Spacing.xxl))
+            }
+            smsOff && !state.hasActivity && state.hasCards -> {
+                benefits(state, expanded, { expanded = it }, onOpenCard, onOpenCards, onOpenBenefits)
+                smsOffNote(onTurnOnSms)
+                if (state.dues.isNotEmpty()) bills(state, smsOff, allBills, { allBills = !allBills }, onOpenCard)
+                nextSteps(state, onOpenCard, onOpenCards, onOpenSettings)
+            }
+            else -> {
+                spent(state, onOpenSpend, onOpenReview)
+                if (smsOff) smsOffNote(onTurnOnSms)
+                if (state.hasCreditCards) bills(state, smsOff, allBills, { allBills = !allBills }, onOpenCard)
+                if (state.hasCards) benefits(state, expanded, { expanded = it }, onOpenCard, onOpenCards, onOpenBenefits)
+                nextSteps(state, onOpenCard, onOpenCards, onOpenSettings)
+            }
         }
     }
 }
 
-private fun LazyListScope.populated(
+/** Settings, with a quiet dot while bank messages the user could help with are waiting (they are listed in Settings). */
+@Composable
+private fun SettingsAction(unread: Int, onOpenSettings: () -> Unit) {
+    val description = when {
+        unread <= 0 -> "Settings"
+        unread == 1 -> "Settings, 1 bank message we couldn't read"
+        else -> "Settings, $unread bank messages we couldn't read"
+    }
+    IconAction(
+        CcIcons.Settings,
+        description,
+        onOpenSettings,
+        badge = if (unread > 0) {
+            {
+                // Touching the glyph's own corner, not floating in the corner of the 48dp target.
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(Spacing.md + Spacing.xxs).size(Spacing.sm)
+                        .clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                )
+            }
+        } else null,
+    )
+}
+
+/** Nothing found yet: what will show here, and what the user can do about it. */
+@Composable
+private fun HomeEmpty(reading: Boolean, smsOff: Boolean, onTurnOnSms: () -> Unit, onAddCard: () -> Unit, modifier: Modifier = Modifier) {
+    when {
+        smsOff -> Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            EmptyState(
+                title = "See what you spend, owe and\u00A0get",
+                body = "Allow SMS access and your bank's texts fill this\u00A0in.",
+                actionLabel = "Turn on SMS access",
+                onAction = onTurnOnSms,
+            )
+            // Pulled up into the empty state's own bottom padding, so the two actions read as a pair.
+            TextAction("Add a card", onAddCard, Modifier.offset(y = -Spacing.xl), tone = Tone.Neutral)
+        }
+        reading -> Column(modifier.fillMaxWidth()) {
+            EmptyState(
+                title = "Finding your cards",
+                body = "We're reading your bank messages. Your cards and spends will show\u00A0here.",
+            )
+            WorkingBar(Modifier.padding(horizontal = Spacing.xxl))
+        }
+        else -> EmptyState(
+            title = "No cards found yet",
+            body = "Your spends and bills will show here when your bank texts\u00A0you.",
+            actionLabel = "Add a card",
+            onAction = onAddCard,
+            modifier = modifier,
+        )
+    }
+}
+
+// ----- Spent this month ---------------------------------------------------------------------------------------------
+
+private fun LazyListScope.spent(state: HomeUiState, onOpenSpend: () -> Unit, onOpenReview: () -> Unit) {
+    val spent = state.spent ?: return
+    item(key = "spent-hero", contentType = "hero") { SpentHero(spent, state.readingMessages, onOpenSpend, onOpenReview, Modifier.animateItem()) }
+}
+
+private fun LazyListScope.smsOffNote(onTurnOnSms: () -> Unit) {
+    item(key = "sms-off", contentType = "note") {
+        Banner(
+            title = "SMS access is off",
+            body = "Turn it on to see your spending and bills\u00A0automatically.",
+            tone = Tone.Warning,
+            actionLabel = "Turn on SMS access",
+            onAction = onTurnOnSms,
+            modifier = Modifier.animateItem().gutter().padding(top = Spacing.sm),
+        )
+    }
+}
+
+/**
+ * The screen's hero, straight on the canvas: this month's spend counting up, what it means, and the ways on: to the
+ * detail, and to the messages it may be short of.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SpentHero(spent: SpentThisMonth, reading: Boolean, onOpenSpend: () -> Unit, onOpenReview: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().gutter().padding(top = Spacing.xs)) {
+        Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() }) {
+            MoneyHeadline(label = "Spent this month", amount = spent.amount, caption = spent.caption)
+        }
+        if (reading) WorkingBar(Modifier.padding(top = Spacing.md, bottom = Spacing.xs))
+        // Pulled back by the button's own padding, so its label lines up with the figure.
+        FlowRow(Modifier.offset(x = -Spacing.md)) {
+            TextAction("See where it went", onOpenSpend)
+            spent.note?.let { TextAction(it, onOpenReview, tone = Tone.Neutral) }
+        }
+    }
+}
+
+// ----- Bills --------------------------------------------------------------------------------------------------------
+
+private fun LazyListScope.bills(state: HomeUiState, smsOff: Boolean, showAll: Boolean, onToggleAll: () -> Unit, onOpenCard: (InstrumentId) -> Unit) {
+    val more = state.dues.size > BILLS_PREVIEW
+    sectionHeader("bills", "Bills to pay", actionLabel = if (more) (if (showAll) "Show less" else "See all") else null, onAction = if (more) onToggleAll else null)
+    // Bills the bank has not sent yet end the same card, called expected.
+    val shown = (if (showAll) state.dues else state.dues.take(BILLS_PREVIEW)) + state.laterBills
+    if (shown.isEmpty()) {
+        item(key = "bills-empty", contentType = "inline-empty") {
+            InlineEmpty(noBills(smsOff, state.readingMessages), Modifier.animateItem().gutter())
+        }
+    }
+    // Each bill is its own item, so one that arrives or is paid slides in or out instead of popping.
+    groupedItems(shown, key = { "due-${it.instrumentId.value}-${it.dueDate}" }, contentType = "due", dividerInset = GlyphRowInset) { d ->
+        DueLine(
+            name = d.shortName,
+            day = d.day,
+            month = d.month,
+            whenText = d.whenText,
+            amount = d.amount,
+            minimumDue = d.minimumDue,
+            predicted = d.predicted,
+            urgency = d.urgency,
+            onClick = { onOpenCard(d.instrumentId) },
+            minimumPaid = d.minimumPaid,
+            spokenName = d.instrumentName,
+        )
+    }
+}
+
+/** Why there is no bill to show. "No bills" is only true when the messages that would say so can be read, and have been. */
+internal fun noBills(smsOff: Boolean, reading: Boolean): String = when {
+    smsOff -> "Turn on SMS access to see your bills\u00A0here."
+    reading -> "Still reading your bank messages. Any bills will show\u00A0here."
+    else -> "No bills right now. They show here when your bank texts\u00A0you."
+}
+
+// ----- Benefits -----------------------------------------------------------------------------------------------------
+
+private fun LazyListScope.benefits(
     state: HomeUiState,
     expanded: Boolean,
     onExpand: (Boolean) -> Unit,
     onOpenCard: (InstrumentId) -> Unit,
     onOpenCards: () -> Unit,
-    onOpenReview: () -> Unit,
     onOpenBenefits: () -> Unit,
 ) {
-    // Money leads: the hero figure on the canvas, then one row per bill. Each bill is its own item, so a bill that
-    // arrives or is paid slides in or out instead of popping.
-    item(key = "dues-hero", contentType = "hero") {
-        DuesHero(state.duesTotal.takeIf { state.dues.isNotEmpty() }, Modifier.animateItem())
-    }
-    groupedItems(state.dues, key = { "due-${it.instrumentId.value}-${it.dueDate}" }, contentType = "due", dividerInset = GlyphRowInset) { d ->
-        DueItem(d) { onOpenCard(d.instrumentId) }
-    }
-
-    // Benefits: the reason the app exists, right after the money.
-    sectionHeader("benefits", "Available now", actionLabel = "See all".takeIf { state.catalogReady }, onAction = onOpenBenefits)
-    if (!state.catalogReady) {
-        item(key = "catalog-pending", contentType = "note") {
-            Banner(
-                title = "Benefits arrive with the card catalog",
-                body = "It downloads on its own. Dues already\u00A0work.",
-                tone = Tone.Neutral,
-                icon = CcIcons.Sparkle,
-                modifier = Modifier.animateItem().gutter(),
-            )
+    sectionHeader("benefits", "Ready to use", actionLabel = "See all".takeIf { state.catalogReady }, onAction = onOpenBenefits)
+    val headline = state.headline
+    when {
+        !state.catalogReady -> item(key = "catalog-pending", contentType = "note") {
+            InlineEmpty("Your cards' benefits will show here once you're\u00A0online.", Modifier.animateItem().gutter())
         }
-    } else {
-        val headline = state.headline
-        if (headline == null) {
-            item(key = "benefits-empty", contentType = "benefit-empty") {
-                BenefitsEmptyCard(unmappedCards = state.unmappedCards, onOpenCards = onOpenCards, modifier = Modifier.animateItem().gutter())
-            }
-        } else {
+        headline == null && state.unmappedCards > 0 -> item(key = "benefits-empty", contentType = "benefit-empty") {
+            WhichCardCard(state.unmappedCards, onOpenCards, Modifier.animateItem().gutter())
+        }
+        headline == null -> item(key = "benefits-none", contentType = "inline-empty") {
+            InlineEmpty("Nothing to use right\u00A0now.", Modifier.animateItem().gutter())
+        }
+        else -> {
             item(key = "benefit-headline", contentType = "benefit-headline") {
                 HeadlineCard(headline, expanded, onExpand, onOpenCard, Modifier.animateItem().gutter())
             }
@@ -213,93 +370,11 @@ private fun LazyListScope.populated(
             }
         }
     }
-
-    if (state.attention.isNotEmpty()) {
-        sectionHeader("attention", "Needs your attention")
-        groupedItems(state.attention, key = { "attention-${it.kind}" }, contentType = "attention", dividerInset = TileRowInset) { a ->
-            AttentionLine(a, onClick = if (a.kind == AttentionKind.REVIEW) onOpenReview else onOpenCards)
-        }
-    }
-
-    if (state.gatesInProgress.isNotEmpty()) {
-        sectionHeader("gates", "Spend to unlock")
-        state.gatesInProgress.forEachIndexed { i, g ->
-            if (i > 0) gap("gate-$i")
-            item(key = "gate-${g.instrumentId.value}-${g.title}", contentType = "gate") {
-                GateCard(g, onClick = { onOpenCard(g.instrumentId) }, modifier = Modifier.animateItem().gutter())
-            }
-        }
-    }
-
-    sectionHeader("balances", "Balances")
-    if (state.balances.isEmpty()) {
-        item(key = "balances-empty", contentType = "inline-empty") {
-            InlineEmpty("Balances appear once a bank SMS states one.", Modifier.animateItem().gutter())
-        }
-    } else {
-        groupedItems(state.balances, key = { "balance-${it.instrumentId.value}-${it.label}" }, contentType = "balance", dividerInset = GlyphRowInset) { b ->
-            BalanceItem(b) { onOpenCard(b.instrumentId) }
-        }
-    }
 }
-
-// ----- Dues ---------------------------------------------------------------------------------------------------------
-
-/**
- * The screen's hero, straight on the canvas: what the listed card bills add up to (`≈` when a predicted bill is in
- * it), counting up on entrance. With bills but no stated amount it says so; with no bills it says nothing is due,
- * in the same place and size, so the screen keeps its shape.
- */
-@Composable
-private fun DuesHero(total: DuesTotal?, modifier: Modifier = Modifier) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .gutter()
-            .semantics(mergeDescendants = true) { heading() }
-            .padding(top = Spacing.xs, bottom = Spacing.xl),
-    ) {
-        when {
-            total?.amount != null -> MoneyHeadline(label = "Upcoming dues", amount = total.amount, caption = total.caption, estimated = total.estimated)
-            else -> {
-                HeroLabel("Upcoming dues")
-                Spacer(Modifier.height(Spacing.xs))
-                Text(
-                    if (total == null) "Nothing due" else "Amounts not stated",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(Spacing.xs))
-                Text(
-                    total?.caption ?: "No bill in the next 45\u00A0days.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CcTheme.colors.inkFaint,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DueItem(d: HomeDueRow, onClick: () -> Unit) {
-    DueLine(
-        name = d.instrumentName,
-        day = d.day,
-        month = d.month,
-        whenText = d.whenText,
-        amount = d.amount,
-        minimumDue = d.minimumDue,
-        predicted = d.predicted,
-        urgency = d.urgency,
-        onClick = onClick,
-    )
-}
-
-// ----- Benefits -----------------------------------------------------------------------------------------------------
 
 /**
  * How many of the leading benefit can be used now, and across which cards. With more than one card the per-card
- * rows (each with the engine's reason) fold under a "By card" row that shows the cards' faces; it opens in place.
+ * rows (each with why it applies) fold under a "Which cards" row that shows the cards' faces; it opens in place.
  * Each card row opens that card.
  */
 @Composable
@@ -316,7 +391,7 @@ private fun HeadlineCard(
         Row(
             Modifier
                 .fillMaxWidth()
-                .clearAndSetSemantics { contentDescription = "${total.available} ${total.unit} available. ${total.summary}" }
+                .clearAndSetSemantics { contentDescription = "${total.available} ${total.unit} ready to use. ${total.summary}" }
                 .padding(Spacing.lg),
             verticalAlignment = Alignment.Top,
         ) {
@@ -332,8 +407,10 @@ private fun HeadlineCard(
                         style = CcTheme.numbers.large,
                         color = if (available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.width(Spacing.sm + Spacing.xxs))
-                    LevelMeter(total.available, total.quota, Modifier.alignBy { it.measuredHeight })
+                    if (Format.showsMeter(total.quota)) {
+                        Spacer(Modifier.width(Spacing.sm + Spacing.xxs))
+                        LevelMeter(total.available, total.quota, Modifier.alignBy { it.measuredHeight })
+                    }
                 }
                 Spacer(Modifier.height(Spacing.xxs))
                 Text(total.label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
@@ -357,53 +434,30 @@ private fun HeadlineCard(
                 Hairline(Modifier.padding(horizontal = Spacing.lg))
                 ContributionLine(total.byCard.single(), showCount = false, onClick = { onOpenCard(total.byCard.single().instrumentId) })
             }
-            !available && total.explanation.isNotEmpty() -> {
-                Hairline(Modifier.padding(horizontal = Spacing.lg))
-                Text(
-                    "Nothing is unlocked on your cards for this period yet.",
-                    Modifier.padding(Spacing.lg),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
     }
 }
 
 /**
- * The fold of the headline card: "By card", the contributing cards' faces, and a chevron that turns over when open.
- * The faces fade out while open (the rows below show them); both move in the draw phase only.
+ * The fold of the headline card: "Which cards", the contributing cards' faces, and the chevron of every disclosure.
+ * The faces fade out while open (the rows below show them), in the draw phase only.
  */
 @Composable
 private fun ByCardToggle(faces: List<GlyphFace>, expanded: Boolean, onExpand: (Boolean) -> Unit) {
-    val haptics = rememberHaptics()
-    val reduce = LocalReduceMotion.current
-    val turn by animateFloatAsState(if (expanded) 1f else 0f, if (reduce) snap() else Motion.gentle(), label = "byCardTurn")
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = Sizes.rowMin)
-            .clickable(onClickLabel = if (expanded) "Hide cards" else "Show cards", role = Role.Button) {
-                haptics.toggle(!expanded)
-                onExpand(!expanded)
-            }
-            .semantics(mergeDescendants = true) { stateDescription = if (expanded) "Expanded" else "Collapsed" }
-            .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("By card", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        CardGlyphRow(faces, Modifier.graphicsLayer { alpha = 1f - turn })
-        Spacer(Modifier.width(Spacing.sm))
-        Icon(
-            CcIcons.ChevronDown,
-            contentDescription = null,
-            Modifier.size(Sizes.iconSmall + Spacing.xxs).graphicsLayer { rotationZ = 180f * turn },
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    val shown = animateFloatAsState(if (expanded) 0f else 1f, if (LocalReduceMotion.current) snap() else Motion.standard(Motion.SHORT), label = "byCardFaces")
+    DisclosureRow(
+        "Which cards",
+        expanded,
+        onToggle = { onExpand(!expanded) },
+        expandLabel = "Show cards",
+        collapseLabel = "Hide cards",
+        contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md),
+        shape = RectangleShape,
+        trailing = { CardGlyphRow(faces, Modifier.graphicsLayer { alpha = shown.value }) },
+    )
 }
 
-/** One card's share of the headline: glyph, card, the engine's reason, and its count over its unit (`2` / `visits`). */
+/** One card's share of the headline: glyph, card, why it gives it, and its count over its unit (`2` / `visits`). */
 @Composable
 private fun ContributionLine(c: ContributionRow, showCount: Boolean, onClick: () -> Unit) {
     ListRow(
@@ -413,7 +467,7 @@ private fun ContributionLine(c: ContributionRow, showCount: Boolean, onClick: ()
         leading = { Glyph(c.last4, c.instrumentId) },
         trailing = if (showCount) {
             {
-                // Stacked, so the unit costs no width the engine's reason needs at large text.
+                // Stacked, so the unit costs no width the reason needs at large text.
                 Column(horizontalAlignment = Alignment.End) {
                     AnimatedCount(c.available.toString(), style = CcTheme.numbers.row, color = MaterialTheme.colorScheme.onSurface)
                     Text(
@@ -432,73 +486,75 @@ private fun ContributionLine(c: ContributionRow, showCount: Boolean, onClick: ()
     )
 }
 
-/** No benefit totals yet with the catalog installed: say how they appear, with the one action that makes them. */
+/** The app knows a card's number but not which card it is, so it cannot say what it gives: ask, with the reward stated. */
 @Composable
-private fun BenefitsEmptyCard(unmappedCards: Int, onOpenCards: () -> Unit, modifier: Modifier = Modifier) {
+private fun WhichCardCard(unmappedCards: Int, onOpenCards: () -> Unit, modifier: Modifier = Modifier) {
     CcCard(modifier, contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg, bottom = Spacing.xs), spacing = Spacing.sm) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(CcIcons.Sparkle, tone = Tone.Accent)
             Spacer(Modifier.width(Spacing.md))
-            Text("No benefits to count yet", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text("See your cards' benefits", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         }
         Text(
-            when {
-                unmappedCards == 1 -> "Match your new card to see its\u00A0benefits."
-                unmappedCards > 1 -> "Match the $unmappedCards cards found in your SMS to their products, and lounge visits and other quotas appear\u00A0here."
-                else -> "Benefits show for matched\u00A0cards."
-            },
+            if (unmappedCards == 1) "Tell us which card you have to see its lounge visits and other\u00A0benefits."
+            else "Tell us which cards you have to see their lounge visits and other\u00A0benefits.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            TextAction(if (unmappedCards > 0) "Match cards" else "Choose cards", onOpenCards)
+        // Pulled back by the button's own padding, so its label lines up with the text above.
+        TextAction(if (unmappedCards == 1) "Choose your card" else "Choose your cards", onOpenCards, Modifier.offset(x = -Spacing.md))
+    }
+}
+
+// ----- Next steps ---------------------------------------------------------------------------------------------------
+
+/** At most one thing to fill in and one benefit within reach. Neither has anything to say on most days. */
+private fun LazyListScope.nextSteps(state: HomeUiState, onOpenCard: (InstrumentId) -> Unit, onOpenCards: () -> Unit, onOpenSettings: () -> Unit) {
+    state.attention.firstOrNull()?.let { a ->
+        sectionHeader("attention", "Finish setting up")
+        groupedItems(listOf(a), key = { "attention-${it.kind}" }, contentType = "attention", dividerInset = TileRowInset) {
+            val setup = it.kind == AttentionKind.NEEDS_SETUP
+            ListRow(
+                headline = it.title,
+                supporting = it.body,
+                leading = { IconTile(if (setup) CcIcons.Calendar else CcIcons.Cards, tone = Tone.Accent) },
+                onClick = if (setup) onOpenSettings else onOpenCards,
+                onClickLabel = if (setup) "Open settings" else "Open cards",
+            )
+        }
+    }
+    state.gatesInProgress.firstOrNull()?.let { g ->
+        sectionHeader("gates", "Spend to unlock")
+        item(key = "gate-${g.instrumentId.value}-${g.ruleId}", contentType = "gate") {
+            GateCard(g, onClick = { onOpenCard(g.instrumentId) }, modifier = Modifier.animateItem().gutter())
         }
     }
 }
 
-/**
- * A gate still to meet this period, drawn as the same benefit card Benefits and Card detail show for it (title, card,
- * chip, the engine's explanation, threshold progress). The whole card opens the card.
- */
+/** A benefit within reach: how much more to spend and by when, what that gives, on which card, and how far along it is. */
 @Composable
 private fun GateCard(g: GateWatchRow, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    BenefitRowCard(g.benefit, modifier, cardLabel = g.cardName, cardName = g.cardName, onClick = onClick, onClickLabel = "Open card")
-}
-
-// ----- Attention, balances ------------------------------------------------------------------------------------------
-
-@Composable
-private fun AttentionLine(a: AttentionRow, onClick: () -> Unit) {
-    val (icon, tone) = when (a.kind) {
-        AttentionKind.NEW_CARD -> CcIcons.Cards to Tone.Accent
-        AttentionKind.REVIEW -> CcIcons.Review to Tone.Accent
-        AttentionKind.NEEDS_SETUP -> CcIcons.Alert to Tone.Warning
-    }
-    ListRow(
-        headline = a.title,
-        supporting = a.body,
-        leading = { IconTile(icon, tone = tone) },
-        onClick = onClick,
-        onClickLabel = if (a.kind == AttentionKind.REVIEW) "Open review" else "Open cards",
-    )
-}
-
-/** A balance row on Home: the shared [BalanceLine] with the card's glyph (or the bank tile for an account). */
-@Composable
-private fun BalanceItem(b: HomeBalanceRow, onClick: () -> Unit) {
-    BalanceLine(
-        label = b.label,
-        amount = b.amount,
-        provenance = b.caption,
-        estimated = b.estimated,
-        name = b.instrumentName,
-        leading = {
-            if (b.isCard) Glyph(b.last4, b.instrumentId)
-            else Box(Modifier.width(Sizes.cardGlyph), contentAlignment = Alignment.Center) { IconTile(CcIcons.Bank) }
+    // The card is the one button, so it speaks for the row inside it: a row of its own would be a second TalkBack stop.
+    val spoken = "${g.ask}. ${g.reward}. ${g.cardName}"
+    CcCard(
+        modifier.semantics(mergeDescendants = true) {
+            role = Role.Button
+            contentDescription = spoken
         },
         onClick = onClick,
-        onClickLabel = if (b.isCard) "Open card" else "Open account",
-    )
+        onClickLabel = "Open card",
+        contentPadding = PaddingValues(0.dp),
+        spacing = 0.dp,
+    ) {
+        ListRow(
+            modifier = Modifier.clearAndSetSemantics {},
+            headline = g.ask,
+            supporting = g.reward,
+            caption = g.cardName,
+            leading = { IconTile(g.type.icon(), tone = Tone.Accent) },
+        )
+        ProgressBar(g.gate.fraction, Modifier.padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.lg), segmented = true)
+    }
 }
 
 /**
@@ -512,15 +568,18 @@ private fun Glyph(last4: String, id: InstrumentId) {
 
 // ----- Loading ------------------------------------------------------------------------------------------------------
 
-/** Skeleton laid out like the populated screen: the hero on the canvas, the bills card, then the benefit headline. */
+/** Skeleton laid out like the populated screen: the hero on the canvas, the bills, then the benefit headline. */
 @Composable
 internal fun HomeSkeleton(modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading" }) {
-        Column(Modifier.gutter().padding(top = Spacing.xs, bottom = Spacing.xl), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+    Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading your spends and bills" }) {
+        Column(Modifier.gutter().padding(top = Spacing.xs), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             SkeletonLine(0.3f, height = 14.dp)
             SkeletonLine(0.55f, height = 44.dp)
             SkeletonLine(0.6f, height = 12.dp)
+            // Where "See where it went" sits.
+            Box(Modifier.height(Sizes.touch), contentAlignment = Alignment.CenterStart) { SkeletonLine(0.4f, height = 12.dp) }
         }
+        SkeletonLine(0.3f, Modifier.gutter().padding(top = Spacing.xl, bottom = Spacing.md), height = 12.dp)
         Column(Modifier.gutter().raisedSurface().padding(vertical = Spacing.xs)) {
             repeat(2) {
                 if (it > 0) Hairline(Modifier.padding(start = GlyphRowInset, end = Spacing.lg))

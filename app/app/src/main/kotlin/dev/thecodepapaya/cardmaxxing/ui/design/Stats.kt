@@ -1,6 +1,10 @@
 package dev.thecodepapaya.cardmaxxing.ui.design
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -19,17 +23,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -175,6 +175,36 @@ fun ProgressBar(
     }
 }
 
+/**
+ * Work in progress that cannot say how far along it is (reading bank messages): the thin slanted track of [ProgressBar]
+ * with one lit stretch gliding along it, end to end. No counts. Still, with the stretch at the start, when motion is
+ * reduced; TalkBack hears "in progress" either way. Drawn in the draw phase only.
+ */
+@Composable
+fun WorkingBar(modifier: Modifier = Modifier) {
+    val glide = if (LocalReduceMotion.current) null else rememberInfiniteTransition(label = "working").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(WORKING_MS, easing = Motion.Standard), RepeatMode.Reverse),
+        label = "workingGlide",
+    )
+    val fill = MaterialTheme.colorScheme.primary
+    val track = CcTheme.colors.track
+    val path = remember { Path() }
+    Canvas(modifier.fillMaxWidth().height(4.dp).semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }) {
+        val lean = size.height * FLAT_SLANT
+        val span = size.width - lean
+        val lit = span * WORKING_SHARE
+        val left = (span - lit) * (glide?.value ?: 0f)
+        drawSlantBar(path, track, 0f, span, 0f, size.height, lean)
+        drawSlantBar(path, fill, left, left + lit, 0f, size.height, lean)
+    }
+}
+
+/** One pass of [WorkingBar]'s lit stretch, and the share of the track it covers. */
+private const val WORKING_MS = 1_400
+private const val WORKING_SHARE = 0.3f
+
 /** Gap between a slanted bar's fill and the rest of its track, and between split segments. */
 internal val BAR_GAP = 3.dp
 
@@ -236,7 +266,8 @@ fun ThresholdProgress(
 /**
  * One line of a breakdown (ui-design.md "Breakdown"): coloured dot, label, amount, and a thin bar for its share.
  * [seriesIndex] is a series slot (see [seriesColor]); give rows shown together different slots. For a card, pass the name as [label] and its last four as
- * [digits]: the name ellipsizes, the digits never do.
+ * [digits]: the name ellipsizes, the digits never do. When label and amount do not fit on one line (large text, a
+ * narrow screen, a long card name) the share and amount move under the label.
  */
 @Composable
 fun BreakdownRow(
@@ -257,14 +288,17 @@ fun BreakdownRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Canvas(Modifier.size(8.dp)) { drawRoundRect(color, cornerRadius = CornerRadius(Radii.xs.toPx())) }
             Spacer(Modifier.width(Spacing.sm + 2.dp))
-            // A card's name ellipsizes before its last four ([digits]) ever do.
-            NameWithDigits(label, digits, Modifier.weight(1f).padding(end = Spacing.md), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface)
-            share?.let {
-                Text(it, style = CcTheme.numbers.small.copy(fontWeight = null), color = CcTheme.colors.inkFaint)
-                Spacer(Modifier.width(Spacing.sm))
+            // Share and amount sit beside the label while its whole text fits there; otherwise they take the next line.
+            EndOrBelow(Alignment.End, Modifier.weight(1f)) {
+                NameWithDigits(label, digits, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    share?.let {
+                        Text(it, style = CcTheme.numbers.small.copy(fontWeight = null), color = CcTheme.colors.inkFaint, maxLines = 1, softWrap = false)
+                        Spacer(Modifier.width(Spacing.sm))
+                    }
+                    MoneyText(amount, style = CcTheme.numbers.small.copy(fontSize = MaterialTheme.typography.bodyMedium.fontSize))
+                }
             }
-            MoneyText(amount, style = CcTheme.numbers.small.copy(fontSize = MaterialTheme.typography.bodyMedium.fontSize))
         }
         ProgressBar(fraction, color = color, height = 4.dp, modifier = Modifier.padding(start = 18.dp))
     }

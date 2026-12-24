@@ -11,15 +11,19 @@ import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.ManualEntry
+import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.ProductKind
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendCategory
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.INDIA
 import dev.thecodepapaya.cardmaxxing.core.ports.BalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.ports.BenefitsEngine
 import dev.thecodepapaya.cardmaxxing.core.ports.BillingCycleEstimator
+import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.OnDeviceLlm
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
@@ -27,6 +31,8 @@ import dev.thecodepapaya.cardmaxxing.core.ports.ScrubResult
 import dev.thecodepapaya.cardmaxxing.core.ports.Scrubber
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateEngine
 import dev.thecodepapaya.cardmaxxing.core.ports.UpiDeduplicator
+import dev.thecodepapaya.cardmaxxing.sms.ConsentRetry
+import dev.thecodepapaya.cardmaxxing.sms.StoreInstrumentResolver
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -64,10 +70,11 @@ interface UiHooks {
     suspend fun completeOnboarding()
 
     /**
-     * The user approved the previewed scrubbed text (D42): re-run this stored message through the pipeline with
-     * consent ALLOW, so its scrubbed text goes to the backend and the returned template is tested locally (D43).
+     * The user approved [previewedText], the scrubbed text of message [id] they were shown (D42): re-run the stored
+     * message with consent for exactly that text, so it goes to the backend and the returned template is tested
+     * locally (D43). Any other text is refused at the point of sending.
      */
-    suspend fun retryWithConsent(id: RawSmsId): ParseOutcome?
+    suspend fun retryWithConsent(id: RawSmsId, previewedText: String): ConsentRetry
 }
 
 /** Events after UPI deduplication, plus the balance readings the removed duplicates carried (phone-data-model 8.2). */
@@ -168,6 +175,37 @@ class RepositoryUiSource(
 
     override suspend fun llmAvailability(): LlmAvailability = onDeviceLlm.availability()
 
+    override suspend fun addCard(productId: String, last4: String): AddCardResult {
+        requireLast4(last4)
+        val product = requireNotNull(hooks.catalog.first()?.products?.firstOrNull { it.id == productId }) { "unknown product" }
+        val kind = if (product.kind == ProductKind.CREDIT) InstrumentKind.CREDIT_CARD else InstrumentKind.DEBIT_CARD
+        val existing = store.observeInstruments().first()
+            .firstOrNull { it.issuerId == product.issuerId && it.kind == kind && it.last4 == last4 }
+        if (existing != null) {
+            if (existing.productId != null && !existing.archived) return AddCardResult.AlreadyAdded(existing)
+            store.saveInstrument(existing.copy(productId = productId, archived = false))
+            return AddCardResult.Added(existing.id)
+        }
+        // The id an SMS about this card would get, so both ways of adding it lead to one card.
+        val id = StoreInstrumentResolver.idFor(product.issuerId, kind, last4)
+        store.saveInstrument(
+            Instrument(
+                id = id,
+                kind = kind,
+                issuerId = product.issuerId,
+                last4 = last4,
+                productId = productId,
+                nickname = null,
+                discoveredAt = clock.instant(),
+                discoveredFrom = null,
+                cardSince = null,
+                statementDayOverride = null,
+                archived = false,
+            ),
+        )
+        return AddCardResult.Added(id)
+    }
+
     override suspend fun mapInstrument(id: InstrumentId, productId: String?) = store.setProduct(id, productId)
 
     override suspend fun renameInstrument(id: InstrumentId, nickname: String?) {
@@ -189,10 +227,16 @@ class RepositoryUiSource(
         return scrubber.scrub(templateEngine.canonicalText(sms.body))
     }
 
-    override suspend fun approveUpload(id: RawSmsId): UploadResult {
-        val outcome = hooks.retryWithConsent(id)
+    override suspend fun approveUpload(id: RawSmsId, previewedText: String): UploadResult {
+        val current = scrubPreview(id) ?: return UploadResult.NOT_PROCESSED
+        if (current.scrubbedText != previewedText) return UploadResult.CHANGED
+        val retry = hooks.retryWithConsent(id, previewedText)
         templatesTouched.value++
-        return uploadResult(outcome)
+        return when (retry) {
+            is ConsentRetry.Ran -> uploadResult(retry.outcome)
+            ConsentRetry.Changed -> UploadResult.CHANGED
+            ConsentRetry.Busy -> UploadResult.BUSY
+        }
     }
 
     /** The message stays in review as declined; declining is the user's choice, not a failed parse attempt. */
@@ -230,10 +274,13 @@ class RepositoryUiSource(
         }
 
         fun uploadResult(outcome: ParseOutcome?): UploadResult = when (outcome) {
-            is ParseOutcome.Parsed -> UploadResult.PARSED
+            is ParseOutcome.Parsed -> if (outcome.by == ParsedBy.BACKEND_TEMPLATE) UploadResult.PARSED else UploadResult.PARSED_ON_PHONE
             is ParseOutcome.Queued ->
                 if (outcome.item.reason == ReviewReason.BACKEND_UNAVAILABLE) UploadResult.BACKEND_UNAVAILABLE else UploadResult.STILL_QUEUED
-            is ParseOutcome.Ignored, null -> UploadResult.NOT_PROCESSED
+            is ParseOutcome.Ignored ->
+                // A retry of a stored message only ends this way when its result was refused at the final save.
+                if (outcome.reason == IgnoreReason.ALREADY_STORED) UploadResult.SETTLED_MEANWHILE else UploadResult.NOT_PROCESSED
+            null -> UploadResult.NOT_PROCESSED
         }
 
         /** The benefits engine's statement days: the user's override wins, else any estimate with a method (8.3). */

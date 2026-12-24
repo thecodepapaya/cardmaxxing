@@ -41,7 +41,10 @@ interface UiStore {
     /** Changes an open item's reason only. Unlike a pipeline re-queue, it does not count as a parse attempt. */
     suspend fun setReviewReason(id: RawSmsId, reason: ReviewReason)
 
-    /** Resolves the review item and marks its message DISMISSED, in one transaction. */
+    /**
+     * Resolves the review item, marks its message DISMISSED and deletes the events derived from it (a parse may have
+     * landed just before the tap), in one transaction. The message itself stays stored.
+     */
     suspend fun dismiss(id: RawSmsId, at: Instant)
 
     fun observeLastDailySyncAt(): Flow<Instant?>
@@ -93,6 +96,7 @@ class RepositoryUiStore(private val data: suspend () -> DataModule) : UiStore {
         data.database.withWriteTransaction<Unit> {
             data.reviewQueue.resolve(id, ReviewResolution.DISMISSED, at)
             data.rawSms.get(id)?.let { data.rawSms.update(it.copy(status = ParseStatus.DISMISSED)) }
+            data.events.replaceForRawSms(id, emptyList())
         }
     }
 

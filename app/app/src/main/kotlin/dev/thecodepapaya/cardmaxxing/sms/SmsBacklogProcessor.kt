@@ -19,7 +19,7 @@ data class BacklogReport(
     val stoppedEarly: Boolean,
     /** Re-parses and retries that threw; they were skipped and are tried again on a later run. */
     val failed: Int = 0,
-    /** Retries skipped because the receiver or a consent retry was working on the same message. */
+    /** Re-parses and retries skipped because the receiver or a consent retry was working on the same message. */
     val skippedInFlight: Int = 0,
 )
 
@@ -70,20 +70,20 @@ class SmsBacklogProcessor(
             if (withdrawn.isNotEmpty()) {
                 queries.rawParsedByTemplates(withdrawn).filter { it.status == ParseStatus.PARSED }.forEach { ids += it.id }
             }
-            for (chunk in ids.chunked(CHUNK)) {
+            // One message at a time, so each is held only while it is worked on and a failure costs only itself.
+            for (id in ids) {
                 if (shouldStop()) break
-                val outcomes = guarded { pipeline.reparse(chunk) }
-                if (outcomes != null) {
-                    outcomes.forEach(::count)
-                } else {
-                    // Find the bad message: one at a time, so the rest of the chunk is still re-parsed.
-                    for (id in chunk) {
-                        if (shouldStop()) break
-                        val one = guarded { pipeline.reparse(listOf(id)) }
-                        if (one == null) failed++ else one.forEach(::count)
-                    }
+                if (!inFlight.tryAcquire(id)) {
+                    skipped++
+                    continue
                 }
-                reparsed += chunk.size
+                try {
+                    val outcomes = guarded { pipeline.reparse(listOf(id)) }
+                    if (outcomes == null) failed++ else outcomes.forEach(::count)
+                } finally {
+                    inFlight.release(id)
+                }
+                reparsed++
             }
         }
 
@@ -129,7 +129,6 @@ class SmsBacklogProcessor(
 
     companion object {
         const val DEFAULT_MAX_ATTEMPTS = 3
-        private const val CHUNK = 100
         private const val TAG = "SmsBacklog"
 
         /**

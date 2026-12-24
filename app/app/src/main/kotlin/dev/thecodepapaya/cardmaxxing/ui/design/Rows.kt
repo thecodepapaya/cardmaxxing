@@ -8,7 +8,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import dev.thecodepapaya.cardmaxxing.theme.CardFace
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
@@ -38,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
@@ -55,7 +55,8 @@ val RowPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md)
 /**
  * The list row (ui-design.md "List row"). Optional leading tile, a headline, up to two supporting lines, and a
  * trailing slot (amount, chip, switch) or a chevron when it navigates. 56dp minimum (64dp with supporting text),
- * 16dp side padding. Inside a [CardGroup] or [CcCard] it adds no outer margin.
+ * 16dp side padding. Inside a [CardGroup] or [CcCard] it adds no outer margin. While [loading] (the row started work) a
+ * spinner replaces the trailing slot or chevron and taps are ignored; [enabled] false dims the row and turns it off.
  */
 @Composable
 fun ListRow(
@@ -70,11 +71,14 @@ fun ListRow(
     showChevron: Boolean = onClick != null && trailing == null,
     supportingColor: Color = Color.Unspecified,
     contentPadding: PaddingValues = RowPadding,
+    enabled: Boolean = true,
+    loading: Boolean = false,
 ) {
     Row(
         modifier
             .fillMaxWidth()
-            .rowClick(onClick, onClickLabel)
+            .rowClick(onClick, onClickLabel, enabled = enabled && !loading)
+            .then(if (enabled) Modifier else Modifier.alpha(DISABLED_ALPHA))
             .semantics(mergeDescendants = true) {}
             .heightIn(min = if (supporting == null) Sizes.rowMin else Sizes.rowTwoLine)
             .padding(contentPadding),
@@ -91,19 +95,22 @@ fun ListRow(
                     it,
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (supportingColor != Color.Unspecified) supportingColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
-        if (trailing != null) {
+        if (loading) {
+            Spacer(Modifier.width(Spacing.md))
+            Spinner(Modifier.size(18.dp))
+        } else if (trailing != null) {
             Spacer(Modifier.width(Spacing.md))
             trailing()
         }
-        if (showChevron) {
+        if (showChevron && !loading) {
             Spacer(Modifier.width(Spacing.sm))
-            Icon(CcIcons.ChevronRight, contentDescription = null, Modifier.size(18.dp), tint = CcTheme.colors.inkFaint)
+            Icon(CcIcons.ChevronRight, contentDescription = null, Modifier.size(Sizes.chevron), tint = CcTheme.colors.inkFaint)
         }
     }
 }
@@ -211,7 +218,8 @@ fun BalanceLine(
 
 /**
  * An upcoming payment (ui-design.md "Due row"): a date badge, the card, how soon, and the amount. Due within three
- * days is amber, overdue is red; a predicted amount carries `≈` and "Predicted".
+ * days is amber, overdue is red; a predicted amount carries `≈` and "Expected". Under the amount is what is asked for
+ * at least ("Min ₹923"), or "Minimum paid" once that is in. [spokenName] is what TalkBack reads for a shortened [name].
  */
 @Composable
 fun DueLine(
@@ -226,6 +234,8 @@ fun DueLine(
     urgency: Tone = Tone.Neutral,
     onClick: (() -> Unit)? = null,
     contentPadding: PaddingValues = RowPadding,
+    minimumPaid: Boolean = false,
+    spokenName: String = name,
 ) {
     val whenColor = when (urgency) {
         Tone.Warning, Tone.Negative -> urgency.colors().content
@@ -243,14 +253,18 @@ fun DueLine(
         DateBadge(day, month, urgency)
         Spacer(Modifier.width(Spacing.md))
         NameBesideOrAbove(
-            name = { Text(name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-            supporting = { Text(whenText.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium, color = whenColor, maxLines = 2) },
+            name = {
+                val spoken = if (spokenName == name) Modifier else Modifier.clearAndSetSemantics { contentDescription = spokenName }
+                Text(name, spoken, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            },
+            supporting = { Text(whenText.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium, color = whenColor, maxLines = 2, overflow = TextOverflow.Ellipsis) },
             trailing = {
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (amount != null) MoneyText(amount, estimated = predicted)
-                    else Text("Not stated", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else Text("Amount not known", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     when {
-                        predicted -> Text("Predicted", style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+                        predicted -> Text("Expected", style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+                        minimumPaid -> Text("Minimum paid", style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, softWrap = false)
                         minimumDue != null -> Text("Min $minimumDue", style = CcTheme.numbers.small.copy(fontWeight = null), color = CcTheme.colors.inkFaint, softWrap = false)
                     }
                 }
@@ -263,7 +277,8 @@ fun DueLine(
 /**
  * A row's text and trailing amount that never break a name mid-phrase: the [name] sits on the first line beside the
  * [trailing] column while it fits there on one line, with [supporting] under it; when it would wrap (font scale
- * 1.3, a long nickname) the name takes the full width and [supporting] and [trailing] share the line below. Used by
+ * 1.3, a long nickname) the name takes the full width and [supporting] and [trailing] share the line below. A
+ * [trailing] wider than half the row (a long amount) gets a line of its own at the end, so it is never cut. Used by
  * [DueLine]; one layout pass, intrinsics only.
  */
 @Composable
@@ -280,7 +295,17 @@ fun NameBesideOrAbove(
         val width = constraints.maxWidth
         val gap = Spacing.md.roundToPx()
         val line = 2.dp.roundToPx()
-        val trailingW = tr.maxIntrinsicWidth(Constraints.Infinity).coerceAtMost(width / 2)
+        val trailingW = tr.maxIntrinsicWidth(Constraints.Infinity)
+        if (trailingW > width / 2) {
+            val np = n.measure(Constraints(maxWidth = width))
+            val sp = sup.measure(Constraints(maxWidth = width))
+            val tp = tr.measure(Constraints(maxWidth = width))
+            return@Layout layout(width, np.height + sp.height + tp.height + line * 2) {
+                np.placeRelative(0, 0)
+                sp.placeRelative(0, np.height + line)
+                tp.placeRelative(width - tp.width, np.height + sp.height + line * 2)
+            }
+        }
         val textW = (width - trailingW - gap).coerceAtLeast(0)
         val tp = tr.measure(Constraints(maxWidth = trailingW))
         if (n.maxIntrinsicWidth(Constraints.Infinity) <= textW) {
@@ -289,47 +314,58 @@ fun NameBesideOrAbove(
             val left = np.height + line + sp.height
             val h = maxOf(left, tp.height)
             layout(width, h) {
-                np.place(0, (h - left) / 2)
-                sp.place(0, (h - left) / 2 + np.height + line)
-                tp.place(width - tp.width, (h - tp.height) / 2)
+                np.placeRelative(0, (h - left) / 2)
+                sp.placeRelative(0, (h - left) / 2 + np.height + line)
+                tp.placeRelative(width - tp.width, (h - tp.height) / 2)
             }
         } else {
             val np = n.measure(Constraints(maxWidth = width))
             val sp = sup.measure(Constraints(maxWidth = textW))
             val below = maxOf(sp.height, tp.height)
             layout(width, np.height + line + below) {
-                np.place(0, 0)
-                sp.place(0, np.height + line)
-                tp.place(width - tp.width, np.height + line)
+                np.placeRelative(0, 0)
+                sp.placeRelative(0, np.height + line)
+                tp.placeRelative(width - tp.width, np.height + line)
             }
         }
     }
 }
 
-/** Day-of-month badge: big day number over a short month, tinted by urgency. */
+/**
+ * Day-of-month badge: big day number over a short month, tinted by urgency. The tile has a fixed size, so its text
+ * keeps its size at large font scales instead of being cut; TalkBack hears "23 Dec".
+ */
 @Composable
 fun DateBadge(day: String, month: String, tone: Tone = Tone.Neutral, modifier: Modifier = Modifier) {
     val c = tone.colors()
     val fg = if (tone == Tone.Neutral) MaterialTheme.colorScheme.onSurface else c.onContainer
-    Column(
-        modifier.size(Sizes.leading + 4.dp).clip(TileShape).background(c.container),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(day, style = CcTheme.numbers.row.copy(lineHeight = CcTheme.numbers.row.fontSize), color = fg)
-        Spacer(Modifier.height(1.dp))
-        Text(month.uppercase(), style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 10.sp, letterSpacing = 0.08.em), color = fg.copy(alpha = 0.7f))
+    val label = MaterialTheme.typography.labelSmall
+    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1f)) {
+        Column(
+            modifier
+                .clearAndSetSemantics { contentDescription = "$day $month" }
+                .size(Sizes.leading + Spacing.xs)
+                .clip(TileShape)
+                .background(c.container),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(day, style = CcTheme.numbers.row.copy(lineHeight = CcTheme.numbers.row.fontSize), color = fg, maxLines = 1)
+            Spacer(Modifier.height(1.dp))
+            Text(month.uppercase(), style = label.copy(lineHeight = label.fontSize), color = fg.copy(alpha = 0.7f), maxLines = 1)
+        }
     }
 }
 
 /**
  * Initials in a tile, coloured from the series palette by name, so a merchant or card is recognisable at a glance
- * without logos (the app ships none).
+ * without logos (the app ships none). With a [seriesIndex] (see [seriesColor]) the tile takes that colour instead: a
+ * payment's tile matches its category in the breakdown.
  */
 @Composable
-fun Monogram(name: String, modifier: Modifier = Modifier) {
+fun Monogram(name: String, modifier: Modifier = Modifier, seriesIndex: Int? = null) {
     val series = CcTheme.colors.series
-    val color = series[monogramIndex(name, series.size)]
+    val color = if (seriesIndex != null) seriesColor(seriesIndex) else series[monogramIndex(name, series.size)]
     // Monograms lead every transaction row; split and join once per name, not on every recomposition.
     val initials = remember(name) {
         name.split(' ', '-', '.').filter { it.isNotBlank() && it.first().isLetterOrDigit() }.take(2)

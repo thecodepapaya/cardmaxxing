@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,7 +67,7 @@ private const val CARD_RATIO = 1.586f
 /**
  * A card face [width] wide in ID-1 proportions, coloured by the instrument id like [CardGlyph] (`cardFace(id)`), so a
  * card keeps one hue on every screen at every size. A faint contact-chip mark sits top-left from 56dp up; the digits
- * sit bottom-right, prefixed with `••••` from 88dp up. [blank] draws the uncoloured outline of a hidden card.
+ * sit bottom-right, prefixed with `••••` from 120dp up (narrower, the dots would touch the edge). [blank] draws the uncoloured outline of a hidden card.
  *
  * [sheen] sweeps one soft band of light across the face once, shortly after it appears during an entrance burst (a
  * newly found card); draw phase only, never when motion is reduced. TalkBack hears "ending 4 4 0 1"; the digits keep
@@ -93,7 +94,7 @@ fun CardFace(
     val large = width >= 88.dp
     val digits = when {
         last4.isEmpty() -> "••••"
-        large -> "••••  $last4"
+        width >= 120.dp -> "••••  $last4"
         else -> last4
     }
     val fontSize = when {
@@ -194,7 +195,10 @@ fun CardBalanceRow(
     onClick: (() -> Unit)? = null,
     onClickLabel: String? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md + Spacing.xxs),
+    /** Lines under the name instead of a balance or [detail]: the bill, what was spent, what the card gives. */
+    footer: (@Composable () -> Unit)? = null,
 ) {
+    val tall = amount != null || footer != null
     Row(
         modifier
             .fillMaxWidth()
@@ -202,20 +206,35 @@ fun CardBalanceRow(
             .semantics(mergeDescendants = true) {}
             .heightIn(min = Sizes.rowTwoLine)
             .padding(contentPadding),
-        verticalAlignment = if (amount != null) Alignment.Top else Alignment.CenterVertically,
+        verticalAlignment = if (tall) Alignment.Top else Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(CardFaceRow).padding(top = if (amount != null) Spacing.xxs else 0.dp), contentAlignment = Alignment.Center) { leading() }
+        Box(Modifier.width(CardFaceRow).padding(top = if (tall) Spacing.xxs else 0.dp), contentAlignment = Alignment.Center) { leading() }
         Spacer(Modifier.width(Spacing.md))
         val text: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-                Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (amount != null) {
+                // Three lines, so an account's "ending 1234" is not the part that gets cut.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, Modifier.weight(1f, fill = trailing == null), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    // It opens something, so it says so; beside the name, so the figures below keep the full width.
+                    if (onClick != null && trailing == null) {
+                        Icon(
+                            CcIcons.ChevronRight,
+                            contentDescription = null,
+                            Modifier.padding(start = Spacing.sm).size(Sizes.iconSmall + Spacing.xxs),
+                            tint = CcTheme.colors.inkFaint,
+                        )
+                    }
+                }
+                if (footer != null) {
+                    footer()
+                } else if (amount != null) {
                     EndOrBelow(endAlign = Alignment.End) {
                         Text(label.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         AnimatedMoneyText(amount, style = CcTheme.numbers.row, estimated = estimated)
                     }
                     if (provenance != null || estimated) {
-                        EndOrBelow(endAlign = Alignment.Start) {
+                        // The chip stands clear of the line above it.
+                        EndOrBelow(endAlign = Alignment.Start, Modifier.padding(top = if (estimated) Spacing.xs else 0.dp)) {
                             Text(provenance.orEmpty(), style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
                             if (estimated) StatusChip("Estimated") else Spacer(Modifier)
                         }
@@ -228,7 +247,7 @@ fun CardBalanceRow(
         if (trailing == null) {
             Box(Modifier.weight(1f)) { text() }
         } else {
-            // "Restore" beside the name while that costs the text no extra line; else under it, label lined up with
+            // "Show again" beside the name while that costs the text no extra line; else under it, label lined up with
             // the name (the text button's 12dp inner padding is pulled back).
             ActionBesideOrBelow(text = text, action = trailing, modifier = Modifier.weight(1f), gap = Spacing.sm, belowStartOffset = Spacing.md)
         }

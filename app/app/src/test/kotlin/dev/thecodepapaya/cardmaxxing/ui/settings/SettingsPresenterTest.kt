@@ -1,6 +1,8 @@
 package dev.thecodepapaya.cardmaxxing.ui.settings
 
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
+import dev.thecodepapaya.cardmaxxing.ui.preview.ReviewFakeData
+import dev.thecodepapaya.cardmaxxing.ui.source.SyncStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -39,9 +41,11 @@ class SettingsPresenterTest {
     }
 
     @Test fun reviewCountIsInTheSupportingLine() {
-        assertEquals("Nothing waiting", reviewSupporting(0))
-        assertEquals("1 waiting for you", reviewSupporting(1))
-        assertEquals("2 waiting for you", reviewSupporting(2))
+        assertEquals("None waiting", reviewSupporting(0))
+        assertEquals("1 waiting", reviewSupporting(1))
+        assertEquals("2 waiting", reviewSupporting(2))
+        // The one the user chose not to send (r4) is not waiting for them.
+        assertEquals(ReviewFakeData.queue.size - 1, SettingsPresenter.reviewCount(ReviewFakeData.queue))
     }
 
     @Test fun cardsGroupLinesSayEstimatedOrSetByYou() {
@@ -52,15 +56,49 @@ class SettingsPresenterTest {
             f.TODAY,
         )
         val harbor = rows.first { it.instrumentId == f.HARBOR }
-        assertEquals("Statement on the 14th", harbor.summary)
+        assertEquals("Bill on the 14th", harbor.summary)
         assertEquals("Set by you · Next " + harbor.nextStatement, harbor.datesLine)
         val aurora = rows.first { it.instrumentId == f.AURORA }
-        assertEquals("Statement on the 5th", aurora.summary)
+        assertEquals("Bill on the 5th", aurora.summary)
         assertEquals("Estimated · Next " + aurora.nextStatement, aurora.datesLine)
-        assertTrue(aurora.evidenceLine.endsWith("From statement SMS"))
+        assertTrue(aurora.evidenceLine.endsWith("From your bill messages"))
         assertFalse(aurora.glyphName.contains(aurora.last4))
-        assertEquals("Statement day not known yet", rows.first { it.instrumentId == f.NEW_CARD }.summary)
+        assertEquals("Tap to add your bill date", rows.first { it.instrumentId == f.NEW_CARD }.summary)
         assertEquals(null, rows.first { it.instrumentId == f.NEW_CARD }.datesLine)
+    }
+
+    /** The next date always belongs to the day the user chose, even beside an estimate made for another day. */
+    @Test fun nextBillFollowsTheChosenDay() {
+        fun next(day: Int, today: LocalDate): String? = SettingsPresenter.cycleRows(
+            f.catalog,
+            f.instruments.map { if (it.id == f.HARBOR) it.copy(statementDayOverride = day) else it },
+            f.cycles, // still says the 12th
+            today,
+        ).first { it.instrumentId == f.HARBOR }.nextStatement
+        assertEquals("14 Jan", next(14, today)) // the 14th has passed this month
+        assertEquals("28 Dec", next(28, today))
+        assertEquals("23 Dec", next(23, today)) // today still counts
+        assertEquals("31 Dec", next(31, today))
+        assertEquals("28 Feb", next(31, LocalDate.of(2027, 2, 10))) // shorter month: its last day
+        assertEquals("29 Feb", next(30, LocalDate.of(2028, 2, 10)))
+        assertEquals("30 Apr", next(31, LocalDate.of(2027, 4, 30)))
+        assertEquals("31 May", next(31, LocalDate.of(2027, 5, 1)))
+    }
+
+    @Test fun updatesRowSaysWhenItWasCheckedOrWhatToDo() {
+        val ok = SyncStatus(120, 36, 42, f.NOW.minusSeconds(4 * 3600), null, false)
+        fun row(s: SyncStatus) = SettingsPresenter.syncRow(s, f.NOW, f.TODAY)
+        assertEquals("Update card info", row(ok).headline)
+        assertEquals("Checked 4 hours ago", row(ok).detail)
+        // The cause is never shown, only what the user can do.
+        val failed = row(ok.copy(lastError = "java.net.ConnectException"))
+        assertEquals("Couldn't check. Tap to try again.", failed.detail)
+        assertTrue(row(ok.copy(catalogVersion = null)).detail!!.startsWith("Not downloaded yet"))
+    }
+
+    @Test fun diagnosticsAreHiddenUnlessTheBuildAsksForThem() {
+        assertFalse(SettingsUiState().showDiagnostics)
+        assertFalse(SettingsPreviewStates.basic.showDiagnostics)
     }
 
     @Test fun aboutShowsAppNameAndVersion() {

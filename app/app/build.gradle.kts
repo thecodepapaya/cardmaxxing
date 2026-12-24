@@ -1,3 +1,4 @@
+import java.net.URI
 import java.util.Base64
 
 plugins {
@@ -10,20 +11,53 @@ plugins {
     alias(libs.plugins.roborazzi)
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// LOCAL OR PRODUCTION: the one switch for debug builds. Change it, then build and run again.
+//
+//   ApiTarget.LOCAL       the dev stack on this machine (dev/dev.sh up, or the VS Code tasks), seen from the emulator
+//   ApiTarget.PRODUCTION  the server named by the Gradle properties ccApiBaseUrl, ccAppToken and ccCatalogKeys
+//
+// Release builds ignore it: they always use the properties, and packaging fails if ccApiBaseUrl is missing or local.
+// After switching, erase the app's data (dev/dev.sh app-reset): the two servers number their snapshots separately.
+// ---------------------------------------------------------------------------------------------------------------------
+val debugApiTarget = ApiTarget.LOCAL
+
+enum class ApiTarget { LOCAL, PRODUCTION }
+
+/** What the dev stack serves with (dev/compose.yaml). Published development values; LocalStackContractTest compares. */
+val localApiBaseUrl = "http://10.0.2.2:8080"
+val localAppToken = "cardmaxxing-local-dev-app-token-not-a-secret"
+val localCatalogKeys = "test-2026-01=rfL/sxersEFvXr6Kdoo4YglODHBHcsRXqV9ZWrHLEbE="
+
+/** Why [url] cannot be the production API, or null. NetBuildConfig refuses the same hosts again at run time. */
+fun productionUrlProblem(url: String): String? {
+    val hint = "Set the Gradle property ccApiBaseUrl to the production https URL. See app/README.md."
+    if (url.isBlank()) return "ccApiBaseUrl is not set. $hint"
+    val uri = runCatching { URI(url) }.getOrNull()
+    val host = uri?.host?.lowercase()?.removeSurrounding("[", "]")?.trimEnd('.')
+    return when {
+        host.isNullOrEmpty() -> "ccApiBaseUrl '$url' has no host. $hint"
+        uri.scheme != "https" -> "ccApiBaseUrl '$url' is not https. $hint"
+        host == "localhost" || host.endsWith(".localhost") || host.startsWith("127.") || host == "::1" ||
+            host == "0.0.0.0" || host == "10.0.2.2" -> "ccApiBaseUrl '$url' is a local address. $hint"
+        else -> null
+    }
+}
+
 /**
  * Catalog snapshot verification keys (catalog-schema.md section 6, step 2), for BuildConfig.CATALOG_KEYS. Read from
  * the Gradle property ccCatalogKeys, else the environment variable CC_CATALOG_KEYS: `keyId=base64` pairs (raw 32-byte
  * Ed25519 public keys) separated by commas, semicolons or whitespace. List two keys while rotating the signing key.
  *
- * Debug builds default to the published test key (docs/specs/fixtures/catalog/test-signing-key.json), which the
- * scraper's tests and the e2e harness sign with. A release build must be given real keys: packaging one without
- * keys, or with the test key, fails. A malformed value fails every build at once.
+ * Used by release builds and by debug builds targeting PRODUCTION: packaging either without keys, or with the
+ * published test key (docs/specs/fixtures/catalog/test-signing-key.json), fails. A LOCAL debug build always uses the
+ * test key, which the dev stack, the scraper's tests and the e2e harness sign with. A malformed value fails every
+ * build at once.
  */
-class CatalogKeysConfig(val debug: String, val release: String, val releaseProblem: String?)
+class CatalogKeysConfig(val spec: String, val problem: String?)
 
 val catalogKeys: CatalogKeysConfig = run {
-    val testKeyId = "test-2026-01"
-    val testKey = "rfL/sxersEFvXr6Kdoo4YglODHBHcsRXqV9ZWrHLEbE="
+    val (testKeyId, testKey) = localCatalogKeys.split('=', limit = 2)
     val configured: String? = ((findProperty("ccCatalogKeys") as String?)
         ?: providers.environmentVariable("CC_CATALOG_KEYS").orNull)?.trim()?.takeIf { it.isNotEmpty() }
     val idPattern = Regex("^[A-Za-z0-9._-]{1,64}$")
@@ -43,15 +77,15 @@ val catalogKeys: CatalogKeysConfig = run {
         if (pairs.put(id, key) != null) throw GradleException("ccCatalogKeys: key id '$id' is listed twice")
     }
     val spec = pairs.entries.joinToString(",") { "${it.key}=${it.value}" }
-    val releaseProblem = when {
+    val problem = when {
         pairs.isEmpty() ->
-            "A release build needs the catalog signing public key(s): set the Gradle property ccCatalogKeys " +
+            "This build needs the catalog signing public key(s): set the Gradle property ccCatalogKeys " +
                 "(or the environment variable CC_CATALOG_KEYS) to keyId=base64[,keyId2=base64]. See app/README.md."
         pairs.containsKey(testKeyId) || pairs.containsValue(testKey) ->
-            "ccCatalogKeys contains the published test key; a release build must not accept it. See app/README.md."
+            "ccCatalogKeys contains the published test key; only a LOCAL debug build accepts it. See app/README.md."
         else -> null
     }
-    CatalogKeysConfig(debug = if (pairs.isEmpty()) "$testKeyId=$testKey" else spec, release = spec, releaseProblem = releaseProblem)
+    CatalogKeysConfig(spec, problem)
 }
 
 android {
@@ -70,24 +104,27 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
-        // Net package settings (NetBuildConfig). Override with -PccApiBaseUrl=... etc. or in ~/.gradle/gradle.properties;
-        // never commit a real token or key. Debug builds talk to a local API on the emulator host by default.
-        // All the properties are listed in app/README.md.
-        buildConfigField("String", "API_BASE_URL", quoted(prop("ccApiBaseUrl", "http://10.0.2.2:8080")))
-        buildConfigField("String", "APP_TOKEN", quoted(prop("ccAppToken", "")))
-
         // Instrumented tests (src/androidTest, see its README): each test in its own process through the orchestrator.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Net package settings (NetBuildConfig). The production values come from -PccApiBaseUrl=... etc. or
+    // ~/.gradle/gradle.properties (listed in app/README.md); never commit a real token or key.
     buildTypes {
         debug {
-            // Catalog snapshot keys; the published test key unless ccCatalogKeys / CC_CATALOG_KEYS is set.
-            buildConfigField("String", "CATALOG_KEYS", quoted(catalogKeys.debug))
+            val local = debugApiTarget == ApiTarget.LOCAL
+            buildConfigField("String", "API_TARGET", quoted(debugApiTarget.name))
+            buildConfigField("String", "API_BASE_URL", quoted(if (local) localApiBaseUrl else prop("ccApiBaseUrl", "")))
+            buildConfigField("String", "APP_TOKEN", quoted(if (local) localAppToken else prop("ccAppToken", "")))
+            buildConfigField("String", "CATALOG_KEYS", quoted(if (local) localCatalogKeys else catalogKeys.spec))
         }
         release {
-            // Empty when nothing is configured: packaging the release then fails (checkReleaseCatalogKeys).
-            buildConfigField("String", "CATALOG_KEYS", quoted(catalogKeys.release))
+            // debugApiTarget plays no part here. Empty when nothing is configured: packaging the release then fails
+            // (checkReleaseApiBaseUrl, checkReleaseAppToken, checkReleaseCatalogKeys).
+            buildConfigField("String", "API_TARGET", quoted(ApiTarget.PRODUCTION.name))
+            buildConfigField("String", "API_BASE_URL", quoted(prop("ccApiBaseUrl", "")))
+            buildConfigField("String", "APP_TOKEN", quoted(prop("ccAppToken", "")))
+            buildConfigField("String", "CATALOG_KEYS", quoted(catalogKeys.spec))
             // R8 in full mode (the AGP default; nothing turns it off in gradle.properties): shrink, optimise and obfuscate
             // code, then drop resources nothing references. Keep rules: proguard-rules.pro plus the consumer rules
             // Room, SQLCipher, kotlinx-serialization, WorkManager and ML Kit ship in their AARs.
@@ -229,6 +266,10 @@ tasks.withType<Test>().configureEach {
     val depsDir = robolectricDepsDir.get().asFile.absolutePath
     // The real catalog seed, so tests can check the Spend colours and preview data against its spend categories.
     systemProperty("catalog.seed", projectDir.resolve("../../db/seeds/catalog/catalog_seed.json").canonicalPath)
+    // The dev stack, so a test can check that a LOCAL debug build matches what it serves with.
+    val devCompose = projectDir.resolve("../../dev/compose.yaml").canonicalFile
+    inputs.files(devCompose).withPropertyName("devCompose")
+    systemProperty("dev.compose", devCompose.path)
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", depsDir)
     maxHeapSize = "3g"
@@ -241,17 +282,74 @@ roborazzi {
 
 fun prop(name: String, default: String): String = (findProperty(name) as String?) ?: default
 
-// Fail release packaging, not configuration, so debug builds and every variant's unit tests still run without keys.
-val checkReleaseCatalogKeys = tasks.register("checkReleaseCatalogKeys") {
+// Fail packaging, not configuration, so the IDE sync and every variant's unit tests still run without the properties.
+fun failingCheck(name: String, about: String, problem: String?) = tasks.register(name) {
     group = "verification"
-    description = "Fails when a release build has no catalog signing public key configured (ccCatalogKeys)."
-    val problem = catalogKeys.releaseProblem
+    description = about
     doLast { if (problem != null) throw GradleException(problem) }
+}
+val checkReleaseCatalogKeys = failingCheck(
+    "checkReleaseCatalogKeys",
+    "Fails when a release build has no real catalog signing public key configured (ccCatalogKeys).",
+    catalogKeys.problem,
+)
+val checkReleaseApiBaseUrl = failingCheck(
+    "checkReleaseApiBaseUrl",
+    "Fails when a release build has no https production API URL configured (ccApiBaseUrl), or a local one.",
+    productionUrlProblem(prop("ccApiBaseUrl", "")),
+)
+val checkReleaseAppToken = failingCheck(
+    "checkReleaseAppToken",
+    "Fails when a release build has no app token configured (ccAppToken), or the local dev token.",
+    prop("ccAppToken", "").trim().let { token ->
+        val hint = "Set the Gradle property ccAppToken to the production app token. See app/README.md."
+        when (token) {
+            "" -> "ccAppToken is not set. $hint"
+            localAppToken -> "ccAppToken is the committed local dev token. $hint"
+            else -> null
+        }
+    },
+)
+val checkDebugApiTarget = failingCheck(
+    "checkDebugApiTarget",
+    "Fails when debugApiTarget is PRODUCTION and the production properties are missing or local.",
+    if (debugApiTarget == ApiTarget.LOCAL) {
+        null
+    } else {
+        listOfNotNull(
+            productionUrlProblem(prop("ccApiBaseUrl", "")),
+            "ccAppToken is not set.".takeIf { prop("ccAppToken", "").isBlank() },
+            catalogKeys.problem,
+        ).takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "debugApiTarget is PRODUCTION (app/app/build.gradle.kts), but:\n")
+    },
+)
+// A LOCAL debug build has its own fixed values, so say so when production ones were passed. A task, not a
+// configuration-time message: it also shows when the configuration cache is reused, and not on release builds.
+val warnIgnoredApiProperties = tasks.register("warnIgnoredApiProperties") {
+    description = "Warns when a LOCAL debug build is given production settings, which it ignores."
+    val ignored = if (debugApiTarget != ApiTarget.LOCAL) {
+        emptyList()
+    } else {
+        listOf("ccApiBaseUrl", "ccAppToken", "ccCatalogKeys").filter { findProperty(it) != null } +
+            listOfNotNull("CC_CATALOG_KEYS".takeIf { providers.environmentVariable(it).isPresent })
+    }
+    doLast {
+        if (ignored.isNotEmpty()) {
+            logger.warn(
+                "warning: debugApiTarget is LOCAL, so this debug build ignores ${ignored.joinToString()}. " +
+                    "To use them, set val debugApiTarget = ApiTarget.PRODUCTION in app/app/build.gradle.kts.",
+            )
+        }
+    }
 }
 tasks.configureEach {
     if (name == "packageRelease" || name == "packageReleaseBundle" || name == "assembleRelease" || name == "bundleRelease") {
-        dependsOn(checkReleaseCatalogKeys)
+        dependsOn(checkReleaseCatalogKeys, checkReleaseApiBaseUrl, checkReleaseAppToken)
     }
+    if (name == "packageDebug" || name == "packageDebugBundle" || name == "assembleDebug" || name == "bundleDebug") {
+        dependsOn(checkDebugApiTarget)
+    }
+    if (name == "preDebugBuild") dependsOn(warnIgnoredApiProperties)
 }
 
 fun quoted(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""

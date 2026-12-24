@@ -105,7 +105,7 @@ class EventRepository(private val db: AppDatabase) {
 
     suspend fun getAll(): List<Event> = events.getAll().map { it.toModel() }
 
-    /** Events not marked as UPI duplicates: what the derived views consume. */
+    /** Events not marked as UPI duplicates. Only tests use it: the screens deduplicate [observeAll] themselves. */
     suspend fun getCounted(): List<Event> = events.getAllNotDuplicate().map { it.toModel() }
 
     /** Events on one instrument whose India date is inside [window]. */

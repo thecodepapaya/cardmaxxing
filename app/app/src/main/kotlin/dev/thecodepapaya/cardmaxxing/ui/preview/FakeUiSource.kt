@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.preview
 
+import dev.thecodepapaya.cardmaxxing.ui.source.AddCardResult
+import dev.thecodepapaya.cardmaxxing.ui.source.requireLast4
 import dev.thecodepapaya.cardmaxxing.ui.source.BackfillProgress
 import dev.thecodepapaya.cardmaxxing.ui.source.ReviewEntry
 import dev.thecodepapaya.cardmaxxing.ui.source.SetupProgress
@@ -14,11 +16,13 @@ import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.ProductKind
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendCategory
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.Placeholder
@@ -68,6 +72,29 @@ class FakeUiSource(
     private fun updateInstrument(id: InstrumentId, f: (Instrument) -> Instrument) =
         instruments.update { list -> list.map { if (it.id == id) f(it) else it } }
 
+    override suspend fun addCard(productId: String, last4: String): AddCardResult {
+        writeError?.let { throw it }
+        requireLast4(last4)
+        val product = requireNotNull(catalog.value?.products?.firstOrNull { it.id == productId }) { "unknown product" }
+        val kind = if (product.kind == ProductKind.CREDIT) InstrumentKind.CREDIT_CARD else InstrumentKind.DEBIT_CARD
+        val existing = instruments.value.firstOrNull { it.issuerId == product.issuerId && it.kind == kind && it.last4 == last4 }
+        if (existing != null && existing.productId != null && !existing.archived) return AddCardResult.AlreadyAdded(existing)
+        actions += "add $productId $last4"
+        val id = existing?.id ?: InstrumentId("added:$productId:$last4")
+        if (existing != null) {
+            updateInstrument(id) { it.copy(productId = productId, archived = false) }
+        } else {
+            val base = FakeData.instruments.first()
+            instruments.update {
+                it + base.copy(
+                    id = id, kind = kind, issuerId = product.issuerId, last4 = last4,
+                    productId = productId, discoveredAt = FakeData.NOW,
+                )
+            }
+        }
+        return AddCardResult.Added(id)
+    }
+
     override suspend fun mapInstrument(id: InstrumentId, productId: String?) {
         actions += "map ${id.value} $productId"; updateInstrument(id) { it.copy(productId = productId) }
     }
@@ -102,8 +129,12 @@ class FakeUiSource(
     var approveResult: UploadResult = UploadResult.PARSED
     var approveError: Exception? = null
 
-    override suspend fun approveUpload(id: RawSmsId): UploadResult {
+    /** The text that came with the last approval. */
+    var approvedText: String? = null
+
+    override suspend fun approveUpload(id: RawSmsId, previewedText: String): UploadResult {
         actions += "approve ${id.value}"
+        approvedText = previewedText
         approveError?.let { throw it }
         return approveResult
     }

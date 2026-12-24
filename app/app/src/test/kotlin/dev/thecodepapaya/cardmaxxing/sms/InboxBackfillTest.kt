@@ -6,10 +6,14 @@ import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.RegistrySenderFilter
+import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsIds
 import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,6 +21,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class InboxBackfillTest {
     private val rows = listOf(
         InboxMessage(3, incoming(MATCHING_BODY)),
@@ -110,6 +115,47 @@ class InboxBackfillTest {
         assertEquals(12L, cursor.row)
         assertEquals(1, cursor.saved.failed)
         assertEquals(listOf(MATCHING_BODY, UNMATCHED_BODY, "Rs 10.00 balance note"), pipeline.processed.map { it.first.body })
+    }
+
+    @Test
+    fun `a message another run is working on is waited for, then handled`() = runTest {
+        val id = RawSmsIds.of(SENDER_KEY, T0, UNMATCHED_BODY)
+        val inFlight = InFlightIds().apply { tryAcquire(id) }
+        val heldWhileProcessing = mutableListOf<Boolean>()
+        pipeline.onProcess = { sms, _ ->
+            heldWhileProcessing += RawSmsIds.of(SENDER_KEY, sms.receivedAt, sms.body) in inFlight
+            ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT)
+        }
+        val job = launch { InboxBackfill(inbox, senderFilter(), pipeline, cursor, derived, { keys }, 2, inFlight).run() }
+        advanceTimeBy(5_000)
+        assertEquals(listOf(MATCHING_BODY), pipeline.processed.map { it.first.body })
+        assertEquals("not moved past the busy message", 5L, cursor.row)
+
+        // The other run failed before it stored anything: the backfill still imports the message.
+        inFlight.release(id)
+        job.join()
+        assertEquals(listOf(MATCHING_BODY, UNMATCHED_BODY, "Rs 10.00 balance note"), pipeline.processed.map { it.first.body })
+        assertEquals(listOf(true, true, true), heldWhileProcessing)
+        assertFalse(id in inFlight)
+    }
+
+    @Test
+    fun `a run told to stop while it waits leaves the busy message for the next one`() = runTest {
+        val id = RawSmsIds.of(SENDER_KEY, T0, MATCHING_BODY)
+        val inFlight = InFlightIds().apply { tryAcquire(id) }
+        var stop = false
+        val backfill = InboxBackfill(inbox, senderFilter(), pipeline, cursor, derived, { keys }, 2, inFlight)
+        val job = launch { backfill.run(shouldStop = { stop }) }
+        advanceTimeBy(1_000)
+        stop = true
+        job.join()
+        assertEquals(0L, cursor.row)
+        assertEquals(0, cursor.saved.read)
+        assertTrue("the other run still holds it", id in inFlight)
+
+        inFlight.release(id)
+        backfill.run()
+        assertEquals(3, pipeline.processed.size)
     }
 
     @Test

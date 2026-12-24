@@ -54,8 +54,7 @@ import javax.imageio.ImageIO
  * Compose idling) came out fully transparent for about a sixth of the images whenever several tests ran in one JVM.
  * The rule drives Compose's frame clock itself and waits for idle before every capture, and each variant gets a fresh
  * composition. Every image is then checked (the written PNG when recording, an in-memory capture otherwise): a blank
- * one (fully transparent, or one colour) is rendered again from scratch, up to [MAX_ATTEMPTS] times, and then fails
- * the test, so a broken render can never be reviewed by mistake.
+ * one (fully transparent, or one colour) fails the test at once, so a broken render can never be reviewed by mistake.
  *
  * Usage: extend this class, call [captureVariants] once or more per test. The Robolectric window is
  * [PHONE_QUALIFIERS] (360x800dp); a taller capture needs a taller window, set on the test method with
@@ -106,20 +105,13 @@ abstract class ScreenshotTest {
         variants.forEach { v ->
             val label = "${name}_${v.suffix}"
             val file = File("$OUTPUT_DIR/$label.png")
-            var attempt = 0
-            while (true) {
-                attempt++
-                render(Scene(serial++, name, heightDp, v, content))
-                val before = if (file.exists()) file.lastModified() else -1L
-                composeRule.onNodeWithTag(ROOT_TAG).captureRoboImage(file.path)
-                val recorded = file.exists() && file.lastModified() != before
-                val pixels = if (recorded) file.argb() else composeRule.onNodeWithTag(ROOT_TAG).captureToImage().argb()
-                val problem = blankProblem(pixels) ?: break
-                // Robolectric's native renderer sometimes returns an empty frame for a fully laid-out composition
-                // (seen only when many tests share a JVM). Recompose from scratch and capture again; give up loudly.
-                check(attempt < MAX_ATTEMPTS) { "$label: $problem after $attempt attempts" }
-                println("ScreenshotTest: $label came out blank ($problem); rendering again")
-            }
+            render(Scene(serial++, name, heightDp, v, content))
+            val before = if (file.exists()) file.lastModified() else -1L
+            composeRule.onNodeWithTag(ROOT_TAG).captureRoboImage(file.path)
+            val recorded = file.exists() && file.lastModified() != before
+            val pixels = if (recorded) file.argb() else composeRule.onNodeWithTag(ROOT_TAG).captureToImage().argb()
+            // No second try: a blank first frame is a bug in what was drawn, as it was for the picker sheets.
+            blankProblem(pixels)?.let { error("$label: $it") }
         }
     }
 
@@ -260,8 +252,6 @@ const val OUTPUT_DIR = "build/outputs/roborazzi"
 private const val ROOT_TAG = "screenshot-root"
 
 private const val SETTLE_MS = 2_000L
-
-private const val MAX_ATTEMPTS = 3
 
 /** Robolectric device for [ScreenshotTest]: a 360x800dp phone at xhdpi (2x). */
 const val PHONE_QUALIFIERS = "w360dp-h800dp-xhdpi"

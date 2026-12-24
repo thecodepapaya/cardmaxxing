@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
 import dev.thecodepapaya.cardmaxxing.theme.Motion
@@ -45,7 +46,7 @@ import kotlin.math.ceil
 // level meter at max, the last one lit in iris. It is the app's signature and appears in exactly these forms:
 //
 //   SlantTick      the small iris tick that leads every section header and hero label
-//   LevelMeter     "x of y" counts as stepped bars, at least four (benefit quotas, the Benefits hero, Home's headline)
+//   LevelMeter     "x of y" counts as stepped bars, one per step (benefit quotas, the Benefits hero, Home's headline)
 //   segmented bar  progress toward a threshold or cap as a row of slanted segments, lit grey → ink → iris tip
 //   MeterGlyph     empty (dim bars), error (last bar red) and done (the full mark) states
 //   BrandMark      the mark itself, drawn from theme tokens so it holds up in both themes
@@ -130,44 +131,33 @@ internal fun DrawScope.drawMeter(path: Path, c: MeterColors, bars: Int, shown: F
 }
 
 /** Width of a meter of [bars] bars at [height]. */
-internal fun meterWidth(bars: Int, height: Dp): Dp = height * (BAR_W * bars + BAR_GAP_F * (bars - 1) + SLANT)
+internal fun meterWidth(bars: Int, height: Dp): Dp = if (bars <= 0) 0.dp else height * (BAR_W * bars + BAR_GAP_F * (bars - 1) + SLANT)
 
 /**
- * The shape of a level meter: how many bars it draws and how many are lit (ui-design.md "Level meter"). The meter
- * always has at least [minBars] bars, so it reads as the mark and never as a slash: a quota from [minBars] to
- * [MAX_BARS] gets one bar per step, lit exactly; a smaller or larger quota is mapped onto the bars in proportion,
- * rounded to whole bars, but never all lit while some are left to use and never none lit while one is left. An unknown
- * or zero quota ([of] ≤ 0) is [minBars] dim bars.
+ * The shape of a level meter: how many bars it draws and how many are lit (ui-design.md "Level meter"). A count is
+ * drawn as itself, one bar per step: 1 of 2 is two bars with one lit. An unknown quota ([of] ≤ 0) and one with more
+ * than [MAX_BARS] steps draw nothing, because bars that stand for something else would misstate the count; the number
+ * beside the meter says it.
  */
-internal fun meterShape(level: Int, of: Int, minBars: Int = METER_MIN_BARS): MeterShape {
-    if (of <= 0) return MeterShape(minBars, 0)
-    val bars = of.coerceIn(minBars, MAX_BARS)
-    val left = level.coerceIn(0, of)
-    if (bars == of) return MeterShape(bars, left)
-    val lit = when (left) {
-        0 -> 0
-        of -> bars
-        else -> Math.round(left.toFloat() * bars / of).coerceIn(1, bars - 1)
-    }
-    return MeterShape(bars, lit)
-}
+internal fun meterShape(level: Int, of: Int): MeterShape =
+    if (of <= 0 || of > MAX_BARS) MeterShape(0, 0) else MeterShape(of, level.coerceIn(0, of))
 
 /** [bars] drawn, [lit] of them lit. */
 internal data class MeterShape(val bars: Int, val lit: Int)
 
-/** The fewest bars a [LevelMeter] draws: the mark's own four, so one or two steps never read as punctuation. */
+/** Bars of a placeholder drawn before the count is known ([meterSkeletonShape]): the mark's own four. */
 const val METER_MIN_BARS = 4
 
 /**
  * A level meter (ui-design.md "Level meter"): slanted bars stepping up in height, lit for [level] of [of]. Lit bars
  * step from grey to ink and the top lit bar is iris, exactly like the brand mark; unlit bars are the track colour.
- * Bar width and gap follow the mark's proportions at any [height]. For "x of y" counts (visits left). The quota is
- * mapped onto at least [minBars] bars ([meterShape]): 1 of 1 lights all four, 1 of 2 two, 0 none, an unknown quota
- * ([of] ≤ 0) is four dim bars; more than [MAX_BARS] steps are lit in proportion. Pass a smaller [minBars] where the
- * steps themselves are the point (the onboarding page meter). Bars light one by one: on a change the lit edge travels
+ * Bar width and gap follow the mark's proportions at any [height]. For "x of y" counts (visits left): exactly [of]
+ * bars with [level] lit ([meterShape]); nothing is drawn for an unknown quota or one over [MAX_BARS]. [minBars] no
+ * longer pads the count and is kept only so callers compile. Bars light one by one: on a change the lit edge travels
  * bar by bar (60ms a bar, linear, so each bar visibly takes its turn), and during an entrance burst it counts up from
  * empty. Snaps when animations are off. One TalkBack stop ([description], with the exact range).
  */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun LevelMeter(
     level: Int,
@@ -177,7 +167,7 @@ fun LevelMeter(
     description: String? = null,
     minBars: Int = METER_MIN_BARS,
 ) {
-    val shape = meterShape(level, of, minBars)
+    val shape = meterShape(level, of)
     val bars = shape.bars
     val shown = rememberLitEdge(shape.lit.toFloat())
     val colors = meterColors()
@@ -194,8 +184,8 @@ fun LevelMeter(
     }
 }
 
-/** Width of a [LevelMeter] for [of] at [height], for placeholders shaped like one. */
-fun levelMeterWidth(of: Int, height: Dp, minBars: Int = METER_MIN_BARS): Dp = meterWidth(meterShape(0, of, minBars).bars, height)
+/** Width of a [LevelMeter] for [of] at [height], for placeholders shaped like one; [minBars] bars while [of] is not known. */
+fun levelMeterWidth(of: Int, height: Dp, minBars: Int = METER_MIN_BARS): Dp = meterWidth(if (of <= 0) minBars else meterShape(0, of).bars, height)
 
 /**
  * The outline of a [bars]-bar level meter as a clip shape, for loading states: `Modifier.skeleton(meterSkeletonShape())`
@@ -237,7 +227,7 @@ internal fun rememberLitEdge(lit: Float): Animatable<Float, *> {
     return shown
 }
 
-/** The most bars a [LevelMeter] draws; longer scales are shown in proportion. */
+/** The most bars a [LevelMeter] draws; a longer scale is left to its number. */
 const val MAX_BARS = 8
 
 /** Float slack when deciding which bar the lit edge is on (2.0000001 is still on bar 2). */

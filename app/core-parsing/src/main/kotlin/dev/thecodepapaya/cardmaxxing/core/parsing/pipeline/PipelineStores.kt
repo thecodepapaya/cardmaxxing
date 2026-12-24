@@ -1,12 +1,16 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.pipeline
 
 import dev.thecodepapaya.cardmaxxing.core.model.Event
+import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
+import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.ports.StoredTemplate
+import java.time.Instant
 
 /**
  * Persistence the parse pipeline needs for raw messages, their derived events and the review queue.
@@ -29,13 +33,43 @@ interface RawSmsStore {
     suspend fun reviewItem(id: RawSmsId): ReviewItem?
 
     /**
-     * Upsert [sms] (status PARSED), replace every event derived from it with [events], and, when [resolvedReview] is
-     * not null, store that resolved review item.
+     * Upsert [sms] (status PARSED), replace every event derived from it with [events], and resolve the message's open
+     * review item, if it has one now (another run may have queued it since this one read it), as parsed at [at].
+     * [readAs] is the message as this run read it. When the user has settled the stored one since ([settledByUser]),
+     * nothing is written and the result is false. The check and the writes are one transaction.
      */
-    suspend fun saveParsed(sms: RawSms, events: List<Event>, resolvedReview: ReviewItem?)
+    suspend fun saveParsed(sms: RawSms, events: List<Event>, at: Instant, readAs: RawSms): Boolean
 
-    /** Upsert [sms] (status IN_REVIEW), delete every event derived from it, and upsert [item]. */
-    suspend fun saveQueued(sms: RawSms, item: ReviewItem)
+    /**
+     * Upsert [sms] (status IN_REVIEW), delete every event derived from it, and upsert [item]. [readAs] is the message
+     * as this run read it and [readItem] its review item then. When the stored message has been parsed or dismissed
+     * since ([supersedes]), or the user has said "Not now" to sending it since ([declinedSince]), nothing is written
+     * and the result is false. The check and the writes are one transaction.
+     */
+    suspend fun saveQueued(sms: RawSms, item: ReviewItem, readAs: RawSms, readItem: ReviewItem?): Boolean
+
+    companion object {
+        /** True when [now], the stored message, is parsed or dismissed and is not what the run started from ([readAs]). */
+        fun supersedes(now: RawSms?, readAs: RawSms): Boolean =
+            now != null && (now.status == ParseStatus.PARSED || now.status == ParseStatus.DISMISSED) && changed(now, readAs)
+
+        /**
+         * True when the user dismissed [now], the stored message, or entered it by hand, after the run read it as
+         * [readAs]: a parse must not undo that. A newer parse may still replace an older one.
+         */
+        fun settledByUser(now: RawSms?, readAs: RawSms): Boolean =
+            now != null && (now.status == ParseStatus.DISMISSED || now.parsedBy == ParsedBy.MANUAL) && changed(now, readAs)
+
+        /** True when [now], the stored review item, is open and declined, and was not when the run read it as [readItem]. */
+        fun declinedSince(now: ReviewItem?, readItem: ReviewItem?): Boolean = isDeclined(now) && !isDeclined(readItem)
+
+        private fun isDeclined(item: ReviewItem?): Boolean =
+            item != null && item.resolvedAt == null && item.reason == ReviewReason.UPLOAD_DECLINED
+
+        private fun changed(now: RawSms, readAs: RawSms): Boolean =
+            now.status != readAs.status || now.parsedBy != readAs.parsedBy || now.templateId != readAs.templateId ||
+                now.lastParsedAt != readAs.lastParsedAt
+    }
 }
 
 /**

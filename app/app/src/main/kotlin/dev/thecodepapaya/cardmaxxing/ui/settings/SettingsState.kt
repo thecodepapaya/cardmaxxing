@@ -5,11 +5,13 @@ import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.source.ReviewEntry
 import dev.thecodepapaya.cardmaxxing.ui.source.SyncStatus
+import dev.thecodepapaya.cardmaxxing.core.domain.DomainDates
 import dev.thecodepapaya.cardmaxxing.core.model.BillingCycleEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.BillingCycleMethod
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import java.time.Instant
@@ -45,15 +47,15 @@ data class CycleRow(
     val mapped: Boolean = true,
     /** The name beside its `CardGlyph`, without the digits the glyph already shows ("Northwind Aurora Credit"). */
     val glyphName: String = cardName,
-    /** One line for the Cards group: "Statement on the 5th", or "Statement day not known yet". */
+    /** One line for the Bill dates group: "Bill on the 5th", or an invitation to add the date. */
     val summary: String = "",
     /** Where the day comes from and the next statement: "Estimated · Next 5 Jan", "Set by you · Next 12 Jan"; null with no day. */
     val datesLine: String? = null,
-    /** "5 of 6 observations agree · From statement SMS": the evidence line under the confidence bar (advanced only). */
+    /** "5 of 6 observations agree · From your bill messages": the evidence line under the confidence bar (diagnostics only). */
     val evidenceLine: String = evidence,
 )
 
-/** Overall state of the template and catalog sync, which decides the glyph and colour of the Updates card. */
+/** How the last check for new card details went, which decides the colour and words of its row in About. */
 enum class SyncHealth { UpToDate, Checking, Failed, NoCatalog, NeverChecked }
 
 @Immutable
@@ -64,9 +66,9 @@ data class SyncRow(
     val error: String?,
     val running: Boolean,
     val health: SyncHealth = SyncHealth.UpToDate,
-    /** One-line status: "Up to date", "Couldn't check for updates". */
-    val headline: String = "",
-    /** Optional sentence under the headline: what failed, or what a missing catalog means. */
+    /** What a tap does, in the user's words. */
+    val headline: String = SettingsPresenter.UPDATES_TITLE,
+    /** The line under it: when it was last checked, or what the user can do. */
     val detail: String? = null,
     val catalogInstalled: Boolean = true,
 )
@@ -78,16 +80,27 @@ data class LlmRow(val headline: String, val detail: String, val chip: String, va
 @Immutable
 data class SettingsUiState(
     val loading: Boolean = true,
+    /** Whether the diagnostics group exists at all: debug builds only, after seven taps on the version. */
+    val showDiagnostics: Boolean = false,
+    /** Whether the diagnostics group is open. */
     val showAdvanced: Boolean = false,
     val cycles: List<CycleRow> = emptyList(),
     val sync: SyncRow? = null,
     val llm: String = Format.llmAvailability(null),
     val llmAvailability: LlmAvailability? = null,
     val llmRow: LlmRow = SettingsPresenter.llmRow(null),
-    /** Unresolved messages in the review queue. */
+    /** Messages the app could not read that the user has neither skipped nor chosen not to send. */
     val reviewCount: Int = 0,
+    /** What the phone allows this app to do; null while it is not known (those rows are then left out). */
+    val access: PhoneAccess? = null,
     val about: AboutRow = SettingsPresenter.aboutRow("0.1.0"),
 )
+
+/** Android permissions the user can change, as they stand now. */
+@Immutable
+data class PhoneAccess(val sms: SmsAccess, val notifications: Boolean) {
+    enum class SmsAccess { On, NewOnly, Off }
+}
 
 /** Settings → About: the app's name and the installed version. */
 @Immutable
@@ -110,6 +123,9 @@ object SettingsPresenter {
                 else -> c?.method ?: BillingCycleMethod.NONE
             }
             val day = i.statementDayOverride ?: c?.statementDay
+            // The user's own day decides the next date, by the estimator's rule: an estimate made before the day was
+            // set must not show beside it.
+            val nextStatement = i.statementDayOverride?.let { DomainDates.nextStatementDate(today, it) } ?: c?.nextStatementDate
             val fraction = if (overridden) 1.0 else (c?.confidence ?: 0.0).coerceIn(0.0, 1.0)
             val level = when {
                 overridden -> ConfidenceLevel.UserSet
@@ -126,10 +142,10 @@ object SettingsPresenter {
                 confidence = Format.percent(fraction),
                 evidence = when {
                     overridden -> "Manual override"
-                    c == null || c.totalObservations == 0 -> "No statement or due-date SMS seen yet"
+                    c == null || c.totalObservations == 0 -> "No bill messages seen yet"
                     else -> "${c.supportingObservations} of ${c.totalObservations} observations agree"
                 },
-                nextStatement = c?.nextStatementDate?.let { upcomingDate(it, today) },
+                nextStatement = nextStatement?.let { upcomingDate(it, today) },
                 nextDue = c?.nextDueDate?.let { upcomingDate(it, today) },
                 graceDays = c?.graceDays?.let { "$it days" },
                 overrideDay = i.statementDayOverride,
@@ -147,19 +163,19 @@ object SettingsPresenter {
                 mapped = i.productId != null,
                 glyphName = names.full(i),
                 summary = when {
-                    day == null || (!overridden && level == ConfidenceLevel.NoData) -> "Statement day not known yet"
-                    else -> "Statement on the ${Format.ordinalDay(day)}"
+                    day == null || (!overridden && level == ConfidenceLevel.NoData) -> "Tap to add your bill date"
+                    else -> "Bill on the ${Format.ordinalDay(day)}"
                 },
                 datesLine = when {
                     day == null || (!overridden && level == ConfidenceLevel.NoData) -> null
                     else -> listOfNotNull(
                         if (overridden) "Set by you" else "Estimated",
-                        c?.nextStatementDate?.let { "Next ${upcomingDate(it, today)}" },
+                        nextStatement?.let { "Next ${upcomingDate(it, today)}" },
                     ).joinToString(" · ")
                 },
                 evidenceLine = when {
                     overridden -> "Your day is used instead of the estimate"
-                    c == null || c.totalObservations == 0 -> "No statement or due-date SMS seen yet"
+                    c == null || c.totalObservations == 0 -> "No bill messages seen yet"
                     else -> "${c.supportingObservations} of ${c.totalObservations} observations agree · ${Format.billingMethod(method)}"
                 },
             )
@@ -195,19 +211,13 @@ object SettingsPresenter {
             error = s.lastError,
             running = s.running,
             health = health,
-            headline = when (health) {
-                SyncHealth.Checking -> "Looking for new cards and formats"
-                SyncHealth.Failed -> "Couldn't check for updates"
-                SyncHealth.NoCatalog -> "Card catalog not downloaded yet"
-                SyncHealth.NeverChecked -> "Not checked yet"
-                SyncHealth.UpToDate -> "Up to date"
-            },
+            // Says when the last check was, not "up to date": later checks may have failed without a trace.
             detail = when (health) {
-                SyncHealth.Failed -> "${s.lastError?.trimEnd('.')}. Nothing on this phone was lost."
-                SyncHealth.NoCatalog -> "Card names and benefits arrive with it."
-                SyncHealth.Checking -> null
-                SyncHealth.NeverChecked -> "Card catalog and SMS formats are checked once a day."
-                SyncHealth.UpToDate -> null
+                SyncHealth.Checking -> "Checking…"
+                SyncHealth.Failed -> "Couldn't check. Tap to try again."
+                SyncHealth.NoCatalog -> "Not downloaded yet. Connect to the internet, then tap here."
+                SyncHealth.NeverChecked -> "Not checked yet"
+                SyncHealth.UpToDate -> s.lastSyncAt?.let { "Checked ${Format.ago(it, now)}" }
             },
             catalogInstalled = s.catalogVersion != null,
         )
@@ -233,6 +243,16 @@ object SettingsPresenter {
     }
 
     const val APP_NAME = "CardMaxxing"
+    const val UPDATES_TITLE = "Update card info"
+
+    fun smsAccessLine(a: PhoneAccess.SmsAccess): String = when (a) {
+        PhoneAccess.SmsAccess.On -> "On. This is how we find your spends and bills."
+        PhoneAccess.SmsAccess.NewOnly -> "On for new messages. We can't read past ones."
+        PhoneAccess.SmsAccess.Off -> "Off. Tap to turn it on and see your spends and bills."
+    }
+
+    fun notificationsLine(on: Boolean): String =
+        if (on) "On. We tell you when we find a new card." else "Off. New cards still show up under Cards."
 
     fun aboutRow(versionName: String): AboutRow = AboutRow(APP_NAME, "Version $versionName")
 
@@ -242,12 +262,7 @@ object SettingsPresenter {
         LicenceRow("manrope", "Manrope", "© 2018 The Manrope Project Authors", "licenses/fonts/Manrope-OFL.txt"),
     )
 
-    /** The caption under the theme control. */
-    fun themeCaption(mode: dev.thecodepapaya.cardmaxxing.theme.ThemeMode): String = when (mode) {
-        dev.thecodepapaya.cardmaxxing.theme.ThemeMode.Dark -> "The default. Easy on the eyes at night."
-        dev.thecodepapaya.cardmaxxing.theme.ThemeMode.Light -> "Bright surfaces for daylight."
-        dev.thecodepapaya.cardmaxxing.theme.ThemeMode.System -> "Follows your phone's dark theme setting."
-    }
-
-    fun reviewCount(queue: List<ReviewEntry>): Int = queue.count { it.item.resolvedAt == null }
+    /** Messages waiting for the user. Ones they chose not to send have their answer and are not counted, as on Home. */
+    fun reviewCount(queue: List<ReviewEntry>): Int =
+        queue.count { it.item.resolvedAt == null && it.item.reason != ReviewReason.UPLOAD_DECLINED }
 }

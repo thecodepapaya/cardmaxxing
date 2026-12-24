@@ -1,11 +1,22 @@
 package dev.thecodepapaya.cardmaxxing.ui.onboarding
 
 import androidx.compose.runtime.Immutable
+import dev.thecodepapaya.cardmaxxing.core.model.Event
+import dev.thecodepapaya.cardmaxxing.core.model.Instrument
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.Spend
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.indiaDate
+import dev.thecodepapaya.cardmaxxing.ui.common.Ledger
+import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.source.BackfillProgress
 import dev.thecodepapaya.cardmaxxing.ui.source.SetupProgress
-import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 enum class PermissionStatus {
     /** Not checked yet. */
@@ -24,25 +35,26 @@ enum class PermissionStatus {
 
 enum class StepState { TODO, RUNNING, DONE, FAILED, SKIPPED }
 
-data class ProgressStep(val label: String, val state: StepState, val detail: String?, val fraction: Float?)
+/** One piece of background setup. Never shown: it decides when setup is finished and what "Try again" restarts. */
+data class ProgressStep(val state: StepState)
 
 /**
- * The two halves of first launch. [Intro] explains the app and the privacy promise and asks for SMS access;
- * [Setup] shows the downloads, the inbox backfill and the on-device LLM once SMS access is settled.
+ * The two halves of first launch. [Intro] shows what the app gives the user and asks for SMS access; [Setup] shows
+ * their cards and payments turning up once SMS access is settled.
  */
 enum class OnboardingPhase { Intro, Setup }
 
 /**
  * What a button on this screen does; the route maps each to a callback. [Next] moves the intro from the example to
- * the privacy promise; the screen handles it itself.
+ * the SMS request and [WithoutSms] on to what works without it; the screen handles those two itself.
  */
-enum class OnboardingAction { RequestPermission, OpenSettings, Finish, Retry, Next }
+enum class OnboardingAction { RequestPermission, OpenSettings, Finish, Retry, Next, WithoutSms }
 
 @Immutable
 data class ActionUi(val label: String, val action: OnboardingAction)
 
 /** Glyph of a privacy point; the screen maps it to a vector. */
-enum class PointIcon { Lock, Message, Send, Shield, Catalog, Formats, Llm }
+enum class PointIcon { Lock, Message, Shield, Cards, Spend, Settings }
 
 @Immutable
 data class PrivacyPoint(val key: String, val icon: PointIcon, val title: String, val body: String)
@@ -61,20 +73,62 @@ data class ExampleUi(
     val marks: List<IntRange> = emptyList(),
 )
 
-/** A notice above the setup content (sync failure) or on the intro (permission refused). */
+/** A notice above the setup content (no connection) or on the intro (permission refused). */
 @Immutable
 data class NoticeUi(val title: String, val body: String, val tone: Tone, val action: ActionUi?)
 
-/** How the inbox backfill card looks. */
+/** A card already found in the user's messages. */
+@Immutable
+data class FoundCard(val id: InstrumentId, val last4: String, val name: String)
+
+/** The user's own spending in one month: "₹42,300", "Spent this month". */
+@Immutable
+data class FoundSpend(val amount: String, val label: String, val thisMonth: Boolean)
+
+/** What has turned up in the user's messages so far: spending, cards (oldest first) and bank accounts. */
+@Immutable
+data class Found(val spend: FoundSpend? = null, val cards: List<FoundCard> = emptyList(), val accounts: Int = 0) {
+    companion object {
+        fun of(instruments: List<Instrument>, events: List<Event>, catalog: CatalogSnapshot?, today: LocalDate): Found {
+            val shown = instruments.filterNot { it.archived }
+            val names = Names(catalog, shown)
+            return Found(
+                spend = spend(Ledger.counted(events, instruments), today),
+                // A steady order, so rows do not jump around while more messages are read.
+                cards = shown.filter { it.isCard }
+                    .sortedWith(compareBy({ it.discoveredAt }, { it.id.value }))
+                    .map { FoundCard(it.id, it.last4, names.full(it)) },
+                accounts = shown.count { !it.isCard },
+            )
+        }
+
+        /**
+         * This month's spending, or until some is found the latest month that has any (messages are read oldest first).
+         * The page shows an earlier month only once reading has finished. Same totals as Home and Spend.
+         */
+        private fun spend(events: List<Event>, today: LocalDate): FoundSpend? {
+            val latest = events.filterIsInstance<Spend>().map { it.occurredAt.indiaDate() }.filterNot { it.isAfter(today) }.maxOrNull() ?: return null
+            val total = Ledger.totals(events, null, Ledger.month(latest), today).net
+            val thisMonth = YearMonth.from(latest) == YearMonth.from(today)
+            val label = if (thisMonth) "Spent this month" else "Spent in " + latest.format(MONTH)
+            return FoundSpend(Format.money(total), label, thisMonth)
+        }
+
+        private val MONTH = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)
+    }
+}
+
+/** How the top of the setup page looks. */
 enum class InboxKind {
     /** Setup progress not known yet: skeleton. */
     Loading,
-    /** Permission granted, worker not started (it waits for an okay battery). */
+    /** Nothing to show yet: not started, or nothing found for this month so far. */
     Waiting,
+    /** This month's spending is turning up. */
     Running,
-    /** Finished with at least one transaction. */
+    /** Finished, with spending found. */
     Done,
-    /** Finished, no bank transactions in the inbox. */
+    /** Finished, no spending in past messages. */
     Empty,
     Failed,
     /** Inbox access not granted (RECEIVE_SMS only). */
@@ -82,66 +136,57 @@ enum class InboxKind {
 }
 
 /**
- * The hero of the setup phase: past bank SMS. [count] is the big figure (Indian grouping), [countLabel] says what it
- * counts, [fraction] drives the bar when the total is known.
+ * The hero of the setup phase: the user's own spending turning up. [amount] is the big figure, [label] over it says
+ * which month, [caption] under it that more is coming. Kinds without a figure show [title] and [body] in a card.
  */
 @Immutable
 data class InboxUi(
     val kind: InboxKind,
-    val status: String,
-    val statusTone: Tone,
-    val count: String? = null,
-    val countLabel: String? = null,
-    val fraction: Float? = null,
-    /** "32%" beside the bar while reading with a known total. */
-    val percent: String? = null,
+    val amount: String? = null,
+    val label: String? = null,
+    val caption: String? = null,
     val title: String? = null,
     val body: String? = null,
     val action: ActionUi? = null,
+    /** Waiting, with work under way or about to start: shows a moving bar, without counts. */
+    val busy: Boolean = false,
 )
-
-/** One row of the "On this phone" group: catalog, SMS formats, on-device LLM. */
-@Immutable
-data class SetupRowUi(val key: String, val icon: PointIcon, val title: String, val body: String, val state: StepState)
 
 data class OnboardingUiState(
     val permission: PermissionStatus,
+    /** Card data, message formats, past messages, in that order. */
     val steps: List<ProgressStep>,
-    /** True once the catalog and templates are in and backfill has finished or cannot run. */
+    /** True once the downloads are in and past messages are read or cannot be. */
     val canFinish: Boolean,
-    val phase: OnboardingPhase = OnboardingPhase.Intro,
-    val title: String = "",
-    val subtitle: String = "",
-    val notice: NoticeUi? = null,
-    val inbox: InboxUi = InboxUi(InboxKind.Loading, "", Tone.Neutral),
-    /** Catalog and formats, then the on-device LLM row (null while availability is being checked). */
-    val setupRows: List<SetupRowUi> = emptyList(),
-    val llmRow: SetupRowUi? = null,
-    val primary: ActionUi = ActionUi("Continue", OnboardingAction.Finish),
+    val phase: OnboardingPhase,
+    val title: String,
+    val subtitle: String,
+    val primary: ActionUi,
     /** Whether [primary] is the filled button; false while setup still runs (continuing is allowed, not urged). */
     val primaryEmphasis: Boolean = true,
     val secondary: ActionUi? = null,
+    val notice: NoticeUi? = null,
+    val inbox: InboxUi = InboxUi(InboxKind.Loading),
+    /** Cards found so far, at most [OnboardingPresenter.MAX_CARDS]; [moreCards] says how many are not listed. */
+    val cards: List<FoundCard> = emptyList(),
+    val moreCards: String? = null,
 )
 
 object OnboardingPresenter {
 
     /**
-     * Why the app asks for SMS access and what it promises, on the second intro step, before the system dialog.
-     * Each must stay true to how the app works: SMS is read and kept (encrypted) on the phone, only bank messages
-     * are kept, and nothing is sent without consent, then only a scrubbed copy the user has seen.
+     * What the app promises before the system dialog. Each must stay true to how the app works: only bank messages
+     * are kept (encrypted, on the phone), and nothing is sent without consent, then only a copy with personal details
+     * hidden that the user has seen. Two points, consent first: it must be readable at large text without scrolling.
      */
     val privacyPoints: List<PrivacyPoint> = listOf(
         PrivacyPoint(
-            "kept", PointIcon.Lock, "Kept on this phone, encrypted",
-            "Only bank messages are kept. OTPs and personal messages never are.",
+            "consent", PointIcon.Shield, "Nothing is shared unless you\u00A0say\u00A0so",
+            "If we can't read a bank message, you can send a copy with your personal details hidden. You check it first.",
         ),
         PrivacyPoint(
-            "scrubbed", PointIcon.Send, "Nothing is sent without your OK",
-            "An unfamiliar bank format can be shared as a scrubbed copy. You see it before it goes.",
-        ),
-        PrivacyPoint(
-            "account", PointIcon.Shield, "No account, no sign-in",
-            "The server never receives your transactions or balances.",
+            "stays", PointIcon.Lock, "Your messages stay on this phone",
+            "Only bank messages are saved. OTPs and personal messages are skipped.",
         ),
     )
 
@@ -157,95 +202,107 @@ object OnboardingPresenter {
     val example = ExampleUi(
         sms = EXAMPLE_SMS,
         merchant = "Northwind Cafe",
-        detail = "NWB x4821 · 21 Dec",
+        detail = "NWB\u00A0··4821 · 21\u00A0Dec",
         amount = "₹1,249",
         marks = listOf("INR 1,249.00", "XX4821", "NORTHWIND CAFE", "21-Dec-26").map { mark(EXAMPLE_SMS, it) },
     )
 
-    /** Under the example: where the work happens. */
-    const val EXAMPLE_CAPTION = "Worked out on this phone"
+    /** Under the example: what the user does not have to do. */
+    const val EXAMPLE_CAPTION = "No sign-up. No bank login."
 
-    /** The intro's first step moves on to the privacy promise. */
+    /** First intro page. */
+    const val WELCOME_TITLE = "Your cards, in one\u00A0place"
+    const val WELCOME_SUBTITLE = "See what you've spent, when bills are due and what each card gives you."
+
+    /** The first intro page moves on to the SMS request. */
     val next = ActionUi("Get started", OnboardingAction.Next)
 
-    /** Second intro step: title and subtitle over [privacyPoints]. */
-    const val PRIVACY_TITLE = "Private by design"
-    const val PRIVACY_SUBTITLE = "Your SMS is read on this phone, not on a server."
+    /** Second intro page: title and subtitle over [privacyPoints]. */
+    const val ASK_TITLE = "Your bank's texts do the\u00A0work"
+    const val ASK_SUBTITLE = "Allow SMS access and your spending fills in on its own."
 
-    const val PERMISSION_NOTE =
-        "Android asks next. Reading imports past bank SMS; receiving tracks new ones."
+    const val PERMISSION_NOTE = "The app only reads messages. It can't send\u00A0any."
 
-    /** Label over the inbox import figure. */
-    const val INBOX_LABEL = "Past bank SMS"
+    const val CARDS_LABEL = "Your cards"
 
-    const val FOOTER =
-        "Messages stay on this phone. Nothing is sent without your OK."
+    const val FOOTER = "Your messages stay on this phone. Nothing is shared unless you say so."
+
+    /** After "Continue without SMS": what still works, what does not, and how to change it later. */
+    const val WITHOUT_TITLE = "Using the app without SMS"
+    const val WITHOUT_SUBTITLE = "You can still see your cards' benefits."
+    val withoutPoints: List<PrivacyPoint> = listOf(
+        PrivacyPoint("cards", PointIcon.Cards, "Add your cards yourself", "Add them in the Cards tab to see their benefits."),
+        PrivacyPoint("spend", PointIcon.Spend, "Spending and bills stay empty", "The app finds these only in your bank messages."),
+        PrivacyPoint(
+            "later", PointIcon.Settings, "Change your mind any time",
+            "Turn on SMS access from Home whenever you like.",
+        ),
+    )
+    val openApp = ActionUi("Open the app", OnboardingAction.Finish)
+
+    /** The optional notification request on the setup page. */
+    const val ALERTS_TITLE = "Know when a new card shows up"
+    const val ALERTS_BODY = "Get a notification when your messages mention a card for the first time."
+    const val ALERTS_ACTION = "Turn on notifications"
+
+    /** Rows in "Your cards" on the setup page. */
+    const val MAX_CARDS = 4
 
     /**
-     * @param llm on-device LLM availability, or null while it is being checked.
-     * @param syncError the last first-launch sync error, if the sync is not running; downloads not yet installed are
-     * then shown as failed with a retry.
+     * @param syncError the last first-launch download error, if no download is running; what is not yet installed
+     * then counts as failed, with a retry. Its text is never shown.
+     * @param found what has turned up in the user's messages so far.
+     * @param batteryLow the phone's battery is low: past messages are not read until it is charged.
      */
     fun build(
         permission: PermissionStatus,
         progress: SetupProgress?,
-        llm: LlmAvailability? = null,
         syncError: String? = null,
+        found: Found = Found(),
+        batteryLow: Boolean = false,
     ): OnboardingUiState {
-        val downloadFailed = syncError != null
-        fun download(label: String, installed: Boolean?): ProgressStep = when {
-            installed == null -> ProgressStep(label, StepState.TODO, null, null)
-            installed -> ProgressStep(label, StepState.DONE, null, null)
-            downloadFailed -> ProgressStep(label, StepState.FAILED, syncError, null)
-            else -> ProgressStep(label, StepState.RUNNING, null, null)
+        fun download(installed: Boolean?) = ProgressStep(
+            when {
+                installed == null -> StepState.TODO
+                installed -> StepState.DONE
+                syncError != null -> StepState.FAILED
+                else -> StepState.RUNNING
+            },
+        )
+        val catalog = download(progress?.catalogInstalled)
+        val formats = download(progress?.templatesInstalled)
+        val history = when (progress?.backfill) {
+            null, BackfillProgress.NotStarted -> when (permission) {
+                PermissionStatus.RECEIVE_ONLY, PermissionStatus.PERMANENTLY_DENIED -> ProgressStep(StepState.SKIPPED)
+                else -> ProgressStep(StepState.TODO)
+            }
+            is BackfillProgress.Running -> ProgressStep(StepState.RUNNING)
+            is BackfillProgress.Done -> ProgressStep(StepState.DONE)
+            is BackfillProgress.Failed -> ProgressStep(StepState.FAILED)
         }
-        val catalog = download("Download card catalog", progress?.catalogInstalled)
-        val templates = download("Download SMS formats", progress?.templatesInstalled)
-        val canBackfill = permission == PermissionStatus.GRANTED
-        val backfill = when (val b = progress?.backfill) {
-            null, BackfillProgress.NotStarted ->
-                if (canBackfill || permission == PermissionStatus.UNKNOWN || permission == PermissionStatus.NOT_GRANTED) {
-                    ProgressStep("Read past bank SMS", StepState.TODO, null, null)
-                } else {
-                    ProgressStep("Read past bank SMS", StepState.SKIPPED, "Needs permission to read the inbox", null)
-                }
-            is BackfillProgress.Running -> ProgressStep(
-                "Read past bank SMS", StepState.RUNNING,
-                b.total?.let { "${b.processed} of $it messages" } ?: "${b.processed} messages",
-                b.total?.takeIf { it > 0 }?.let { (b.processed.toFloat() / it).coerceIn(0f, 1f) },
-            )
-            is BackfillProgress.Done -> ProgressStep(
-                "Read past bank SMS", StepState.DONE,
-                "${b.parsed} transactions found" + if (b.queued > 0) ", ${b.queued} to review" else "",
-                1f,
-            )
-            is BackfillProgress.Failed -> ProgressStep("Read past bank SMS", StepState.FAILED, b.message, null)
-        }
-        val backfillSettled = backfill.state in setOf(StepState.DONE, StepState.FAILED, StepState.SKIPPED)
-        val canFinish = catalog.state == StepState.DONE && templates.state == StepState.DONE && backfillSettled
-        val steps = listOf(catalog, templates, backfill)
+        val historySettled = history.state in setOf(StepState.DONE, StepState.FAILED, StepState.SKIPPED)
+        val canFinish = catalog.state == StepState.DONE && formats.state == StepState.DONE && historySettled
+        val steps = listOf(catalog, formats, history)
 
-        val setup = permission == PermissionStatus.GRANTED || permission == PermissionStatus.RECEIVE_ONLY
-        return if (setup) {
-            setupState(permission, steps, canFinish, progress, llm, syncError)
-        } else {
-            introState(permission, steps, canFinish)
+        return when (permission) {
+            PermissionStatus.GRANTED, PermissionStatus.RECEIVE_ONLY -> setupState(permission, steps, canFinish, progress, found, batteryLow)
+            else -> introState(permission, steps, canFinish)
         }
     }
 
     private fun introState(permission: PermissionStatus, steps: List<ProgressStep>, canFinish: Boolean): OnboardingUiState {
         val notice = when (permission) {
-            // Android can still show its dialog, so the primary button asks again; settings is the fallback for a
-            // phone that has quietly stopped asking.
+            // Android can still show its dialog, so the primary button asks again and is the only way on. Should the
+            // phone have quietly stopped asking, that tap turns this into the state below.
             PermissionStatus.NOT_GRANTED -> NoticeUi(
-                "SMS access is off",
-                "Cards are tracked only from bank SMS.",
-                Tone.Warning, ActionUi("Open settings", OnboardingAction.OpenSettings),
+                "Your spending can't show up yet",
+                "The app needs SMS access to find your cards and payments.",
+                Tone.Warning, null,
             )
             // Android won't show its dialog again: the primary button opens settings, so the banner needs no action.
             PermissionStatus.PERMANENTLY_DENIED -> NoticeUi(
-                "SMS access is turned off",
-                "Turn on SMS in this app's permissions.",
+                "Your spending can't show up yet",
+                "Open settings, tap Permissions, then SMS, and choose Allow.",
                 Tone.Warning, null,
             )
             else -> null
@@ -260,12 +317,11 @@ object OnboardingPresenter {
             steps = steps,
             canFinish = canFinish,
             phase = OnboardingPhase.Intro,
-            title = "Track every card",
-            subtitle = "Spend, dues and benefits, worked out from the SMS your bank already sends.",
-            notice = notice,
+            title = WELCOME_TITLE,
+            subtitle = WELCOME_SUBTITLE,
             primary = primary,
-            primaryEmphasis = true,
-            secondary = ActionUi("Continue without SMS access", OnboardingAction.Finish),
+            secondary = ActionUi("Continue without SMS", OnboardingAction.WithoutSms),
+            notice = notice,
         )
     }
 
@@ -274,119 +330,108 @@ object OnboardingPresenter {
         steps: List<ProgressStep>,
         canFinish: Boolean,
         progress: SetupProgress?,
-        llm: LlmAvailability?,
-        syncError: String?,
+        found: Found,
+        batteryLow: Boolean,
     ): OnboardingUiState {
-        val (catalog, templates, backfill) = steps
-        val downloadsFailed = catalog.state == StepState.FAILED || templates.state == StepState.FAILED
-        val notice = if (downloadsFailed) {
+        val offline = steps.take(2).any { it.state == StepState.FAILED }
+        val downloading = steps.take(2).any { it.state == StepState.RUNNING }
+        val notice = if (offline) {
             NoticeUi(
-                "Couldn't download card data",
-                "Setup resumes once you're online.",
+                "Can't connect right now",
+                "Check your internet. The app keeps trying on its own too.",
                 Tone.Negative,
                 ActionUi("Try again", OnboardingAction.Retry),
             )
         } else null
-        fun downloadBody(s: StepState, done: String) = when (s) {
-            StepState.DONE -> done
-            StepState.RUNNING -> "Downloading…"
-            StepState.FAILED -> "Not downloaded yet"
-            StepState.TODO, StepState.SKIPPED -> "Waiting to start"
-        }
-        val rows = listOf(
-            SetupRowUi("catalog", PointIcon.Catalog, "Card catalog", downloadBody(catalog.state, "Cards, benefits and their rules"), catalog.state),
-            SetupRowUi("formats", PointIcon.Formats, "SMS formats", downloadBody(templates.state, "How each bank writes its SMS"), templates.state),
-        )
-        val llmRow = llm?.let {
-            when (it) {
-                LlmAvailability.AVAILABLE ->
-                    SetupRowUi("llm", PointIcon.Llm, "On-device AI", "Ready. Reads unfamiliar messages without them leaving the phone.", StepState.DONE)
-                LlmAvailability.DOWNLOADABLE ->
-                    SetupRowUi("llm", PointIcon.Llm, "On-device AI", "Supported. The model downloads in the background.", StepState.RUNNING)
-                LlmAvailability.UNAVAILABLE ->
-                    SetupRowUi("llm", PointIcon.Llm, "On-device AI", "Not on this phone. Unfamiliar messages wait in Review.", StepState.SKIPPED)
-            }
-        }
+        val inbox = inbox(permission, progress, found, offline, downloading, batteryLow)
         return OnboardingUiState(
             permission = permission,
             steps = steps,
             canFinish = canFinish,
             phase = OnboardingPhase.Setup,
             title = when {
-                !canFinish -> "Setting up"
-                backfill.state == StepState.FAILED -> "Almost set"
+                !canFinish -> "Finding your spending"
+                inbox.kind == InboxKind.Failed -> "Almost there"
                 else -> "You're all set"
             },
-            subtitle = when {
-                !canFinish -> "Runs in the background."
-                backfill.state == StepState.FAILED -> "Past messages couldn't be read. New ones are still tracked."
-                else -> "From here on, new bank SMS are tracked as they arrive."
-            },
-            notice = notice,
-            inbox = inbox(permission, progress),
-            setupRows = if (progress == null) emptyList() else rows,
-            llmRow = llmRow,
-            primary = ActionUi(if (canFinish) "Start tracking" else "Continue in the background", OnboardingAction.Finish),
+            subtitle = if (canFinish) "New spending shows up as your bank texts you." else "You can start now. The rest fills in on its own.",
+            primary = ActionUi(
+                when {
+                    !canFinish -> "Start now"
+                    inbox.kind == InboxKind.Done -> "See my spending"
+                    else -> "Open the app"
+                },
+                OnboardingAction.Finish,
+            ),
             primaryEmphasis = canFinish,
-            secondary = null,
+            notice = notice,
+            inbox = inbox,
+            cards = found.cards.take(MAX_CARDS),
+            moreCards = (found.cards.size - MAX_CARDS).takeIf { it > 0 }?.let { "and " + counted(it, "more card") },
         )
     }
 
-    private fun count(n: Int): String = Format.indianGrouping(n.coerceAtLeast(0).toLong())
+    private fun counted(n: Int, noun: String): String = Format.indianGrouping(n.toLong()) + " " + noun + if (n == 1) "" else "s"
 
-    private fun plural(n: Int, one: String, many: String) = if (n == 1) one else many
+    /** "From 3 cards and 2 bank accounts", or null when neither is known yet. */
+    private fun sources(found: Found): String? = listOfNotNull(
+        found.cards.size.takeIf { it > 0 }?.let { counted(it, "card") },
+        found.accounts.takeIf { it > 0 }?.let { counted(it, "bank account") },
+    ).takeIf { it.isNotEmpty() }?.joinToString(" and ", prefix = "From ")
 
-    internal fun inbox(permission: PermissionStatus, progress: SetupProgress?): InboxUi {
-        if (permission == PermissionStatus.RECEIVE_ONLY && (progress?.backfill == null || progress.backfill == BackfillProgress.NotStarted)) {
-            return InboxUi(
-                InboxKind.Skipped, "Not imported", Tone.Neutral,
-                title = "Only new messages for now",
-                body = "Allow inbox access to import past bank SMS.",
-                action = ActionUi("Allow inbox access", OnboardingAction.RequestPermission),
-            )
-        }
-        return when (val b = progress?.backfill) {
-            null -> InboxUi(InboxKind.Loading, "", Tone.Neutral)
-            BackfillProgress.NotStarted -> InboxUi(
-                InboxKind.Waiting, "Waiting", Tone.Neutral,
-                title = "Starting shortly",
-                body = "Reading begins in the background once the battery isn't low.",
-            )
-            is BackfillProgress.Running -> {
-                val total = b.total?.takeIf { it > 0 }
-                InboxUi(
-                    InboxKind.Running, "Reading", Tone.Accent,
-                    count = count(b.processed),
-                    countLabel = if (total != null) "of ${count(total)} messages read" else plural(b.processed, "message read so far", "messages read so far"),
-                    fraction = total?.let { (b.processed.toFloat() / it).coerceIn(0f, 1f) },
-                    percent = total?.let { "${(b.processed.toLong() * 100 / it).coerceIn(0, 100)}%" },
+    private fun inbox(
+        permission: PermissionStatus,
+        progress: SetupProgress?,
+        found: Found,
+        offline: Boolean,
+        downloading: Boolean,
+        batteryLow: Boolean,
+    ): InboxUi {
+        val backfill = progress?.backfill ?: return InboxUi(InboxKind.Loading)
+        fun spending(kind: InboxKind, spend: FoundSpend, caption: String?) =
+            InboxUi(kind, amount = spend.amount, label = spend.label, caption = caption, body = sources(found))
+        fun waiting(body: String) =
+            InboxUi(InboxKind.Waiting, title = "Your spending will show up here", body = body, busy = !offline)
+        val spend = found.spend
+        return when (backfill) {
+            BackfillProgress.NotStarted -> when {
+                permission == PermissionStatus.RECEIVE_ONLY -> InboxUi(
+                    InboxKind.Skipped,
+                    title = "Only new spending for now",
+                    body = "Allow access to older messages to see past spending too.",
+                    action = ActionUi("Include past spending", OnboardingAction.RequestPermission),
                 )
+                else -> waiting(waitingBody(offline, downloading, batteryLow, started = false))
             }
+            is BackfillProgress.Running ->
+                // An earlier month's figure would read as this month's: words only until there is one for this month.
+                if (spend != null && spend.thisMonth) spending(InboxKind.Running, spend, "so far")
+                else waiting(waitingBody(offline, downloading, batteryLow, started = backfill.processed > 0))
             is BackfillProgress.Done ->
-                if (b.parsed == 0) {
-                    InboxUi(
-                        InboxKind.Empty, "Done", Tone.Positive,
-                        title = "No bank transactions yet",
-                        body = "Read ${count(b.processed)} ${plural(b.processed, "message", "messages")}. New bank SMS will show up as they arrive." +
-                            if (b.queued > 0) " ${count(b.queued)} ${plural(b.queued, "message waits", "messages wait")} in Review." else "",
-                    )
+                if (spend != null) {
+                    spending(InboxKind.Done, spend, null)
                 } else {
                     InboxUi(
-                        InboxKind.Done, "Done", Tone.Positive,
-                        count = count(b.parsed),
-                        countLabel = plural(b.parsed, "transaction found", "transactions found"),
-                        fraction = 1f,
-                        // Messages waiting in Review are not mentioned here: onboarding cannot open Review, and the
-                        // Review tab shows them once setup is done.
-                        body = "From ${count(b.processed)} ${plural(b.processed, "message", "messages")} read.",
+                        InboxKind.Empty,
+                        title = "No spending found yet",
+                        body = "Your next card or UPI payment shows up when your bank texts you.",
                     )
                 }
             is BackfillProgress.Failed -> InboxUi(
-                InboxKind.Failed, "Stopped", Tone.Negative,
-                title = "Couldn't finish reading past messages",
-                body = "${b.message.trimEnd('.')}. Nothing already read is lost.",
+                InboxKind.Failed,
+                title = "Couldn't get all your past spending",
+                body = "What's already found is safe.",
                 action = ActionUi("Try again", OnboardingAction.Retry),
             )
         }
+    }
+
+    /** What the wait depends on, as something the user can act on. Reading starts only with card data and an okay battery. */
+    private fun waitingBody(offline: Boolean, downloading: Boolean, batteryLow: Boolean, started: Boolean): String = when {
+        started -> "Reading your bank messages. This can take a few minutes."
+        offline -> "This starts as soon as the app can connect."
+        downloading -> "Stay online for a minute to get started."
+        batteryLow -> "Your battery is low. Charge your phone to get started."
+        else -> "This can take a few minutes."
     }
 }

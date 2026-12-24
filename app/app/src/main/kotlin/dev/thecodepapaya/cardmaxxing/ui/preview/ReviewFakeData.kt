@@ -42,5 +42,5 @@ object ReviewFakeData {
     const val SCRUBBED = "Txn of INR {AMT} on NWB card XX{CARD4} at {MERCHANT} on {DATE:dd-MMM-yy}. Avl lmt INR {BAL}"
 
     /** A scrub that left a reference number in place: sending is blocked. */
-    const val SCRUBBED_UNSAFE = "Rs.{AMT} debited from a/c **{ACCT4} for UPI/{MERCHANT} ref 600112345678. Not you? Call {PHONE}"
+    const val SCRUBBED_UNSAFE = "Rs.{AMT} debited from a/c **{ACCT} for UPI/{MERCHANT} ref 600112345678. Not you? Call {PHONE}"
 }

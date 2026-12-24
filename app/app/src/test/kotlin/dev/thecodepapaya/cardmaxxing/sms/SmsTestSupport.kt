@@ -16,6 +16,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
@@ -290,16 +291,22 @@ class MemoryRawSmsStore : RawSmsStore {
 
     override suspend fun reviewItem(id: RawSmsId): ReviewItem? = reviews[id]
 
-    override suspend fun saveParsed(sms: RawSms, events: List<Event>, resolvedReview: ReviewItem?) {
+    override suspend fun saveParsed(sms: RawSms, events: List<Event>, at: Instant, readAs: RawSms): Boolean {
+        if (RawSmsStore.settledByUser(raws[sms.id], readAs)) return false
         raws[sms.id] = sms
         this.events[sms.id] = events
-        if (resolvedReview != null) reviews[sms.id] = resolvedReview
+        reviews[sms.id]?.takeIf { it.resolvedAt == null }?.let {
+            reviews[sms.id] = it.copy(resolvedAt = at, resolution = ReviewResolution.PARSED_BY_NEW_TEMPLATE)
+        }
+        return true
     }
 
-    override suspend fun saveQueued(sms: RawSms, item: ReviewItem) {
+    override suspend fun saveQueued(sms: RawSms, item: ReviewItem, readAs: RawSms, readItem: ReviewItem?): Boolean {
+        if (RawSmsStore.supersedes(raws[sms.id], readAs) || RawSmsStore.declinedSince(reviews[sms.id], readItem)) return false
         raws[sms.id] = sms
         events[sms.id] = emptyList()
         reviews[sms.id] = item
+        return true
     }
 }
 

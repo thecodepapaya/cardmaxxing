@@ -1,6 +1,10 @@
 package dev.thecodepapaya.cardmaxxing.theme
 
+import android.content.Context
+import android.database.ContentObserver
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.material3.ColorScheme
@@ -9,8 +13,12 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 
@@ -38,10 +46,7 @@ fun CardMaxxingTheme(
         else -> LightColorScheme
     }
     val inspection = LocalInspectionMode.current
-    val systemReduce = remember(context) {
-        runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
-            .getOrDefault(false)
-    }
+    val systemReduce = rememberSystemReduceMotion()
     CompositionLocalProvider(
         LocalCcColors provides if (darkTheme) DarkCcColors else LightCcColors,
         LocalCcNumbers provides CcNumbers,
@@ -53,6 +58,35 @@ fun CardMaxxingTheme(
         }
     }
 }
+
+/**
+ * Whether the system's animations are off ("Remove animations", animator duration scale 0). Follows the setting while
+ * the app is open, so a change from quick settings or accessibility settings needs no restart.
+ */
+@Composable
+fun rememberSystemReduceMotion(): Boolean {
+    val context = LocalContext.current
+    var reduce by remember(context) { mutableStateOf(systemAnimationsOff(context)) }
+    DisposableEffect(context) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reduce = systemAnimationsOff(context)
+            }
+        }
+        // Previews have no settings provider; they keep the value read above.
+        val registered = runCatching {
+            context.contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer)
+        }.isSuccess
+        // The setting may have changed between the first read and the registration.
+        reduce = systemAnimationsOff(context)
+        onDispose { if (registered) context.contentResolver.unregisterContentObserver(observer) }
+    }
+    return reduce
+}
+
+private fun systemAnimationsOff(context: Context): Boolean =
+    runCatching { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+        .getOrDefault(false)
 
 /** Access to the app's own theme roles, alongside `MaterialTheme`. */
 object CcTheme {

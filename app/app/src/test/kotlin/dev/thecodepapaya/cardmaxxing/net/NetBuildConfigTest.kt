@@ -33,6 +33,18 @@ class NetBuildConfigTest {
     }
 
     @Test
+    fun aReleaseNeverTalksToALocalApi() {
+        val key = "prod-2027-01=$prodKey"
+        for (host in listOf("10.0.2.2:8080", "localhost", "LOCALHOST.", "api.localhost", "127.0.0.1:8080", "127.1.2.3", "[::1]:8080", "0.0.0.0")) {
+            expectFailure { NetBuildConfig("https://$host", "token", key, debug = false) }
+            NetBuildConfig("https://$host", "token", key, debug = true)
+        }
+        for (host in listOf("api.example.test", "10.0.2.20", "localhost.example.test", "api.example.test:8443")) {
+            NetBuildConfig("https://$host", "token", key, debug = false)
+        }
+    }
+
+    @Test
     fun twoKeysCanBeShippedForRotation() {
         val keys = CatalogKeys.forBuild("prod-2027-01=$prodKey, prod-2027-07=$nextKey", allowTestKey = false)
         assertEquals(setOf("prod-2027-01", "prod-2027-07"), keys.keyIds)
@@ -42,7 +54,7 @@ class NetBuildConfigTest {
 
     @Test
     fun theDebugDefaultIsThePublishedTestKey() {
-        // The value app/build.gradle.kts gives debug builds when ccCatalogKeys is not set.
+        // The value app/build.gradle.kts gives debug builds that target LOCAL.
         val keys = CatalogKeys.forBuild("${CatalogKeys.TEST_KEY_ID}=${CatalogKeys.TEST_PUBLIC_KEY_BASE64}", allowTestKey = true)
         assertEquals(setOf(CatalogKeys.TEST_KEY_ID), keys.keyIds)
     }

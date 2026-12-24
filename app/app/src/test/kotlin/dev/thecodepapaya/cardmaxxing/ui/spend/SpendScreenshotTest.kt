@@ -50,6 +50,17 @@ class SpendScreenshotTest : ScreenshotTest() {
 
     @Test fun firstRun() = captureVariants("spend_first_run") { SpendScreen(build(events = emptyList())) }
 
+    /** Nothing seen and SMS access off: both ways on. */
+    @Test fun firstRunSmsOff() = captureVariants("spend_first_run_sms_off") { SpendScreen(build(events = emptyList()), smsOff = true) }
+
+    /** A category row tapped: its chip, its total, its payments. */
+    @Config(qualifiers = "w360dp-h1000dp-xhdpi")
+    @Test fun oneCategory() = captureVariants("spend_category", heightDp = 1000) { SpendScreen(build(SpendFilters(category = "dining"))) }
+
+    @Test fun categoryFilterSheet() = captureVariants("spend_sheet_category_filter", heightDp = 640) {
+        SheetPreview { CategoryFilterSheet(build(SpendFilters(category = "dining"))) {} }
+    }
+
     @Test fun emptyPeriod() = captureVariants("spend_empty_period") { SpendScreen(build(SpendFilters(period = SpendPeriod.LAST_MONTH))) }
 
     @Test fun emptyFiltered() = captureVariants("spend_empty_filtered") {
@@ -79,8 +90,8 @@ class SpendScreenshotTest : ScreenshotTest() {
     @Test fun byCard() = captureVariants("spend_by_card", heightDp = 1400) { SpendScreen(build(), initialBreakdown = 1) }
 
     /**
-     * Filter change (all rails → UPI): the hero counts down to the UPI total, the split fades away, breakdown bars
-     * re-fill and rows slide to their new places while card-only rows fade out. Nothing pops.
+     * Filter change (all rails → UPI): the hero counts down to the UPI total, the breakdown's rows cross-fade
+     * together on their card and payments slide to their new places while card-only ones fade out. Nothing pops.
      */
     @Config(qualifiers = "w360dp-h1400dp-xhdpi")
     @Test fun filterChangeFilmstrip() {

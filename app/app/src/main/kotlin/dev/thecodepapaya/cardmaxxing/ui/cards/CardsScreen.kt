@@ -5,12 +5,12 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,9 +26,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,9 +39,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -53,22 +55,26 @@ import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.Motion
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
+import dev.thecodepapaya.cardmaxxing.ui.common.OnLeave
+import dev.thecodepapaya.cardmaxxing.ui.carddetail.DueUrgency
 import dev.thecodepapaya.cardmaxxing.ui.design.CardBalanceRow
 import dev.thecodepapaya.cardmaxxing.ui.design.CardFace
 import dev.thecodepapaya.cardmaxxing.ui.design.CardFaceRow
 import dev.thecodepapaya.cardmaxxing.ui.design.CardFaceRowInset
 import dev.thecodepapaya.cardmaxxing.ui.design.CcCard
+import dev.thecodepapaya.cardmaxxing.ui.design.DisclosureRow
+import dev.thecodepapaya.cardmaxxing.ui.design.rememberHaptics
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
 import dev.thecodepapaya.cardmaxxing.ui.design.EmptyState
 import dev.thecodepapaya.cardmaxxing.ui.design.ErrorState
 import dev.thecodepapaya.cardmaxxing.ui.design.GroupPosition
-import dev.thecodepapaya.cardmaxxing.ui.design.IconAction
-import dev.thecodepapaya.cardmaxxing.ui.design.IconTile
 import dev.thecodepapaya.cardmaxxing.ui.design.PreviewSurface
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenScaffold
-import dev.thecodepapaya.cardmaxxing.ui.design.SectionTitle
+import dev.thecodepapaya.cardmaxxing.ui.design.SecondaryButton
 import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonLine
 import dev.thecodepapaya.cardmaxxing.ui.design.TextAction
+import dev.thecodepapaya.cardmaxxing.ui.design.Tone
+import dev.thecodepapaya.cardmaxxing.ui.design.colors
 import dev.thecodepapaya.cardmaxxing.ui.design.GroupSlice
 import dev.thecodepapaya.cardmaxxing.ui.design.FollowHeight
 import dev.thecodepapaya.cardmaxxing.ui.design.gutter
@@ -82,6 +88,15 @@ fun CardsRoute(onOpenCard: (InstrumentId) -> Unit) {
     val env = LocalUiEnv.current
     val vm: CardsViewModel = viewModel(factory = envFactory(env) { CardsViewModel(it) })
     val state by vm.state.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    val haptics = rememberHaptics()
+    LaunchedEffect(state.messageId, state.message) {
+        state.message?.let {
+            if (state.messageFailed) haptics.reject() else haptics.confirm()
+            snackbar.showSnackbar(it)
+            vm.messageShown()
+        }
+    }
     CardsScreen(
         state,
         onOpenCard,
@@ -89,13 +104,16 @@ fun CardsRoute(onOpenCard: (InstrumentId) -> Unit) {
         onArchive = { vm.setArchived(it, true) },
         onRestore = { vm.setArchived(it, false) },
         onRetry = vm::retry,
+        onAdd = vm::addCard,
+        onAddClosed = vm::addClosed,
+        snackbarHostState = snackbar,
     )
 }
 
 /**
- * Cards and accounts (ui-design.md patterns). A newly detected card is the hero: a large card face that asks to be set
- * up. Then credit cards, debit cards and bank accounts as rows led by their card faces, the balance (D46) secondary;
- * hidden instruments fold away at the bottom. Choosing a product happens in a bottom sheet ([MappingSheet]).
+ * Cards and accounts (ui-design.md patterns). A newly found card is the hero: a large card face that asks which card it
+ * is. Then credit and debit cards, each with its bill, what was spent and what it gives now, bank accounts with their
+ * balance (D46), and "Add a card"; hidden ones fold away at the bottom. Sheets: [MappingSheet], [AddCardSheet].
  *
  * Every instrument is one lazy item keyed by its id in every section, so a card that is set up, hidden or restored
  * travels to its new section (animated placement) while its look cross-fades from one form to the other.
@@ -112,7 +130,12 @@ fun CardsScreen(
     onRetry: () -> Unit = {},
     initialMappingId: String? = null,
     initialHiddenExpanded: Boolean = false,
+    onAdd: (productId: String, last4: String) -> Unit = { _, _ -> },
+    /** The "Add a card" sheet has gone, whether or not a card was added. */
+    onAddClosed: () -> Unit = {},
+    snackbarHostState: SnackbarHostState? = null,
 ) {
+    var adding by rememberSaveable { mutableStateOf(false) }
     var mappingId by rememberSaveable { mutableStateOf(initialMappingId) }
     // What the sheet decided, applied once it has slid away, so the card's move into its section happens in view.
     var chosenProduct by rememberSaveable { mutableStateOf<String?>(null) }
@@ -132,7 +155,7 @@ fun CardsScreen(
     // The card was mapped or hidden elsewhere: the sheet has nothing left to ask.
     LaunchedEffect(mapping, state.loading) { if (mappingId != null && mapping == null && !state.loading) settle() }
     // Leaving the screen with a decision made but the sheet still closing: keep the decision.
-    DisposableEffect(Unit) { onDispose { if (chosenProduct != null || hideChosen) settle() } }
+    OnLeave { if (chosenProduct != null || hideChosen) settle() }
 
     val latestOpen by rememberUpdatedState(onOpenCard)
     val latestRestore by rememberUpdatedState(onRestore)
@@ -140,20 +163,13 @@ fun CardsScreen(
         RowActions(setUp = { mappingId = it.id.value }, open = { latestOpen(it.id) }, restore = { latestRestore(it.id) })
     }
 
-    ScreenScaffold(
-        title = "Cards",
-        subtitle = when {
-            state.loading -> " " // Keeps the title block's height, so nothing jumps when data arrives.
-            state.summary != null -> state.summary
-            else -> "From your bank SMS"
-        },
-    ) {
+    ScreenScaffold(title = "Cards", snackbarHostState = snackbarHostState) {
         when {
             state.loading -> item(key = "loading", contentType = "loading") { CardsSkeleton(Modifier.animateItem()) }
             state.error -> item(key = "error", contentType = "state") {
                 ErrorState(
-                    title = "Couldn't load your cards",
-                    body = "Nothing was lost.",
+                    title = "We couldn't open your cards",
+                    body = "Try again. If it keeps happening, close the app and open it again.",
                     modifier = Modifier.animateItem().padding(top = Spacing.xxl),
                     onRetry = onRetry,
                 )
@@ -161,8 +177,11 @@ fun CardsScreen(
             state.isEmpty -> item(key = "empty", contentType = "state") {
                 EmptyState(
                     title = "No cards yet",
-                    body = "They appear on their own as bank SMS arrive.",
+                    body = if (state.banks.isNotEmpty()) "Add a card to see its benefits."
+                    else "Connect to the internet to see your cards' benefits.",
                     modifier = Modifier.animateItem().padding(top = Spacing.xxl),
+                    actionLabel = if (state.banks.isNotEmpty()) "Add a card" else null,
+                    onAction = { adding = true },
                 )
             }
             else -> {
@@ -170,20 +189,38 @@ fun CardsScreen(
                 instrumentSection("credit", "Credit cards", state.creditCards, actions)
                 instrumentSection("debit", "Debit cards", state.debitCards, actions)
                 instrumentSection("accounts", "Bank accounts", state.bankAccounts, actions)
+                if (state.banks.isNotEmpty()) {
+                    item(key = "add-card", contentType = "action") {
+                        SecondaryButton("Add a card", { adding = true }, Modifier.animateItem().gutter().padding(top = Spacing.xl).fillMaxWidth(), icon = CcIcons.Plus)
+                    }
+                }
                 hiddenSection(state.archived, hiddenExpanded, onToggle = { hiddenExpanded = !hiddenExpanded }, actions)
             }
         }
     }
 
-    mapping?.let { row ->
-        MappingSheet(
-            row = row,
-            catalogReady = state.catalogReady,
-            onDismiss = { settle() },
-            onConfirm = { productId -> chosenProduct = productId },
-            onHide = { hideChosen = true },
-        )
-    }
+    // Both sheets stay composed, so they slide away instead of vanishing when their reason goes.
+    MappingSheet(
+        row = mapping,
+        catalogReady = state.catalogReady,
+        onDismiss = { settle() },
+        onConfirm = { productId -> chosenProduct = productId },
+        onHide = { hideChosen = true },
+        perks = state.perks,
+    )
+    AddCardSheet(
+        visible = adding,
+        banks = state.banks,
+        onDismiss = {
+            adding = false
+            onAddClosed()
+        },
+        onAdd = onAdd,
+        outcome = state.added,
+        adding = state.adding,
+        attempt = state.addAttempt,
+        perks = state.perks,
+    )
 }
 
 // ----- Sections -----------------------------------------------------------------------------------------------------
@@ -203,14 +240,15 @@ private fun LazyListScope.newCardsSection(state: CardsUiState, actions: RowActio
     if (rows.isEmpty()) return
     sectionHeader("new", if (rows.size == 1) "New card found" else "${rows.size} new cards found")
     rows.forEach { row -> instrumentItem(row, Slot(Form.New, GroupPosition.Only), state.catalogReady, actions) }
-    item(key = "new-note", contentType = "note") {
-        Text(
-            if (state.catalogReady) "Pick its product to count its benefits."
-            else "Pick its product once the catalog arrives.",
-            Modifier.animateItem().gutter(),
-            style = MaterialTheme.typography.bodySmall,
-            color = CcTheme.colors.inkFaint,
-        )
+    if (!state.catalogReady) {
+        item(key = "new-note", contentType = "note") {
+            Text(
+                "Connect to the internet to see your cards' benefits.",
+                Modifier.animateItem().gutter(),
+                style = MaterialTheme.typography.bodySmall,
+                color = CcTheme.colors.inkFaint,
+            )
+        }
     }
 }
 
@@ -228,8 +266,7 @@ private fun LazyListScope.hiddenSection(rows: List<InstrumentRow>, expanded: Boo
     } else {
         item(key = "hidden-note", contentType = "note") {
             Text(
-                if (rows.size == 1) "Left out of totals and benefits."
-                else "Left out of totals and benefits.",
+                "Not counted in your spending or benefits.",
                 Modifier.animateItem().gutter(),
                 style = MaterialTheme.typography.bodySmall,
                 color = CcTheme.colors.inkFaint,
@@ -258,7 +295,9 @@ private fun LazyListScope.instrumentItem(row: InstrumentRow, slot: Slot, catalog
                         name = if (shown.kind == InstrumentKind.BANK_ACCOUNT) shown.name else shown.title,
                         leading = { Leading(shown, blank = true) },
                         detail = shown.detail.ifBlank { null },
-                        trailing = { TextAction("Restore", { actions.restore(shown) }) },
+                        trailing = {
+                            TextAction("Show again", { actions.restore(shown) }, Modifier.semantics { contentDescription = "Show ${shown.name} again" })
+                        },
                         contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.xs, top = Spacing.md, bottom = Spacing.md),
                     )
                 }
@@ -293,47 +332,40 @@ private fun FormSwap(form: Form, row: InstrumentRow, modifier: Modifier = Modifi
 @Immutable
 private data class FormOf(val form: Form, val row: InstrumentRow)
 
-/** "Hidden · 2" with a chevron that turns as the list opens and closes; the whole header is the toggle. */
+/** "Hidden · 2": the app's one disclosure row, so the whole header is the toggle. */
 @Composable
 private fun HiddenHeader(count: Int, expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
-    val turn by animateFloatAsState(if (expanded) 180f else 0f, Motion.snappy(), label = "hiddenChevron")
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-        SectionTitle("Hidden · $count", Modifier.weight(1f))
-        IconAction(
-            CcIcons.ChevronDown,
-            if (expanded) "Hide hidden cards" else "Show hidden cards",
-            onToggle,
-            Modifier.padding(end = Spacing.gutter - Spacing.md).graphicsLayer { rotationZ = turn },
-        )
-    }
+    DisclosureRow("Hidden · $count", expanded, onToggle, modifier.gutter().padding(top = Spacing.xl))
 }
 
 // ----- Rows ---------------------------------------------------------------------------------------------------------
 
 /**
- * A newly found card, the hero of the screen: a large face that shines once as it arrives, the name, when it was
- * found, and a "Set up" cue. The whole card is one target that sinks when pressed. While the catalog is missing the
- * cue says so instead; the sheet explains the wait.
+ * A newly found card, the hero of the screen: a large face that shines once as it arrives, the question, when it was
+ * found, and the way to answer. The whole card is one target that sinks when pressed. Until the list of cards has
+ * downloaded there is nothing to choose from, so it only says what was found.
  */
 @Composable
 private fun NewCardHero(row: InstrumentRow, catalogReady: Boolean, onClick: () -> Unit) {
-    CcCard(onClick = onClick, onClickLabel = "Choose which card this is", contentPadding = PaddingValues(Spacing.lg)) {
+    CcCard(
+        if (catalogReady) Modifier.semantics { role = Role.Button } else Modifier,
+        onClick = onClick.takeIf { catalogReady },
+        onClickLabel = "Choose which card this is",
+        contentPadding = PaddingValues(Spacing.lg),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CardFace(row.last4, row.id, width = HeroFace, sheen = true)
             Spacer(Modifier.width(Spacing.lg))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-                Text(row.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(if (!catalogReady) row.title else row.issuer?.let { "Which $it card is this?" } ?: "Which card is this?", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 row.foundCaption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
-                Spacer(Modifier.height(Spacing.xs))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val cue = if (catalogReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    Text(
-                        if (catalogReady) "Set up" else "Waiting for the catalog",
-                        Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = cue,
-                    )
-                    Icon(CcIcons.ChevronRight, contentDescription = null, Modifier.size(18.dp), tint = cue)
+                if (catalogReady) {
+                    Spacer(Modifier.height(Spacing.xs))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val cue = MaterialTheme.colorScheme.primary
+                        Text("Choose your card", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, color = cue)
+                        Icon(CcIcons.ChevronRight, contentDescription = null, Modifier.size(18.dp), tint = cue)
+                    }
                 }
             }
         }
@@ -342,12 +374,13 @@ private fun NewCardHero(row: InstrumentRow, catalogReady: Boolean, onClick: () -
 
 private val HeroFace = 96.dp
 
-/** A held card or account: its face, its name, and its balance with provenance as the secondary lines. */
+/** A held card with its few lines ([CardGlance]), or an account with its balance and how fresh that is. */
 @Composable
 private fun InstrumentRowView(row: InstrumentRow, onClick: () -> Unit) {
     val b = row.balance
+    val glance = row.glance
     CardBalanceRow(
-        name = if (row.kind == InstrumentKind.BANK_ACCOUNT) row.name else row.title,
+        name = if (row.kind == InstrumentKind.BANK_ACCOUNT) keepEnding(row.name) else row.title,
         leading = { Leading(row) },
         label = b?.label,
         amount = b?.amount,
@@ -356,17 +389,44 @@ private fun InstrumentRowView(row: InstrumentRow, onClick: () -> Unit) {
         detail = row.detail.ifBlank { null },
         onClick = onClick,
         onClickLabel = "Open details",
+        footer = if (glance != null) ({ GlanceLines(glance) }) else null,
     )
 }
 
+@Composable
+private fun GlanceLines(g: CardGlance) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+        g.bill?.let {
+            val color = when (g.billUrgency) {
+                DueUrgency.CALM -> MaterialTheme.colorScheme.onSurface
+                DueUrgency.SOON -> Tone.Warning.colors().content
+                DueUrgency.OVERDUE -> Tone.Negative.colors().content
+            }
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = color)
+        }
+        g.spend?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = muted) }
+        g.limit?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = muted) }
+        g.benefit?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = if (g.benefitReady) MaterialTheme.colorScheme.primary else muted) }
+    }
+}
+
 /**
- * Leading slot: a card face for cards, a bank tile for accounts (centred in the same width so names line up). Reads as
+ * Leading slot: a card face for cards, a bank tile of the same size and shape for accounts. Reads as
  * "ending 4 4 0 1" to TalkBack.
  */
 @Composable
 private fun Leading(row: InstrumentRow, blank: Boolean = false) {
     if (row.kind == InstrumentKind.BANK_ACCOUNT) {
-        IconTile(CcIcons.Bank, Modifier.clearAndSetSemantics { contentDescription = "ending ${row.last4.toCharArray().joinToString(" ")}" }, size = Sizes.leading)
+        Box(
+            Modifier
+                .clearAndSetSemantics { contentDescription = "ending ${row.last4.toCharArray().joinToString(" ")}" }
+                .size(width = CardFaceRow, height = CardFaceRow / 1.586f)
+                .background(Tone.Neutral.colors().container, RoundedCornerShape(CardFaceRow * 0.06f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(CcIcons.Bank, contentDescription = null, Modifier.size(Sizes.icon - 2.dp), tint = MaterialTheme.colorScheme.onSurface)
+        }
     } else {
         CardFace(row.last4, row.id, blank = blank)
     }

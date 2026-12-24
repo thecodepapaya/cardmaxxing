@@ -21,84 +21,44 @@ The orchestrator (`execution = "ANDROIDX_TEST_ORCHESTRATOR"`) runs every test me
 on that for its process-restart check. Package data is not cleared between tests, so the tests use unique synthetic
 text per run. The Gradle task uninstalls the app after the run.
 
-## Everything lives under `.tools`
+## Emulator and tools
 
-Every path below is inside `/Users/ashutosh/cc_compare/.tools` (delete that folder to remove it all). The emulator and
-adb write keys, a console token and crash data under `$HOME` and the temp dir, so they get a `HOME` and `TMPDIR` inside
-`.tools` too. `.tools/bin/adb` is a wrapper doing that for adb.
+The tests use the machine's own Android Studio, SDK and emulator; nothing is installed into the repo. From the repo root:
 
 ```sh
-T=/Users/ashutosh/cc_compare/.tools
-export JAVA_HOME=$T/jdk/Contents/Home ANDROID_HOME=$T/android-sdk ANDROID_SDK_ROOT=$T/android-sdk \
-  ANDROID_AVD_HOME=$T/avd ANDROID_USER_HOME=$T/android-user ANDROID_EMULATOR_HOME=$T/android-user \
-  GRADLE_USER_HOME=$T/gradle-home PATH=$T/bin:$T/jdk/Contents/Home/bin:$PATH
-mkdir -p $T/home $T/tmp $T/bin $ANDROID_AVD_HOME $ANDROID_USER_HOME
-cat > $T/bin/adb <<'EOF'
-#!/bin/sh
-T=/Users/ashutosh/cc_compare/.tools
-HOME=$T/home TMPDIR=$T/tmp ANDROID_USER_HOME=$T/android-user exec $T/android-sdk/platform-tools/adb "$@"
-EOF
-chmod +x $T/bin/adb
+. dev/android-env.sh      # JAVA_HOME, ANDROID_HOME, and adb on PATH
+REPO=$PWD
+adb devices               # one emulator, API 37, booted
 ```
 
-## Create the emulator (once)
+Start the emulator from Android Studio's Device Manager. Run it as a throwaway: the tests add synthetic SMS to its inbox,
+and the Gradle task uninstalls the app (and its data) at the end.
 
-```sh
-$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install emulator "system-images;android-37.0;google_apis;arm64-v8a"
-echo no | $ANDROID_HOME/cmdline-tools/latest/bin/avdmanager create avd -n cardmaxxing_api37 \
-  -k "system-images;android-37.0;google_apis;arm64-v8a" -d pixel_7 --force
-cd $ANDROID_AVD_HOME
-# cmdline-tools 19 do not understand the API 37.0 image metadata and write target=android-0. The emulator then
-# treats the AVD as API 0 and falls back to software CPU emulation ("hvf is not enabled on this aarch64 host",
-# "mprotect failed: Permission denied", hung threads). Fix the target and state the API level:
-sed -i '' 's/^target=android-0/target=android-37/' cardmaxxing_api37.ini
-printf 'image.androidVersion.api=37\nimage.androidVersion.minor=0\n' >> cardmaxxing_api37.avd/config.ini
-# Keep userdata inside the AVD folder (not a temp path), with room for the tests.
-sed -i '' -e '/^disk.dataPartition.path=/d' -e 's/^disk.dataPartition.size=.*/disk.dataPartition.size=6G/' \
-  -e 's/^hw.ramSize=.*/hw.ramSize=4096/' cardmaxxing_api37.avd/config.ini
-# An empty console token file turns off console auth (the console listens on the host's loopback only).
-# T3 talks to the console from inside the guest (10.0.2.2:5554) to deliver SMS through the emulated modem.
-: > $T/home/.emulator_console_auth_token
-```
+T3 talks to the emulator console from inside the guest (`10.0.2.2:5554`) to deliver SMS through the emulated modem. The
+console asks for a token by default; pass it as shown below.
 
-## Start it headless and wait for boot
-
-Hypervisor.framework is needed (Apple Silicon). From a sandboxed shell the emulator must run outside the sandbox.
-
-```sh
-HOME=$T/home TMPDIR=$T/tmp/ ANDROID_TMP=$T/tmp $ANDROID_HOME/emulator/emulator -avd cardmaxxing_api37 \
-  -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-metrics -port 5554 \
-  > $T/tmp/emulator.log 2>&1 &
-until [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do sleep 2; done
-```
-
-Boot takes about 15 s with hardware acceleration (check the log for `-enable-hvf` in the QEMU command line).
+The last full run (12 of 12, 2026-12-24) was on the earlier project-local toolchain: a `pixel_7` AVD with the
+`android-37.0;google_apis` image, headless, JDK 21. They have not been run yet with the installed toolchain or on a Play
+Store image (`google_apis_playstore`).
 
 ## Run the tests
 
 ```sh
-cd /Users/ashutosh/cc_compare/app
+cd "$REPO/app"
 ./gradlew :app:connectedDebugAndroidTest
 # one class:
 ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.thecodepapaya.cardmaxxing.it.T3SmsReceiverTest
 ```
 
 Reports: `app/app/build/reports/androidTests/connected/debug/index.html`; logcat tag `CcIt` has extra detail.
-If console auth is left on, pass the token instead:
-`-Pandroid.testInstrumentationRunnerArguments.emulatorConsoleToken=$(cat $T/home/.emulator_console_auth_token)`.
+The console token (not needed if console auth is off, i.e. that file is empty):
+`-Pandroid.testInstrumentationRunnerArguments.emulatorConsoleToken=$(cat ~/.emulator_console_auth_token)`.
 
 ## Cold start time and screenshots
 
 ```sh
-cd /Users/ashutosh/cc_compare/app && ./gradlew :app:assembleDebug
+cd "$REPO/app" && ./gradlew :app:assembleDebug
 adb uninstall dev.thecodepapaya.cardmaxxing; adb install app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -W -n dev.thecodepapaya.cardmaxxing/.MainActivity     # LaunchState: COLD, TotalTime in ms
 adb exec-out screencap -p > app/build/outputs/emulator-screens/01-first-screen.png
-```
-
-## Shut down
-
-```sh
-adb -s emulator-5554 emu kill
-adb kill-server
 ```

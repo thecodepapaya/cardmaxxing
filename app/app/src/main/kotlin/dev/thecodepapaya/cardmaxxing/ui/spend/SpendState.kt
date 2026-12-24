@@ -4,6 +4,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.SERIES_HUES
 import dev.thecodepapaya.cardmaxxing.ui.design.SERIES_SLOTS
 import androidx.compose.runtime.Immutable
 import dev.thecodepapaya.cardmaxxing.ui.common.Ledger
+import dev.thecodepapaya.cardmaxxing.ui.cards.keepEnding
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.core.model.DateWindow
@@ -48,6 +49,8 @@ data class SpendFilters(
     val instrumentId: InstrumentId? = null,
     /** Null = every rail. */
     val rail: Rail? = null,
+    /** An [AmountRow.key] of the category breakdown. Null = every category; empty = spends no category fits ("Other"). */
+    val category: String? = null,
 )
 
 /**
@@ -65,7 +68,7 @@ data class AmountRow(
     val seriesIndex: Int = 0,
     /** [label] as drawn when it ends in a card's last four: the name part, ellipsized when short of room. */
     val name: String = label,
-    /** The card's last four ("x7720") drawn after [name]; never ellipsized. Empty for categories and rails. */
+    /** The card's last four ("ending 7720") drawn after [name]; never ellipsized. Empty for categories and rails. */
     val digits: String = "",
 )
 
@@ -84,14 +87,16 @@ data class SpendTxn(
     val caption: String = "",
     val categoryId: String? = null,
     val categoryLabel: String = "",
+    /** The category's series slot, the one its breakdown row uses, so the tile and the row share a colour. */
+    val categorySeries: Int = 0,
     val canRecategorise: Boolean = false,
-    /** The second half of the supporting line: the card ("Harbor Credit x7720") when all cards show, else the time. */
+    /** The second half of the supporting line in full: the card ("Harbor Credit ending 7720") when all cards show, else the time. TalkBack reads it. */
     val detail: String = "",
     /** The rail under the amount: "UPI", "Card". */
     val rail: String = "",
-    /** [detail] as drawn: the card's name (or the time), ellipsized when short of room... */
+    /** [detail] as drawn: the card's tight name ("Harbor") or the time, ellipsized when short of room... */
     val detailName: String = detail,
-    /** ...and the card's last four after it ("x7720"), never ellipsized. Empty when [detail] is the time. */
+    /** ...and the card's last four after it ("··7720"), never ellipsized. Empty when [detail] is the time. */
     val detailDigits: String = "",
 )
 
@@ -114,6 +119,10 @@ data class CardChoice(val id: InstrumentId, val name: String, val last4: String,
 @Immutable
 data class CategoryChoice(val id: String, val label: String, val used: Boolean = false)
 
+/** One choice of the category filter: a breakdown row's key, its label and what was spent on it. */
+@Immutable
+data class CategoryFilter(val key: String, val label: String, val amount: String)
+
 @Immutable
 data class SpendUiState(
     val loading: Boolean = true,
@@ -128,7 +137,7 @@ data class SpendUiState(
     val transactions: List<SpendTxn> = emptyList(),
     /** "Spent this month". */
     val heroLabel: String = filters.period.heroLabel,
-    /** "1 – 23 Dec · 5 spends, net of ₹560 refunded". */
+    /** "1 – 23 Dec · after ₹560 in refunds". */
     val heroCaption: String = "",
     /** [transactions] grouped by day, newest day first. */
     val days: List<SpendDay> = emptyList(),
@@ -138,11 +147,16 @@ data class SpendUiState(
     val cardChoices: List<CardChoice> = emptyList(),
     val railChoices: List<Rail> = RAILS,
     val categoryChoices: List<CategoryChoice> = emptyList(),
-    /** Chip labels: "All cards" or the selected card's name; "All rails" or the rail. */
+    /** Chip labels: "All cards" or the selected card's name; "Any payment" or how it was paid. */
     val cardLabel: String = "All cards",
-    val railLabel: String = "All rails",
+    val railLabel: String = "Any payment",
+    val categoryLabel: String = "Any category",
+    /** The categories spent on under the other filters, biggest first, plus the picked one: the category filter's sheet. */
+    val categoryFilters: List<CategoryFilter> = emptyList(),
     /** No catalog yet: card names and categories fill in once it downloads; totals are already right. */
     val catalogMissing: Boolean = false,
+    /** [catalogMissing] and it shows: nothing on screen has a category yet. */
+    val uncategorised: Boolean = false,
     /** Any spend or refund at all, in any period: false shows the first-run empty state. */
     val hasAnyActivity: Boolean = false,
     /** Loading the data failed; the screen offers a retry. */
@@ -152,7 +166,7 @@ data class SpendUiState(
     /** [message] reports a refused or failed action (reject haptic) rather than a success (confirm haptic). */
     val messageIsError: Boolean = false,
 ) {
-    val filtered: Boolean get() = filters.instrumentId != null || filters.rail != null
+    val filtered: Boolean get() = filters.instrumentId != null || filters.rail != null || filters.category != null
 
     companion object {
         val RAILS: List<Rail> = listOf(Rail.CARD, Rail.UPI, Rail.BANK_TRANSFER, Rail.ATM, Rail.OTHER)
@@ -281,11 +295,13 @@ object SpendPresenter {
         val cardSlots = cardSlots(instruments.map { it.id })
         val active = instruments.filterNot { it.archived }
 
-        val spendLike = events.filter { it is Spend || it is Refund }
-        val selected = spendLike.filter { e ->
+        // Hidden cards are left out of every figure, list and choice here, as on Home.
+        val spendLike = Ledger.counted(events, instruments).filter { it is Spend || it is Refund }
+        val anyCategory = spendLike.filter { e ->
             Ledger.inWindow(e, filters.instrumentId, w, today) &&
                 (filters.rail == null || railOf(e) == filters.rail)
         }
+        val selected = if (filters.category == null) anyCategory else anyCategory.filter { categoryOf(it).orEmpty() == filters.category }
         fun signed(e: Event): Long = when (e) { is Spend -> e.amount.value; is Refund -> -e.amount.value; else -> 0 }
 
         val byCard = selected.groupBy { it.instrumentId.value }.mapValues { (_, es) -> es.sumOf(::signed) }
@@ -296,10 +312,7 @@ object SpendPresenter {
         val refunded = selected.filterIsInstance<Refund>().sumOf { it.amount.value }
         val windowText = windowLabel(w.start, minOf(w.end, today), today)
 
-        fun categoryLabel(id: String?): String = when {
-            id.isNullOrEmpty() -> "Uncategorised"
-            else -> categories[id] ?: id.replaceFirstChar { it.uppercase() }
-        }
+        fun categoryLabel(id: String?): String = Format.spendCategory(id, categories[id.orEmpty()])
 
         val sorted = selected.sortedWith(compareByDescending<Event> { it.occurredAt }.thenByDescending { it.id.value })
         val txns = sorted.take(MAX_TRANSACTIONS).map { e ->
@@ -310,7 +323,7 @@ object SpendPresenter {
             val rail = Format.rail(railOf(e))
             val at = Format.time(e.occurredAt)
             SpendTxn(
-                title = merchant?.let(Format::merchant) ?: if (e is Refund) "Refund" else "Spend",
+                title = merchant?.let(Format::merchant) ?: untitled(e),
                 subtitle = cat,
                 amount = (if (e is Refund) "+" else "") + Format.money(Paise(abs(signed(e)))),
                 refund = e is Refund,
@@ -318,11 +331,12 @@ object SpendPresenter {
                 caption = if (filters.instrumentId == null) "${cardLabel(names, e.instrumentId, medium = false)} · $rail" else "$rail · $at",
                 categoryId = category,
                 categoryLabel = cat,
+                categorySeries = categorySeries(category.orEmpty()),
                 canRecategorise = merchantKey != null && catalogCategories.isNotEmpty(),
-                // A no-break space before the digits, so "x7720" never wraps away from its card name.
-                detail = if (filters.instrumentId == null) cardLabel(names, e.instrumentId, medium = false).replace(" x", "${NBSP}x") else at,
-                detailName = if (filters.instrumentId == null) cardParts(names, e.instrumentId).first else at,
-                detailDigits = if (filters.instrumentId == null) cardParts(names, e.instrumentId).second else "",
+                // "ending 7720" never breaks apart when the line wraps.
+                detail = if (filters.instrumentId == null) keepEnding(cardLabel(names, e.instrumentId, medium = false)) else at,
+                detailName = if (filters.instrumentId == null) tightParts(names, e.instrumentId).first else at,
+                detailDigits = if (filters.instrumentId == null) tightParts(names, e.instrumentId).second else "",
                 rail = rail,
             )
         }
@@ -342,7 +356,14 @@ object SpendPresenter {
                 )
             }
 
-        val selectedCard = filters.instrumentId?.let { cardLabel(names, it, medium = false) }
+        val selectedCard = filters.instrumentId?.let { chipLabel(names, it) }
+
+        val categoryTotals = anyCategory.groupBy { categoryOf(it).orEmpty() }.mapValues { (_, es) -> es.sumOf(::signed) }
+        // The picked one stays in the list even when the other filters leave nothing in it.
+        val categoryFilters = categoryTotals.filter { (key, sum) -> sum > 0 || key == filters.category }
+            .let { if (filters.category == null || filters.category in it) it else it + (filters.category to 0L) }
+            .entries.sortedWith(compareByDescending<Map.Entry<String, Long>> { it.value }.thenBy { it.key })
+            .map { CategoryFilter(it.key, categoryLabel(it.key), wholeRupees(maxOf(0L, it.value))) }
 
         return SpendUiState(
             loading = false,
@@ -358,11 +379,9 @@ object SpendPresenter {
             heroLabel = filters.period.heroLabel,
             heroCaption = buildString {
                 // The card and rail picked are on the chips right above the hero; the caption does not repeat them.
-                // No-break spaces keep "1 – 23 Dec", "4 spends" and "₹560 refunded" whole when the caption wraps.
+                // No-break spaces keep "1 – 23 Dec" and "after ₹560 in refunds" whole when the caption wraps.
                 append(windowText.replace(' ', NBSP))
-                append(" · ")
-                append(if (spends == 1) "1${NBSP}spend" else "$spends${NBSP}spends")
-                if (refunded > 0) append(", net of ${Format.money(Paise(refunded))}${NBSP}refunded")
+                if (refunded > 0) append(" · ").append("after ${Format.money(Paise(refunded))} in refunds".replace(' ', NBSP))
             },
             days = days,
             hiddenCount = (sorted.size - MAX_TRANSACTIONS).coerceAtLeast(0),
@@ -371,29 +390,50 @@ object SpendPresenter {
                 PeriodChoice(p, p.label, windowLabel(pw.start, minOf(pw.end, today), today))
             },
             cardChoices = active.sortedBy { names.of(it) }.map {
-                CardChoice(it.id, names.of(it), it.last4, it.kind == InstrumentKind.BANK_ACCOUNT)
+                CardChoice(it.id, keepEnding(names.of(it)), it.last4, it.kind == InstrumentKind.BANK_ACCOUNT)
             },
             categoryChoices = categoryChoices(catalogCategories, spendLike),
             cardLabel = selectedCard ?: "All cards",
-            railLabel = filters.rail?.let { Format.rail(it) } ?: "All rails",
+            railLabel = filters.rail?.let { Format.rail(it) } ?: "Any payment",
+            categoryLabel = filters.category?.let { categoryLabel(it) } ?: "Any category",
+            categoryFilters = categoryFilters,
             catalogMissing = catalog == null,
+            uncategorised = catalog == null && selected.isNotEmpty() && selected.all { categoryOf(it).isNullOrEmpty() },
             hasAnyActivity = spendLike.isNotEmpty(),
         )
     }
 
     /**
      * A card in text with no glyph beside it, by the app's one naming rule ([Names]): the short name with the digits
-     * ("Harbor Credit x7720") for rows, or the full name ("Lakeshore Harbor Credit x7720", [medium]) for the hero
+     * ("Harbor Credit ending 7720") for rows, or the full name ("Lakeshore Harbor Credit ending 7720", [medium]) for the hero
      * caption.
      */
     fun cardLabel(names: Names, id: InstrumentId, medium: Boolean): String = if (medium) names.of(id) else names.shortWithDigits(id)
 
-    /** [cardLabel]'s short form split for drawing: the name ("Harbor Credit") and the digits ("x7720"), kept apart so
+    /** [cardLabel]'s short form split for drawing: the name ("Harbor Credit") and the digits ("ending 7720"), kept apart so
      * a row can ellipsize the name and never the digits. */
     fun cardParts(names: Names, id: InstrumentId): Pair<String, String> {
-        val i = names.instrument(id) ?: return "Unknown" to ""
+        val i = names.instrument(id) ?: return "Card" to ""
         return names.short(i) to Format.last4(i.last4)
     }
+
+    /** [cardParts] where every payment repeats the card: "Harbor" and "··7720". */
+    private fun tightParts(names: Names, id: InstrumentId): Pair<String, String> {
+        val i = names.instrument(id) ?: return "Card" to ""
+        return names.tightName(i) to Format.tightLast4(i.last4)
+    }
+
+    /**
+     * The card filter chip: the tight name ("Harbor ··7720"), cut when it is long, so the whole chip fits on the row
+     * beside the period and the digits always show.
+     */
+    private fun chipLabel(names: Names, id: InstrumentId): String {
+        val (name, digits) = tightParts(names, id)
+        val shown = if (name.length > CHIP_NAME_MAX) name.take(CHIP_NAME_MAX - 1).trimEnd() + "…" else name
+        return listOf(shown, digits).filter { it.isNotEmpty() }.joinToString(" ")
+    }
+
+    private const val CHIP_NAME_MAX = 16
 
     /**
      * The category sheet's list. With 20-odd catalog categories a flat list buries the few a user needs, so the ones
@@ -403,9 +443,22 @@ object SpendPresenter {
     fun categoryChoices(catalogCategories: List<SpendCategory>, events: List<Event>): List<CategoryChoice> {
         val uses = events.mapNotNull(::categoryOf).groupingBy { it }.eachCount()
         val (used, rest) = catalogCategories.partition { (uses[it.id] ?: 0) > 0 }
-        return used.sortedWith(compareByDescending<SpendCategory> { uses.getValue(it.id) }.thenBy { it.name.lowercase() })
-            .map { CategoryChoice(it.id, it.name, used = true) } +
-            rest.sortedBy { it.name.lowercase() }.map { CategoryChoice(it.id, it.name) }
+        fun name(c: SpendCategory) = Format.spendCategory(c.id, c.name)
+        return used.sortedWith(compareByDescending<SpendCategory> { uses.getValue(it.id) }.thenBy { name(it).lowercase() })
+            .map { CategoryChoice(it.id, name(it), used = true) } +
+            rest.sortedBy { name(it).lowercase() }.map { CategoryChoice(it.id, name(it)) }
+    }
+
+    /** The row title when the bank's message names no shop or person: what kind of payment it was. */
+    private fun untitled(e: Event): String = when {
+        e is Refund -> "Refund"
+        else -> when (railOf(e)) {
+            Rail.CARD -> "Card payment"
+            Rail.UPI -> "UPI payment"
+            Rail.BANK_TRANSFER -> "Bank transfer"
+            Rail.ATM -> "Cash withdrawal"
+            Rail.OTHER, null -> "Payment"
+        }
     }
 
     private fun railOf(e: Event): Rail? = when (e) { is Spend -> e.rail; is Refund -> e.rail; else -> null }

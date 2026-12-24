@@ -2,6 +2,8 @@ package dev.thecodepapaya.cardmaxxing.shell
 
 import dev.thecodepapaya.cardmaxxing.ui.design.SLANT
 import dev.thecodepapaya.cardmaxxing.ui.design.drawSlantBar
+import dev.thecodepapaya.cardmaxxing.ui.design.sharedAxisIn
+import dev.thecodepapaya.cardmaxxing.ui.design.sharedAxisOut
 
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
@@ -14,27 +16,23 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
-import dev.thecodepapaya.cardmaxxing.ui.design.rememberHaptics
 import kotlin.math.abs
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,28 +46,30 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination
@@ -83,11 +83,14 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import dev.thecodepapaya.cardmaxxing.theme.Motion
+import dev.thecodepapaya.cardmaxxing.theme.ccPressIndication
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
-import dev.thecodepapaya.cardmaxxing.ui.design.Hairline
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenScaffold
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.serialization.Serializable
 
 /** Type-safe routes of the top-level destinations. */
@@ -107,9 +110,9 @@ import kotlinx.serialization.Serializable
 @Serializable data class CardDetailRoute(val instrumentId: String)
 
 /**
- * The top-level destinations, in display order. Those with [inBottomBar] false are opened from other screens
- * (Review: from Home and Settings), keeping the bar within Material 3's three to five destinations. They behave like
- * detail screens: the bar hides and they slide in on the shared X axis.
+ * The top-level destinations, the tabs first in display order: Home, Spend, Benefits, Cards. Those with [inBottomBar]
+ * false are opened from other screens (Settings from the icon in Home's top bar, Review from Settings). They behave
+ * like detail screens: the bar hides and they slide in on the shared X axis.
  */
 enum class TopLevelDestination(
     val route: Any,
@@ -119,12 +122,12 @@ enum class TopLevelDestination(
     val inBottomBar: Boolean = true,
     val selectedIcon: ImageVector = icon,
 ) {
-    HOME(HomeRoute, "Home", CcIcons.Home, "Benefits available, upcoming dues and balances.", selectedIcon = CcIcons.HomeSelected),
-    BENEFITS(BenefitsRoute, "Benefits", CcIcons.Benefits, "Lounge visits, milestones and rewards available across your cards.", selectedIcon = CcIcons.BenefitsSelected),
-    SPEND(SpendRoute, "Spend", CcIcons.Spend, "Spend by card, rail and category, built from your bank SMS.", selectedIcon = CcIcons.SpendSelected),
-    CARDS(CardsRoute, "Cards", CcIcons.Cards, "Cards and accounts found in SMS, and the catalog products they map to.", selectedIcon = CcIcons.CardsSelected),
-    REVIEW(ReviewRoute, "Review", CcIcons.Review, "Messages the app could not read on its own.", inBottomBar = false),
-    SETTINGS(SettingsRoute, "Settings", CcIcons.Settings, "Sync, privacy and billing-cycle overrides.", selectedIcon = CcIcons.SettingsSelected),
+    HOME(HomeRoute, "Home", CcIcons.Home, "What you've spent, what's due and what your cards give you.", selectedIcon = CcIcons.HomeSelected),
+    SPEND(SpendRoute, "Spend", CcIcons.Spend, "How much you spent and where it went.", selectedIcon = CcIcons.SpendSelected),
+    BENEFITS(BenefitsRoute, "Benefits", CcIcons.Benefits, "What your cards give you.", selectedIcon = CcIcons.BenefitsSelected),
+    CARDS(CardsRoute, "Cards", CcIcons.Cards, "Your cards and bank accounts.", selectedIcon = CcIcons.CardsSelected),
+    REVIEW(ReviewRoute, "Messages we couldn't read", CcIcons.Review, "Have a look and decide what to do with each one.", inBottomBar = false),
+    SETTINGS(SettingsRoute, "Settings", CcIcons.Settings, "Your choices for this app.", inBottomBar = false, selectedIcon = CcIcons.SettingsSelected),
 }
 
 /**
@@ -140,10 +143,25 @@ fun interface ScreenProvider {
     fun CardDetail(instrumentId: String, modifier: Modifier) {}
 }
 
-/** Navigation actions the screens may trigger, provided by [AppShell] through [LocalShellNavigator]. */
-class ShellNavigator(val openTab: (TopLevelDestination) -> Unit, val openCard: (String) -> Unit, val back: () -> Unit)
+/**
+ * Navigation actions the screens may trigger, provided by [AppShell] through [LocalShellNavigator]. [openTab] returns to
+ * a tab as the user left it; [openTabRoot] always shows the tab's own screen (a tapped notification).
+ */
+class ShellNavigator(
+    val openTab: (TopLevelDestination) -> Unit,
+    val openCard: (String) -> Unit,
+    val back: () -> Unit,
+    val openTabRoot: (TopLevelDestination) -> Unit = openTab,
+)
 
 val LocalShellNavigator = staticCompositionLocalOf { ShellNavigator({}, {}, {}) }
+
+/**
+ * Emits each time the user taps the bottom-bar tab they are already on; null outside a tab. `ScreenScaffold` collects it
+ * to scroll its list back to the top:
+ * `LaunchedEffect(reselects, listState) { reselects?.collect { listState.animateScrollToItem(0) } }`.
+ */
+val LocalTabReselects = staticCompositionLocalOf<Flow<TopLevelDestination>?> { null }
 
 object DefaultScreens : ScreenProvider {
     @Composable
@@ -165,11 +183,12 @@ private fun NavDestination?.isBarDestination(): Boolean =
 
 private fun NavBackStackEntry.isBarDestination(): Boolean = destination.isBarDestination()
 
-private fun NavHostController.openTab(dest: TopLevelDestination) {
+/** Goes to a tab as the user left it, or, with [atRoot], to the tab's own screen without what was open on top of it. */
+private fun NavHostController.openTab(dest: TopLevelDestination, atRoot: Boolean = false) {
     navigate(dest.route) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
-        restoreState = true
+        restoreState = !atRoot
     }
 }
 
@@ -185,12 +204,6 @@ private fun fadeThroughIn(): EnterTransition =
 
 private fun fadeThroughOut(): ExitTransition = fadeOut(Motion.exit(100))
 
-private fun axisIn(forward: Boolean): EnterTransition =
-    slideInHorizontally(Motion.enter(Motion.LONG)) { w -> (if (forward) 1 else -1) * w / 8 } + fadeIn(Motion.enter(Motion.MEDIUM, delay = 50))
-
-private fun axisOut(forward: Boolean): ExitTransition =
-    slideOutHorizontally(Motion.exit(Motion.LONG)) { w -> (if (forward) -1 else 1) * w / 8 } + fadeOut(Motion.exit(120))
-
 /** Leaving a detail screen (back button or predictive back): recede and slide right while fading. */
 private fun detailPopOut(): ExitTransition =
     scaleOut(Motion.exit(Motion.MEDIUM), targetScale = 0.94f) + slideOutHorizontally(Motion.exit(Motion.MEDIUM)) { w -> w / 8 } + fadeOut(Motion.exit(Motion.MEDIUM))
@@ -201,7 +214,8 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.betweenTabs(): Boo
 /**
  * Single-activity shell: edge-to-edge Scaffold with the app's navigation bar and one NavHost over
  * [TopLevelDestination] and card detail. Screens draw their own top bar through ScreenScaffold, which handles the
- * status bar; the bar's height and the gesture inset are consumed here so screens never pad for them twice.
+ * status bar; the bar's height and the gesture inset are consumed here so screens never pad for them twice. Only the
+ * tabs make room for the bar, always the same amount: it slides over a detail screen without resizing any page.
  */
 @Composable
 fun AppShell(screens: ScreenProvider = DefaultScreens) {
@@ -211,13 +225,18 @@ fun AppShell(screens: ScreenProvider = DefaultScreens) {
     val navigator = remember(navController) {
         ShellNavigator(
             openTab = { dest -> if (dest.inBottomBar) navController.openTab(dest) else navController.navigate(dest.route) { launchSingleTop = true } },
-            openCard = { id -> navController.navigate(CardDetailRoute(id)) },
-            back = { navController.popBackStack() },
+            // Single top: a double tap on a card opens it once.
+            openCard = { id -> navController.navigate(CardDetailRoute(id)) { launchSingleTop = true } },
+            // Never past the first screen, or a double tap on Back would leave an empty app.
+            back = { if (navController.previousBackStackEntry != null) navController.popBackStack() },
+            openTabRoot = { dest -> if (dest.inBottomBar) navController.openTab(dest, atRoot = true) else navController.navigate(dest.route) { launchSingleTop = true } },
         )
     }
     // NavDestination is not stable; the bar only needs the selected tab, worked out once per destination change.
     val showBar = remember(current) { current == null || current.isBarDestination() }
     val selectedTab = remember(current) { current?.let { c -> barDestinations.firstOrNull { d -> c.hierarchy.any { it.hasRoute(d.route::class) } } } }
+    val reselects = remember { MutableSharedFlow<TopLevelDestination>(extraBufferCapacity = 1) }
+    val tabInset = remember { mutableStateOf(0.dp) }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -227,28 +246,46 @@ fun AppShell(screens: ScreenProvider = DefaultScreens) {
                 enter = slideInVertically(Motion.gentle()) { it } + fadeIn(Motion.enter()),
                 exit = slideOutVertically(Motion.exit(Motion.MEDIUM)) { it } + fadeOut(Motion.exit()),
             ) {
-                AppNavigationBar(selectedTab, onSelect = navController::openTab)
+                AppNavigationBar(selectedTab, onSelect = { d -> if (d == selectedTab) reselects.tryEmit(d) else navController.openTab(d) })
             }
         },
     ) { padding ->
+        // The bar's height without its fade, so content runs on under the fade and dissolves. It keeps its last value
+        // while the bar is away: a tab sliding back in under a returning bar is laid out as it will stay.
+        val barHeight = padding.calculateBottomPadding() - NavFade
+        if (barHeight > 0.dp) tabInset.value = barHeight
         CompositionLocalProvider(LocalShellNavigator provides navigator) {
             NavHost(
                 navController = navController,
                 startDestination = HomeRoute,
-                modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
-                enterTransition = { if (betweenTabs()) fadeThroughIn() else axisIn(forward = true) },
-                exitTransition = { if (betweenTabs()) fadeThroughOut() else axisOut(forward = true) },
-                popEnterTransition = { if (betweenTabs()) fadeThroughIn() else axisIn(forward = false) },
+                modifier = Modifier.fillMaxSize(),
+                enterTransition = { if (betweenTabs()) fadeThroughIn() else sharedAxisIn(forward = true) },
+                exitTransition = { if (betweenTabs()) fadeThroughOut() else sharedAxisOut(forward = true) },
+                popEnterTransition = { if (betweenTabs()) fadeThroughIn() else sharedAxisIn(forward = false) },
                 popExitTransition = { if (betweenTabs()) fadeThroughOut() else detailPopOut() },
             ) {
-                composable<HomeRoute> { Screen { screens.Content(TopLevelDestination.HOME, Modifier) } }
-                composable<BenefitsRoute> { Screen { screens.Content(TopLevelDestination.BENEFITS, Modifier) } }
-                composable<SpendRoute> { Screen { screens.Content(TopLevelDestination.SPEND, Modifier) } }
-                composable<CardsRoute> { Screen { screens.Content(TopLevelDestination.CARDS, Modifier) } }
+                composable<HomeRoute> { Tab(TopLevelDestination.HOME, tabInset, reselects, screens) }
+                composable<BenefitsRoute> { Tab(TopLevelDestination.BENEFITS, tabInset, reselects, screens) }
+                composable<SpendRoute> { Tab(TopLevelDestination.SPEND, tabInset, reselects, screens) }
+                composable<CardsRoute> { Tab(TopLevelDestination.CARDS, tabInset, reselects, screens) }
                 composable<ReviewRoute> { Screen { screens.Content(TopLevelDestination.REVIEW, Modifier) } }
                 composable<SettingsRoute> { Screen { screens.Content(TopLevelDestination.SETTINGS, Modifier) } }
                 composable<CardDetailRoute> { entry -> Screen { screens.CardDetail(entry.toRoute<CardDetailRoute>().instrumentId, Modifier) } }
             }
+            // A tapped notification lands on its tab. After the NavHost, so the graph is set.
+            LaunchTargetEffect(navigator)
+        }
+    }
+}
+
+/** A screen of the bottom bar: ends above the bar ([inset], read here so a change does not rebuild the graph). */
+@Composable
+private fun Tab(dest: TopLevelDestination, inset: State<Dp>, reselects: Flow<TopLevelDestination>, screens: ScreenProvider) {
+    val padding = PaddingValues(bottom = inset.value)
+    val own = remember(dest, reselects) { reselects.filter { it == dest } }
+    Screen {
+        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+            CompositionLocalProvider(LocalTabReselects provides own) { screens.Content(dest, Modifier) }
         }
     }
 }
@@ -261,17 +298,18 @@ private fun Screen(content: @Composable () -> Unit) {
 
 /**
  * The app's navigation bar (ui-design.md "Navigation bar"): the canvas colour, 68dp plus the gesture inset, with a
- * 16dp fade above it where scrolled content dissolves (no hard line). The selected tab sits on a surface-3 pill that
+ * 16dp fade above it where scrolled content dissolves (no hard line). The selected tab sits on a surface-3 slanted block that
  * slides to the new tab on a [Motion.snappy] spring and stretches a little with its speed; icon and label turn ink.
- * Changing tab gives a haptic tick. All of the movement is drawn: the bar never recomposes per frame.
+ * A press shows once: a tint in exactly that block's outline, never the whole cell. Nothing shrinks, because the
+ * selected block under it stays put. No haptic: changing tab is navigation. [onSelect] also gets taps on the selected
+ * tab. All of the movement is drawn: the bar never recomposes per frame.
  */
 @Composable
 fun AppNavigationBar(selected: TopLevelDestination?, onSelect: (TopLevelDestination) -> Unit, modifier: Modifier = Modifier) {
     val s = MaterialTheme.colorScheme
     val bg = s.background
-    val pill = if (CcTheme.colors.isDark) s.surfaceContainerHigh else s.surfaceContainerHigh
+    val pill = s.surfaceContainerHigh
     val reduce = LocalReduceMotion.current
-    val haptics = rememberHaptics()
     val index = barDestinations.indexOf(selected)
     val position = remember { Animatable(index.coerceAtLeast(0).toFloat()) }
     val indicatorPath = remember { androidx.compose.ui.graphics.Path() }
@@ -305,7 +343,7 @@ fun AppNavigationBar(selected: TopLevelDestination?, onSelect: (TopLevelDestinat
         ) {
             barDestinations.forEach { dest ->
                 key(dest) {
-                    NavItem(dest, dest == selected, onClick = { if (dest != selected) haptics.tick(); onSelect(dest) }, modifier = Modifier.weight(1f))
+                    NavItem(dest, dest == selected, onClick = { onSelect(dest) }, modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -317,29 +355,58 @@ private val IndicatorWidth = 60.dp
 private val IndicatorHeight = 34.dp
 private val IndicatorTop = 8.dp
 
+/** The outline of the resting indicator block (its width plus its lean), so a press tints exactly where the block sits. */
+private val IndicatorShape = GenericShape { size, _ ->
+    val lean = size.height * SLANT
+    moveTo(lean, 0f)
+    lineTo(size.width, 0f)
+    lineTo(size.width - lean, size.height)
+    lineTo(0f, size.height)
+    close()
+}
+
+private val IndicatorPress = ccPressIndication(IndicatorShape, sink = false)
+
+/** The bar has a fixed height, so its labels grow with the system font size only up to this scale. */
+private const val MAX_LABEL_SCALE = 1.3f
+
 @Composable
 private fun NavItem(dest: TopLevelDestination, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val s = MaterialTheme.colorScheme
     val reduce = LocalReduceMotion.current
     val spec: androidx.compose.animation.core.AnimationSpec<Color> = if (reduce) snap() else Motion.standard(Motion.SHORT)
     val tint = animateColorAsState(if (selected) s.onSurface else CcTheme.colors.inkFaint, spec, label = "navTint")
+    val source = remember { MutableInteractionSource() }
     Column(
+        // The whole cell is the touch target, but it draws no press feedback of its own: only the block below does.
         modifier
             .fillMaxHeight()
-            .selectable(selected = selected, onClick = onClick, role = Role.Tab),
+            .selectable(selected = selected, interactionSource = source, indication = null, role = Role.Tab, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.padding(top = IndicatorTop).height(IndicatorHeight), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .padding(top = IndicatorTop)
+                .size(IndicatorWidth + IndicatorHeight * SLANT, IndicatorHeight)
+                .clip(IndicatorShape)
+                .indication(source, IndicatorPress),
+            contentAlignment = Alignment.Center,
+        ) {
             val painter = rememberVectorPainter(if (selected) dest.selectedIcon else dest.icon)
             // Tinted in the draw phase, so the colour fade does not recompose the item.
             Box(Modifier.size(Sizes.icon).drawBehind { with(painter) { draw(size, colorFilter = ColorFilter.tint(tint.value)) } })
         }
         Spacer(Modifier.height(Spacing.xs))
-        BasicText(
-            dest.label,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
-            color = { tint.value },
-            maxLines = 1,
-        )
+        val density = LocalDensity.current
+        val labelDensity = if (density.fontScale > MAX_LABEL_SCALE) Density(density.density, MAX_LABEL_SCALE) else density
+        CompositionLocalProvider(LocalDensity provides labelDensity) {
+            BasicText(
+                dest.label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+                color = { tint.value },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }

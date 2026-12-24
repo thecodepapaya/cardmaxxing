@@ -8,7 +8,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
-import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
@@ -155,7 +154,8 @@ class DefaultParsePipeline(
     /**
      * Runs a stored, unparsed message through the whole order again, backend included: the daily retry of
      * BACKEND_UNAVAILABLE items (mode BACKFILL, never prompts) and the retry after the user approved an upload
-     * (mode ON_ARRIVAL). Returns null when the id is unknown or the message is already PARSED or DISMISSED.
+     * (mode ON_ARRIVAL). Returns null when the id is unknown or the message is already PARSED or DISMISSED, and, for
+     * the daily retry, when the user has said "Not now" to sending it since the batch listed it.
      *
      * Not part of the [ParsePipeline] port in phone-data-model.md section 8 yet; the Android SMS module calls it on
      * this class directly.
@@ -163,6 +163,7 @@ class DefaultParsePipeline(
     suspend fun retry(id: RawSmsId, mode: ParseMode): ParseOutcome? {
         val raw = store.find(id) ?: return null
         if (raw.status == ParseStatus.PARSED || raw.status == ParseStatus.DISMISSED) return null
+        if (mode == ParseMode.BACKFILL && RawSmsStore.declinedSince(store.reviewItem(id), readItem = null)) return null
         val sender = senderFilter.accept(raw.senderHeader) ?: return ParseOutcome.Ignored(rejectionReason(raw.senderKey))
         return run(raw, sender, mode, stored = true)
     }
@@ -209,7 +210,7 @@ class DefaultParsePipeline(
         val scrubbed = attempt { scrubber.scrub(canonical) }
         if (scrubbed == null || !safeToUpload(scrubbed)) return queue(raw, fallbackReason, detection, openItem)
 
-        when (attempt { consent.decide(scrubbed, raw.senderKey, mode) } ?: ConsentDecision.ASK_LATER) {
+        when (attempt { consent.decide(raw.id, scrubbed, raw.senderKey, mode) } ?: ConsentDecision.ASK_LATER) {
             ConsentDecision.DENY -> return queue(raw, ReviewReason.UPLOAD_DECLINED, detection, openItem)
             ConsentDecision.ASK_LATER -> return queue(raw, ReviewReason.AWAITING_UPLOAD_CONSENT, detection, openItem)
             ConsentDecision.ALLOW -> Unit
@@ -294,9 +295,8 @@ class DefaultParsePipeline(
             lastParsedAt = now,
         )
         val events = eventFactory.build(parsed, extraction, instrument, version)
-        val resolved = openItem?.takeIf { it.resolvedAt == null }
-            ?.copy(resolvedAt = now, resolution = ReviewResolution.PARSED_BY_NEW_TEMPLATE)
-        store.saveParsed(parsed, events, resolved)
+        // The user skipped the message while this run was working on it: that decision stands.
+        if (!store.saveParsed(parsed, events, at = now, readAs = raw)) return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
         return ParseOutcome.Parsed(raw.id, by, templateId, events)
     }
 
@@ -315,7 +315,9 @@ class DefaultParsePipeline(
             resolution = null,
         )
         val queued = raw.copy(status = ParseStatus.IN_REVIEW, parsedBy = null, templateId = null, parserVersion = null)
-        store.saveQueued(queued, item)
+        // While this run was working, another one parsed the message, or the user skipped it or chose not to send it:
+        // that result stands.
+        if (!store.saveQueued(queued, item, readAs = raw, readItem = previous)) return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
         return ParseOutcome.Queued(raw.id, item)
     }
 

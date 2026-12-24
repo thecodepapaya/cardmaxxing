@@ -2,19 +2,17 @@ package dev.thecodepapaya.cardmaxxing.ui.design
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
@@ -23,18 +21,23 @@ import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
 
 /**
- * Earn toward a cap, for a [BenefitCard]'s progress slot: "₹320 of ₹500 cap" (the amount reads first, the rest
- * muted) over a [ProgressBar], amber once [capped]. The presenter splits the text into [earned] and [rest].
+ * Earn toward a limit, for a [BenefitCard]'s progress slot: "₹320 of ₹500 this month" (the amount reads first, the
+ * rest muted) over a [ProgressBar], amber once [capped]. The presenter splits the text into [earned] and [rest].
+ * One piece of text, so at large font sizes it wraps instead of clipping.
  */
 @Composable
 fun EarnCapProgress(earned: String, rest: String?, fraction: Float?, capped: Boolean, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        Row {
-            Text(earned, Modifier.alignByBaseline(), style = CcTheme.numbers.row, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false)
-            rest?.let {
-                Text(" $it", Modifier.alignByBaseline(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        val figure = CcTheme.numbers.row.toSpanStyle().copy(color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            buildAnnotatedString {
+                // Non-breaking spaces keep "About ₹320" on one line.
+                withStyle(figure) { append(earned.replace(' ', '\u00A0')) }
+                rest?.let { append(" $it") }
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         fraction?.let { ProgressBar(it, tone = if (capped) Tone.Warning else Tone.Accent, segmented = true) }
     }
 }

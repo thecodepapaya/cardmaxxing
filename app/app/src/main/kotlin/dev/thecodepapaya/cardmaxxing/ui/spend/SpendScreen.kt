@@ -3,26 +3,32 @@ package dev.thecodepapaya.cardmaxxing.ui.spend
 import dev.thecodepapaya.cardmaxxing.theme.TileShape
 import dev.thecodepapaya.cardmaxxing.theme.ControlShape
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -34,7 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,6 +51,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -54,10 +61,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.shell.LocalShellNavigator
+import dev.thecodepapaya.cardmaxxing.shell.TopLevelDestination
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
+import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
 import dev.thecodepapaya.cardmaxxing.theme.Motion
 import dev.thecodepapaya.cardmaxxing.theme.Radii
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
@@ -84,29 +97,32 @@ import dev.thecodepapaya.cardmaxxing.ui.design.PreviewSurface
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenScaffold
 import dev.thecodepapaya.cardmaxxing.ui.design.SegmentedControl
 import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonLine
-import dev.thecodepapaya.cardmaxxing.ui.design.SplitBar
-import dev.thecodepapaya.cardmaxxing.ui.design.SplitLegendRow
-import dev.thecodepapaya.cardmaxxing.ui.design.SplitSegment
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
-import dev.thecodepapaya.cardmaxxing.ui.design.GroupPosition
+import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedReveal
+import dev.thecodepapaya.cardmaxxing.ui.design.CcCard
+import dev.thecodepapaya.cardmaxxing.ui.design.Hairline
+import dev.thecodepapaya.cardmaxxing.ui.design.TextAction
+import dev.thecodepapaya.cardmaxxing.ui.design.LocalSheetClose
+import dev.thecodepapaya.cardmaxxing.ui.design.rowClick
 import dev.thecodepapaya.cardmaxxing.ui.design.SectionTitle
-import dev.thecodepapaya.cardmaxxing.ui.design.groupSlice
 import dev.thecodepapaya.cardmaxxing.ui.design.reflowItem
 import dev.thecodepapaya.cardmaxxing.ui.design.gutter
 import dev.thecodepapaya.cardmaxxing.ui.design.rememberHaptics
 import dev.thecodepapaya.cardmaxxing.ui.design.skeleton
+import dev.thecodepapaya.cardmaxxing.ui.common.rememberSmsAccess
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
-import dev.thecodepapaya.cardmaxxing.ui.source.envFactory
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 @Composable
-fun SpendRoute() {
+fun SpendRoute(onAddCard: (() -> Unit)? = null) {
     val env = LocalUiEnv.current
-    val vm: SpendViewModel = viewModel(factory = envFactory(env) { SpendViewModel(it) })
+    val nav = LocalShellNavigator.current
+    // The filters are saved with the screen, so they are still picked after Android reclaims the app.
+    val vm: SpendViewModel = viewModel(factory = viewModelFactory { initializer { SpendViewModel(env, saved = createSavedStateHandle()) } })
     val state by vm.state.collectAsStateWithLifecycle()
+    val sms = rememberSmsAccess(vm::smsAllowed)
     val snackbar = remember { SnackbarHostState() }
     val haptics = rememberHaptics()
     LaunchedEffect(state.message) {
@@ -123,18 +139,22 @@ fun SpendRoute() {
         onPeriod = vm::setPeriod,
         onInstrument = vm::setInstrument,
         onRail = vm::setRail,
+        onCategory = vm::setCategoryFilter,
         onClearFilters = vm::clearFilters,
         onRetry = vm::retry,
         onSetCategory = vm::setCategory,
         snackbarHostState = snackbar,
+        smsOff = sms.off,
+        onTurnOnSms = sms.turnOn,
+        onAddCard = onAddCard ?: { nav.openTab(TopLevelDestination.CARDS) },
     )
 }
 
 /** Which choice sheet is open. Saved across configuration changes. */
-private enum class SpendSheet { Period, Card, Rail, Category }
+private enum class SpendSheet { Period, Card, Rail, Category, CategoryFilter }
 
-/** The two views of "Where it went". */
-private enum class Breakdown(val label: String) { Category("Category"), Card("Card") }
+/** The views of "Where it went": on what, with which card, and how it was paid. */
+private enum class Breakdown(val label: String) { Category("Category"), Card("Card"), Payment("Payment") }
 
 /** How many breakdown rows show before "See all". */
 private const val BREAKDOWN_PREVIEW = 5
@@ -143,10 +163,10 @@ private const val BREAKDOWN_PREVIEW = 5
 private const val PICK_HOLD_MS = 220L
 
 /**
- * Spend by period, card, rail and category, then the transactions by day (ui-design.md). One hero: the total, which
- * counts to every new value when a filter changes, with the card/UPI split drawn straight under it. Below, one
- * "Where it went" breakdown with a Category/Card switch, then an airy transaction list straight on the canvas,
- * grouped under day headers. Tapping a transaction corrects its merchant's category for good (P1).
+ * How much was spent, then where it went, then each payment (ui-design.md). The total leads as the one hero and counts
+ * to every new value when a filter changes; the filters sit right under it. Below, one "Where it went" breakdown with
+ * a Category/Card/Payment switch, whose rows each narrow the screen to that one, then an airy list of payments straight on the canvas, grouped under day headers.
+ * Tapping a payment corrects its merchant's category for good (P1). [initialBreakdown] is a [Breakdown] ordinal.
  */
 @Composable
 fun SpendScreen(
@@ -160,6 +180,10 @@ fun SpendScreen(
     snackbarHostState: SnackbarHostState? = null,
     initialBreakdown: Int = 0,
     initialShowAll: Boolean = false,
+    onCategory: (String?) -> Unit = {},
+    smsOff: Boolean = false,
+    onTurnOnSms: () -> Unit = {},
+    onAddCard: () -> Unit = {},
 ) {
     var sheet by rememberSaveable { mutableStateOf<SpendSheet?>(null) }
     var categoryTxnId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -171,18 +195,14 @@ fun SpendScreen(
             state.loading -> item(key = "loading", contentType = "loading") { SpendSkeleton(Modifier.animateItem()) } // The default, slower fade: a cross-fade with the content rising in.
             state.error -> item(key = "error", contentType = "state") {
                 ErrorState(
-                    title = "Spend didn't load",
-                    body = "Nothing was lost.",
+                    title = "Couldn't load your spends",
+                    body = "Give it another try.",
                     onRetry = onRetry,
-                    modifier = reflowItem(),
+                    modifier = reflowItem().padding(top = Spacing.xxl),
                 )
             }
             !state.hasAnyActivity -> item(key = "first-run", contentType = "state") {
-                EmptyState(
-                    title = "Your spending shows up here",
-                    body = "Card and UPI spends from your bank SMS show here.",
-                    modifier = reflowItem().padding(top = Spacing.xxl),
-                )
+                SpendEmpty(smsOff, onTurnOnSms, onAddCard, reflowItem().padding(top = Spacing.xxl))
             }
             else -> populated(
                 state,
@@ -190,6 +210,7 @@ fun SpendScreen(
                 openCategory = { categoryTxnId = it.id; sheet = SpendSheet.Category },
                 onInstrument = onInstrument,
                 onRail = onRail,
+                onCategory = onCategory,
                 onClearFilters = onClearFilters,
                 breakdown = breakdown,
                 onBreakdown = { breakdown = it; showAll = false },
@@ -199,20 +220,46 @@ fun SpendScreen(
         }
     }
 
-    val close = { sheet = null }
+    // Only `onDismiss` removes a sheet. A choice closes it through [LocalSheetClose], so it slides away instead of
+    // vanishing in the frame the choice is made.
+    val dismiss = { sheet = null }
     when (sheet) {
         null -> Unit
-        SpendSheet.Period -> CcBottomSheet(close) { PeriodSheet(state) { onPeriod(it); close() } }
-        SpendSheet.Card -> CcBottomSheet(close) { CardSheet(state) { onInstrument(it); close() } }
-        SpendSheet.Rail -> CcBottomSheet(close) { RailSheet(state) { onRail(it); close() } }
+        SpendSheet.Period -> CcBottomSheet(dismiss) {
+            val close = LocalSheetClose.current ?: dismiss
+            PeriodSheet(state) { onPeriod(it); close() }
+        }
+        SpendSheet.Card -> CcBottomSheet(dismiss) {
+            val close = LocalSheetClose.current ?: dismiss
+            CardSheet(state) { onInstrument(it); close() }
+        }
+        SpendSheet.Rail -> CcBottomSheet(dismiss) {
+            val close = LocalSheetClose.current ?: dismiss
+            RailSheet(state) { onRail(it); close() }
+        }
+        SpendSheet.CategoryFilter -> CcBottomSheet(dismiss) {
+            val close = LocalSheetClose.current ?: dismiss
+            CategoryFilterSheet(state) { onCategory(it); close() }
+        }
         SpendSheet.Category -> {
-            val txn = remember(state.transactions, categoryTxnId) { state.transactions.firstOrNull { it.id == categoryTxnId } }
-            // The row can disappear (a filter change, a refresh): close the sheet as an effect, never during composition.
-            LaunchedEffect(txn == null) { if (txn == null) close() }
-            if (txn != null) CcBottomSheet(close) {
-                CategorySheet(txn, state.categoryChoices) { picked ->
-                    if (picked != txn.categoryId) onSetCategory(txn, picked)
-                    close()
+            val live = remember(state.transactions, categoryTxnId) { state.transactions.firstOrNull { it.id == categoryTxnId } }
+            // Kept so the sheet still has its content while it slides away, should the row disappear under it.
+            val held = remember(categoryTxnId) { arrayOfNulls<SpendTxn>(1) }
+            if (live != null) held[0] = live
+            val txn = held[0]
+            // Not while loading: a restored screen has no rows yet, and its sheet must wait for them.
+            val gone = !state.loading && live == null
+            if (txn == null) {
+                // Closed as an effect, never during composition.
+                LaunchedEffect(gone) { if (gone) dismiss() }
+            } else {
+                CcBottomSheet(dismiss) {
+                    val close = LocalSheetClose.current ?: dismiss
+                    LaunchedEffect(gone) { if (gone) close() }
+                    CategorySheet(txn, state.categoryChoices) { picked ->
+                        if (picked != txn.categoryId) onSetCategory(txn, picked)
+                        close()
+                    }
                 }
             }
         }
@@ -225,6 +272,7 @@ private fun LazyListScope.populated(
     openCategory: (SpendTxn) -> Unit,
     onInstrument: (InstrumentId?) -> Unit,
     onRail: (Rail?) -> Unit,
+    onCategory: (String?) -> Unit,
     onClearFilters: () -> Unit,
     breakdown: Int,
     onBreakdown: (Int) -> Unit,
@@ -232,32 +280,27 @@ private fun LazyListScope.populated(
     onToggleAll: () -> Unit,
 ) {
     val f = state.filters
-    item(key = "filters", contentType = "filters") {
-        FilterRow(state, openSheet, onClearFilters, reflowItem())
-    }
-    if (state.catalogMissing) {
-        item(key = "catalog-missing", contentType = "banner") {
-            Banner(
-                title = "Card details are on their way",
-                body = "Card names arrive with the catalog. Totals are already right.",
-                tone = Tone.Neutral,
-                icon = CcIcons.Info,
-                modifier = reflowItem().gutter().padding(top = Spacing.sm),
-            )
-        }
-    }
     item(key = "hero", contentType = "hero") {
         MoneyHeadline(
             label = state.heroLabel,
             amount = state.total,
             caption = state.heroCaption,
-            modifier = reflowItem().gutter().padding(top = Spacing.xl),
+            modifier = reflowItem().gutter().padding(top = Spacing.xs, bottom = Spacing.md),
         )
     }
-    // The split belongs to the hero: the bar and its two lines sit right under the total, on the canvas.
-    if (f.rail == null && state.byRail.isNotEmpty()) {
-        item(key = "rail", contentType = "split") {
-            RailSplit(state.byRail, onRail, reflowItem())
+    item(key = "filters", contentType = "filters") {
+        FilterRow(state, openSheet, onClearFilters, reflowItem())
+    }
+    // Only while it is true of the list below: spends sorted before keep their categories.
+    if (state.uncategorised) {
+        item(key = "catalog-missing", contentType = "banner") {
+            Banner(
+                title = "Your spends aren't sorted yet",
+                body = "Connect to the internet to see what they went\u00A0on.",
+                tone = Tone.Neutral,
+                icon = CcIcons.Info,
+                modifier = reflowItem().gutter().padding(top = Spacing.md),
+            )
         }
     }
 
@@ -266,25 +309,30 @@ private fun LazyListScope.populated(
             // Keep "1 – 23 Dec" on one line when the sentence wraps.
             val window = state.window.replace(' ', '\u00A0')
             EmptyState(
-                title = "Nothing spent here",
-                body = if (state.filtered) "No spends or refunds match these filters for $window."
-                else "No spends or refunds for $window. Try a longer period.",
-                actionLabel = if (state.filtered) "Show all cards and rails" else null,
+                title = "No spends to show",
+                body = if (state.filtered) "Nothing matches your choices for\u00A0$window."
+                else "Nothing found for $window. Try a longer\u00A0period.",
+                actionLabel = if (state.filtered) "Show all spends" else null,
                 onAction = if (state.filtered) onClearFilters else null,
                 modifier = reflowItem(),
             )
         }
-        footnote()
         return
     }
 
     val views = buildList {
-        if (state.byCategory.isNotEmpty()) add(Breakdown.Category)
+        if (f.category == null && state.byCategory.isNotEmpty()) add(Breakdown.Category)
         if (f.instrumentId == null && state.byCard.size > 1) add(Breakdown.Card)
+        if (f.rail == null && state.byRail.size > 1) add(Breakdown.Payment)
     }
     if (views.isNotEmpty()) {
-        val view = views.getOrElse(breakdown) { views.first() }
-        val all = if (view == Breakdown.Card) state.byCard else state.byCategory
+        // By ordinal, not position: picking a card removes the Card view and falls back to categories.
+        val view = views.firstOrNull { it.ordinal == breakdown } ?: views.first()
+        val all = when (view) {
+            Breakdown.Category -> state.byCategory
+            Breakdown.Card -> state.byCard
+            Breakdown.Payment -> state.byRail
+        }
         val more = all.size > BREAKDOWN_PREVIEW
         item(key = "header-breakdown", contentType = "section-header") {
             SectionTitle(
@@ -298,30 +346,31 @@ private fun LazyListScope.populated(
                 SegmentedControl(
                     options = views.map { it.label },
                     selectedIndex = views.indexOf(view),
-                    onSelect = onBreakdown,
+                    onSelect = { onBreakdown(views[it].ordinal) },
                     modifier = reflowItem().gutter().padding(bottom = Spacing.md),
-                    description = "Break spend down by",
+                    description = "Show spends by",
                 )
             }
         }
-        val rows = if (showAll) all else all.take(BREAKDOWN_PREVIEW)
-        // Keys carry the view, so switching cross-fades one set of rows into the other while a filter change moves
-        // the same rows to their new rank.
-        itemsIndexed(rows, key = { _, r -> "${view.name}-${r.key}" }, contentType = { _, _ -> "breakdown" }) { i, r ->
-            val c = CcTheme.colors
-            Box(reflowItem().gutter().groupSlice(GroupPosition.of(i, rows.size), c.card, c.hairline, edgeTop = c.edgeTop, edgeBottom = c.edgeBottom)) {
-                BreakdownRow(
-                    r.name, r.amount, r.fraction, r.seriesIndex, share = r.share, digits = r.digits,
-                    modifier = if (view == Breakdown.Card) Modifier.clickable(onClickLabel = "Show only ${r.label}") { onInstrument(InstrumentId(r.key)) }
-                    else Modifier,
-                )
-            }
+        item(key = "breakdown", contentType = "breakdown") {
+            BreakdownCard(
+                view, all, showAll,
+                // Every row narrows the screen to that one.
+                onPick = { shown, key ->
+                    when (shown) {
+                        Breakdown.Category -> onCategory(key)
+                        Breakdown.Card -> onInstrument(InstrumentId(key))
+                        Breakdown.Payment -> onRail(Rail.valueOf(key))
+                    }
+                },
+                modifier = reflowItem().gutter(),
+            )
         }
     }
 
-    item(key = "header-transactions", contentType = "section-header") { SectionTitle("Transactions", reflowItem()) }
-    state.days.forEach { day ->
-        item(key = "day-${day.key}", contentType = "day") { DayHeader(day, reflowItem()) }
+    item(key = "header-transactions", contentType = "section-header") { SectionTitle("All payments", reflowItem()) }
+    state.days.forEachIndexed { i, day ->
+        item(key = "day-${day.key}", contentType = "day") { DayHeader(day, first = i == 0, reflowItem()) }
         // One lazy item per transaction, keyed by id: a filter change slides the survivors into place and fades the
         // rest out; a category correction keeps the row and swaps only its label.
         items(day.transactions, key = { "txn-" + it.id }, contentType = { "txn" }) { t ->
@@ -331,7 +380,7 @@ private fun LazyListScope.populated(
     if (state.hiddenCount > 0) {
         item(key = "more", contentType = "note") {
             Text(
-                "Showing the latest ${SpendPresenter.MAX_TRANSACTIONS}. Pick a shorter period or one card to see the other ${state.hiddenCount}.",
+                "Showing your latest ${SpendPresenter.MAX_TRANSACTIONS}. Pick a shorter period or one card to see the\u00A0rest.",
                 reflowItem().fillMaxWidth().gutter().padding(top = Spacing.lg),
                 style = MaterialTheme.typography.bodySmall,
                 color = CcTheme.colors.inkFaint,
@@ -339,13 +388,36 @@ private fun LazyListScope.populated(
             )
         }
     }
-    footnote()
+    if (state.count > 0) footnote()
+}
+
+/** Nothing spent that the app knows of. With SMS access off nothing ever will be, so it says so and offers both ways on. */
+@Composable
+private fun SpendEmpty(smsOff: Boolean, onTurnOnSms: () -> Unit, onAddCard: () -> Unit, modifier: Modifier = Modifier) {
+    if (!smsOff) {
+        EmptyState(
+            title = "Your spends will show here",
+            body = "They appear when your bank texts you about a card or UPI\u00A0payment.",
+            modifier = modifier,
+        )
+        return
+    }
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        EmptyState(
+            title = "Your spends will show here",
+            body = "They come from your bank messages, so turn on SMS access. Or add a card to see its\u00A0benefits.",
+            actionLabel = "Turn on SMS access",
+            onAction = onTurnOnSms,
+        )
+        // Pulled up into the empty state's own bottom padding, so the two actions read as a pair.
+        TextAction("Add a card", onAddCard, Modifier.offset(y = -Spacing.xl), tone = Tone.Neutral)
+    }
 }
 
 private fun LazyListScope.footnote() {
     item(key = "footnote", contentType = "note") {
         Text(
-            "Spends minus refunds. Bill payments, fees and self-transfers don't count.",
+            "Refunds are taken off. Card bill payments and bank fees aren't\u00A0counted.",
             reflowItem().fillMaxWidth().padding(horizontal = Spacing.xxl).padding(top = Spacing.xl),
             style = MaterialTheme.typography.bodySmall,
             color = CcTheme.colors.inkFaint,
@@ -354,69 +426,121 @@ private fun LazyListScope.footnote() {
     }
 }
 
-// ----- Hero split -----------------------------------------------------------------------------------------------------
-
-/** Card vs UPI under the hero: the split bar (widths animate on change), then one tappable line per rail. */
+/**
+ * The breakdown as one card. A filter or view change cross-fades all its rows together on the card, which stays put and
+ * changes height, so it never falls apart into rows on the move; "See all" unfolds the rest in place.
+ */
 @Composable
-private fun RailSplit(rows: List<AmountRow>, onRail: (Rail?) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().gutter().padding(top = Spacing.xl)) {
-        val segments = remember(rows) { rows.map { SplitSegment(it.key, it.label, it.shareOfTotal, it.seriesIndex) } }
-        SplitBar(segments, Modifier.padding(bottom = Spacing.sm), height = 8.dp)
-        rows.forEach { r ->
-            SplitLegendRow(
-                label = r.label,
-                amount = r.amount,
-                seriesIndex = r.seriesIndex,
-                share = r.share,
-                onClick = { onRail(Rail.valueOf(r.key)) },
-                onClickLabel = "Show only ${r.label}",
-            )
+private fun BreakdownCard(view: Breakdown, rows: List<AmountRow>, showAll: Boolean, onPick: (Breakdown, String) -> Unit, modifier: Modifier = Modifier) {
+    CcCard(modifier, contentPadding = PaddingValues(vertical = Spacing.xs), spacing = 0.dp) {
+        ContentSwap(view to rows, label = "breakdown") { (shown, all) ->
+            Column {
+                all.take(BREAKDOWN_PREVIEW).forEachIndexed { i, r ->
+                    if (i > 0) Hairline(Modifier.padding(horizontal = Spacing.lg))
+                    BreakdownLine(r) { onPick(shown, r.key) }
+                }
+                if (all.size > BREAKDOWN_PREVIEW) AnimatedReveal(showAll) {
+                    Column {
+                        all.drop(BREAKDOWN_PREVIEW).forEach { r ->
+                            Hairline(Modifier.padding(horizontal = Spacing.lg))
+                            BreakdownLine(r) { onPick(shown, r.key) }
+                        }
+                    }
+                }
+            }
         }
+    }
+}
+
+/** One breakdown row: a button, ending in the chevron every row that leads somewhere has. */
+@Composable
+private fun BreakdownLine(r: AmountRow, onClick: () -> Unit) {
+    val spoken = listOf(r.label, r.amount, r.share).filter { it.isNotEmpty() }.joinToString(", ")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .rowClick(onClick, "Show only ${r.label}")
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = spoken
+            },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BreakdownRow(
+            r.name, r.amount, r.fraction, r.seriesIndex,
+            // The row above speaks for it: one stop for TalkBack, not two.
+            modifier = Modifier.weight(1f).clearAndSetSemantics {},
+            share = r.share,
+            contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.sm, top = Spacing.md, bottom = Spacing.md),
+            digits = r.digits,
+        )
+        Icon(CcIcons.ChevronRight, contentDescription = null, Modifier.size(18.dp), tint = CcTheme.colors.inkFaint)
+        Spacer(Modifier.width(Spacing.md))
     }
 }
 
 // ----- Filters --------------------------------------------------------------------------------------------------------
 
 /**
- * The three filters as [PickerChip]s in a [ChipRow] (ui-design.md "Chip"): a non-default choice is solid ink with a
- * check. While a card or rail is picked, a round clear button grows in at the start of the row.
+ * The period and card as [PickerChip]s in a [ChipRow] (ui-design.md "Chip"); the category and the way of paying join them
+ * only once picked in "Where it went". A non-default choice is solid ink. While anything but the period is picked, a round
+ * clear button grows in at the start of the row.
  */
 @Composable
 private fun FilterRow(state: SpendUiState, openSheet: (SpendSheet) -> Unit, onClearFilters: () -> Unit, modifier: Modifier = Modifier) {
     val f = state.filters
+    val reduce = LocalReduceMotion.current
     ChipRow(modifier) {
-        AnimatedVisibility(
-            visible = state.filtered,
-            enter = fadeIn(Motion.enter(Motion.MEDIUM)) + expandHorizontally(Motion.gentle(), expandFrom = Alignment.Start, clip = false),
-            exit = fadeOut(Motion.exit(Motion.SHORT)) + shrinkHorizontally(Motion.exit(Motion.MEDIUM), shrinkTowards = Alignment.Start, clip = false),
-        ) { ClearFiltersButton(onClearFilters) } // clip = false: the button's 48dp target spills past the circle.
-        PickerChip(f.period.label, "Period", onClick = { openSheet(SpendSheet.Period) })
-        PickerChip(state.cardLabel, "Card", onClick = { openSheet(SpendSheet.Card) }, active = f.instrumentId != null)
-        PickerChip(state.railLabel, "Paid by", onClick = { openSheet(SpendSheet.Rail) }, active = f.rail != null)
+        // One child with its own spacing: the button's gap grows and shrinks with it instead of popping.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AnimatedVisibility(
+                visible = state.filtered,
+                enter = if (reduce) EnterTransition.None
+                else fadeIn(Motion.enter(Motion.MEDIUM)) + expandHorizontally(Motion.gentle(), expandFrom = Alignment.Start, clip = false),
+                exit = if (reduce) ExitTransition.None
+                else fadeOut(Motion.exit(Motion.SHORT)) + shrinkHorizontally(Motion.exit(Motion.MEDIUM), shrinkTowards = Alignment.Start, clip = false),
+            ) {
+                Row {
+                    ClearFiltersButton(onClearFilters) // clip = false: the button's 48dp target spills past the circle.
+                    Spacer(Modifier.width(Spacing.sm))
+                }
+            }
+            PickerChip(f.period.label, "Period", onClick = { openSheet(SpendSheet.Period) })
+        }
+        // Before the card, so the chip a tap in "Where it went" just added is in view and not past the edge.
+        if (f.category != null) PickerChip(state.categoryLabel, "Category", onClick = { openSheet(SpendSheet.CategoryFilter) }, active = true)
+        if (f.rail != null) PickerChip(state.railLabel, "Paid by", onClick = { openSheet(SpendSheet.Rail) }, active = true)
+        // Wider than other chips: the presenter has already cut a long name, so its digits show whole.
+        PickerChip(state.cardLabel, "Card", onClick = { openSheet(SpendSheet.Card) }, active = f.instrumentId != null, maxLabelWidth = 300.dp)
     }
 }
 
 /**
- * One tap back to every card and rail: a surface-2 square as tall as a chip, in a 48dp round target that sinks when
- * pressed. It lays out as wide as the circle, so the circle sits on the gutter and the next chip is the usual 8dp away.
+ * One tap back to every card, category and rail: a surface-2 square as tall as a chip, in a 48dp target. The press shows on the
+ * square only, as on a chip. It lays out as wide as the square, so the square sits on the gutter and the next chip is
+ * the usual 8dp away.
  */
 @Composable
 private fun ClearFiltersButton(onClick: () -> Unit) {
     val s = MaterialTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
+    val haptics = rememberHaptics()
     Box(
         Modifier
             .layout { measurable, constraints ->
                 val p = measurable.measure(constraints.copy(minWidth = 0))
                 val visual = Sizes.chip.roundToPx()
-                layout(visual, p.height) { p.place(-(p.width - visual) / 2, 0) }
+                layout(visual, p.height) { p.placeRelative(-(p.width - visual) / 2, 0) }
             }
             .size(Sizes.touch)
-            .clip(ControlShape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Clear filters, show all cards and rails" },
+            .clickable(interactionSource = source, indication = null, role = Role.Button) { haptics.tap(); onClick() }
+            .semantics { contentDescription = "Show all spends" },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(Sizes.chip).clip(ControlShape).background(s.surfaceContainer), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(Sizes.chip).clip(ControlShape).indication(source, LocalIndication.current).background(s.surfaceContainer),
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(CcIcons.Close, contentDescription = null, Modifier.size(Sizes.iconSmall), tint = s.onSurface)
         }
     }
@@ -426,12 +550,13 @@ private fun ClearFiltersButton(onClick: () -> Unit) {
 
 /**
  * A day above its transactions: the day in the card-title style on the left, the day's net on the right (counting to
- * its new value when a filter changes). A heading, so TalkBack users can jump from day to day.
+ * its new value when a filter changes). A heading, so TalkBack users can jump from day to day. The [first] one sits right
+ * under the section title.
  */
 @Composable
-private fun DayHeader(day: SpendDay, modifier: Modifier = Modifier) {
+private fun DayHeader(day: SpendDay, first: Boolean, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().gutter().padding(top = Spacing.xl, bottom = Spacing.xs).heightIn(min = Sizes.touch - Spacing.sm)
+        modifier.fillMaxWidth().gutter().padding(top = if (first) 0.dp else Spacing.xl, bottom = Spacing.xs).heightIn(min = Sizes.touch - Spacing.sm)
             .semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -440,7 +565,7 @@ private fun DayHeader(day: SpendDay, modifier: Modifier = Modifier) {
             Modifier.weight(1f).padding(end = Spacing.md),
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         AnimatedMoneyText(
@@ -452,8 +577,8 @@ private fun DayHeader(day: SpendDay, modifier: Modifier = Modifier) {
 }
 
 /**
- * One transaction, straight on the canvas (no card, no hairline): merchant monogram; merchant over "category · card"
- * (or "category · time" with one card picked); amount over its rail. The category label cross-fades when corrected.
+ * One transaction, straight on the canvas (no card, no hairline): merchant monogram in its category's colour; merchant over "category · card"
+ * (or "category · time" with one card picked); the amount. How it was paid is in the sheet a tap opens. The category label cross-fades when corrected.
  * The press surface is inset to the gutter minus 8dp, so the content still lines up with the headers.
  */
 @Composable
@@ -464,13 +589,13 @@ private fun TxnRow(t: SpendTxn, onClick: (() -> Unit)?, modifier: Modifier = Mod
             .fillMaxWidth()
             .padding(horizontal = Spacing.gutter - Spacing.sm)
             .clip(RoundedCornerShape(Radii.md))
-            .then(if (onClick != null) Modifier.clickable(onClickLabel = "Change category", onClick = onClick) else Modifier)
+            .rowClick(onClick, "Change category")
             .semantics(mergeDescendants = true) {}
             .heightIn(min = Sizes.rowTwoLine)
             .padding(horizontal = Spacing.sm, vertical = Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Monogram(t.title)
+        Monogram(t.title, seriesIndex = t.categorySeries)
         Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             Text(t.title, style = MaterialTheme.typography.bodyLarge, color = s.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -480,6 +605,8 @@ private fun TxnRow(t: SpendTxn, onClick: (() -> Unit)?, modifier: Modifier = Mod
             ContentSwap(t.categoryLabel, label = "category") { category ->
                 LeadNameDigits(
                     category, t.detailName, t.detailDigits,
+                    // Drawn short ("Harbor ··7720"), read in full.
+                    modifier = Modifier.clearAndSetSemantics { contentDescription = "$category, ${t.detail}" },
                     style = MaterialTheme.typography.bodyMedium,
                     leadColor = s.onSurfaceVariant,
                     color = CcTheme.colors.inkFaint,
@@ -487,12 +614,7 @@ private fun TxnRow(t: SpendTxn, onClick: (() -> Unit)?, modifier: Modifier = Mod
             }
         }
         Spacer(Modifier.width(Spacing.md))
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-            MoneyText(t.amount, tone = if (t.refund) AmountTone.Credit else AmountTone.Default)
-            if (t.rail.isNotEmpty()) {
-                Text(t.rail, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 1, softWrap = false)
-            }
-        }
+        MoneyText(t.amount, tone = if (t.refund) AmountTone.Credit else AmountTone.Default)
     }
 }
 
@@ -500,7 +622,7 @@ private fun TxnRow(t: SpendTxn, onClick: (() -> Unit)?, modifier: Modifier = Mod
 
 @Composable
 internal fun PeriodSheet(state: SpendUiState, onPick: (SpendPeriod) -> Unit) {
-    PickerSheetContent(title = "Period") {
+    PickerSheetContent(title = "Show spends from") {
         items(state.periodChoices, key = { it.period.name }, contentType = { "choice" }) { c ->
             ChoiceRow(c.label, selected = state.filters.period == c.period, onClick = { onPick(c.period) }, supporting = c.window)
         }
@@ -509,7 +631,7 @@ internal fun PeriodSheet(state: SpendUiState, onPick: (SpendPeriod) -> Unit) {
 
 @Composable
 internal fun CardSheet(state: SpendUiState, onPick: (InstrumentId?) -> Unit) {
-    PickerSheetContent(title = "Card or account", supporting = "UPI paid from a credit card counts under that card.") {
+    PickerSheetContent(title = "Which card or account?", supporting = "UPI paid with a credit card counts under that\u00A0card.") {
         item(key = "all", contentType = "choice") {
             ChoiceRow("All cards and accounts", selected = state.filters.instrumentId == null, onClick = { onPick(null) })
         }
@@ -521,9 +643,9 @@ internal fun CardSheet(state: SpendUiState, onPick: (InstrumentId?) -> Unit) {
 
 @Composable
 internal fun RailSheet(state: SpendUiState, onPick: (Rail?) -> Unit) {
-    PickerSheetContent(title = "Paid by") {
+    PickerSheetContent(title = "How you paid") {
         item(key = "all", contentType = "choice") {
-            ChoiceRow("All rails", selected = state.filters.rail == null, onClick = { onPick(null) }, supporting = "Every way you paid")
+            ChoiceRow("Any payment", selected = state.filters.rail == null, onClick = { onPick(null) }, supporting = "Card, UPI and everything else")
         }
         items(state.railChoices, key = { it.name }, contentType = { "choice" }) { r ->
             ChoiceRow(Format.rail(r), selected = state.filters.rail == r, onClick = { onPick(r) }, supporting = railHint(r))
@@ -531,10 +653,23 @@ internal fun RailSheet(state: SpendUiState, onPick: (Rail?) -> Unit) {
     }
 }
 
+/** The category filter, reached from its chip: what the picked period, card and way of paying were spent on. */
+@Composable
+internal fun CategoryFilterSheet(state: SpendUiState, onPick: (String?) -> Unit) {
+    PickerSheetContent(title = "What you spent on") {
+        item(key = "all", contentType = "choice") {
+            ChoiceRow("Any category", selected = state.filters.category == null, onClick = { onPick(null) })
+        }
+        items(state.categoryFilters, key = { "category-" + it.key }, contentType = { "choice" }) { c ->
+            ChoiceRow(c.label, selected = state.filters.category == c.key, onClick = { onPick(c.key) }, supporting = c.amount)
+        }
+    }
+}
+
 private fun railHint(r: Rail): String = when (r) {
-    Rail.CARD -> "Swipe, tap or online card payments"
+    Rail.CARD -> "Swipe, tap or online"
     Rail.UPI -> "Any UPI app, including UPI on a credit card"
-    Rail.BANK_TRANSFER -> "NEFT, IMPS and RTGS"
+    Rail.BANK_TRANSFER -> "NEFT, IMPS or RTGS"
     Rail.ATM -> "Cash withdrawals"
     Rail.OTHER -> "Anything else"
 }
@@ -547,37 +682,40 @@ private fun railHint(r: Rail): String = when (r) {
  */
 @Composable
 internal fun CategorySheet(txn: SpendTxn, choices: List<CategoryChoice>, onPick: (String?) -> Unit) {
-    var picked by remember(txn.id) { mutableStateOf(txn.categoryId) }
-    var done by remember(txn.id) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    // Saved, so a rotation during the hold still hands the pick on.
+    var picked by rememberSaveable(txn.id) { mutableStateOf(txn.categoryId) }
+    var done by rememberSaveable(txn.id) { mutableStateOf(false) }
+    val handOn by rememberUpdatedState(onPick)
+    LaunchedEffect(done) {
+        if (done) {
+            if (picked != txn.categoryId) delay(PICK_HOLD_MS)
+            handOn(picked)
+        }
+    }
     val choose: (String?) -> Unit = { id ->
         if (!done) {
-            done = true
             picked = id
-            scope.launch {
-                if (id != txn.categoryId) delay(PICK_HOLD_MS)
-                onPick(id)
-            }
+            done = true
         }
     }
     PickerSheetContent(
         title = txn.title,
-        supporting = "It applies to every ${txn.title} transaction, past and future, and stays on this phone.",
+        supporting = "Pick a category for all your ${txn.title} spends, past and\u00A0future.",
         header = { CategorySheetHeader(txn) },
     ) {
         // Categories the user's spends already carry first, then the rest A to Z; labels only when both groups exist.
         val (used, rest) = choices.partition { it.used }
         val grouped = used.isNotEmpty() && rest.isNotEmpty()
-        if (grouped) pickerGroupLabel("used", "Used before")
+        if (grouped) pickerGroupLabel("used", "Your categories")
         items(used, key = { it.id }, contentType = { "choice" }) { c ->
             ChoiceRow(c.label, selected = picked == c.id, onClick = { choose(c.id) })
         }
-        if (grouped) pickerGroupLabel("rest", "Other categories")
+        if (grouped) pickerGroupLabel("rest", "More categories")
         items(rest, key = { it.id }, contentType = { "choice" }) { c ->
             ChoiceRow(c.label, selected = picked == c.id, onClick = { choose(c.id) })
         }
         item(key = "none", contentType = "choice") {
-            ChoiceRow("No category", selected = picked == null, onClick = { choose(null) }, supporting = "Counted as Uncategorised")
+            ChoiceRow(Format.NO_CATEGORY, selected = picked == null, onClick = { choose(null) }, supporting = "If nothing here fits")
         }
     }
 }
@@ -590,7 +728,7 @@ private fun CategorySheetHeader(txn: SpendTxn) {
             .padding(horizontal = Spacing.lg, vertical = Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Monogram(txn.title)
+        Monogram(txn.title, seriesIndex = txn.categorySeries)
         Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             MoneyText(txn.amount, tone = if (txn.refund) AmountTone.Credit else AmountTone.Default)
@@ -607,32 +745,21 @@ private fun CategorySheetHeader(txn: SpendTxn) {
 
 // ----- Loading --------------------------------------------------------------------------------------------------------
 
-/** Skeleton shaped like the populated screen: filter pills, hero, the split under it, the breakdown switch, then rows. */
+/** Skeleton shaped like the populated screen: the hero, filter chips, the breakdown switch, then rows. */
 @Composable
 private fun SpendSkeleton(modifier: Modifier = Modifier) {
     val pill = ControlShape
     Column(
-        modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading spend" },
+        modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading your spends" },
         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
-        Row(Modifier.gutter().padding(vertical = (Sizes.touch - Sizes.chip) / 2), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            listOf(104, 96, 92).forEach { w -> Box(Modifier.width(w.dp).height(Sizes.chip).skeleton(pill)) }
-        }
-        Column(Modifier.gutter().padding(top = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        Column(Modifier.gutter().padding(top = Spacing.xs), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
             SkeletonLine(0.34f, height = 14.dp)
             SkeletonLine(0.56f, height = 44.dp)
-            SkeletonLine(0.62f, height = 12.dp)
+            SkeletonLine(0.4f, height = 12.dp)
         }
-        Column(Modifier.gutter().padding(top = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-            Box(Modifier.fillMaxWidth().height(8.dp).skeleton(pill))
-            repeat(2) { i ->
-                Row(Modifier.height(Spacing.xl), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).skeleton(RoundedCornerShape(Radii.xs)))
-                    Spacer(Modifier.width(Spacing.md))
-                    SkeletonLine(if (i == 0) 0.3f else 0.2f, Modifier.weight(1f), height = 14.dp)
-                    Box(Modifier.width(72.dp).height(14.dp).skeleton())
-                }
-            }
+        Row(Modifier.gutter().padding(vertical = (Sizes.touch - Sizes.chip) / 2), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            listOf(116, 104).forEach { w -> Box(Modifier.width(w.dp).height(Sizes.chip).skeleton(pill)) }
         }
         SkeletonLine(0.3f, Modifier.gutter().padding(top = Spacing.lg), height = 12.dp)
         Box(Modifier.gutter().fillMaxWidth().height(Sizes.touch).skeleton(pill))

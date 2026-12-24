@@ -6,9 +6,11 @@ import dev.thecodepapaya.cardmaxxing.core.model.BalanceBasis
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceKind
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
+import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.ProductKind
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.ProductStatus
@@ -22,26 +24,26 @@ object CardsPreviewStates {
     private val now = FakeData.NOW
     private val today = FakeData.TODAY
 
+    private fun build(catalog: CatalogSnapshot?, instruments: List<Instrument>, balances: List<BalanceEstimate> = FakeData.balances): CardsUiState =
+        CardsPresenter.build(
+            catalog, instruments, balances, now, today,
+            events = FakeData.events, cycles = FakeData.cycles, entitlements = FakeData.entitlements.takeIf { catalog != null },
+        )
+
     val loading = CardsUiState()
     val error = CardsUiState(loading = false, error = true)
 
     /** The standard fake data: one new card, two credit cards, one debit card, one account. */
-    val populated: CardsUiState = CardsPresenter.build(FakeData.catalog, FakeData.instruments, FakeData.balances, now, today)
+    val populated: CardsUiState = build(FakeData.catalog, FakeData.instruments)
 
     /** Nothing detected yet (fresh install, no bank SMS). */
-    val empty: CardsUiState = CardsPresenter.build(FakeData.catalog, emptyList(), emptyList(), now, today)
+    val empty: CardsUiState = build(FakeData.catalog, emptyList(), emptyList())
 
     /** The catalog has not downloaded yet: names fall back to the kind, and new cards cannot be mapped. */
-    val noCatalog: CardsUiState = CardsPresenter.build(null, FakeData.instruments, FakeData.balances, now, today)
+    val noCatalog: CardsUiState = build(null, FakeData.instruments)
 
     /** First SMS read, nothing mapped yet: only the found card. */
-    val onlyNew: CardsUiState = CardsPresenter.build(
-        FakeData.catalog,
-        FakeData.instruments.filter { it.id == FakeData.NEW_CARD },
-        emptyList(),
-        now,
-        today,
-    )
+    val onlyNew: CardsUiState = build(FakeData.catalog, FakeData.instruments.filter { it.id == FakeData.NEW_CARD }, emptyList())
 
     private val LAKESHORE_DEBIT = InstrumentId("card-ld")
     private val OLD_CARD = InstrumentId("card-old")
@@ -84,15 +86,12 @@ object CardsPreviewStates {
     )
 
     /** Everything at once: two new cards, balances observed and estimated, a hidden card. */
-    val busy: CardsUiState = CardsPresenter.build(bigCatalog, FakeData.instruments + extraInstruments, FakeData.balances + extraBalances, now, today)
+    val busy: CardsUiState = build(bigCatalog, FakeData.instruments + extraInstruments, FakeData.balances + extraBalances)
 
     /** [populated] after its new card was set up as a Pulse UPI: the card now sits under Credit cards. */
-    val populatedMapped: CardsUiState = CardsPresenter.build(
+    val populatedMapped: CardsUiState = build(
         FakeData.catalog,
         FakeData.instruments.map { if (it.id == FakeData.NEW_CARD) it.copy(productId = "nwb-pulse-upi-credit") else it },
-        FakeData.balances,
-        now,
-        today,
     )
 
     /** The end of [busy]'s list (accounts and hidden), for screenshots that cannot scroll. */

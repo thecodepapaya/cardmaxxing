@@ -39,7 +39,7 @@ object BenefitsPreviewData {
             baseRule.copy(id = "nwb-aurora-credit.cashback.v1", series = "nwb-aurora-credit.cashback", productId = "nwb-aurora-credit",
                 benefitType = BenefitType.CASHBACK, title = "5% cashback on dining"),
             baseRule.copy(id = "nwb-aurora-credit.milestone.v1", series = "nwb-aurora-credit.milestone", productId = "nwb-aurora-credit",
-                benefitType = BenefitType.MILESTONE_REWARD, title = "Quarterly spend milestone"),
+                benefitType = BenefitType.MILESTONE_REWARD, title = "Quarterly spend milestone", rewardDescription = "2,000 bonus points"),
         ),
         lounges = FakeData.catalog.lounges + listOf(
             Lounge("bom-t2-horizon", LoungeKind.AIRPORT, "Horizon Lounge", "horizon lounge", "BOM", "Mumbai", "T2", LoungeZone.INTERNATIONAL,
@@ -94,7 +94,7 @@ object BenefitsPreviewData {
     /** A search that narrows to Delhi. */
     val searchDelhi: BenefitsUiState = BenefitsPresenter.build(catalog, FakeData.instruments, entitlements, "delhi", FakeData.TODAY)
 
-    /** Catalog in, cards matched, but the benefits engine has not run yet. */
+    /** Cards named, but their benefits have not been worked out yet. */
     val pending: BenefitsUiState = BenefitsPresenter.build(catalog, FakeData.instruments, null, "", FakeData.TODAY)
 
     /** All visits used and the railway gate not met: nothing to log. */

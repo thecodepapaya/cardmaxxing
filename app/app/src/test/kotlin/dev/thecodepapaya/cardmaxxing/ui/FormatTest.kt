@@ -1,5 +1,9 @@
 package dev.thecodepapaya.cardmaxxing.ui
 
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
+import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
+import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
+import dev.thecodepapaya.cardmaxxing.core.model.BalanceKind
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceBasis
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
@@ -33,7 +37,7 @@ class FormatTest {
         assertEquals("just now", Format.ago(now.minusSeconds(20), now))
         assertEquals("just now", Format.ago(now.plusSeconds(60), now))
         assertEquals("12 min ago", Format.ago(now.minusSeconds(12 * 60), now))
-        assertEquals("3 h ago", Format.ago(now.minusSeconds(3 * 3600), now))
+        assertEquals("3 hours ago", Format.ago(now.minusSeconds(3 * 3600), now))
         assertEquals("yesterday", Format.ago(Instant.parse("2026-12-22T04:00:00Z"), now))
         assertEquals("4 days ago", Format.ago(now.minusSeconds(4 * 86_400), now))
         assertEquals("on 5 Oct", Format.ago(Instant.parse("2026-10-05T04:00:00Z"), now))
@@ -44,8 +48,8 @@ class FormatTest {
         assertEquals("due today", Format.dueIn(today, today))
         assertEquals("due tomorrow", Format.dueIn(today.plusDays(1), today))
         assertEquals("due in 9 days", Format.dueIn(LocalDate.of(2027, 1, 1), today))
-        assertEquals("overdue by 1 day", Format.dueIn(today.minusDays(1), today))
-        assertEquals("overdue by 3 days", Format.dueIn(today.minusDays(3), today))
+        assertEquals("was due yesterday", Format.dueIn(today.minusDays(1), today))
+        assertEquals("was due 3 days ago", Format.dueIn(today.minusDays(3), today))
     }
 
     @Test fun dateShowsYearOnlyOutsideTheCurrentYear() {
@@ -54,17 +58,34 @@ class FormatTest {
         assertEquals("5 Jan 2027", Format.date(LocalDate.of(2027, 1, 5), today))
     }
 
-    @Test fun balanceProvenanceSaysObservedOrEstimatedAndNeverAlerts() {
+    @Test fun balanceProvenanceSaysHowFreshAndNeverAlerts() {
         val now = Instant.parse("2026-12-23T06:30:00Z")
         val observed = Format.balanceProvenance(BalanceBasis.OBSERVED, 0, now.minusSeconds(7200), now)
         val estimated = Format.balanceProvenance(BalanceBasis.ESTIMATED, 3, now.minusSeconds(7200), now)
-        assertEquals("Observed 2 h ago", observed)
-        assertEquals("Last observed 2 h ago, 3 transactions since", estimated)
-        assertEquals("Last observed 2 h ago, 1 transaction since", Format.balanceProvenance(BalanceBasis.ESTIMATED, 1, now.minusSeconds(7200), now))
+        assertEquals("Updated 2 hours ago", observed)
+        assertEquals("Last bank update 2 hours ago", estimated)
+        assertEquals("Last bank update 1 hour ago", Format.balanceProvenance(BalanceBasis.ESTIMATED, 1, now.minusSeconds(3600), now))
         // D47: re-anchoring is silent.
         for (s in listOf(observed, estimated)) {
             for (word in listOf("changed", "corrected", "mismatch", "differ", "anchor")) assertFalse(s.lowercase().contains(word))
         }
+    }
+
+    @Test fun lastFourHasOneFormForSentencesAndOneForTightPlaces() {
+        assertEquals("ending 7720", Format.last4("7720"))
+        assertEquals("··7720", Format.tightLast4("7720"))
+        assertEquals("", Format.tightLast4(""))
+    }
+
+    @Test fun benefitWordsNameTheTypeAndTheMissingDetail() {
+        assertEquals("Domestic airport lounge", Format.benefitType(BenefitType.DOMESTIC_AIRPORT_LOUNGE))
+        assertEquals("International lounge", Format.benefitType(BenefitType.INTERNATIONAL_AIRPORT_LOUNGE))
+        assertEquals("You owe", Format.balanceKind(BalanceKind.OUTSTANDING))
+        // Nothing to report: no label at all.
+        assertEquals("", Format.status(EntitlementStatus.INFO))
+        assertEquals("Add bill date", Format.status(EntitlementStatus.NEEDS_SETUP, PeriodType.STATEMENT_CYCLE))
+        // A card year cannot be added, so it is not asked for.
+        assertEquals("Needs a detail", Format.status(EntitlementStatus.NEEDS_SETUP, PeriodType.CARD_ANNIVERSARY_YEAR))
     }
 
     @Test fun percentAndOrdinal() {

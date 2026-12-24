@@ -2,6 +2,7 @@ package dev.thecodepapaya.cardmaxxing.sms
 
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
+import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
@@ -50,28 +51,48 @@ class SlowStageGateTest {
 
     @Test
     fun `consent delegates normally and asks later while deferred`() = runTest {
-        val gated = GatedConsent { _, _, _ -> ConsentDecision.ALLOW }
-        assertEquals(ConsentDecision.ALLOW, gated.decide(preview("a"), SENDER_KEY, ParseMode.BACKFILL))
+        val gated = GatedConsent { _, _, _, _ -> ConsentDecision.ALLOW }
+        assertEquals(ConsentDecision.ALLOW, gated.decide(M1, preview("a"), SENDER_KEY, ParseMode.BACKFILL))
         withContext(DeferSlowStages) {
-            assertEquals(ConsentDecision.ASK_LATER, gated.decide(preview("a"), SENDER_KEY, ParseMode.BACKFILL))
+            assertEquals(ConsentDecision.ASK_LATER, gated.decide(M1, preview("a"), SENDER_KEY, ParseMode.BACKFILL))
         }
     }
 
     @Test
     fun `an approval allows exactly that text, once, and never in reparse`() = runTest {
-        val gated = GatedConsent { _, _, _ -> ConsentDecision.DENY }
-        gated.approve("Rs {AMT} at {MERCHANT}")
-        assertEquals(ConsentDecision.DENY, gated.decide(preview("other text"), SENDER_KEY, ParseMode.ON_ARRIVAL))
-        assertEquals(ConsentDecision.DENY, gated.decide(preview("Rs {AMT} at {MERCHANT}"), SENDER_KEY, ParseMode.REPARSE))
-        assertEquals(ConsentDecision.ALLOW, gated.decide(preview("Rs {AMT} at {MERCHANT}"), SENDER_KEY, ParseMode.ON_ARRIVAL))
-        assertEquals(ConsentDecision.DENY, gated.decide(preview("Rs {AMT} at {MERCHANT}"), SENDER_KEY, ParseMode.ON_ARRIVAL))
+        val gated = GatedConsent { _, _, _, _ -> ConsentDecision.DENY }
+        gated.approve(M1, "Rs {AMT} at {MERCHANT}")
+        // Whatever the user's setting says, the approved message may send nothing but the approved text.
+        assertEquals(ConsentDecision.ASK_LATER, gated.decide(M1, preview("other text"), SENDER_KEY, ParseMode.ON_ARRIVAL))
+        assertEquals(ConsentDecision.DENY, gated.decide(M1, preview("Rs {AMT} at {MERCHANT}"), SENDER_KEY, ParseMode.REPARSE))
+        assertEquals(ConsentDecision.ALLOW, gated.decide(M1, preview("Rs {AMT} at {MERCHANT}"), SENDER_KEY, ParseMode.ON_ARRIVAL))
+        assertEquals(ConsentDecision.DENY, gated.decide(M1, preview("Rs {AMT} at {MERCHANT}"), SENDER_KEY, ParseMode.ON_ARRIVAL))
     }
 
     @Test
     fun `a revoked approval no longer applies`() = runTest {
-        val gated = GatedConsent { _, _, _ -> ConsentDecision.ASK_LATER }
-        gated.approve("t")
-        gated.revoke("t")
-        assertEquals(ConsentDecision.ASK_LATER, gated.decide(preview("t"), SENDER_KEY, ParseMode.ON_ARRIVAL))
+        val gated = GatedConsent { _, _, _, _ -> ConsentDecision.ASK_LATER }
+        gated.approve(M1, "t")
+        gated.revoke(M1)
+        assertEquals(ConsentDecision.ASK_LATER, gated.decide(M1, preview("t"), SENDER_KEY, ParseMode.ON_ARRIVAL))
+    }
+
+    @Test
+    fun `an approval never covers another message with the same scrubbed text`() = runTest {
+        val gated = GatedConsent { _, _, _, _ -> ConsentDecision.ASK_LATER }
+        gated.approve(M1, "t {AMT}")
+        assertEquals(ConsentDecision.ASK_LATER, gated.decide(RawSmsId("m2"), preview("t {AMT}"), SENDER_KEY, ParseMode.ON_ARRIVAL))
+        assertEquals(ConsentDecision.ALLOW, gated.decide(M1, preview("t {AMT}"), SENDER_KEY, ParseMode.ON_ARRIVAL))
+    }
+
+    @Test
+    fun `a different text is refused even where uploads are otherwise allowed`() = runTest {
+        val gated = GatedConsent { _, _, _, _ -> ConsentDecision.ALLOW }
+        gated.approve(M1, "t {AMT}")
+        assertEquals(ConsentDecision.ASK_LATER, gated.decide(M1, preview("t {AMT} "), SENDER_KEY, ParseMode.ON_ARRIVAL))
+    }
+
+    private companion object {
+        val M1 = RawSmsId("m1")
     }
 }

@@ -76,7 +76,7 @@ fun TokensPage() = Page {
     }
     SectionTitle("Series and card faces")
     Row(Modifier.gutter(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-        c.series.forEach { col -> Box(Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(col)) }
+        c.series.forEach { col -> Box(Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(Radii.sm)).background(col)) }
     }
     Row(Modifier.gutter(), horizontalArrangement = Arrangement.SpaceBetween) {
         repeat(6) { i -> CardGlyph("44${i}1", glyphIdFor(i)) }
@@ -87,7 +87,7 @@ fun TokensPage() = Page {
         Text("Display · Manrope", style = MaterialTheme.typography.headlineLarge)
         Text("Section title and card title", style = MaterialTheme.typography.titleMedium)
         Text("Body copy in Inter reads well at small sizes, with tabular ₹12,480.50 figures.", style = MaterialTheme.typography.bodyMedium, color = s.onSurfaceVariant)
-        Text("Caption · provenance · 2 h ago", style = MaterialTheme.typography.bodySmall, color = c.inkFaint)
+        Text("Caption · From your bank · 2 hours ago", style = MaterialTheme.typography.bodySmall, color = c.inkFaint)
     }
     SectionTitle("Radii and edge")
     Row(Modifier.gutter(), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
@@ -103,8 +103,8 @@ fun TokensPage() = Page {
 private fun Swatch(name: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier, small: Boolean = false) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.xs), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.fillMaxWidth().height(if (small) 28.dp else 44.dp).clip(RoundedCornerShape(10.dp)).background(color)
-                .border(Sizes.hairline, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(10.dp)),
+            Modifier.fillMaxWidth().height(if (small) 28.dp else 44.dp).clip(RoundedCornerShape(Radii.md)).background(color)
+                .border(Sizes.hairline, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(Radii.md)),
         )
         Text(name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
@@ -130,12 +130,12 @@ fun MoneyPage() = Page {
     )
     Spacer(Modifier.height(Spacing.xs))
     StatTileRow {
-        StatTile("Unbilled", "₹18,240", tile(), supporting = "Statement on 14 Jan")
-        StatTile("Predicted bill", "₹42,300", tile(), supporting = "Due 3 Feb", estimated = true)
+        StatTile("Since your last bill", "₹18,240", tile(), supporting = "Next bill on 14 Jan")
+        StatTile("Expected bill", "₹42,300", tile(), supporting = "Due 3 Feb", estimated = true)
     }
     SectionTitle("Spend to unlock")
     CcCard(Modifier.gutter()) {
-        Text("Quarterly lounge unlock · Aurora x4401", style = MaterialTheme.typography.titleSmall)
+        Text("Quarterly lounge unlock · Aurora ending 4401", style = MaterialTheme.typography.titleSmall)
         ThresholdProgress("₹42,300", "₹50,000", 0.846f, met = false, remaining = "₹7,700", window = "1 Jan – 31 Mar")
     }
     CcCard(Modifier.gutter()) {
@@ -155,9 +155,9 @@ fun MoneyPage() = Page {
 @Composable
 fun RowsPage() = Page {
     SectionTitle("Cards")
-    CardGroup(listOf("Aurora Credit" to "4401", "Harbor Rewards" to "7720", "Meadow Debit" to "1093"), Modifier.gutter(), dividerInset = 72.dp) { (name, last4) ->
+    CardGroup(listOf("Aurora Credit" to "4401", "Harbor Rewards" to "7720", "Meadow Debit" to "1093"), Modifier.gutter(), dividerInset = GlyphRowInset) { (name, last4) ->
         ListRow(
-            "$name x$last4",
+            "$name ending $last4",
             supporting = if (last4 == "7720") "Choose which card this is" else "Northwind Bank · Credit card",
             supportingColor = if (last4 == "7720") CcTheme.colors.warning else androidx.compose.ui.graphics.Color.Unspecified,
             leading = { CardGlyph(last4, dev.thecodepapaya.cardmaxxing.core.model.InstrumentId(name)) },
@@ -166,15 +166,15 @@ fun RowsPage() = Page {
     }
     SectionTitle("Balances")
     CardGroup(listOf(0, 1), Modifier.gutter()) { i ->
-        if (i == 0) BalanceLine("Available balance", "₹64,210.75", "Observed 2 h ago", estimated = false, name = "Meadow Savings x1093")
-        else BalanceLine("Available limit", "₹1,48,900", "Last observed yesterday, 3 transactions since", estimated = true, name = "Aurora Credit x4401")
+        if (i == 0) BalanceLine("Available balance", "₹64,210.75", "Updated 2 hours ago", estimated = false, name = "Meadow Savings ending 1093")
+        else BalanceLine("Available limit", "₹1,48,900", "Last bank update yesterday", estimated = true, name = "Aurora Credit ending 4401")
     }
-    SectionTitle("Upcoming dues")
+    SectionTitle("Bills to pay")
     CardGroup(listOf(0, 1, 2), Modifier.gutter()) { i ->
         when (i) {
-            0 -> DueLine("Harbor Rewards x7720", "28", "Dec", "overdue by 2 days", "₹8,450", minimumDue = "₹500", urgency = Tone.Negative)
-            1 -> DueLine("Aurora Credit x4401", "2", "Jan", "due in 3 days", "₹24,118.20", minimumDue = "₹1,210", urgency = Tone.Warning)
-            else -> DueLine("Cedar Platinum x5531", "19", "Jan", "due in 20 days", "₹11,900", predicted = true)
+            0 -> DueLine("Harbor Rewards ending 7720", "28", "Dec", "was due 2 days ago", "₹8,450", minimumDue = "₹500", urgency = Tone.Negative)
+            1 -> DueLine("Aurora Credit ending 4401", "2", "Jan", "due in 3 days", "₹24,118.20", minimumDue = "₹1,210", urgency = Tone.Warning)
+            else -> DueLine("Cedar Platinum ending 5531", "19", "Jan", "due in 20 days", "₹11,900", predicted = true)
         }
     }
 }
@@ -183,77 +183,75 @@ fun RowsPage() = Page {
 fun BenefitsPage() = Page {
     var period by remember { mutableStateOf(1) }
     ChipRow {
-        listOf("This cycle", "This month", "Last month", "This year").forEachIndexed { i, p -> SelectChip(p, period == i, { period = i }) }
+        listOf("This bill", "This month", "Last month", "This year").forEachIndexed { i, p -> SelectChip(p, period == i, { period = i }) }
     }
     Row(Modifier.gutter(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        StatusChip("Available", tone = EntitlementStatus.UNLOCKED.tone())
+        StatusChip("Ready to use", tone = EntitlementStatus.UNLOCKED.tone())
         StatusChip("Met", tone = Tone.Positive, icon = CcIcons.Check)
-        StatusChip("Needs setup", tone = EntitlementStatus.NEEDS_SETUP.tone())
-        StatusChip("Estimated")
+        StatusChip("Needs a detail", tone = EntitlementStatus.NEEDS_SETUP.tone())
+        StatusChip("Expected")
     }
-    // The one benefit card, in each of its shapes: count and action, gate, earn cap, needs setup.
+    // The one benefit card, in each of its shapes: count and action, gate, earn cap, card not chosen yet.
     BenefitCard(
-        headline = "Domestic airport lounge",
-        supporting = "Northwind Aurora Credit\u00A0x4401",
-        status = "Available",
+        headline = "Domestic airport lounge visits",
+        supporting = "Northwind Aurora Credit ending\u00A04401",
+        status = "Ready to use",
         statusTone = EntitlementStatus.UNLOCKED.tone(),
         icon = BenefitType.DOMESTIC_AIRPORT_LOUNGE.icon(),
         count = 2,
         countCaption = "of 4 visits left this quarter",
-        explanation = "2 visits this quarter on Northwind Aurora Credit x4401: included with the card (2 of 4 used)",
-        caption = "Valid till 31 Dec",
-        actionLabel = "Log a visit",
+        explanation = "Comes with your card.",
+        caption = "Use by 31 Dec",
+        actionLabel = "Mark a visit used",
         onAction = {},
-        actionDescription = "Log a lounge visit on Northwind Aurora Credit x4401",
+        actionDescription = "Mark a visit used on Northwind Aurora Credit ending 4401",
         modifier = Modifier.gutter(),
     )
     BenefitCard(
         headline = "Renewal fee waiver",
-        supporting = "Lakeshore Harbor Rewards\u00A0x7720",
+        supporting = "Lakeshore Harbor Rewards ending\u00A07720",
         status = "In progress",
         statusTone = EntitlementStatus.IN_PROGRESS.tone(),
         icon = BenefitType.FEE_WAIVER.icon(),
-        explanation = "Spend ₹3,00,000 in the card year to waive the ₹2,500 renewal fee.",
+        explanation = "Spend ₹87,600 more by 4 Aug 2027 to get this.",
         progress = { ThresholdProgress("₹2,12,400", "₹3,00,000", 0.708f, met = false, remaining = "₹87,600") },
-        caption = "Period 5 Aug 2026 – 4 Aug 2027",
         modifier = Modifier.gutter(),
     )
     BenefitCard(
         headline = "5% cashback on dining",
-        supporting = "Cedar Platinum\u00A0x5531",
-        status = "Cap reached",
+        supporting = "Cedar Platinum ending\u00A05531",
+        status = "Limit reached",
         statusTone = EntitlementStatus.CAPPED.tone(),
         icon = BenefitType.CASHBACK.icon(),
-        explanation = "₹500 cashback this cycle on Cedar Platinum x5531: monthly cap reached",
-        progress = { EarnCapProgress("₹500", "of ₹500 cap", 1f, capped = true) },
-        caption = "Period 1 – 31 Dec",
+        explanation = "You've got the most this month.",
+        progress = { EarnCapProgress("₹500", "of ₹500 this month", 1f, capped = true) },
         modifier = Modifier.gutter(),
     )
     BenefitCard(
-        headline = "Railway lounge access",
-        supporting = "Meadow Debit\u00A0x1093",
-        status = "Needs setup",
+        headline = "Railway lounge visits",
+        supporting = "Meadow Debit ending\u00A01093",
+        status = "Needs a detail",
         statusTone = EntitlementStatus.NEEDS_SETUP.tone(),
         icon = BenefitType.RAILWAY_LOUNGE.icon(),
-        explanation = "Railway lounge on Meadow Debit x1093: card variant not known, choose it to count visits",
+        explanation = "Tell us which card this is to see your visits.",
         modifier = Modifier.gutter(),
     )
 }
 
 @Composable
 fun FeedbackPage() = Page {
-    Banner("3 messages need a look before they can be read.", Modifier.gutter(), title = "Review queue", actionLabel = "Open", onAction = {})
-    Banner("New card found in SMS: x7720. Choose which card it is to track its benefits.", Modifier.gutter(), tone = Tone.Warning)
-    Banner("Couldn't reach the server. Templates will refresh on the next daily check.", Modifier.gutter(), tone = Tone.Negative, actionLabel = "Retry", onAction = {})
-    Banner("Catalog updated with 2 changes to your cards.", Modifier.gutter(), tone = Tone.Positive)
+    Banner("Have a look and decide what to do with each one.", Modifier.gutter(), title = "3 messages we couldn't read", actionLabel = "Open", onAction = {})
+    Banner("We found a card ending 7720. Choose which card it is to see what it gets you.", Modifier.gutter(), tone = Tone.Warning)
+    Banner("Couldn't check for updates. We'll try again tomorrow.", Modifier.gutter(), tone = Tone.Negative, actionLabel = "Retry", onAction = {})
+    Banner("Two of your cards have new benefits.", Modifier.gutter(), tone = Tone.Positive)
     CcCard(Modifier.gutter(), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
         EmptyState(
-            title = "No dues coming up",
-            body = "Bills appear here once a statement SMS arrives or a statement day is known.",
+            title = "No bills right now",
+            body = "Your bills show up here when your bank texts you about them.",
         )
     }
     CcCard(Modifier.gutter(), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-        ErrorState("Couldn't load spend", "Something went wrong reading your data. Nothing was lost.", onRetry = {})
+        ErrorState("Couldn't load your spending", "Give it another try.", onRetry = {})
     }
 }
 
@@ -263,15 +261,15 @@ fun ControlsPage() = Page {
     var adv by remember { mutableStateOf(true) }
     ChipRow {
         PickerChip("This month", "Period", {})
-        PickerChip("Aurora Credit x4401", "Card", {}, active = true)
-        PickerChip("All rails", "Paid by", {})
+        PickerChip("Aurora Credit ending 4401", "Card", {}, active = true)
+        PickerChip("Any payment", "Paid by", {})
     }
     SearchField(q, { q = it }, "City, airport or station code", Modifier.gutter())
     SearchField("BLR", {}, "City, airport or station code", Modifier.gutter())
     CardGroup(listOf(0, 1, 2), Modifier.gutter()) { i ->
         when (i) {
-            0 -> SwitchRow("Advanced settings", adv, { adv = it }, supporting = "Billing cycles, sync details, on-device model")
-            1 -> ListRow("Messages to review", supporting = "3 waiting", leading = { IconTile(CcIcons.Review) }, onClick = {})
+            0 -> SwitchRow("Advanced settings", adv, { adv = it }, supporting = "Bill dates and updates")
+            1 -> ListRow("Messages we couldn't read", supporting = "3 waiting", leading = { IconTile(CcIcons.Review) }, onClick = {})
             else -> ListRow("Privacy", supporting = "What stays on this phone", leading = { IconTile(CcIcons.Shield, tone = Tone.Positive) }, onClick = {})
         }
     }
@@ -285,16 +283,16 @@ fun ControlsPage() = Page {
         SegmentedControl(listOf("Dark", "Light", "System"), seg, { seg = it })
     }
     CcCard(Modifier.gutter()) {
-        KeyValueRow("Spent this cycle", "₹18,240")
-        KeyValueRow("Unbilled", "₹6,105.50")
-        KeyValueRow("Predicted statement", "₹42,300", emphasise = true, estimated = true)
-        KeyValueRow("Statement day", "14th")
+        KeyValueRow("Spent this month", "₹18,240")
+        KeyValueRow("Since your last bill", "₹6,105.50")
+        KeyValueRow("Expected bill", "₹42,300", emphasise = true, estimated = true)
+        KeyValueRow("Bill date", "14th")
     }
     Column(Modifier.gutter(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         PrimaryButton("Continue", {}, Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             SecondaryButton("Check for updates", {}, icon = CcIcons.Refresh)
-            TextAction("Dismiss", {})
+            TextAction("Skip", {})
         }
     }
 }
@@ -302,15 +300,15 @@ fun ControlsPage() = Page {
 @Composable
 fun SheetPage() = SheetPreview(Modifier.height(760.dp)) {
     SheetContent(
-        title = "Send this scrubbed text?",
-        supporting = "Only the text below leaves the phone. It is used to write a reading template for this message format.",
+        title = "Send this copy?",
+        supporting = "We've hidden the personal details we found. Check your name isn't there.",
         actions = {
-            PrimaryButton("Send", {}, Modifier.fillMaxWidth(), icon = CcIcons.Send)
-            SecondaryButton("Don't send", {}, Modifier.fillMaxWidth())
+            PrimaryButton("Send copy", {}, Modifier.fillMaxWidth(), icon = CcIcons.Send)
+            SecondaryButton("Not now", {}, Modifier.fillMaxWidth())
         },
     ) {
         ScrubbedText("Txn of INR {AMT} on NWB card XX{CARD4} at {MERCHANT} on {DATE:dd-MMM-yy}. Avl lmt INR {BAL}")
-        Text("5 values replaced. Check that no name or number of yours is left.", style = MaterialTheme.typography.bodySmall,
+        Text("Hidden: amount, card number, date. Check that no name or number of yours is left.", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -320,17 +318,17 @@ fun LoadingPage() = Page {
     ScreenSkeleton(rows = 3)
     SectionTitle("Setting up")
     CcCard(Modifier.gutter(), spacing = 0.dp) {
-        StepRow("Card catalog", StepStatus.Done, detail = "412 cards, 2,108 lounges")
-        StepRow("SMS formats", StepStatus.Done)
+        StepRow("Cards and benefits", StepStatus.Done, detail = "412 cards")
+        StepRow("Bank messages", StepStatus.Done)
         StepRow("Reading past messages", StepStatus.Running, detail = "340 of 1,200", fraction = 0.28f)
-        StepRow("Working out billing cycles", StepStatus.Todo)
+        StepRow("Finding your bill dates", StepStatus.Todo)
     }
 }
 
 /** A Home-like screen built only from design components, as a reference for screen agents. */
 @Composable
 fun SampleScreen() {
-    ScreenScaffold(title = "Home", subtitle = "Wednesday, 23 December", actions = { IconAction(CcIcons.Review, "Messages to review", {}) }) {
+    ScreenScaffold(title = "Home", subtitle = "Wednesday, 23 December", actions = { IconAction(CcIcons.Review, "Messages we couldn't read", {}) }) {
         item(key = "hero") {
             MoneyHeadline("Spent this month", "₹48,215", Modifier.gutter(), caption = "41 transactions across 3 cards")
         }
@@ -342,18 +340,18 @@ fun SampleScreen() {
                 }
             }
         }
-        item(key = "banner") { Banner("New card found in SMS: x7720.", Modifier.gutter().padding(top = Spacing.lg), tone = Tone.Warning, actionLabel = "Set up", onAction = {}) }
-        sectionHeader("dues", "Upcoming dues")
+        item(key = "banner") { Banner("We found a card ending 7720.", Modifier.gutter().padding(top = Spacing.lg), tone = Tone.Warning, actionLabel = "Choose card", onAction = {}) }
+        sectionHeader("dues", "Bills to pay")
         item(key = "dues") {
             CardGroup(listOf(0, 1), Modifier.gutter()) { i ->
-                if (i == 0) DueLine("Aurora Credit x4401", "2", "Jan", "due in 3 days", "₹24,118.20", minimumDue = "₹1,210", urgency = Tone.Warning, onClick = {})
-                else DueLine("Cedar Platinum x5531", "19", "Jan", "due in 20 days", "₹11,900", predicted = true, onClick = {})
+                if (i == 0) DueLine("Aurora Credit ending 4401", "2", "Jan", "due in 3 days", "₹24,118.20", minimumDue = "₹1,210", urgency = Tone.Warning, onClick = {})
+                else DueLine("Cedar Platinum ending 5531", "19", "Jan", "due in 20 days", "₹11,900", predicted = true, onClick = {})
             }
         }
         sectionHeader("balances", "Balances")
         item(key = "balances") {
             CardGroup(listOf(0), Modifier.gutter()) {
-                BalanceLine("Available balance", "₹64,210.75", "Observed 2 h ago", estimated = false, name = "Meadow Savings x1093", onClick = {})
+                BalanceLine("Available balance", "₹64,210.75", "Updated 2 hours ago", estimated = false, name = "Meadow Savings ending 1093", onClick = {})
             }
         }
     }

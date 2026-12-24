@@ -5,7 +5,6 @@ import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import dev.thecodepapaya.cardmaxxing.ui.source.BackfillProgress
 import dev.thecodepapaya.cardmaxxing.ui.source.SetupProgress
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
-import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.update
@@ -31,18 +30,22 @@ class OnboardingViewModelTest {
 
     @Before fun setUp() {
         Dispatchers.setMain(dispatcher)
-        source = FakeUiSource(llm = LlmAvailability.DOWNLOADABLE)
+        source = FakeUiSource()
         env = UiEnv(source, Clock.fixed(FakeData.NOW, ZoneOffset.UTC))
     }
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    @Test fun reportsLlmAvailabilityInSetup() = runTest(dispatcher) {
+    @Test fun setupShowsTheCardsAndSpendingFoundSoFar() = runTest(dispatcher) {
         val vm = OnboardingViewModel(env)
         backgroundScope.launch(dispatcher) { vm.state.collect {} }
         vm.onPermission(PermissionStatus.GRANTED)
         assertEquals(OnboardingPhase.Setup, vm.state.value.phase)
-        assertEquals(StepState.RUNNING, vm.state.value.llmRow?.state)
+        assertEquals(InboxKind.Running, vm.state.value.inbox.kind)
+        assertEquals("Spent this month", vm.state.value.inbox.label)
+        assertEquals(FakeData.instruments.filter { it.isCard }.map { it.id }.toSet(), vm.state.value.cards.map { it.id }.toSet())
+        source.events.value = emptyList()
+        assertEquals(InboxKind.Waiting, vm.state.value.inbox.kind)
     }
 
     @Test fun syncErrorShowsOnlyWhileNotRunningAndRetryResyncs() = runTest(dispatcher) {
@@ -70,5 +73,14 @@ class OnboardingViewModelTest {
         vm.retry()
         assertEquals(2, source.actions.count { it == "backfill" })
         assertTrue(source.actions.none { it == "sync" })
+    }
+
+    @Test fun finishingTwiceLeavesOnboardingOnce() = runTest(dispatcher) {
+        val vm = OnboardingViewModel(env)
+        var done = 0
+        vm.finish { done++ }
+        vm.finish { done++ }
+        assertEquals(1, done)
+        assertEquals(1, source.actions.count { it == "onboarded" })
     }
 }

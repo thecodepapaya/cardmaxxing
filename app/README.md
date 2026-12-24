@@ -15,14 +15,16 @@ The `core-*` modules are plain JVM; only `app` needs the Android SDK.
 
 ## Setup
 
-The app builds with JDK 21 and the Android SDK (platform and build-tools 37). On the original machine they lived under `.tools/` (gitignored); that folder was deleted on 2026-12-24, so install them again (or point the variables elsewhere) first. Before any Gradle command, from the
-repository root:
+The app builds with the tools installed on the machine: a JDK 25 (Android Studio's bundled one) and an Android SDK with platform 37.2 and build-tools 36.1.0. `dev/android-env.sh` finds them in the standard places, checks the versions, and never installs anything; `JAVA_HOME` and `ANDROID_HOME` override it. Before any Gradle command, from the repository root (bash or zsh):
 
 ```sh
-export JAVA_HOME=$PWD/.tools/jdk/Contents/Home ANDROID_HOME=$PWD/.tools/android-sdk \
-       GRADLE_USER_HOME=$PWD/.tools/gradle-home PATH=$PWD/.tools/jdk/Contents/Home/bin:$PATH
+. dev/android-env.sh
 cd app
 ```
+
+- The SDK versions are in `gradle/libs.versions.toml`, the JDK version in `gradle/gradle-daemon-jvm.properties`. If a named version is missing, Gradle itself would download it; the script stops first and says what is missing.
+- Gradle's cache is the default `~/.gradle` unless `GRADLE_USER_HOME` is set.
+- Bytecode stays at Java 17 (`jvm-target`); `minSdk` 26 and `targetSdk` 37 do not depend on the installed tools.
 
 The launcher icon is the Slant Meter adaptive icon (D79): vector layers in `app/src/main/res/drawable/ic_launcher_*.xml`, wired in `res/mipmap-anydpi/`; `ic_brand_mark.xml` is the bars alone as an asset (in the app, `BrandMark` draws the same bars from theme tokens, D84).
 
@@ -42,16 +44,57 @@ SQLCipher.
 
 A release build (`./gradlew :app:assembleRelease` or `:app:bundleRelease`) needs the properties below.
 
+## Local or production
+
+One line near the top of `app/build.gradle.kts` decides which API a **debug** build talks to:
+
+```kotlin
+val debugApiTarget = ApiTarget.LOCAL        // or ApiTarget.PRODUCTION
+```
+
+| Target | API | App token and catalog key |
+|---|---|---|
+| `LOCAL` (committed default) | `http://10.0.2.2:8080`, this machine's port 8080 as the emulator sees it | the dev stack's published development values; the `cc*` properties below (and `CC_CATALOG_KEYS`) are ignored, and the build warns if any is supplied |
+| `PRODUCTION` | `ccApiBaseUrl` | `ccAppToken`, `ccCatalogKeys`; `assembleDebug` and `bundleDebug` fail if any of the three is missing, the URL is not https or is local, or the keys include the test key |
+
+- **Release builds ignore the switch.** They always use the properties. Packaging fails without an https, non-local `ccApiBaseUrl` (task `checkReleaseApiBaseUrl`), when `ccAppToken` is blank or is the committed local dev token (`checkReleaseAppToken`), and without real `ccCatalogKeys` (`checkReleaseCatalogKeys`). "Local" means `localhost`, loopback or `10.0.2.2`; a release build refuses those at run time too.
+- There is no production hostname in the repo yet, so `PRODUCTION` needs the properties, for example in `~/.gradle/gradle.properties`.
+- After switching, erase the app's data (`dev/dev.sh app-reset`). The two servers number their snapshots separately, and the app never installs a lower number than it has.
+- Plain http is allowed in debug builds only, and only to `10.0.2.2`, `localhost` and `127.0.0.1` (`src/debug/res/xml/network_security_config.xml`).
+- Android 17 drops an app's connections to local addresses unless the user granted `ACCESS_LOCAL_NETWORK`. Only the debug manifest declares it, and `dev/dev.sh` grants it on every launch. If you launch from Android Studio instead, grant it once: `adb shell pm grant dev.thecodepapaya.cardmaxxing android.permission.ACCESS_LOCAL_NETWORK`.
+
+### The dev stack
+
+`dev/dev.sh` runs it; the VS Code tasks and Run configurations call the same script. Start an emulator first.
+
+| Command | VS Code task | What it does |
+|---|---|---|
+| `dev/dev.sh all` | `dev: start everything` | Backend and one scraper run, with the app build alongside; then installs and opens the app |
+| `dev/dev.sh up` | `backend: start` | Postgres and the API on `127.0.0.1:8080`, review page on `127.0.0.1:8081` (`owner` / `local-dev-review`) |
+| `dev/dev.sh scrape` | `scraper: run once` | One run of the nightly scraper container |
+| `dev/dev.sh app-run` | `app: build, install and launch` | The app only |
+| `dev/dev.sh app-reset` | `app: erase data and relaunch` | Wipes the app's data on the emulator, so it syncs from scratch |
+| `dev/dev.sh stop` | `dev: stop` | Stops and removes the backend's containers, keeps its database |
+| `dev/dev.sh down` (or `reset`) | `dev: stop and delete the dev database` | Also deletes the database; follow with `app-reset` |
+
+The commands not listed here (`status`, `logs`, `app-build`, `app-logs`) are in [dev/README.md](../dev/README.md).
+
+- In the Run view, "Everything (API + scraper + app)" does the first row and then follows the API and app logs.
+- The stack is `dev/compose.yaml`, Compose project `cardmaxxing-dev`, with its own images, volume and network. It reads nothing from `deploy/.env` or `deploy/secrets`.
+- The scraper sees only the synthetic documents and fake model of the end-to-end test. The seeded real issuer sources are switched off before it can start. No OpenRouter key is needed.
+- The app syncs on first launch and then daily, so a snapshot from a later scraper run shows up after `app-reset`.
+- Port 8080 or 8081 already in use (for example by `make api-run`): `up` stops and says so.
+
 ## Build properties
 
-Set each as a Gradle property (`-Pname=value` on the command line, or in `~/.gradle/gradle.properties`). Never commit
+Used by release builds and by debug builds targeting `PRODUCTION`. Set each as a Gradle property (`-Pname=value` on the command line, or in `~/.gradle/gradle.properties`). Never commit
 a real token or key to the repository.
 
-| Property | Environment fallback | Debug default | Release | What it is |
-|---|---|---|---|---|
-| `ccApiBaseUrl` | none | `http://10.0.2.2:8080` (the emulator's host) | required | Base URL of the API (`BuildConfig.API_BASE_URL`). Release builds refuse plain `http`. |
-| `ccAppToken` | none | empty | required | The app token sent to the API (`BuildConfig.APP_TOKEN`). |
-| `ccCatalogKeys` | `CC_CATALOG_KEYS` | the published test key | required; the build fails without it | Ed25519 public keys that catalog snapshots are verified against (`BuildConfig.CATALOG_KEYS`). |
+| Property | Environment fallback | Release | What it is |
+|---|---|---|---|
+| `ccApiBaseUrl` | none | required; the build fails without it | Base URL of the API (`BuildConfig.API_BASE_URL`), https and not a local address. |
+| `ccAppToken` | none | required; the build fails if it is blank or the local dev token | The app token sent to the API (`BuildConfig.APP_TOKEN`). |
+| `ccCatalogKeys` | `CC_CATALOG_KEYS` | required; the build fails without it | Ed25519 public keys that catalog snapshots are verified against (`BuildConfig.CATALOG_KEYS`). |
 
 ### `ccCatalogKeys`
 
@@ -75,14 +118,14 @@ published snapshot is signed with the new key:
 If the Gradle property is not set, the environment variable `CC_CATALOG_KEYS` is read (same format), which suits CI
 secrets.
 
-- **Debug builds** default to the published test key, `test-2026-01=rfL/sxersEFvXr6Kdoo4YglODHBHcsRXqV9ZWrHLEbE=`
-  (`docs/specs/fixtures/catalog/test-signing-key.json`). The scraper's tests and the e2e harness sign with that key
-  pair, so a debug build installs their snapshots. Setting `ccCatalogKeys` replaces the default.
-- **Release builds** must be given real keys. Packaging a release with no key configured, or with the test key
-  (under any key id), fails with a message naming this property (task `checkReleaseCatalogKeys`). At run time a
+- **Debug builds targeting `LOCAL`** always use the published test key, `test-2026-01=rfL/sxersEFvXr6Kdoo4YglODHBHcsRXqV9ZWrHLEbE=`
+  (`docs/specs/fixtures/catalog/test-signing-key.json`). The dev stack, the scraper's tests and the e2e harness sign
+  with that key pair, so such a build installs their snapshots.
+- **Release builds, and debug builds targeting `PRODUCTION`,** must be given real keys. Packaging one with no key configured, or with the test key
+  (under any key id), fails with a message naming this property (tasks `checkReleaseCatalogKeys`, `checkDebugApiTarget`). At run time a
   release build also refuses the test key.
 - A malformed value (not `keyId=base64`, a key that is not 32 bytes, a key id listed twice) fails every build at
   once.
 - **A local release build** (to check R8 and the release APK, not to ship) can use a throwaway key that is not the
-  test key: `-PccCatalogKeys="local-$(date +%s)=$(head -c 32 /dev/urandom | base64)" -PccApiBaseUrl=https://api.example.invalid`.
+  test key: `-PccCatalogKeys="local-$(date +%s)=$(head -c 32 /dev/urandom | base64)" -PccApiBaseUrl=https://api.example.invalid -PccAppToken=placeholder`.
   That APK rejects every real snapshot, which is the point.

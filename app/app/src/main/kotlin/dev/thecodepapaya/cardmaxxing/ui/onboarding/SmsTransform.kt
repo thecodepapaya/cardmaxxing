@@ -56,17 +56,26 @@ private val ConnectorX = Spacing.lg + Sizes.leading / 2
 /**
  * The product's one trick, played once: a bank SMS, then the parts the app reads light up in turn (amount, card
  * digits, merchant, date), a line draws down from the message and the transaction it becomes rises in, then the
- * caption says where that happened. One master clock drives every step; each step eases on its own curve, and all
+ * caption fades in. One master clock drives every step; each step eases on its own curve, and all
  * of it is drawn in the draw phase. With motion reduced (previews, screenshots, "Remove animations") it shows the
- * settled end state.
+ * settled end state, as it does once [played]; [onPlayed] reports the end of the first run.
  */
 @Composable
-internal fun SmsTransform(example: ExampleUi, caption: String, modifier: Modifier = Modifier) {
+internal fun SmsTransform(
+    example: ExampleUi,
+    caption: String,
+    modifier: Modifier = Modifier,
+    played: Boolean = false,
+    onPlayed: () -> Unit = {},
+) {
     val reduce = LocalReduceMotion.current
-    val clock = remember { Animatable(if (reduce) TOTAL else 0f) }
+    val clock = remember { Animatable(if (reduce || played) TOTAL else 0f) }
     LaunchedEffect(reduce) {
         if (reduce) clock.snapTo(TOTAL)
-        else if (clock.value < TOTAL) clock.animateTo(TOTAL, tween(TOTAL.toInt(), delayMillis = START_DELAY, easing = LinearEasing))
+        else if (clock.value < TOTAL) {
+            clock.animateTo(TOTAL, tween(TOTAL.toInt(), delayMillis = START_DELAY, easing = LinearEasing))
+            onPlayed()
+        }
     }
     fun step(at: Float, length: Float, easing: Easing): Float = easing.transform(((clock.value - at) / length).coerceIn(0f, 1f))
 

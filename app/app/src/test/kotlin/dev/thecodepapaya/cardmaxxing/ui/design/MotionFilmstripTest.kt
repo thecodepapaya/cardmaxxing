@@ -136,7 +136,7 @@ class MotionFilmstripTest : ScreenshotTest() {
                     CcCard(Modifier.animateItem().gutter()) {
                         ContentSwap(done, label = "filmstrip") { d ->
                             if (!d) {
-                                ListRow("Sending the scrubbed copy", supporting = "This takes a moment", leading = { IconTile(CcIcons.Refresh) }, contentPadding = androidx.compose.foundation.layout.PaddingValues())
+                                ListRow("Sending the copy", supporting = "This takes a moment", leading = { IconTile(CcIcons.Refresh) }, contentPadding = androidx.compose.foundation.layout.PaddingValues())
                             } else {
                                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                                     ListRow("Template received", supporting = "The message was read on this phone", leading = { IconTile(CcIcons.CheckCircle, tone = Tone.Positive) }, contentPadding = androidx.compose.foundation.layout.PaddingValues())
@@ -216,14 +216,14 @@ class MotionFilmstripTest : ScreenshotTest() {
         }
     }
 
-    /** Bottom-bar indicator moving from Home to Settings: slides on a spring and stretches with its speed. */
+    /** Bottom-bar indicator moving from Home to Cards: slides on a spring and stretches with its speed. */
     @Test fun navIndicator() {
         var selected by mutableStateOf(TopLevelDestination.HOME)
         captureFilmstrip(
             "nav_indicator",
             frames = listOf(0L, 40L, 80L, 120L, 180L, 260L, 400L),
             heightDp = 160,
-            action = { selected = TopLevelDestination.SETTINGS },
+            action = { selected = TopLevelDestination.CARDS },
         ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { AppNavigationBar(selected, onSelect = {}) }
         }
@@ -246,7 +246,7 @@ class MotionFilmstripTest : ScreenshotTest() {
             override fun CardDetail(instrumentId: String, modifier: Modifier) {
                 ScreenScaffold("Aurora Credit", modifier, onBack = {}) {
                     item(key = "hero", contentType = "hero") {
-                        MoneyHeadline("Outstanding", "₹42,300", Modifier.animateItem().padding(horizontal = Spacing.gutter), caption = "Observed 2 h ago")
+                        MoneyHeadline("Outstanding", "₹42,300", Modifier.animateItem().padding(horizontal = Spacing.gutter), caption = "Updated 2 hours ago")
                     }
                 }
             }

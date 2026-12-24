@@ -79,7 +79,7 @@ fun RollingCount(
     val dir = if (down) 1f else -1f
     Text(
         shown,
-        modifier.then(semantics).drawWithContent {
+        modifier.then(semantics).shrinkToFitWidth().drawWithContent {
             if (oldLayout == null || newLayout == null) {
                 drawContent()
                 return@drawWithContent

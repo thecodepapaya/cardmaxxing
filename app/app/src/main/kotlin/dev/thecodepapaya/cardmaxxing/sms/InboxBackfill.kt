@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
 import android.util.Log
+import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsIds
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
@@ -28,6 +29,8 @@ class InboxBackfill(
     /** Keys the filter accepts now ([SenderRegistry.acceptedSenderKeys]); null while no catalog is loaded. */
     private val acceptedSenderKeys: () -> Set<String>?,
     private val batchSize: Int = DEFAULT_BATCH,
+    /** Shared with [SmsIngestion] and [SmsBacklogProcessor], so no two runs work on one message at once. */
+    private val inFlight: InFlightIds = InFlightIds(),
 ) {
     init {
         require(batchSize > 0)
@@ -43,6 +46,9 @@ class InboxBackfill(
      * When the registry accepts a sender key the cursor was not advanced under (a newer catalog added a sender),
      * the cursor goes back to the start so older rows from that sender are imported; rows already stored come back
      * as ALREADY_STORED from the pipeline.
+     *
+     * A message another run is working on is waited for, not passed over: the cursor would move past it for good, and
+     * that run may fail before it stores anything. Afterwards the pipeline skips it when it was stored.
      *
      * A message the pipeline throws on is counted in [BackfillStats.failed] and skipped, so one bad row cannot pin
      * the cursor and fail every later run. Only the exception type is logged.
@@ -72,8 +78,14 @@ class InboxBackfill(
             withContext(DeferSlowStages) {
                 for (m in batch) {
                     if (shouldStop()) break
+                    val accepted = senderFilter.accept(m.sms.senderHeader) != null
+                    val id = if (accepted) {
+                        senderFilter.normalise(m.sms.senderHeader)?.let { RawSmsIds.of(it, m.sms.receivedAt, m.sms.body) }
+                    } else null
+                    // Told to stop while waiting: the cursor stays before this message.
+                    if (id != null && !inFlight.acquire(id, shouldStop)) break
                     delta = delta.copy(read = delta.read + 1)
-                    if (senderFilter.accept(m.sms.senderHeader) != null) {
+                    if (accepted) {
                         delta = delta.copy(accepted = delta.accepted + 1)
                         val outcome = try {
                             pipeline.process(m.sms, ParseMode.BACKFILL)
@@ -83,6 +95,8 @@ class InboxBackfill(
                             Log.w(TAG, "backfill message failed: ${e.javaClass.simpleName}")
                             delta = delta.copy(failed = delta.failed + 1)
                             null
+                        } finally {
+                            if (id != null) inFlight.release(id)
                         }
                         when (outcome) {
                             is ParseOutcome.Parsed -> delta = delta.copy(parsed = delta.parsed + 1)

@@ -64,5 +64,7 @@ class HomeViewModelTest {
         assertNull(vm.state.value.error)
         assertFalse(vm.state.value.loading)
         assertEquals(4, vm.state.value.headline?.available)
+        // Both unread messages are from this month.
+        assertEquals("2 messages not counted", vm.state.value.spent?.note)
     }
 }

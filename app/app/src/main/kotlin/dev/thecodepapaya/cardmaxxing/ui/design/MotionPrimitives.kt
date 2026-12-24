@@ -20,6 +20,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.LazyItemScope
@@ -83,10 +85,12 @@ fun rememberHaptics(): CcHaptics {
  * that attach within [WINDOW_NS] of the first claim rise and fade in, each [Motion.STAGGER] ms after the previous one;
  * anything attached later (scrolled into view, recomposed) appears in place. So the entrance runs once per burst and
  * never on scroll. [ScreenScaffold] owns one per screen and reopens it when the list's `"loading"` item goes away.
+ * Created with `open = false` it lets everything appear in place until [reopen] (a screen the user comes back to).
  */
 @Stable
-class EntranceState(internal val enabled: Boolean = true) {
-    private var windowStart = -1L
+class EntranceState(internal val enabled: Boolean = true, open: Boolean = true) {
+    // -1: open, waiting for its first item. 0: closed long ago (nothing enters until [reopen]).
+    private var windowStart = if (open) -1L else 0L
     private var claims = 0
 
     /** Whether a burst is running now: count-ups and progress fills start from zero only then. */
@@ -278,6 +282,19 @@ private class EntranceItemScope(
     }
 }
 
+// ----- Shared X axis --------------------------------------------------------------------------------------------------
+
+/**
+ * The entering half of a step sideways (ui-design.md section 7): into a detail screen, or to the next onboarding page.
+ * Slides in an eighth of the width while fading in; [forward] false comes from the left. Pair with [sharedAxisOut].
+ */
+fun sharedAxisIn(forward: Boolean): EnterTransition =
+    slideInHorizontally(Motion.enter(Motion.LONG)) { w -> (if (forward) 1 else -1) * w / 8 } + fadeIn(Motion.enter(Motion.MEDIUM, delay = Motion.AXIS_DELAY))
+
+/** The leaving half of a step sideways: slides away an eighth of the width and fades out fast. See [sharedAxisIn]. */
+fun sharedAxisOut(forward: Boolean): ExitTransition =
+    slideOutHorizontally(Motion.exit(Motion.LONG)) { w -> (if (forward) -1 else 1) * w / 8 } + fadeOut(Motion.exit(Motion.AXIS_FADE_OUT))
+
 // ----- Reveal, swap, pop ----------------------------------------------------------------------------------------------
 
 /**
@@ -297,7 +314,7 @@ fun AnimatedReveal(visible: Boolean, modifier: Modifier = Modifier, joinEntrance
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = if (reduce) EnterTransition.None else expandVertically(Motion.gentle(), expandFrom = Alignment.Top) + fadeIn(Motion.enter(Motion.MEDIUM, delay = 60)),
+        enter = if (reduce) EnterTransition.None else expandVertically(Motion.gentle(), expandFrom = Alignment.Top) + fadeIn(Motion.enter(Motion.MEDIUM, delay = Motion.FOLLOW)),
         exit = if (reduce) ExitTransition.None else fadeOut(Motion.exit()) + shrinkVertically(Motion.exit(Motion.MEDIUM), shrinkTowards = Alignment.Top),
     ) {
         if (joinEntrance) content() else CompositionLocalProvider(LocalEntrance provides null, content = content)
@@ -366,8 +383,8 @@ private class PopInNode : Modifier.Node(), LayoutModifierNode, CompositionLocalC
         coroutineScope.launch {
             scale.snapTo(0.6f)
             fade.snapTo(0f)
-            launch { fade.animateTo(1f, tween(Motion.SHORT, delayMillis = 120)) }
-            delay(120)
+            launch { fade.animateTo(1f, tween(Motion.SHORT, delayMillis = Motion.POP_DELAY)) }
+            delay(Motion.POP_DELAY.toLong())
             scale.animateTo(1f, Motion.bouncy())
         }
     }

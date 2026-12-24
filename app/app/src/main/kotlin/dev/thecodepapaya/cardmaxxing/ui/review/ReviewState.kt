@@ -5,8 +5,11 @@ import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.source.ReviewEntry
 import dev.thecodepapaya.cardmaxxing.ui.source.UploadResult
+import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
+import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.ScrubRules
+import dev.thecodepapaya.cardmaxxing.core.ports.Placeholder
 import java.time.LocalDate
 
 @Immutable
@@ -15,49 +18,71 @@ data class ReviewRow(
     /** Sender header exactly as received, for example "AD-NWBANK-S". */
     val sender: String,
     val received: String,
-    val detected: String,
-    val reason: String,
+    /** What the message seems to be, in plain words: "Looks like a payment you made". */
+    val headline: String,
     /** Original body, shown on the phone only. */
     val body: String,
-    /** Messages that may be sent for a template: the user can preview the scrubbed text and approve (D42). */
+    /** Messages where a copy could help: the user can look at the copy and choose to send it (D42). */
     val canSend: Boolean,
-    val attempts: Int,
     /** Short sender name for the row ("NWBANK"), from the normalised sender key. */
     val senderName: String = sender,
-    /** Short status ("Needs your OK", "Unknown card"): what TalkBack hears for the status glyph. */
-    val status: String = "",
-    val statusTone: Tone = Tone.Neutral,
-    /** One line under the message: the reason, plus how many times it was tried when that helps. */
-    val detail: String = reason,
+    /** One plain line under the message when there is something worth saying; null for most messages. */
+    val note: String? = null,
     /** Sender and time under the headline: "NWBANK · 22 Dec, 1:30 pm". */
     val meta: String = "$senderName · $received",
-    /** Label of the send action, worded for the status ("Send anyway" after the user declined). Unused when ![canSend]. */
-    val sendLabel: String = "Check and send",
+    /** The user already said no to sending this one: it is listed apart and never asks again. */
+    val declined: Boolean = false,
 )
 
-/** The scrubbed preview the user approves. [text] is exactly what would be sent; [unsafe] blocks sending. */
+/** A piece of the copy as the sheet shows it: ordinary words, or ([hidden]) what stands where a detail was hidden. */
 @Immutable
-data class ScrubPreview(val id: RawSmsId, val original: String, val text: String, val placeholders: Int, val unsafe: Boolean) {
-    /** Legend under the scrubbed text. */
+data class CopyPart(val text: String, val hidden: Boolean)
+
+/** The copy the user approves. [text] is exactly what would be sent; [unsafe] blocks sending. */
+@Immutable
+data class ScrubPreview(
+    val id: RawSmsId,
+    val original: String,
+    val text: String,
+    val placeholders: Int,
+    val unsafe: Boolean,
+    /** The sender name that goes with the copy ("NWBANK"). */
+    val senderName: String = "",
+) {
+    /** What TalkBack hears with the copy. */
     val replacedSummary: String
         get() = when (placeholders) {
-            0 -> "Nothing was replaced. Check that nothing of yours is left."
-            1 -> "1 detail replaced, highlighted above. Check that nothing of yours is left."
-            else -> "$placeholders details replaced, highlighted above. Check that nothing of yours is left."
+            0 -> "Nothing was hidden."
+            1 -> "1 detail hidden."
+            else -> "$placeholders details hidden."
         }
 
-    /** Chip beside the scrubbed text's label: how many details were replaced, or that the copy is blocked. */
+    /** Chip beside the copy's label. */
     val replacedChip: String
+        get() = if (placeholders == 0) "Nothing hidden" else "$placeholders hidden"
+
+    /** The copy in readable form, for reading only: [text] is what is sent. */
+    val parts: List<CopyPart>
+        get() = ReviewPresenter.copyParts(text)
+
+    /** What goes to the server besides the text: part of what the user agrees to, so always visible. */
+    val alsoSent: String
+        get() = if (senderName.isBlank()) "We'd also see who sent it, and what kind of message it is."
+        else "We'd also see it came from $senderName, and what kind of message it is."
+
+    /** The line under the sheet's title. Rules can miss a name in free text, so the user is asked to look for one. */
+    val supporting: String
         get() = when {
-            unsafe -> "Blocked"
-            placeholders == 1 -> "1 replaced"
-            else -> "$placeholders replaced"
+            unsafe -> ReviewPresenter.CANNOT_SEND
+            placeholders == 0 -> "We found nothing personal to hide, so please check it first."
+            else -> "We've hidden the personal details we found. Check your name isn't there."
         }
 }
 
 /**
- * What happened after the user approved sending (D42), shown in the scrub sheet in place of the preview. [sent] is
- * whether the scrubbed copy reached the server: the screen confirms with a haptic when true and rejects otherwise.
+ * What happened after the user approved sending (D42), shown in the sheet in place of the copy. [sent] is false when
+ * the user's tap did not go through; it only picks the haptic (confirm when true, reject otherwise), so it is also true
+ * when the phone read the message without sending.
  */
 @Immutable
 data class SendOutcome(val title: String, val body: String, val tone: Tone, val sent: Boolean)
@@ -68,35 +93,33 @@ data class ReviewUiState(
     val items: List<ReviewRow> = emptyList(),
     val preview: ScrubPreview? = null,
     val message: String? = null,
-    /** The queue could not be read; the screen offers a retry. */
+    /** The messages could not be loaded; the screen offers a retry. */
     val loadFailed: Boolean = false,
-    /** The message whose scrub preview is being prepared (its button shows a spinner). */
+    /** The message whose copy is being prepared (its button shows a spinner). */
     val preparingId: RawSmsId? = null,
-    /** The approved scrubbed text is being sent. */
+    /** The approved copy is being sent. */
     val sending: Boolean = false,
-    /** The result of the last approved send; while set, the sheet shows it instead of the preview. */
+    /** The result of the last approved send; while set, the sheet shows it instead of the copy. */
     val outcome: SendOutcome? = null,
     /** Whether [message] reports a failure (the screen pairs it with a reject haptic instead of confirm). */
     val messageFailed: Boolean = false,
+    /** Changes with every new [message], so the same words twice in a row are still shown twice. */
+    val messageId: Int = 0,
+    /** Messages being skipped right now; their actions are disabled. */
+    val skippingIds: Set<RawSmsId> = emptySet(),
 ) {
-    /** Messages whose scrubbed text can be sent, first in the list. */
-    val sendable: List<ReviewRow> get() = items.filter { it.canSend }
+    /** Messages where sending a copy could help and the user has not answered yet, first in the list. */
+    val sendable: List<ReviewRow> get() = items.filter { it.canSend && !it.declined }
 
-    /** Messages that sending would not help (unknown card, template did not fit). */
+    /** Messages where it would not (card not recognised, or already tried). */
     val others: List<ReviewRow> get() = items.filterNot { it.canSend }
 
-    /** Line under the screen title: "2 messages · 1 ready to send". */
-    val summary: String? get() = ReviewPresenter.summary(items)
-
-    /** The hero figure: messages waiting for the user's OK, or every message when none can be sent. */
-    val heroCount: String get() = ReviewPresenter.heroCount(items)
-
-    /** Words beside the hero figure. */
-    val heroLabel: String get() = ReviewPresenter.heroLabel(items)
+    /** Messages the user chose not to send, last in the list. */
+    val declined: List<ReviewRow> get() = items.filter { it.canSend && it.declined }
 }
 
 object ReviewPresenter {
-    /** Reasons for which sending the scrubbed text could still help. */
+    /** Reasons for which sending a copy could still help. */
     private val sendable = setOf(
         ReviewReason.AWAITING_UPLOAD_CONSENT,
         ReviewReason.UPLOAD_DECLINED,
@@ -104,116 +127,142 @@ object ReviewPresenter {
         ReviewReason.LLM_GUARD_REJECTED,
     )
 
-    /** Mirrors the pipeline's upload refusal (phone-data-model.md 8.1): no run of 4 or more ASCII digits may survive. */
+    /** What the sheet marks in red in a copy that cannot be sent. Only for show: [isUploadSafe] decides. */
     val digitRun = Regex("[0-9]{4,}")
 
-    fun isUploadSafe(scrubbed: String): Boolean = !digitRun.containsMatchIn(scrubbed)
+    /**
+     * The shared scrubbed-text check (docs/specs/scrub-check.md), the same one the pipeline and the last check before
+     * upload apply, so Send is offered only for a copy they would let through.
+     */
+    fun isUploadSafe(scrubbed: String): Boolean = ScrubRules.shared.check(scrubbed) == null
 
-    /** What actually happened after the user approved sending the scrubbed text. */
-    fun uploadMessage(result: UploadResult): String = when (result) {
-        UploadResult.PARSED -> "Sent the scrubbed text; the message is now read"
-        UploadResult.STILL_QUEUED -> "Sent the scrubbed text, but the message still could not be read; it stays in review"
-        UploadResult.BACKEND_UNAVAILABLE -> "Could not reach the server; the message stays in review and is retried later"
-        UploadResult.NOT_PROCESSED -> "Nothing was sent: this message is no longer processed"
+    const val CANNOT_SEND = "We couldn't hide everything personal in this one, so we won't send it."
+
+    private val placeholder = Regex("""\{([A-Z0-9_]+)(?::[^}]*)?\}""")
+
+    /** Words shown for each kind of hidden detail, by the token written in the copy. */
+    private val hiddenLabels: Map<String, String> = Placeholder.entries.associate { p ->
+        p.token to when (p) {
+            Placeholder.AMT -> "amount"
+            Placeholder.BAL -> "balance"
+            Placeholder.CARD4 -> "card number"
+            Placeholder.ACCT -> "account number"
+            Placeholder.REF -> "reference number"
+            Placeholder.DATE -> "date"
+            Placeholder.TIME -> "time"
+            Placeholder.NAME -> "name"
+            Placeholder.VPA -> "UPI ID"
+            Placeholder.MERCHANT -> "shop or person"
+            Placeholder.NUM -> "number"
+            Placeholder.PHONE -> "phone number"
+            Placeholder.EMAIL -> "email"
+            Placeholder.URL -> "link"
+        }
     }
 
     /**
-     * Status word and tone per reason. One rule: Accent when the message waits on the user's OK and sending would
-     * help; Neutral for everything the app handles or that the user cannot fix from here (retrying, declined, no
-     * template fit, unknown card). Nothing on this screen is a warning: no message here is a fault the user must fix.
+     * The copy split for reading: `{AMT}` becomes a hidden part "amount", `{DATE:dd-MMM-yy}` "date"; everything else,
+     * braces around an unknown word included, stays as it is. The exact text is always one tap away (D42).
      */
-    fun status(r: ReviewReason): Pair<String, Tone> = when (r) {
-        ReviewReason.AWAITING_UPLOAD_CONSENT -> "Needs your OK" to Tone.Accent
-        ReviewReason.LLM_GUARD_REJECTED -> "Needs your OK" to Tone.Accent
-        ReviewReason.UPLOAD_DECLINED -> "Not sent" to Tone.Neutral
-        ReviewReason.BACKEND_UNAVAILABLE -> "Will retry" to Tone.Neutral
-        ReviewReason.TEMPLATE_TEST_FAILED -> "No match" to Tone.Neutral
-        ReviewReason.INSTRUMENT_UNKNOWN -> "Unknown card" to Tone.Neutral
+    fun copyParts(copy: String): List<CopyPart> = buildList {
+        var i = 0
+        placeholder.findAll(copy).forEach { m ->
+            val label = hiddenLabels[m.groupValues[1]] ?: return@forEach
+            if (m.range.first > i) add(CopyPart(copy.substring(i, m.range.first), hidden = false))
+            add(CopyPart(label, hidden = true))
+            i = m.range.last + 1
+        }
+        if (i < copy.length) add(CopyPart(copy.substring(i), hidden = false))
     }
 
-    /** The send action's label: it must not contradict the status line above it. */
-    fun sendLabel(r: ReviewReason): String = when (r) {
-        ReviewReason.UPLOAD_DECLINED -> "Send anyway"
-        ReviewReason.BACKEND_UNAVAILABLE -> "Try again now"
-        else -> "Check and send"
+    /** What the message seems to be about. A guess from its wording, so it says "looks like". */
+    fun headline(type: EventType?): String = when (type) {
+        EventType.SPEND -> "Looks like a payment you made"
+        EventType.REFUND -> "Looks like a refund"
+        EventType.PAYMENT_RECEIVED -> "Looks like a payment received"
+        EventType.STATEMENT_GENERATED -> "Looks like a card statement"
+        EventType.DUE_REMINDER -> "Looks like a bill reminder"
+        EventType.BALANCE_UPDATE -> "Looks like a balance update"
+        EventType.FEE_CHARGED -> "Looks like a fee"
+        EventType.EMI_CONVERSION -> "Looks like an EMI"
+        EventType.REWARD_POINTS_CREDITED -> "Looks like reward points"
+        EventType.LOUNGE_VOUCHER_ISSUED -> "Looks like a lounge voucher"
+        EventType.TERMS_CHANGE -> "Looks like a change to your card"
+        null -> "Message from your bank"
     }
 
-    /** The sheet's result after an approved send: the same facts as [uploadMessage], worded as a title and body. */
+    /** Only what helps the user make sense of the message; why the app could not read it is never explained. */
+    private fun note(r: ReviewReason): String? =
+        if (r == ReviewReason.INSTRUMENT_UNKNOWN) "We couldn't tell which card or account this is for." else null
+
+    /**
+     * The sheet's result after an approved send. The result does not say whether the copy itself reached the server
+     * (a refusal or a busy server counts as "unavailable" too), so the words never claim that nothing was sent.
+     */
     fun outcome(result: UploadResult): SendOutcome = when (result) {
         UploadResult.PARSED -> SendOutcome(
-            "Sent. Message read",
-            "Messages like it are now read on your phone.",
+            "Done, we can read it now",
+            "Messages like this one can now be read on your phone.",
             Tone.Positive, sent = true,
         )
+        UploadResult.PARSED_ON_PHONE -> SendOutcome(
+            "Done, we can read it now",
+            "Your phone could read this one by itself, so we didn't send the copy.",
+            Tone.Positive, sent = true,
+        )
+        UploadResult.CHANGED -> SendOutcome(
+            "This message changed",
+            "Have another look before sending.",
+            Tone.Neutral, sent = false,
+        )
+        UploadResult.BUSY -> SendOutcome(
+            "Still reading this one",
+            "Try again in a moment.",
+            Tone.Neutral, sent = false,
+        )
         UploadResult.STILL_QUEUED -> SendOutcome(
-            "Sent, but still unread",
-            "The answer didn't fit. It stays in review.",
+            "We still can't read this one",
+            "There's nothing more you need to do. Skip it, or leave it here.",
             Tone.Neutral, sent = true,
         )
         UploadResult.BACKEND_UNAVAILABLE -> SendOutcome(
-            "Couldn't reach the server",
-            "Nothing was sent. Retrying later.",
+            "That didn't go through",
+            "Check your internet and try again.",
             Tone.Negative, sent = false,
         )
         UploadResult.NOT_PROCESSED -> SendOutcome(
-            "Nothing was sent",
-            "Nothing to send.",
+            "Nothing to send",
+            "This message doesn't need your help any more.",
+            Tone.Neutral, sent = false,
+        )
+        UploadResult.SETTLED_MEANWHILE -> SendOutcome(
+            "This one is already sorted",
+            "It was read or skipped in the meantime. The copy may already have been sent.",
             Tone.Neutral, sent = false,
         )
     }
 
     /** The sheet's result when sending failed with an error. */
     val sendFailed = SendOutcome(
-        "Couldn't send",
-        "It stays in review. Try again later.",
+        "That didn't work",
+        "Try again later. Your message is still here.",
         Tone.Negative, sent = false,
     )
-
-    fun heroCount(items: List<ReviewRow>): String {
-        val ready = items.count { it.canSend }
-        return (if (ready > 0) ready else items.size).toString()
-    }
-
-    fun heroLabel(items: List<ReviewRow>): String = when {
-        items.any { it.canSend } -> "Waiting for your OK"
-        items.size == 1 -> "Message kept on this phone"
-        else -> "Messages kept on this phone"
-    }
-
-    fun summary(items: List<ReviewRow>): String? {
-        if (items.isEmpty()) return null
-        val n = items.size
-        val ready = items.count { it.canSend }
-        val head = if (n == 1) "1 message" else "$n messages"
-        return if (ready == 0) "$head · all stay on this phone" else "$head · $ready ready to send"
-    }
-
-    private fun tries(n: Int): String? = when {
-        n <= 0 -> null
-        n == 1 -> "tried once"
-        else -> "tried $n times"
-    }
 
     fun build(entries: List<ReviewEntry>, today: LocalDate): List<ReviewRow> =
         entries.filter { it.item.resolvedAt == null }
             .sortedByDescending { it.sms.receivedAt }
             .map { (item, sms) ->
-                val reason = Format.reviewReason(item.reason)
-                val (status, tone) = status(item.reason)
                 ReviewRow(
                     id = sms.id,
                     sender = sms.senderHeader,
                     received = Format.dateTime(sms.receivedAt, today),
-                    detected = item.detectedType?.let(Format::eventType) ?: "Bank message",
-                    reason = reason,
+                    headline = headline(item.detectedType),
                     body = sms.body,
                     canSend = item.reason in sendable,
-                    attempts = item.attempts,
                     senderName = sms.senderKey.ifBlank { sms.senderHeader },
-                    status = status,
-                    statusTone = tone,
-                    detail = listOfNotNull(reason, tries(item.attempts)).joinToString(" · "),
-                    sendLabel = sendLabel(item.reason),
+                    note = note(item.reason),
+                    declined = item.reason == ReviewReason.UPLOAD_DECLINED,
                 )
             }
 }

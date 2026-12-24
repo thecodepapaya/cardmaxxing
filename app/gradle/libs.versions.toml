@@ -37,7 +37,7 @@ compile-sdk = "37"
 compile-api-minor = "2"
 min-sdk = "26"
 target-sdk = "37"
-build-tools = "37.0.0"
+build-tools = "36.1.0"
 jvm-target = "17"
 
 [libraries]

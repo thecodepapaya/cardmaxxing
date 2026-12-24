@@ -1,6 +1,10 @@
 package dev.thecodepapaya.cardmaxxing.ui.design
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,13 +12,16 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,25 +29,45 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
-import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -48,10 +75,18 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.SecureFlagPolicy
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
+import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
 import dev.thecodepapaya.cardmaxxing.theme.Radii
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private val SheetShape = RoundedCornerShape(topStart = Radii.xl, topEnd = Radii.xl)
@@ -59,8 +94,17 @@ private val HandleShape = RoundedCornerShape(Radii.xs)
 private val HandleWidth = 40.dp
 private val HandleHeight = 4.dp
 
+/** On tablets, unfolded phones and in landscape a sheet stops growing here and stays centred. */
+private val SheetMaxWidth = 640.dp
+
 /** Space a sheet drawn in place ([SheetPreview]) leaves above it, as a modal sheet stops below the status bar. */
 private val InPlaceTopGap = Spacing.xxxl
+
+/** How long a dismissed sheet waits for its caller to drop it before it opens again (see [ModalSheet]). */
+private const val REFUSED_DISMISS_MS = 400L
+
+@OptIn(ExperimentalMaterial3Api::class)
+private val SheetValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
 
 /** The scrim behind every sheet (ui-design.md "Surfaces"): 36% in light, 70% in dark. */
 @Composable
@@ -68,17 +112,163 @@ private fun sheetScrim() = MaterialTheme.colorScheme.scrim.copy(alpha = CcTheme.
 
 /**
  * Modal bottom sheet (ui-design.md "Bottom sheet"): skips the half-expanded state; replaces dialogs for choices and
- * confirmations. The whole look (card colour, 28dp top corners, drag handle) comes from [SheetSurface], so a sheet on
+ * confirmations. The whole look (card colour, 16dp top corners, drag handle) comes from [SheetSurface], so a sheet on
  * a phone and one drawn in place by [SheetPreview] are identical. Put [SheetContent] or [PickerSheetContent] inside.
+ *
+ * This form is open for as long as it is composed. Dropping it from composition makes it vanish in one frame, so
+ * content that closes it must call [LocalSheetClose]. When the caller's own state decides, use the forms that take
+ * `visible` or `item`: they slide away by themselves.
+ *
+ * While [busy], a swipe, the scrim, the handle and Back do nothing.
+ */
+@Composable
+fun CcBottomSheet(onDismiss: () -> Unit, busy: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    ModalSheet(open = true, onDismiss = onDismiss, onHidden = {}, busy = busy, content = content)
+}
+
+/**
+ * A [CcBottomSheet] that opens and closes with [visible]. Compose it always, not inside an `if`: when [visible] turns
+ * false the sheet keeps its last content while it slides away. [onDismiss] runs when the user closes it, and must
+ * make [visible] false.
+ */
+@Composable
+fun CcBottomSheet(visible: Boolean, onDismiss: () -> Unit, busy: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    CcBottomSheet(item = if (visible) Unit else null, onDismiss = onDismiss, busy = busy) { _ -> content() }
+}
+
+/**
+ * A [CcBottomSheet] about [item]: open while it is not null. Compose it always, not inside a null check: when [item]
+ * turns null the sheet keeps the last item and content while it slides away. [onDismiss] runs when the user closes it,
+ * and must make [item] null. A new value while the sheet is open updates it in place.
+ */
+@Composable
+fun <T : Any> CcBottomSheet(item: T?, onDismiss: () -> Unit, busy: Boolean = false, content: @Composable ColumnScope.(T) -> Unit) {
+    // Written after each composition with an item and read only without one, so it never causes an extra pass.
+    var last by remember { mutableStateOf<HeldSheet<T>?>(null) }
+    val shown = if (item != null) HeldSheet(item, content) else last
+    SideEffect { if (item != null) last = shown }
+    if (shown != null) {
+        ModalSheet(open = item != null, onDismiss = onDismiss, onHidden = { last = null }, busy = busy) {
+            shown.content(this, shown.item)
+        }
+    }
+}
+
+/** What a sheet showed last, kept while it slides away. */
+private class HeldSheet<T : Any>(val item: T, val content: @Composable ColumnScope.(T) -> Unit)
+
+/** The part of a modal sheet's life that Material's `SheetState` does not track. */
+@Stable
+private class SheetRun {
+    /** Closing on the app's request (not the user's swipe): the content no longer takes touches. */
+    var closing by mutableStateOf(false)
+
+    /** The caller has been told about this dismissal; Material can report one more than once. */
+    var reported = false
+
+    private var wasOpen = false
+    private var openings = 0
+
+    /** Counts openings, so a sheet reopened while it is still sliding away starts with fresh content. */
+    fun opening(open: Boolean): Int {
+        if (open && !wasOpen) openings++
+        wasOpen = open
+        return openings
+    }
+
+    fun reset() {
+        closing = false
+        reported = false
+    }
+}
+
+/** The title of the open sheet, which TalkBack announces as the pane's name. */
+@Stable
+private class SheetPane {
+    var title by mutableStateOf("Sheet")
+}
+
+private val LocalSheetPane = staticCompositionLocalOf<SheetPane?> { null }
+
+/**
+ * The one modal sheet behind every [CcBottomSheet]. When [open] turns false it slides away, then calls [onHidden].
+ * [onDismiss] is called once, after the user or [LocalSheetClose] has closed it. A caller that keeps the sheet open
+ * anyway gets it back after [REFUSED_DISMISS_MS]: a hidden sheet left in composition would block the whole screen.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CcBottomSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+private fun ModalSheet(
+    open: Boolean,
+    onDismiss: () -> Unit,
+    onHidden: () -> Unit,
+    busy: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val state = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = SheetValues)
     val scope = rememberCoroutineScope()
+    val run = remember { SheetRun() }
+    val pane = remember { SheetPane() }
+    val opening = run.opening(open)
+    val currentOpen by rememberUpdatedState(open)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    val currentOnHidden by rememberUpdatedState(onHidden)
+
+    val report: () -> Unit = remember(run) {
+        {
+            if (currentOpen && !run.reported) {
+                run.reported = true
+                currentOnDismiss()
+            }
+        }
+    }
+    val close: () -> Unit = remember(run, state, scope) {
+        {
+            if (!run.closing) {
+                run.closing = true
+                scope.launch {
+                    state.hideFully()
+                    report()
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(open, state) {
+        val effect = this
+        if (!open) {
+            run.closing = true
+            state.hideFully()
+            currentOnHidden()
+        } else {
+            if (run.closing) {
+                // Opened again while it was sliding away.
+                run.reset()
+                effect.launch { state.show() }
+            }
+            snapshotFlow { state.targetValue != SheetValue.Hidden }.first { it }
+            snapshotFlow { state.currentValue == SheetValue.Hidden && state.targetValue == SheetValue.Hidden }.collectLatest { hidden ->
+                if (hidden) {
+                    delay(REFUSED_DISMISS_MS)
+                    run.reset()
+                    // Not in this block: showing changes the value collected here, which would cancel it.
+                    effect.launch { state.show() }
+                }
+            }
+        }
+    }
+    // Work that starts in the middle of a swipe brings the sheet back up.
+    LaunchedEffect(busy, state) {
+        if (busy && currentOpen && !run.closing && state.hasExpandedState) state.show()
+    }
+
+    val dismissible = open && !busy && !run.closing
+    val surface = CcTheme.colors.card
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = report,
+        modifier = Modifier.semantics { paneTitle = pane.title },
         sheetState = state,
+        sheetMaxWidth = SheetMaxWidth,
+        sheetGesturesEnabled = dismissible,
         shape = SheetShape,
         // The Material container stays invisible: SheetSurface draws the colour, corners and handle.
         containerColor = Color.Transparent,
@@ -86,25 +276,71 @@ fun CcBottomSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> 
         tonalElevation = 0.dp,
         scrimColor = sheetScrim(),
         dragHandle = null,
+        // The top only: Material pads outside our surface, so the bottom inset has to be padded inside it.
+        contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Top) },
+        properties = ModalBottomSheetProperties(
+            securePolicy = SecureFlagPolicy.Inherit,
+            shouldDismissOnBackPress = dismissible,
+            shouldDismissOnClickOutside = dismissible,
+        ),
     ) {
-        val haptics = rememberHaptics()
-        LaunchedEffect(Unit) { haptics.tap() }
-        val close: () -> Unit = { scope.launch { state.hide() }.invokeOnCompletion { if (!state.isVisible) onDismiss() } }
-        CompositionLocalProvider(LocalSheetClose provides close) { SheetSurface(onClose = close, content = content) }
+        val keyboard = LocalSoftwareKeyboardController.current
+        val leaving by remember(state) { derivedStateOf { state.targetValue == SheetValue.Hidden } }
+        LaunchedEffect(leaving) { if (leaving) keyboard?.hide() }
+        CompositionLocalProvider(LocalSheetClose provides close, LocalSheetPane provides pane) {
+            key(opening) {
+                SheetSurface(
+                    Modifier.fillBelow(surface).then(if (run.closing) SwallowTouches else Modifier),
+                    onClose = if (dismissible) close else null,
+                    content = content,
+                )
+            }
+        }
+    }
+}
+
+/** Hides the sheet to the end, also when a drag or another animation interrupts it on the way. */
+@OptIn(ExperimentalMaterial3Api::class)
+private suspend fun SheetState.hideFully() {
+    while (isVisible || targetValue != SheetValue.Hidden || isAnimationRunning) {
+        try {
+            hide()
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive() // the caller itself was cancelled: stop
+        }
+        withFrameNanos {}
+    }
+}
+
+/**
+ * Continues the sheet's colour under its bottom edge, where the opening spring's overshoot and the back gesture lift
+ * the content off the edge of the screen. Material's container clips what is not needed.
+ */
+private fun Modifier.fillBelow(color: Color): Modifier =
+    drawBehind { drawRect(color, topLeft = Offset(0f, size.height - 1f), size = size) }
+
+/** Takes every touch before the content does: a second tap on a sliding sheet must not repeat its action. */
+private val SwallowTouches = Modifier.pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+        }
     }
 }
 
 /**
  * Closes the enclosing [CcBottomSheet] the animated way (it slides down, then its `onDismiss` runs), for content that
- * finishes on its own (a success view's "Done"). Removing the sheet from composition instead makes it vanish in one
- * frame. Null outside a modal sheet ([SheetPreview]); fall back to the caller's own dismiss then.
+ * finishes on its own (a success view's "Done"). Null outside a modal sheet ([SheetPreview]); fall back to the
+ * caller's own dismiss then.
  */
-val LocalSheetClose = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
+val LocalSheetClose = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 /**
- * The chrome every bottom sheet shares: a card-coloured panel with 28dp top corners and the one drag handle, centred
- * above [content]. [CcBottomSheet] draws its sheets with it; previews and screenshots use it through [SheetPreview],
- * because a modal sheet's own window cannot be captured. [onClose] makes the handle a TalkBack "close" action.
+ * The chrome every bottom sheet shares: a card-coloured panel with 16dp top corners and the one drag handle, centred
+ * above [content]. The panel reaches the bottom edge of the screen; its content stays above the navigation bar and the
+ * keyboard, so content needs no insets of its own. [CcBottomSheet] draws its sheets with it; previews and screenshots
+ * use it through [SheetPreview], because a modal sheet's own window cannot be captured. [onClose] makes the handle a
+ * "Close sheet" button.
  */
 @Composable
 fun SheetSurface(modifier: Modifier = Modifier, onClose: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
@@ -112,27 +348,39 @@ fun SheetSurface(modifier: Modifier = Modifier, onClose: (() -> Unit)? = null, c
     // Each opening is its own entrance burst: title, body and actions rise in, staggered, as the sheet arrives.
     val entrance = remember(reduce) { EntranceState(enabled = !reduce) }
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, LocalEntrance provides entrance) {
-        Column(modifier.fillMaxWidth().raisedSurface(shape = SheetShape)) {
-            SheetHandle(onClose, Modifier.align(Alignment.CenterHorizontally))
+        Column(
+            modifier
+                .fillMaxWidth()
+                .raisedSurface(shape = SheetShape)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+        ) {
+            SheetHandle(onClose)
             content()
         }
     }
 }
 
-/** The drag handle: a 36x4dp pill centred on a full-width strip, which is what TalkBack focuses. */
+/**
+ * The drag handle: a 40x4dp pill centred on a full-width strip. With [onClose] the strip is a button that closes the
+ * sheet, for touch and for TalkBack; without it the pill is decoration.
+ */
 @Composable
-private fun SheetHandle(onClose: (() -> Unit)?, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .fillMaxWidth()
-            .padding(top = Spacing.md, bottom = Spacing.sm)
-            .semantics {
-                contentDescription = "Drag handle"
-                if (onClose != null) onClick(label = "Close sheet") { onClose(); true }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.size(width = HandleWidth, height = HandleHeight).clip(HandleShape).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)))
+private fun SheetHandle(onClose: (() -> Unit)?) {
+    val source = remember { MutableInteractionSource() }
+    val button = if (onClose == null) Modifier else Modifier
+        .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClose)
+        .semantics {
+            contentDescription = "Close sheet"
+            dismiss { onClose(); true }
+        }
+    Box(Modifier.fillMaxWidth().then(button).padding(top = Spacing.md, bottom = Spacing.sm), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(width = HandleWidth, height = HandleHeight)
+                .indication(source, LocalIndication.current)
+                .clip(HandleShape)
+                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+        )
     }
 }
 
@@ -145,13 +393,13 @@ fun SheetPreview(modifier: Modifier = Modifier, behind: (@Composable () -> Unit)
     Box(modifier.fillMaxSize()) {
         behind?.invoke()
         Box(Modifier.matchParentSize().background(sheetScrim()))
-        SheetSurface(Modifier.align(Alignment.BottomCenter).padding(top = InPlaceTopGap), content = content)
+        SheetSurface(Modifier.align(Alignment.BottomCenter).padding(top = InPlaceTopGap).widthIn(max = SheetMaxWidth), content = content)
     }
 }
 
 /**
  * The inside of a sheet: title, optional supporting text, scrolling body, and a bottom action area that stays put
- * above the navigation bar. A hairline marks the top of the actions only while body content is scrolled under them
+ * above the navigation bar and the keyboard ([SheetSurface] pads both). A hairline marks the top of the actions only while body content is scrolled under them
  * (as [ScreenScaffold] marks its bottom bar), so at large font sizes the last line does not look cut off for no reason.
  */
 @Composable
@@ -163,7 +411,7 @@ fun SheetContent(
     body: @Composable ColumnScope.() -> Unit,
 ) {
     val scroll = rememberScrollState()
-    Column(modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)) {
+    Column(modifier.fillMaxWidth()) {
         Column(
             Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(horizontal = Spacing.xl).padding(top = Spacing.xs, bottom = Spacing.md),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
@@ -184,9 +432,14 @@ fun SheetContent(
     }
 }
 
-/** A sheet's title (a heading for TalkBack) and its optional supporting line; shared by every sheet layout. */
+/**
+ * A sheet's title (a heading for TalkBack, and the name it announces for the open sheet) and its optional supporting
+ * line; shared by every sheet layout.
+ */
 @Composable
 internal fun SheetTitle(title: String, supporting: String?) {
+    val pane = LocalSheetPane.current
+    LaunchedEffect(title, pane) { pane?.title = title }
     Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
     supporting?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }

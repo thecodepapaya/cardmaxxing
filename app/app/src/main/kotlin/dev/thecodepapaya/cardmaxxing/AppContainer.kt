@@ -76,7 +76,7 @@ class AppContainer(context: Context) {
      * D42: nothing is uploaded without the user seeing the scrubbed preview. The pipeline queues the message as
      * AWAITING_UPLOAD_CONSENT; the review screen approves one exact preview (GatedConsent.approve).
      */
-    val consent = UploadConsent { _, _, _ -> ConsentDecision.ASK_LATER }
+    val consent = UploadConsent { _, _, _, _ -> ConsentDecision.ASK_LATER }
 
     // ------------------------------------------------------------------ llm package
 
@@ -94,6 +94,7 @@ class AppContainer(context: Context) {
      * backend templating are then off, and everything local keeps working.
      */
     val net: NetGraph? by lazy {
+        if (BuildConfig.DEBUG) Log.i(TAG, "API target ${BuildConfig.API_TARGET}: ${BuildConfig.API_BASE_URL}")
         runCatching {
             NetGraph(
                 config = NetBuildConfig(

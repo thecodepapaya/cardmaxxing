@@ -126,7 +126,7 @@ class SmsBacklogProcessorTest {
     }
 
     @Test
-    fun `a re-parse chunk that throws is retried one message at a time`() = runTest {
+    fun `a re-parse that throws costs only that message`() = runTest {
         val bad = RawSmsId("review-backend")
         val throwing = object : SmsPipeline by pipeline {
             override suspend fun reparse(ids: List<RawSmsId>): List<ParseOutcome> {
@@ -174,5 +174,24 @@ class SmsBacklogProcessorTest {
         assertEquals(1, report.skippedInFlight)
         assertTrue(RawSmsId("pending") in inFlight)
         assertFalse(RawSmsId("review-consent") in inFlight)
+    }
+
+    @Test
+    fun `messages in flight on the live path are not re-parsed, and each is held while it is`() = runTest {
+        val inFlight = InFlightIds().apply { tryAcquire(RawSmsId("review-consent")) }
+        val held = mutableListOf<Boolean>()
+        val watching = object : SmsPipeline by pipeline {
+            override suspend fun reparse(ids: List<RawSmsId>): List<ParseOutcome> {
+                held += ids.all { it in inFlight }
+                return pipeline.reparse(ids)
+            }
+        }
+        val report = SmsBacklogProcessor(watching, queries, null, derived, inFlight = inFlight).run(reparse = true, canReadInbox = false)
+        assertFalse(RawSmsId("review-consent") in pipeline.reparsed.flatten())
+        assertEquals(5, report.reparsed)
+        assertEquals("the re-parse and the retry both left it alone", 2, report.skippedInFlight)
+        assertTrue(held.all { it })
+        assertFalse(RawSmsId("pending") in inFlight)
+        assertTrue(RawSmsId("review-consent") in inFlight)
     }
 }

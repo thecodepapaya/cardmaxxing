@@ -9,9 +9,18 @@ import dev.thecodepapaya.cardmaxxing.core.model.serialization.INDIA
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 
-/** What every screen ViewModel needs: the data source and a clock (fixed in tests and previews). */
-class UiEnv(val source: UiSource, val clock: Clock = Clock.system(INDIA)) {
+/**
+ * What every screen ViewModel needs: the data source, a clock (fixed in tests and previews) and [appScope], the app's
+ * own scope, for a write that must finish although its screen is gone.
+ */
+class UiEnv(
+    val source: UiSource,
+    val clock: Clock = Clock.system(INDIA),
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob()),
+) {
     fun now(): Instant = clock.instant()
 
     /** Today's India date. */

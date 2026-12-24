@@ -7,11 +7,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performTextInput
 import dev.thecodepapaya.cardmaxxing.ui.design.SheetPreview
 import dev.thecodepapaya.cardmaxxing.ui.design.PHONE_QUALIFIERS
+import dev.thecodepapaya.cardmaxxing.ui.preview.BenefitsPreviewData
+import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -61,6 +62,47 @@ class CardsScreenshotTest : ScreenshotTest() {
         SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialDone = "nwb-pulse-upi-credit") }
     }
 
+    /** The end of both flows for a card with known benefits: the card, then what it gives. */
+    @Test fun cardReveal() = captureVariants("cards_reveal") {
+        SheetPreview {
+            AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = { _, _ -> }, initialBank = "nwb", initialProduct = "nwb-aurora-credit", initialDigits = "4401",
+                outcome = AddOutcome.Added(FakeData.AURORA), perks = CardPerks(BenefitsPreviewData.catalog, FakeData.TODAY))
+        }
+    }
+
+    @Test fun addCardCard() = captureVariants("cards_add_card") {
+        SheetPreview { AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = { _, _ -> }, initialBank = "nwb") }
+    }
+
+    @Test fun addCardDigitsTyped() = captureVariants("cards_add_digits_typed") {
+        SheetPreview {
+            AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = { _, _ -> }, initialBank = "nwb", initialProduct = "nwb-aurora-credit", initialDigits = "4401")
+        }
+    }
+
+    /** Typed, saved, added: the digits step gives way to the card and its benefits, one after another. */
+    @Test fun addedFilmstrip() {
+        var outcome by mutableStateOf<AddOutcome?>(null)
+        captureFilmstrip(
+            "cards_added",
+            frames = listOf(0L, 60L, 120L, 200L, 320L, 480L, 800L, 1300L),
+            action = { composeRule.onNodeWithText("Add card").performClick() },
+        ) {
+            SheetPreview {
+                AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = { _, _ -> outcome = AddOutcome.Added(FakeData.AURORA) }, initialBank = "nwb",
+                    initialProduct = "nwb-aurora-credit", initialDigits = "4401", outcome = outcome, perks = CardPerks(BenefitsPreviewData.catalog, FakeData.TODAY))
+            }
+        }
+    }
+
+    @Test fun addCardBank() = captureVariants("cards_add_bank") {
+        SheetPreview { AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = { _, _ -> }) }
+    }
+
+    @Test fun addCardDigits() = captureVariants("cards_add_digits") {
+        SheetPreview { AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = { _, _ -> }, initialBank = "nwb", initialProduct = "nwb-pulse-upi-credit") }
+    }
+
     /** The screen's first frame: title, then the new-card hero (its face shines once), then each row, staggered. */
     @Test fun entranceFilmstrip() = captureFilmstrip("cards_entrance", frames = listOf(0L, 60L, 120L, 200L, 320L, 480L, 800L, 1300L)) {
         CardsScreen(CardsPreviewStates.populated)
@@ -74,11 +116,11 @@ class CardsScreenshotTest : ScreenshotTest() {
         }
     }
 
-    /** "Use this card": the picker gives way to the confirmation, the card face pops in with its check. */
+    /** "This is my card": the picker gives way to the confirmation, the card face pops in with its check. */
     @Test fun sheetDoneFilmstrip() = captureFilmstrip(
         "cards_sheet_done",
         frames = listOf(0L, 60L, 120L, 200L, 320L, 480L, 800L, 1300L),
-        action = { composeRule.onNodeWithText("Use this card").performClick() },
+        action = { composeRule.onNodeWithText("This is my card").performClick() },
     ) {
         SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialSelection = "nwb-pulse-upi-credit") }
     }
@@ -87,7 +129,7 @@ class CardsScreenshotTest : ScreenshotTest() {
     @Test fun hiddenToggleFilmstrip() = captureFilmstrip(
         "cards_hidden_toggle",
         frames = listOf(0L, 50L, 100L, 150L, 250L, 400L, 700L),
-        action = { composeRule.onNodeWithContentDescription("Show hidden cards").performClick() },
+        action = { composeRule.onNodeWithText("Hidden · ", substring = true).performClick() },
     ) {
         CardsScreen(CardsPreviewStates.busyBottom)
     }

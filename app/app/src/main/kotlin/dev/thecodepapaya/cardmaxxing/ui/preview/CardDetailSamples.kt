@@ -31,7 +31,7 @@ object CardDetailSamples {
     /** Credit card with a stated bill due today, minimum paid, an available lounge benefit and recent activity. */
     val credit: CardDetailUiState get() = build(FakeData.AURORA)
 
-    /** Credit card on an estimated cycle: predicted bill, observed limit, one unlocked and one locked spend gate. */
+    /** Credit card on an estimated cycle: expected bill, limit from the bank, one unlocked and one locked spend gate. */
     val estimated: CardDetailUiState get() = build(FakeData.HARBOR)
 
     /** The Aurora bill with its payment removed, three days after the due date. */

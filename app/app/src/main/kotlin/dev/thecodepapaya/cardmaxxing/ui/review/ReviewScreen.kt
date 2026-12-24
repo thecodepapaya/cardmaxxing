@@ -1,6 +1,5 @@
 package dev.thecodepapaya.cardmaxxing.ui.review
 
-import dev.thecodepapaya.cardmaxxing.ui.design.HeroLabel
 import dev.thecodepapaya.cardmaxxing.ui.design.MeterMood
 import dev.thecodepapaya.cardmaxxing.theme.TileShape
 import dev.thecodepapaya.cardmaxxing.theme.ControlShape
@@ -11,15 +10,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,9 +29,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,7 +44,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -59,13 +62,12 @@ import dev.thecodepapaya.cardmaxxing.theme.Motion
 import dev.thecodepapaya.cardmaxxing.theme.Radii
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
-import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedCount
-import dev.thecodepapaya.cardmaxxing.ui.design.Banner
-import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedReveal
 import dev.thecodepapaya.cardmaxxing.ui.design.CcBottomSheet
 import dev.thecodepapaya.cardmaxxing.ui.design.CcCard
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
+import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedReveal
 import dev.thecodepapaya.cardmaxxing.ui.design.CheckedScrubbedText
+import dev.thecodepapaya.cardmaxxing.ui.design.DisclosureRow
 import dev.thecodepapaya.cardmaxxing.ui.design.ContentSwap
 import dev.thecodepapaya.cardmaxxing.ui.design.EmptyState
 import dev.thecodepapaya.cardmaxxing.ui.design.ErrorState
@@ -79,9 +81,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.SecondaryButton
 import dev.thecodepapaya.cardmaxxing.ui.design.SheetContent
 import dev.thecodepapaya.cardmaxxing.ui.design.SheetPreview
 import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonLine
-import dev.thecodepapaya.cardmaxxing.ui.design.Spinner
 import dev.thecodepapaya.cardmaxxing.ui.design.StatusChip
-import dev.thecodepapaya.cardmaxxing.ui.design.SwitchRow
 import dev.thecodepapaya.cardmaxxing.ui.design.TextAction
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.design.colors
@@ -115,13 +115,11 @@ fun ReviewRoute() {
     )
 }
 
-private const val SUBTITLE = "Bank messages the app couldn't read on its own"
-
 /**
- * The review queue (ui-design.md, D42): bank messages the app could not read on its own. A hero says how many wait
- * for the user's OK and that messages stay on the phone; each card shows the message, why it is here and its actions.
- * "Check and send" scrubs on the phone and opens a sheet with exactly the text that would leave it, placeholders
- * marked; tapping Send there is the consent (D80: one action, no extra confirmation).
+ * Messages the app couldn't read (ui-design.md "Review", D42). Nothing here is a task: the screen says the messages are
+ * not counted yet, shows each one, and offers two choices, "Skip" or "Help us read it". Helping prepares a copy on the
+ * phone with personal details hidden and opens a sheet with that copy; tapping "Send copy" there is the consent (D80:
+ * one action, no extra confirmation). Messages the user chose not to send sit last and do not ask again. Why a message could not be read is never explained.
  */
 @Composable
 fun ReviewScreen(
@@ -138,7 +136,7 @@ fun ReviewScreen(
 ) {
     val snackbar = remember { SnackbarHostState() }
     val haptics = rememberHaptics()
-    LaunchedEffect(state.message) {
+    LaunchedEffect(state.messageId, state.message) {
         state.message?.let {
             if (state.messageFailed) haptics.reject() else haptics.confirm()
             snackbar.showSnackbar(it)
@@ -147,10 +145,11 @@ fun ReviewScreen(
     }
     val sendable = remember(state.items) { state.sendable }
     val others = remember(state.items) { state.others }
+    val declined = remember(state.items) { state.declined }
 
     ScreenScaffold(
-        title = "Review",
-        subtitle = SUBTITLE,
+        title = "Messages we couldn't read",
+        subtitle = "They aren't in your spend or bills yet. It's fine to leave them.".takeIf { state.items.isNotEmpty() },
         onBack = onBack,
         snackbarHostState = snackbar,
         modifier = modifier,
@@ -159,36 +158,61 @@ fun ReviewScreen(
             state.loading -> item(key = "loading", contentType = "loading") { ReviewSkeleton(Modifier.animateItem()) }
             state.loadFailed -> item(key = "error", contentType = "error") {
                 ErrorState(
-                    title = "Couldn't open the review queue",
-                    body = "Nothing was sent or lost.",
+                    title = "Couldn't open your messages",
+                    body = "Wait a moment, then try again.",
                     onRetry = onRetry,
                     modifier = Modifier.animateItem().padding(top = Spacing.xxl),
                 )
             }
             state.items.isEmpty() -> item(key = "empty", contentType = "empty") {
-                // A queue emptied by the user's last action is a fresh moment: reopen the burst so the glyph pops in.
+                // A list emptied by the user's last action is a fresh moment: reopen the burst so the glyph pops in.
                 rememberReopenedEntrance(Unit)
                 EmptyState(
                     title = "All caught up",
-                    body = "Every bank message was read on this phone.",
+                    body = "If we can't read a bank message, it shows up here.",
                     mood = MeterMood.Done,
                     modifier = Modifier.animateItem(fadeInSpec = Motion.enter(Motion.LONG, delay = 180)).padding(top = Spacing.xxl),
                 )
             }
             else -> {
-                item(key = "hero", contentType = "hero") {
-                    QueueHero(state.heroCount, state.heroLabel, Modifier.animateItem().gutter())
-                }
-                reviewSection("ready", "Ready to send", sendable, state.preparingId, onPreview, onDismiss)
-                reviewSection("others", "Can only be dismissed", others, state.preparingId, onPreview, onDismiss)
+                item(key = "promise", contentType = "note") { PrivacyNote(Modifier.animateItem().gutter()) }
+                reviewSection(
+                    "ready", "You can help with these",
+                    "Send us a copy with your personal details hidden, and the app can learn to read messages like it.",
+                    sendable, state.preparingId, state.skippingIds, onPreview, onDismiss,
+                )
+                reviewSection(
+                    "others", "We'll keep trying",
+                    "The app tries these again as it learns more kinds of messages.",
+                    others, state.preparingId, state.skippingIds, onPreview, onDismiss,
+                )
+                reviewSection(
+                    "declined", "You chose not to send",
+                    "No need to do anything. You can still change your mind.",
+                    declined, state.preparingId, state.skippingIds, onPreview, onDismiss,
+                )
             }
         }
     }
 
-    state.preview?.let { p ->
-        CcBottomSheet(onDismiss = onClosePreview) {
-            ScrubPreviewSheet(p, state.sending, onApprove, onDecline, outcome = state.outcome, onClose = onClosePreview)
-        }
+    SendSheet(state, onApprove, onDecline, onClosePreview)
+}
+
+/** What the send sheet shows. */
+private data class OpenSheet(val preview: ScrubPreview, val sending: Boolean, val outcome: SendOutcome?)
+
+/**
+ * The send sheet, open while the state holds a preview. Its actions only change the state: the sheet then slides away
+ * with its last content. While sending it cannot be dismissed.
+ */
+@Composable
+private fun SendSheet(state: ReviewUiState, onApprove: () -> Unit, onDecline: () -> Unit, onClosePreview: () -> Unit) {
+    CcBottomSheet(
+        item = state.preview?.let { OpenSheet(it, state.sending, state.outcome) },
+        onDismiss = onClosePreview,
+        busy = state.sending,
+    ) { shown ->
+        ScrubPreviewSheet(shown.preview, shown.sending, onApprove, onDecline, outcome = shown.outcome, onClose = onClosePreview)
     }
 }
 
@@ -200,17 +224,28 @@ private val ArriveFade: FiniteAnimationSpec<Float> = Motion.enter(Motion.MEDIUM)
 private fun LazyListScope.reviewSection(
     key: String,
     title: String,
+    intro: String,
     rows: List<ReviewRow>,
     preparingId: RawSmsId?,
+    skippingIds: Set<RawSmsId>,
     onPreview: (RawSmsId) -> Unit,
     onDismiss: (RawSmsId) -> Unit,
 ) {
     if (rows.isEmpty()) return
     sectionHeader(key, title)
+    item(key = "intro-$key", contentType = "section-intro") {
+        Text(
+            intro,
+            Modifier.animateItem().gutter().padding(bottom = Spacing.md),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     items(rows, key = { it.id.value }, contentType = { "review-card" }) { row ->
         ReviewCard(
             row = row,
             preparing = preparingId == row.id,
+            skipping = row.id in skippingIds,
             onPreview = { onPreview(row.id) },
             onDismiss = { onDismiss(row.id) },
             modifier = Modifier.animateItem(fadeInSpec = ArriveFade, placementSpec = ClosePlacement, fadeOutSpec = LeaveFade)
@@ -219,37 +254,24 @@ private fun LazyListScope.reviewSection(
     }
 }
 
-/**
- * The one hero of the screen: how many messages wait for the user's OK (it counts when one is sent or dismissed),
- * and the promise that frames everything below it.
- */
+/** The promise that frames everything below it. */
 @Composable
-internal fun QueueHero(count: String, label: String, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().padding(top = Spacing.xs, bottom = Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-        // Label with the brand tick over the figure: every screen's hero opens the same way (D84).
-        Column(
-            Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-        ) {
-            HeroLabel(label)
-            AnimatedCount(count, style = CcTheme.numbers.hero, color = MaterialTheme.colorScheme.onBackground)
-        }
-        Row(verticalAlignment = Alignment.Top) {
-            Icon(CcIcons.Lock, contentDescription = null, Modifier.padding(top = Spacing.xxs).size(Sizes.iconSmall), tint = CcTheme.colors.inkFaint)
-            Spacer(Modifier.width(Spacing.sm))
-            Text(
-                "Messages stay here. Only a scrubbed copy you send leaves.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+private fun PrivacyNote(modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().padding(bottom = Spacing.sm), verticalAlignment = Alignment.Top) {
+        Icon(CcIcons.Lock, contentDescription = null, Modifier.padding(top = Spacing.xxs).size(Sizes.iconSmall), tint = CcTheme.colors.inkFaint)
+        Spacer(Modifier.width(Spacing.sm))
+        Text(
+            "Your messages stay on this phone unless you choose to send a copy.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
 /**
- * One queued message: sender monogram, what it looks like and when, the message itself, why it is here, then its
- * actions. "Dismiss" is always the quiet text action at the start; messages that may be sent end with the send button,
- * worded so it never contradicts the status line ("Send anyway" after the user declined).
+ * One message: sender monogram, what it looks like and when, the message itself, then its actions. "Skip" is always the
+ * quiet text action at the start; messages where a copy could help end with "Help us read it" ("Send after all", as
+ * quiet as Skip, once the user has said no), which only opens the copy and sends nothing.
  */
 @Composable
 internal fun ReviewCard(
@@ -258,35 +280,39 @@ internal fun ReviewCard(
     onPreview: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    skipping: Boolean = false,
 ) {
     CcCard(modifier, spacing = Spacing.md) {
         Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
             Monogram(row.senderName)
             Spacer(Modifier.width(Spacing.md))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-                Text(row.detected, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(row.headline, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(row.meta, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
             }
         }
         MessageText(row.body)
-        StatusLine(row)
-        CardActions(row, preparing, onPreview, onDismiss)
+        row.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        CardActions(row, preparing, skipping, onPreview, onDismiss)
     }
 }
 
 /**
- * "Dismiss" pulled into the card padding so its label lines up with the text above, the send button at the end. When
- * both cannot share a line (font scale 1.3 with the scrub spinner showing) the button takes its own full-width line
- * and "Dismiss" sits under it, so no label is ever cut.
+ * "Skip" pulled into the card padding so its label lines up with the text above, the send button at the end. When
+ * both cannot share a line (font scale 1.3 with the spinner showing) the button takes its own full-width line
+ * and "Skip" sits under it, so no label is ever cut.
  */
 @Composable
-private fun CardActions(row: ReviewRow, preparing: Boolean, onPreview: () -> Unit, onDismiss: () -> Unit) {
-    val dismiss = @Composable { TextAction("Dismiss", onDismiss, Modifier.pullStart(Spacing.md), enabled = !preparing, tone = Tone.Neutral) }
+private fun CardActions(row: ReviewRow, preparing: Boolean, skipping: Boolean, onPreview: () -> Unit, onDismiss: () -> Unit) {
+    val dismiss = @Composable { TextAction("Skip", onDismiss, Modifier.pullStart(Spacing.md), enabled = !preparing && !skipping, tone = Tone.Neutral) }
     if (!row.canSend) {
         Box(Modifier.fillMaxWidth().padding(top = Spacing.xxs)) { dismiss() }
         return
     }
-    val send = @Composable { SecondaryButton(row.sendLabel, onPreview, loading = preparing) }
+    val send = @Composable {
+        if (row.declined) TextAction("Send after all", onPreview, Modifier.pullEnd(Spacing.md), enabled = !skipping, tone = Tone.Neutral, loading = preparing)
+        else SecondaryButton("Help us read it", onPreview, enabled = !skipping, loading = preparing)
+    }
     Layout(contents = listOf(dismiss, send), modifier = Modifier.fillMaxWidth().padding(top = Spacing.xxs)) { (d, b), c ->
         val dm = d.first()
         val bm = b.first()
@@ -324,19 +350,14 @@ private fun Modifier.pullStart(by: androidx.compose.ui.unit.Dp): Modifier = layo
     layout((p.width - px).coerceAtLeast(0), p.height) { p.placeRelative(-px, 0) }
 }
 
-/** Why the message is here. The glyph carries the tone: accent when your OK would help, faint otherwise. */
-@Composable
-private fun StatusLine(row: ReviewRow) {
-    val tint = when (row.statusTone) {
-        Tone.Neutral -> CcTheme.colors.inkFaint
-        else -> row.statusTone.colors().content
-    }
-    Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
-        Icon(CcIcons.Info, contentDescription = row.status.ifBlank { null }, Modifier.padding(top = Spacing.xxs / 2).size(Sizes.iconSmall), tint = tint)
-        Spacer(Modifier.width(Spacing.sm))
-        Text(row.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+/** [pullStart] for the last action of a row: its label lines up with the card's content on the end side. */
+private fun Modifier.pullEnd(by: androidx.compose.ui.unit.Dp): Modifier = layout { measurable, constraints ->
+    val p = measurable.measure(constraints)
+    layout((p.width - by.roundToPx()).coerceAtLeast(0), p.height) { p.placeRelative(0, 0) }
 }
+
+/** Tallest a message gets on a card before it scrolls in place. */
+private val MessageMaxHeight = 220.dp
 
 /** The original message on a container, the way an SMS reads. Shown on the phone only. */
 @Composable
@@ -344,6 +365,7 @@ private fun MessageText(body: String, modifier: Modifier = Modifier) {
     Text(
         body,
         modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.md)).background(MaterialTheme.colorScheme.surfaceContainer)
+            .heightIn(max = MessageMaxHeight).verticalScroll(rememberScrollState())
             .padding(horizontal = Spacing.lg - Spacing.xxs, vertical = Spacing.md),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurface,
@@ -355,10 +377,10 @@ private fun MessageText(body: String, modifier: Modifier = Modifier) {
 private enum class SheetPhase { Preview, Result }
 
 /**
- * The send sheet (D42, D80). Preview: exactly the scrubbed text that would leave the phone, placeholders highlighted,
- * and the original for comparison; tapping Send is the consent, one tap, no switch. A copy the shared scrub check
- * refuses ([ScrubPreview.unsafe]) cannot be sent at all and says why. While sending, a progress row opens under the
- * preview; the result then swaps in with a confirm or reject haptic.
+ * The send sheet (D42, D80). The copy in readable form, with a word in place of each hidden detail; what else we would
+ * see; exactly the text that would leave the phone, one tap away; and the original for comparison. Tapping "Send copy"
+ * is the consent, one tap, no switch. A copy that could still identify the user ([ScrubPreview.unsafe]) cannot be sent
+ * at all, and says so. While sending, the button shows its spinner; the result then swaps in with a confirm or reject haptic.
  */
 @Composable
 internal fun ScrubPreviewSheet(
@@ -387,70 +409,87 @@ private fun PreviewContent(
     onClose: () -> Unit,
 ) {
     SheetContent(
-        title = if (p.unsafe) "This copy can't be sent" else "Send a scrubbed copy?",
-        supporting = if (p.unsafe) {
-            "Something in it could still identify you."
-        } else {
-            "Teaches the app to read messages like this. Your details are already replaced."
-        },
+        title = if (p.unsafe) "We can't send this one" else "Send this copy?",
+        supporting = p.supporting,
         actions = {
             if (p.unsafe) {
-                PrimaryButton("Keep in review", onClose, Modifier.fillMaxWidth())
+                PrimaryButton("Close", onClose, Modifier.fillMaxWidth())
             } else {
                 PrimaryButton(
-                    if (sending) "Sending…" else "Send scrubbed copy",
+                    if (sending) "Sending…" else "Send copy",
                     onApprove,
                     Modifier.fillMaxWidth(),
                     loading = sending,
                     icon = CcIcons.Send,
                 )
-                SecondaryButton("Don't send", onDecline, Modifier.fillMaxWidth(), enabled = !sending)
+                SecondaryButton("Not now", onDecline, Modifier.fillMaxWidth(), enabled = !sending)
             }
         },
     ) {
-        if (p.unsafe) {
-            Banner(
-                title = "A long number is still visible",
-                body = "Runs of four or more digits, marked in red. Nothing is sent.",
-                tone = Tone.Negative,
-            )
-        }
-        PartLabel("What would be sent", trailing = {
-            StatusChip(p.replacedChip, tone = if (p.unsafe) Tone.Negative else Tone.Accent)
+        PartLabel(if (p.unsafe) "The copy" else "What we'd get", trailing = {
+            if (!p.unsafe) StatusChip(p.replacedChip, tone = Tone.Accent)
         })
-        // The chip says how many were replaced; TalkBack hears the full sentence with the text.
-        CheckedScrubbedText(p.text, ReviewPresenter.digitRun, Modifier.semantics { stateDescription = p.replacedSummary })
+        ReadableCopy(p.parts, Modifier.semantics { stateDescription = p.replacedSummary })
+        if (!p.unsafe) {
+            Text(p.alsoSent, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ExactText(p)
+        }
         Spacer(Modifier.height(Spacing.xs))
-        PartLabel("Original, stays on this phone", icon = CcIcons.Lock)
+        PartLabel("Your message, stays on this phone", icon = CcIcons.Lock)
         Text(
             p.original,
             Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (!p.unsafe) {
-            Spacer(Modifier.height(Spacing.xs))
-            AnimatedReveal(sending) { SendingRow() }
-        }
     }
 }
 
-/** The row that opens under the preview while the copy is on its way. */
+/** The copy as people read it: a tinted word stands where each detail was hidden. Digits that should not be there are red. */
 @Composable
-private fun SendingRow() {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = Sizes.rowTwoLine).clip(RoundedCornerShape(Radii.md))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
-            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Spinner(Modifier.size(Sizes.icon))
-        Spacer(Modifier.width(Spacing.md))
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-            Text("Sending the scrubbed copy", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            Text("Only the text above leaves", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun ReadableCopy(parts: List<CopyPart>, modifier: Modifier = Modifier) {
+    val s = MaterialTheme.colorScheme
+    val hidden = SpanStyle(background = s.primaryContainer, color = s.onPrimaryContainer, fontWeight = FontWeight.Medium)
+    val flagged = SpanStyle(background = s.errorContainer, color = s.onErrorContainer, fontWeight = FontWeight.Medium, textDecoration = TextDecoration.Underline)
+    val text = remember(parts, hidden, flagged) {
+        buildAnnotatedString {
+            parts.forEach { part ->
+                if (part.hidden) {
+                    // No-break spaces pad the tint and keep a two-word label on one line.
+                    withStyle(hidden) { append("\u00A0" + part.text.replace(' ', '\u00A0') + "\u00A0") }
+                    return@forEach
+                }
+                var i = 0
+                ReviewPresenter.digitRun.findAll(part.text).forEach { m ->
+                    append(part.text.substring(i, m.range.first))
+                    withStyle(flagged) { append(m.value) }
+                    i = m.range.last + 1
+                }
+                append(part.text.substring(i))
+            }
         }
+    }
+    Text(
+        text,
+        modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.md)).background(s.surfaceContainer).padding(Spacing.lg),
+        style = MaterialTheme.typography.bodyMedium,
+        color = s.onSurface,
+    )
+}
+
+/** Exactly the text that would be sent, character for character and selectable, one tap away (D42). */
+@Composable
+private fun ExactText(p: ScrubPreview) {
+    var open by rememberSaveable(p.id.value) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        DisclosureRow(
+            label = "See the exact text",
+            expanded = open,
+            onToggle = { open = !open },
+            expandLabel = "Show the exact text",
+            collapseLabel = "Hide the exact text",
+        )
+        AnimatedReveal(open) { CheckedScrubbedText(p.text, ReviewPresenter.digitRun) }
     }
 }
 
@@ -461,14 +500,14 @@ private fun PartLabel(text: String, icon: androidx.compose.ui.graphics.vector.Im
             Icon(icon, contentDescription = null, Modifier.size(Sizes.iconSmall), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(Spacing.sm))
         }
-        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        Text(text, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
         trailing?.let { Spacer(Modifier.width(Spacing.sm)); it() }
     }
 }
 
 /**
  * After an approved send: a glyph that pops in, what happened in plain words, and one way out. A confirm haptic when
- * the copy reached the server, a reject haptic when it did not.
+ * an answer came back, a reject haptic when none did.
  */
 @Composable
 private fun ResultContent(outcome: SendOutcome, onClose: () -> Unit) {
@@ -482,7 +521,8 @@ private fun ResultContent(outcome: SendOutcome, onClose: () -> Unit) {
         else -> CcIcons.Info
     }
     Column(
-        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
+        Modifier.fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = Spacing.xl).padding(top = Spacing.lg, bottom = Spacing.lg),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -501,19 +541,14 @@ private fun ResultContent(outcome: SendOutcome, onClose: () -> Unit) {
     }
 }
 
-/** Loading: the hero and two review cards, shaped like the real ones so nothing jumps. */
+/** Loading: the note and two message cards, shaped like the real ones so nothing jumps. */
 @Composable
 internal fun ReviewSkeleton(modifier: Modifier = Modifier) {
     Column(
-        modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading" },
+        modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading your messages" },
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         Column(Modifier.gutter().padding(top = Spacing.xs, bottom = Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Box(Modifier.size(width = 40.dp, height = 44.dp).skeleton(RoundedCornerShape(Radii.sm)))
-                Spacer(Modifier.width(Spacing.md))
-                SkeletonLine(0.45f, Modifier.padding(bottom = Spacing.sm), height = 16.dp)
-            }
             SkeletonLine(0.8f, height = 12.dp)
         }
         SkeletonLine(0.3f, Modifier.gutter().padding(top = Spacing.lg, bottom = Spacing.xs), height = 12.dp)
@@ -557,13 +592,13 @@ private fun ReviewLightPreview() {
     }
 }
 
-@Preview(name = "Scrub sheet", widthDp = 360, heightDp = 900)
+@Preview(name = "Send sheet", widthDp = 360, heightDp = 900)
 @Composable
 private fun ReviewSheetPreview() {
     PreviewSurface(darkTheme = true) {
         val row = ReviewPresenter.build(FakeData.review, FakeData.TODAY).first()
         SheetPreview {
-            ScrubPreviewSheet(ScrubPreview(row.id, row.body, ReviewFakeData.SCRUBBED, 5, unsafe = false), sending = false, onApprove = {}, onDecline = {})
+            ScrubPreviewSheet(ScrubPreview(row.id, row.body, ReviewFakeData.SCRUBBED, 5, unsafe = false, senderName = row.senderName), sending = false, onApprove = {}, onDecline = {})
         }
     }
 }

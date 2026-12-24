@@ -117,7 +117,7 @@ fun SplitLegendRow(
             .heightIn(min = Sizes.touch),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Canvas(Modifier.size(10.dp)) { drawRoundRect(color, cornerRadius = CornerRadius(3.dp.toPx())) }
+        Canvas(Modifier.size(10.dp)) { drawRoundRect(color, cornerRadius = CornerRadius(Radii.xs.toPx())) }
         Spacer(Modifier.width(Spacing.md))
         Text(
             label,
@@ -134,7 +134,7 @@ fun SplitLegendRow(
         MoneyText(amount, style = CcTheme.numbers.row)
         if (onClick != null) {
             Spacer(Modifier.width(Spacing.xs))
-            Icon(CcIcons.ChevronRight, contentDescription = null, Modifier.size(16.dp), tint = CcTheme.colors.inkFaint)
+            Icon(CcIcons.ChevronRight, contentDescription = null, Modifier.size(Sizes.chevron), tint = CcTheme.colors.inkFaint)
         }
     }
 }
@@ -147,7 +147,7 @@ fun SplitLegendRow(
 @Composable
 fun GroupLabel(label: String, modifier: Modifier = Modifier, trailing: String? = null, trailingCredit: Boolean = false) {
     Row(
-        modifier.fillMaxWidth().heightIn(min = 36.dp).padding(start = Spacing.gutter + Spacing.lg, end = Spacing.gutter + Spacing.lg, top = Spacing.md)
+        modifier.fillMaxWidth().heightIn(min = 36.dp).padding(start = Spacing.gutter + Spacing.lg, end = Spacing.gutter + Spacing.lg, top = Spacing.md, bottom = Spacing.sm)
             .semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,

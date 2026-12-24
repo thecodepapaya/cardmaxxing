@@ -12,6 +12,8 @@ import dev.thecodepapaya.cardmaxxing.ui.design.SheetPreview
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.ReviewFakeData
 import dev.thecodepapaya.cardmaxxing.ui.source.UploadResult
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -29,15 +31,15 @@ import org.robolectric.annotation.GraphicsMode
 class ReviewScreenScreenshotTest : ScreenshotTest() {
     private val full = ReviewPresenter.build(ReviewFakeData.queue, FakeData.TODAY)
     private val short = ReviewPresenter.build(FakeData.review, FakeData.TODAY)
-    private val safe = ScrubPreview(short[0].id, short[0].body, ReviewFakeData.SCRUBBED, 5, unsafe = false)
+    private val safe = ScrubPreview(short[0].id, short[0].body, ReviewFakeData.SCRUBBED, 5, unsafe = false, senderName = short[0].senderName)
 
-    /** The whole queue on one tall page, so every card can be checked. */
+    /** Every message on one tall page, so every card can be checked. */
     @Config(qualifiers = "w360dp-h1900dp-xhdpi")
     @Test fun populated() = captureVariants("review_populated", heightDp = 1900) {
         ReviewScreen(ReviewUiState(loading = false, items = full), onBack = {})
     }
 
-    /** The first screenful, with a scrub being prepared on the first card. */
+    /** The first screenful, with a copy being prepared for the first card. */
     @Test fun populatedFold() = captureVariants("review_fold") {
         ReviewScreen(ReviewUiState(loading = false, items = full, preparingId = RawSmsId("r1")), onBack = {})
     }
@@ -54,6 +56,15 @@ class ReviewScreenScreenshotTest : ScreenshotTest() {
     @Config(qualifiers = "w360dp-h1000dp-xhdpi")
     @Test fun sheetSending() = captureVariants("review_sheet_sending", heightDp = 1000) { SheetOver(safe, sending = true) }
 
+    /** "See the exact text" opening: the text that is sent, character for character. */
+    @Config(qualifiers = "w360dp-h1000dp-xhdpi")
+    @Test fun exactTextFilmstrip() = captureFilmstrip(
+        "review_exact_text",
+        frames = listOf(0L, 100L, 250L, 400L, 700L),
+        heightDp = 1000,
+        action = { composeRule.onNodeWithText("See the exact text").performClick() },
+    ) { SheetOver(safe) }
+
     @Test fun sheetSent() = captureVariants("review_sheet_sent") { SheetOver(safe, outcome = ReviewPresenter.outcome(UploadResult.PARSED)) }
 
     @Test fun sheetFailed() = captureVariants("review_sheet_failed") {
@@ -68,7 +79,7 @@ class ReviewScreenScreenshotTest : ScreenshotTest() {
 
     // ----- Filmstrips ---------------------------------------------------------------------------------------------
 
-    /** Dismissing the middle card: it fades out quickly, the hero counts down and the cards below close up on a spring. */
+    /** Skipping the middle card: it fades out quickly and the cards below close up on a spring. */
     @Test fun dismissFilmstrip() {
         var items by mutableStateOf(full)
         captureFilmstrip(
@@ -92,7 +103,7 @@ class ReviewScreenScreenshotTest : ScreenshotTest() {
         }
     }
 
-    /** Send: a progress row opens under the preview, then the result swaps in and its glyph pops. */
+    /** Send: the button shows its spinner, then the result swaps in and its glyph pops. */
     @Config(qualifiers = "w360dp-h1000dp-xhdpi")
     @Test fun sendFilmstrip() {
         var sending by mutableStateOf(false)
@@ -108,7 +119,7 @@ class ReviewScreenScreenshotTest : ScreenshotTest() {
         }
     }
 
-    /** The scrub sheet open over the queue, drawn in place (a modal sheet's own window is not captured). */
+    /** The send sheet open over the messages, drawn in place (a modal sheet's own window is not captured). */
     @Composable
     private fun SheetOver(p: ScrubPreview, sending: Boolean = false, outcome: SendOutcome? = null) {
         SheetPreview(behind = { ReviewScreen(ReviewUiState(loading = false, items = short), onBack = {}) }) {

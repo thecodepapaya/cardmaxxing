@@ -17,8 +17,8 @@ import androidx.compose.ui.unit.Constraints
 
 /**
  * One line that names a card in text (ui-design.md "Card names"): the [name] part ellipsizes when the line is short
- * of room, the [digits] ("x7720") after it never do, so a long account name at font scale 1.3 reads "Meridian bank
- * ac… x7720", not "Meridian bank account x7…". The presenter supplies the two parts separately, so nothing is split
+ * of room, the [digits] ("ending 7720") after it never do, so a long account name at font scale 1.3 reads "Meridian bank
+ * acc… ending 7720", not "Meridian bank account end…". The presenter supplies the two parts separately, so nothing is split
  * while drawing. [name] may be annotated (a category before the card, in its own colour). Empty [digits] draws
  * [name] alone.
  */
@@ -48,10 +48,11 @@ fun NameWithDigits(
 ) = NameWithDigits(AnnotatedString(name), digits, modifier, style, color, color)
 
 /**
- * "[lead] · [name] [digits]" on one line while it fits (Spend's "Travel · Harbor Credit x7720"). When it does not
+ * "[lead] · [name] [digits]" on one line while it fits (Spend's "Travel · Harbor Credit ending 7720"). When it does not
  * (font scale 1.3, long names) the [lead] keeps the first line and the card moves whole to a second line, so the name
  * gets the full width instead of shrinking to "Harb…"; only if even that line is too short does the name ellipsize,
- * and [digits] never do. [lead] in [leadColor], the card in [color].
+ * and [digits] never do. A name that would lose more than a fifth of itself keeps the second line and the digits
+ * take a third. [lead] in [leadColor], the card in [color].
  */
 @Composable
 fun LeadNameDigits(
@@ -98,11 +99,20 @@ fun LeadNameDigits(
             }
         } else {
             val leadP = leadM.measure(Constraints(maxWidth = max))
-            val nameP = if (name.isNotEmpty()) nameM.measure(Constraints(maxWidth = (max - digitsW).coerceAtLeast(0))) else null
-            val line2 = maxOf(nameP?.height ?: 0, digitsP?.height ?: 0)
-            val w = maxOf(leadP.width, (nameP?.width ?: 0) + digitsW)
-            layout(minOf(w, max).coerceAtLeast(c.minWidth), (leadP.height + line2).coerceAtLeast(c.minHeight)) {
+            val stacked = digitsP != null && minOf(nameW, max) * MIN_NAME_SHOWN > max - digitsW
+            val nameMax = if (stacked) max else max - digitsW
+            val nameP = if (name.isNotEmpty()) nameM.measure(Constraints(maxWidth = nameMax.coerceAtLeast(0))) else null
+            val nameH = nameP?.height ?: 0
+            val digitsH = digitsP?.height ?: 0
+            val cardH = if (stacked) nameH + digitsH else maxOf(nameH, digitsH)
+            val cardW = if (stacked) maxOf(nameP?.width ?: 0, digitsP?.width ?: 0) else (nameP?.width ?: 0) + digitsW
+            layout(minOf(maxOf(leadP.width, cardW), max).coerceAtLeast(c.minWidth), (leadP.height + cardH).coerceAtLeast(c.minHeight)) {
                 leadP.placeRelative(0, 0)
+                if (stacked) {
+                    nameP?.placeRelative(0, leadP.height)
+                    digitsP?.placeRelative(0, leadP.height + nameH)
+                    return@layout
+                }
                 var x = 0
                 nameP?.let { it.placeRelative(x, leadP.height); x += it.width + gap }
                 digitsP?.placeRelative(x, leadP.height)
@@ -110,5 +120,8 @@ fun LeadNameDigits(
         }
     }
 }
+
+/** The part of a name that must stay readable beside its digits; with less room the digits move to a line of their own. */
+private const val MIN_NAME_SHOWN = 0.8f
 
 private const val LEAD_SEPARATOR = " · "

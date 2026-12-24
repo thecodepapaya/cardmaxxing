@@ -81,7 +81,7 @@ private fun DrawScope.drawMarks(l: TextLayoutResult, marks: List<IntRange>, p: F
     val total = (marks.size - 1) * MARK_STAGGER + 1f
     val padX = 3.dp.toPx()
     val insetY = 1.dp.toPx()
-    val radius = CornerRadius(6.dp.toPx())
+    val radius = CornerRadius(Radii.sm.toPx())
     marks.forEachIndexed { i, range ->
         val local = (p * total - i * MARK_STAGGER).coerceIn(0f, 1f)
         if (local <= 0f) return@forEachIndexed

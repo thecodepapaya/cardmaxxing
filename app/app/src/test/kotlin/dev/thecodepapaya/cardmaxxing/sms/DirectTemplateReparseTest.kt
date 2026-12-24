@@ -42,7 +42,7 @@ class DirectTemplateReparseTest {
     private val backend = FakeBackend()
     private val raws = MemoryRawSmsStore()
     private val templates = MemoryTemplateRepository(listOf(spendTemplate()))
-    private val consent = GatedConsent { _, _, _ -> ConsentDecision.ASK_LATER }
+    private val consent = GatedConsent { _, _, _, _ -> ConsentDecision.ASK_LATER }
     private val engine = DefaultTemplateEngine()
     private val scrubber = RuleScrubber()
     private val derived = DerivedViewsRefresher(MemoryDerivedStore(), DefaultUpiDeduplicator(), DefaultBalanceTracker())
@@ -81,7 +81,7 @@ class DirectTemplateReparseTest {
         assertTrue(reparseRequests.isEmpty())
 
         // The user approves the first message's preview; the backend writes a template and it passes the local test.
-        val approved = ingestion.retryWithConsent(first.rawSmsId) as ParseOutcome.Parsed
+        val approved = (ingestion.retryWithConsent(first.rawSmsId, scrubber.scrub(engine.canonicalText(UNMATCHED_BODY)).scrubbedText) as ConsentRetry.Ran).outcome as ParseOutcome.Parsed
         assertEquals(ParsedBy.BACKEND_TEMPLATE, approved.by)
         assertEquals(listOf(generatedTemplate().id), reparseRequests)
 

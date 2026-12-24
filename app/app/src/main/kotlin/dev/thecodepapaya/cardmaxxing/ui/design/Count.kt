@@ -34,7 +34,7 @@ fun AnimatedCount(
     val c = if (color.isSpecified) color else LocalContentColor.current
     val value = remember(text) { if (Plain.matches(text)) text.replace(",", "").toLongOrNull() else null }
     if (LocalReduceMotion.current || value == null) {
-        Text(text, modifier.clearAndSetSemantics { contentDescription = spoken }, style = style, color = c, maxLines = 1, softWrap = false)
+        Text(text, modifier.clearAndSetSemantics { contentDescription = spoken }.shrinkToFitWidth(), style = style, color = c, maxLines = 1, softWrap = false)
         return
     }
     val grouped = text.contains(',')

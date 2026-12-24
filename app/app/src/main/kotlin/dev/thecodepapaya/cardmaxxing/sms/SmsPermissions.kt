@@ -33,10 +33,6 @@ enum class SmsPermissionState {
 object SmsPermissions {
     val REQUIRED: Array<String> = arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)
 
-    /** Required permissions plus the optional notification permission where the platform has it. */
-    fun toRequest(): Array<String> =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) REQUIRED + Manifest.permission.POST_NOTIFICATIONS else REQUIRED
-
     fun isGranted(context: Context, permission: String): Boolean =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 

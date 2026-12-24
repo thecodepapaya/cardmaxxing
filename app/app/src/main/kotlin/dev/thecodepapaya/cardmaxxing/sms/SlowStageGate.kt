@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
+import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
@@ -34,25 +35,29 @@ class GatedLlm(private val inner: OnDeviceLlm?) : OnDeviceLlm {
 
 /**
  * Upload consent (D42) with two additions:
- * - a scrubbed text the user approved on the review screen is allowed once ([approve]); the approval is for that
- *   exact text, so a different scrub of the message is not covered;
+ * - one message whose scrubbed text the user approved on the review screen may be sent once ([approve]). The approval
+ *   is for that message and that exact text: another message with the same scrub is not covered, and when the approved
+ *   message would now send anything else the answer is ASK_LATER, whatever [inner] would say;
  * - while slow stages are deferred nothing is uploaded (ASK_LATER), whatever [inner] would say.
  * Otherwise [inner] decides.
  */
 class GatedConsent(private val inner: UploadConsent) : UploadConsent {
-    private val approved: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** The approved text by message. Shared by the receiver, the batch worker and the review screen. */
+    private val approved = ConcurrentHashMap<RawSmsId, String>()
 
-    fun approve(scrubbedText: String) {
-        approved += scrubbedText
+    fun approve(id: RawSmsId, scrubbedText: String) {
+        approved[id] = scrubbedText
     }
 
-    fun revoke(scrubbedText: String) {
-        approved -= scrubbedText
+    fun revoke(id: RawSmsId) {
+        approved.remove(id)
     }
 
-    override suspend fun decide(preview: ScrubResult, senderKey: String, mode: ParseMode): ConsentDecision = when {
-        mode != ParseMode.REPARSE && approved.remove(preview.scrubbedText) -> ConsentDecision.ALLOW
+    override suspend fun decide(id: RawSmsId, preview: ScrubResult, senderKey: String, mode: ParseMode): ConsentDecision = when {
+        // remove(key, value) is atomic, so one approval allows one send however many runs ask at once.
+        mode != ParseMode.REPARSE && approved.remove(id, preview.scrubbedText) -> ConsentDecision.ALLOW
+        mode != ParseMode.REPARSE && approved.containsKey(id) -> ConsentDecision.ASK_LATER
         slowStagesDeferred() -> ConsentDecision.ASK_LATER
-        else -> inner.decide(preview, senderKey, mode)
+        else -> inner.decide(id, preview, senderKey, mode)
     }
 }

@@ -47,19 +47,19 @@ class SettingsScreenshotTest : ScreenshotTest() {
     @Test fun loading() = captureVariants("settings_loading") { SettingsScreen(s.loading) }
 
     @Config(qualifiers = TALL)
-    @Test fun basic() = captureVariants("settings_basic", heightDp = 1700) { SettingsScreen(s.basic) }
+    @Test fun basic() = captureVariants("settings_basic", heightDp = 2200) { SettingsScreen(s.basic) }
 
     @Config(qualifiers = TALL)
-    @Test fun advanced() = captureVariants("settings_advanced", heightDp = 2150) { SettingsScreen(s.advanced) }
+    @Test fun advanced() = captureVariants("settings_advanced", heightDp = 2400) { SettingsScreen(s.advanced) }
 
     @Config(qualifiers = TALL)
-    @Test fun firstRun() = captureVariants("settings_first_run", heightDp = 2150) { SettingsScreen(s.firstRun) }
+    @Test fun firstRun() = captureVariants("settings_first_run", heightDp = 2400) { SettingsScreen(s.firstRun) }
 
     @Config(qualifiers = TALL)
-    @Test fun failed() = captureVariants("settings_failed", heightDp = 1700) { SettingsScreen(s.failed) }
+    @Test fun failed() = captureVariants("settings_failed", heightDp = 2200) { SettingsScreen(s.failed) }
 
     @Config(qualifiers = TALL)
-    @Test fun checking() = captureVariants("settings_checking", heightDp = 2150) { SettingsScreen(s.checking) }
+    @Test fun checking() = captureVariants("settings_checking", heightDp = 2400) { SettingsScreen(s.checking) }
 
     @Test fun overrideSheet() = captureVariants("settings_sheet", heightDp = 520) { Sheet(s.estimatedCycle) }
 
@@ -73,25 +73,26 @@ class SettingsScreenshotTest : ScreenshotTest() {
 
     // ----- Filmstrips ------------------------------------------------------------------------------------------------
 
-    /** Opening Diagnostics: the section springs open, its blocks rise in, the confidence bars fill. */
-    @Config(qualifiers = "w360dp-h1700dp-xhdpi")
+    /** Opening Diagnostics (debug builds): the section springs open, its blocks rise in, the confidence bars fill. */
+    @Config(qualifiers = TALL)
     @Test fun advancedRevealStrip() {
-        var state by mutableStateOf(s.basic)
+        var state by mutableStateOf(s.basic.copy(showDiagnostics = true))
         captureFilmstrip(
             "settings_advanced_reveal",
             frames = listOf(0L, 80L, 160L, 250L, 400L, 700L, 1000L),
-            heightDp = 1700,
+            heightDp = 2400,
             action = { composeRule.onNodeWithText("Diagnostics").performClick() },
         ) { SettingsScreen(state, onAdvanced = { state = state.copy(showAdvanced = it) }) }
     }
 
     /** Check for updates finishing: the status cross-fades from checking to up to date and the spinner gives way. */
+    @Config(qualifiers = TALL)
     @Test fun syncResultStrip() {
         var state by mutableStateOf(s.basic.copy(sync = s.checking.sync))
         captureFilmstrip(
             "settings_sync_result",
             frames = listOf(0L, 50L, 100L, 150L, 250L, 400L),
-            heightDp = 800,
+            heightDp = 2200,
             action = { state = s.basic },
         ) { SettingsScreen(state) }
     }
@@ -134,4 +135,4 @@ This license is copied below, and is also available with a FAQ at:
 http://scripts.sil.org/OFL"""
 
 /** A tall window, so the long advanced states render in one image. */
-private const val TALL = "w360dp-h2150dp-xhdpi"
+private const val TALL = "w360dp-h2400dp-xhdpi"
