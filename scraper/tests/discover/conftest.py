@@ -134,8 +134,13 @@ class World:
             self.next_night()
         self.llm.replies = list(replies)
         self.llm.calls.clear()
+        stage = {
+            k: settings.pop(k)
+            for k in ("now", "clock", "deadline", "max_chunk_chars")
+            if k in settings
+        }
         cfg = Settings(**{**SETTINGS.__dict__, **settings})
-        result = discover_products(self.conn, self.run, llm=self.llm, settings=cfg)
+        result = discover_products(self.conn, self.run, llm=self.llm, settings=cfg, **stage)
         assert self.conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
         return result
 

@@ -359,6 +359,46 @@ def test_a_night_with_only_candidates_builds_nothing(known, signing_key) -> None
     )
 
 
+def decide_sender(c, sender: str, status: str, kind: str, old: str, *, ledger: bool = True) -> None:
+    """What the review page does on /senders for one sender."""
+    c.execute("UPDATE senders SET status = %s WHERE id = %s", (status, sender))
+    if ledger:
+        c.execute(
+            "INSERT INTO change_ledger (night, change_kind, reason, entity_type, entity_id, field,"
+            " old_value, new_value) VALUES (%s, %s, 'owner_review', 'sender', %s, 'status', %s, %s)",
+            (NIGHT2, kind, sender, Jsonb(old), Jsonb(status)),
+        )
+    c.commit()
+
+
+@db
+@pytest.mark.parametrize("ledger", [True, False], ids=["review-page", "seed-file"])
+def test_retiring_and_restoring_a_sender_reaches_the_phones(known, signing_key, ledger) -> None:
+    first_snapshot(known, signing_key)
+    c = known.conn
+    decide_sender(c, "TDWTRB", "retired", "owner_rejected", "active", ledger=ledger)
+    result = build_snapshot(
+        c, known.next_run(NIGHT2), signing_key=signing_key, now=NOW2, key_id=KEY_ID
+    )
+    assert result is not None and result.version == 2
+    doc = stored(known, 2)[2]
+    assert "TDWTRB" not in {s["key"] for s in doc["senders"]}
+    [entry] = doc["changelog"]
+    assert (entry["op"], entry["entity"], entry["id"]) == ("remove", "sender", "TDWTRB")
+    assert entry["reason"] == ("review_approved" if ledger else "source_changed")
+    assert released_app_problems(doc) == []
+
+    decide_sender(c, "TDWTRB", "active", "owner_confirmed", "retired", ledger=ledger)
+    result = build_snapshot(
+        c, known.next_run(NIGHT2), signing_key=signing_key, now=NOW2, key_id=KEY_ID
+    )
+    assert result is not None and result.version == 3
+    doc = stored(known, 3)[2]
+    [entry] = doc["changelog"]
+    assert (entry["op"], entry["entity"], entry["id"]) == ("add", "sender", "TDWTRB")
+    assert released_app_problems(doc) == []
+
+
 @db
 def test_owner_review_rows_on_cards_that_are_not_listed_change_nothing(known, signing_key) -> None:
     """The review page writes owner_review ledger rows for candidates too (edit, fold into

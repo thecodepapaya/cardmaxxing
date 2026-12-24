@@ -9,8 +9,9 @@ Fetch stores every raw document, PDF or HTML, exactly as served under the sha256
 Fetch is polite and bounded (server-interfaces.md 4.4):
 
 - `robots.txt` is fetched once per host and night and obeyed for our user agent and `*`. A disallowed URL is not requested; its source becomes inactive with `fetch_state = 'disallowed'`. A robots.txt that cannot be fetched holds that host back for the night; a 404 means allowed.
-- Budgets: `FETCH_HOST_DELAY_S` between two requests to one host, at most `FETCH_MAX_PER_HOST` requests to a host and `FETCH_MAX_REQUESTS` in all per night. What does not fit stays due; sources are taken by `priority`, then oldest first.
-- A 403, 429, time-out or connection error is not retried. After 3 in a row the source waits 7 days; after 6 it is `blocked` and inactive until the owner turns it on again. One user agent, no proxies.
+- Budgets: `FETCH_HOST_DELAY_S` between two requests to one host, at most `FETCH_MAX_PER_HOST` requests to a host and `FETCH_MAX_REQUESTS` in all per night, and at most `FETCH_MAX_STORE_MB` of new documents. What does not fit stays due; sources are taken by `priority`, then fewest failures, then oldest first, with every fourth place for the one due longest. At `DATABASE_MAX_MB` fetch and discover do nothing and the run is `partial`.
+- A 403, 429, time-out or connection error is not retried. After 3 failed nights in a row, whatever the failure, the source waits 7 days; after 6 it is `blocked` and inactive until the owner turns it on again (deploy/README.md). One user agent, no proxies.
+- A redirect is followed only on the source's own host or the issuer's `domains`, never to a private address or an unusual port. A page may be 5 MB and a PDF 20 MB.
 - A page with under 200 characters of text is a script shell: `fetch_state = 'needs_render'`, never sent to the model.
 - HTML whose normalised text did not change is not stored again; PDFs are unchanged only when their bytes are.
 
@@ -23,7 +24,7 @@ Fetch is polite and bounded (server-interfaces.md 4.4):
 - Code decides whether an item is a card the issuer already has (same link, or same name or alias after folding). Only a clean miss mints an id, `<issuer>-<name>-<credit|debit>`, as a `candidate` row with a staged `identity` fact. A near match is minted too, flagged `possible_duplicate_product`.
 - Candidates reach a snapshot only after the owner confirms them on the review page (`/discovered`) and publish lists them.
 - Without a model: a card's own page becomes a source, links on it to terms, fees and benefits become sources (at most `DISCOVER_MAX_SOURCES_PER_PRODUCT` a card, never a URL that is already a source), and a candidate's missing network is read from its own page when the page names exactly one.
-- `DISCOVER_MAX_CALLS` and `LLM_MAX_COST_USD` bound it; what is left is read on a later night and the run is `partial`. A model failure never fails the run from here.
+- `DISCOVER_MAX_CALLS`, `LLM_MAX_COST_USD` and its share of the run's time bound it; what is left is read on a later night and the run is `partial`. A page that fails goes behind the others, and after 3 failures in a row waits 7 days. A model failure never fails the run from here.
 
 ## Layout
 
@@ -33,6 +34,7 @@ Fetch is polite and bounded (server-interfaces.md 4.4):
 | `scraper/core/db.py` | `connect`, `require_schema`, `transaction`, typed `fetch_all` / `fetch_one` / `select_rows` |
 | `scraper/core/models.py` | Pipeline types (`Run`, `ChangedDocument`, stage results) and one `*Row` dataclass per table |
 | `scraper/core/runs.py` | `start_run`, `finish_run`, `night_of` (Asia/Kolkata) |
+| `scraper/core/deadline.py`, `order.py` | How the stages share the run's time; the work order's share for what waited longest |
 | `scraper/core/llm.py` | `LLMClient` protocol, `OpenRouterClient` (JSON-schema structured output, retries) |
 | `scraper/core/fakes.py` | `FakeLLMClient` for tests |
 | `scraper/core/keys.py` | Ed25519 key loading and generation |
@@ -53,7 +55,7 @@ uv run scraper keygen --key-id prod-2027-01
 uv run python -m scraper --help   # same CLI
 ```
 
-`run` does fetch, discover, extract, reconcile, publish, lounges, snapshot, in that order, inside one `pipeline_runs` row for the night. It stops at the first failing stage and records the run as failed. When discover or extract gets through only some of its work, the later stages still run and the run is recorded as `partial`. `LLM_MAX_COST_USD` is one cap over discover and extract: extract is told what discover spent tonight, also when the two are run as single stages. A single-stage command reuses tonight's row and merges its stats in. Exit codes: 0 success, 1 a stage failed, 2 bad configuration, 3 partial.
+`run` does fetch, discover, extract, reconcile, publish, lounges, snapshot, in that order, inside one `pipeline_runs` row for the night. It stops at the first failing stage and records the run as failed. Fetch, discover and extract share `RUN_TIME_LIMIT_S` (`scraper/core/deadline.py`) and stop 30 minutes before it, so the later stages always have time. When discover or extract gets through only some of its work, the later stages still run and the run is recorded as `partial`. `LLM_MAX_COST_USD` is one cap over discover and extract: extract is told what discover spent tonight, also when the two are run as single stages. A single-stage command reuses tonight's row and merges its stats in. Exit codes: 0 success, 1 a stage failed, 2 bad configuration, 3 partial.
 
 Extract keeps its state per document in `document_extractions` (migration `0004`), so documents left over by a failed or partial run are taken up by the next one without being fetched again. A document that failed 3 times is left alone until its content changes. `scraper requeue --source ID` makes a source's current document pending again, whether it failed or succeeded; the next `run` or `extract` then pays for that document only (one model call per 24,000 characters or so). Nothing is ever requeued automatically. A listing page (`role = 'index'`) is discover's and cannot be requeued. A card's own page (`role = 'product'`) waits, without using an attempt, until the card is `listed`; it is extracted on the first run after that. On the VM, from `/opt/cardmaxxing`: `docker compose --profile jobs run --rm scraper requeue --source ID --dry-run`.
 
@@ -81,10 +83,13 @@ The rules are in server-interfaces.md 4.4.
 | `FETCH_MAX_REQUESTS` | HTTP requests a night, robots.txt included | `800` |
 | `FETCH_MAX_PER_HOST` | HTTP requests a night to one host | `60` |
 | `FETCH_HOST_DELAY_S` | seconds between two requests to one host | `5` |
+| `FETCH_MAX_STORE_MB` | MB of new documents stored a night | `100` |
+| `DATABASE_MAX_MB` | database size at which fetch and discover add nothing more | `800` |
 | `DISCOVER_MAX_CALLS` | model calls a night for listing pages | `30` |
-| `DISCOVER_MAX_SOURCES_PER_PRODUCT` | sources discover may add for one card | `12` |
+| `DISCOVER_MAX_SOURCES_PER_PRODUCT` | sources discover may add for one card | `6` |
 | `EXTRACT_MAX_CALLS` | model calls a night for extract | `150` |
 | `LLM_MAX_COST_USD` | model cost a night, discover and extract together | `2.00` |
+| `RUN_TIME_LIMIT_S` | seconds a run may take; `0` for no limit. `nightly.sh` sets it from `NIGHTLY_TIMEOUT` | `10800` |
 | `LOG_LEVEL` | | `info` |
 
 ## Tests and lint

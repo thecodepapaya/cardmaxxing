@@ -5,7 +5,9 @@ package review
 // Template generation records a sender header it has never seen as a `senders`
 // row with status `unverified` and no issuer. Here the owner assigns it to an
 // issuer, which makes it `active` and puts it in the next snapshot, or retires
-// it, after which no template request for it is accepted.
+// it, after which no template request for it is accepted. A retired sender can
+// be restored. Every change writes an `owner_review` ledger row, entity type
+// `sender`, field `status`.
 
 import (
 	"context"
@@ -15,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5"
 )
 
 var senderKinds = []string{"transactional", "service", "promotional"}
@@ -25,7 +27,10 @@ type unverifiedSender struct {
 	CreatedAt             time.Time
 	Requests              int
 	LastRequest           *time.Time
-	Templates             []string
+	Templates             []string // candidates that name it
+	// Others were returned for its messages but do not name it: an unverified
+	// sender never widens a template the owner has decided on.
+	Others []string
 }
 
 type registrySender struct {
@@ -45,7 +50,9 @@ func (s *server) senders(r *http.Request) (string, any, error) {
 SELECT s.id, s.display_name, s.kind, s.created_at,
        (SELECT count(*) FROM template_generation_requests g WHERE g.sender_id = s.id),
        (SELECT max(g.created_at) FROM template_generation_requests g WHERE g.sender_id = s.id),
-       ARRAY(SELECT t.id FROM sms_templates t WHERE s.id = ANY(t.senders) AND t.status = 'candidate' ORDER BY t.id)
+       ARRAY(SELECT t.id FROM sms_templates t WHERE s.id = ANY(t.senders) AND t.status = 'candidate' ORDER BY t.id),
+       ARRAY(SELECT DISTINCT t.id FROM template_generation_requests g JOIN sms_templates t ON t.id = g.template_id
+             WHERE g.sender_id = s.id AND t.status = 'active' AND NOT s.id = ANY(t.senders) ORDER BY t.id)
 FROM senders s WHERE s.status = 'unverified'
 ORDER BY 5 DESC, s.created_at, s.id LIMIT 500`)
 	if err != nil {
@@ -54,7 +61,7 @@ ORDER BY 5 DESC, s.created_at, s.id LIMIT 500`)
 	var waiting []unverifiedSender
 	for rows.Next() {
 		var u unverifiedSender
-		if err := rows.Scan(&u.ID, &u.DisplayName, &u.Kind, &u.CreatedAt, &u.Requests, &u.LastRequest, &u.Templates); err != nil {
+		if err := rows.Scan(&u.ID, &u.DisplayName, &u.Kind, &u.CreatedAt, &u.Requests, &u.LastRequest, &u.Templates, &u.Others); err != nil {
 			rows.Close()
 			return "", nil, err
 		}
@@ -145,77 +152,175 @@ func (s *server) assignSender(r *http.Request) (string, error) {
 	if len([]rune(display)) > 80 {
 		return "", badRequest("display name is longer than 80 characters")
 	}
+	var issuerName string
+	err := s.db.QueryRow(r.Context(), `SELECT name FROM issuers WHERE id = $1`, issuer).Scan(&issuerName)
+	unknownIssuer := noRows(err)
+	if err != nil && !unknownIssuer {
+		return "", err
+	}
+	return s.changeSender(r, id, func(cur senderRow) (senderRow, string, error) {
+		if unknownIssuer {
+			return cur, "", badRequest("unknown issuer")
+		}
+		neu := senderRow{IssuerID: &issuer, Kind: kind, Display: display, Status: "active"}
+		if neu.Kind == "" {
+			neu.Kind = cur.Kind
+		}
+		if neu.Display == "" {
+			// A row nobody assigned carries its own id as the name; the issuer's name is the better default.
+			neu.Display = cur.Display
+			if cur.IssuerID == nil && cur.Display == id {
+				neu.Display = issuerName
+			}
+		}
+		if cur.Status == "active" && cur.IssuerID != nil && *cur.IssuerID == issuer &&
+			cur.Kind == neu.Kind && cur.Display == neu.Display {
+			return cur, "", nil
+		}
+		return neu, "sender_assigned", nil
+	})
+}
+
+// retireSender refuses a sender: template generation accepts no request for it
+// any more, and the next snapshot leaves it out. Retiring an active sender drops
+// a bank's messages on every phone, so the form must confirm it.
+func (s *server) retireSender(r *http.Request) (string, error) {
+	id := r.PathValue("id")
+	return s.changeSender(r, id, func(cur senderRow) (senderRow, string, error) {
+		if cur.Status == "retired" {
+			return cur, "", nil
+		}
+		if cur.Status == "active" && r.PostFormValue("confirm") == "" {
+			return cur, "", badRequest("%s is active: tick the box to confirm that phones should stop knowing it", id)
+		}
+		cur.Status = "retired"
+		return cur, "sender_retired", nil
+	})
+}
+
+// restoreSender undoes a retirement: a sender with an issuer is active again, one
+// without waits as unverified.
+func (s *server) restoreSender(r *http.Request) (string, error) {
+	return s.changeSender(r, r.PathValue("id"), func(cur senderRow) (senderRow, string, error) {
+		switch {
+		case cur.Status != "retired":
+			return cur, "", nil
+		case cur.IssuerID == nil:
+			cur.Status = "unverified"
+			return cur, "sender_unretired", nil
+		}
+		cur.Status = "active"
+		return cur, "sender_restored", nil
+	})
+}
+
+// retireSenders retires the ticked unverified senders. An id that is not
+// unverified any more is left as it is.
+func (s *server) retireSenders(r *http.Request) (string, error) {
+	ids := r.PostForm["id"]
+	if len(ids) == 0 {
+		return "", badRequest("tick at least one sender")
+	}
 	ctx := r.Context()
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var curIssuer *string
-	var curKind, curDisplay, curStatus string
-	err = tx.QueryRow(ctx, `SELECT issuer_id, kind, display_name, status FROM senders WHERE id = $1 FOR UPDATE`, id).
-		Scan(&curIssuer, &curKind, &curDisplay, &curStatus)
-	if noRows(err) {
-		return "", notFound("sender")
-	}
-	if err != nil {
-		return "", err
-	}
-	var issuerName string
-	err = tx.QueryRow(ctx, `SELECT name FROM issuers WHERE id = $1`, issuer).Scan(&issuerName)
-	if noRows(err) {
-		return "", badRequest("unknown issuer")
-	}
-	if err != nil {
-		return "", err
-	}
-	if kind == "" {
-		kind = curKind
-	}
-	if display == "" {
-		// An unverified row carries its own id as the name; the issuer's name is the better default.
-		display = curDisplay
-		if curStatus == "unverified" && curDisplay == id {
-			display = issuerName
+	slices.Sort(ids) // one lock order
+	retired := 0
+	for _, id := range slices.Compact(ids) {
+		cur, err := lockSender(ctx, tx, id)
+		var he *httpError
+		if errors.As(err, &he) {
+			continue
 		}
+		if err != nil {
+			return "", err
+		}
+		if cur.Status != "unverified" {
+			continue
+		}
+		next := cur
+		next.Status = "retired"
+		if err := s.saveSender(ctx, tx, id, cur, next, trimNote(r.PostFormValue("note"))); err != nil {
+			return "", err
+		}
+		retired++
 	}
-	if curStatus == "active" && curIssuer != nil && *curIssuer == issuer && curKind == kind && curDisplay == display {
+	if retired == 0 {
 		return "/senders?msg=unchanged", nil
 	}
-	if _, err := tx.Exec(ctx, `UPDATE senders SET issuer_id = $2, kind = $3, display_name = $4, status = 'active'
-WHERE id = $1`, id, issuer, kind, display); err != nil {
+	if err := tx.Commit(ctx); err != nil {
+		return "", err
+	}
+	return "/senders?msg=senders_retired", nil
+}
+
+type senderRow struct {
+	IssuerID              *string
+	Kind, Display, Status string
+}
+
+// state is the sender as the ledger records it.
+func (x senderRow) state() map[string]any {
+	var issuer any
+	if x.IssuerID != nil {
+		issuer = *x.IssuerID
+	}
+	return map[string]any{"status": x.Status, "issuer_id": issuer, "kind": x.Kind, "display_name": x.Display,
+		"decided_by": ownerBy}
+}
+
+func lockSender(ctx context.Context, tx pgx.Tx, id string) (senderRow, error) {
+	var x senderRow
+	err := tx.QueryRow(ctx, `SELECT issuer_id, kind, display_name, status FROM senders WHERE id = $1 FOR UPDATE`, id).
+		Scan(&x.IssuerID, &x.Kind, &x.Display, &x.Status)
+	if noRows(err) {
+		return x, notFound("sender")
+	}
+	return x, err
+}
+
+// saveSender writes the row and its owner_review ledger row, which is what makes
+// the next nightly run build a snapshot.
+func (s *server) saveSender(ctx context.Context, tx pgx.Tx, id string, old, neu senderRow, note *string) error {
+	if _, err := tx.Exec(ctx, `UPDATE senders SET issuer_id = $2, kind = $3, display_name = $4, status = $5 WHERE id = $1`,
+		id, neu.IssuerID, neu.Kind, neu.Display, neu.Status); err != nil {
+		return err
+	}
+	kind := map[string]string{"active": "owner_confirmed", "retired": "owner_rejected", "unverified": "owner_cleared"}[neu.Status]
+	return s.writeLedger(ctx, tx, ledgerEntry{Kind: kind, EntityType: "sender", EntityID: id, Field: "status",
+		Old: old.state(), New: neu.state(), Note: note})
+}
+
+// changeSender locks a sender, applies change and stores the result with its
+// ledger row. change returns an empty message when there is nothing to do.
+func (s *server) changeSender(r *http.Request, id string, change func(senderRow) (senderRow, string, error)) (string, error) {
+	ctx := r.Context()
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	cur, err := lockSender(ctx, tx, id)
+	if err != nil {
+		return "", err
+	}
+	neu, msg, err := change(cur)
+	if err != nil {
+		return "", err
+	}
+	if msg == "" {
+		return "/senders?msg=unchanged", nil
+	}
+	if err := s.saveSender(ctx, tx, id, cur, neu, trimNote(r.PostFormValue("note"))); err != nil {
 		return "", err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
-	return "/senders?msg=sender_assigned", nil
-}
-
-// retireSender refuses a sender: template generation accepts no request for it any more.
-func (s *server) retireSender(r *http.Request) (string, error) {
-	id := r.PathValue("id")
-	tag, err := s.db.Exec(r.Context(), `UPDATE senders SET status = 'retired' WHERE id = $1 AND status <> 'retired'`, id)
-	var pe *pgconn.PgError
-	if errors.As(err, &pe) && pe.Code == "23514" {
-		// senders_issuer_unless_unverified (0007): a retired row must name an issuer.
-		return "", conflictErr("sender %s has no issuer, and the schema lets only an unverified sender have none; "+
-			"assign it to an issuer first, then retire it", id)
-	}
-	if err != nil {
-		return "", err
-	}
-	if tag.RowsAffected() == 0 {
-		var exists bool
-		if err := s.db.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM senders WHERE id = $1)`, id).Scan(&exists); err != nil {
-			return "", err
-		}
-		if !exists {
-			return "", notFound("sender")
-		}
-		return "/senders?msg=unchanged", nil
-	}
-	return "/senders?msg=sender_retired", nil
+	return "/senders?msg=" + msg, nil
 }
 
 // countUnverifiedSenders is the overview count.

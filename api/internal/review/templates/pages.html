@@ -204,7 +204,7 @@
 {{define "discovered"}}{{template "head" .}}
 <h1>Found on banks' sites</h1>
 <p>The nightly run reads each bank's own card listing pages and proposes the cards it finds. Nothing here reaches phones until you confirm it: a confirmed bank or card is published by the next nightly run and is in the snapshot after it. A card needs its network before it can be confirmed. A rejected card keeps its row, so it is not proposed again.</p>
-{{if .Bulk}}<p class="flash">{{.BulkConfirmed}} confirmed, {{.BulkSkipped}} skipped. Each skipped card is still listed below with the reason.</p>{{end}}
+{{if .Bulk}}<p class="flash">{{.BulkConfirmed}} confirmed, {{.BulkSkipped}} skipped. Each skipped card is still listed below, with the reason or as found after the page was loaded.</p>{{end}}
 <p><b>{{.Waiting}}</b> cards and banks wait for a decision.</p>
 {{if not .Issuers}}<p>Nothing waiting.</p>{{end}}
 {{if .Issuers}}
@@ -213,7 +213,7 @@
 {{range .Issuers}}
 <tr><td><a href="/discovered?open={{.ID}}#i-{{.ID}}">{{.Name}}</a><br><code>{{.ID}}</code></td>
 <td>{{template "identity-state" .State}}</td><td>{{.Waiting}}</td><td>{{.Confirmed}}</td><td>{{.Rejected}}</td>
-<td>{{if or .Confirmable (eq .State "waiting")}}<form class="inline" method="post" action="/discovered/issuers/{{.ID}}/confirm-all"><button class="approve" type="submit">Confirm the bank and {{.Confirmable}} cards</button></form>{{end}}</td></tr>
+<td>{{if .ConfirmFacts}}<form class="inline" method="post" action="/discovered/issuers/{{.ID}}/confirm-all">{{range .ConfirmFacts}}<input type="hidden" name="fact" value="{{.}}">{{end}}<button class="approve" type="submit">Confirm the bank and {{.Confirmable}} cards</button></form>{{end}}</td></tr>
 {{end}}
 </table>
 {{end}}
@@ -236,10 +236,12 @@
 {{if .Flags.NetworkUnknown}}<span class="tag bad">network_unknown</span>{{end}}
 {{if .Flags.DupConflicts}}<span class="tag bad">possible_duplicate_product</span><br>Resembles {{with .DupName}}{{.}} {{end}}<code>{{.Flags.DupOf}}</code>{{end}}
 {{if .Flags.NotListedConflicts}}<span class="tag bad">not_listed</span><br>The listing page no longer shows this card.{{end}}
-{{if and .Blocked (eq .State "waiting")}}<br><span class="bad">Cannot confirm yet: {{.Blocked}}.</span>{{end}}</td>
+{{if and .Blocked (eq .State "waiting")}}<br><span class="bad">Cannot confirm yet: {{.Blocked}}.</span>{{end}}
+{{if .PrintedName}}<br>The page prints this card as <b>{{.PrintedName}}</b>. Confirming does not rename it; use the printed name first if you want that.{{end}}</td>
 <td>
 {{if eq .State "waiting"}}
-<form class="inline" method="post" action="/discovered/products/{{.ID}}/confirm"><button class="approve" type="submit">Confirm</button></form>
+<form class="inline" method="post" action="/discovered/products/{{.ID}}/confirm"><button class="approve" type="submit">{{if .PrintedName}}Confirm, keep the name{{else}}Confirm{{end}}</button></form>
+{{if .PrintedName}}<form class="inline" method="post" action="/discovered/products/{{.ID}}/edit"><input type="hidden" name="name" value="{{.PrintedName}}"><button type="submit">Use the printed name</button></form>{{end}}
 {{end}}
 <form class="inline" method="post" action="/discovered/products/{{.ID}}/reject"><button class="reject" type="submit">Reject</button></form>
 {{if .Flags.DupConflicts}}
@@ -271,15 +273,18 @@
 
 {{define "senders"}}{{template "head" .}}
 <h1>Senders</h1>
-<p>A phone that meets a sender header the registry does not know may still ask for a template; the header is recorded here as unverified, with nothing about who asked. Assign it to its bank and it becomes active: the next nightly snapshot carries it when that bank is in the catalog, and phones then show the bank's name on its messages. Retire a header that is no bank's, and no template request for it is accepted any more.</p>
+<p>A phone that meets a sender header the registry does not know may still ask for a template; the header is recorded here as unverified, with nothing about who asked. Assign it to its bank and it becomes active: the next nightly snapshot carries it when that bank is in the catalog, and phones then show the bank's name on its messages. Retire a header that is no bank's, and no template request for it is accepted any more. A retired sender can be restored below.</p>
 <h2>Unverified ({{len .Waiting}})</h2>
 {{if not .Waiting}}<p>No unverified senders.</p>{{else}}
+<form id="retire-many" method="post" action="/senders/retire"><button class="reject" type="submit">Retire the ticked senders</button></form>
 <table>
-<tr><th>Header</th><th>Template requests</th><th>Candidate templates</th><th>Assign to a bank</th><th>Retire</th></tr>
+<tr><th></th><th>Header</th><th>Template requests</th><th>Candidate templates</th><th>Assign to a bank</th><th>Retire</th></tr>
 {{range .Waiting}}
-<tr><td><code>{{.ID}}</code><br><span class="muted">first seen {{ts .CreatedAt}}</span></td>
+<tr><td><input type="checkbox" name="id" value="{{.ID}}" form="retire-many" aria-label="Tick {{.ID}}"></td>
+<td><code>{{.ID}}</code><br><span class="muted">first seen {{ts .CreatedAt}}</span></td>
 <td>{{.Requests}}{{with .LastRequest}}<br><span class="muted">last {{tsp .}}</span>{{end}}</td>
-<td>{{range .Templates}}<code>{{.}}</code> {{else}}<span class="muted">none</span>{{end}}{{if .Templates}}<br><a href="/templates?status=candidate">Review templates</a>{{end}}</td>
+<td>{{range .Templates}}<code>{{.}}</code> {{else}}<span class="muted">none</span>{{end}}{{if .Templates}}<br><a href="/templates?status=candidate">Review templates</a>{{end}}
+{{if .Others}}<br><span class="muted">Its messages also match active templates that do not name it:</span> {{range .Others}}<code>{{.}}</code> {{end}}<br><a href="/templates?status=active">Add it there</a> once you know the bank.{{end}}</td>
 <td><form method="post" action="/senders/{{.ID}}/assign">
 <select name="issuer_id" required><option value="">Bank</option>{{range $.Issuers}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select>
 {{$k := .Kind}}<select name="kind">{{range $.Kinds}}<option value="{{.}}"{{if eq . $k}} selected{{end}}>{{.}}</option>{{end}}</select>
@@ -296,13 +301,17 @@
 <table>
 <tr><th>Header</th><th>Display name</th><th>Kind</th><th></th></tr>
 {{range .Senders}}<tr><td><code>{{.ID}}</code></td><td>{{.DisplayName}}</td><td>{{.Kind}}</td>
-<td><form class="inline" method="post" action="/senders/{{.ID}}/retire"><button type="submit">Retire</button></form></td></tr>{{end}}
+<td><form class="inline" method="post" action="/senders/{{.ID}}/retire"><label><input type="checkbox" name="confirm" value="1" required> phones stop knowing it</label> <button class="reject" type="submit">Retire</button></form></td></tr>{{end}}
 </table>
 </details>
 {{end}}
 {{if .Retired}}
 <details class="card"><summary><b>Retired</b> <span class="muted">{{len .Retired}} senders</span></summary>
-<p>{{range .Retired}}<code>{{.ID}}</code>{{with .Issuer}} <span class="muted">({{.}})</span>{{end}} {{end}}</p>
+<table>
+<tr><th>Header</th><th>Bank</th><th></th></tr>
+{{range .Retired}}<tr><td><code>{{.ID}}</code></td><td>{{with .Issuer}}{{.}}{{else}}<span class="muted">none</span>{{end}}</td>
+<td><form class="inline" method="post" action="/senders/{{.ID}}/restore"><button type="submit">Restore</button></form></td></tr>{{end}}
+</table>
 </details>
 {{end}}
 {{template "foot"}}{{end}}

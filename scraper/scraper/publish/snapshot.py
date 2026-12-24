@@ -49,13 +49,14 @@ SCHEMA_VERSION = 1
 NO_KNOWN_START = date(2000, 1, 1)
 QUOTE_MAX = 1000
 # Seed-owned tables whose change alone starts a build, each with the rows that count:
-# a row that cannot be in a snapshot (a card that is not listed, a sender that is not
-# active) starts none, so a night that only found candidates builds nothing.
+# a row that was never in one (a card that is not listed, a sender nobody has verified)
+# starts none, so a night that only found candidates builds nothing. A retired sender
+# counts: it may just have left the registry.
 SEED_TABLES: dict[str, str] = {
     "issuers": "true",
     "card_products": "lifecycle = 'listed'",
     "lounge_programmes": "true",
-    "senders": "status = 'active'",
+    "senders": "status <> 'unverified'",
     "spend_categories": "true",
 }
 
@@ -573,6 +574,8 @@ def owner_targets(row: dict[str, Any]) -> list[tuple[str, str]]:
         return [("card_programme", f"{product}/{programme}"), ("lounge_programme", programme)]
     if row["entity_type"] == "card_product":  # rename, network, discontinued (P37)
         return [("product", eid)]
+    if row["entity_type"] == "sender":  # assigned, retired or restored on /senders
+        return [("sender", eid)]
     return []
 
 

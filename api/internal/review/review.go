@@ -119,7 +119,9 @@ func Register(m platform.Muxes, d platform.Deps) error {
 	mux.Handle("POST /discovered/products/{id}/{action}", s.post(s.discoveredProductAction))
 	mux.Handle("GET /senders", s.page(s.senders))
 	mux.Handle("POST /senders/{id}/assign", s.post(s.assignSender))
+	mux.Handle("POST /senders/retire", s.post(s.retireSenders))
 	mux.Handle("POST /senders/{id}/retire", s.post(s.retireSender))
+	mux.Handle("POST /senders/{id}/restore", s.post(s.restoreSender))
 	mux.Handle("GET /ledger", s.page(s.ledger))
 	mux.Handle("GET /runs", s.page(s.runs))
 	mux.Handle("GET /signals", s.page(s.signals))
@@ -276,6 +278,7 @@ var messages = map[string]string{
 	"disc_issuer_confirm": "Bank confirmed. It is published by the next nightly run.",
 	"disc_issuer_reject":  "Bank rejected. It stays out of the catalog.",
 	"disc_confirmed":      "Card confirmed. The next nightly run lists it and puts it in the snapshot.",
+	"disc_name_seen":      "Reading confirmed. The card keeps its name.",
 	"disc_rejected":       "Card rejected. Its row is kept so it is not found again.",
 	"disc_edited":         "Card updated.",
 	"disc_same":           "Recorded as the same card: the candidate is rejected and its name is now an alias.",
@@ -284,7 +287,10 @@ var messages = map[string]string{
 	"disc_kept":           "Card kept as it is.",
 	"bulk_discovered":     "Bulk confirm done.",
 	"sender_assigned":     "Sender assigned and active. The next nightly snapshot carries it if its issuer is in the catalog.",
-	"sender_retired":      "Sender retired. No template request for it is accepted any more.",
+	"sender_retired":      "Sender retired. No template request for it is accepted any more, and the next nightly snapshot leaves it out.",
+	"senders_retired":     "Selected senders retired.",
+	"sender_restored":     "Sender active again. The next nightly snapshot carries it if its issuer is in the catalog.",
+	"sender_unretired":    "Sender unverified again. Assign it to a bank to put it in the snapshot.",
 }
 
 func messageText(code string) string { return messages[code] }

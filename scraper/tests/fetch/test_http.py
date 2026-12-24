@@ -81,12 +81,30 @@ def test_politeness_gap_per_host(site, client):
     assert sleeps == [pytest.approx(1.5)]
 
 
-def test_oversized_body_rejected(site, client, monkeypatch):
-    monkeypatch.setattr("scraper.fetch.http.MAX_BYTES", 10)
-    site.serve("/big", b"x" * 100)
+def test_size_limit_is_smaller_for_a_page_than_for_a_pdf(site, client, monkeypatch):
+    monkeypatch.setattr("scraper.fetch.http.MAX_PAGE_BYTES", 50)
+    monkeypatch.setattr("scraper.fetch.http.MAX_PDF_BYTES", 200)
     f, _ = fetcher(client)
-    with pytest.raises(FetchError, match="larger than"):
+    site.serve("/big", b"x" * 100)
+    with pytest.raises(FetchError, match="larger than 50 bytes"):
         f.get(site.url("/big"))
+    pdf = b"%PDF-1.7 " + b"x" * 100
+    site.serve("/a.pdf", pdf, content_type="application/pdf")
+    site.serve("/b", pdf, content_type="application/octet-stream")  # known by its bytes
+    assert f.get(site.url("/a.pdf")).body == f.get(site.url("/b")).body == pdf
+    site.serve("/huge.pdf", pdf + b"x" * 100, content_type="application/pdf")
+    with pytest.raises(FetchError, match="larger than 200 bytes"):
+        f.get(site.url("/huge.pdf"))
+
+
+def test_a_response_that_trickles_is_a_time_out(site, client):
+    """The read timeout is per piece, so a slow drip needs a limit of its own."""
+    site.serve("/slow", "x")
+    ticks = iter(range(0, 100_000, 1000))
+    f, _ = fetcher(client, clock=lambda: float(next(ticks)))
+    with pytest.raises(FetchError, match="timed out: response took more than") as e:
+        f.get(site.url("/slow"))
+    assert e.value.refusal
 
 
 def test_timeout_is_a_refusal_and_not_retried():

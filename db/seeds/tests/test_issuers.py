@@ -249,6 +249,7 @@ class RenderTest(unittest.TestCase):
         self.assertIn("'https://a.example/2',\n    'https://b.example/x'\n", sql)
         self.assertNotIn("a.example/1", sql)
         self.assertIn("AND (active OR fetch_state <> 'blocked')", sql)  # a second run updates nothing
+        self.assertIn("AND last_sha256 IS NULL", sql)  # one that was ever fetched stays on
         self.assertNotIn("UPDATE", reg.render_blocked_sql([]))
 
 

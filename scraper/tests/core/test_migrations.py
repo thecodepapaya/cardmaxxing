@@ -8,6 +8,7 @@ names are invented.
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from collections.abc import Iterator
 from dataclasses import fields
@@ -109,6 +110,42 @@ def test_migrations_apply_on_seeded_database(seeded_old_db):
         _one(conn, "SELECT count(*) FROM senders WHERE issuer_id IS NULL OR status = 'unverified'")
         == 0
     )
+
+
+def test_blocked_seed_leaves_a_source_production_has_fetched(seeded_old_db):
+    """0311 comes from a developer's machine: a source that answered here stays on."""
+    conn = seeded_old_db
+    seed = SEEDS_DIR / "0311_blocked_sources_inactive.sql"
+    named = [
+        (sid, url)
+        for sid, url in conn.execute("SELECT id, url FROM sources ORDER BY id").fetchall()
+        if f"'{url}'" in seed.read_text(encoding="utf-8")
+    ]
+    assert len(named) >= 2
+    fetched = named[0][0]
+    content = b"%PDF-1.7 made up"
+    sha = hashlib.sha256(content).hexdigest()
+    conn.execute(
+        "INSERT INTO raw_documents (sha256, content, content_type, byte_size)"
+        " VALUES (%s, %s, 'application/pdf', %s)",
+        (sha, content, len(content)),
+    )
+    conn.execute(
+        "UPDATE sources SET last_sha256 = %s, last_fetched_at = now() WHERE id = %s", (sha, fetched)
+    )
+    for name in NEW_MIGRATIONS:
+        _apply(conn, MIGRATIONS_DIR / f"{name}.sql")
+    for path in sorted(SEEDS_DIR.glob("*.sql")):
+        if path.stem >= FIRST_NEW_SEED:
+            _apply(conn, path)
+    states = dict(
+        conn.execute(
+            "SELECT id, fetch_state || ' ' || active FROM sources WHERE id = ANY(%s)",
+            ([sid for sid, _ in named],),
+        ).fetchall()
+    )
+    assert states.pop(fetched) == "ok true"
+    assert set(states.values()) == {"blocked false"}
 
 
 def test_migrations_keep_old_writers_working(seeded_old_db):
@@ -489,7 +526,7 @@ def test_discover_result_fields_and_stats():
     assert stats["candidates"] == 4 and stats["partial_reason"] == "call cap"
     assert stats["model_usage"] == {
         "calls": 2, "prompt_tokens": 10, "completion_tokens": 5, "reasoning_tokens": 0,
-        "cost_usd": 0.01,
+        "cost_usd": 0.01, "estimated_cost_usd": 0.0,
     }  # fmt: skip
     # Each result has its own usage object.
     assert DiscoverResult().model_usage is not DiscoverResult().model_usage
@@ -504,11 +541,13 @@ def test_fetch_stage_result_adds_the_politeness_counts():
     assert isinstance(result, FetchResult)
     assert [f.name for f in fields(FetchStageResult)][5:] == [
         "disallowed", "backed_off", "blocked", "needs_render", "requests", "budget_reached",
+        "stored_bytes", "robots_unreadable", "partial_reason",
     ]  # fmt: skip
     assert summarise_result(result) == {
         "changed": 0, "unchanged": 1, "errors": 0, "skipped": 2, "signals": 0,
         "disallowed": 1, "backed_off": 2, "blocked": 1, "needs_render": 3, "requests": 40,
-        "budget_reached": "FETCH_MAX_PER_HOST",
+        "budget_reached": "FETCH_MAX_PER_HOST", "stored_bytes": 0, "robots_unreadable": None,
+        "partial_reason": None,
     }  # fmt: skip
     plain = FetchStageResult(changed=[], unchanged=0, errors=0, skipped=0, signals=0)
     assert plain.budget_reached is None and plain.requests == 0

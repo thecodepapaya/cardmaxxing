@@ -14,7 +14,7 @@ The list of card issuers the server knows, and where each one lists its cards. I
 | `check_rbi.py` | Fails when a bank in the table with cards outstanding is neither in the registry nor in `skipped` with a reason. `build.py --check` runs the same check. |
 | `check_urls.py` | Fetches every website and listing page with the scraper's user agent and, with `--write`, records what answered. Needs the network; no test runs it. |
 
-Generated from them, at the top level of `db/seeds`: `0310_issuer_registry.sql` (issuers, their type, domains and size rank, the index sources) and `0311_blocked_sources_inactive.sql` (the sources `catalog/catalog_seed.json` records as `blocked` become inactive). Tests: `db/seeds/tests/test_issuers.py`.
+Generated from them, at the top level of `db/seeds`: `0310_issuer_registry.sql` (issuers, their type, domains and size rank, the index sources) and `0311_blocked_sources_inactive.sql` (the sources `catalog/catalog_seed.json` records as `blocked` become inactive, unless this database has already fetched one). Tests: `db/seeds/tests/test_issuers.py`.
 
 ## An entry
 

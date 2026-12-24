@@ -114,8 +114,9 @@ def test_file_variable_conflicts_and_empty(tmp_path):
 def test_budget_defaults_and_overrides():
     s = load_settings(BASE)
     assert (s.fetch_max_requests, s.fetch_max_per_host, s.fetch_host_delay_s) == (800, 60, 5.0)
-    assert (s.discover_max_calls, s.discover_max_sources_per_product) == (30, 12)
+    assert (s.discover_max_calls, s.discover_max_sources_per_product) == (30, 6)
     assert (s.extract_max_calls, s.llm_max_cost_usd) == (150, 2.0)
+    assert (s.fetch_max_store_mb, s.database_max_mb, s.run_time_limit_s) == (100, 800, 10800)
     s = load_settings(
         {
             **BASE,
@@ -126,11 +127,15 @@ def test_budget_defaults_and_overrides():
             "DISCOVER_MAX_SOURCES_PER_PRODUCT": "4",
             "EXTRACT_MAX_CALLS": "9",
             "LLM_MAX_COST_USD": "0.25",
+            "FETCH_MAX_STORE_MB": "7",
+            "DATABASE_MAX_MB": "2000",
+            "RUN_TIME_LIMIT_S": "0",
         }
     )
     assert (s.fetch_max_requests, s.fetch_max_per_host, s.fetch_host_delay_s) == (40, 3, 0.5)
     assert (s.discover_max_calls, s.discover_max_sources_per_product) == (0, 4)
     assert (s.extract_max_calls, s.llm_max_cost_usd) == (9, 0.25)
+    assert (s.fetch_max_store_mb, s.database_max_mb, s.run_time_limit_s) == (7, 2000, 0)
     assert "llm_max_cost_usd=0.25" in repr(s) and "sk-test" not in repr(s)
 
 
@@ -143,6 +148,9 @@ def test_budget_defaults_and_overrides():
         ("EXTRACT_MAX_CALLS", "1e3"),
         ("FETCH_HOST_DELAY_S", "-2"),
         ("LLM_MAX_COST_USD", "nan"),
+        ("FETCH_MAX_STORE_MB", "-5"),
+        ("DATABASE_MAX_MB", "1GB"),
+        ("RUN_TIME_LIMIT_S", "3h"),
         ("LLM_MAX_COST_USD", "inf"),
         ("LLM_MAX_COST_USD", "$2"),
     ],

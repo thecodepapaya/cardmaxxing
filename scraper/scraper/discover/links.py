@@ -81,11 +81,17 @@ def clean_url(href: str, base_url: str) -> str | None:
     return url
 
 
+def _port(url: str) -> int | None:
+    """The port a URL names, None when it is the scheme's own."""
+    parts = urlsplit(url)
+    return None if parts.port == {"http": 80, "https": 443}.get(parts.scheme) else parts.port
+
+
 def parse_anchors(
     content: bytes, content_type: str | None, base_url: str, domains: Collection[str]
 ) -> list[Anchor]:
     """(text, absolute URL) of every ``<a href>`` of an HTML page whose host is one
-    of `domains`, in page order, one per URL (the first with text wins). A page
+    of `domains` (on the scheme's own port, or the page's own host and port), in page order, one per URL (the first with text wins). A page
     that is not HTML has none. A link to the page itself is left out.
     """
     try:
@@ -108,6 +114,8 @@ def parse_anchors(
         if url is None or url == self_url:
             continue
         if not host_allowed(urlsplit(url).hostname, domains):
+            continue
+        if _port(url) is not None and urlsplit(url).netloc != urlsplit(base_url).netloc:
             continue
         text = " ".join(tag.get_text(" ").split()) or " ".join(
             str(tag.get("title") or tag.get("aria-label") or "").split()

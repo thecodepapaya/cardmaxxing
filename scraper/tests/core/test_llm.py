@@ -1,12 +1,22 @@
 import json
-from dataclasses import replace
+from dataclasses import asdict, replace
 
 import httpx
 import pytest
 
 from scraper.core.config import Settings
 from scraper.core.fakes import FakeLLMClient
-from scraper.core.llm import LLMClient, LLMError, LLMResult, LLMUsage, OpenRouterClient
+from scraper.core.llm import (
+    ESTIMATE_CALL_USD,
+    ESTIMATE_COMPLETION_USD,
+    ESTIMATE_PROMPT_USD,
+    LLMClient,
+    LLMError,
+    LLMResult,
+    LLMUsage,
+    OpenRouterClient,
+    stated_spend,
+)
 
 SETTINGS = Settings(
     database_url="unused",
@@ -325,7 +335,25 @@ def test_usage_adds_up_over_replies_including_discarded_ones():
     assert client.usage.since(before) == LLMUsage(2, 200, 80, 60, 0.025)
 
 
-def test_usage_without_a_cost_leaves_it_unknown():
+def test_usage_without_a_cost_is_estimated_and_logged_once(caplog):
+    """A reply that states no cost must not leave the cost cap blind."""
     client, _ = make_client(lambda request: httpx.Response(200, json=ok_body("{}")))
     call(client)
-    assert client.usage == LLMUsage(1, 11, 7, 0, None)
+    estimate = 11 * ESTIMATE_PROMPT_USD + 7 * ESTIMATE_COMPLETION_USD
+    assert client.usage.cost_usd is None  # never reported as a stated cost
+    assert client.usage.spend_usd == pytest.approx(estimate) and estimate > 0
+    call(client)
+    assert client.usage.spend_usd == pytest.approx(2 * estimate)
+    assert [r.msg for r in caplog.records].count("llm.cost_missing") == 1
+
+
+def test_spend_adds_stated_costs_and_estimates():
+    usage = LLMUsage()
+    usage.add({"cost": 0.25, "prompt_tokens": 9})
+    start = replace(usage)
+    usage.add(None)  # neither tokens nor a cost
+    usage.add({"cost": 0.0})  # a stated zero is a cost
+    assert usage.cost_usd == 0.25 and usage.spend_usd == pytest.approx(0.25 + ESTIMATE_CALL_USD)
+    assert usage.since(start).spend_usd == pytest.approx(ESTIMATE_CALL_USD)
+    assert stated_spend(asdict(usage)) == pytest.approx(usage.spend_usd)
+    assert stated_spend(None) == 0.0 and stated_spend({"cost_usd": None}) == 0.0

@@ -78,10 +78,13 @@ class FetchStageResult(FetchResult):
     disallowed      sources robots.txt forbids (set inactive, fetch_state 'disallowed')
     backed_off      sources skipped because next_fetch_after is in the future, or put
                     on the 7-day hold tonight
-    blocked         sources that reached 6 refusals in a row tonight (set inactive)
+    blocked         sources that failed for the 6th time in a row tonight (set inactive)
     needs_render    pages that are only a script shell
     requests        HTTP requests made, robots.txt included
     budget_reached  which cap left due sources for a later night; None when none did
+    stored_bytes    bytes of new documents stored tonight, an earlier pass included
+    robots_unreadable  hosts asked nothing because their robots.txt could not be read
+    partial_reason  why the night is incomplete (the database size limit); None otherwise
     """
 
     disallowed: int = 0
@@ -90,6 +93,9 @@ class FetchStageResult(FetchResult):
     needs_render: int = 0
     requests: int = 0
     budget_reached: str | None = None
+    stored_bytes: int = 0
+    robots_unreadable: str | None = None
+    partial_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -331,6 +337,8 @@ class SourceRow:
     next_fetch_after: datetime | None
     fetch_state: FetchState
     discovered_text_sha256: str | None
+    discover_failures: int
+    discover_after: datetime | None
 
 
 @dataclass(frozen=True)

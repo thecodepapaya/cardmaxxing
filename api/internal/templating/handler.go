@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -39,14 +40,18 @@ const LLMTimeout = 50 * time.Second
 
 var ist = time.FixedZone("Asia/Kolkata", 5*3600+30*60)
 
-var reSenderID = regexp.MustCompile(`^[A-Z0-9]{2,20}$`)
+var (
+	reSenderID = regexp.MustCompile(`^[A-Z0-9]{2,20}$`)
+	reDigitRun = regexp.MustCompile(`[0-9]{7}`)
+)
 
 // validSenderID reports whether id has the shape of a normalised sender id
-// (template-format.md 5.1) and holds at least one letter. A header of digits
-// only is a phone number or a short code, never a bank's registered header,
-// so it is refused before anything is stored.
+// (template-format.md 5.1), holds at least one letter and has no run of 7 or
+// more digits. Such an id is or contains a phone number, never a bank's
+// registered header, so it is refused before anything is stored.
 func validSenderID(id string) bool {
-	return reSenderID.MatchString(id) && strings.ContainsFunc(id, func(r rune) bool { return r >= 'A' && r <= 'Z' })
+	return reSenderID.MatchString(id) && !reDigitRun.MatchString(id) &&
+		strings.ContainsFunc(id, func(r rune) bool { return r >= 'A' && r <= 'Z' })
 }
 
 // TemplateID is "gen-" + the first 16 hex digits of
@@ -100,10 +105,21 @@ type Repo interface {
 	// false when the cap is reached. In the same transaction, and only when
 	// the cap admits the request, a sender with no senders row gets one:
 	// no issuer, display name = the id, kind transactional, status
-	// unverified. Nothing about the caller is written.
+	// unverified. Nothing about the caller is written. At most
+	// MaxUnverifiedSenders such rows exist: one more takes the place of the
+	// oldest one that no template came from and nobody asked for since
+	// `since`, and when there is none the error is ErrSendersFull.
 	InsertPending(ctx context.Context, r RequestRecord, since time.Time, limit int) (id int64, ok bool, err error)
 	Complete(ctx context.Context, id int64, c Completion) error
 }
+
+// MaxUnverifiedSenders bounds the senders rows nobody has verified, so junk
+// headers cannot fill the table or the review page.
+const MaxUnverifiedSenders = 500
+
+// ErrSendersFull reports that a new sender cannot be recorded, so its request
+// was not either.
+var ErrSendersFull = errors.New("templating: too many unverified senders wait for the owner")
 
 // Service handles generation requests. All fields are required except
 // Logger.
@@ -166,7 +182,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// not list it as retired or promotional. It need not be listed at all.
 	if !validSenderID(senderID) {
 		platform.WriteError(w, http.StatusUnprocessableEntity, platform.CodeUnknownSender,
-			"sender_id must match ^[A-Z0-9]{2,20}$ and hold at least one letter")
+			"sender_id must match ^[A-Z0-9]{2,20}$, hold at least one letter and no run of 7 or more digits")
 		return
 	}
 	refused, err := s.Repo.SenderRefused(ctx, senderID)
@@ -211,7 +227,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.internal(w, "recording request failed", err)
 			return
 		}
-		platform.WriteJSON(w, http.StatusOK, generateResponse{Template: tpl, Cached: true})
+		platform.WriteJSON(w, http.StatusOK, generateResponse{Template: forSender(tpl, senderID), Cached: true})
 		return
 	}
 
@@ -245,6 +261,11 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// unverified, in the transaction that inserts the request row: after the
 	// rate limit and the daily cap, so at most DailyCap rows a day appear.
 	reqID, ok, err := s.Repo.InsertPending(ctx, rec, dayStart, s.DailyCap)
+	if errors.Is(err, ErrSendersFull) {
+		s.log().Error("templating: a new sender was refused; review the unverified senders on /senders", "limit", MaxUnverifiedSenders)
+		capReached()
+		return
+	}
 	if err != nil {
 		s.internal(w, "recording request failed", err)
 		return
@@ -306,7 +327,18 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// fails; a 500 here would only make the phone retry and spend another
 	// model call. The failure is logged with the request id for cleanup.
 	s.complete(bg, reqID, done)
-	platform.WriteJSON(w, http.StatusOK, generateResponse{Template: stored, Cached: false})
+	platform.WriteJSON(w, http.StatusOK, generateResponse{Template: forSender(stored, senderID), Cached: false})
+}
+
+// forSender names senderID in the answer to the phone that asked, whose own
+// test of the template needs it, when the stored row does not: an unverified
+// sender is not added to a template the owner has already decided on, so no
+// other phone receives the wider list.
+func forSender(t templates.Template, senderID string) templates.Template {
+	if !slices.Contains(t.Senders, senderID) && len(t.Senders) < templates.MaxSenders {
+		t.Senders = append(slices.Clone(t.Senders), senderID)
+	}
+	return t
 }
 
 // templateFrom turns model output into a validated template, or returns the

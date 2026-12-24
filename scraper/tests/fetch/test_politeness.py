@@ -15,6 +15,8 @@ from scraper.core.models import FetchStageResult, Run
 from scraper.fetch import fetch_sources
 from scraper.fetch.http import (
     CAP_HOST,
+    CAP_STORE,
+    CAP_TIME,
     CAP_TOTAL,
     Budget,
     BudgetReached,
@@ -93,6 +95,16 @@ class Web:
 
 def redirect(to: str) -> httpx.Response:
     return httpx.Response(302, headers={"Location": to})
+
+
+@pytest.fixture(autouse=True)
+def names(monkeypatch) -> dict[str, list[str]]:
+    """DNS for the tests: every host has a public address unless a test says otherwise."""
+    table: dict[str, list[str]] = {}
+    monkeypatch.setattr(
+        "scraper.fetch.http.resolve_host", lambda host: table.get(host, ["93.184.216.34"])
+    )
+    return table
 
 
 # ---------------------------------------------------------------------------
@@ -224,8 +236,69 @@ def test_redirect_target_is_checked_and_counted_like_any_request() -> None:
     assert resp.status == 200 and resp.final_url == f"https://{NW}/cards/a"
     assert budget.requests == 3  # robots.txt, the redirect, the page
     with pytest.raises(Disallowed):
-        f.get(f"https://{NW}/moved")
+        f.get(f"https://{NW}/moved", hosts=[TW])
     assert web.paths(TW) == []  # the forbidden target was not requested
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        f"https://{TW}/x",  # another site
+        "http://db:5432/",  # a name on our own network
+        "http://169.254.169.254/latest/meta-data",
+        f"https://{NW}:8443/x",  # the same host, another port
+        f"https://www.{TW}:8443/x",  # the issuer's host, another port
+        f"https://{TW}.evil.test/x",
+    ],
+)
+def test_redirect_off_the_issuers_hosts_is_refused_and_not_requested(target) -> None:
+    web = Web({(NW, "/go"): redirect(target)})
+    hosts = ["northwind.test"] + ([TW] if ":8443" in target else [])
+    with pytest.raises(FetchError, match="redirect to another site refused"):
+        web.fetcher().get(f"https://{NW}/go", hosts=hosts)
+    assert web.log == [(NW, "/robots.txt"), (NW, "/go")]
+
+
+@pytest.mark.parametrize(
+    "addresses",
+    [["10.0.0.5"], ["127.0.0.1"], ["169.254.169.254"], ["::1"], ["::ffff:10.0.0.5"],
+     ["100.64.0.1"], ["93.184.216.34", "172.18.0.2"], []],
+)  # fmt: skip
+def test_redirect_to_a_host_with_a_private_address_is_refused(names, addresses) -> None:
+    """The issuer's own host name, but it resolves inside our network."""
+    names[TW] = addresses
+    web = Web({(NW, "/go"): redirect(f"https://{TW}/x")})
+    with pytest.raises(FetchError, match="not public"):
+        web.fetcher().get(f"https://{NW}/go", hosts=[TW])
+    assert web.paths(TW, robots=True) == []
+
+
+def test_redirect_within_the_issuers_hosts_is_followed() -> None:
+    web = Web(
+        {
+            ("northwind.test", "/a"): redirect(f"https://{NW}/b"),  # www. is the same site
+            (NW, "/b"): redirect(f"https://{TW}/c"),
+            (TW, "/c"): page("Tidewater Coral Card"),
+        }
+    )
+    resp = web.fetcher().get("http://northwind.test/a", hosts=[TW])
+    assert (resp.status, resp.final_url) == (200, f"https://{TW}/c")
+
+
+def test_robots_txt_may_not_redirect_off_the_issuers_hosts() -> None:
+    web = Web({(NW, "/robots.txt"): redirect("http://169.254.169.254/robots.txt")})
+    with pytest.raises(HostHeld):
+        web.fetcher().get(f"https://{NW}/cards/a", hosts=[NW])
+    assert web.log == [(NW, "/robots.txt")]
+
+
+def test_robots_with_a_byte_order_mark_is_read_from_its_first_line() -> None:
+    """Without it the first User-agent line is lost, and with it the whole group."""
+    rules = b"\xef\xbb\xbfUser-agent: *\nDisallow: /private/\n"
+    web = Web({(NW, "/robots.txt"): lambda _r: httpx.Response(200, content=rules)})
+    with pytest.raises(Disallowed):
+        web.fetcher().get(f"https://{NW}/private/fees")
+    assert web.log == [(NW, "/robots.txt")]
 
 
 def test_redirect_loop_stops() -> None:
@@ -451,6 +524,8 @@ def test_stage_unreadable_robots_holds_the_host_and_the_sources_stay_due(conn, a
         assert (s["active"], s["last_fetched_at"], s["consecutive_errors"]) == (True, None, 0)
         assert s["fetch_state"] == "ok" and s["next_fetch_after"] is None
 
+    assert r.robots_unreadable == NW  # and the run stats name the host
+
     # A second pass the same night does not ask the host again.
     again = go(conn, run, web, now)
     assert web.paths(NW, robots=True) == ["/robots.txt"] and again.skipped == 2
@@ -675,16 +750,125 @@ def test_stage_success_resets_the_error_count(conn):
 
 @pytestmark_db
 @pytest.mark.parametrize("answer", [404, 410, 500, "<html>not the pdf</html>"])
-def test_stage_other_failures_do_not_count_towards_backoff(conn, answer):
+def test_stage_a_dead_link_backs_off_like_a_refusal(conn, answer):
     web = Web({(NW, "/terms.pdf"): answer})
     sid = add_source(
         conn, f"https://{NW}/terms.pdf", tier=1, source_type="issuer_document", format="pdf"
     )
-    for n in range(4):
-        r = go_night(conn, n, web)
-        assert (r.errors, r.backed_off, r.blocked) == (1, 0, 0)
+    for n in range(3):
+        run, now = night(conn, n)
+        r = go(conn, run, web, now)
+        assert (r.errors, r.backed_off, r.blocked) == (1, int(n == 2), 0)
+        # Unlike a refusal it may be asked again the same night, but a night counts once.
+        go(conn, run, web, now)
+        assert source(conn, sid)["consecutive_errors"] == n + 1
+    asked = len(web.paths(NW))
+    for n in range(3, 9):
+        assert go_night(conn, n, web).backed_off == 1
+    assert len(web.paths(NW)) == asked  # nothing is spent on it for a week
+    for n in (9, 16, 23):
+        go_night(conn, n, web)
     s = source(conn, sid)
-    assert (s["consecutive_errors"], s["next_fetch_after"], s["active"]) == (0, None, True)
+    assert (s["consecutive_errors"], s["fetch_state"], s["active"]) == (6, "blocked", False)
+
+
+@pytestmark_db
+def test_stage_a_blocked_source_turned_on_again_starts_from_zero(conn):
+    web = Web({(NW, "/cards/a"): 404})
+    sid = add_source(conn, f"https://{NW}/cards/a")
+    conn.execute(
+        "UPDATE sources SET fetch_state = 'blocked', consecutive_errors = 6, active = true"
+        " WHERE id = %s",
+        (sid,),
+    )
+    conn.commit()
+    r = go_night(conn, 0, web)
+    assert (r.errors, r.blocked) == (1, 0)
+    s = source(conn, sid)
+    assert (s["consecutive_errors"], s["fetch_state"], s["active"]) == (1, "ok", True)
+
+
+# Storage and time (H2, M4)
+
+
+@pytestmark_db
+def test_stage_store_budget_leaves_the_rest_due(conn, monkeypatch):
+    monkeypatch.setattr("scraper.fetch.stage.MB", 1000)
+    web = Web({(NW, f"/cards/{i}"): page(f"Northwind Card {i}") for i in range(4)})
+    ids = [add_source(conn, f"https://{NW}/cards/{i}") for i in range(4)]
+    run, now = night(conn, 0)
+    size = len(page("Northwind Card 0"))
+    assert 334 < size < 500  # three pages pass 1,000 bytes, two do not
+    r = go(conn, run, web, now, max_store_mb=1, database_max_mb=10**6)
+    assert [c.source_id for c in r.changed] == ids[:3] and r.stored_bytes == 3 * size
+    assert r.budget_reached == CAP_STORE and r.partial_reason is None
+    assert source(conn, ids[3])["last_fetched_at"] is None
+    # The night has one allowance, however often the stage runs.
+    again = go(conn, run, web, now, max_store_mb=1, database_max_mb=10**6)
+    assert again.requests == 0 and again.budget_reached == CAP_STORE
+    # An unchanged page stores nothing, so the next night reaches the last source.
+    r2 = go_night(conn, 1, web, max_store_mb=1, database_max_mb=10**6)
+    assert [c.source_id for c in r2.changed] == ids[3:]
+    assert r2.unchanged == 3 and r2.stored_bytes == size
+
+
+@pytestmark_db
+def test_stage_at_the_database_ceiling_asks_for_nothing_and_is_partial(conn):
+    web = Web({(NW, "/cards/a"): page("Northwind Azure Card")})
+    sid = add_source(conn, f"https://{NW}/cards/a")
+    r = go(conn, new_run(conn), web, database_max_mb=1)  # an empty database is larger
+    assert web.log == [] and r.requests == 0 and r.changed == []
+    assert "DATABASE_MAX_MB" in r.partial_reason and "1 due sources left" in r.partial_reason
+    assert source(conn, sid)["last_fetched_at"] is None
+    assert go(conn, new_run(conn), web).partial_reason is None
+
+
+@pytestmark_db
+def test_stage_stops_at_its_deadline_and_keeps_what_it_has(conn):
+    web = Web({(NW, f"/cards/{i}"): page(f"Northwind Card {i}") for i in range(3)})
+    ids = [add_source(conn, f"https://{NW}/cards/{i}") for i in range(3)]
+    done = len(ids) - 1
+    r = go(
+        conn, new_run(conn), web,
+        clock=lambda: 100.0 if len(web.paths(NW)) >= done else 0.0, deadline=50.0,
+    )  # fmt: skip
+    assert [c.source_id for c in r.changed] == ids[:done]
+    assert r.budget_reached == CAP_TIME and r.partial_reason is None
+    assert source(conn, ids[done])["last_fetched_at"] is None
+
+
+@pytestmark_db
+def test_stage_a_low_priority_source_is_reached_under_a_full_budget(conn):
+    """Ten sources due every night at a high priority, budget for four pages: the one
+    with no issuer and priority 0 takes the fourth place once it has waited longest."""
+    web = Web({(f"b{i}.test", "/"): page(f"Card {i}") for i in range(10)})
+    web.routes[(TW, "/lounges")] = page("Tidewater Lounges")
+    for i in range(10):
+        add_source(conn, f"https://b{i}.test/", priority=1000)
+    low = add_source(conn, f"https://{TW}/lounges", priority=0, created_at=NOW - timedelta(days=30))
+    r = go_night(conn, 0, web, max_requests=8)
+    assert low in [c.source_id for c in r.changed]
+
+
+@pytestmark_db
+def test_stage_uses_the_issuers_hosts_for_redirects(conn):
+    conn.execute(
+        "INSERT INTO issuers (id, name, short_name, domains)"
+        " VALUES ('nw', 'Northwind Bank', 'Northwind', ARRAY['tidewater.test'])"
+    )
+    web = Web(
+        {
+            (NW, "/ok"): redirect("https://www.tidewater.test/card"),
+            ("www.tidewater.test", "/card"): page("Northwind Azure Card"),
+            (NW, "/bad"): redirect(f"https://{MR}/card"),
+        }
+    )
+    ok = add_source(conn, f"https://{NW}/ok", issuer_id="nw")
+    bad = add_source(conn, f"https://{NW}/bad", issuer_id="nw")
+    run = new_run(conn)
+    r = go(conn, run, web)
+    assert [c.source_id for c in r.changed] == [ok] and r.errors == 1
+    assert "another site refused" in fetches(conn, run)[bad]["error"]
 
 
 @pytestmark_db
@@ -713,12 +897,12 @@ def test_stage_a_429_stops_the_host_for_the_night(conn):
 def test_stage_redirect_to_a_disallowed_url_sets_the_source_inactive(conn):
     web = Web(
         {
-            (NW, "/go"): redirect(f"https://{TW}/members/card"),
-            (TW, "/robots.txt"): f"User-agent: {UA.split('/')[0]}\nDisallow: /members/\n",
+            (NW, "/go"): redirect(f"https://{NW}/members/card"),
+            (NW, "/robots.txt"): f"User-agent: {UA.split('/')[0]}\nDisallow: /members/\n",
         }
     )
     sid = add_source(conn, f"https://{NW}/go")
     r = go(conn, new_run(conn), web)
-    assert (r.disallowed, r.errors, r.requests) == (1, 0, 3)
-    assert web.paths(TW) == []
+    assert (r.disallowed, r.errors, r.requests) == (1, 0, 2)
+    assert web.paths(NW) == ["/go"]
     assert source(conn, sid)["fetch_state"] == "disallowed"

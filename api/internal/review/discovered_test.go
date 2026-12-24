@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -209,12 +211,16 @@ func TestDiscoveredEditRenameNetworkAndSameAs(t *testing.T) {
 	}
 
 	// Rename and set the network: the old name becomes an alias, and the card can be confirmed.
+	e.exec(`UPDATE extracted_facts SET status_reason = 'network_unknown' WHERE entity_id = 'nw-plain'`)
 	r := edit("nw-plain", url.Values{"name": {"  Northwind  Plain Debit "}, "network": {"RuPay"}, "note": {"per the site"}})
 	if r.Code != 303 || !strings.Contains(r.Loc, "msg=disc_edited") {
 		t.Fatalf("edit: %d %s", r.Code, r.Body)
 	}
 	if got := e.str(`SELECT name || '|' || network || '|' || array_to_string(aliases, ',') || '|' || lifecycle FROM card_products WHERE id = 'nw-plain'`); got != "Northwind Plain Debit|rupay|Northwind Plain|candidate" {
 		t.Errorf("card after edit: %s", got)
+	}
+	if got := e.str(`SELECT status_reason FROM extracted_facts WHERE entity_id = 'nw-plain'`); got != "<null>" {
+		t.Errorf("status_reason after the network is set: %s", got)
 	}
 	if got := e.str(`SELECT entity_type || ' ' || field || ' ' || (old_value->>'name') || ' > ' || (new_value->>'name') || ' ' ||
 	  coalesce(old_value->>'network', 'null') || ' > ' || (new_value->>'network') || ' ' || (new_value->'aliases')::text || ' ' || note || ' ' || night::text
@@ -278,8 +284,21 @@ func TestDiscoveredNotDuplicateOpensTheWayToConfirm(t *testing.T) {
 func TestDiscoveredConfirmAllSkipsAndSaysWhy(t *testing.T) {
 	e := newEnv(t)
 	e.seedDiscovered()
-	r := e.post("/discovered/issuers/northwind/confirm-all", url.Values{"note": {"bulk"}})
-	if r.Code != 303 || !strings.Contains(r.Loc, "msg=bulk_discovered") || !strings.Contains(r.Loc, "confirmed=1") || !strings.Contains(r.Loc, "skipped=2") {
+	// A card the page did not show yet: staged between loading it and clicking.
+	form := e.confirmAllForm("northwind")
+	form.Set("note", "bulk")
+	e.exec(`INSERT INTO card_products (id, issuer_id, name, short_name, card_kind, network, lifecycle)
+	  VALUES ('nw-late', 'northwind', 'Northwind Late', 'Late', 'credit', 'visa', 'candidate')`)
+	e.addFact(2, "card_product", "nw-late", "identity", `{"issuer_id":"northwind","name":"Northwind Late"}`, "staging", "Northwind Late")
+	if r := e.post("/discovered/issuers/northwind/confirm-all", url.Values{"note": {"bulk"}}); r.Code != 400 {
+		t.Errorf("confirm-all naming nothing: %d", r.Code)
+	}
+	if r := e.post("/discovered/issuers/northwind/confirm-all", url.Values{"fact": {"x"}}); r.Code != 400 {
+		t.Errorf("confirm-all with a bad id: %d", r.Code)
+	}
+
+	r := e.post("/discovered/issuers/northwind/confirm-all", form)
+	if r.Code != 303 || !strings.Contains(r.Loc, "msg=bulk_discovered") || !strings.Contains(r.Loc, "confirmed=1") || !strings.Contains(r.Loc, "skipped=3") {
 		t.Fatalf("confirm-all: %d %s %s", r.Code, r.Loc, r.Body)
 	}
 	if e.identity("northwind") != "approved" || e.identity("nw-gold") != "approved" || e.openFlags("northwind") != "0" {
@@ -288,17 +307,82 @@ func TestDiscoveredConfirmAllSkipsAndSaysWhy(t *testing.T) {
 	if e.identity("nw-plain") != "none" || e.identity("nw-classic-plus") != "none" || e.openFlags("nw-classic-plus") != "1" || e.openFlags("nw-classic") != "1" {
 		t.Error("a skipped card was changed")
 	}
+	if e.identity("nw-late") != "none" {
+		t.Errorf("a card found after the page was loaded was confirmed unseen: %s", e.identity("nw-late"))
+	}
 	page := e.get(strings.SplitN(r.Loc, "#", 2)[0])
-	contains(t, page, "1 confirmed, 2 skipped", "Cannot confirm yet: network unknown: set it first",
+	contains(t, page, "1 confirmed, 3 skipped", "Cannot confirm yet: network unknown: set it first",
 		"Cannot confirm yet: possible duplicate of nw-classic: decide that first", "Northwind Plain", "Northwind Classic Plus")
-	if r := e.post("/discovered/issuers/northwind/confirm-all", nil); r.Code != 303 || !strings.Contains(r.Loc, "confirmed=0") || !strings.Contains(r.Loc, "skipped=2") {
+	// The same form again: everything it names is decided, the rest is skipped.
+	if r := e.post("/discovered/issuers/northwind/confirm-all", form); r.Code != 303 || !strings.Contains(r.Loc, "confirmed=0") || !strings.Contains(r.Loc, "skipped=3") {
 		t.Errorf("second confirm-all: %d %s", r.Code, r.Loc)
 	}
-	if r := e.post("/discovered/issuers/tidewater/confirm-all", nil); r.Code != 303 || !strings.Contains(r.Loc, "msg=unchanged") {
+	// Ids of another bank's facts confirm nothing here, nor there.
+	if r := e.post("/discovered/issuers/tidewater/confirm-all", e.confirmAllForm("northwind")); r.Code != 303 || !strings.Contains(r.Loc, "msg=unchanged") {
 		t.Errorf("confirm-all with nothing waiting: %d %s", r.Code, r.Loc)
 	}
-	if r := e.post("/discovered/issuers/nope/confirm-all", nil); r.Code != 404 {
+	if e.identity("nw-late") != "none" {
+		t.Error("another bank's bulk confirm reached this card")
+	}
+	if r := e.post("/discovered/issuers/nope/confirm-all", form); r.Code != 404 {
 		t.Errorf("missing issuer: %d", r.Code)
+	}
+}
+
+// confirmAllForm is the bulk form of one issuer as the page shows it now.
+func (e *env) confirmAllForm(issuer string) url.Values {
+	e.t.Helper()
+	_, rest, ok := strings.Cut(e.get("/discovered").Body, `action="/discovered/issuers/`+issuer+`/confirm-all">`)
+	if !ok {
+		e.t.Fatalf("no bulk form for %s", issuer)
+	}
+	form, _, _ := strings.Cut(rest, "</form>")
+	v := url.Values{}
+	for _, m := range regexp.MustCompile(`name="fact" value="([0-9]+)"`).FindAllStringSubmatch(form, -1) {
+		v.Add("fact", m[1])
+	}
+	return v
+}
+
+// TestDiscoveredRenameOfAListedCard: confirming a reading that prints another
+// name says that it renames nothing, and the page offers the rename.
+func TestDiscoveredRenameOfAListedCard(t *testing.T) {
+	e := newEnv(t)
+	e.seedDiscovered()
+	e.addFlag(e.addFact(2, "card_product", "td-blue", "identity",
+		`{"issuer_id":"tidewater","name":"Tidewater Azure","kind":"credit"}`, "conflict", "Tidewater Azure"), "identity")
+	contains(t, e.get("/discovered"), "The page prints this card as <b>Tidewater Azure</b>", "Confirm, keep the name",
+		`name="name" value="Tidewater Azure"`)
+	if r := e.post("/discovered/products/td-blue/confirm", nil); r.Code != 303 || !strings.Contains(r.Loc, "msg=disc_name_seen") {
+		t.Fatalf("confirm: %d %s", r.Code, r.Loc)
+	}
+	if got := e.str(`SELECT name FROM card_products WHERE id = 'td-blue'`); got != "Tidewater Blue" {
+		t.Errorf("name after confirm: %s", got)
+	}
+	if r := e.post("/discovered/products/td-blue/edit", url.Values{"name": {"Tidewater Azure"}}); r.Code != 303 {
+		t.Fatalf("rename: %d", r.Code)
+	}
+	if got := e.str(`SELECT name || '|' || array_to_string(aliases, ',') FROM card_products WHERE id = 'td-blue'`); got != "Tidewater Azure|Tidewater Blue" {
+		t.Errorf("after the rename: %s", got)
+	}
+}
+
+// TestDiscoveredConfirmRefusedWhileNotListed: one card's Confirm follows the
+// same rule as the bulk one and the page's own text.
+func TestDiscoveredConfirmRefusedWhileNotListed(t *testing.T) {
+	e := newEnv(t)
+	e.seedDiscovered()
+	e.exec(`UPDATE conflicts SET detail = 'not_listed' WHERE fact_id = (SELECT id FROM extracted_facts WHERE entity_id = 'nw-gold')`)
+	r := e.post("/discovered/products/nw-gold/confirm", nil)
+	if r.Code != 409 || e.identity("nw-gold") != "none" {
+		t.Fatalf("confirm with an open not_listed flag: %d %s", r.Code, e.identity("nw-gold"))
+	}
+	contains(t, r, "no longer on the listing page")
+	if r := e.post("/discovered/products/nw-gold/keep", nil); r.Code != 303 {
+		t.Fatalf("keep: %d", r.Code)
+	}
+	if r := e.post("/discovered/products/nw-gold/confirm", nil); r.Code != 303 || e.identity("nw-gold") != "approved" {
+		t.Errorf("confirm after keep: %d %s", r.Code, e.identity("nw-gold"))
 	}
 }
 
@@ -432,7 +516,11 @@ func TestSendersPageAssignRetire(t *testing.T) {
 	}
 	contains(t, e.get("/senders"), "Unverified (1)", "Active registry (3)", "<b>Northwind Bank</b>")
 
-	if r := e.post("/senders/NWBANK/retire", nil); r.Code != 303 || !strings.Contains(r.Loc, "msg=sender_retired") {
+	// One click must not take a bank's messages off every phone.
+	if r := e.post("/senders/NWBANK/retire", nil); r.Code != 400 || state("NWBANK") != "active|northwind|service|Northwind Alerts" {
+		t.Fatalf("retire an active sender unconfirmed: %d %s", r.Code, state("NWBANK"))
+	}
+	if r := e.post("/senders/NWBANK/retire", url.Values{"confirm": {"1"}}); r.Code != 303 || !strings.Contains(r.Loc, "msg=sender_retired") {
 		t.Fatalf("retire: %d %s", r.Code, r.Body)
 	}
 	if state("NWBANK") != "retired|northwind|service|Northwind Alerts" {
@@ -444,24 +532,71 @@ func TestSendersPageAssignRetire(t *testing.T) {
 	if r := e.post("/senders/NOSUCH/retire", nil); r.Code != 404 {
 		t.Errorf("retire a missing sender: %d", r.Code)
 	}
-	contains(t, e.get("/senders"), "<b>Retired</b>", "Active registry (2)")
-
-	// A sender with no issuer: migration 0007 lets only an unverified row have
-	// none, so retiring it is refused (409) until the schema allows it; either
-	// way the page never fails with a 500 and never half-changes the row.
-	switch r := e.post("/senders/ZZTEST/retire", nil); r.Code {
-	case 303:
-		if state("ZZTEST") != "retired|null|transactional|ZZTEST" {
-			t.Errorf("retired without an issuer: %s", state("ZZTEST"))
-		}
-	case 409:
-		if state("ZZTEST") != "unverified|null|transactional|ZZTEST" {
-			t.Errorf("refused retire changed the sender: %s", state("ZZTEST"))
-		}
-		contains(t, r, "assign it to an issuer first")
-	default:
-		t.Errorf("retire a sender with no issuer: %d %s", r.Code, r.Body)
+	contains(t, e.get("/senders"), "<b>Retired</b>", "Active registry (2)", `action="/senders/NWBANK/restore"`)
+	if r := e.post("/senders/NWBANK/restore", nil); r.Code != 303 || !strings.Contains(r.Loc, "msg=sender_restored") {
+		t.Fatalf("restore: %d %s", r.Code, r.Body)
 	}
+	if state("NWBANK") != "active|northwind|service|Northwind Alerts" {
+		t.Errorf("after restore: %s", state("NWBANK"))
+	}
+	if r := e.post("/senders/NWBANK/restore", nil); r.Code != 303 || !strings.Contains(r.Loc, "msg=unchanged") {
+		t.Errorf("restore an active sender: %d %s", r.Code, r.Loc)
+	}
+	if r := e.post("/senders/NOSUCH/restore", nil); r.Code != 404 {
+		t.Errorf("restore a missing sender: %d", r.Code)
+	}
+	// Every change has its ledger row, which is what starts the next snapshot.
+	if got := e.str(`SELECT string_agg(change_kind || ' ' || entity_type || ' ' || field || ' ' || (old_value->>'status') || '>' || (new_value->>'status'), '; ' ORDER BY id)
+	  FROM change_ledger WHERE reason = 'owner_review' AND entity_id = 'NWBANK'`); got != "owner_confirmed sender status unverified>active; owner_confirmed sender status active>active; "+
+		"owner_rejected sender status active>retired; owner_confirmed sender status retired>active" {
+		t.Errorf("ledger: %s", got)
+	}
+
+	// A sender with no issuer can be retired, and restoring it makes it wait again.
+	if r := e.post("/senders/ZZTEST/retire", nil); r.Code != 303 || state("ZZTEST") != "retired|null|transactional|ZZTEST" {
+		t.Errorf("retire a sender with no issuer: %d %s", r.Code, state("ZZTEST"))
+	}
+	if r := e.post("/senders/ZZTEST/restore", nil); r.Code != 303 || !strings.Contains(r.Loc, "msg=sender_unretired") || state("ZZTEST") != "unverified|null|transactional|ZZTEST" {
+		t.Errorf("restore a sender with no issuer: %d %s", r.Code, state("ZZTEST"))
+	}
+}
+
+func TestSendersBulkRetireTouchesOnlyUnverified(t *testing.T) {
+	e := newEnv(t)
+	e.seedBase()
+	e.seedTemplates()
+	e.exec(`INSERT INTO senders (id, display_name, status) VALUES ('QQA', 'QQA', 'unverified'), ('QQB', 'QQB', 'unverified'), ('QQC', 'QQC', 'unverified')`)
+	contains(t, e.get("/senders"), `<input type="checkbox" name="id" value="QQA" form="retire-many"`)
+	if r := e.post("/senders/retire", nil); r.Code != 400 {
+		t.Errorf("nothing ticked: %d", r.Code)
+	}
+	r := e.post("/senders/retire", url.Values{"id": {"QQC", "QQA", "QQA", "FAKEBK", "NOSUCH"}})
+	if r.Code != 303 || !strings.Contains(r.Loc, "msg=senders_retired") {
+		t.Fatalf("bulk retire: %d %s", r.Code, r.Body)
+	}
+	if got := e.str(`SELECT string_agg(id || ' ' || status, ', ' ORDER BY id) FROM senders WHERE id IN ('QQA', 'QQB', 'QQC', 'FAKEBK')`); got != "FAKEBK active, QQA retired, QQB unverified, QQC retired" {
+		t.Errorf("after: %s", got)
+	}
+	if got := e.ledgerKinds(); got != "owner_rejected QQA; owner_rejected QQC" {
+		t.Errorf("ledger: %s", got)
+	}
+	if r := e.post("/senders/retire", url.Values{"id": {"QQA"}}); r.Code != 303 || !strings.Contains(r.Loc, "msg=unchanged") {
+		t.Errorf("again: %d %s", r.Code, r.Loc)
+	}
+}
+
+// TestSendersPageShowsActiveTemplatesItsMessagesMatch: such a template is not
+// widened on its own, so the owner is told where to do it.
+func TestSendersPageShowsActiveTemplatesItsMessagesMatch(t *testing.T) {
+	e := newEnv(t)
+	e.seedBase()
+	e.seedTemplates()
+	e.exec(`INSERT INTO sms_templates (id, senders, event_type, rail, funding_source, pattern, fields, priority, origin, status, scrubbed_sample)
+	VALUES ('gen-0000000000000009', '{FAKEBK}', 'spend', 'card', 'credit_card', '^Paid (?P<amount>[0-9.]+)$', '{"amount": {"group": "amount"}}', 90, 'generated', 'active', 'Paid X')`)
+	e.exec(`INSERT INTO senders (id, display_name, status) VALUES ('NWBANK', 'NWBANK', 'unverified')`)
+	e.exec(`INSERT INTO template_generation_requests (sender_id, scrubbed_text, scrubbed_sha256, status, template_id, completed_at)
+	VALUES ('NWBANK', 'Paid X', encode(sha256(convert_to('Paid X', 'UTF8')), 'hex'), 'succeeded', 'gen-0000000000000009', now())`)
+	contains(t, e.get("/senders"), "also match active templates that do not name it", "<code>gen-0000000000000009</code>")
 }
 
 func TestTemplateSendersAcceptUnverifiedRefuseRetired(t *testing.T) {
@@ -499,7 +634,7 @@ func TestDiscoveredAndSendersRoutesAreProtected(t *testing.T) {
 		"/discovered/issuers/northwind/confirm", "/discovered/issuers/northwind/reject", "/discovered/issuers/northwind/confirm-all",
 		"/discovered/products/nw-gold/confirm", "/discovered/products/nw-gold/reject", "/discovered/products/nw-gold/edit",
 		"/discovered/products/nw-classic/discontinue", "/discovered/products/nw-classic/keep",
-		"/senders/ZZTEST/assign", "/senders/ZZTEST/retire",
+		"/senders/ZZTEST/assign", "/senders/ZZTEST/retire", "/senders/ZZTEST/restore",
 	}
 	gets := []string{"/discovered", "/senders"}
 	form := url.Values{"issuer_id": {"northwind"}, "name": {"Renamed"}}
@@ -517,7 +652,7 @@ func TestDiscoveredAndSendersRoutesAreProtected(t *testing.T) {
 	}
 	for _, path := range append(posts, gets...) {
 		method := "POST"
-		if strings.Count(path, "/") == 1 {
+		if slices.Contains(gets, path) {
 			method = "GET"
 		}
 		req := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
@@ -535,7 +670,7 @@ func TestDiscoveredAndSendersRoutesAreProtected(t *testing.T) {
 	h := Protect(authCfg(), func() time.Time { return fixedNow }, e.mux.m.Internal)
 	for i, path := range append(posts, gets...) {
 		method := "POST"
-		if strings.Count(path, "/") == 1 {
+		if slices.Contains(gets, path) {
 			method = "GET"
 		}
 		req := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))

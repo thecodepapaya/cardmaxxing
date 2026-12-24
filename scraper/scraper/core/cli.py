@@ -19,7 +19,11 @@ Stage packages are imported lazily inside each command, so a broken or
 missing stage only breaks the commands that need it.
 
 Exit codes: 0 success, 1 a stage or command failed, 2 bad configuration or usage,
-3 partial: every stage ran, but discover or extract left work for the next run.
+3 partial: every stage ran, but discover or extract left work for the next run, or
+the database has reached its size limit (DATABASE_MAX_MB) and fetch stored nothing more.
+
+RUN_TIME_LIMIT_S bounds the whole run: fetch, discover and extract stop starting work
+early enough that reconcile, publish, lounges and snapshot run inside it.
 
 The nightly model budget (LLM_MAX_COST_USD) covers discover and extract
 together: extract is told what discover spent tonight.
@@ -31,8 +35,9 @@ import argparse
 import importlib
 import json
 import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -41,7 +46,9 @@ import psycopg
 
 from scraper.core.config import ConfigError, Settings, load_settings
 from scraper.core.db import REQUIRED_MIGRATION, SchemaNotReady, connect, end_read, require_schema
+from scraper.core.deadline import stage_deadline
 from scraper.core.keys import generate_key_pair, load_signing_key
+from scraper.core.llm import stated_spend
 from scraper.core.log import configure_logging, get_logger
 from scraper.core.models import Run, summarise_result
 from scraper.core.runs import finish_run, night_of, start_run
@@ -74,6 +81,17 @@ class StageContext:
     settings: Settings
     now: datetime
     extras: dict[str, Any] = field(default_factory=dict)
+    names: Sequence[str] = ()  # the stages of this command, in order
+    started: float = field(default_factory=time.monotonic)
+
+    def deadline(self, stage: str) -> float | None:
+        """The time.monotonic() value after which `stage` starts nothing new."""
+        return stage_deadline(
+            stage,
+            self.names or (stage,),
+            started=self.started,
+            limit_s=self.settings.run_time_limit_s,
+        )
 
 
 StageRunner = Callable[[StageContext], Any]
@@ -88,9 +106,15 @@ def _run_fetch(ctx: StageContext) -> Any:
     with httpx.Client(
         headers={"User-Agent": ctx.settings.user_agent},
         timeout=HTTP_TIMEOUT_S,
-        follow_redirects=True,
     ) as http:
-        return mod.fetch_sources(ctx.conn, ctx.run, http=http, now=ctx.now, settings=ctx.settings)
+        return mod.fetch_sources(
+            ctx.conn,
+            ctx.run,
+            http=http,
+            now=ctx.now,
+            settings=ctx.settings,
+            deadline=ctx.deadline("fetch"),
+        )
 
 
 def _run_discover(ctx: StageContext) -> Any:
@@ -98,7 +122,14 @@ def _run_discover(ctx: StageContext) -> Any:
 
     mod = _stage_module("discover")
     with OpenRouterClient(ctx.settings) as llm:
-        result = mod.discover_products(ctx.conn, ctx.run, llm=llm, settings=ctx.settings)
+        result = mod.discover_products(
+            ctx.conn,
+            ctx.run,
+            llm=llm,
+            settings=ctx.settings,
+            now=ctx.now,
+            deadline=ctx.deadline("discover"),
+        )
     ctx.extras[DISCOVER_COST] = _cost_of(result)
     return result
 
@@ -114,13 +145,19 @@ def _run_extract(ctx: StageContext) -> Any:
     pending = mod.pending_documents(ctx.conn)
     with OpenRouterClient(ctx.settings) as llm:
         return mod.extract_documents(
-            ctx.conn, ctx.run, pending, llm=llm, settings=ctx.settings, cost_before_usd=spent
+            ctx.conn,
+            ctx.run,
+            pending,
+            llm=llm,
+            settings=ctx.settings,
+            cost_before_usd=spent,
+            deadline=ctx.deadline("extract"),
         )
 
 
 def _cost_of(result: Any) -> float:
     usage = getattr(result, "model_usage", None)
-    return float(getattr(usage, "cost_usd", None) or 0.0)
+    return stated_spend(asdict(usage)) if is_dataclass(usage) else 0.0
 
 
 def discover_cost_tonight(ctx: StageContext) -> float:
@@ -131,15 +168,11 @@ def discover_cost_tonight(ctx: StageContext) -> float:
     if DISCOVER_COST in ctx.extras:
         return float(ctx.extras[DISCOVER_COST])
     row = ctx.conn.execute(
-        "SELECT stats #>> '{discover,model_usage,cost_usd}' AS cost"
-        " FROM pipeline_runs WHERE id = %s",
+        "SELECT stats #> '{discover,model_usage}' AS usage FROM pipeline_runs WHERE id = %s",
         (ctx.run.id,),
     ).fetchone()
     end_read(ctx.conn)
-    try:
-        return max(0.0, float(row["cost"])) if row and row["cost"] is not None else 0.0
-    except TypeError, ValueError:
-        return 0.0
+    return stated_spend(row["usage"]) if row else 0.0
 
 
 def _run_reconcile(ctx: StageContext) -> Any:
@@ -195,12 +228,17 @@ def run_stages(
     Raises StageFailed after recording the failure.
     """
     run = start_run(conn, night_of(now))
-    ctx = StageContext(conn=conn, run=run, settings=settings, now=now)
+    ctx = StageContext(conn=conn, run=run, settings=settings, now=now, names=tuple(names))
     stats: dict[str, Any] = {}
     partial: list[str] = []
     log.info(
         "run.start",
-        extra={"run_id": run.id, "night": run.run_date.isoformat(), "stages": list(names)},
+        extra={
+            "run_id": run.id,
+            "night": run.run_date.isoformat(),
+            "stages": list(names),
+            "time_limit_s": settings.run_time_limit_s,
+        },
     )
     for name in names:
         runner = stages[name]

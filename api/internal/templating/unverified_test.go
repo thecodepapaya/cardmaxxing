@@ -36,8 +36,9 @@ func nwReply() openrouter.FakeReply {
 
 // TestValidSenderID is the shape rule of step 2.
 func TestValidSenderID(t *testing.T) {
-	good := []string{"NWBANK", "TDWTRB", "NW", "A1", "1A", "N0RTH1", "ZZTEST", strings.Repeat("N", 20), "9999999999999999999Z"}
+	good := []string{"NWBANK", "TDWTRB", "NW", "A1", "1A", "N0RTH1", "ZZTEST", strings.Repeat("N", 20), "A123456", "123456Z654321"}
 	bad := []string{"", "N", "12", "567678", "919000000001", "+919000000001", strings.Repeat("N", 21),
+		"A9000000001", "9000000001Z", "NW9000000NW", "9999999999999999999Z", // a phone number with letters round it
 		"nwbank", "NwBANK", "AD-NWBANK", "NWBANK-S", "NW BANK", " NWBANK", "NWBANK ", "NWBANK\n", "NW_BANK", "NW.BANK",
 		"NWBÄNK", "ＮＷＢＡＮＫ", "१२३४AB", "NWBANK\x00"}
 	for _, id := range good {
@@ -342,7 +343,7 @@ func TestPGRefusedSendersGetNoRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := e.dump(t)
-	for _, id := range []string{"", "N", "567678", "919000000001", "+919000000001", "nwbank", "AD-NWBANK", "NWBANK-S",
+	for _, id := range []string{"", "N", "567678", "919000000001", "A9000000001", "+919000000001", "nwbank", "AD-NWBANK", "NWBANK-S",
 		strings.Repeat("N", 21), "NW BANK", "ＮＷＢＡＮＫ", "OLDBNK", "NWPROM", "OLDPRM", "UNVPRM"} {
 		code, body := e.post(t, reqBody(id, nwSample, ""))
 		if code != 422 || !strings.Contains(body, `"unknown_sender"`) {
@@ -519,5 +520,95 @@ func TestPGUnverifiedSenderFailedGeneration(t *testing.T) {
 	}
 	if n := e.count(t, `SELECT count(*) FROM sms_templates`); n != 0 {
 		t.Fatalf("templates = %d", n)
+	}
+}
+
+// TestPGUnverifiedSenderDoesNotWidenAnActiveTemplate: the phone that asked
+// gets the template with its own sender, on the fresh and the cached path;
+// the stored row, which every other phone syncs, stays as the owner left it.
+func TestPGUnverifiedSenderDoesNotWidenAnActiveTemplate(t *testing.T) {
+	e := newPGEnv(t, 50, 10)
+	e.llm.Func = func(context.Context, platform.ChatRequest) (platform.ChatResponse, error) {
+		return platform.ChatResponse{Content: auOutput(auPattern)}, nil
+	}
+	if code, body := e.post(t, reqBody("AUBANK", auSample, "")); code != 200 {
+		t.Fatalf("first: %d %s", code, body)
+	}
+	if _, err := e.pool.Exec(context.Background(), `UPDATE sms_templates SET status = 'active' WHERE origin = 'generated'`); err != nil {
+		t.Fatal(err)
+	}
+	row := func() string {
+		var s string
+		if err := e.pool.QueryRow(context.Background(),
+			`SELECT version || ' ' || array_to_string(senders, ',') FROM sms_templates WHERE origin = 'generated'`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	before := row()
+	for _, cached := range []string{"false", "true"} {
+		code, body := e.post(t, reqBody("NWBANK", auSample, ""))
+		if code != 200 || !strings.Contains(body, `"cached":`+cached) || !strings.Contains(body, `["AUBANK","NWBANK"]`) {
+			t.Fatalf("cached=%s: %d %s", cached, code, body)
+		}
+		if after := row(); after != before {
+			t.Fatalf("cached=%s: the active template changed from %q to %q", cached, before, after)
+		}
+	}
+}
+
+// TestPGUnverifiedSendersAreBounded: a new sender takes the place of the oldest
+// junk one, and is refused when every row there is worth keeping.
+func TestPGUnverifiedSendersAreBounded(t *testing.T) {
+	e := newPGEnv(t, 100, 100)
+	ctx := context.Background()
+	e.llm.Func = func(context.Context, platform.ChatRequest) (platform.ChatResponse, error) {
+		return nwReply().Response, nil
+	}
+	if _, err := e.pool.Exec(ctx, `
+		INSERT INTO senders (id, display_name, status, created_at)
+		SELECT 'JUNK' || n, 'JUNK' || n, 'unverified', now() - make_interval(days => 900 - n) FROM generate_series(1, $1::int) n`,
+		MaxUnverifiedSenders); err != nil {
+		t.Fatal(err)
+	}
+	request := func(sender, status, age string) {
+		t.Helper()
+		if _, err := e.pool.Exec(ctx, `
+			INSERT INTO template_generation_requests (sender_id, scrubbed_text, scrubbed_sha256, status, created_at, completed_at)
+			SELECT $1, 'x', encode(sha256('x'), 'hex'), $2, now() - $3::interval, now()`, sender, status, age); err != nil {
+			t.Fatal(err)
+		}
+	}
+	request("JUNK1", "failed", "0") // asked for just now: kept
+	request("JUNK2", "failed", "9 days")
+	count := func() int { return e.count(t, `SELECT count(*) FROM senders WHERE status = 'unverified'`) }
+
+	if code, body := e.post(t, reqBody("NWBANK", nwSample, "")); code != 200 {
+		t.Fatalf("generate: %d %s", code, body)
+	}
+	if n := e.count(t, `SELECT count(*) FROM senders WHERE id IN ('JUNK1', 'NWBANK')`); n != 2 || count() != MaxUnverifiedSenders {
+		t.Fatalf("kept %d of 2, %d unverified", n, count())
+	}
+	if n := e.count(t, `SELECT count(*) FROM senders WHERE id = 'JUNK2'`); n != 0 {
+		t.Fatal("the oldest junk sender was not replaced")
+	}
+
+	// Everything left was asked for today: refuse, and write nothing.
+	if _, err := e.pool.Exec(ctx, `
+		INSERT INTO template_generation_requests (sender_id, scrubbed_text, scrubbed_sha256, status, served_from_cache, created_at, completed_at)
+		SELECT id, 'x', encode(sha256('x'), 'hex'), 'failed', true, now(), now() FROM senders WHERE status = 'unverified'`); err != nil {
+		t.Fatal(err)
+	}
+	calls := len(e.llm.Calls())
+	code, body := e.post(t, reqBody("TDWTRB", nwSample, ""))
+	if code != 429 || !strings.Contains(body, `"daily_cap_reached"`) {
+		t.Fatalf("full: %d %s", code, body)
+	}
+	if _, ok := e.sender(t, "TDWTRB"); ok || len(e.llm.Calls()) != calls || count() != MaxUnverifiedSenders {
+		t.Fatal("a refused request wrote or called something")
+	}
+	// Known senders are served as before.
+	if code, body := e.post(t, reqBody("NWBANK", nwSample, "")); code != 200 {
+		t.Fatalf("known sender: %d %s", code, body)
 	}
 }

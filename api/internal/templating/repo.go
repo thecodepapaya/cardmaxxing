@@ -94,6 +94,9 @@ func (r *PGRepo) InsertPending(ctx context.Context, rec RequestRecord, since tim
 	if n >= limit {
 		return 0, false, nil
 	}
+	if err := makeRoomForSender(ctx, tx, rec.SenderID, since); err != nil {
+		return 0, false, err
+	}
 	if _, err := tx.Exec(ctx,
 		`INSERT INTO senders (id, issuer_id, display_name, kind, status)
 		 VALUES ($1, NULL, $1, 'transactional', 'unverified')
@@ -112,6 +115,39 @@ func (r *PGRepo) InsertPending(ctx context.Context, rec RequestRecord, since tim
 		return 0, false, err
 	}
 	return id, true, nil
+}
+
+// makeRoomForSender keeps the unverified senders at MaxUnverifiedSenders: when
+// senderID would be one more, the oldest one that no template came from or
+// names, and that nobody asked for since `since`, goes with its failed
+// requests. The caller holds the daily cap lock.
+func makeRoomForSender(ctx context.Context, tx pgx.Tx, senderID string, since time.Time) error {
+	var full bool
+	if err := tx.QueryRow(ctx,
+		`SELECT NOT EXISTS (SELECT 1 FROM senders WHERE id = $1)
+		    AND (SELECT count(*) FROM senders WHERE status = 'unverified') >= $2`,
+		senderID, MaxUnverifiedSenders).Scan(&full); err != nil || !full {
+		return err
+	}
+	var victim string
+	err := tx.QueryRow(ctx,
+		`SELECT s.id FROM senders s
+		  WHERE s.status = 'unverified'
+		    AND NOT EXISTS (SELECT 1 FROM template_generation_requests r
+		                     WHERE r.sender_id = s.id AND (r.status = 'succeeded' OR r.created_at >= $1))
+		    AND NOT EXISTS (SELECT 1 FROM sms_templates t WHERE s.id = ANY (t.senders))
+		  ORDER BY s.created_at, s.id LIMIT 1 FOR UPDATE`, since).Scan(&victim)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrSendersFull
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM template_generation_requests WHERE sender_id = $1`, victim); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `DELETE FROM senders WHERE id = $1`, victim)
+	return err
 }
 
 // Complete implements Repo.

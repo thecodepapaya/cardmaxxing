@@ -227,8 +227,8 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
 
 - **Nightly:** `cardmaxxing-nightly.timer` runs `nightly.sh` at 21:30 UTC (03:00 IST). `Persistent=true` runs a missed night after a reboot.
   - Lock: `deploy/state/nightly.lock` uses `flock` on Linux. A second start exits 75 with a clear log line. A deploy holds the same lock: the nightly run waits for it, and a deploy waits for the nightly run.
-  - The scraper is stopped after `NIGHTLY_TIMEOUT` (default 5h; the systemd unit allows 6h30min in all). The backup runs even if the scraper failed.
-  - Stages: fetch, discover (cards from banks' listing pages), extract, reconcile, publish, lounges, snapshot. Exit 3 is a partial night: discover or extract left listing pages or documents for the next run. The nightly result is then `partial`, the job still exits 0, and `last_success` does not move.
+  - The scraper is stopped after `NIGHTLY_TIMEOUT` (default 5h; the systemd unit allows 6h30min in all). It is told that limit and shares it: fetch may use 45% of it and discover up to 60%, extract stops 30 minutes before the end, and reconcile, publish, lounges and snapshot always follow. The backup runs even if the scraper failed.
+  - Stages: fetch, discover (cards from banks' listing pages), extract, reconcile, publish, lounges, snapshot. Exit 3 is a partial night: discover or extract left listing pages or documents for the next run, or the database is full (below). The nightly result is then `partial`, the job still exits 0, and `last_success` does not move.
   - Logs: `journalctl -u cardmaxxing-nightly`. The last result is in `deploy/state/nightly.status`.
   - Run it now: `sudo systemctl start cardmaxxing-nightly`. Timer state: `systemctl list-timers cardmaxxing-nightly.timer`.
 - **Nightly budgets** (`deploy/.env`, read by the scraper; defaults from docs/specs/server-interfaces.md section 2). Reaching one is not a failure: what is left is done on a later night.
@@ -238,15 +238,29 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
   | `FETCH_MAX_REQUESTS` | 800 | HTTP requests a night to all sites, `robots.txt` included |
   | `FETCH_MAX_PER_HOST` | 60 | requests a night to one host |
   | `FETCH_HOST_DELAY_S` | 5 | seconds between two requests to one host |
+  | `FETCH_MAX_STORE_MB` | 100 | MB of new documents stored a night |
+  | `DATABASE_MAX_MB` | 800 | size of the whole database at which fetch and discover add nothing more |
   | `DISCOVER_MAX_CALLS` | 30 | model calls a night for listing pages |
-  | `DISCOVER_MAX_SOURCES_PER_PRODUCT` | 12 | sources discover may add for one card |
+  | `DISCOVER_MAX_SOURCES_PER_PRODUCT` | 6 | sources discover may add for one card |
   | `EXTRACT_MAX_CALLS` | 150 | model calls a night for documents |
   | `LLM_MAX_COST_USD` | 2.00 | model cost a night, discover and extract together |
 
-  - Time: fetch takes at most about `FETCH_MAX_REQUESTS` × `FETCH_HOST_DELAY_S` (67 minutes) when sites answer promptly, discover its 30 calls, and extract starts no document after 2 hours. `NIGHTLY_TIMEOUT` (5h) is above that sum; if you raise a budget, check it still is. A `deploy/.env` made before 2026-12-25 says `NIGHTLY_TIMEOUT=3h`: set it to `5h`, then run `deploy/scripts/bootstrap-vm.sh` for the longer unit timeout.
-  - Cost: `LLM_MAX_COST_USD` is a placeholder until real nights have been read. What a night used is in `pipeline_runs.stats` (`discover.model_usage`, `extract.model_usage`) and on the review page under Runs.
-  - Politeness: the scraper reads each site's `robots.txt` first and never requests a disallowed URL. Such a source is set `disallowed` and inactive; one refused 6 times in a row is set `blocked`. Both are listed under Runs and stay off until a seed file turns them on. Do not lower `FETCH_HOST_DELAY_S` for real sites.
+  - Time: whatever the budgets allow, the stages stop in time to publish inside `NIGHTLY_TIMEOUT`, so raising a budget or meeting a long backlog never costs a snapshot. A `deploy/.env` made before 2026-12-25 says `NIGHTLY_TIMEOUT=3h` with a 4-hour systemd unit; that is safe, only slower to catch up. **To set on the VM, when convenient:** first run `deploy/scripts/bootstrap-vm.sh`, which installs the 6h30 unit, then set `NIGHTLY_TIMEOUT=5h`. Never 5h with the old unit: systemd would kill the job before its backup.
+  - Cost: `LLM_MAX_COST_USD` is a placeholder until real nights have been read. A reply that states no cost counts at a high estimate (`estimated_cost_usd`, log line `llm.cost_missing`), so the cap still ends the night. What a night used is in `pipeline_runs.stats` (`discover.model_usage`, `extract.model_usage`) and on the review page under Runs.
+  - Politeness: the scraper reads each site's `robots.txt` first and never requests a disallowed URL. Such a source is set `disallowed` and inactive; one that failed 6 nights in a row, whatever the reason (a dead link too), is set `blocked`. Both are listed under Runs and stay off until you turn them on (below). A site whose `robots.txt` cannot be read is left alone that night and named in `stats.fetch.robots_unreadable`. Do not lower `FETCH_HOST_DELAY_S` for real sites.
   - The first nights: about 70 listing pages are due at once and discover reads 30 a night, so the first nights end `partial` until every bank's page has been read. Cards found wait on the review page under **Discovered** (`/discovered`); senders phones asked a template for wait under **Senders** (`/senders`). Nothing found reaches a snapshot before you confirm it there.
+- **When the database is full.** Stored documents are never deleted, so the database only grows. At `DATABASE_MAX_MB` the run ends `partial` with that name in `pipeline_runs.error`; extract, publish and snapshot still work on what is there. Look first: `df -h /`, and `docker compose exec db psql -U app -d catalog -c "SELECT pg_size_pretty(pg_database_size(current_database()))"`. Then raise `DATABASE_MAX_MB` in `deploy/.env` (no restart needed). Leave room for the dumps: documents hardly compress, so one dump is about as large as the database, and with `BACKUP_MAX_MB` (1024) below two dumps' worth only the newest is kept. If the disk is short, turn off sources you do not need instead (`UPDATE sources SET active = false WHERE id = ...`).
+- **Turn a source on again.** An applied seed file never runs twice, so do it in the database, after opening the page yourself. The failure count starts from zero again; a source its `robots.txt` still forbids goes off again the same night.
+
+  ```sql
+  -- What is off, and why:
+  SELECT id, fetch_state, consecutive_errors, origin, url FROM sources
+   WHERE fetch_state IN ('disallowed', 'blocked') ORDER BY origin DESC, id;
+  -- One source on again:
+  UPDATE sources SET active = true, fetch_state = 'ok', consecutive_errors = 0, next_fetch_after = NULL WHERE id = 12;
+  ```
+
+  **After the first nightly run with this version,** run the first query: any of the hand-typed sources (`origin = 'seed'`) can now be `disallowed`, because earlier versions did not read `robots.txt`.
 - **Noticing failure (no external services):** `make status` exits 1 and says why. It checks:
   - db and api health;
   - the API's `/status`, which is `stale` when the catalog has not been proven current within `STATUS_MAX_SNAPSHOT_AGE` (default 36h) and `failed` when the last run failed;
@@ -269,6 +283,15 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
 - **Roll back by hand:** `make rollback` (`:previous`), or `deploy/scripts/deploy.sh pull sha-<older>` for any older published commit. `pull` stays in force until a commit newer than any published so far; `make rollback` until one the VM has not tried yet.
   - A deploy removes the Postgres image the version before it used, unless some container on the VM uses it. Going back to that version pulls it again.
   - Migrations only move forward. Old images must tolerate a newer schema, so migrations are additive; CI refuses `DROP` and `RENAME` without a `-- destructive-ok: <why>` comment.
+  - **Back across migrations `0006` and `0007`** (any version without them): that scraper reads whole rows and fails on the new columns, and after 3 nights it gives up on every waiting document. So turn the nightly job off first and leave it off until you are forward again: `sudo systemctl disable --now cardmaxxing-nightly.timer`. The old API runs on the new schema. After rolling forward, `sudo systemctl enable --now cardmaxxing-nightly.timer`. If a nightly did run in between, list the documents it gave up on and requeue their sources (`docker compose --profile jobs run --rm scraper requeue --source ID --source ID`):
+
+    ```sql
+    SELECT e.source_id, e.attempts, e.last_error FROM document_extractions e
+      JOIN sources s ON s.id = e.source_id AND s.last_sha256 = e.document_sha256
+     WHERE e.status = 'failed' ORDER BY e.source_id;
+    ```
+
+    From this version on the scraper names its columns, so later additive migrations do not have this problem.
   - If a migration did damage data, restore the `predeploy` dump taken just before it.
 - **Graceful shutdown:** on SIGTERM the API stops accepting new connections, finishes in-flight requests for up to `SHUTDOWN_TIMEOUT` (10s), then exits. Compose waits 20 s (`stop_grace_period`) before killing it. Postgres gets 60 s for its shutdown checkpoint.
 - **Migrations** run at API start under a Postgres advisory lock, so two starts cannot race. Each file is applied once and recorded in `schema_migrations`.

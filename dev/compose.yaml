@@ -116,8 +116,8 @@ services:
       # The PUBLISHED test signing key (docs/specs/fixtures/catalog/test-signing-key.json). Release builds refuse it.
       SNAPSHOT_SIGNING_KEY: 6znYwnJCF3qOklbfqgPPRZ3tb8Lf2c1OZuTWEHaHj0c=
       SNAPSHOT_KEY_ID: test-2026-01
-      # One local document server: no wait between two requests to it. The other budgets (FETCH_MAX_*, DISCOVER_*,
-      # EXTRACT_MAX_CALLS, LLM_MAX_COST_USD) keep the scraper's defaults, which a synthetic run never reaches.
+      # One local document server: no wait between two requests to it. The other budgets (FETCH_MAX_*, DATABASE_MAX_MB,
+      # DISCOVER_*, EXTRACT_MAX_CALLS, LLM_MAX_COST_USD, RUN_TIME_LIMIT_S) keep the scraper's defaults, which a synthetic run never reaches.
       FETCH_HOST_DELAY_S: "0"
       LOG_LEVEL: info
       HOME: /tmp

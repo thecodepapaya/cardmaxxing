@@ -36,6 +36,11 @@ class RobotsCache:
         # Sites whose robots.txt could not be read tonight, with the reason.
         self._unreadable: dict[str, str] = {}
 
+    @property
+    def unreadable_hosts(self) -> tuple[str, ...]:
+        """Hosts asked nothing tonight because their robots.txt could not be read."""
+        return tuple(sorted(host_of(site) for site in self._unreadable))
+
     def check(self, url: str) -> None:
         """Raise Disallowed when robots.txt forbids `url`.
 
@@ -58,7 +63,7 @@ class RobotsCache:
         robots_url = f"{site}/robots.txt"
         host = host_of(robots_url)
         try:
-            resp = self.fetcher.get(robots_url, check=False, retry=False)
+            resp = self.fetcher.get(robots_url, check=False, retry=False, cut_at=MAX_ROBOTS_BYTES)
         except FetchError as exc:
             status = exc.http_status
             if status is not None and 400 <= status < 500 and status not in HOLD_STATUS:
@@ -67,7 +72,8 @@ class RobotsCache:
             self._unreadable[site] = reason
             self.fetcher.hold(host, reason)
             raise HostHeld(host, reason) from exc
-        text = resp.body[:MAX_ROBOTS_BYTES].decode("utf-8", errors="replace")
+        # utf-8-sig: a byte order mark must not hide the first User-agent line.
+        text = resp.body.decode("utf-8-sig", errors="replace")
         rules = RobotFileParser()
         rules.parse(text.splitlines())
         asked = [rules.crawl_delay(self.user_agent), rules.crawl_delay("*")]

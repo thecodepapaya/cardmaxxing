@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from datetime import UTC, datetime, time
 
 from scraper.core.llm import LLMError, LLMResult
 from scraper.discover.links import parse_anchors
@@ -11,6 +12,11 @@ from scraper.discover.prompt import REPLY_SCHEMA, SCHEMA_NAME
 from .conftest import HOST, LISTING, card, cards, html
 
 PLATINUM_URL = f"https://{HOST}/cards/platinum"
+
+
+def at(world) -> datetime:
+    """The clock of the world's current night."""
+    return datetime.combine(world.night, time(20, 30), tzinfo=UTC)
 
 
 def listing(world, *lines, links=None, title="Northwind Bank"):
@@ -392,6 +398,97 @@ def test_cost_cap_stops_starting_pages(world):
     assert result.model_usage.cost_usd == 1.5 and result.model_usage.calls == 2
 
 
+def test_a_page_that_always_fails_does_not_keep_the_stage_from_the_others(world):
+    """The largest issuer's page gets a bad reply every night, one call allowed a night."""
+    three_issuers(world)
+    good = {
+        i: cards(card(f"{i} Classic Credit Card")) for i in ("Lakeshore", "Tidewater", "Meridian")
+    }
+
+    def reply(call):
+        name = next(i for i in good if i in call.user)
+        return {"nonsense": True} if name == "Lakeshore" else good[name]
+
+    world.llm.responder = reply
+    for _ in range(3):
+        world.discover(discover_max_calls=1, now=at(world))
+        world.next_night()
+    assert sorted(world.products()) == ["meridian-classic-credit", "tidewater-classic-credit"]
+
+    # Alone in the queue it is tried, and after three failures in a row it waits a week.
+    failing = "SELECT discover_failures, discover_after FROM sources WHERE issuer_id = 'lakeshore'"
+    for _ in range(2):
+        assert world.discover(now=at(world)).failed_pages == 1
+        world.next_night()
+    [row] = world.rows(failing)
+    assert row["discover_failures"] == 3 and row["discover_after"] is not None
+    result = world.discover(now=at(world))
+    assert (result.calls, result.held_pages, result.partial_reason) == (0, 1, None)
+    # Its turn comes again, and a good reading clears the count.
+    for _ in range(7):
+        world.next_night()
+    world.llm.responder = lambda call: good["Lakeshore"]
+    assert world.discover(now=at(world)).pages == 1
+    assert world.rows(failing) == [{"discover_failures": 0, "discover_after": None}]
+
+
+def test_an_outage_is_not_held_against_the_page(world):
+    three_issuers(world)
+    world.discover(LLMError("no credit", status=402))
+    assert {
+        r["discover_failures"] for r in world.rows("SELECT discover_failures FROM sources")
+    } == {0}
+
+
+def test_cost_and_time_are_checked_between_the_parts_of_a_page(world):
+    listing(world, *[f"Northwind Card {n} Credit Card" for n in range(30)])
+
+    def costly(call):
+        return cards()
+
+    world.llm.responder, world.llm.cost = costly, 0.6
+    result = world.discover(llm_max_cost_usd=1.0, max_chunk_chars=300)
+    assert result.calls == 2 and (result.pages, result.pending_pages) == (0, 1)
+    assert "LLM_MAX_COST_USD" in result.partial_reason
+    ticks = [0.0]
+
+    def slow(call):
+        ticks[0] += 10
+        return cards()
+
+    world.llm.responder = slow
+    result = world.discover(max_chunk_chars=300, clock=lambda: ticks[0], deadline=5.0)
+    assert result.calls == 1 and result.pending_pages == 1
+    assert "RUN_TIME_LIMIT_S" in result.partial_reason
+    # The page was never marked read, so a night with room reads it whole.
+    world.llm.responder, world.llm.cost = (lambda call: cards()), 0.0
+    assert world.discover(max_chunk_chars=300).pages == 1
+
+
+def test_a_model_that_states_no_cost_still_reaches_the_cost_cap(world):
+    three_issuers(world)
+    world.llm.cost = None
+    result = world.discover(cards(), cards(), cards(), llm_max_cost_usd=0.03)
+    assert result.calls == 2 and "LLM_MAX_COST_USD" in result.partial_reason
+
+
+def test_at_the_database_ceiling_the_stage_does_nothing_and_is_partial(world):
+    listing(world, "Northwind Platinum Credit Card")
+    result = world.discover(database_max_mb=1)
+    assert result.calls == 0 and "DATABASE_MAX_MB" in result.partial_reason
+    assert world.products() == {}
+
+
+def test_columns_this_code_does_not_know_are_ignored(world):
+    """After `make rollback` the older scraper runs on the newer schema (H1)."""
+    listing(world, "Northwind Platinum Credit Card")
+    for table in ("sources", "raw_documents", "issuers", "card_products", "extracted_facts"):
+        world.conn.execute(f"ALTER TABLE {table} ADD COLUMN added_later text")
+    world.conn.commit()
+    result = world.discover(cards(card("Northwind Platinum Credit Card")))
+    assert (result.pages, result.candidates, result.failed_pages) == (1, 1, 0)
+
+
 def test_model_failure_leaves_the_page_pending_and_does_not_raise(world):
     three_issuers(world)
     result = world.discover(
@@ -479,13 +576,13 @@ def test_harvest_stops_at_the_cap_and_never_duplicates_a_shared_document(world):
     links = {f"Terms {n}": f"/docs/terms-{n}.pdf" for n in range(20)}
     listed_card_with_page(world, "Northwind Platinum Credit Card", links=links)
     result = world.discover()
-    # The card's own page is one of its 12 discovered sources.
-    assert result.sources_added == 11
+    # The card's own page is one of its 6 discovered sources.
+    assert result.sources_added == 5
     n = world.rows(
         "SELECT count(*) AS n FROM sources WHERE card_product_id = %s AND origin = 'discovered'",
         ("northwind-platinum-credit",),
     )[0]["n"]
-    assert n == 12
+    assert n == 6
 
     # A second card whose page links the same documents: they stay one source each.
     world.product("nw-gold", "Northwind Gold Credit Card")

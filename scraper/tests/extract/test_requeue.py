@@ -99,7 +99,7 @@ def test_model_usage_is_in_the_run_stats(catalog, make_pdf):
     result, _ = extract(catalog, *[LLMResult({"facts": []}, "m", 100, 20)] * 2)
     assert summarise_result(result)["model_usage"] == {
         "calls": 2, "prompt_tokens": 200, "completion_tokens": 40, "reasoning_tokens": 0,
-        "cost_usd": None,
+        "cost_usd": 0.0, "estimated_cost_usd": 0.0,
     }  # fmt: skip
 
 

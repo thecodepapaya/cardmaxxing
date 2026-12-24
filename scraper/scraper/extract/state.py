@@ -15,7 +15,8 @@ document is not pending, gets no ``document_extractions`` row and uses no
 attempt; it becomes pending the night after publish lists the card.
 
 Work order (server-interfaces.md 4.4, extract): ``sources.priority`` descending,
-then tier, then source id. The priority is recomputed here, in code, from what
+then tier, then source id, but every fourth place goes to the document that has
+waited longest, so one of a source with no issuer is always reached. The priority is recomputed here, in code, from what
 the database holds; there is no list of popular cards or banks anywhere.
 """
 
@@ -28,6 +29,7 @@ import psycopg
 
 from scraper.core.db import end_read, transaction
 from scraper.core.models import ChangedDocument, Run
+from scraper.core.order import with_share_for_oldest
 
 # After this many counted failures a document is left alone until its content
 # changes (which gives it a new hash, and so a new row).
@@ -82,13 +84,13 @@ def pending_documents(
     conn: psycopg.Connection, *, max_attempts: int = MAX_ATTEMPTS, recompute: bool = True
 ) -> list[ChangedDocument]:
     """Documents still to be extracted, in work order: priority descending, then
-    tier, then source id. The priorities are recomputed first (``recompute``).
+    tier, then source id, every fourth place to the longest waiting. The priorities are recomputed first (``recompute``).
     The own page of a card that is not listed is left out until the card is."""
     if recompute:
         recompute_priorities(conn)
     rows = conn.execute(
         """
-        SELECT s.id, s.last_sha256, s.tier
+        SELECT s.id, s.last_sha256, s.tier, coalesce(s.last_changed_at, s.created_at) AS since
           FROM sources s
           JOIN raw_documents d ON d.sha256 = s.last_sha256
           LEFT JOIN document_extractions e
@@ -102,7 +104,10 @@ def pending_documents(
         (max_attempts,),
     ).fetchall()
     end_read(conn)
-    return [ChangedDocument(r["id"], r["last_sha256"], r["tier"]) for r in rows]
+    return [
+        ChangedDocument(r["id"], r["last_sha256"], r["tier"])
+        for r in with_share_for_oldest(rows, lambda r: r["since"])
+    ]
 
 
 def given_up_count(conn: psycopg.Connection, *, max_attempts: int = MAX_ATTEMPTS) -> int:

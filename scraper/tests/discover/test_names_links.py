@@ -86,6 +86,28 @@ def test_clean_url_refuses_what_is_not_a_plain_http_link():
         assert clean_url(bad, base) is None
 
 
+def test_parse_anchors_keeps_only_the_schemes_port_or_the_pages_own():
+    links = b"""<html><body>
+      <a href="/a">A</a>
+      <a href="https://northwind.example:443/b">B</a>
+      <a href="https://northwind.example:8443/c">C</a>
+      <a href="http://northwind.example:5432/d">D</a></body></html>"""
+
+    def urls(page: str) -> list[str]:
+        return [a.url for a in parse_anchors(links, "text/html", page, ["northwind.example"])]
+
+    assert urls("https://northwind.example/cards") == [
+        "https://northwind.example/a",
+        "https://northwind.example:443/b",
+    ]
+    # A page that is itself on a port of its own may link to that port.
+    assert urls("https://northwind.example:8443/cards") == [
+        "https://northwind.example:8443/a",
+        "https://northwind.example:443/b",
+        "https://northwind.example:8443/c",
+    ]
+
+
 def test_parse_anchors_keeps_only_issuer_hosts():
     page = b"""<html><head><base href="https://northwind.example/cards/"></head><body>
       <nav><a href="/login">Log in</a></nav>

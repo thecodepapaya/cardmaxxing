@@ -4,25 +4,22 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
 
-from scraper.core.config import (
-    DEFAULT_FETCH_HOST_DELAY_S,
-    DEFAULT_FETCH_MAX_PER_HOST,
-    DEFAULT_FETCH_MAX_REQUESTS,
-    ConfigError,
-    Settings,
-    load_settings,
-)
+from scraper.core.config import ConfigError, Settings, load_settings
+from scraper.core.db import MB, database_full, database_size
 from scraper.core.models import ChangedDocument, FetchStageResult, Run
+from scraper.core.order import with_share_for_oldest
 
 from .http import (
-    CAP_TOTAL,
+    CAP_HOST,
+    CAP_STORE,
+    CAP_TIME,
     Budget,
     BudgetReached,
     Disallowed,
@@ -44,8 +41,10 @@ CADENCE_DAYS = {"daily": 1, "weekly": 7, "monthly": 30}
 DUE_GRACE = timedelta(hours=1)
 # HTML with less main text than this is only a script shell (fetch_state 'needs_render').
 THIN_TEXT_CHARS = 200
-# sources.consecutive_errors: at HOLD_AFTER the source waits HOLD_FOR before the
-# next try (and again after each further refusal); at BLOCK_AFTER it is set inactive.
+# sources.consecutive_errors, one a night at most, whatever the failure (a dead link
+# is as useless to ask for every night as one that refuses): at HOLD_AFTER the source
+# waits HOLD_FOR before the next try (and again after each further failure); at
+# BLOCK_AFTER it is set inactive.
 HOLD_AFTER = 3
 BLOCK_AFTER = 6
 HOLD_FOR = timedelta(days=7)
@@ -87,7 +86,11 @@ class NeedsRender(Exception):
 
 
 def fetch_document(
-    fetcher: PoliteFetcher, url: str, fmt: str, renderer: Renderer | None
+    fetcher: PoliteFetcher,
+    url: str,
+    fmt: str,
+    renderer: Renderer | None,
+    hosts: Collection[str] = (),
 ) -> FetchedDocument:
     """Fetch one URL. The bytes as served are what is stored and hashed.
 
@@ -97,11 +100,14 @@ def fetch_document(
     exact bytes. Alongside, the sha256 of the normalised main text, which the
     stage uses only to decide whether the page meaningfully changed.
 
+    `hosts` are the issuer's own hosts, the only ones besides the URL's a redirect
+    may lead to.
+
     Raises NeedsRender for an HTML page with almost no text, FetchError for a
     failed fetch, and whatever the fetcher raises for a request it did not make
     (Disallowed, BudgetReached, HostHeld).
     """
-    resp = fetcher.get(url)
+    resp = fetcher.get(url, hosts=hosts)
     if not resp.body:
         raise FetchError("empty response", resp.status)
     if _looks_like_pdf(resp.body, resp.content_type):
@@ -158,30 +164,36 @@ def _tier4_stub(url: str, text_sha256: str) -> FetchedDocument:
     return FetchedDocument(data, TEXT_CONTENT_TYPE, sha256_hex(data), 200)
 
 
-def _limits(
-    settings: Settings | None,
-    delay: float | None,
-    max_requests: int | None,
-    max_per_host: int | None,
-) -> tuple[float, int, int]:
-    """The gap and the two caps: an explicit argument, else `settings`, else the
-    environment (section 2), else the defaults."""
-    if settings is None and None in (delay, max_requests, max_per_host):
-        try:
-            settings = load_settings(require_llm=False)
-        except ConfigError:
-            settings = None
+def _limits(settings: Settings | None) -> Settings | type[Settings]:
+    """`settings`, else the environment (section 2), else the defaults."""
+    if settings is not None:
+        return settings
+    try:
+        return load_settings(require_llm=False)
+    except ConfigError:
+        return Settings  # its class attributes are the defaults
+
+
+def _waiting_since(src: Any) -> datetime:
+    """When the source became due: its creation if it was never fetched."""
+    last = src["last_fetched_at"]
     return (
-        delay
-        if delay is not None
-        else (settings.fetch_host_delay_s if settings else DEFAULT_FETCH_HOST_DELAY_S),
-        max_requests
-        if max_requests is not None
-        else (settings.fetch_max_requests if settings else DEFAULT_FETCH_MAX_REQUESTS),
-        max_per_host
-        if max_per_host is not None
-        else (settings.fetch_max_per_host if settings else DEFAULT_FETCH_MAX_PER_HOST),
+        src["created_at"] if last is None else last + timedelta(days=CADENCE_DAYS[src["cadence"]])
     )
+
+
+def _work_order(sources: list[Any], now: datetime) -> list[Any]:
+    """`sources` (in priority order) with those that may be asked tonight first, every
+    fourth place among them going to the one that has been due longest."""
+
+    def due(src: Any) -> bool:
+        held = src["next_fetch_after"] is not None and src["next_fetch_after"] > now
+        return src["active"] and not held and is_due(src["last_fetched_at"], src["cadence"], now)
+
+    return [
+        *with_share_for_oldest([s for s in sources if due(s)], _waiting_since),
+        *(s for s in sources if not due(s)),
+    ]
 
 
 def _settled(row: Any) -> bool:
@@ -201,6 +213,9 @@ def fetch_sources(
     delay: float | None = None,
     max_requests: int | None = None,
     max_per_host: int | None = None,
+    max_store_mb: int | None = None,
+    database_max_mb: int | None = None,
+    deadline: float | None = None,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> FetchStageResult:
@@ -209,12 +224,16 @@ def fetch_sources(
     Network work happens first with no transaction held open; re-running a night
     reuses its earlier rows and retries only the errors that were not refusals.
 
-    Order: priority, highest first; then the longest unfetched (never fetched
-    first); then id. robots.txt is read once per site and obeyed. Requests are
-    capped per host and in all (robots.txt, redirects and retries count); a due
-    source the caps leave out gets no row and stays due. A 403, a 429, a time-out
-    or a connection error is never retried: it raises sources.consecutive_errors,
-    which holds the source for 7 days at 3 and blocks it at 6.
+    Order: priority, highest first; then the fewest failures in a row; then the
+    longest unfetched (never fetched first); then id; but every fourth place goes to
+    the source due longest. robots.txt is read once per site and obeyed. Requests are
+    capped per host and in all (robots.txt, redirects and retries count), and so are
+    the bytes of new documents stored (FETCH_MAX_STORE_MB, checked before each
+    source) and the time (`deadline`, a value of `clock`); a due source the caps
+    leave out gets no row and stays due. At DATABASE_MAX_MB nothing more is asked
+    for and the result is partial. A 403, a 429, a time-out or a connection error is
+    never retried. Every failed night raises sources.consecutive_errors, which holds
+    the source for 7 days at 3 and blocks it at 6.
 
     Every source ends in exactly one of changed, signals, unchanged, errors or
     skipped, except those a cap left out. disallowed, needs_render and a source
@@ -225,14 +244,26 @@ def fetch_sources(
         renderer = default_renderer(
             user_agent=http.headers.get("User-Agent", "cardmaxxing-scraper/1.0")
         )
-    delay, max_requests, max_per_host = _limits(settings, delay, max_requests, max_per_host)
+    limits = _limits(settings)
+    if delay is None:
+        delay = limits.fetch_host_delay_s
+    if max_requests is None:
+        max_requests = limits.fetch_max_requests
+    if max_per_host is None:
+        max_per_host = limits.fetch_max_per_host
+    if max_store_mb is None:
+        max_store_mb = limits.fetch_max_store_mb
+    if database_max_mb is None:
+        database_max_mb = limits.database_max_mb
 
     try:
         sources = conn.execute(
-            """SELECT id, url, tier, format, cadence, active, last_fetched_at, last_sha256,
-                      last_text_sha256, next_fetch_after
-               FROM sources
-               ORDER BY priority DESC, last_fetched_at ASC NULLS FIRST, id"""
+            """SELECT s.id, s.url, s.tier, s.format, s.cadence, s.active, s.last_fetched_at,
+                      s.last_sha256, s.last_text_sha256, s.next_fetch_after, s.created_at,
+                      coalesce(i.domains, '{}') AS hosts
+               FROM sources s LEFT JOIN issuers i ON i.id = s.issuer_id
+               ORDER BY s.priority DESC, s.consecutive_errors ASC,
+                        s.last_fetched_at ASC NULLS FIRST, s.id"""
         ).fetchall()
         earlier = {
             r["source_id"]: r
@@ -242,10 +273,21 @@ def fetch_sources(
                 (run.id,),
             ).fetchall()
         }
+        stored = conn.execute(
+            """SELECT coalesce(sum(byte_size), 0)::bigint AS n FROM raw_documents
+               WHERE sha256 IN (SELECT document_sha256 FROM source_fetches
+                                WHERE run_id = %s AND outcome = 'new')""",
+            (run.id,),
+        ).fetchone()["n"]
         conn.commit()  # end the read transaction before any network work
     except BaseException:
         conn.rollback()
         raise
+    sources = _work_order(sources, now)
+    # The database may grow by this much tonight; what an earlier pass stored is in its size.
+    room = database_max_mb * MB - database_size(conn)
+    stored_before = stored
+    storage_full = database_full(conn, database_max_mb)
 
     # A second pass on the same night starts from what the first one spent: one
     # request for every source it asked for, and one for that host's robots.txt
@@ -314,16 +356,29 @@ def fetch_sources(
                 errors += 1  # its earlier error row stands
             continue
         cap = budget.exhausted(host)
+        if storage_full is None and stored - stored_before >= room:
+            storage_full = (
+                f"new documents reach DATABASE_MAX_MB ({database_max_mb}); nothing more is stored"
+            )
+        if storage_full is not None:
+            left_due += 1
+            if row is not None:
+                errors += 1
+            continue
+        if stored >= max_store_mb * MB:
+            cap = CAP_STORE
+        elif deadline is not None and clock() >= deadline:
+            cap = CAP_TIME
         if cap is not None:
-            budget_reached = cap if cap == CAP_TOTAL else (budget_reached or cap)
+            budget_reached = (budget_reached or cap) if cap == CAP_HOST else cap
             left_due += 1
             if row is not None:
                 errors += 1
             continue
         try:
-            doc = fetch_document(fetcher, src["url"], src["format"], renderer)
+            doc = fetch_document(fetcher, src["url"], src["format"], renderer, src["hosts"])
         except BudgetReached as exc:
-            budget_reached = exc.cap if exc.cap == CAP_TOTAL else (budget_reached or exc.cap)
+            budget_reached = (budget_reached or exc.cap) if exc.cap == CAP_HOST else exc.cap
             left_due += 1
             if row is not None:
                 errors += 1
@@ -360,8 +415,12 @@ def fetch_sources(
         if src["tier"] == 4:
             doc = _tier4_stub(src["url"], doc.text_sha256 or doc.sha256)
         docs.append((src, doc))
+        if doc.sha256 != src["last_sha256"] and _is_new(doc, src):
+            stored += len(doc.content)
 
-    if budget_reached is not None:
+    if storage_full is not None:
+        log.error("%s; %d due sources left", storage_full, left_due)
+    elif budget_reached is not None:
         log.warning("%s reached; %d due sources left for a later night", budget_reached, left_due)
 
     try:
@@ -387,15 +446,21 @@ def fetch_sources(
             )
         for sid, exc in failures:
             _record_error(conn, run.id, sid, now, exc)
-            if not exc.refusal:
-                continue
+            if sid in earlier and earlier[sid]["outcome"] == "error":
+                continue  # an earlier pass of this night counted it
+            # A 'blocked' source that is active was turned on again by the owner: it
+            # starts from zero, so one more failure does not block it at once.
             count = conn.execute(
-                """UPDATE sources SET consecutive_errors = consecutive_errors + 1
+                """UPDATE sources SET
+                          consecutive_errors = CASE WHEN fetch_state = 'blocked' THEN 1
+                                                    ELSE consecutive_errors + 1 END,
+                          fetch_state = CASE WHEN fetch_state = 'blocked' THEN 'ok'
+                                             ELSE fetch_state END
                    WHERE id = %s RETURNING consecutive_errors""",
                 (sid,),
             ).fetchone()["consecutive_errors"]
             if count >= BLOCK_AFTER:
-                log.warning("source %s refused %d times in a row; blocked", sid, count)
+                log.warning("source %s failed %d times in a row; blocked", sid, count)
                 conn.execute(
                     "UPDATE sources SET fetch_state = 'blocked', active = false WHERE id = %s",
                     (sid,),
@@ -469,6 +534,9 @@ def fetch_sources(
         needs_render=needs_render,
         requests=budget.requests,
         budget_reached=budget_reached,
+        stored_bytes=stored,
+        robots_unreadable=", ".join(robots.unreadable_hosts) or None,
+        partial_reason=f"{storage_full}; {left_due} due sources left" if storage_full else None,
     )
 
 

@@ -337,6 +337,51 @@ func TestRegisterRejectsMissingDependencies(t *testing.T) {
 	}
 }
 
+// TestUnverifiedSenderNeverWidensADecidedTemplate: adding a sender gives the
+// row a new version, which every phone downloads, so for a sender nobody has
+// verified it waits for the owner.
+func TestUnverifiedSenderNeverWidensADecidedTemplate(t *testing.T) {
+	s, pool := newStore(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `INSERT INTO senders (id, display_name, status) VALUES ('NEWBK', 'NEWBK', 'unverified'), ('NEWBK2', 'NEWBK2', 'unverified')`); err != nil {
+		t.Fatal(err)
+	}
+	from := func(sender string) Template {
+		c := tpl(1)
+		c.Senders = []string{sender}
+		got, existed, err := s.InsertCandidate(ctx, c)
+		if err != nil || !existed {
+			t.Fatalf("%s: existed=%v err=%v", sender, existed, err)
+		}
+		return got
+	}
+	if _, _, err := s.InsertCandidate(ctx, tpl(1)); err != nil {
+		t.Fatal(err)
+	}
+	// A candidate waits for the owner anyway, who sees the senders on it.
+	if got := from("NEWBK"); len(got.Senders) != 2 || got.Status != "candidate" {
+		t.Fatalf("candidate: %+v", got)
+	}
+	active, err := s.SetStatus(ctx, tpl(1).ID, "active", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := from("NEWBK2"); got.Version != active.Version || len(got.Senders) != 2 {
+		t.Fatalf("an unverified sender widened an active template: %+v", got)
+	}
+	// A verified one does, as before.
+	if got := from("OTHERBK"); got.Version <= active.Version || len(got.Senders) != 3 {
+		t.Fatalf("active sender: %+v", got)
+	}
+	// And so does the same one, once the owner has assigned it.
+	if _, err := pool.Exec(ctx, `UPDATE senders SET status = 'active', issuer_id = 'unit-bank' WHERE id = 'NEWBK2'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := from("NEWBK2"); len(got.Senders) != 4 {
+		t.Fatalf("after assignment: %+v", got)
+	}
+}
+
 func TestInsertCandidateAtSenderLimitReturnsRowUnchanged(t *testing.T) {
 	s, pool := newStore(t)
 	ctx := context.Background()

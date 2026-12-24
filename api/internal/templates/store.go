@@ -125,12 +125,13 @@ type queryer interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }
 
-// maxSenders is the CHECK limit on sms_templates.senders.
-const maxSenders = 50
+// MaxSenders is the CHECK limit on sms_templates.senders.
+const MaxSenders = 50
 
 // InsertCandidate stores t as a candidate (Version and Status are ignored). If
 // a row with the same event_type and pattern exists it is returned with
-// existed = true; the lookup, insert and sender append share one transaction.
+// existed = true, and with the sender of t added when addSender allows it; the
+// lookup, insert and sender append share one transaction.
 //
 // An insert that loses a race on the pattern index is retried in a fresh
 // transaction rather than locking the winner's row in the same one: the
@@ -213,16 +214,21 @@ func insertCandidateTx(ctx context.Context, q queryer, t Template) (Template, bo
 
 // addSender appends t.Senders[0] to an existing row that lacks it. The
 // trigger gives the row a new version, so phones receive the wider sender list.
-// A row that already has the maximum number of senders is returned unchanged.
+// The row is returned unchanged when it has the maximum number of senders, and
+// when the owner has already decided on it (it is not a candidate) and nobody
+// has verified the sender: only the owner may widen such a template then.
 func addSender(ctx context.Context, q queryer, existing, t Template) (Template, error) {
-	if len(t.Senders) == 0 || contains(existing.Senders, t.Senders[0]) || len(existing.Senders) >= maxSenders {
+	if len(t.Senders) == 0 || contains(existing.Senders, t.Senders[0]) || len(existing.Senders) >= MaxSenders {
 		return existing, nil
 	}
 	got, err := scan(q.QueryRow(ctx,
 		`UPDATE sms_templates SET senders = array_append(senders, $2)
-		  WHERE id = $1 AND NOT ($2 = ANY(senders)) AND cardinality(senders) < $3 RETURNING `+columns,
-		existing.ID, t.Senders[0], maxSenders))
-	if errors.Is(err, pgx.ErrNoRows) { // someone else added it first, or the list is full
+		  WHERE id = $1 AND NOT ($2 = ANY(senders)) AND cardinality(senders) < $3
+		    AND (status = 'candidate'
+		         OR NOT EXISTS (SELECT 1 FROM senders WHERE id = $2 AND status = 'unverified'))
+		 RETURNING `+columns,
+		existing.ID, t.Senders[0], MaxSenders))
+	if errors.Is(err, pgx.ErrNoRows) { // added by someone else, full, or not allowed
 		return scan(q.QueryRow(ctx, `SELECT `+columns+` FROM sms_templates WHERE id = $1`, existing.ID))
 	}
 	return got, err

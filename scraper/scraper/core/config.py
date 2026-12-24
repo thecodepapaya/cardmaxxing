@@ -14,8 +14,11 @@ DEFAULT_USER_AGENT = "cardmaxxing-scraper/1.0"
 DEFAULT_FETCH_MAX_REQUESTS = 800
 DEFAULT_FETCH_MAX_PER_HOST = 60
 DEFAULT_FETCH_HOST_DELAY_S = 5.0
+DEFAULT_FETCH_MAX_STORE_MB = 100
+DEFAULT_DATABASE_MAX_MB = 800
+DEFAULT_RUN_TIME_LIMIT_S = 3 * 60 * 60
 DEFAULT_DISCOVER_MAX_CALLS = 30
-DEFAULT_DISCOVER_MAX_SOURCES_PER_PRODUCT = 12
+DEFAULT_DISCOVER_MAX_SOURCES_PER_PRODUCT = 6
 DEFAULT_EXTRACT_MAX_CALLS = 150
 DEFAULT_LLM_MAX_COST_USD = 2.00
 LOG_LEVELS = ("debug", "info", "warn", "error")
@@ -39,11 +42,15 @@ class Settings:
     snapshot_key_id: str | None = None  # SNAPSHOT_KEY_ID
     user_agent: str = DEFAULT_USER_AGENT
     log_level: str = "info"
-    # Nightly budgets (section 2). Fetch reads the first three, discover the next
-    # two, extract the sixth; the cost cap covers discover and extract together.
+    # Nightly budgets (section 2). Fetch reads the first four; the database size
+    # limit holds for fetch and discover; the cost cap covers discover and extract
+    # together; the time limit is the whole run's (scraper.core.deadline).
     fetch_max_requests: int = DEFAULT_FETCH_MAX_REQUESTS
     fetch_max_per_host: int = DEFAULT_FETCH_MAX_PER_HOST
     fetch_host_delay_s: float = DEFAULT_FETCH_HOST_DELAY_S
+    fetch_max_store_mb: int = DEFAULT_FETCH_MAX_STORE_MB
+    database_max_mb: int = DEFAULT_DATABASE_MAX_MB
+    run_time_limit_s: int = DEFAULT_RUN_TIME_LIMIT_S
     discover_max_calls: int = DEFAULT_DISCOVER_MAX_CALLS
     discover_max_sources_per_product: int = DEFAULT_DISCOVER_MAX_SOURCES_PER_PRODUCT
     extract_max_calls: int = DEFAULT_EXTRACT_MAX_CALLS
@@ -61,6 +68,9 @@ class Settings:
             f"fetch_max_requests={self.fetch_max_requests}, "
             f"fetch_max_per_host={self.fetch_max_per_host}, "
             f"fetch_host_delay_s={self.fetch_host_delay_s}, "
+            f"fetch_max_store_mb={self.fetch_max_store_mb}, "
+            f"database_max_mb={self.database_max_mb}, "
+            f"run_time_limit_s={self.run_time_limit_s}, "
             f"discover_max_calls={self.discover_max_calls}, "
             f"discover_max_sources_per_product={self.discover_max_sources_per_product}, "
             f"extract_max_calls={self.extract_max_calls}, "
@@ -180,6 +190,9 @@ def load_settings(env: Mapping[str, str] = os.environ, *, require_llm: bool = Tr
         fetch_max_requests=_int(env, "FETCH_MAX_REQUESTS", DEFAULT_FETCH_MAX_REQUESTS),
         fetch_max_per_host=_int(env, "FETCH_MAX_PER_HOST", DEFAULT_FETCH_MAX_PER_HOST),
         fetch_host_delay_s=_float(env, "FETCH_HOST_DELAY_S", DEFAULT_FETCH_HOST_DELAY_S),
+        fetch_max_store_mb=_int(env, "FETCH_MAX_STORE_MB", DEFAULT_FETCH_MAX_STORE_MB),
+        database_max_mb=_int(env, "DATABASE_MAX_MB", DEFAULT_DATABASE_MAX_MB),
+        run_time_limit_s=_int(env, "RUN_TIME_LIMIT_S", DEFAULT_RUN_TIME_LIMIT_S),
         discover_max_calls=_int(env, "DISCOVER_MAX_CALLS", DEFAULT_DISCOVER_MAX_CALLS),
         discover_max_sources_per_product=_int(
             env, "DISCOVER_MAX_SOURCES_PER_PRODUCT", DEFAULT_DISCOVER_MAX_SOURCES_PER_PRODUCT

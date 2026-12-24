@@ -134,7 +134,7 @@ class StubFetcher:
     def __init__(self, body: bytes, content_type: str, status: int = 200) -> None:
         self.resp = HttpResponse(status, body, content_type, "http://bank.test/x")
 
-    def get(self, url: str) -> HttpResponse:
+    def get(self, url: str, *, hosts=()) -> HttpResponse:
         return self.resp
 
     def charge(self, url: str) -> None:

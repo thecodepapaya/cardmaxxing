@@ -11,8 +11,9 @@ import pytest
 
 from scraper.core.config import Settings
 from scraper.core.fakes import FakeLLMClient
+from scraper.core.llm import ESTIMATE_CALL_USD
 from scraper.extract import extract_documents, pending_documents, requeue
-from scraper.extract.state import RequeueError, recompute_priorities
+from scraper.extract.state import MAX_ATTEMPTS, RequeueError, recompute_priorities
 
 pytestmark = pytest.mark.db
 
@@ -377,8 +378,31 @@ def test_pending_order_is_priority_then_tier_then_id(wide, make_pdf):
         set_source(conn, doc.source_id, card_product_id=None)
     set_source(conn, asked_for.source_id, issuer_id=OTHER_ISSUER, card_product_id=OTHER_PRODUCT)
     add_requests(conn, "TDWTRB", OTHER_ISSUER, 1)
+    for age, doc in enumerate((high_page, low_doc_b, low_doc_a, low_page, asked_for), start=1):
+        conn.execute(
+            "UPDATE sources SET last_changed_at = now() - make_interval(days => %s) WHERE id = %s",
+            (9 if doc == low_page else age, doc.source_id),
+        )
+    conn.commit()
 
-    assert pending_documents(conn) == [asked_for, high_page, low_doc_b, low_doc_a, low_page]
+    # The fourth place goes to the document that has waited longest (low_page).
+    assert pending_documents(conn) == [asked_for, high_page, low_doc_b, low_page, low_doc_a]
+
+
+def test_a_source_without_an_issuer_is_not_starved_by_a_full_queue(wide, make_pdf):
+    """Priority 0 behind a queue that never empties: its turn comes by age."""
+    conn = wide.conn
+    lounge = wide.add_document(make_pdf(["lounges", QUOTE]))
+    set_source(conn, lounge.source_id, issuer_id=None, card_product_id=None)
+    conn.execute("UPDATE sources SET last_changed_at = now() - interval '9 days'")
+    conn.commit()
+    for n in range(8):
+        wide.add_document(make_pdf([f"card {n}", QUOTE]))
+    conn.execute("UPDATE sources SET last_changed_at = coalesce(last_changed_at, now())")
+    conn.commit()
+    queue = pending_documents(conn)
+    assert priorities(conn)[lounge.source_id] == 0
+    assert queue.index(lounge) == 3
 
 
 def test_pending_documents_recomputes_priority_first(wide, make_pdf):
@@ -413,14 +437,7 @@ def docs(catalog, make_pdf):
 
 def costing(usd):
     """A fake model whose every reply costs `usd`, as OpenRouter's usage object reports."""
-    llm = FakeLLMClient()
-
-    def reply(_call):
-        llm.usage.cost_usd = round((llm.usage.cost_usd or 0.0) + usd, 8)
-        return {"facts": [fees(PRODUCT)]}
-
-    llm.responder = reply
-    return llm
+    return FakeLLMClient(responder=lambda _call: {"facts": [fees(PRODUCT)]}, cost=usd)
 
 
 def test_call_cap_leaves_the_rest_pending(catalog, docs):
@@ -534,10 +551,82 @@ def test_discover_having_spent_the_budget_defers_everything_without_raising(cata
     assert pending_documents(catalog.conn) == docs
 
 
-def test_a_model_that_states_no_cost_is_bounded_by_the_call_cap_only(catalog, docs):
-    llm = FakeLLMClient(replies=[{"facts": []}] * 5)
-    result = extract_documents(catalog.conn, catalog.run, docs, llm=llm, max_cost_usd=0.01)
-    assert len(llm.calls) == 5 and result.partial_reason is None
+def test_a_model_that_states_no_cost_still_reaches_the_cost_cap(catalog, docs):
+    llm = FakeLLMClient(replies=[{"facts": []}] * 5, cost=None)
+    result = extract_documents(
+        catalog.conn, catalog.run, docs, llm=llm, max_cost_usd=2 * ESTIMATE_CALL_USD
+    )
+    assert len(llm.calls) == 2 and result.deferred_documents == 3
+    assert "cost budget used up" in result.partial_reason
+    assert result.model_usage.cost_usd is None
+    assert result.model_usage.estimated_cost_usd == pytest.approx(2 * ESTIMATE_CALL_USD)
+
+
+@pytest.fixture
+def three_parts(catalog, make_pdf):
+    return catalog.add_document(make_pdf(*[[f"Part {n}", QUOTE] for n in range(3)]))
+
+
+def attempts(catalog, doc):
+    row = catalog.conn.execute(
+        "SELECT status, attempts FROM document_extractions WHERE source_id = %s", (doc.source_id,)
+    ).fetchone()
+    catalog.conn.rollback()
+    return row and (row["status"], row["attempts"])
+
+
+def test_cost_cap_is_seen_between_the_parts_of_a_document(catalog, docs, three_parts):
+    """One huge document must not run past the cap: 2 small ones, then its first part."""
+    llm = costing(0.40)
+    order = [docs[0], docs[1], three_parts]
+    result = extract_documents(
+        catalog.conn, catalog.run, order, llm=llm, max_cost_usd=1.00, max_chunk_chars=40
+    )
+    assert len(llm.calls) == 3
+    assert (result.extracted_documents, result.failed_documents) == (2, 0)
+    assert result.deferred_documents == 1 and "cost budget used up" in result.partial_reason
+    # Other documents had spent the money, so it keeps its attempts and stays pending.
+    assert attempts(catalog, three_parts) is None and three_parts in pending_documents(catalog.conn)
+
+
+def test_a_document_no_night_can_pay_for_is_given_up(catalog, three_parts):
+    for n in range(1, MAX_ATTEMPTS + 1):
+        llm = costing(0.60)
+        result = extract_documents(
+            catalog.conn, catalog.run, [three_parts], llm=llm, max_cost_usd=1.0, max_chunk_chars=40
+        )
+        assert len(llm.calls) == 2 and result.failed_documents == 1
+        assert attempts(catalog, three_parts) == ("failed", n)
+    assert pending_documents(catalog.conn) == []
+
+
+def test_deadline_stops_before_the_next_document_and_the_next_part(catalog, docs, three_parts):
+    ticks = [0.0]
+    llm = FakeLLMClient()
+
+    def reply(_call):
+        ticks[0] += 10
+        return {"facts": [fees(PRODUCT)]}
+
+    llm.responder = reply
+    result = extract_documents(
+        catalog.conn, catalog.run, [docs[0], three_parts, docs[1]],
+        llm=llm, clock=lambda: ticks[0], deadline=25, max_chunk_chars=40,
+    )  # fmt: skip
+    assert len(llm.calls) == 3  # the small document, then two of three parts
+    assert result.extracted_documents == 1 and result.deferred_documents == 2
+    assert "RUN_TIME_LIMIT_S" in result.partial_reason
+
+
+def test_a_column_this_code_does_not_know_is_ignored(catalog, make_pdf):
+    """After `make rollback` the older scraper runs on the newer schema (H1)."""
+    doc = catalog.add_document(make_pdf(["Terms", QUOTE]))
+    for table in ("sources", "raw_documents", "extracted_facts", "issuers", "card_products"):
+        catalog.conn.execute(f"ALTER TABLE {table} ADD COLUMN added_later text")
+    catalog.conn.commit()
+    llm = FakeLLMClient(replies=[{"facts": [fees(PRODUCT)]}])
+    result = extract_documents(catalog.conn, catalog.run, [doc], llm=llm)
+    assert result.extracted_documents == 1 and len(result.fact_ids) == 1
 
 
 def test_default_budgets_are_the_settings_defaults(catalog, docs):

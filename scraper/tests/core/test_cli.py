@@ -2,6 +2,7 @@ import io
 import json
 import subprocess
 import sys
+import time
 import types
 from datetime import UTC, date, datetime
 
@@ -135,7 +136,7 @@ def test_extract_takes_the_pending_documents(env, pg_conn, monkeypatch):
     seen = {}
     fake = types.ModuleType("scraper.extract")
 
-    def extract_documents(conn, run, changed, *, llm, settings, cost_before_usd):
+    def extract_documents(conn, run, changed, *, llm, settings, cost_before_usd, deadline):
         seen["changed"] = list(changed)
         seen["llm"] = llm
         seen["settings"] = settings
@@ -156,24 +157,29 @@ def test_extract_takes_the_pending_documents(env, pg_conn, monkeypatch):
     assert seen["settings"].extract_max_calls == 150 and seen["cost_before_usd"] == 0.0
 
 
-def _fake_discover_and_extract(monkeypatch, seen, discover_cost):
+def _fake_discover_and_extract(monkeypatch, seen, discover_cost, estimated=0.0):
     from scraper.core.llm import LLMUsage
     from scraper.core.models import DiscoverResult
 
     discover = types.ModuleType("scraper.discover")
 
-    def discover_products(conn, run, *, llm, settings):
+    def discover_products(conn, run, *, llm, settings, now, deadline):
         seen["discover_settings"] = settings
+        seen["discover_deadline"] = deadline
         return DiscoverResult(
-            pages=2, candidates=3, calls=2, model_usage=LLMUsage(calls=2, cost_usd=discover_cost)
+            pages=2,
+            candidates=3,
+            calls=2,
+            model_usage=LLMUsage(calls=2, cost_usd=discover_cost, estimated_cost_usd=estimated),
         )
 
     discover.discover_products = discover_products
     extract = types.ModuleType("scraper.extract")
 
-    def extract_documents(conn, run, changed, *, llm, settings, cost_before_usd):
+    def extract_documents(conn, run, changed, *, llm, settings, cost_before_usd, deadline):
         seen["cost_before_usd"] = cost_before_usd
         seen["max_cost_usd"] = settings.llm_max_cost_usd
+        seen["extract_deadline"] = deadline
         return None
 
     extract.extract_documents = extract_documents
@@ -204,11 +210,25 @@ def test_lone_extract_counts_what_discover_spent_earlier_tonight(env, pg_conn, m
     assert run_cli(["discover"], env)[0] == 0
     assert run_cli(["extract"], env)[0] == 0
     assert seen["cost_before_usd"] == 0.4
-    # A night whose discover reported no cost counts as nothing spent.
-    _fake_discover_and_extract(monkeypatch, seen, discover_cost=None)
+    # A discover whose replies stated no cost counts at its estimate, not as nothing.
+    _fake_discover_and_extract(monkeypatch, seen, discover_cost=None, estimated=0.3)
     assert run_cli(["discover"], env)[0] == 0
     assert run_cli(["extract"], env)[0] == 0
-    assert seen["cost_before_usd"] == 0.0
+    assert seen["cost_before_usd"] == 0.3
+
+
+def test_run_time_limit_is_shared_by_the_stages(env, pg_conn, monkeypatch):
+    """RUN_TIME_LIMIT_S: discover must stop before extract, and extract while there is
+    still time to publish; 0 means no limit."""
+    seen = {}
+    _fake_discover_and_extract(monkeypatch, seen, discover_cost=0.0)
+    stages = {**recording_stages([]), "discover": cli._run_discover, "extract": cli._run_extract}
+    before = time.monotonic()
+    assert run_cli(["run"], {**env, "RUN_TIME_LIMIT_S": "10800"}, stages=stages)[0] == 0
+    assert before < seen["discover_deadline"] < seen["extract_deadline"]
+    assert seen["extract_deadline"] <= time.monotonic() + 10800 - 1800
+    assert run_cli(["run"], {**env, "RUN_TIME_LIMIT_S": "0"}, stages=stages)[0] == 0
+    assert seen["discover_deadline"] is None and seen["extract_deadline"] is None
 
 
 def test_discover_is_a_stage_after_fetch_and_needs_the_model_key(env):

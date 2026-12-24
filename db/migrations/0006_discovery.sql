@@ -17,7 +17,9 @@
 --     discovered_from), the order work is taken in (priority) and the fetch
 --     stage's politeness state (consecutive_errors, next_fetch_after,
 --     fetch_state). discovered_text_sha256 is the text hash of an index page
---     as discover last read it, so an unchanged page costs no model call.
+--     as discover last read it, so an unchanged page costs no model call;
+--     discover_failures and discover_after keep a page that cannot be read from
+--     taking the place of the pages after it.
 --   * change_ledger: an 'owner_review' row may name a card (entity_type
 --     'card_product': rename, network, discontinued). The constraints of 0003
 --     and 0005 already allow it, because they do not restrict entity_type; no
@@ -108,7 +110,7 @@ ALTER TABLE sources
     ADD COLUMN discovered_from bigint REFERENCES sources(id),
     -- Recomputed in code before extract; fetch and extract take the highest first.
     ADD COLUMN priority integer NOT NULL DEFAULT 0,
-    -- Fetches in a row that ended in 403, 429, a time-out or a connection error.
+    -- Nights in a row on which the fetch failed, whatever the reason.
     ADD COLUMN consecutive_errors smallint NOT NULL DEFAULT 0
         CONSTRAINT sources_consecutive_errors_check CHECK (consecutive_errors >= 0),
     -- Back-off: not fetched before this time.
@@ -119,6 +121,10 @@ ALTER TABLE sources
     ADD COLUMN discovered_text_sha256 text
         CONSTRAINT sources_discovered_text_sha256_check
             CHECK (discovered_text_sha256 IS NULL OR discovered_text_sha256 ~ '^[0-9a-f]{64}$'),
+    -- Index pages: readings in a row that failed, and when discover may try again.
+    ADD COLUMN discover_failures smallint NOT NULL DEFAULT 0
+        CONSTRAINT sources_discover_failures_check CHECK (discover_failures >= 0),
+    ADD COLUMN discover_after timestamptz,
     -- Index and product pages are issuer web pages (tier 2), and a listing page
     -- belongs to the issuer whose domains bound what it may link to.
     ADD CONSTRAINT sources_role_matches_type CHECK (
@@ -143,10 +149,14 @@ COMMENT ON COLUMN sources.discovered_from IS
 COMMENT ON COLUMN sources.priority IS
     'Work order, highest first; recomputed in code (server-interfaces.md 4.4, extract)';
 COMMENT ON COLUMN sources.consecutive_errors IS
-    'Refused or failed fetches in a row; any success resets it. 3 holds the source for 7 days, 6 blocks it';
+    'Nights in a row on which the fetch failed; any success resets it. 3 holds the source for 7 days, 6 blocks it';
 COMMENT ON COLUMN sources.next_fetch_after IS
     'Back-off: fetch skips the source until this time';
 COMMENT ON COLUMN sources.fetch_state IS
-    'ok, disallowed (robots.txt), blocked (6 refusals in a row) or needs_render (script shell)';
+    'ok, disallowed (robots.txt), blocked (6 failed nights in a row) or needs_render (script shell)';
 COMMENT ON COLUMN sources.discovered_text_sha256 IS
     'Index sources: the text hash of the page as discover last read it';
+COMMENT ON COLUMN sources.discover_failures IS
+    'Index sources: readings in a row that failed on this page; such pages are read last, and from 3 on wait a week';
+COMMENT ON COLUMN sources.discover_after IS
+    'Index sources: discover skips the page until this time';

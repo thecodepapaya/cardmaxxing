@@ -84,7 +84,9 @@ type identityState struct {
 	State     string // waiting, approved, published, rejected or "" (no fact)
 	Quote     string
 	SourceURL string
-	shown     int // rank of the fact whose quote is shown
+	Facts     []int64 // the waiting facts, oldest first
+	Name      string  // the name the shown waiting fact prints
+	shown     int     // rank of the fact whose quote is shown
 }
 
 var stateRank = map[string]int{"rejected": 1, "published": 2, "approved": 3, "waiting": 4}
@@ -103,7 +105,10 @@ func factState(status string, decision *string) string {
 
 // see folds one more fact in; facts arrive in id order, so a later fact of the
 // same rank replaces the quote.
-func (s *identityState) see(state, quote, sourceURL string) {
+func (s *identityState) see(id int64, state, name, quote, sourceURL string) {
+	if state == "waiting" {
+		s.Facts, s.Name = append(s.Facts, id), name
+	}
 	if stateRank[state] > stateRank[s.State] {
 		s.State = state
 	}
@@ -114,9 +119,12 @@ func (s *identityState) see(state, quote, sourceURL string) {
 
 type discCard struct {
 	ID, Name, ShortName, Kind string
-	Network                   *string
-	Lifecycle, Status         string
-	ProductURL                *string
+	// PrintedName is the name the page prints for a listed card, when it is
+	// another one and waits for a decision. Confirming it renames nothing.
+	PrintedName       string
+	Network           *string
+	Lifecycle, Status string
+	ProductURL        *string
 	identityState
 	Flags   cardFlags
 	DupName string
@@ -143,7 +151,9 @@ type discIssuer struct {
 	Cards                        []*discCard
 	Waiting, Confirmed, Rejected int
 	Confirmable                  int
-	Open                         bool
+	// ConfirmFacts are the facts the bulk button confirms, exactly as shown.
+	ConfirmFacts []int64
+	Open         bool
 }
 
 // NeedsOwner reports whether anything of the issuer waits for a decision.
@@ -191,7 +201,7 @@ ORDER BY p.name, p.id`)
 	// Identity facts of issuers and cards, oldest first.
 	issuerState := map[string]*identityState{}
 	rows, err = s.db.Query(ctx, `
-SELECT f.entity_type, f.entity_id, f.status, f.review_decision, f.citation_quote, s.url
+SELECT f.id, f.entity_type, f.entity_id, f.status, f.review_decision, coalesce(f.value->>'name', ''), f.citation_quote, s.url
 FROM extracted_facts f JOIN sources s ON s.id = f.source_id
 WHERE f.field = 'identity' AND f.entity_type IN ('issuer', 'card_product') AND f.status <> 'superseded'
 ORDER BY f.id`)
@@ -199,9 +209,10 @@ ORDER BY f.id`)
 		return "", nil, err
 	}
 	for rows.Next() {
-		var typ, id, status, quote, src string
+		var fid int64
+		var typ, id, status, name, quote, src string
 		var decision *string
-		if err := rows.Scan(&typ, &id, &status, &decision, &quote, &src); err != nil {
+		if err := rows.Scan(&fid, &typ, &id, &status, &decision, &name, &quote, &src); err != nil {
 			rows.Close()
 			return "", nil, err
 		}
@@ -212,10 +223,10 @@ ORDER BY f.id`)
 				st = &identityState{}
 				issuerState[id] = st
 			}
-			st.see(state, quote, src)
+			st.see(fid, state, name, quote, src)
 			issuerIDs[id] = true
 		} else if c := cards[id]; c != nil {
-			c.see(state, quote, src)
+			c.see(fid, state, name, quote, src)
 		}
 	}
 	rows.Close()
@@ -289,6 +300,7 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 		}
 		if st := issuerState[i.ID]; st != nil {
 			i.identityState = *st
+			i.ConfirmFacts = slices.Clone(st.Facts)
 		}
 		i.Open = i.ID == open
 		issuers[i.ID] = &i
@@ -304,8 +316,9 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 		if i == nil {
 			continue
 		}
-		if c.Network == nil {
-			c.Flags.NetworkUnknown = true
+		c.Flags.NetworkUnknown = c.Network == nil // an open conflict may still say so after it was set
+		if c.Lifecycle == "listed" && c.identityState.Name != c.Name {
+			c.PrintedName = c.identityState.Name
 		}
 		c.DupName = dupNames[c.Flags.DupOf]
 		c.Blocked = blockReason(c.Network, c.Flags)
@@ -316,6 +329,7 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 			i.Waiting++
 			if c.State == "waiting" && c.Blocked == "" {
 				i.Confirmable++
+				i.ConfirmFacts = append(i.ConfirmFacts, c.Facts...)
 			}
 		case c.State == "approved" || c.State == "published":
 			i.Confirmed++
@@ -552,7 +566,11 @@ func (s *server) discoveredIssuerAction(r *http.Request) (string, error) {
 		return "", err
 	}
 	if action == "confirm-all" {
-		return s.confirmAll(ctx, tx, id, without(ids, decisions, "approved", true), note)
+		shown, err := formIDs(r, "fact")
+		if err != nil {
+			return "", err
+		}
+		return s.confirmAll(ctx, tx, id, intersect(without(ids, decisions, "approved", true), shown), shown, note)
 	}
 	decision := map[string]string{"confirm": "approved", "reject": "rejected"}[action]
 	todo := without(ids, decisions, decision, false)
@@ -577,9 +595,37 @@ func (s *server) discoveredIssuerAction(r *http.Request) (string, error) {
 	return discoveredRedirect("disc_issuer_"+action, id), nil
 }
 
-// confirmAll confirms the issuer and every waiting card of it that has a
-// network and no open flag. The cards it skips stay on the page with the reason.
-func (s *server) confirmAll(ctx context.Context, tx pgx.Tx, issuer string, issuerFacts []int64, note *string) (string, error) {
+// formIDs reads the record ids a form lists under name; none is a bad request.
+func formIDs(r *http.Request, name string) (map[int64]bool, error) {
+	out := map[int64]bool{}
+	for _, v := range r.PostForm[name] {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || id < 1 {
+			return nil, badRequest("%s must be a record id", name)
+		}
+		out[id] = true
+	}
+	if len(out) == 0 {
+		return nil, badRequest("the form names nothing to confirm; reload the page")
+	}
+	return out, nil
+}
+
+func intersect(ids []int64, keep map[int64]bool) []int64 {
+	var out []int64
+	for _, id := range ids {
+		if keep[id] {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// confirmAll confirms what the page showed (shown, fact ids) and is still
+// undecided: the issuer's facts, and those of every card of it that has a
+// network and no open flag. A fact staged after the page was loaded is never
+// confirmed unseen. The cards it skips stay on the page.
+func (s *server) confirmAll(ctx context.Context, tx pgx.Tx, issuer string, issuerFacts []int64, shown map[int64]bool, note *string) (string, error) {
 	if err := s.decideFacts(ctx, tx, issuerFacts, "approved", note); err != nil {
 		return "", err
 	}
@@ -634,12 +680,13 @@ WHERE entity_type = 'card_product' AND field = 'identity' AND status IN ('stagin
 		if len(waiting[p]) == 0 {
 			continue
 		}
-		if blockReason(networks[p], *flags[p]) != "" {
+		seen := intersect(waiting[p], shown)
+		if len(seen) == 0 || blockReason(networks[p], *flags[p]) != "" {
 			skipped++
 			continue
 		}
 		confirmed++
-		approve = append(approve, waiting[p]...)
+		approve = append(approve, seen...)
 	}
 	if err := s.decideFacts(ctx, tx, approve, "approved", note); err != nil {
 		return "", err
@@ -722,8 +769,14 @@ func (s *server) confirmCard(ctx context.Context, tx pgx.Tx, r *http.Request, c 
 	if f := flags[c.ID]; len(f.DupConflicts) > 0 {
 		return "", conflictErr("card %s may be the same card as %s; say it is the same or that it is not, then confirm", c.ID, f.DupOf)
 	}
+	if len(flags[c.ID].NotListedConflicts) > 0 {
+		return "", conflictErr("card %s is no longer on the listing page; keep it or mark it discontinued, then confirm", c.ID)
+	}
 	if err := s.decideFacts(ctx, tx, todo, "approved", trimNote(r.PostFormValue("note"))); err != nil {
 		return "", err
+	}
+	if c.Lifecycle == "listed" {
+		return "disc_name_seen", nil
 	}
 	return "disc_confirmed", nil
 }
@@ -817,6 +870,11 @@ func (s *server) editCard(ctx context.Context, tx pgx.Tx, r *http.Request, c *ca
 		}
 		c.Network = &network
 		changed = true
+		if _, err := tx.Exec(ctx, `UPDATE extracted_facts SET status_reason = NULL
+WHERE entity_type = 'card_product' AND entity_id = $1 AND field = 'identity'
+  AND status IN ('staging', 'conflict') AND status_reason = $2`, c.ID, flagNetworkUnknown); err != nil {
+			return "", err
+		}
 	}
 	if !changed {
 		return "unchanged", nil

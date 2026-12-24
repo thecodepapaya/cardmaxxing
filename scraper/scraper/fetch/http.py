@@ -3,14 +3,16 @@ budgets, and no way round a refusal (server-interfaces.md 4.4, fetch).
 
 What this layer never does: retry a 403, a 429, a time-out or a connection
 error; change the user agent; use a proxy; follow a redirect without checking
-the target the same way as the first URL.
+the target the same way as the first URL, or off the issuer's own hosts.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import logging
+import socket
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -26,7 +28,12 @@ from scraper.core.config import (
 
 log = logging.getLogger("scraper.fetch")
 
-MAX_BYTES = 40 * 1024 * 1024
+# The most one response may hold. A bank's terms are a few MB as a PDF; a web page
+# is far smaller, and stored documents are never deleted.
+MAX_PDF_BYTES = 20 * 1024 * 1024
+MAX_PAGE_BYTES = 5 * 1024 * 1024
+# The longest one response may take in all (the read timeout is per piece).
+MAX_RESPONSE_S = 180.0
 MAX_REDIRECTS = 5
 # A server fault may be asked again within the night (each try counts as a request).
 RETRY_STATUS = {500, 502, 503, 504}
@@ -39,6 +46,8 @@ HOST_HOLD_AFTER = 3
 # Settings whose cap left work for a later night (FetchStageResult.budget_reached).
 CAP_TOTAL = "FETCH_MAX_REQUESTS"
 CAP_HOST = "FETCH_MAX_PER_HOST"
+CAP_STORE = "FETCH_MAX_STORE_MB"
+CAP_TIME = "RUN_TIME_LIMIT_S"
 TIMEOUT_PREFIX = "timed out: "
 CONNECTION_PREFIX = "connection failed: "
 DEFAULT_HEADERS = {
@@ -51,7 +60,7 @@ class FetchError(Exception):
     """A fetch that failed for good; the message is stored in source_fetches.error.
 
     `refusal` is True for a 403, a 429, a time-out or a connection error: the
-    outcomes sources.consecutive_errors counts.
+    outcomes that are not asked again in the same night.
     """
 
     def __init__(
@@ -100,6 +109,55 @@ def host_of(url: str) -> str:
     except ValueError:
         port = None
     return f"{host}:{port}" if port else host
+
+
+def _bare(host: str) -> str:
+    return host.lower().rstrip(".").removeprefix("www.")
+
+
+def _host_port(url: str) -> tuple[str, int | None]:
+    """Host without a leading ``www.``, and the port when it is not the scheme's own."""
+    parts = urlsplit(url)
+    try:
+        port = parts.port
+    except ValueError as exc:
+        raise FetchError(f"invalid url: {url[:200]}") from exc
+    default = {"http": 80, "https": 443}.get(parts.scheme)
+    return _bare(parts.hostname or ""), None if port == default else port
+
+
+def resolve_host(host: str) -> list[str]:
+    """Every address `host` resolves to. Its own function so tests can replace it."""
+    return [str(info[4][0]) for info in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)]
+
+
+def is_public_address(address: str) -> bool:
+    ip = ipaddress.ip_address(address.split("%", 1)[0])
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not ip.is_multicast
+
+
+def check_redirect(url: str, first_url: str, hosts: Collection[str]) -> None:
+    """Raise FetchError unless a redirect from `first_url` may go to `url`.
+
+    It may stay on the first URL's own host and port, or go to one of `hosts` (the
+    issuer's) on the scheme's own port; a leading ``www.`` makes no other host. A
+    host other than the first URL's must resolve to public addresses only, so an
+    open redirect cannot read something inside our network as a bank's document."""
+    target, first = _host_port(url), _host_port(first_url)
+    own = target == first or (target[0] == first[0] and target[1] is None)
+    if not own and (target[1] is not None or target[0] not in {_bare(h) for h in hosts}):
+        raise FetchError(f"redirect to another site refused: {host_of(url)[:200]}")
+    host = urlsplit(url).hostname or ""
+    if host == (urlsplit(first_url).hostname or ""):
+        return
+    try:
+        addresses = resolve_host(host)
+    except OSError as exc:
+        raise FetchError(f"{CONNECTION_PREFIX}{type(exc).__name__}: {exc}", refusal=True) from exc
+    if not addresses or not all(is_public_address(a) for a in addresses):
+        raise FetchError(f"redirect to a host that is not public refused: {host[:200]}")
 
 
 @dataclass(frozen=True)
@@ -182,6 +240,9 @@ class PoliteFetcher:
         self._clock = clock
         self._last: dict[str, float] = {}
         self._refusals: dict[str, int] = {}
+        # The issuer's hosts of the URL being fetched; its robots.txt files too may
+        # redirect only there.
+        self._hosts: Collection[str] = ()
 
     def hold(self, host: str, reason: str) -> None:
         if host not in self.held:
@@ -229,20 +290,35 @@ class PoliteFetcher:
             except TypeError, ValueError:
                 return None
 
-    def get(self, url: str, *, check: bool = True, retry: bool = True) -> HttpResponse:
+    def get(
+        self,
+        url: str,
+        *,
+        check: bool = True,
+        retry: bool = True,
+        hosts: Collection[str] | None = None,
+        cut_at: int | None = None,
+    ) -> HttpResponse:
         """GET `url`, following up to MAX_REDIRECTS redirects one request at a time.
 
         Raises FetchError (Disallowed from the gate), BudgetReached or HostHeld.
         `check=False` skips the gate (robots.txt itself); `retry=False` makes a
-        server fault final at once.
+        server fault final at once. `hosts` are the hosts besides the URL's own a
+        redirect may go to (see check_redirect; default: those of the last call).
+        `cut_at` keeps only that many bytes of the body instead of a size limit.
         """
+        if hosts is not None:
+            self._hosts = hosts
+        first_url = url
         redirects = 0
         while True:
             if urlsplit(url).scheme not in ("http", "https") or not host_of(url):
                 raise FetchError(f"invalid url: {url[:200]}")
+            if redirects:
+                check_redirect(url, first_url, self._hosts)
             if check and self.gate is not None:
                 self.gate(url)
-            resp = self._request(url, retry=retry)
+            resp = self._request(url, retry=retry, cut_at=cut_at)
             if resp.location is None:
                 return resp
             redirects += 1
@@ -250,7 +326,27 @@ class PoliteFetcher:
                 raise FetchError(f"too many redirects (more than {MAX_REDIRECTS})", resp.status)
             url = urljoin(url, resp.location)
 
-    def _request(self, url: str, *, retry: bool) -> HttpResponse:
+    def _body(self, resp: httpx.Response, cut_at: int | None) -> bytes:
+        """The whole body, or its first `cut_at` bytes; FetchError when it is larger
+        than its kind may be or takes too long."""
+        body = bytearray()
+        started = self._clock()
+        named_pdf = "application/pdf" in resp.headers.get("content-type", "").lower()
+        for chunk in resp.iter_bytes():
+            body += chunk
+            if cut_at is not None and len(body) >= cut_at:
+                return bytes(body[:cut_at])
+            pdf = named_pdf or body[:1024].lstrip().startswith(b"%PDF-")
+            limit = MAX_PDF_BYTES if pdf else MAX_PAGE_BYTES
+            if len(body) > limit:
+                raise FetchError(f"response larger than {limit} bytes", resp.status_code)
+            if self._clock() - started > MAX_RESPONSE_S:
+                raise FetchError(
+                    f"{TIMEOUT_PREFIX}response took more than {MAX_RESPONSE_S:.0f} s", refusal=True
+                )
+        return bytes(body)
+
+    def _request(self, url: str, *, retry: bool, cut_at: int | None = None) -> HttpResponse:
         host = host_of(url)
         attempts = (self.retries if retry else 0) + 1
         last_error = "no attempt made"
@@ -279,17 +375,11 @@ class PoliteFetcher:
                     elif status >= 300:
                         raise FetchError(f"HTTP {status}", status)
                     else:
-                        chunks: list[bytes] = []
-                        size = 0
-                        for chunk in resp.iter_bytes():
-                            size += len(chunk)
-                            if size > MAX_BYTES:
-                                raise FetchError(f"response larger than {MAX_BYTES} bytes", status)
-                            chunks.append(chunk)
+                        body = self._body(resp, cut_at)
                         self._refusals[host] = 0
                         return HttpResponse(
                             status=status,
-                            body=b"".join(chunks),
+                            body=body,
                             content_type=resp.headers.get("content-type", ""),
                             final_url=url,
                         )

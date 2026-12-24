@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -143,14 +144,20 @@ func dbURL(t *testing.T, database string) string {
 	return adminURL[:i+1] + database + adminURL[i+q:]
 }
 
-// applySchema runs the project migration against the fresh database.
+// applySchema runs the project's migrations, in order, against the fresh database.
 func applySchema(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
-	sql, err := os.ReadFile("../../../db/migrations/0001_init.sql")
-	if err != nil {
-		t.Fatalf("read migration: %v", err)
+	files, err := filepath.Glob("../../../db/migrations/*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no migrations found: %v", err)
 	}
-	if _, err := pool.Exec(context.Background(), string(sql)); err != nil {
-		t.Fatalf("apply migration: %v", err)
+	for _, f := range files { // Glob sorts them
+		sql, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatalf("read migration: %v", err)
+		}
+		if _, err := pool.Exec(context.Background(), string(sql)); err != nil {
+			t.Fatalf("apply %s: %v", filepath.Base(f), err)
+		}
 	}
 }

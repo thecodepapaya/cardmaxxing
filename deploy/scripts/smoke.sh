@@ -225,19 +225,21 @@ nact="$(psql_q -c "SELECT count(*) FROM sources WHERE active AND url NOT LIKE 'h
 [ "$nact" = 0 ] && pass "only synthetic sources active" || fail "$nact real sources still active"
 deploy/scripts/nightly.sh >"$WORK/nightly1.log" 2>&1 &
 n1=$!
-sleep 2
+# The first run logs this once it holds the lock. A fixed sleep can outlast the whole run.
+for _ in $(seq 1 100); do grep -q "scraper run starting" "$WORK/nightly1.log" && break; sleep 0.1; done
 set +e; deploy/scripts/nightly.sh >"$WORK/nightly2.log" 2>&1; rc2=$?; set -e
 [ "$rc2" = 75 ] && grep -q "another nightly run holds" "$WORK/nightly2.log" && pass "second concurrent nightly.sh refused (exit 75: $(tail -1 "$WORK/nightly2.log"))" || { fail "concurrent nightly rc=$rc2"; cat "$WORK/nightly2.log"; }
 set +e; wait "$n1"; rc1=$?; set -e
 if [ "$rc1" = 0 ]; then pass "nightly.sh exited 0"; else fail "nightly.sh failed ($rc1):"; tail -40 "$WORK/nightly1.log"; fi
+grep -Eq '"time_limit_s": [1-9][0-9]*' "$WORK/nightly1.log" && ! grep -q '"time_limit_s": 10800' "$WORK/nightly1.log" && pass "nightly.sh tells the scraper its time limit" || fail "no time limit from nightly.sh in the scraper's run.start line"
 grep -q '^last_result=ok' "$STATE_DIR/nightly.status" && pass "status file: $(tr '\n' ' ' <"$STATE_DIR/nightly.status")" || fail "nightly status file: $(cat "$STATE_DIR/nightly.status" 2>/dev/null)"
 RUN="$(psql_q -c "SELECT status FROM pipeline_runs ORDER BY id DESC LIMIT 1")"
 [ "$RUN" = succeeded ] && pass "pipeline_runs latest status succeeded" || fail "pipeline run status: $RUN"
 psql_q -c "SELECT 'published facts: '||count(*) FROM extracted_facts WHERE status='published'" | sed 's/^/      /'
 # The budgets reach the scraper container (deploy/docker-compose.yml); the smoke env sets only the delay.
 budgets="$("${DC[@]}" --profile jobs run --rm --no-deps -T --entrypoint sh scraper -c \
-  'echo "$FETCH_MAX_REQUESTS $FETCH_MAX_PER_HOST $FETCH_HOST_DELAY_S $DISCOVER_MAX_CALLS $DISCOVER_MAX_SOURCES_PER_PRODUCT $EXTRACT_MAX_CALLS $LLM_MAX_COST_USD"' 2>/dev/null || true)"
-[ "$budgets" = "800 60 0 30 12 150 2.00" ] && pass "scraper budgets set from the env ($budgets)" || fail "scraper budgets: '$budgets'"
+  'echo "$FETCH_MAX_REQUESTS $FETCH_MAX_PER_HOST $FETCH_HOST_DELAY_S $FETCH_MAX_STORE_MB $DATABASE_MAX_MB $DISCOVER_MAX_CALLS $DISCOVER_MAX_SOURCES_PER_PRODUCT $EXTRACT_MAX_CALLS $LLM_MAX_COST_USD"' 2>/dev/null || true)"
+[ "$budgets" = "800 60 0 100 800 30 6 150 2.00" ] && pass "scraper budgets set from the env ($budgets)" || fail "scraper budgets: '$budgets'"
 # Any bank, any card (P37): an invented bank with only a listing page.
 n="$(psql_q -c "SELECT count(*) FROM card_products WHERE issuer_id = 'northwind-bank' AND lifecycle = 'candidate'")"
 [ "$n" = 3 ] && pass "discover proposed 3 candidate cards from the listing page" || fail "candidate cards of northwind-bank: $n"
@@ -245,12 +247,16 @@ n="$(psql_q -c "SELECT count(*) FROM extracted_facts WHERE field = 'identity' AN
 [ "$n" = 4 ] && pass "the bank and its cards wait for owner review ($n identity facts)" || fail "identity facts waiting: $n"
 d="$(psql_q -c "SELECT fetch_state || ' ' || active || ' ' || (last_sha256 IS NULL) FROM sources WHERE url = 'http://docs:8000/private/northwind-offers.html'")"
 [ "$d" = "disallowed false true" ] && pass "robots.txt obeyed: the disallowed source is off and was never fetched" || fail "disallowed source: $d"
-"${DC[@]}" logs docs 2>/dev/null | grep -q 'GET /robots.txt' && pass "robots.txt was requested" || fail "robots.txt was not requested"
-"${DC[@]}" logs docs 2>/dev/null | grep -q 'GET /private/' && fail "a disallowed URL was requested" || pass "no request under /private/"
+# Read into variables first: with pipefail, grep -q leaving a pipe early makes a match look like none.
+docs_log="$("${DC[@]}" logs docs 2>/dev/null || true)"
+grep -q 'GET /robots.txt' <<<"$docs_log" && pass "robots.txt was requested" || fail "robots.txt was not requested"
+grep -q 'GET /private/' <<<"$docs_log" && fail "a disallowed URL was requested" || pass "no request under /private/"
 c="$(code review -u "owner:$REVIEW_PW" "$PROXY/discovered")"; [ "$c" = 200 ] && pass "review page /discovered 200" || fail "/discovered -> $c"
 c="$(code review -u "owner:$REVIEW_PW" "$PROXY/senders")"; [ "$c" = 200 ] && pass "review page /senders 200" || fail "/senders -> $c"
-api "$PROXY$(api "$PROXY/v1/catalog/latest" | python3 -c 'import json,sys;print(json.load(sys.stdin)["url"])' 2>/dev/null)" | grep -q northwind \
-  && fail "an unreviewed bank or card is in the snapshot" || pass "nothing discovered is in the snapshot before review"
+snap="$(api "$PROXY$(api "$PROXY/v1/catalog/latest" | python3 -c 'import json,sys;print(json.load(sys.stdin)["url"])' 2>/dev/null)" || true)"
+if ! grep -q '"products"' <<<"$snap"; then fail "no snapshot to look for discovered cards in"
+elif grep -q northwind <<<"$snap"; then fail "an unreviewed bank or card is in the snapshot"
+else pass "nothing discovered is in the snapshot before review"; fi
 [ "$(code api "$PROXY/v1/catalog/latest")" = 200 ] && pass "GET /v1/catalog/latest 200 after run" || fail "/v1/catalog/latest after run"
 st="$(review -u "owner:$REVIEW_PW" "$PROXY/status" | python3 -c 'import json,sys;print(json.load(sys.stdin)["status"])' 2>/dev/null || echo '?')"
 [ "$st" = ok ] && pass "/status reports ok after the run" || fail "/status after run: $st"

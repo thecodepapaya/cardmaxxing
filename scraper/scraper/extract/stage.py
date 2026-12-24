@@ -52,8 +52,8 @@ from typing import Any
 import psycopg
 
 from scraper.core.config import Settings
-from scraper.core.db import Jsonb, end_read, fetch_all, fetch_one, transaction
-from scraper.core.llm import LLMClient, LLMError, LLMUsage
+from scraper.core.db import Jsonb, end_read, fetch_all, select_rows, transaction
+from scraper.core.llm import LLMClient, LLMError, LLMUsage, stated_spend
 from scraper.core.log import get_logger
 from scraper.core.models import (
     ChangedDocument,
@@ -103,7 +103,7 @@ UNKNOWN_CATEGORY = "unknown_category"
 # provider, not the documents: stop instead of trying the rest.
 MAX_PROVIDER_FAILURES = 3
 # Start no new document after this long, so the later stages run well inside the
-# nightly time limit (deploy/scripts/nightly.sh, 3 h).
+# nightly time limit; `deadline` (scraper.core.deadline) ends it earlier when needed.
 TIME_BUDGET_S = 2 * 60 * 60.0
 
 
@@ -159,6 +159,10 @@ class _DocumentResult:
     closed: int
 
 
+class _OutOfBudget(Exception):
+    """The money or the time ran out between two parts of a document."""
+
+
 def extract_documents(
     conn: psycopg.Connection,
     run: Run,
@@ -168,6 +172,7 @@ def extract_documents(
     max_chunk_chars: int = DEFAULT_MAX_CHARS,
     time_budget: float = TIME_BUDGET_S,
     clock: Callable[[], float] = time.monotonic,
+    deadline: float | None = None,
     settings: Settings | None = None,
     max_calls: int | None = None,
     max_cost_usd: float | None = None,
@@ -188,7 +193,14 @@ def extract_documents(
     ``cost_before_usd`` is what the night's model calls cost before this stage
     (discover). When it is None it is taken from what `llm` has already been
     billed (a client shared with discover) or, if larger, from this run's stored
-    ``stats.discover.model_usage.cost_usd``.
+    ``stats.discover.model_usage``. Replies that state no cost count at a high
+    estimate (LLMUsage.spend_usd). ``deadline`` is a value of ``clock``: the run's
+    own limit for this stage, besides ``time_budget``.
+
+    The call budget is checked before each document, money and time also between the
+    parts of one: a document cut short there is not extracted and stays pending. It
+    uses up an attempt only if it had the night's budget to itself, so a document no
+    night can pay for is given up instead of being paid for every night.
 
     Raises LLMError when the model cannot be used and nothing was extracted, and
     psycopg.OperationalError when the database connection is lost.
@@ -210,24 +222,31 @@ def extract_documents(
     if max_cost_usd is None:
         max_cost_usd = limits.llm_max_cost_usd
     if cost_before_usd is None:
-        cost_before_usd = max(usage_before.cost_usd or 0.0, _discover_cost(conn, run))
+        cost_before_usd = max(usage_before.spend_usd, _discover_cost(conn, run))
 
     catalog = _load_catalog(conn)
     docs = list(dict.fromkeys(changed))
     index = index_sources(conn, [d.source_id for d in docs])
     end_read(conn)
     started = clock()
-    for doc in docs:
+
+    def overrun() -> str | None:
+        """Why not even the next part of a document may be sent, or None."""
         if clock() - started >= time_budget:
-            stopped = "time budget used up"
-            break
+            return "time budget used up"
+        if deadline is not None and clock() >= deadline:
+            return "time budget used up (the run's RUN_TIME_LIMIT_S)"
+        cost = cost_before_usd + llm.usage.since(usage_before).spend_usd
+        if cost >= max_cost_usd:
+            return f"cost budget used up (${cost:.2f} of LLM_MAX_COST_USD ${max_cost_usd:.2f})"
+        return None
+
+    for doc in docs:
         spent = llm.usage.since(usage_before)
         if spent.calls >= max_calls:
             stopped = f"call budget used up ({spent.calls} of EXTRACT_MAX_CALLS {max_calls})"
             break
-        cost = cost_before_usd + (spent.cost_usd or 0.0)
-        if cost >= max_cost_usd:
-            stopped = f"cost budget used up (${cost:.2f} of LLM_MAX_COST_USD ${max_cost_usd:.2f})"
+        if stopped := overrun():
             break
         handled += 1
         if doc.tier not in (1, 2, 3):
@@ -255,7 +274,18 @@ def extract_documents(
         end_read(conn)
 
         try:
-            done = _extract_document(conn, run, doc, llm, catalog, max_chunk_chars)
+            done = _extract_document(conn, run, doc, llm, catalog, max_chunk_chars, overrun)
+        except _OutOfBudget as exc:
+            stopped = str(exc)
+            alone = spent.calls == 0 and cost_before_usd < max_cost_usd / 2
+            if alone:
+                with transaction(conn):
+                    record(conn, run, doc, "failed", error=f"stopped part-way: {exc}")
+                failed += 1
+            else:
+                handled -= 1
+            log.warning("extract.document_cut_short", extra=_failure(doc, exc))
+            break
         except DocumentTextError as exc:
             with transaction(conn):
                 record(conn, run, doc, "unreadable", error=_describe(exc), counts=False)
@@ -364,13 +394,15 @@ def _extract_document(
     llm: LLMClient,
     catalog: _Catalog,
     max_chunk_chars: int,
+    overrun: Callable[[], str | None],
 ) -> _DocumentResult:
     """Extract one document and commit its facts together with its outcome."""
     with transaction(conn):
         rules = _known_rules(conn)
-        source = fetch_one(conn, SourceRow, "SELECT * FROM sources WHERE id = %s", (doc.source_id,))
-        if source is None:
+        found = select_rows(conn, SourceRow, "sources", "id = %s", (doc.source_id,))
+        if not found:
             raise LookupError(f"source {doc.source_id} does not exist")
+        source = found[0]
         pages = _document_pages(conn, doc, source)
 
     # What this source may speak about, and so all the model is told and all a
@@ -391,7 +423,7 @@ def _extract_document(
         rule_series=_rule_series(rules, known.products),
     )
     facts, dropped, invalid, bad_replies = _ask_model(
-        llm, ctx, doc.sha256, pages, known, max_chunk_chars
+        llm, ctx, doc.sha256, pages, known, max_chunk_chars, overrun
     )
 
     fact_ids: list[int] = []
@@ -512,14 +544,10 @@ def _discover_cost(conn: psycopg.Connection, run: Run) -> float:
     """What discover's model calls cost in this run, as its stats recorded it (0
     when it has not run, or stated no cost)."""
     row = conn.execute(
-        "SELECT stats #>> '{discover,model_usage,cost_usd}' AS cost FROM pipeline_runs"
-        " WHERE id = %s",
+        "SELECT stats #> '{discover,model_usage}' AS usage FROM pipeline_runs WHERE id = %s",
         (run.id,),
     ).fetchone()
-    try:
-        return max(float(row["cost"]), 0.0) if row and row["cost"] is not None else 0.0
-    except ValueError:
-        return 0.0
+    return stated_spend(row["usage"]) if row else 0.0
 
 
 def _document_pages(
@@ -535,11 +563,10 @@ def _document_pages(
     if rows:
         return [Page(r["page_no"], r["text"]) for r in rows]
 
-    raw = fetch_one(
-        conn, RawDocumentRow, "SELECT * FROM raw_documents WHERE sha256 = %s", (doc.sha256,)
-    )
-    if raw is None:
+    found = select_rows(conn, RawDocumentRow, "raw_documents", "sha256 = %s", (doc.sha256,))
+    if not found:
         raise LookupError(f"raw document {doc.sha256} does not exist")
+    raw = found[0]
     pages = extract_pages(bytes(raw.content), raw.content_type, source.format)
     with conn.cursor() as cur:
         cur.executemany(
@@ -574,6 +601,7 @@ def _ask_model(
     pages: list[Page],
     known: KnownEntities,
     max_chunk_chars: int,
+    overrun: Callable[[], str | None],
 ) -> tuple[list[ExtractedFact], int, int, int]:
     """Return (facts, dropped for no quote, invalid, bad replies). Duplicates within the
     document are collapsed, keeping a verified copy when there is one."""
@@ -584,7 +612,9 @@ def _ask_model(
     invalid = 0
     bad_replies = 0
     known_series = {r.id for r in ctx.rule_series}
-    for chunk in chunks:
+    for number, chunk in enumerate(chunks):
+        if number and (reason := overrun()):
+            raise _OutOfBudget(reason)
         # Rules found in earlier parts of this document count as known too.
         found = [r for r in _rule_series(facts.values()) if r.id not in known_series]
         ctx_now = replace(ctx, rule_series=[*ctx.rule_series, *found])

@@ -36,6 +36,7 @@ class FakeLLMClient:
     model: str = "fake/model"
     calls: list[LLMCall] = field(default_factory=list)
     usage: LLMUsage = field(default_factory=LLMUsage)
+    cost: float | None = 0.0  # what each reply states it cost; None states nothing
 
     def complete_json(self, *, system: str, user: str, schema: dict, schema_name: str) -> LLMResult:
         call = LLMCall(system=system, user=user, schema=schema, schema_name=schema_name)
@@ -53,12 +54,13 @@ class FakeLLMClient:
                 {
                     "prompt_tokens": reply.prompt_tokens,
                     "completion_tokens": reply.completion_tokens,
+                    "cost": self.cost,
                 }
             )
             return reply
         if not isinstance(reply, dict):
             raise TypeError("FakeLLMClient replies must be dict, LLMResult or Exception")
-        self.usage.add(None)
+        self.usage.add({"cost": self.cost})
         return LLMResult(
             content=copy.deepcopy(reply), model=self.model, prompt_tokens=0, completion_tokens=0
         )

@@ -1665,7 +1665,16 @@ def phase_discovery(ctx: Ctx) -> None:
                   f"confirming a card with no network -> {early.status_code}, want 409")
             check(all(f["review_decision"] is None for f in identity_facts("issuer", NW_ISSUER)),
                   "a refused request changed a decision")
-            resp = post(c, f"/discovered/issuers/{NW_ISSUER}/confirm-all", {"note": "e2e"})
+            blind = post(c, f"/discovered/issuers/{NW_ISSUER}/confirm-all", {"note": "e2e"})
+            check(blind.status_code == 400,
+                  f"confirm-all that names no fact -> {blind.status_code}, want 400")
+            # As a browser does: the form posts the ids of the facts the page showed.
+            page = c.get(ctx.internal + "/discovered").text
+            form = page.split(f'action="/discovered/issuers/{NW_ISSUER}/confirm-all">', 1)[1]
+            shown = re.findall(r'name="fact" value="(\d+)"', form.split("</form>", 1)[0])
+            check(len(shown) == 3, f"the bulk form names {len(shown)} facts, want the bank and 2 cards")
+            resp = post(c, f"/discovered/issuers/{NW_ISSUER}/confirm-all",
+                        {"note": "e2e", "fact": shown})
         check(resp.status_code == 303, f"confirm-all -> {resp.status_code} {resp.text[:200]}")
         loc = resp.headers.get("location", "")
         check("confirmed=2" in loc and "skipped=1" in loc, f"confirm-all redirect {loc}")
@@ -1689,6 +1698,9 @@ def phase_discovery(ctx: Ctx) -> None:
         check(resp.status_code == 303, f"assign {sender} -> {resp.status_code} {resp.text[:200]}")
         row = q1(ctx.dsn, "SELECT * FROM senders WHERE id = %s", (sender,))
         check((row["status"], row["issuer_id"]) == ("active", NW_ISSUER), f"senders row {row}")
+        led = q(ctx.dsn, "SELECT change_kind FROM change_ledger WHERE reason = 'owner_review'"
+                " AND entity_type = 'sender' AND entity_id = %s", (sender,))
+        check([x["change_kind"] for x in led] == ["owner_confirmed"], f"{sender}: ledger rows {led}")
 
     r.run("D7", "the owner assigns an unverified sender to the bank on /senders",
           lambda: assign(NW_SENDER), needs=["D1", "A12b"])

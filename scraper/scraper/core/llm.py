@@ -37,6 +37,12 @@ STOP_STATUS = frozenset({401, 402, 403, 404})
 # 403s about this one input rather than the account (OpenRouter error_type).
 CONTENT_ERROR_TYPES = frozenset({"content_policy_violation", "refusal"})
 
+# What a reply that states no cost is counted at, in US dollars: several times the list
+# price of the default model on purpose, so LLM_MAX_COST_USD still ends the night.
+ESTIMATE_PROMPT_USD = 0.50 / 1_000_000
+ESTIMATE_COMPLETION_USD = 2.50 / 1_000_000
+ESTIMATE_CALL_USD = 0.02  # a reply that states no tokens either
+
 # A failure's reach. "stop": every request would fail. "outage": the provider is
 # unavailable for now. "input": this request is the problem, others may work.
 Scope = Literal["stop", "outage", "input"]
@@ -59,6 +65,13 @@ class LLMUsage:
     completion_tokens: int = 0  # reasoning tokens included
     reasoning_tokens: int = 0
     cost_usd: float | None = None  # None until a reply states its cost
+    # Our own high estimate for the replies that stated no cost; never part of cost_usd.
+    estimated_cost_usd: float = 0.0
+
+    @property
+    def spend_usd(self) -> float:
+        """What the cost cap counts: the stated cost plus the estimate for the rest."""
+        return round((self.cost_usd or 0.0) + self.estimated_cost_usd, 8)
 
     def add(self, usage: Any) -> None:
         """Count one reply, given its ``usage`` object (OpenRouter sends it with every reply)."""
@@ -72,6 +85,19 @@ class LLMUsage:
         cost = usage.get("cost")
         if isinstance(cost, int | float) and not isinstance(cost, bool):
             self.cost_usd = round((self.cost_usd or 0.0) + cost, 8)
+            return
+        if not self.estimated_cost_usd:
+            log.error(
+                "llm.cost_missing",
+                extra={"detail": "a reply states no usage.cost; the cost cap uses an estimate"},
+            )
+        estimate = (
+            int(usage.get("prompt_tokens") or 0) * ESTIMATE_PROMPT_USD
+            + int(usage.get("completion_tokens") or 0) * ESTIMATE_COMPLETION_USD
+        )
+        self.estimated_cost_usd = round(
+            self.estimated_cost_usd + (estimate or ESTIMATE_CALL_USD), 8
+        )
 
     def since(self, start: LLMUsage) -> LLMUsage:
         cost = self.cost_usd
@@ -83,7 +109,21 @@ class LLMUsage:
             self.completion_tokens - start.completion_tokens,
             self.reasoning_tokens - start.reasoning_tokens,
             cost,
+            round(self.estimated_cost_usd - start.estimated_cost_usd, 8),
         )
+
+
+def stated_spend(usage: Any) -> float:
+    """``spend_usd`` of a usage object as a run's stats stored it (0 for none)."""
+    if not isinstance(usage, dict):
+        return 0.0
+    total = 0.0
+    for key in ("cost_usd", "estimated_cost_usd"):
+        try:
+            total += max(float(usage.get(key) or 0.0), 0.0)
+        except TypeError, ValueError:
+            continue
+    return total
 
 
 @runtime_checkable

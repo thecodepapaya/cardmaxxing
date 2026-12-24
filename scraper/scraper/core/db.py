@@ -28,6 +28,7 @@ __all__ = [
     "Jsonb",
     "SchemaNotReady",
     "connect",
+    "database_full",
     "end_read",
     "fetch_all",
     "fetch_one",
@@ -40,6 +41,8 @@ __all__ = [
 # require_schema before any stage runs; raise it with every migration the
 # scraper needs (server-interfaces.md section 6).
 REQUIRED_MIGRATION = "0007_unverified_senders"
+
+MB = 1024 * 1024
 
 T = TypeVar("T")
 Params = Sequence[Any] | Mapping[str, Any] | None
@@ -77,6 +80,23 @@ def require_schema(conn: psycopg.Connection, migration: str = "0001_init") -> No
         raise SchemaNotReady(f"migration {migration!r} has not been applied")
 
 
+def database_full(conn: psycopg.Connection, max_mb: int) -> str | None:
+    """Why no more may be stored, when the database has reached DATABASE_MAX_MB, else
+    None. Stored documents can never be deleted, and a full disk stops Postgres and the
+    API with it. Ends its own read."""
+    size = database_size(conn)
+    if size < max_mb * MB:
+        return None
+    return f"database size {size / MB:.0f} MB has reached DATABASE_MAX_MB ({max_mb}); nothing more is stored"
+
+
+def database_size(conn: psycopg.Connection) -> int:
+    with conn.cursor(row_factory=dict_row) as cur:
+        size = cur.execute("SELECT pg_database_size(current_database()) AS n").fetchone()["n"]
+    end_read(conn)
+    return size
+
+
 def end_read(conn: psycopg.Connection) -> None:
     """Close the implicit transaction a read opened, so the connection is idle again."""
     if not conn.autocommit and conn.info.transaction_status == TransactionStatus.INTRANS:
@@ -105,7 +125,10 @@ def transaction(conn: psycopg.Connection) -> Iterator[psycopg.Connection]:
 def fetch_all[T](
     conn: psycopg.Connection, model: type[T], query: Any, params: Params = None
 ) -> list[T]:
-    """Run `query` and build one `model` per row (column names must match fields)."""
+    """Run `query` and build one `model` per row (column names must match fields).
+
+    Name the columns, or use ``select_rows``: a ``SELECT *`` breaks this image on the
+    day a later migration adds a column (a rolled-back scraper meets a newer schema)."""
     with conn.cursor(row_factory=class_row(model)) as cur:
         cur.execute(query, params)
         return cur.fetchall()

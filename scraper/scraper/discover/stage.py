@@ -21,8 +21,12 @@ Part 1, for each listing page whose text changed since discover last read it:
 8. the page's text hash is recorded, so an unchanged page costs no call.
 
 Each page is one transaction, and no transaction is open while the model works.
-The stage stops starting pages at ``DISCOVER_MAX_CALLS`` or ``LLM_MAX_COST_USD``
-and reports ``partial_reason``; the pages left are read on a later night.
+The stage stops starting pages at ``DISCOVER_MAX_CALLS``, ``LLM_MAX_COST_USD`` or
+its share of the run's time, and reports ``partial_reason``; the pages left are
+read on a later night. A page whose own reading fails goes behind the pages that
+have not failed, and after PAGE_HOLD_AFTER failures in a row waits PAGE_HOLD_FOR,
+so it never keeps the stage from the issuers after it. When the database has
+reached ``DATABASE_MAX_MB`` the stage does nothing and is partial.
 
 Part 2, without a model, runs every night: a card's own page becomes a source,
 links to its terms, fees and benefits found on that page become sources, and a
@@ -36,14 +40,16 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, fields, replace
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
 
 from scraper.core.config import Settings
-from scraper.core.db import Jsonb, end_read, fetch_all, transaction
+from scraper.core.db import Jsonb, database_full, end_read, select_rows, transaction
 from scraper.core.llm import LLMClient, LLMError, LLMUsage
 from scraper.core.log import get_logger
 from scraper.core.models import (
@@ -81,8 +87,13 @@ MAX_CO_BRAND_CHARS = 80
 MAX_QUOTE_CHARS = 500
 MAX_ISSUER_QUOTE_CHARS = 240
 MAX_DESCRIPTION_CHARS = 200
-# This many pages in a row failing in the model call means the provider, not the pages.
+# This many pages in a row failing without an answer from the model means the provider,
+# not the pages.
 MAX_PROVIDER_FAILURES = 3
+# sources.discover_failures: from this many failed readings in a row on, the page waits
+# PAGE_HOLD_FOR before the next try.
+PAGE_HOLD_AFTER = 3
+PAGE_HOLD_FOR = timedelta(days=7)
 # A fact that still speaks for its entity: waiting, published, or refused by the owner.
 # One rejected by reconcile alone (say, its document was replaced before review) does not.
 _LIVE_FACT = (
@@ -101,6 +112,7 @@ class DiscoverStageResult(DiscoverResult):
     failed_pages      listing pages whose reading failed (model or unexpected error)
     unreadable_pages  listing pages whose text could not be read
     pending_pages     changed listing pages left for a later night
+    held_pages        changed listing pages that wait after failing several times
     """
 
     dropped_items: int = 0
@@ -109,6 +121,7 @@ class DiscoverStageResult(DiscoverResult):
     failed_pages: int = 0
     unreadable_pages: int = 0
     pending_pages: int = 0
+    held_pages: int = 0
 
 
 @dataclass(frozen=True)
@@ -139,6 +152,7 @@ class _Counts:
     failed_pages: int = 0
     unreadable_pages: int = 0
     pending_pages: int = 0
+    held_pages: int = 0
 
     def add(self, other: _Counts) -> None:
         for f in fields(self):
@@ -151,19 +165,32 @@ class _Budget:
     max_cost_usd: float
     llm: LLMClient
     usage_before: LLMUsage
+    deadline: float | None = None
+    clock: Callable[[], float] = time.monotonic
     calls: int = 0
     stopped: str | None = None
     streak: int = 0
 
     def cost(self) -> float:
-        return self.llm.usage.since(self.usage_before).cost_usd or 0.0
+        return self.llm.usage.since(self.usage_before).spend_usd
 
     def exhausted(self) -> str | None:
+        """Why no further page may be started, or None."""
         if self.calls >= self.max_calls:
             return f"DISCOVER_MAX_CALLS ({self.max_calls}) reached"
+        return self.overrun()
+
+    def overrun(self) -> str | None:
+        """Why not even the next part of a page already started may be read."""
+        if self.deadline is not None and self.clock() >= self.deadline:
+            return "discover's share of RUN_TIME_LIMIT_S used up"
         if self.cost() >= self.max_cost_usd:
             return f"LLM_MAX_COST_USD ({self.max_cost_usd:g}) reached"
         return None
+
+
+class _OutOfBudget(Exception):
+    """The money or the time ran out between two parts of a page; it stays unread."""
 
 
 # ---------------------------------------------------------------------------
@@ -178,22 +205,32 @@ def discover_products(
     llm: LLMClient,
     settings: Settings,
     max_chunk_chars: int = DEFAULT_MAX_CHARS,
+    now: datetime | None = None,
+    deadline: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> DiscoverResult:
     """Read changed listing pages into candidate cards, then follow cards' own pages.
 
     Never raises for a model failure: the pages not read stay pending and the
     result carries ``partial_reason``. Raises psycopg.OperationalError when the
-    database connection is lost.
+    database connection is lost. `deadline` is the value of `clock` after which no
+    page, and no further part of one, is started.
     """
+    now = now or datetime.now(UTC)
+    if full := database_full(conn, settings.database_max_mb):
+        log.error("discover.database_full", extra={"reason": full})
+        return DiscoverStageResult(partial_reason=full)
     counts = _Counts()
     budget = _Budget(
         max_calls=settings.discover_max_calls,
         max_cost_usd=settings.llm_max_cost_usd,
         llm=llm,
         usage_before=replace(llm.usage),
+        deadline=deadline,
+        clock=clock,
     )
     for src in _index_sources(conn):
-        _handle_index_page(conn, run, src, budget, counts, max_chunk_chars)
+        _handle_index_page(conn, run, src, budget, counts, max_chunk_chars, now)
 
     _follow_cards(conn, settings, counts)
 
@@ -214,6 +251,7 @@ def discover_products(
         failed_pages=counts.failed_pages,
         unreadable_pages=counts.unreadable_pages,
         pending_pages=counts.pending_pages,
+        held_pages=counts.held_pages,
     )
     log.info("discover.done", extra=summarise_result(result))
     return result
@@ -239,16 +277,17 @@ def _describe(exc: Exception) -> str:
 
 
 def _index_sources(conn: psycopg.Connection) -> list[dict[str, Any]]:
-    """Active listing pages that have a stored document, larger issuers first."""
+    """Active listing pages that have a stored document: those whose last reading did
+    not fail first, then larger issuers first."""
     rows = conn.execute(
         """
         SELECT s.id, s.url, s.tier, s.format, s.issuer_id, s.last_sha256,
-               s.discovered_text_sha256
+               s.discovered_text_sha256, s.discover_after
           FROM sources s
           JOIN issuers i ON i.id = s.issuer_id
           JOIN raw_documents d ON d.sha256 = s.last_sha256
          WHERE s.role = 'index' AND s.active AND s.fetch_state <> 'needs_render'
-         ORDER BY i.size_rank DESC, s.id
+         ORDER BY s.discover_failures, i.size_rank DESC, s.id
         """
     ).fetchall()
     end_read(conn)
@@ -262,6 +301,7 @@ def _handle_index_page(
     budget: _Budget,
     counts: _Counts,
     max_chunk_chars: int,
+    now: datetime,
 ) -> None:
     try:
         with transaction(conn):
@@ -276,6 +316,9 @@ def _handle_index_page(
     text_hash = _text_hash(pages)
     if text_hash == src["discovered_text_sha256"]:
         return
+    if src["discover_after"] is not None and src["discover_after"] > now:
+        counts.held_pages += 1
+        return
     if budget.stopped is None:
         budget.stopped = budget.exhausted()
     if budget.stopped is not None:
@@ -284,15 +327,21 @@ def _handle_index_page(
 
     try:
         _read_index_page(conn, run, src, pages, raw, text_hash, budget, counts, max_chunk_chars)
+    except _OutOfBudget as exc:
+        budget.stopped = str(exc)
+        counts.pending_pages += 1
     except LLMError as exc:
         counts.failed_pages += 1
-        budget.streak += 1
+        # A page the model answered badly says nothing about the provider.
+        budget.streak = 0 if exc.answered else budget.streak + 1
         log.warning(
             "discover.page_failed",
             extra={"source_id": src["id"], "scope": exc.scope, "error": _describe(exc)},
         )
         if exc.scope in ("stop", "outage") or budget.streak >= MAX_PROVIDER_FAILURES:
             budget.stopped = _describe(exc)
+        if exc.scope == "input":
+            _page_failed(conn, src["id"], now)
     except psycopg.OperationalError:
         raise  # the connection, not the page
     except Exception as exc:  # one bad page must not stop the night
@@ -303,9 +352,24 @@ def _handle_index_page(
         log.exception(
             "discover.page_failed", extra={"source_id": src["id"], "error": _describe(exc)}
         )
+        _page_failed(conn, src["id"], now)
     else:
         budget.streak = 0
         counts.pages += 1
+
+
+def _page_failed(conn: psycopg.Connection, source_id: int, now: datetime) -> None:
+    """Count a failed reading of the page itself (not an outage of the provider)."""
+    with transaction(conn):
+        conn.execute(
+            """
+            UPDATE sources
+               SET discover_failures = least(discover_failures + 1, 1000),
+                   discover_after = CASE WHEN discover_failures + 1 >= %s THEN %s END
+             WHERE id = %s
+            """,
+            (PAGE_HOLD_AFTER, now + PAGE_HOLD_FOR, source_id),
+        )
 
 
 def _read_index_page(
@@ -333,7 +397,9 @@ def _read_index_page(
     # The model works with no transaction open.
     chunks = chunk_pages(pages, max_chunk_chars)
     raw_items: list[Any] = []
-    for chunk in chunks:
+    for number, chunk in enumerate(chunks):
+        if number and (reason := budget.overrun()):
+            raise _OutOfBudget(reason)
         budget.calls += 1
         content = budget.llm.complete_json(
             system=SYSTEM_PROMPT,
@@ -361,7 +427,9 @@ def _read_index_page(
         shown = page.place_items(items)
         page.flag_not_listed(page_map, shown)
         conn.execute(
-            "UPDATE sources SET discovered_text_sha256 = %s WHERE id = %s", (text_hash, src["id"])
+            "UPDATE sources SET discovered_text_sha256 = %s, discover_failures = 0,"
+            " discover_after = NULL WHERE id = %s",
+            (text_hash, src["id"]),
         )
     counts.add(tally)
     log.info(
@@ -488,11 +556,8 @@ class _PageWriter:
     def place_items(self, items: Sequence[CardItem]) -> set[str]:
         """Match each item to a card or mint one. Returns the ids of the cards this
         reading of the page shows."""
-        cards = fetch_all(
-            self.conn,
-            CardProductRow,
-            "SELECT * FROM card_products WHERE issuer_id = %s ORDER BY id",
-            (self.issuer.id,),
+        cards = select_rows(
+            self.conn, CardProductRow, "card_products", "issuer_id = %s", (self.issuer.id,), "id"
         )
         items = self._distinct(items)
         matches = [(item, self._same_card(item, cards)) for item in items]
@@ -1087,7 +1152,7 @@ def _insert_source(
 
 
 def _issuer(conn: psycopg.Connection, issuer_id: str) -> IssuerRow:
-    rows = fetch_all(conn, IssuerRow, "SELECT * FROM issuers WHERE id = %s", (issuer_id,))
+    rows = select_rows(conn, IssuerRow, "issuers", "id = %s", (issuer_id,))
     if not rows:
         raise LookupError(f"issuer {issuer_id} does not exist")
     return rows[0]
