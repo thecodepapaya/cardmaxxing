@@ -76,7 +76,7 @@ The list is closed and seeded (`db/seeds/catalog/catalog_seed.json`); keys are o
 
 | Key | Name | Covers |
 |---|---|---|
-| `apparel` | Clothing and department stores | Clothing, footwear and department stores. |
+| `apparel` | Clothing | Clothing, footwear and department stores. |
 | `dining` | Dining | Restaurants, cafes, bars and food delivery. |
 | `donations` | Donations | Charities, NGOs and religious or temple donations. |
 | `education` | Education | School, college and coaching fees, and education platforms. |
@@ -84,18 +84,18 @@ The list is closed and seeded (`db/seeds/catalog/catalog_seed.json`); keys are o
 | `entertainment` | Movies and entertainment | Movie tickets, events and streaming subscriptions. |
 | `fuel` | Fuel | Fuel stations. |
 | `gaming` | Online gaming | Online gaming and fantasy sports. |
-| `gift_cards` | Gift cards and vouchers | Gift cards, vouchers and voucher platforms. |
+| `gift_cards` | Gift cards | Gift cards, vouchers and voucher platforms. |
 | `government` | Government payments | Taxes, challans and other government fees. |
 | `groceries` | Groceries | Supermarkets, grocery stores and quick-commerce grocery delivery. |
-| `healthcare` | Hospitals and healthcare | Hospitals, clinics and diagnostic labs. Medicines are `pharmacy`. |
+| `healthcare` | Healthcare | Hospitals, clinics and diagnostic labs. Medicines are `pharmacy`. |
 | `insurance` | Insurance | Insurance premiums. |
 | `investments` | Investments | Mutual funds, brokers and other investment platforms. |
 | `jewellery` | Gold and jewellery | Jewellers and gold purchases. |
 | `online_shopping` | Online shopping | General online marketplaces. |
 | `pharmacy` | Pharmacy | Medicines: chemists and online pharmacies. |
 | `rent` | Rent | Rent payments, including through rent-payment platforms. |
-| `telecom` | Phone recharge and telecom | Prepaid recharge, postpaid mobile bills, DTH and broadband. |
-| `transport` | Cabs, transit and tolls | Cabs, metro, bus, FASTag and tolls, and parking. Not flights, hotels or rail, which are `travel`. |
+| `telecom` | Recharge and telecom | Prepaid recharge, postpaid mobile bills, DTH and broadband. |
+| `transport` | Cabs and transit | Cabs, metro, bus, FASTag and tolls, and parking. Not flights, hotels or rail, which are `travel`. |
 | `travel` | Travel | Flights, hotels, rail and travel agencies. |
 | `utilities` | Utilities | Electricity, gas (piped and cylinder), water and similar household utility bills. Not telecom, DTH or broadband, which are `telecom`. |
 | `wallet_load` | Wallet load | Loading money into a wallet. |

@@ -14,6 +14,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendCategory
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -104,9 +105,12 @@ data class PeriodChoice(val period: SpendPeriod, val label: String, val window: 
 @Immutable
 data class CardChoice(val id: InstrumentId, val name: String, val last4: String, val account: Boolean)
 
-/** A category a transaction can be corrected to. */
+/**
+ * A category a transaction can be corrected to. [used] is true when any of the user's spends or refunds already carry
+ * it; the sheet lists those first under their own label (ui-design.md, `PickerSheetContent`).
+ */
 @Immutable
-data class CategoryChoice(val id: String, val label: String)
+data class CategoryChoice(val id: String, val label: String, val used: Boolean = false)
 
 @Immutable
 data class SpendUiState(
@@ -331,7 +335,7 @@ object SpendPresenter {
             cardChoices = active.sortedBy { names.of(it) }.map {
                 CardChoice(it.id, names.of(it), it.last4, it.kind == InstrumentKind.BANK_ACCOUNT)
             },
-            categoryChoices = catalogCategories.map { CategoryChoice(it.id, it.name) },
+            categoryChoices = categoryChoices(catalogCategories, spendLike),
             cardLabel = selectedCard ?: "All cards",
             railLabel = filters.rail?.let { Format.rail(it) } ?: "All rails",
             catalogMissing = catalog == null,
@@ -351,6 +355,19 @@ object SpendPresenter {
     fun cardParts(names: Names, id: InstrumentId): Pair<String, String> {
         val i = names.instrument(id) ?: return "Unknown" to ""
         return names.short(i) to Format.last4(i.last4)
+    }
+
+    /**
+     * The category sheet's list. With 20-odd catalog categories a flat list buries the few a user needs, so the ones
+     * their spends already carry come first, most used first, then the rest A to Z. Uses every spend and refund, not
+     * just the filtered ones, so the order does not jump with the filters.
+     */
+    fun categoryChoices(catalogCategories: List<SpendCategory>, events: List<Event>): List<CategoryChoice> {
+        val uses = events.mapNotNull(::categoryOf).groupingBy { it }.eachCount()
+        val (used, rest) = catalogCategories.partition { (uses[it.id] ?: 0) > 0 }
+        return used.sortedWith(compareByDescending<SpendCategory> { uses.getValue(it.id) }.thenBy { it.name.lowercase() })
+            .map { CategoryChoice(it.id, it.name, used = true) } +
+            rest.sortedBy { it.name.lowercase() }.map { CategoryChoice(it.id, it.name) }
     }
 
     private fun railOf(e: Event): Rail? = when (e) { is Spend -> e.rail; is Refund -> e.rail; else -> null }

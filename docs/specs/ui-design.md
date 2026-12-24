@@ -506,7 +506,11 @@ of two layouts, both with a semantic-heading title (headlineSmall) and optional 
 - `PickerSheetContent`: pick one from a list that may be long. A fixed `header` (a `SearchField`), a lazy list of
   `ChoiceRow`s (radio mark, tinted when selected) under optional `pickerGroupLabel`s, optional actions under a
   hairline. `holdHeight` keeps the sheet at full height while a search is active. Used by every picker (Spend period,
-  card, rail and category; the Cards mapping sheet).
+  card, rail and category; the Cards mapping sheet). Spend's category sheet lists the catalog's categories (23 today)
+  in two groups: "Used before" (categories the user's spends and refunds already carry, most used first, ties A to
+  Z) then "Other categories" (A to Z by name), then "No category". The labels show only when both groups have rows.
+  The order comes from all spends, not the filtered ones, so it does not move with the filters. Categories have no
+  glyphs; a category's colour in the breakdown is its place in the catalog list (series colours repeat).
 
 Content that finishes on its own (a success view's "Done", an auto-close) closes the sheet through `LocalSheetClose`, so it slides down before its `onDismiss` runs; removing a sheet from composition makes it vanish in one frame. It is null in `SheetPreview`; fall back to the caller's dismiss.
 

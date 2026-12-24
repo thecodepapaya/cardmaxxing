@@ -16,18 +16,23 @@ import java.time.Instant
 
 /**
  * A busier month for the Spend screen's previews and screenshots: [FakeData] plus about twenty more synthetic spends
- * across every card, both main rails and more categories. Every merchant and payee is invented; UPI references are
- * made-up digits.
+ * across every card, both main rails and more categories, over the seed catalog's full list of spend categories (so
+ * the category sheet shows its real length). Every merchant and payee is invented; UPI references are made-up digits.
  */
 object SpendFakeData {
-    val catalog: CatalogSnapshot = FakeData.catalog.copy(
-        spendCategories = FakeData.catalog.spendCategories + listOf(
-            SpendCategory("fuel", "Fuel"),
-            SpendCategory("shopping", "Shopping"),
-            SpendCategory("utilities", "Bills and utilities"),
-            SpendCategory("entertainment", "Entertainment"),
-        ),
-    )
+    /** The seed catalog's spend categories (db/seeds/catalog/catalog_seed.json), in its order. */
+    private val seedCategories = listOf(
+        "dining" to "Dining", "education" to "Education", "entertainment" to "Movies and entertainment",
+        "fuel" to "Fuel", "government" to "Government payments", "groceries" to "Groceries",
+        "insurance" to "Insurance", "jewellery" to "Gold and jewellery", "online_shopping" to "Online shopping",
+        "pharmacy" to "Pharmacy", "rent" to "Rent", "travel" to "Travel", "utilities" to "Utilities",
+        "wallet_load" to "Wallet load", "apparel" to "Clothing", "donations" to "Donations",
+        "electronics" to "Electronics", "gaming" to "Online gaming", "gift_cards" to "Gift cards",
+        "healthcare" to "Healthcare", "investments" to "Investments",
+        "telecom" to "Recharge and telecom", "transport" to "Cabs and transit",
+    ).map { (id, name) -> SpendCategory(id, name) }
+
+    val catalog: CatalogSnapshot = FakeData.catalog.copy(spendCategories = seedCategories)
 
     private val pv = ParserVersion(1, 120)
     private var n = 100
@@ -38,7 +43,7 @@ object SpendFakeData {
 
     val extra: List<Event> = listOf(
         spend("x01", FakeData.AURORA, "2026-12-01T04:10:00Z", 2_340, 0, Rail.CARD, "HIGHWAY FUELS", "fuel"),
-        spend("x02", FakeData.HARBOR, "2026-12-02T12:45:00Z", 18_999, 0, Rail.CARD, "PIXEL BAZAAR ONLINE", "shopping"),
+        spend("x02", FakeData.HARBOR, "2026-12-02T12:45:00Z", 18_999, 0, Rail.CARD, "PIXEL BAZAAR ONLINE", "online_shopping"),
         spend("x03", FakeData.SAVINGS, "2026-12-03T03:30:00Z", 1_499, 0, Rail.UPI, "CITY POWER BOARD", "utilities", "600100000101"),
         spend("x04", FakeData.AURORA, "2026-12-05T14:20:00Z", 642, 50, Rail.CARD, "BLUE KETTLE CAFE", "dining"),
         spend("x05", FakeData.COMPASS, "2026-12-06T06:05:00Z", 3_215, 40, Rail.CARD, "GREENLEAF GROCERS", "groceries"),
@@ -47,14 +52,14 @@ object SpendFakeData {
         spend("x08", FakeData.AURORA, "2026-12-10T11:00:00Z", 12_450, 0, Rail.CARD, "SKYWAY AIRLINES", "travel"),
         spend("x09", FakeData.COMPASS, "2026-12-11T09:40:00Z", 2_100, 0, Rail.CARD, "HIGHWAY FUELS", "fuel"),
         spend("x10", FakeData.HARBOR, "2026-12-12T13:25:00Z", 4_860, 75, Rail.UPI, "GREENLEAF GROCERS", "groceries", "600100000104"),
-        spend("x11", FakeData.SAVINGS, "2026-12-15T05:50:00Z", 649, 0, Rail.UPI, "STREAMBOX MEDIA", "entertainment", "600100000105"),
+        spend("x11", FakeData.SAVINGS, "2026-12-15T05:50:00Z", 649, 0, Rail.UPI, "SKYLINE MOBILE RECHARGE", "telecom", "600100000105"),
         spend("x12", FakeData.AURORA, "2026-12-17T15:35:00Z", 1_870, 0, Rail.CARD, "SPICE ROUTE KITCHEN", "dining"),
-        spend("x13", FakeData.HARBOR, "2026-12-19T10:10:00Z", 6_400, 0, Rail.CARD, "THREADS AND CO", "shopping"),
+        spend("x13", FakeData.HARBOR, "2026-12-19T10:10:00Z", 6_400, 0, Rail.CARD, "THREADS AND CO", "apparel"),
         spend("x14", FakeData.SAVINGS, "2026-12-21T12:30:00Z", 320, 0, Rail.UPI, "FRESH FRUIT CART", null, "600100000106"),
         spend("x15", FakeData.COMPASS, "2026-12-22T14:00:00Z", 1_245, 0, Rail.CARD, "SPICE ROUTE KITCHEN", "dining"),
-        spend("x16", FakeData.HARBOR, "2026-12-23T03:15:00Z", 230, 0, Rail.UPI, "METRO RAIL TOPUP", "travel", "600100000107"),
+        spend("x16", FakeData.HARBOR, "2026-12-23T03:15:00Z", 230, 0, Rail.UPI, "METRO RAIL TOPUP", "transport", "600100000107"),
         Refund(EventId("sms:x17:0"), FakeData.HARBOR, Instant.parse("2026-12-22T09:00:00Z"), src(), Paise(1_200_00), Rail.CARD,
-            "THREADS AND CO", "threads and co", "shopping", null, null, false, null),
+            "THREADS AND CO", "threads and co", "apparel", null, null, false, null),
     )
 
     val events: List<Event> = FakeData.events + extra

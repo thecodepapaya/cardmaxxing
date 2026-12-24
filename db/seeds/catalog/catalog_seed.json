@@ -22,15 +22,15 @@
     {"id": "travel", "name": "Travel"},
     {"id": "utilities", "name": "Utilities"},
     {"id": "wallet_load", "name": "Wallet load"},
-    {"id": "apparel", "name": "Clothing and department stores", "added_by": "D85"},
+    {"id": "apparel", "name": "Clothing", "added_by": "D85"},
     {"id": "donations", "name": "Donations", "added_by": "D85"},
     {"id": "electronics", "name": "Electronics", "added_by": "D85"},
     {"id": "gaming", "name": "Online gaming", "added_by": "D85"},
-    {"id": "gift_cards", "name": "Gift cards and vouchers", "added_by": "D85"},
-    {"id": "healthcare", "name": "Hospitals and healthcare", "added_by": "D85"},
+    {"id": "gift_cards", "name": "Gift cards", "added_by": "D85"},
+    {"id": "healthcare", "name": "Healthcare", "added_by": "D85"},
     {"id": "investments", "name": "Investments", "added_by": "D85"},
-    {"id": "telecom", "name": "Phone recharge and telecom", "added_by": "D85"},
-    {"id": "transport", "name": "Cabs, transit and tolls", "added_by": "D85"}
+    {"id": "telecom", "name": "Recharge and telecom", "added_by": "D85"},
+    {"id": "transport", "name": "Cabs and transit", "added_by": "D85"}
   ],
   "issuers": [
     {

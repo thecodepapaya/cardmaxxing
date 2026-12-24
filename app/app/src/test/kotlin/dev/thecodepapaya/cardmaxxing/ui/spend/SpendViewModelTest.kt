@@ -78,7 +78,7 @@ class SpendViewModelTest {
         val vm = SpendViewModel(UiEnv(recording, Clock.fixed(FakeData.NOW, ZoneOffset.UTC)))
         collect(vm.state)
         val state = vm.state.value
-        assertEquals(FakeData.catalog.spendCategories.map { it.id }, state.categoryChoices.map { it.id })
+        assertEquals(FakeData.catalog.spendCategories.map { it.id }.toSet(), state.categoryChoices.map { it.id }.toSet())
         val acme = state.transactions.first { it.title == "Acme Store" && !it.refund }
         assertTrue(acme.canRecategorise)
 

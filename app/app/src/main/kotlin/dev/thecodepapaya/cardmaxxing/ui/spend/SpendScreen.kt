@@ -79,6 +79,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.MoneyText
 import dev.thecodepapaya.cardmaxxing.ui.design.Monogram
 import dev.thecodepapaya.cardmaxxing.ui.design.PickerChip
 import dev.thecodepapaya.cardmaxxing.ui.design.PickerSheetContent
+import dev.thecodepapaya.cardmaxxing.ui.design.pickerGroupLabel
 import dev.thecodepapaya.cardmaxxing.ui.design.PreviewSurface
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenScaffold
 import dev.thecodepapaya.cardmaxxing.ui.design.SegmentedControl
@@ -563,7 +564,15 @@ internal fun CategorySheet(txn: SpendTxn, choices: List<CategoryChoice>, onPick:
         supporting = "It applies to every ${txn.title} transaction, past and future, and stays on this phone.",
         header = { CategorySheetHeader(txn) },
     ) {
-        items(choices, key = { it.id }, contentType = { "choice" }) { c ->
+        // Categories the user's spends already carry first, then the rest A to Z; labels only when both groups exist.
+        val (used, rest) = choices.partition { it.used }
+        val grouped = used.isNotEmpty() && rest.isNotEmpty()
+        if (grouped) pickerGroupLabel("used", "Used before")
+        items(used, key = { it.id }, contentType = { "choice" }) { c ->
+            ChoiceRow(c.label, selected = picked == c.id, onClick = { choose(c.id) })
+        }
+        if (grouped) pickerGroupLabel("rest", "Other categories")
+        items(rest, key = { it.id }, contentType = { "choice" }) { c ->
             ChoiceRow(c.label, selected = picked == c.id, onClick = { choose(c.id) })
         }
         item(key = "none", contentType = "choice") {

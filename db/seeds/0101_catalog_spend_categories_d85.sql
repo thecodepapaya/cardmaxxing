@@ -5,13 +5,13 @@
 -- Seeds run once (server-interfaces.md 3.2). ON CONFLICT DO NOTHING keeps a re-run harmless.
 
 INSERT INTO spend_categories (id, name) VALUES
-    ('apparel', 'Clothing and department stores'),
+    ('apparel', 'Clothing'),
     ('donations', 'Donations'),
     ('electronics', 'Electronics'),
     ('gaming', 'Online gaming'),
-    ('gift_cards', 'Gift cards and vouchers'),
-    ('healthcare', 'Hospitals and healthcare'),
+    ('gift_cards', 'Gift cards'),
+    ('healthcare', 'Healthcare'),
     ('investments', 'Investments'),
-    ('telecom', 'Phone recharge and telecom'),
-    ('transport', 'Cabs, transit and tolls')
+    ('telecom', 'Recharge and telecom'),
+    ('transport', 'Cabs and transit')
 ON CONFLICT (id) DO NOTHING;

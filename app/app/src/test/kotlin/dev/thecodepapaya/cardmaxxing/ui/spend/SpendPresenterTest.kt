@@ -115,7 +115,9 @@ class SpendPresenterTest {
         assertTrue(s.filtered)
         assertEquals(SpendPeriod.entries.size, s.periodChoices.size)
         assertEquals("1 – 23 Dec", s.periodChoices.first().window)
-        assertEquals(listOf("dining", "groceries", "travel"), s.categoryChoices.map { it.id })
+        // Most used first (groceries three times), then ties A to Z.
+        assertEquals(listOf("groceries", "dining", "travel"), s.categoryChoices.map { it.id })
+        assertTrue(s.categoryChoices.all { it.used })
         assertTrue(s.cardChoices.first { it.id == f.SAVINGS }.account)
         assertFalse(build().filtered)
     }
@@ -133,6 +135,22 @@ class SpendPresenterTest {
         val last = build(SpendFilters(period = SpendPeriod.LAST_MONTH))
         assertTrue(last.hasAnyActivity)
         assertTrue(last.days.isEmpty())
+    }
+
+    @Test fun categorySheetListsUsedCategoriesFirstThenTheRestAToZ() {
+        val s = SpendPresenter.build(SpendFakeData.catalog, f.instruments, SpendFakeData.events, SpendFilters(), f.TODAY)
+        val choices = s.categoryChoices
+        assertEquals(SpendFakeData.catalog.spendCategories.map { it.id }.toSet(), choices.map { it.id }.toSet())
+        assertEquals(choices.size, choices.map { it.id }.toSet().size)
+        val (used, rest) = choices.partition { it.used }
+        // Used ones form one block at the top.
+        assertEquals(used, choices.take(used.size))
+        assertEquals("dining", used.first().id)
+        assertTrue(used.map { it.id }.containsAll(listOf("groceries", "travel", "apparel", "telecom", "transport")))
+        assertEquals(rest.map { it.label.lowercase() }.sorted(), rest.map { it.label.lowercase() })
+        assertTrue(rest.any { it.id == "healthcare" })
+        // Filters do not reorder the sheet.
+        assertEquals(choices, SpendPresenter.build(SpendFakeData.catalog, f.instruments, SpendFakeData.events, SpendFilters(rail = Rail.UPI), f.TODAY).categoryChoices)
     }
 
     @Test fun busyMonthKeepsEveryTransactionAndFlagsNoneHidden() {
