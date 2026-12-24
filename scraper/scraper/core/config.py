@@ -11,6 +11,13 @@ from urllib.parse import quote, urlsplit, urlunsplit
 DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_OPENROUTER_MODEL = "openai/gpt-6-luna"
 DEFAULT_USER_AGENT = "cardmaxxing-scraper/1.0"
+DEFAULT_FETCH_MAX_REQUESTS = 800
+DEFAULT_FETCH_MAX_PER_HOST = 60
+DEFAULT_FETCH_HOST_DELAY_S = 5.0
+DEFAULT_DISCOVER_MAX_CALLS = 30
+DEFAULT_DISCOVER_MAX_SOURCES_PER_PRODUCT = 12
+DEFAULT_EXTRACT_MAX_CALLS = 150
+DEFAULT_LLM_MAX_COST_USD = 2.00
 LOG_LEVELS = ("debug", "info", "warn", "error")
 KEY_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 # Variables that may instead be read from a file named by NAME_FILE (Docker
@@ -32,6 +39,15 @@ class Settings:
     snapshot_key_id: str | None = None  # SNAPSHOT_KEY_ID
     user_agent: str = DEFAULT_USER_AGENT
     log_level: str = "info"
+    # Nightly budgets (section 2). Fetch reads the first three, discover the next
+    # two, extract the sixth; the cost cap covers discover and extract together.
+    fetch_max_requests: int = DEFAULT_FETCH_MAX_REQUESTS
+    fetch_max_per_host: int = DEFAULT_FETCH_MAX_PER_HOST
+    fetch_host_delay_s: float = DEFAULT_FETCH_HOST_DELAY_S
+    discover_max_calls: int = DEFAULT_DISCOVER_MAX_CALLS
+    discover_max_sources_per_product: int = DEFAULT_DISCOVER_MAX_SOURCES_PER_PRODUCT
+    extract_max_calls: int = DEFAULT_EXTRACT_MAX_CALLS
+    llm_max_cost_usd: float = DEFAULT_LLM_MAX_COST_USD
 
     def __repr__(self) -> str:  # never print secrets
         return (
@@ -41,7 +57,14 @@ class Settings:
             f"openrouter_model={self.openrouter_model!r}, "
             f"snapshot_signing_key={'<set>' if self.snapshot_signing_key else None}, "
             f"snapshot_key_id={self.snapshot_key_id!r}, user_agent={self.user_agent!r}, "
-            f"log_level={self.log_level!r})"
+            f"log_level={self.log_level!r}, "
+            f"fetch_max_requests={self.fetch_max_requests}, "
+            f"fetch_max_per_host={self.fetch_max_per_host}, "
+            f"fetch_host_delay_s={self.fetch_host_delay_s}, "
+            f"discover_max_calls={self.discover_max_calls}, "
+            f"discover_max_sources_per_product={self.discover_max_sources_per_product}, "
+            f"extract_max_calls={self.extract_max_calls}, "
+            f"llm_max_cost_usd={self.llm_max_cost_usd})"
         )
 
     __str__ = __repr__
@@ -53,6 +76,26 @@ def _get(env: Mapping[str, str], name: str) -> str | None:
         return None
     value = value.strip()
     return value or None
+
+
+def _int(env: Mapping[str, str], name: str, default: int) -> int:
+    """A whole number >= 0 from `name`, or `default` when unset or blank."""
+    raw = _get(env, name)
+    if raw is None:
+        return default
+    if not re.fullmatch(r"[0-9]{1,9}", raw):
+        raise ConfigError(f"{name} must be a whole number, 0 or more")
+    return int(raw)
+
+
+def _float(env: Mapping[str, str], name: str, default: float) -> float:
+    """A plain decimal >= 0 from `name` (no exponent, inf or nan), or `default`."""
+    raw = _get(env, name)
+    if raw is None:
+        return default
+    if not re.fullmatch(r"[0-9]{1,9}(\.[0-9]{1,6})?|\.[0-9]{1,6}", raw):
+        raise ConfigError(f"{name} must be a number, 0 or more")
+    return float(raw)
 
 
 def _resolve_files(env: Mapping[str, str]) -> dict[str, str]:
@@ -134,4 +177,13 @@ def load_settings(env: Mapping[str, str] = os.environ, *, require_llm: bool = Tr
         snapshot_key_id=key_id,
         user_agent=_get(env, "SCRAPER_USER_AGENT") or DEFAULT_USER_AGENT,
         log_level=log_level,
+        fetch_max_requests=_int(env, "FETCH_MAX_REQUESTS", DEFAULT_FETCH_MAX_REQUESTS),
+        fetch_max_per_host=_int(env, "FETCH_MAX_PER_HOST", DEFAULT_FETCH_MAX_PER_HOST),
+        fetch_host_delay_s=_float(env, "FETCH_HOST_DELAY_S", DEFAULT_FETCH_HOST_DELAY_S),
+        discover_max_calls=_int(env, "DISCOVER_MAX_CALLS", DEFAULT_DISCOVER_MAX_CALLS),
+        discover_max_sources_per_product=_int(
+            env, "DISCOVER_MAX_SOURCES_PER_PRODUCT", DEFAULT_DISCOVER_MAX_SOURCES_PER_PRODUCT
+        ),
+        extract_max_calls=_int(env, "EXTRACT_MAX_CALLS", DEFAULT_EXTRACT_MAX_CALLS),
+        llm_max_cost_usd=_float(env, "LLM_MAX_COST_USD", DEFAULT_LLM_MAX_COST_USD),
     )

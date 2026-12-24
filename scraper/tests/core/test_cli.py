@@ -93,7 +93,7 @@ def test_run_stops_at_failed_stage(env, pg_conn):
     calls = []
     code, _ = run_cli(["run"], env, stages=recording_stages(calls, fail_at="reconcile"))
     assert code == 1
-    assert [c[0] for c in calls] == ["fetch", "extract", "reconcile"]
+    assert [c[0] for c in calls] == ["fetch", "discover", "extract", "reconcile"]
     row = pg_conn.execute("SELECT status, stats, error, finished_at FROM pipeline_runs").fetchone()
     pg_conn.rollback()
     assert row["status"] == "failed" and row["finished_at"] is not None
@@ -135,9 +135,11 @@ def test_extract_takes_the_pending_documents(env, pg_conn, monkeypatch):
     seen = {}
     fake = types.ModuleType("scraper.extract")
 
-    def extract_documents(conn, run, changed, *, llm):
+    def extract_documents(conn, run, changed, *, llm, settings, cost_before_usd):
         seen["changed"] = list(changed)
         seen["llm"] = llm
+        seen["settings"] = settings
+        seen["cost_before_usd"] = cost_before_usd
         return None
 
     doc = ChangedDocument(1, "a" * 64, 1)
@@ -150,6 +152,71 @@ def test_extract_takes_the_pending_documents(env, pg_conn, monkeypatch):
     from scraper.core.llm import OpenRouterClient
 
     assert isinstance(seen["llm"], OpenRouterClient)
+    # The env budgets reach the stage, and no discover ran tonight.
+    assert seen["settings"].extract_max_calls == 150 and seen["cost_before_usd"] == 0.0
+
+
+def _fake_discover_and_extract(monkeypatch, seen, discover_cost):
+    from scraper.core.llm import LLMUsage
+    from scraper.core.models import DiscoverResult
+
+    discover = types.ModuleType("scraper.discover")
+
+    def discover_products(conn, run, *, llm, settings):
+        seen["discover_settings"] = settings
+        return DiscoverResult(
+            pages=2, candidates=3, calls=2, model_usage=LLMUsage(calls=2, cost_usd=discover_cost)
+        )
+
+    discover.discover_products = discover_products
+    extract = types.ModuleType("scraper.extract")
+
+    def extract_documents(conn, run, changed, *, llm, settings, cost_before_usd):
+        seen["cost_before_usd"] = cost_before_usd
+        seen["max_cost_usd"] = settings.llm_max_cost_usd
+        return None
+
+    extract.extract_documents = extract_documents
+    extract.pending_documents = lambda conn: []
+    monkeypatch.setitem(sys.modules, "scraper.discover", discover)
+    monkeypatch.setitem(sys.modules, "scraper.extract", extract)
+
+
+def test_cost_cap_is_shared_by_discover_and_extract(env, pg_conn, monkeypatch):
+    """LLM_MAX_COST_USD is one cap a night: extract is told what discover spent."""
+    seen = {}
+    _fake_discover_and_extract(monkeypatch, seen, discover_cost=1.25)
+    stages = {**recording_stages([]), "discover": cli._run_discover, "extract": cli._run_extract}
+    env = {**env, "LLM_MAX_COST_USD": "1.50", "DISCOVER_MAX_CALLS": "7"}
+    code, _ = run_cli(["run"], env, stages=stages)
+    assert code == 0
+    assert seen["discover_settings"].discover_max_calls == 7
+    assert (seen["cost_before_usd"], seen["max_cost_usd"]) == (1.25, 1.5)
+    stats = pg_conn.execute("SELECT stats FROM pipeline_runs").fetchone()["stats"]
+    pg_conn.rollback()
+    assert stats["discover"]["candidates"] == 3
+    assert stats["discover"]["model_usage"]["cost_usd"] == 1.25
+
+
+def test_lone_extract_counts_what_discover_spent_earlier_tonight(env, pg_conn, monkeypatch):
+    seen = {}
+    _fake_discover_and_extract(monkeypatch, seen, discover_cost=0.4)
+    assert run_cli(["discover"], env)[0] == 0
+    assert run_cli(["extract"], env)[0] == 0
+    assert seen["cost_before_usd"] == 0.4
+    # A night whose discover reported no cost counts as nothing spent.
+    _fake_discover_and_extract(monkeypatch, seen, discover_cost=None)
+    assert run_cli(["discover"], env)[0] == 0
+    assert run_cli(["extract"], env)[0] == 0
+    assert seen["cost_before_usd"] == 0.0
+
+
+def test_discover_is_a_stage_after_fetch_and_needs_the_model_key(env):
+    assert cli.PIPELINE.index("discover") == cli.PIPELINE.index("fetch") + 1
+    assert cli.PIPELINE.index("discover") < cli.PIPELINE.index("extract")
+    no_llm = {k: v for k, v in env.items() if k != "OPENROUTER_API_KEY"}
+    assert run_cli(["discover"], no_llm)[0] == 2
+    assert cli.REQUIRED_MIGRATION == "0007_unverified_senders"
 
 
 def test_snapshot_passes_signing_key(env, monkeypatch, test_signing_key):

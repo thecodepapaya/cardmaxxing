@@ -2,9 +2,10 @@
 
 Commands (server-interfaces.md 4.3):
 
-  run (alias nightly)  start_run -> fetch -> extract -> reconcile -> publish
-                       -> lounges -> snapshot -> finish_run, in one run record
-  fetch | extract | reconcile | publish | lounges | snapshot
+  run (alias nightly)  start_run -> fetch -> discover -> extract -> reconcile
+                       -> publish -> lounges -> snapshot -> finish_run, in one
+                       run record
+  fetch | discover | extract | reconcile | publish | lounges | snapshot
                        one stage against tonight's run record
   rollback --to N --reason TEXT
                        re-issue snapshot N as a new, higher version
@@ -18,7 +19,10 @@ Stage packages are imported lazily inside each command, so a broken or
 missing stage only breaks the commands that need it.
 
 Exit codes: 0 success, 1 a stage or command failed, 2 bad configuration or usage,
-3 partial: every stage ran, but extract left documents for the next run.
+3 partial: every stage ran, but discover or extract left work for the next run.
+
+The nightly model budget (LLM_MAX_COST_USD) covers discover and extract
+together: extract is told what discover spent tonight.
 """
 
 from __future__ import annotations
@@ -36,7 +40,7 @@ import httpx
 import psycopg
 
 from scraper.core.config import ConfigError, Settings, load_settings
-from scraper.core.db import SchemaNotReady, connect, require_schema
+from scraper.core.db import REQUIRED_MIGRATION, SchemaNotReady, connect, end_read, require_schema
 from scraper.core.keys import generate_key_pair, load_signing_key
 from scraper.core.log import configure_logging, get_logger
 from scraper.core.models import Run, summarise_result
@@ -44,13 +48,21 @@ from scraper.core.runs import finish_run, night_of, start_run
 
 log = get_logger(__name__)
 
-PIPELINE: tuple[str, ...] = ("fetch", "extract", "reconcile", "publish", "lounges", "snapshot")
-NEEDS_LLM = frozenset({"extract"})
+PIPELINE: tuple[str, ...] = (
+    "fetch",
+    "discover",
+    "extract",
+    "reconcile",
+    "publish",
+    "lounges",
+    "snapshot",
+)
+NEEDS_LLM = frozenset({"discover", "extract"})
 NEEDS_SIGNING_KEY = frozenset({"snapshot"})
 HTTP_TIMEOUT_S = 60.0
 EXIT_PARTIAL = 3
-# The newest migration the stages rely on (publish writes 'withdrawn' ledger rows).
-REQUIRED_MIGRATION = "0005_duplicate_benefits_lounge_zone"
+# StageContext.extras key: what discover's model calls cost tonight, in US dollars.
+DISCOVER_COST = "discover_cost_usd"
 
 
 @dataclass
@@ -78,17 +90,56 @@ def _run_fetch(ctx: StageContext) -> Any:
         timeout=HTTP_TIMEOUT_S,
         follow_redirects=True,
     ) as http:
-        return mod.fetch_sources(ctx.conn, ctx.run, http=http, now=ctx.now)
+        return mod.fetch_sources(ctx.conn, ctx.run, http=http, now=ctx.now, settings=ctx.settings)
+
+
+def _run_discover(ctx: StageContext) -> Any:
+    from scraper.core.llm import OpenRouterClient
+
+    mod = _stage_module("discover")
+    with OpenRouterClient(ctx.settings) as llm:
+        result = mod.discover_products(ctx.conn, ctx.run, llm=llm, settings=ctx.settings)
+    ctx.extras[DISCOVER_COST] = _cost_of(result)
+    return result
 
 
 def _run_extract(ctx: StageContext) -> Any:
     from scraper.core.llm import OpenRouterClient
 
     mod = _stage_module("extract")
-    # Every document still to be extracted, whichever run fetched it.
+    spent = discover_cost_tonight(ctx)
+    # Every document still to be extracted, whichever run fetched it. This also
+    # recomputes sources.priority in its own transaction, so the connection is idle.
+    end_read(ctx.conn)
     pending = mod.pending_documents(ctx.conn)
     with OpenRouterClient(ctx.settings) as llm:
-        return mod.extract_documents(ctx.conn, ctx.run, pending, llm=llm)
+        return mod.extract_documents(
+            ctx.conn, ctx.run, pending, llm=llm, settings=ctx.settings, cost_before_usd=spent
+        )
+
+
+def _cost_of(result: Any) -> float:
+    usage = getattr(result, "model_usage", None)
+    return float(getattr(usage, "cost_usd", None) or 0.0)
+
+
+def discover_cost_tonight(ctx: StageContext) -> float:
+    """What discover spent on the model tonight, so LLM_MAX_COST_USD is one cap
+    over both stages. Within `scraper run` it comes from the discover stage that
+    just ran; for a lone `scraper extract` it is read from tonight's run record.
+    """
+    if DISCOVER_COST in ctx.extras:
+        return float(ctx.extras[DISCOVER_COST])
+    row = ctx.conn.execute(
+        "SELECT stats #>> '{discover,model_usage,cost_usd}' AS cost"
+        " FROM pipeline_runs WHERE id = %s",
+        (ctx.run.id,),
+    ).fetchone()
+    end_read(ctx.conn)
+    try:
+        return max(0.0, float(row["cost"])) if row and row["cost"] is not None else 0.0
+    except TypeError, ValueError:
+        return 0.0
 
 
 def _run_reconcile(ctx: StageContext) -> Any:
@@ -110,6 +161,7 @@ def _run_snapshot(ctx: StageContext) -> Any:
 
 DEFAULT_STAGES: dict[str, StageRunner] = {
     "fetch": _run_fetch,
+    "discover": _run_discover,
     "extract": _run_extract,
     "reconcile": _run_reconcile,
     "publish": _run_publish,
