@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.spend
 
+import dev.thecodepapaya.cardmaxxing.ui.design.SERIES_HUES
+import dev.thecodepapaya.cardmaxxing.ui.design.SERIES_SLOTS
 import androidx.compose.runtime.Immutable
 import dev.thecodepapaya.cardmaxxing.ui.common.Ledger
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
@@ -200,6 +202,41 @@ object SpendPresenter {
      */
     fun cardSeries(id: InstrumentId): Int = Format.cardSeries(id)
 
+    /** Common categories take the first slots, the clearest colours (groups 0 and 1 of [seriesColor]). */
+    private val COMMON_FIRST = listOf(
+        "telecom", "transport", "groceries", "dining", "online_shopping", "travel", "fuel", "utilities",
+        "pharmacy", "rent", "entertainment", "insurance",
+    )
+
+    /** A slot per catalog category: [COMMON_FIRST] present in the catalog in that order, then the rest in catalog order. */
+    internal fun categorySlots(ids: List<String>): Map<String, Int> {
+        val present = ids.distinct()
+        val ordered = COMMON_FIRST.filter { it in present } + present.filter { it !in COMMON_FIRST }
+        return ordered.withIndex().associate { (i, id) -> id to i }
+    }
+
+    /** Slot of a category key: its table slot, the slot after the table for "no category", else a hash into the slots. */
+    internal fun categorySlot(key: String, order: Map<String, Int>): Int = when {
+        key.isEmpty() -> minOf(order.size, SERIES_SLOTS - 1)
+        else -> order[key] ?: Math.floorMod(key.hashCode(), SERIES_SLOTS)
+    }
+
+    /**
+     * One series slot per card: the hue is the card face's (`cardSeries % 6`); if an earlier card (by id) already has that
+     * slot, the next tone of the same hue, then the next free slot. Different cards never share a slot while there are
+     * at most [SERIES_SLOTS] of them.
+     */
+    internal fun cardSlots(ids: List<InstrumentId>): Map<InstrumentId, Int> {
+        val taken = HashSet<Int>()
+        return ids.distinct().sortedBy { it.value }.associateWith { id ->
+            val hue = Math.floorMod(cardSeries(id), SERIES_HUES)
+            val slot = listOf(0, 2, 3, 1).map { hue + SERIES_HUES * it }.firstOrNull { it !in taken }
+                ?: (0 until SERIES_SLOTS).firstOrNull { it !in taken } ?: hue
+            taken += slot
+            slot
+        }
+    }
+
     private fun rows(
         map: Map<String, Long>,
         seriesOf: (String) -> Int,
@@ -235,12 +272,13 @@ object SpendPresenter {
         val w = filters.period.window(today)
         val catalogCategories = catalog?.spendCategories.orEmpty()
         val categories = catalogCategories.associate { it.id to it.name }
-        // A category's colour is its place in the catalog, so it keeps it whatever the filters do to its rank.
-        val categoryOrder = catalogCategories.withIndex().associate { (i, c) -> c.id to i }
-        fun categorySeries(key: String): Int = when {
-            key.isEmpty() -> catalogCategories.size
-            else -> categoryOrder[key] ?: key.hashCode()
-        }
+        // A category's colour slot is its fixed slot (common categories first, the rest in catalog order), so it keeps it whatever
+        // the filters do to its rank and no two catalog categories share one (24 slots; see seriesColor).
+        val categoryOrder = categorySlots(catalogCategories.map { it.id })
+        fun categorySeries(key: String): Int = categorySlot(key, categoryOrder)
+        // A card keeps the hue of its card face; two cards of one hue get different tones, settled over all cards so the
+        // slot does not move with the filters.
+        val cardSlots = cardSlots(instruments.map { it.id })
         val active = instruments.filterNot { it.archived }
 
         val spendLike = events.filter { it is Spend || it is Refund }
@@ -313,7 +351,7 @@ object SpendPresenter {
             instrumentChoices = active.map { it.id to names.of(it) }.sortedBy { it.second },
             total = Format.money(Paise(net)),
             count = spends,
-            byCard = rows(byCard, { cardSeries(InstrumentId(it)) }, { cardParts(names, InstrumentId(it)) }) { cardLabel(names, InstrumentId(it), medium = false) },
+            byCard = rows(byCard, { cardSlots[InstrumentId(it)] ?: cardSeries(InstrumentId(it)) }, { cardParts(names, InstrumentId(it)) }) { cardLabel(names, InstrumentId(it), medium = false) },
             byRail = rows(byRail, { Rail.valueOf(it).ordinal }) { Format.rail(Rail.valueOf(it)) },
             byCategory = rows(byCat, ::categorySeries) { categoryLabel(it) },
             transactions = txns,

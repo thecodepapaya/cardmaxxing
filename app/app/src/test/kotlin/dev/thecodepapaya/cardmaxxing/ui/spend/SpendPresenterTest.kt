@@ -41,7 +41,8 @@ class SpendPresenterTest {
         assertEquals(travelAll, travelUpi)
         // Categories draw in distinct colours; a card's dot matches its card face.
         assertEquals(all.byCategory.size, all.byCategory.map { it.seriesIndex }.toSet().size)
-        all.byCard.forEach { assertEquals(SpendPresenter.cardSeries(dev.thecodepapaya.cardmaxxing.core.model.InstrumentId(it.key)), it.seriesIndex) }
+        all.byCard.forEach { assertEquals(Math.floorMod(SpendPresenter.cardSeries(dev.thecodepapaya.cardmaxxing.core.model.InstrumentId(it.key)), 6), it.seriesIndex % 6) }
+        assertEquals(all.byCard.size, all.byCard.map { it.seriesIndex }.toSet().size)
     }
 
     @Test fun breakdownAmountsAreWholeRupeesButRowsKeepPaise() {
@@ -159,4 +160,46 @@ class SpendPresenterTest {
         assertEquals(s.days.sumOf { it.transactions.size }, s.transactions.size)
         assertTrue(s.byCategory.size > 5)
     }
+
+    @Test fun twentyThreeCategoriesAndTheUncategorisedRowNeverShareASlot() {
+        val ids = listOf(
+            "dining", "education", "entertainment", "fuel", "government", "groceries", "insurance", "jewellery", "online_shopping",
+            "pharmacy", "rent", "travel", "utilities", "wallet_load", "apparel", "donations", "electronics", "gaming", "gift_cards",
+            "healthcare", "investments", "telecom", "transport",
+        )
+        val order = SpendPresenter.categorySlots(ids)
+        val slots = (ids + "").map { SpendPresenter.categorySlot(it, order) }
+        assertEquals(24, slots.toSet().size)
+        assertTrue(slots.all { it in 0 until 24 })
+        // The common categories sit in the clear groups 0 and 1.
+        listOf("telecom", "transport", "groceries", "dining", "online_shopping", "travel", "fuel", "utilities").forEach {
+            assertTrue(it, order.getValue(it) < 12)
+        }
+        // Every slot reads as a colour in both themes: far from pure ink, the canvas and every other slot.
+        fun c(v: Long) = androidx.compose.ui.graphics.Color(v)
+        fun dist(x: androidx.compose.ui.graphics.Color, y: androidx.compose.ui.graphics.Color): Double {
+            val d = doubleArrayOf((x.red - y.red) * 255.0, (x.green - y.green) * 255.0, (x.blue - y.blue) * 255.0)
+            return Math.sqrt(d.sumOf { it * it })
+        }
+        val darkSeries = listOf(0xFF8E98FF, 0xFF45CDBE, 0xFFF0A25A, 0xFFC89AF5, 0xFF74B4F7, 0xFFF28AB3).map(::c)
+        val lightSeries = listOf(0xFF4B53D9, 0xFF0C8A7D, 0xFFB8610C, 0xFF8840C2, 0xFF2F72CF, 0xFFB83570).map(::c)
+        data class Theme(val dark: Boolean, val series: List<androidx.compose.ui.graphics.Color>, val canvas: androidx.compose.ui.graphics.Color, val ink: androidx.compose.ui.graphics.Color)
+        for (t in listOf(Theme(true, darkSeries, c(0xFF060708), c(0xFFFFFFFF)), Theme(false, lightSeries, c(0xFFF3F3F5), c(0xFF000000)))) {
+            val colours = slots.map { dev.thecodepapaya.cardmaxxing.ui.design.seriesTone(t.series, it % 6, it / 6, t.dark) }
+            assertEquals(24, colours.toSet().size)
+            colours.forEachIndexed { i, col ->
+                assertTrue("dark=${t.dark} slot $i vs ink: ${dist(col, t.ink)}", dist(col, t.ink) >= MIN_FROM_EXTREME)
+                assertTrue("dark=${t.dark} slot $i vs canvas: ${dist(col, t.canvas)}", dist(col, t.canvas) >= MIN_FROM_EXTREME)
+                for (j in i + 1 until colours.size) assertTrue("dark=${t.dark} slots $i/$j: ${dist(col, colours[j])}", dist(col, colours[j]) >= MIN_APART)
+            }
+        }
+    }
+
+    @Test fun cardsOfOneHueGetDifferentTonesOverManyCards() {
+        val ids = (0 until 20).map { dev.thecodepapaya.cardmaxxing.core.model.InstrumentId("card-$it") }
+        val slots = SpendPresenter.cardSlots(ids)
+        assertEquals(20, slots.values.toSet().size)
+        assertEquals(slots, SpendPresenter.cardSlots(ids.reversed()))
+    }
+    private companion object { const val MIN_FROM_EXTREME = 80.0; const val MIN_APART = 30.0 }
 }

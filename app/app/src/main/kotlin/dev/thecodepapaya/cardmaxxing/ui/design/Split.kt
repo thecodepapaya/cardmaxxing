@@ -56,6 +56,7 @@ data class SplitSegment(val key: String, val label: String, val fraction: Float,
 fun SplitBar(segments: List<SplitSegment>, modifier: Modifier = Modifier, height: Dp = 10.dp) {
     val series = CcTheme.colors.series
     val track = CcTheme.colors.track
+    val segColors = segments.associate { it.key to seriesColor(it.seriesIndex) }
     val reduce = LocalReduceMotion.current
     val animated: List<Pair<SplitSegment, State<Float>>> = segments.map { s ->
         key(s.key) {
@@ -85,7 +86,7 @@ fun SplitBar(segments: List<SplitSegment>, modifier: Modifier = Modifier, height
         var x = 0f
         visible.forEachIndexed { i, (seg, f) ->
             val w = if (i == visible.lastIndex) span - x else (usable * f.value / total).coerceAtLeast(lean)
-            drawSlantBar(path, series[Math.floorMod(seg.seriesIndex, series.size)], x, x + w, 0f, size.height, lean)
+            drawSlantBar(path, segColors[seg.key] ?: series[0], x, x + w, 0f, size.height, lean)
             x += w + gap
         }
     }
@@ -106,7 +107,7 @@ fun SplitLegendRow(
     onClickLabel: String? = null,
 ) {
     val series = CcTheme.colors.series
-    val color = series[Math.floorMod(seriesIndex, series.size)]
+    val color = seriesColor(seriesIndex)
     Row(
         modifier
             .fillMaxWidth()

@@ -404,7 +404,14 @@ page meter ("1 of 3" in each page's eyebrow). Loading states draw the meter's ou
 each card's count line.
 
 **Breakdown** (`BreakdownRow` in a `CardGroup`). Series mark (an 8dp square), label, optional share, amount, 4dp
-slanted bar in the series colour. Same category keeps the same colour across filters. A card's row passes the name as
+slanted bar in the series colour. Colours are series slots: hue `slot % 6`, group `slot / 6`, 24 slots in all, so no two rows in one breakdown ever share
+a colour (`seriesColor`). Group 0 is the six series colours; group 1 six in-between hues of the same weight (green,
+coral, yellow, cyan, magenta, slate); groups 2 and 3 are hand-set variants of the series hues. No slot is near pure ink
+or the canvas and every pair is at least 30 apart in RGB (a unit test holds both). A category's slot comes from a fixed
+order: the common ones (telecom, transport, groceries, dining, online shopping, travel, fuel, utilities, pharmacy,
+rent, entertainment, insurance) take the first twelve, the clearest, then the rest in catalog order and "No category"
+last, so it keeps its colour across filters and while rows reorder. A card keeps its card face's hue; a second card of that hue takes the next group (2, 3, then 1), settled over all cards by id so it does not
+move with the filters. A card's row passes the name as
 `label` and its last four as `digits`, so the name ellipsizes and the digits never do.
 
 **Benefit card family** (`BenefitCard`, `BenefitItem`, `ui/design/BenefitItem.kt`). One benefit on one card, one
@@ -510,7 +517,7 @@ of two layouts, both with a semantic-heading title (headlineSmall) and optional 
   in two groups: "Used before" (categories the user's spends and refunds already carry, most used first, ties A to
   Z) then "Other categories" (A to Z by name), then "No category". The labels show only when both groups have rows.
   The order comes from all spends, not the filtered ones, so it does not move with the filters. Categories have no
-  glyphs; a category's colour in the breakdown is its place in the catalog list (series colours repeat).
+  glyphs; a category's colour in the breakdown is its place in the catalog list (a series slot: hue and tone, never repeated).
 
 Content that finishes on its own (a success view's "Done", an auto-close) closes the sheet through `LocalSheetClose`, so it slides down before its `onDismiss` runs; removing a sheet from composition makes it vanish in one frame. It is null in `SheetPreview`; fall back to the caller's dismiss.
 

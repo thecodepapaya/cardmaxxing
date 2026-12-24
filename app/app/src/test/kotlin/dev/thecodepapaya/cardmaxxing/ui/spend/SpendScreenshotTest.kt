@@ -31,6 +31,12 @@ class SpendScreenshotTest : ScreenshotTest() {
     @Config(qualifiers = "w360dp-h2400dp-xhdpi")
     @Test fun populated() = captureVariants("spend_populated", heightDp = 2400) { SpendScreen(build()) }
 
+    /** "See all" with a spend in each of the 23 categories: no two rows share a colour. */
+    @Config(qualifiers = "w360dp-h2400dp-xhdpi")
+    @Test fun seeAll() = captureVariants("spend_see_all", heightDp = 2400) {
+        SpendScreen(build(events = SpendFakeData.everyCategory), initialShowAll = true)
+    }
+
     @Test fun firstScreen() = captureVariants("spend_fold") { SpendScreen(build()) }
 
     @Config(qualifiers = "w360dp-h1000dp-xhdpi")

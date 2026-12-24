@@ -235,7 +235,7 @@ fun ThresholdProgress(
 
 /**
  * One line of a breakdown (ui-design.md "Breakdown"): coloured dot, label, amount, and a thin bar for its share.
- * Give consecutive rows consecutive [seriesIndex]es. For a card, pass the name as [label] and its last four as
+ * [seriesIndex] is a series slot (see [seriesColor]); give rows shown together different slots. For a card, pass the name as [label] and its last four as
  * [digits]: the name ellipsizes, the digits never do.
  */
 @Composable
@@ -249,8 +249,7 @@ fun BreakdownRow(
     contentPadding: PaddingValues = RowPadding,
     digits: String = "",
 ) {
-    val series = CcTheme.colors.series
-    val color = series[Math.floorMod(seriesIndex, series.size)]
+    val color = seriesColor(seriesIndex)
     Column(
         modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(contentPadding),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),

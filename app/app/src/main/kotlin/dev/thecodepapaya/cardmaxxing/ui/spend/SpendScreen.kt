@@ -159,11 +159,12 @@ fun SpendScreen(
     onSetCategory: (SpendTxn, String?) -> Unit = { _, _ -> },
     snackbarHostState: SnackbarHostState? = null,
     initialBreakdown: Int = 0,
+    initialShowAll: Boolean = false,
 ) {
     var sheet by rememberSaveable { mutableStateOf<SpendSheet?>(null) }
     var categoryTxnId by rememberSaveable { mutableStateOf<String?>(null) }
     var breakdown by rememberSaveable { mutableStateOf(initialBreakdown) }
-    var showAll by rememberSaveable { mutableStateOf(false) }
+    var showAll by rememberSaveable { mutableStateOf(initialShowAll) }
 
     ScreenScaffold(title = "Spend", snackbarHostState = snackbarHostState) {
         when {

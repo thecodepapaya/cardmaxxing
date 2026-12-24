@@ -63,4 +63,9 @@ object SpendFakeData {
     )
 
     val events: List<Event> = FakeData.events + extra
+
+    /** One spend in every seed category, largest first, so the full breakdown shows all of them (screenshots). */
+    val everyCategory: List<Event> = seedCategories.mapIndexed { i, c ->
+        spend("c%02d".format(i), FakeData.AURORA, "2026-12-10T11:00:00Z", 30_000L - i * 1_100L, 0, Rail.CARD, "MERCHANT ${c.id.uppercase()}", c.id)
+    }
 }
