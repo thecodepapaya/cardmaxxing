@@ -150,6 +150,8 @@ P18–P22 are choices nobody asked for, made by agents in the UI rewrite and the
 
 P23 was chosen by an agent on 2026-12-24 while carrying out D92. In place, but the user has not reviewed it.
 
+P24 was proposed by an agent on 2026-12-24 while applying the version bumps the user asked for. The bumps are the user's request; the change to P7 has not been reviewed.
+
 | # | Proposal | Reason |
 |---|---|---|
 | P1 | A merchant normaliser and spend categoriser on the phone (`app/core-merchant`), with a bundled dictionary of Indian merchants and user corrections that stick. | SMS has no merchant category code, and reward exclusions depend on the category. No other component covered it. |
@@ -175,6 +177,7 @@ P23 was chosen by an agent on 2026-12-24 while carrying out D92. In place, but t
 | P21 | Chosen by an agent, 2026-12-24. A card on Cards shows at most 3 lines; when more are true they are kept in this order: bill, limit, ready benefit, spending, benefit to unlock. | Rows stay scannable. |
 | P22 | Chosen by an agent, 2026-12-24. Home shows a bill the app only expects only when it is due within 21 days. With SMS access off and no spending seen, Home leads with benefits. | A far-off guess is noise, and an empty spend figure says nothing. |
 | P23 | Chosen by an agent, 2026-12-24, for D92. One PKCS12 keystore, RSA 4096, 10,000 days, alias `cardmaxxing`, subject `CN=CardMaxxing, O=CardMaxxing`, at `app/keystore/cardmaxxing-release.jks`; one random password for store and key. CI uses `CC_KEYSTORE_FILE`, `CC_KEYSTORE_PASSWORD`, `CC_KEY_ALIAS`, `CC_KEY_PASSWORD` instead of the file. A release without a complete configuration fails (`checkReleaseSigning`). Details and backup: `app/README.md` "Release signing". | The subject is readable in every APK, so it names no person. Failing beats an APK signed with the debug key, which could never be updated by a properly signed one. Play App Signing stays possible later. |
+| P24 | PROPOSED change to P7, by an agent, 2026-12-24. The user asked for the versions Dependabot proposed, so Postgres is now 19.0 (was 18.7) and Python 3.15 (was 3.12; `requires-python` is `>=3.15,<3.16`). Dependabot still ignores later Postgres majors and Python beyond 3.15.x; those are raised by hand. | Nothing was deployed, so no production data had to move. After the first deploy a Postgres major needs a dump and restore: a 19 image refuses to start on an 18 volume. |
 
 ## Open questions
 
