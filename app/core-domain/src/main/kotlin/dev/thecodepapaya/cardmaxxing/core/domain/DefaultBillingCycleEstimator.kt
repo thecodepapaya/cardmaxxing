@@ -19,6 +19,11 @@ import kotlin.math.min
  * date), voted as the most common day of month with a tolerance of [TOLERANCE_DAYS] and month-end clamping; fallback
  * from stated due dates minus the issuer's typical grace days; manual override always wins.
  *
+ * Grace days (rules 5 and 8) come from the card's own statements, else the user's pay-by day
+ * ([Instrument.dueDayOverride]), else the issuer's typical grace days. A card whose bank the catalog does not know
+ * has no issuer here, so without statements or a pay-by day it gets no grace days and no guessed due date. The
+ * pay-by day needs a statement day to count from: with none, the issuer's figure (if any) is all that is reported.
+ *
  * Only events dated on or before today are used, so the result depends only on the inputs.
  */
 class DefaultBillingCycleEstimator : BillingCycleEstimator {
@@ -29,18 +34,18 @@ class DefaultBillingCycleEstimator : BillingCycleEstimator {
         val own = events.filter { it.instrumentId == instrument.id && !it.date.isAfter(today) }.sortedWith(EVENT_ORDER)
         val statements = own.filterIsInstance<StatementGenerated>()
         val statementObs = observations(statements.map { it.statementDate ?: it.date })
-        val graceDays = graceDays(statements) ?: issuer?.typicalGraceDays
+        val grace = Grace(graceDays(statements), instrument.dueDayOverride, issuer?.typicalGraceDays)
 
         val override = instrument.statementDayOverride
         if (override != null) {
             val support = statementObs.count { supports(it, override) }
-            return build(instrument, override, BillingCycleMethod.USER_OVERRIDE, 1.0, support, statementObs.size, graceDays, own, today)
+            return build(instrument, override, BillingCycleMethod.USER_OVERRIDE, 1.0, support, statementObs.size, grace, own, today)
         }
 
         if (statementObs.isNotEmpty()) {
             val v = vote(statementObs)!!
             val confidence = confidence(v.support, statementObs.size)
-            return build(instrument, v.day, BillingCycleMethod.STATEMENT_HISTORY, confidence, v.support, statementObs.size, graceDays, own, today)
+            return build(instrument, v.day, BillingCycleMethod.STATEMENT_HISTORY, confidence, v.support, statementObs.size, grace, own, today)
         }
 
         val issuerGrace = issuer?.typicalGraceDays
@@ -49,10 +54,10 @@ class DefaultBillingCycleEstimator : BillingCycleEstimator {
             val v = vote(derived)
             if (v != null) {
                 val confidence = 0.5 * confidence(v.support, derived.size)
-                return build(instrument, v.day, BillingCycleMethod.DUE_DATE_MINUS_GRACE, confidence, v.support, derived.size, graceDays, own, today)
+                return build(instrument, v.day, BillingCycleMethod.DUE_DATE_MINUS_GRACE, confidence, v.support, derived.size, grace, own, today)
             }
         }
-        return none(instrument, graceDays).copy(nextDueDate = statedDueDates(own).firstOrNull { !it.isBefore(today) })
+        return none(instrument, grace.fixed).copy(nextDueDate = statedDueDates(own).firstOrNull { !it.isBefore(today) })
     }
 
     private fun build(
@@ -62,11 +67,19 @@ class DefaultBillingCycleEstimator : BillingCycleEstimator {
         confidence: Double,
         support: Int,
         total: Int,
-        graceDays: Int?,
+        grace: Grace,
         own: List<Event>,
         today: LocalDate,
     ): BillingCycleEstimate {
         val nextStatement = DomainDates.nextStatementDate(today, day)
+        val lastStatement = DomainDates.lastStatementDateOnOrBefore(today, day)
+        // Rule 7: the earliest computed due date on or after today. With a pay-by day the gap differs by month, so
+        // the grace days reported are those of the statement that due date belongs to.
+        val computed = listOf(lastStatement, nextStatement)
+            .mapNotNull { s -> grace.dueAfter(s)?.let { s to it } }
+            .filter { !it.second.isBefore(today) }
+            .minByOrNull { it.second }
+        val graceDays = if (grace.fromPayByDay) computed?.let { daysBetween(it.first, it.second).toInt() } else grace.fixed
         return BillingCycleEstimate(
             instrumentId = instrument.id,
             statementDay = day,
@@ -76,7 +89,7 @@ class DefaultBillingCycleEstimator : BillingCycleEstimator {
             totalObservations = total,
             graceDays = graceDays,
             nextStatementDate = nextStatement,
-            nextDueDate = nextDueDate(own, today, day, nextStatement, graceDays),
+            nextDueDate = statedDueDates(own).firstOrNull { !it.isBefore(today) } ?: computed?.second,
         )
     }
 
@@ -92,14 +105,21 @@ class DefaultBillingCycleEstimator : BillingCycleEstimator {
         nextDueDate = null,
     )
 
-    /** Rule 7: the earliest stated due date on or after today, else the earliest computed one on or after today. */
-    private fun nextDueDate(own: List<Event>, today: LocalDate, day: Int, nextStatement: LocalDate, graceDays: Int?): LocalDate? {
-        statedDueDates(own).firstOrNull { !it.isBefore(today) }?.let { return it }
-        if (graceDays == null) return null
-        val g = graceDays.toLong()
-        return listOf(DomainDates.lastStatementDateOnOrBefore(today, day).plusDays(g), nextStatement.plusDays(g))
-            .filter { !it.isBefore(today) }
-            .minOrNull()
+    /**
+     * Where grace days come from, in the order of rule 8: the card's statements, the user's pay-by day, the issuer.
+     * [fixed] is the number that does not need a statement date.
+     */
+    private class Grace(private val fromStatements: Int?, private val payByDay: Int?, private val fromIssuer: Int?) {
+        val fromPayByDay: Boolean get() = fromStatements == null && payByDay != null
+        val fixed: Int? get() = fromStatements ?: fromIssuer
+
+        /** The due date of the statement dated [statement], or null when no grace is known. */
+        fun dueAfter(statement: LocalDate): LocalDate? = when {
+            fromStatements != null -> statement.plusDays(fromStatements.toLong())
+            payByDay != null -> payByDate(statement, payByDay)
+            fromIssuer != null -> statement.plusDays(fromIssuer.toLong())
+            else -> null
+        }
     }
 
     companion object {
@@ -147,6 +167,16 @@ class DefaultBillingCycleEstimator : BillingCycleEstimator {
                 if (best == null || v.support > best.support || (v.support == best.support && v.distance < best.distance)) best = v
             }
             return best
+        }
+
+        /**
+         * Rule 8: the first date after [statement] whose day of month is [payByDay], clamped to its month's length:
+         * this month's if that is still ahead, else next month's. Always 1 to 31 days after the statement.
+         */
+        internal fun payByDate(statement: LocalDate, payByDay: Int): LocalDate {
+            val month = YearMonth.from(statement)
+            val sameMonth = DomainDates.clamp(month, payByDay)
+            return if (sameMonth.isAfter(statement)) sameMonth else DomainDates.clamp(month.plusMonths(1), payByDay)
         }
 
         internal fun confidence(support: Int, n: Int): Double =
