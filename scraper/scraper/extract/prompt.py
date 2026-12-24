@@ -32,6 +32,7 @@ REPLY_SCHEMA: dict = {
                     "effective_to",
                     "page",
                     "quote",
+                    "unmapped_categories",
                 ],
                 "properties": {
                     "entity_type": {"type": "string", "enum": list(FIELDS)},
@@ -42,6 +43,20 @@ REPLY_SCHEMA: dict = {
                     "effective_to": {"type": ["string", "null"]},
                     "page": {"type": ["integer", "null"]},
                     "quote": {"type": "string"},
+                    # Spend terms of a benefit_rule that fit no listed category
+                    # (D86); [] for every other fact. Missing counts as empty.
+                    "unmapped_categories": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["list", "term"],
+                            "properties": {
+                                "list": {"type": "string", "enum": ["eligible", "excluded"]},
+                                "term": {"type": "string"},
+                            },
+                        },
+                    },
                 },
             },
         }
@@ -88,12 +103,27 @@ eligible_merchants (list of lower-case merchant keys), upi_spend_counts \
 characters, or null). Lounge benefits have a quota and earn null. Earn benefits \
 (reward_rate, cashback, fuel_surcharge_waiver, or any rule with earn) have earn, and quota \
 and spend_gate null. milestone_reward and fee_waiver have a spend_gate, and quota and earn \
-null. cap is null unless there is earn. Map the document's spend wording to the listed \
-category whose name covers it, and list every category it covers (catalog-schema.md, \
-Spend category): "utility" is utilities, plus telecom only when the document puts \
-telecom, mobile, recharge, DTH or broadband under it; medicines are pharmacy, hospitals \
-and diagnostics are healthcare; cabs, metro, bus, tolls and parking are transport, \
-flights, hotels and rail are travel; taxes and government fees are government.
+null. cap is null unless there is earn.
+- Spend categories of a benefit_rule: the document is the authority. Name a category only \
+when the document names or defines it, and map the document's spend wording to a listed \
+category only where the document's own definition (its wording, or its MCC list when it \
+gives one) fits that category's name; list every listed category the term covers. When \
+a term the document uses for a rate, cap, exclusion, milestone or fee waiver fits no \
+listed category, do not force it into one: leave it out of the category list and put \
+the document's own term, copied as written, in "unmapped_categories" with the list it \
+belonged to ("eligible" or "excluded"). Payments that are not purchases (EMI, cash \
+advances, card bill or outstanding payments, fees and charges, international spend) are \
+not spend categories: leave them out entirely and do not report them as unmapped. When \
+the categories are what the fact is about, "quote" is the passage that names or defines \
+them. Every fact that is not a benefit_rule has "unmapped_categories": []. Hints: \
+"utility" is utilities, plus telecom only when the document puts telecom, mobile, \
+recharge, DTH or broadband under it; medicines are pharmacy, hospitals and diagnostics \
+are healthcare; cabs, metro, bus and parking are transport; road and bridge tolls and \
+FASTag are tolls; flights, hotels and rail are travel; tax payments are tax, other \
+government fees, challans and services are government (a "government" term whose own \
+definition includes tax MCCs 9311 or 9313, or plain "govt related transactions", covers \
+both government and tax); gift cards, vouchers and prepaid card loads are gift_cards, \
+wallet loads are wallet_load; skill-based or online gaming is gaming.
 - lounge_listing: entity_id is the lounge programme id whose list this is; field "listing"; \
 value {{"name", "location_code" (IATA airport code or railway station code, upper case), \
 "terminal" (e.g. "T1" or null), "kind" (airport | railway), "zone" (domestic | \

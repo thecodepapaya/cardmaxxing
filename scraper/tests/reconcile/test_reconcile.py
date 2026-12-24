@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 
 import pytest
@@ -9,7 +10,12 @@ import pytest
 from scraper.core.models import ExtractedFactRow
 from scraper.reconcile import reconcile
 from scraper.reconcile.periods import contains, overlaps
-from scraper.reconcile.stage import covering_published, decide, is_unchanged
+from scraper.reconcile.stage import (
+    covering_published,
+    decide,
+    is_unchanged,
+    unknown_category_detail,
+)
 
 NIGHT = date(2026, 12, 23)
 TS = datetime(2026, 12, 22, tzinfo=UTC)
@@ -141,6 +147,43 @@ def test_covering_published_uses_the_fact_in_force_tonight_for_undated_facts() -
     assert is_unchanged(fact(1, 2), old)
 
 
+UNMAPPED = (
+    'unknown_category: excluded "Bridge Fees, Road Fees and Tolls"; eligible "Quick commerce"'
+)
+
+
+def test_unknown_category_detail_is_parsed_from_status_reason() -> None:
+    assert unknown_category_detail(UNMAPPED) == UNMAPPED
+    assert unknown_category_detail(f"citation_not_found: quote_not_in_document; {UNMAPPED}") == (
+        UNMAPPED
+    )
+    assert unknown_category_detail("citation_not_found: quote_not_in_document") is None
+    assert unknown_category_detail(None) is None
+
+
+def test_unmapped_category_needs_review_even_when_unchanged_and_tier1() -> None:
+    p = fact(10, 18, f=date(2025, 4, 1), status="published")
+    staged = replace(fact(1, 18), status_reason=UNMAPPED)
+    v = decide([staged], {KEY: [p]}, NIGHT)
+    assert (v[1].status, v[1].kind, v[1].reason) == ("conflict", "needs_review", UNMAPPED)
+
+
+def test_unmapped_category_with_unverified_citation_keeps_both() -> None:
+    staged = replace(
+        fact(1, 18, verified=False),
+        status_reason=f"citation_not_found: quote_not_in_document; {UNMAPPED}",
+    )
+    v = decide([staged], {}, NIGHT)
+    assert (v[1].status, v[1].kind) == ("conflict", "citation_not_found")
+    assert v[1].reason is not None and v[1].reason.endswith(UNMAPPED)
+
+
+def test_unmapped_category_fact_does_not_make_others_disagree() -> None:
+    a = replace(fact(1, 21), status_reason=UNMAPPED)
+    v = decide([a, fact(2, 18)], {}, NIGHT)
+    assert v[1].kind == "needs_review" and v[2].status == "staging"
+
+
 # ---------------------------------------------------------------------------
 # Against Postgres
 # ---------------------------------------------------------------------------
@@ -202,3 +245,22 @@ def test_reconcile_ignores_other_runs_and_reviewed_facts(world) -> None:
     assert (result.auto_publishable, result.conflicts, result.unchanged) == (0, 0, 0)
     assert world.row("extracted_facts", old)["status"] == "staging"
     assert world.row("extracted_facts", reviewed)["status"] == "staging"
+
+
+@pytest.mark.db
+def test_reconcile_sends_unmapped_categories_to_review_with_the_terms(world) -> None:
+    yesterday = world.run(date(2026, 12, 22))
+    world.fact(yesterday, 18, status="published", effective_from=date(2025, 4, 1))
+    run = world.run()
+    same_value = world.fact(run, 18)
+    world.conn.execute(
+        "UPDATE extracted_facts SET status_reason = %s WHERE id = %s", (UNMAPPED, same_value)
+    )
+    world.conn.commit()
+
+    result = reconcile(world.conn, run)
+
+    assert (result.auto_publishable, result.conflicts, result.unchanged) == (0, 1, 0)
+    assert world.row("extracted_facts", same_value)["status"] == "conflict"
+    [c] = world.rows("SELECT * FROM conflicts WHERE fact_id = %s", (same_value,))
+    assert (c["kind"], c["detail"], c["status"]) == ("needs_review", UNMAPPED, "open")

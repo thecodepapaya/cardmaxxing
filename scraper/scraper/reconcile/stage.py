@@ -2,6 +2,13 @@
 
 For each ``staging`` fact of the run, in id order:
 
+0. status_reason carries ``unknown_category: ...`` (the document names a spend
+   category no spend_categories key fits, D86) -> ``conflict``
+   (``needs_review``, detail = the ``unknown_category: ...`` text), so the
+   owner sees the terms; with an unverified citation as well, kind
+   ``citation_not_found`` with the same text in the detail. Checked before
+   the unchanged rule, so such a fact never auto-publishes and is never
+   quietly rejected as unchanged.
 1. citation not verified -> ``conflict`` (``citation_not_found``).
 2. same value and same dates as the published fact covering that period ->
    ``rejected`` with ``status_reason = 'unchanged'``.
@@ -31,6 +38,7 @@ current value: it reaches publish, which stores it as a dated successor.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
@@ -47,6 +55,16 @@ FACT_COLUMNS = (
     " citation_verified, status, status_reason, review_decision, reviewed_at, review_note,"
     " published_at, superseded_by, created_at, updated_at"
 )
+
+
+# extract writes 'unknown_category: ...' last in status_reason (extract/stage.py).
+_UNKNOWN_CATEGORY_RE = re.compile(r"(?:^|; )(unknown_category: .*)\Z", re.DOTALL)
+
+
+def unknown_category_detail(status_reason: str | None) -> str | None:
+    """The 'unknown_category: ...' part of a staged fact's status_reason, if any."""
+    m = _UNKNOWN_CATEGORY_RE.search(status_reason or "")
+    return m.group(1) if m else None
 
 
 @dataclass(frozen=True)
@@ -116,8 +134,20 @@ def decide(
     """Pure decision logic for one run's staging facts (in id order)."""
     verdicts: dict[int, Verdict] = {}
 
-    # Steps 1 and 2.
+    # Steps 0, 1 and 2.
     for f in facts:
+        unmapped = unknown_category_detail(f.status_reason)
+        if unmapped is not None:
+            if f.citation_verified:
+                verdicts[f.id] = Verdict("conflict", "needs_review", None, unmapped)
+            else:
+                verdicts[f.id] = Verdict(
+                    "conflict",
+                    "citation_not_found",
+                    None,
+                    f"quote not found in document; {unmapped}",
+                )
+            continue
         if not f.citation_verified:
             verdicts[f.id] = Verdict(
                 "conflict", "citation_not_found", None, "quote not found in document"

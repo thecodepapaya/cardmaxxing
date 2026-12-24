@@ -248,13 +248,13 @@ func TestMigrateConcurrentRunnersApplyOnce(t *testing.T) {
 }
 
 // TestMigrateRepoSeedsReachAnAlreadySeededDatabase uses the real db/seeds: a
-// database seeded before D85 (every file but 0101) gets the nine D85 spend
-// categories on the next start, because they are in a new file and 0100 is not
-// re-applied.
+// database seeded before D85 (every file but 0101 and 0102) gets the nine D85
+// and two D86 spend categories on the next start, because they are in new files
+// and 0100 is not re-applied.
 func TestMigrateRepoSeedsReachAnAlreadySeededDatabase(t *testing.T) {
 	migs := repoMigrationsDir(t)
 	seeds := filepath.Join(filepath.Dir(migs), "seeds")
-	const added = "0101_catalog_spend_categories_d85.sql"
+	added := map[string]bool{"0101_catalog_spend_categories_d85.sql": true, "0102_catalog_spend_categories_d86.sql": true}
 	entries, err := os.ReadDir(seeds)
 	if err != nil {
 		t.Skipf("db/seeds not found: %v", err)
@@ -262,7 +262,7 @@ func TestMigrateRepoSeedsReachAnAlreadySeededDatabase(t *testing.T) {
 	before := filepath.Join(t.TempDir(), "seeds")
 	files := map[string]string{}
 	for _, e := range entries {
-		if e.IsDir() || filepath.Ext(e.Name()) != ".sql" || e.Name() == added {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".sql" || added[e.Name()] {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(seeds, e.Name()))
@@ -286,18 +286,19 @@ func TestMigrateRepoSeedsReachAnAlreadySeededDatabase(t *testing.T) {
 	}
 	var n int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM spend_categories WHERE id = ANY($1)`,
-		[]string{"telecom", "healthcare", "transport", "apparel", "electronics", "gift_cards", "gaming", "donations", "investments"}).Scan(&n); err != nil {
+		[]string{"telecom", "healthcare", "transport", "apparel", "electronics", "gift_cards", "gaming", "donations", "investments",
+			"tax", "tolls"}).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != 9 {
-		t.Errorf("D85 categories present = %d, want 9", n)
+	if n != 11 {
+		t.Errorf("D85 and D86 categories present = %d, want 11", n)
 	}
-	if total := countRows(t, pool, "spend_categories"); total != 23 {
-		t.Errorf("spend_categories = %d, want 23", total)
+	if total := countRows(t, pool, "spend_categories"); total != 25 {
+		t.Errorf("spend_categories = %d, want 25", total)
 	}
 	got := recorded(t, pool)
-	if last := got[len(got)-1]; last != "seed:0101_catalog_spend_categories_d85" {
-		t.Errorf("last record = %q, want the D85 seed", last)
+	if len(got) < 2 || !equalStrings(got[len(got)-2:], []string{"seed:0101_catalog_spend_categories_d85", "seed:0102_catalog_spend_categories_d86"}) {
+		t.Errorf("last records = %v, want the D85 and D86 seeds", got)
 	}
 }
 

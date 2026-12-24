@@ -385,6 +385,7 @@
           "government",
           "jewellery",
           "rent",
+          "tax",
           "wallet_load"
         ],
         "upi_spend_counts": true,
@@ -419,6 +420,7 @@
             "government",
             "jewellery",
             "rent",
+            "tax",
             "wallet_load"
           ],
           "upi_spend_counts": true,
@@ -429,7 +431,7 @@
         "effective_to": null
       },
       "verified": false,
-      "verification_note": "From the co-brand partner's page only; the AU Bank page and MITC could not be fetched. Whether the cap is per calendar month or per statement is not stated.",
+      "verification_note": "From the co-brand partner's page only; the AU Bank page and MITC could not be fetched. Whether the cap is per calendar month or per statement is not stated. D86: the partner page excludes 'Government payments/tax', so both government and tax are excluded.",
       "citations": [
         {
           "url": "https://www.ixigo.com/travel-credit-card/rewards-and-benefits",
@@ -444,6 +446,13 @@
           "tier": 4,
           "page": null,
           "quote": "Points earned are capped at 10,000 per month."
+        },
+        {
+          "url": "https://www.ixigo.com/travel-credit-card/rewards-and-benefits",
+          "source_type": "community",
+          "tier": 4,
+          "page": null,
+          "quote": "Government payments/tax"
         }
       ]
     },
@@ -524,10 +533,12 @@
           "education",
           "entertainment",
           "fuel",
+          "gift_cards",
           "government",
           "insurance",
           "jewellery",
           "rent",
+          "tax",
           "telecom",
           "utilities",
           "wallet_load"
@@ -560,10 +571,12 @@
             "education",
             "entertainment",
             "fuel",
+            "gift_cards",
             "government",
             "insurance",
             "jewellery",
             "rent",
+            "tax",
             "telecom",
             "utilities",
             "wallet_load"
@@ -576,7 +589,7 @@
         "effective_to": null
       },
       "verified": true,
-      "verification_note": "'Movie' exclusion is mapped to the entertainment category. The same terms say excluded spend is identified by spend category, naming it 'Utility & Telecom', so 'Utility' maps to both 'utilities' and 'telecom' (D85).",
+      "verification_note": "'Movie' exclusion is mapped to the entertainment category. The same terms say excluded spend is identified by spend category, naming it 'Utility & Telecom', so 'Utility' maps to both 'utilities' and 'telecom' (D85). D86: gift card purchases (counted under Wallet before 28 Aug 2026, their own 'Gift Card' category after) never count toward milestones. 'Government Institutions' is read as covering tax payments (tax). The terms' exclusion of bridge fees, road fees and tolls is for reward earn, not stated for the milestone, so tolls are not excluded here.",
       "citations": [
         {
           "url": "https://www.axis.bank.in/docs/default-source/default-document-library/credit-cards/terms-and-conditions-for-myzone-credit-card.pdf",
@@ -598,6 +611,13 @@
           "tier": 1,
           "page": 1,
           "quote": "spend category (Utility & Telecom, Rent, Wallet, etc.)"
+        },
+        {
+          "url": "https://campaign.axis.bank.in/generic/terms-and-conditions-myzone.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 1,
+          "quote": "not earn rewards or contribute towards milestone benefits."
         }
       ]
     },
@@ -828,8 +848,11 @@
         ],
         "excluded_categories": [
           "fuel",
+          "gaming",
+          "gift_cards",
           "government",
           "rent",
+          "tax",
           "wallet_load"
         ],
         "upi_spend_counts": false,
@@ -871,8 +894,11 @@
           ],
           "excluded_categories": [
             "fuel",
+            "gaming",
+            "gift_cards",
             "government",
             "rent",
+            "tax",
             "wallet_load"
           ],
           "upi_spend_counts": false,
@@ -883,7 +909,7 @@
         "effective_to": null
       },
       "verified": true,
-      "verification_note": "CashPoints: 1 CashPoint = Rs 1, so the 1,000 CashPoint monthly cap is Rs 1,000. Merchant keys follow the phone's normaliser (lower case, non-alphanumerics to one space). EMI spend is excluded by the issuer and is never spend in the engine.",
+      "verification_note": "CashPoints: 1 CashPoint = Rs 1, so the 1,000 CashPoint monthly cap is Rs 1,000. Merchant keys follow the phone's normaliser (lower case, non-alphanumerics to one space). EMI spend is excluded by the issuer and is never spend in the engine. D86: gift cards, prepaid card loads and vouchers (MCC 6540) never earn the 5%, even at the 10 merchants; online skill-based gaming earns nothing on any HDFC card (MITC). 'govt' is read as covering tax payments too (tax), as ICICI's MCC table lists the tax MCCs 9311 and 9313 under Government; the issuer gives no MCC list of its own (D86).",
       "citations": [
         {
           "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/millennia-credit-card/pdf/millennia-tnc-20th-jul26.pdf",
@@ -905,6 +931,20 @@
           "tier": 1,
           "page": 2,
           "quote": "1 CashPoint = ₹1 for Millennia Credit Card Holders."
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/millennia-credit-card/pdf/millennia-tnc-20th-jul26.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 2,
+          "quote": "will not be considered under 5% CashPoints even if it is from the 10 online merchants."
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/personal-mitc/mitc-in-english.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 24,
+          "quote": "Based gaming transactions will not earn Reward Points/CashPoints on all the cards."
         }
       ]
     },
@@ -929,8 +969,10 @@
         "eligible_merchants": [],
         "excluded_categories": [
           "fuel",
+          "gaming",
           "government",
           "rent",
+          "tax",
           "wallet_load"
         ],
         "upi_spend_counts": false,
@@ -961,8 +1003,10 @@
           "eligible_merchants": [],
           "excluded_categories": [
             "fuel",
+            "gaming",
             "government",
             "rent",
+            "tax",
             "wallet_load"
           ],
           "upi_spend_counts": false,
@@ -973,7 +1017,7 @@
         "effective_to": null
       },
       "verified": true,
-      "verification_note": "The catalog cannot exclude the 10 merchants of the 5% series, so their spend also matches here.",
+      "verification_note": "The catalog cannot exclude the 10 merchants of the 5% series, so their spend also matches here. D86: online skill-based gaming earns nothing (MITC). Gift cards stay eligible: the newest page (20 Jul 2026) puts gift, prepaid card and voucher purchases in other spends, although the older page 3 says they earn no 1%. Education paid through third-party apps (CRED and the like) earns nothing while education paid to the school directly earns; the phone sees the app, not the school, so the catalog cannot tell them apart and education stays eligible. 'govt' is read as covering tax payments too (tax), as ICICI's MCC table lists the tax MCCs 9311 and 9313 under Government; the issuer gives no MCC list of its own (D86).",
       "citations": [
         {
           "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/millennia-credit-card/pdf/millennia-tnc-20th-jul26.pdf",
@@ -988,6 +1032,27 @@
           "tier": 1,
           "page": 3,
           "quote": "The Cardholder can earn up to 1,000 CashPoints under the 1% CashBack on other spends in a calendar month."
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/personal-mitc/mitc-in-english.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 24,
+          "quote": "Based gaming transactions will not earn Reward Points/CashPoints on all the cards."
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/millennia-credit-card/pdf/millennia-tnc-20th-jul26.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 1,
+          "quote": "Gift or Prepaid Card loads & Voucher Purchase transactions will be considered in other spends category."
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/millennia-credit-card/pdf/millennia-tnc-20th-jul26.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 1,
+          "quote": "Education payments made through third-party apps will NOT earn"
         }
       ]
     },
@@ -1272,7 +1337,9 @@
         "excluded_categories": [
           "fuel",
           "insurance",
-          "jewellery"
+          "investments",
+          "jewellery",
+          "tolls"
         ],
         "upi_spend_counts": false,
         "delivery": "reward_points",
@@ -1305,7 +1372,9 @@
           "excluded_categories": [
             "fuel",
             "insurance",
-            "jewellery"
+            "investments",
+            "jewellery",
+            "tolls"
           ],
           "upi_spend_counts": false,
           "delivery": "reward_points",
@@ -1315,7 +1384,7 @@
         "effective_to": null
       },
       "verified": false,
-      "verification_note": "Approximation: the 400-point cap is shared across all cashback features per account per month, which the catalog cannot express; 1 point = Rs 1 is inferred from 'up to Rs 4,800 CashBack every year' (400 x 12); only transactions over Rs 400 earn.",
+      "verification_note": "Approximation: the 400-point cap is shared across all cashback features per account per month, which the catalog cannot express; 1 point = Rs 1 is inferred from 'up to Rs 4,800 CashBack every year' (400 x 12); only transactions over Rs 400 earn. D86: the issuer's exclusion MCC list adds 6211 (security brokers: investments) and 4784 (tolls and bridge fees: tolls). It also lists parking (7523), postal services (9402) and court costs (9211), which are only part of transport and government, and many business-service MCCs with no category key; spend there is not excluded here.",
       "citations": [
         {
           "url": "https://www.hdfc.bank.in/debit-cards/millennia-debit-card",
@@ -1330,6 +1399,27 @@
           "tier": 2,
           "page": null,
           "quote": "Maximum aggregate CashBack Points per account per month is 400"
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/debit-cards/millennia-debit-card/pdfs/standard-exclusion-mccs-for-millennia-product-feature-cashback-accrual.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 1,
+          "quote": "Standard exclusion MCCs for Millennia product feature cashback"
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/debit-cards/millennia-debit-card/pdfs/standard-exclusion-mccs-for-millennia-product-feature-cashback-accrual.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 1,
+          "quote": "7 6211"
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/debit-cards/millennia-debit-card/pdfs/standard-exclusion-mccs-for-millennia-product-feature-cashback-accrual.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 1,
+          "quote": "22 4784"
         }
       ]
     },
@@ -1355,7 +1445,9 @@
         "excluded_categories": [
           "fuel",
           "insurance",
-          "jewellery"
+          "investments",
+          "jewellery",
+          "tolls"
         ],
         "upi_spend_counts": false,
         "delivery": "reward_points",
@@ -1386,7 +1478,9 @@
           "excluded_categories": [
             "fuel",
             "insurance",
-            "jewellery"
+            "investments",
+            "jewellery",
+            "tolls"
           ],
           "upi_spend_counts": false,
           "delivery": "reward_points",
@@ -1396,7 +1490,7 @@
         "effective_to": null
       },
       "verified": false,
-      "verification_note": "Same shared-cap approximation as cashback-online; online spend also matches this rule.",
+      "verification_note": "Same shared-cap approximation as cashback-online; online spend also matches this rule. D86: the issuer's exclusion MCC list adds 6211 (security brokers: investments) and 4784 (tolls and bridge fees: tolls). It also lists parking (7523), postal services (9402) and court costs (9211), which are only part of transport and government, and many business-service MCCs with no category key; spend there is not excluded here.",
       "citations": [
         {
           "url": "https://www.hdfc.bank.in/debit-cards/millennia-debit-card",
@@ -1411,6 +1505,27 @@
           "tier": 2,
           "page": null,
           "quote": "No CashBack points for transactions on Fuel, Jewellery & Business Services including Credit Card Payment, Insurance Premium Payment & other Business Services"
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/debit-cards/millennia-debit-card/pdfs/standard-exclusion-mccs-for-millennia-product-feature-cashback-accrual.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 1,
+          "quote": "Standard exclusion MCCs for Millennia product feature cashback"
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/debit-cards/millennia-debit-card/pdfs/standard-exclusion-mccs-for-millennia-product-feature-cashback-accrual.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 1,
+          "quote": "7 6211"
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/debit-cards/millennia-debit-card/pdfs/standard-exclusion-mccs-for-millennia-product-feature-cashback-accrual.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 1,
+          "quote": "22 4784"
         }
       ]
     },
@@ -1575,9 +1690,12 @@
         "excluded_categories": [
           "education",
           "fuel",
+          "gaming",
+          "gift_cards",
           "government",
           "insurance",
           "rent",
+          "tax",
           "wallet_load"
         ],
         "upi_spend_counts": true,
@@ -1610,9 +1728,12 @@
           "excluded_categories": [
             "education",
             "fuel",
+            "gaming",
+            "gift_cards",
             "government",
             "insurance",
             "rent",
+            "tax",
             "wallet_load"
           ],
           "upi_spend_counts": true,
@@ -1623,7 +1744,7 @@
         "effective_to": null
       },
       "verified": true,
-      "verification_note": "The catalog cannot exclude the 3% and 2% categories from 'other spends', so their spend also matches here.",
+      "verification_note": "The catalog cannot exclude the 3% and 2% categories from 'other spends', so their spend also matches here. D86: the terms exclude 'Wallet/ Gift /Prepaid Card loads & Voucher Purchase' (MCC 6540), so gift_cards is excluded with wallet_load; online skill-based gaming earns nothing on any HDFC card (MITC). 'govt' is read as covering tax payments too (tax), as ICICI's MCC table lists the tax MCCs 9311 and 9313 under Government; the issuer gives no MCC list of its own (D86).",
       "citations": [
         {
           "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/hdfc-bank-upi-rupay-credit-card/Terms-and-Conditions-HDFC-Bank-UPI-RuPay-Credit-Card-27032025.pdf",
@@ -1638,6 +1759,27 @@
           "tier": 1,
           "page": 3,
           "quote": "The Maximum CashPoints that can be earned under this feature is 500 points per Calendar Month"
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/hdfc-bank-upi-rupay-credit-card/Terms-and-Conditions-HDFC-Bank-UPI-RuPay-Credit-Card-27032025.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 1,
+          "quote": "*Except Fuel, Rent Payments, EMI Spends, Insurance Payments, Govt & Education related transactions"
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/hdfc-bank-upi-rupay-credit-card/Terms-and-Conditions-HDFC-Bank-UPI-RuPay-Credit-Card-27032025.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 1,
+          "quote": "and Wallet/ Gift /Prepaid Card loads & Voucher Purchase transactions."
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/personal-mitc/mitc-in-english.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 24,
+          "quote": "Based gaming transactions will not earn Reward Points/CashPoints on all the cards."
         }
       ]
     },
@@ -1667,9 +1809,12 @@
         "excluded_categories": [
           "education",
           "fuel",
+          "gaming",
+          "gift_cards",
           "government",
           "insurance",
           "rent",
+          "tax",
           "wallet_load"
         ],
         "upi_spend_counts": true,
@@ -1705,9 +1850,12 @@
           "excluded_categories": [
             "education",
             "fuel",
+            "gaming",
+            "gift_cards",
             "government",
             "insurance",
             "rent",
+            "tax",
             "wallet_load"
           ],
           "upi_spend_counts": true,
@@ -1718,7 +1866,7 @@
         "effective_to": "2027-01-01"
       },
       "verified": true,
-      "verification_note": "'3%' means 3 CashPoints per Rs 100 (the issuer's worked example: 3% of Rs 9,000 = 270). 1 CashPoint = Rs 0.25. PayZapp transactions also earn 3% until 31 Dec 2026, which the catalog cannot express.",
+      "verification_note": "'3%' means 3 CashPoints per Rs 100 (the issuer's worked example: 3% of Rs 9,000 = 270). 1 CashPoint = Rs 0.25. PayZapp transactions also earn 3% until 31 Dec 2026, which the catalog cannot express. D86: the terms exclude 'Wallet/ Gift /Prepaid Card loads & Voucher Purchase' (MCC 6540), so gift_cards is excluded with wallet_load; online skill-based gaming earns nothing on any HDFC card (MITC). 'govt' is read as covering tax payments too (tax), as ICICI's MCC table lists the tax MCCs 9311 and 9313 under Government; the issuer gives no MCC list of its own (D86).",
       "citations": [
         {
           "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/hdfc-bank-upi-rupay-credit-card/Terms-and-Conditions-HDFC-Bank-UPI-RuPay-Credit-Card-27032025.pdf",
@@ -1733,6 +1881,27 @@
           "tier": 1,
           "page": 2,
           "quote": "The Cardholder can earn up to 500 CashPoints under this feature in a calendar month"
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/hdfc-bank-upi-rupay-credit-card/Terms-and-Conditions-HDFC-Bank-UPI-RuPay-Credit-Card-27032025.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 1,
+          "quote": "*Except Fuel, Rent Payments, EMI Spends, Insurance Payments, Govt & Education related transactions"
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/hdfc-bank-upi-rupay-credit-card/Terms-and-Conditions-HDFC-Bank-UPI-RuPay-Credit-Card-27032025.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 1,
+          "quote": "and Wallet/ Gift /Prepaid Card loads & Voucher Purchase transactions."
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/personal-mitc/mitc-in-english.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 24,
+          "quote": "Based gaming transactions will not earn Reward Points/CashPoints on all the cards."
         }
       ]
     },
@@ -1763,9 +1932,12 @@
         "excluded_categories": [
           "education",
           "fuel",
+          "gaming",
+          "gift_cards",
           "government",
           "insurance",
           "rent",
+          "tax",
           "wallet_load"
         ],
         "upi_spend_counts": true,
@@ -1802,9 +1974,12 @@
           "excluded_categories": [
             "education",
             "fuel",
+            "gaming",
+            "gift_cards",
             "government",
             "insurance",
             "rent",
+            "tax",
             "wallet_load"
           ],
           "upi_spend_counts": true,
@@ -1815,7 +1990,7 @@
         "effective_to": null
       },
       "verified": true,
-      "verification_note": "Future-dated: from 1 Jan 2027 pharmacy replaces PayZapp.",
+      "verification_note": "Future-dated: from 1 Jan 2027 pharmacy replaces PayZapp. D86: the terms exclude 'Wallet/ Gift /Prepaid Card loads & Voucher Purchase' (MCC 6540), so gift_cards is excluded with wallet_load; online skill-based gaming earns nothing on any HDFC card (MITC). 'govt' is read as covering tax payments too (tax), as ICICI's MCC table lists the tax MCCs 9311 and 9313 under Government; the issuer gives no MCC list of its own (D86).",
       "citations": [
         {
           "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/hdfc-bank-upi-rupay-credit-card/Terms-and-Conditions-HDFC-Bank-UPI-RuPay-Credit-Card-27032025.pdf",
@@ -1823,6 +1998,27 @@
           "tier": 1,
           "page": 2,
           "quote": "W.e.f 1st Jan’27, 3% CashPoints will be given on Groceries, SuperMarket, Dining & Pharmacy transactions"
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/hdfc-bank-upi-rupay-credit-card/Terms-and-Conditions-HDFC-Bank-UPI-RuPay-Credit-Card-27032025.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 1,
+          "quote": "*Except Fuel, Rent Payments, EMI Spends, Insurance Payments, Govt & Education related transactions"
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/hdfc-bank-upi-rupay-credit-card/Terms-and-Conditions-HDFC-Bank-UPI-RuPay-Credit-Card-27032025.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 1,
+          "quote": "and Wallet/ Gift /Prepaid Card loads & Voucher Purchase transactions."
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/personal-mitc/mitc-in-english.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 24,
+          "quote": "Based gaming transactions will not earn Reward Points/CashPoints on all the cards."
         }
       ]
     },
@@ -1851,9 +2047,12 @@
         "excluded_categories": [
           "education",
           "fuel",
+          "gaming",
+          "gift_cards",
           "government",
           "insurance",
           "rent",
+          "tax",
           "wallet_load"
         ],
         "upi_spend_counts": true,
@@ -1888,9 +2087,12 @@
           "excluded_categories": [
             "education",
             "fuel",
+            "gaming",
+            "gift_cards",
             "government",
             "insurance",
             "rent",
+            "tax",
             "wallet_load"
           ],
           "upi_spend_counts": true,
@@ -1901,7 +2103,7 @@
         "effective_to": null
       },
       "verified": true,
-      "verification_note": "Only MCC 4900 (electricity, gas, water) counts as a utility spend, so 'telecom' is not eligible here (D85).",
+      "verification_note": "Only MCC 4900 (electricity, gas, water) counts as a utility spend, so 'telecom' is not eligible here (D85). D86: the terms exclude 'Wallet/ Gift /Prepaid Card loads & Voucher Purchase' (MCC 6540), so gift_cards is excluded with wallet_load; online skill-based gaming earns nothing on any HDFC card (MITC). 'govt' is read as covering tax payments too (tax), as ICICI's MCC table lists the tax MCCs 9311 and 9313 under Government; the issuer gives no MCC list of its own (D86).",
       "citations": [
         {
           "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/hdfc-bank-upi-rupay-credit-card/Terms-and-Conditions-HDFC-Bank-UPI-RuPay-Credit-Card-27032025.pdf",
@@ -1923,6 +2125,27 @@
           "tier": 1,
           "page": 3,
           "quote": "The Maximum CashPoints that can be earned under this feature is 500 points per Calendar Month"
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/hdfc-bank-upi-rupay-credit-card/Terms-and-Conditions-HDFC-Bank-UPI-RuPay-Credit-Card-27032025.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 1,
+          "quote": "*Except Fuel, Rent Payments, EMI Spends, Insurance Payments, Govt & Education related transactions"
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/hdfc-bank-upi-rupay-credit-card/Terms-and-Conditions-HDFC-Bank-UPI-RuPay-Credit-Card-27032025.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 1,
+          "quote": "and Wallet/ Gift /Prepaid Card loads & Voucher Purchase transactions."
+        },
+        {
+          "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/personal-mitc/mitc-in-english.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 24,
+          "quote": "Based gaming transactions will not earn Reward Points/CashPoints on all the cards."
         }
       ]
     },
@@ -2008,7 +2231,13 @@
         "eligible_merchants": [
           "amazon"
         ],
-        "excluded_categories": [],
+        "excluded_categories": [
+          "education",
+          "fuel",
+          "jewellery",
+          "rent",
+          "tax"
+        ],
         "upi_spend_counts": false,
         "delivery": "reward_points",
         "reward_description": null,
@@ -2036,7 +2265,13 @@
           "eligible_merchants": [
             "amazon"
           ],
-          "excluded_categories": [],
+          "excluded_categories": [
+            "education",
+            "fuel",
+            "jewellery",
+            "rent",
+            "tax"
+          ],
           "upi_spend_counts": false,
           "delivery": "reward_points",
           "reward_description": null
@@ -2045,7 +2280,7 @@
         "effective_to": null
       },
       "verified": true,
-      "verification_note": "The default of the two exclusive variants (see amazon-prime). Modelled in points per Rs 100, as the product page states it; the rupee value of a point is not stated, so no paise rate is claimed.",
+      "verification_note": "The default of the two exclusive variants (see amazon-prime). Modelled in points per Rs 100, as the product page states it; the rupee value of a point is not stated, so no paise rate is claimed. D86: the card-wide exclusions (education, fuel, gold, silver and precious metals, tax-related payments, rent) apply on Amazon.in too; the 5% and 3% also exclude gold coins via Amazon Pay.",
       "citations": [
         {
           "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/amazon-pay-credit-card",
@@ -2060,6 +2295,34 @@
           "tier": 1,
           "page": 17,
           "quote": "For Card Members not having Prime Membership, earn rate of the Reward Points will be 3% of the"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/tc-for-amazon-pay-credit-card.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 17,
+          "quote": "11. With effect from Oct 11, 2025, education and international transactions will not be eligible for any Reward"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/tc-for-amazon-pay-credit-card.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 17,
+          "quote": "14. With effect from Jun 18, 2024, rent transactions will not earn you any Reward Points"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/tc-for-amazon-pay-credit-card.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 17,
+          "quote": "Transactions for the purchase of fuel, gold, silver, any precious metal, any Tax-related payments will not be"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/tc-for-amazon-pay-credit-card.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 18,
+          "quote": "Tax 9311, 9313"
         }
       ]
     },
@@ -2083,7 +2346,13 @@
         "eligible_merchants": [
           "amazon"
         ],
-        "excluded_categories": [],
+        "excluded_categories": [
+          "education",
+          "fuel",
+          "jewellery",
+          "rent",
+          "tax"
+        ],
         "upi_spend_counts": false,
         "delivery": "reward_points",
         "reward_description": null,
@@ -2111,7 +2380,13 @@
           "eligible_merchants": [
             "amazon"
           ],
-          "excluded_categories": [],
+          "excluded_categories": [
+            "education",
+            "fuel",
+            "jewellery",
+            "rent",
+            "tax"
+          ],
           "upi_spend_counts": false,
           "delivery": "reward_points",
           "reward_description": null
@@ -2120,7 +2395,7 @@
         "effective_to": null
       },
       "verified": false,
-      "verification_note": "The figure is confirmed by the issuer, but this series is the Prime variant and excludes the amazon-non-prime series, which runs over the same dates. The catalog has no variant field (GAPS.md), so only the non-Prime series is seeded as verified. Mark this one verified, and the non-Prime one unverified, for a Prime member.",
+      "verification_note": "The figure is confirmed by the issuer, but this series is the Prime variant and excludes the amazon-non-prime series, which runs over the same dates. The catalog has no variant field (GAPS.md), so only the non-Prime series is seeded as verified. Mark this one verified, and the non-Prime one unverified, for a Prime member. D86: the card-wide exclusions (education, fuel, gold, silver and precious metals, tax-related payments, rent) apply on Amazon.in too; the 5% and 3% also exclude gold coins via Amazon Pay.",
       "citations": [
         {
           "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/amazon-pay-credit-card",
@@ -2135,6 +2410,34 @@
           "tier": 1,
           "page": 16,
           "quote": "For Card Members having Amazon Prime Membership, earn rate of the Reward Points will be 5% of the"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/tc-for-amazon-pay-credit-card.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 17,
+          "quote": "11. With effect from Oct 11, 2025, education and international transactions will not be eligible for any Reward"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/tc-for-amazon-pay-credit-card.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 17,
+          "quote": "14. With effect from Jun 18, 2024, rent transactions will not earn you any Reward Points"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/tc-for-amazon-pay-credit-card.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 17,
+          "quote": "Transactions for the purchase of fuel, gold, silver, any precious metal, any Tax-related payments will not be"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/tc-for-amazon-pay-credit-card.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 18,
+          "quote": "Tax 9311, 9313"
         }
       ]
     },
@@ -2225,9 +2528,9 @@
         "excluded_categories": [
           "education",
           "fuel",
-          "government",
           "jewellery",
           "rent",
+          "tax",
           "telecom",
           "utilities"
         ],
@@ -2259,9 +2562,9 @@
           "excluded_categories": [
             "education",
             "fuel",
-            "government",
             "jewellery",
             "rent",
+            "tax",
             "telecom",
             "utilities"
           ],
@@ -2273,7 +2576,7 @@
         "effective_to": null
       },
       "verified": true,
-      "verification_note": "The page states earn as points per Rs 100 (5 and 3 for what the terms call 5% and 3%), so the terms' '1% Reward Points' is 1 point per Rs 100. The catalog cannot say 'every merchant except Amazon', so Amazon spend also matches this rule; the 2% rate on digitally fulfilled categories via Amazon Pay and the exclusion of international spend are not modelled. 'utilities' is excluded only outside Amazon; 'government' stands for tax payments. The terms' Utility MCC list includes the telecom and cable/DTH codes (4812 to 4815, 4899), so 'telecom' is excluded with 'utilities' (D85).",
+      "verification_note": "The page states earn as points per Rs 100 (5 and 3 for what the terms call 5% and 3%), so the terms' '1% Reward Points' is 1 point per Rs 100. The catalog cannot say 'every merchant except Amazon', so Amazon spend also matches this rule; the 2% rate on digitally fulfilled categories via Amazon Pay and the exclusion of international spend are not modelled. 'utilities' is excluded only outside Amazon; 'government' stands for tax payments. The terms' Utility MCC list includes the telecom and cable/DTH codes (4812 to 4815, 4899), so 'telecom' is excluded with 'utilities' (D85). D86: the terms exclude 'Tax-related payments' and classify Tax (MCC 9311, 9313) apart from Government (6760, 9222, 9211, 9399, 9402, 9405), which no reward clause excludes, so the rule excludes tax and not government. ICICI's rule that government counts as utility does not apply to this card (MITC).",
       "citations": [
         {
           "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/amazon-pay-credit-card",
@@ -2316,6 +2619,20 @@
           "tier": 1,
           "page": 18,
           "quote": "4899, 4900, 4901, 3887, 4897, 5416, 5417, 4812, 4813, 4814, 4815"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/tc-for-amazon-pay-credit-card.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 18,
+          "quote": "Tax 9311, 9313"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/tc-for-amazon-pay-credit-card.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 18,
+          "quote": "Government 6760, 9222, 9211, 9399, 9402, 9405"
         }
       ]
     },
@@ -3147,7 +3464,10 @@
         },
         "cap": null,
         "eligible_categories": [
+          "government",
           "insurance",
+          "tax",
+          "telecom",
           "utilities"
         ],
         "eligible_merchants": [],
@@ -3176,7 +3496,10 @@
           },
           "cap": null,
           "eligible_categories": [
+            "government",
             "insurance",
+            "tax",
+            "telecom",
             "utilities"
           ],
           "eligible_merchants": [],
@@ -3189,7 +3512,7 @@
         "effective_to": null
       },
       "verified": true,
-      "verification_note": null,
+      "verification_note": "D86: ICICI's MITC defines Utility by MCC, including telecom (4812 to 4815) and cable (4899), and since 5 Feb 2024 counts government transactions, whose MCC list includes the tax MCCs 9311 and 9313, as utility; so utility here is utilities, telecom, government and tax.",
       "citations": [
         {
           "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/coral-credit-card",
@@ -3204,6 +3527,27 @@
           "tier": 2,
           "page": null,
           "quote": "UPI spends earn reward points as per the reward structure of your Card variant."
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/mitc_cc.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 21,
+          "quote": "Utility 4899, 4900, 4901, 3887, 4897, 5416, 5417, 4812, 4813, 4814, 4815, 4821, 4896, 4902, 3886"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/mitc_cc.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 17,
+          "quote": "Starting Feb 05, 2024, government transactions will be included under utility payment"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/mitc_cc.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 21,
+          "quote": "Government 6760, 9222, 9211, 9399, 9402, 9405, 9313, 9311"
         }
       ]
     },
@@ -3226,8 +3570,14 @@
         "eligible_categories": [],
         "eligible_merchants": [],
         "excluded_categories": [
+          "fuel",
+          "government",
           "insurance",
-          "utilities"
+          "rent",
+          "tax",
+          "telecom",
+          "utilities",
+          "wallet_load"
         ],
         "upi_spend_counts": true,
         "delivery": "reward_points",
@@ -3255,8 +3605,14 @@
           "eligible_categories": [],
           "eligible_merchants": [],
           "excluded_categories": [
+            "fuel",
+            "government",
             "insurance",
-            "utilities"
+            "rent",
+            "tax",
+            "telecom",
+            "utilities",
+            "wallet_load"
           ],
           "upi_spend_counts": true,
           "delivery": "reward_points",
@@ -3266,7 +3622,7 @@
         "effective_to": null
       },
       "verified": true,
-      "verification_note": "Retail spend: everything except utilities and insurance, which earn 1 point (reward-points-utility). The catalog cannot tell domestic from international spend, so no international rate is modelled.",
+      "verification_note": "Retail spend: everything except utilities and insurance, which earn 1 point (reward-points-utility). The catalog cannot tell domestic from international spend, so no international rate is modelled. D86: ICICI's MITC defines Utility by MCC, including telecom (4812 to 4815) and cable (4899), and since 5 Feb 2024 counts government transactions, whose MCC list includes the tax MCCs 9311 and 9313, as utility; so utility here is utilities, telecom, government and tax. Rent, e-wallet reloads and fuel earn no points (MITC; the fuel exception is only the HPCL Coral Amex variant). The MITC also caps earning spend per statement cycle on utility, insurance, grocery and department store, and transportation, which the catalog cannot express.",
       "citations": [
         {
           "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/coral-credit-card",
@@ -3281,6 +3637,48 @@
           "tier": 2,
           "page": null,
           "quote": "UPI spends earn reward points as per the reward structure of your Card variant."
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/mitc_cc.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 21,
+          "quote": "Utility 4899, 4900, 4901, 3887, 4897, 5416, 5417, 4812, 4813, 4814, 4815, 4821, 4896, 4902, 3886"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/mitc_cc.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 17,
+          "quote": "Starting Feb 05, 2024, government transactions will be included under utility payment"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/mitc_cc.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 21,
+          "quote": "Government 6760, 9222, 9211, 9399, 9402, 9405, 9313, 9311"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/mitc_cc.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 17,
+          "quote": "No reward points will be provided for transactions falling under the Cash and Rent"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/mitc_cc.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 18,
+          "quote": "No reward points will be provided for transactions falling under the E-Wallet Reload"
+        },
+        {
+          "url": "https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/mitc_cc.pdf",
+          "source_type": "issuer_document",
+          "tier": 1,
+          "page": 18,
+          "quote": "No reward points will be provided for transactions falling under the Fuel category."
         }
       ]
     }

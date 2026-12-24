@@ -283,8 +283,6 @@ def test_earn_and_milestone_rules_are_accepted():
             "earn has no quota",
         ),
         ({**MILESTONE_RULE, "reward_description": "x" * 201}, "200"),
-        ({**RULE, "eligible_categories": ["casino"]}, "unknown spend categories casino"),
-        ({**RULE, "excluded_categories": ["fuel", "groceries"]}, "unknown spend categories"),
     ],
 )
 def test_rules_the_snapshot_schema_rejects_are_invalid(value, message):
@@ -369,3 +367,84 @@ def test_long_terminal_is_accepted():
         ),
     )
     assert f.value["terminal"] == "Terminal 2, International Departures, Level 4"
+
+
+# ---------------------------------------------------------------------------
+# Unmapped spend categories (D86): never fatal, never lost.
+# ---------------------------------------------------------------------------
+
+
+def test_unknown_category_key_is_stripped_and_carried():
+    f = build_rule({**EARN_RULE, "eligible_categories": ["dining", "casino"],
+                    "excluded_categories": ["fuel", "groceries"]})  # fmt: skip
+    assert f.value["eligible_categories"] == ["dining"]
+    assert f.value["excluded_categories"] == ["fuel"]
+    assert f.unmapped_categories == (("eligible", "casino"), ("excluded", "groceries"))
+
+
+def test_stripping_every_eligible_key_still_builds_a_valid_rule():
+    # Empty eligible list means "all spend": the fact must go to review, and it
+    # does, because it carries the unmapped term.
+    f = build_rule({**EARN_RULE, "eligible_categories": ["casino"]})
+    assert f.value["eligible_categories"] == []
+    assert f.unmapped_categories == (("eligible", "casino"),)
+
+
+def test_model_reported_unmapped_terms_are_kept():
+    f = build_fact(
+        item(
+            entity_type="benefit_rule",
+            entity_id="nwb-aurora-credit.rule",
+            field="rule",
+            value_json=json.dumps(EARN_RULE),
+            unmapped_categories=[
+                {"list": "excluded", "term": "  Bridge Fees, Road Fees and\nTolls "},
+                {"list": "eligible", "term": "Quick commerce"},
+                {"list": "eligible", "term": "quick COMMERCE"},  # repeat
+            ],
+        ),
+        document_sha256=SHA,
+        chunk_pages=(1, 2),
+        known=KNOWN,
+    )
+    assert f.value == EARN_RULE
+    assert f.unmapped_categories == (
+        ("excluded", "Bridge Fees, Road Fees and Tolls"),
+        ("eligible", "Quick commerce"),
+    )
+
+
+def test_bad_unmapped_items_are_ignored():
+    f = build_fact(
+        item(
+            entity_type="benefit_rule",
+            entity_id="nwb-aurora-credit.rule",
+            field="rule",
+            value_json=json.dumps(EARN_RULE),
+            unmapped_categories=[
+                {"list": "both", "term": "Rent"},
+                {"list": "eligible", "term": "   "},
+                {"list": "eligible", "term": 5},
+                "Groceries",
+                {"list": "excluded", "term": "x" * 200},
+            ],
+        ),
+        document_sha256=SHA,
+        chunk_pages=(1, 2),
+        known=KNOWN,
+    )
+    [(lst, term)] = f.unmapped_categories
+    assert lst == "excluded" and len(term) == 80
+    # A list that is not a list at all counts as empty.
+    g = build_fact(
+        item(entity_type="benefit_rule", entity_id="nwb-aurora-credit.rule", field="rule",
+             value_json=json.dumps(EARN_RULE), unmapped_categories="Groceries"),
+        document_sha256=SHA, chunk_pages=(1, 2), known=KNOWN,
+    )  # fmt: skip
+    assert g.unmapped_categories == ()
+
+
+def test_unmapped_terms_on_other_facts_are_ignored():
+    f = build(unmapped_categories=[{"list": "eligible", "term": "Groceries"}])
+    assert f.unmapped_categories == ()
+    assert build().unmapped_categories == ()  # missing property is fine

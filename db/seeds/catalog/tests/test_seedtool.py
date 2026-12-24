@@ -146,8 +146,12 @@ def test_exclusive_amazon_variants_are_not_both_verified(seed):
 def test_coral_earns_less_on_utilities_and_insurance(seed):
     retail = rule(seed, "icici-coral-rupay-credit.reward-points.v1")["rule"]
     utility = rule(seed, "icici-coral-rupay-credit.reward-points-utility.v1")["rule"]
-    assert retail["earn"]["points"] == 2 and set(retail["excluded_categories"]) == {"utilities", "insurance"}
-    assert utility["earn"]["points"] == 1 and set(utility["eligible_categories"]) == {"utilities", "insurance"}
+    # D86: ICICI's MITC counts telecom MCCs and (since Feb 2024) government, incl. tax MCCs, as utility; rent,
+    # e-wallet reloads and fuel earn nothing.
+    utility_like = {"utilities", "telecom", "government", "tax", "insurance"}
+    assert retail["earn"]["points"] == 2
+    assert set(retail["excluded_categories"]) == utility_like | {"rent", "wallet_load", "fuel"}
+    assert utility["earn"]["points"] == 1 and set(utility["eligible_categories"]) == utility_like
 
 
 def test_telecom_follows_each_issuers_utility_definition(seed):
@@ -156,7 +160,19 @@ def test_telecom_follows_each_issuers_utility_definition(seed):
     assert "telecom" in rule(seed, "axis-my-zone-credit.annual-milestone.v1")["rule"]["excluded_categories"]
     assert rule(seed, "hdfc-upi-rupay-credit.cashpoints-utility.v1")["rule"]["eligible_categories"] == ["utilities"]
     coral = rule(seed, "icici-coral-rupay-credit.reward-points-utility.v1")["rule"]
-    assert set(coral["eligible_categories"]) == {"utilities", "insurance"}
+    assert "telecom" in coral["eligible_categories"]  # D86: ICICI's MITC Utility MCC list includes 4812 to 4815
+
+
+def test_rules_follow_each_issuers_own_category_terms(seed):
+    """D86: a rule lists a category only where its source names or defines it."""
+    amazon = rule(seed, "icici-amazon-pay-credit.other-spends.v1")["rule"]["excluded_categories"]
+    assert "tax" in amazon and "government" not in amazon  # 'Tax-related payments' only
+    for rid in ("hdfc-upi-rupay-credit.cashpoints-other.v1", "hdfc-millennia-credit.cashback-merchants.v1"):
+        assert {"gift_cards", "gaming", "tax"} <= set(rule(seed, rid)["rule"]["excluded_categories"])
+    assert "gift_cards" not in rule(seed, "hdfc-millennia-credit.cashback-other.v1")["rule"]["excluded_categories"]
+    assert {"investments", "tolls"} <= set(rule(seed, "hdfc-millennia-debit.cashback-other.v1")["rule"]["excluded_categories"])
+    axis = rule(seed, "axis-my-zone-credit.annual-milestone.v1")["rule"]["excluded_categories"]
+    assert "gift_cards" in axis and "tolls" not in axis
 
 
 def test_every_verified_figure_appears_in_a_quote(seed):
@@ -188,6 +204,7 @@ ORIGINAL_CATEGORIES = {"dining", "education", "entertainment", "fuel", "governme
                        "jewellery", "online_shopping", "pharmacy", "rent", "travel", "utilities", "wallet_load"}
 D85_CATEGORIES = {"apparel", "donations", "electronics", "gaming", "gift_cards", "healthcare", "investments",
                   "telecom", "transport"}
+D86_CATEGORIES = {"tax", "tolls"}
 
 
 def test_categories_added_later_go_into_their_own_file(seed):
@@ -196,11 +213,13 @@ def test_categories_added_later_go_into_their_own_file(seed):
     files = seedtool.generate_sql(seed)
     first = files["0100_catalog_spend_categories.sql"]
     added = files["0101_catalog_spend_categories_d85.sql"]
+    added86 = files["0102_catalog_spend_categories_d86.sql"]
     import re
     ids = lambda text: set(re.findall(r"^    \('([a-z_]+)',", text, re.M))
     assert ids(first) == ORIGINAL_CATEGORIES
     assert ids(added) == D85_CATEGORIES
-    assert {c["id"] for c in seed["spend_categories"]} == ORIGINAL_CATEGORIES | D85_CATEGORIES
+    assert ids(added86) == D86_CATEGORIES
+    assert {c["id"] for c in seed["spend_categories"]} == ORIGINAL_CATEGORIES | D85_CATEGORIES | D86_CATEGORIES
     assert list(seedtool.CATEGORY_FILES.values()) == [n for n in seedtool.SQL_FILES if "spend_categories" in n]
 
 

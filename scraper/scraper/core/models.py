@@ -53,6 +53,10 @@ class ExtractedFact:
     effective_from: date | None
     effective_to: date | None
     citation: Citation
+    # Spend-category terms the document names for a benefit_rule that match no
+    # spend_categories key: (list, term) with list "eligible" or "excluded".
+    # Such a fact goes to review (server-interfaces.md 4.4, extract).
+    unmapped_categories: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)

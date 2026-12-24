@@ -343,22 +343,66 @@ def test_malformed_reply_is_ignored(catalog, make_pdf):
     assert result.bad_replies == 1
 
 
-def test_rule_with_unknown_category_is_invalid_and_counted(catalog, make_pdf):
+def test_rule_with_unknown_category_is_staged_with_the_terms(catalog, make_pdf):
     doc = catalog.add_document(make_pdf(*MITC_PAGES))
     value = json.loads(LOUNGE_RULE["value_json"])
     known_cat = {
         **LOUNGE_RULE,
         "value_json": json.dumps({**value, "excluded_categories": ["fuel"]}),
     }
-    unknown_cat = {
+    unknown_key = {
         **LOUNGE_RULE,
         "entity_id": f"{PRODUCT}.dom-lounge-2",
-        "value_json": json.dumps({**value, "excluded_categories": ["casino"]}),
+        "value_json": json.dumps({**value, "excluded_categories": ["fuel", "casino"]}),
+    }
+    reported = {
+        **LOUNGE_RULE,
+        "entity_id": f"{PRODUCT}.dom-lounge-3",
+        "unmapped_categories": [
+            {"list": "excluded", "term": "Bridge Fees, Road Fees and Tolls"},
+            {"list": "eligible", "term": "Quick commerce"},
+        ],
+    }
+    # Unverified quote plus an unmapped term: both reasons are kept.
+    both = {
+        **reported,
+        "entity_id": f"{PRODUCT}.dom-lounge-4",
+        "quote": "Lounge visits on quick commerce spends",
+        "unmapped_categories": [{"list": "eligible", "term": "Quick commerce"}],
     }
     result = extract_documents(
         catalog.conn,
         catalog.run,
         [doc],
-        llm=FakeLLMClient(replies=[{"facts": [known_cat, unknown_cat]}]),
+        llm=FakeLLMClient(replies=[{"facts": [known_cat, unknown_key, reported, both]}]),
     )
-    assert len(result.fact_ids) == 1 and result.invalid == 1
+    assert len(result.fact_ids) == 4 and result.invalid == 0
+    assert result.unmapped_categories == 3
+    assert summarise_result(result)["unmapped_categories"] == 3
+
+    rows = {r["entity_id"]: r for r in facts_rows(catalog.conn, catalog.run.id)}
+    assert rows[f"{PRODUCT}.dom-lounge"]["status_reason"] is None
+    stripped = rows[f"{PRODUCT}.dom-lounge-2"]
+    assert stripped["value"]["excluded_categories"] == ["fuel"]
+    assert stripped["status_reason"] == 'unknown_category: excluded "casino"'
+    assert rows[f"{PRODUCT}.dom-lounge-3"]["status_reason"] == (
+        'unknown_category: excluded "Bridge Fees, Road Fees and Tolls"; eligible "Quick commerce"'
+    )
+    combined = rows[f"{PRODUCT}.dom-lounge-4"]
+    assert combined["citation_verified"] is False
+    assert combined["status_reason"] == (
+        'citation_not_found: quote_not_on_cited_page; unknown_category: eligible "Quick commerce"'
+    )
+
+    # A rerun of the same run counts them again from the stored rows.
+    again = extract_documents(catalog.conn, catalog.run, [doc], llm=FakeLLMClient(replies=[]))
+    assert again.unmapped_categories == 3
+
+
+def test_reply_without_unmapped_categories_still_works(catalog, make_pdf):
+    doc = catalog.add_document(make_pdf(*MITC_PAGES))
+    legacy = {k: v for k, v in LOUNGE_RULE.items() if k != "unmapped_categories"}
+    result = extract_documents(
+        catalog.conn, catalog.run, [doc], llm=FakeLLMClient(replies=[{"facts": [legacy]}])
+    )
+    assert len(result.fact_ids) == 1 and result.unmapped_categories == 0

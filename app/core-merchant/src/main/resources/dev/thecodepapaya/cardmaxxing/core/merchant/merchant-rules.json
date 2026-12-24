@@ -174,15 +174,27 @@
     {
       "category": "government",
       "names": [
-        "income tax", "income tax department", "incometax", "cbdt", "gst", "gstn", "gst portal", "passport seva",
+        "passport seva",
         "passportseva", "mca", "mca21", "parivahan", "vahan", "sarathi", "echallan", "e challan",
-        "traffic challan", "traffic police", "nsdl", "tin nsdl", "protean egov", "utiitsl", "uti itsl",
+        "traffic challan", "traffic police", "nsdl",
         "egov", "e stamp", "estamp", "stamp duty", "shcil estamp", "govt", "government", "bbmp", "ghmc",
-        "mcgm", "pmc property tax", "property tax", "municipal corporation", "nagar nigam", "nagar palika",
+        "mcgm", "municipal corporation", "nagar nigam", "nagar palika",
         "court fee", "ecourts", "rto", "uidai", "aadhaar", "digilocker", "epfo", "esic", "irdai", "sebi",
-        "cbic", "customs", "icegate", "dgft", "fssai", "egras", "ifms", "cyber treasury", "tnreginet",
-        "igr maharashtra", "kaveri online", "india post", "delhi traffic police", "bangalore traffic police",
-        "tax information network"
+        "dgft", "fssai", "egras", "ifms", "cyber treasury", "tnreginet",
+        "igr maharashtra", "kaveri online", "india post", "delhi traffic police", "bangalore traffic police"
+      ]
+    },
+    {
+      "category": "tax",
+      "names": [
+        "income tax", "income tax department", "incometax", "income tax india", "incometax efiling",
+        "income tax efiling", "cbdt", "gst", "gstn", "gst portal", "gst payment", "tin nsdl", "protean egov",
+        "protean tin", "utiitsl", "uti itsl", "pmc property tax", "property tax", "bbmp property tax",
+        "ghmc property tax", "mcgm property tax", "municipal corporation property tax",
+        "municipal corporation tax", "nagar nigam property tax", "nagar nigam house tax",
+        "nagar palika property tax", "nagar palika house tax", "cbic", "customs",
+        "customs duty", "icegate", "tax information network", "advance tax", "self assessment tax",
+        "tds payment", "professional tax", "house tax", "water tax", "road tax", "tax payment"
       ]
     },
     {
@@ -281,10 +293,19 @@
         "chennai metro rail", "cmrl", "kochi metro", "kmrl", "maha metro", "pune metro", "lucknow metro", "lmrc",
         "noida metro", "nmrc", "ahmedabad metro", "gujarat metro rail", "jaipur metro", "kolkata metro",
         "ncrtc", "namo bharat", "best bus", "dtc", "bmtc", "chalo app", "chalo mobility", "ksrtc", "msrtc",
-        "tsrtc", "apsrtc", "gsrtc", "upsrtc", "hrtc", "rsrtc", "fastag", "nhai fastag", "nhai", "ihmcl",
-        "netc fastag", "fastag recharge", "paytm fastag", "icici fastag", "hdfc fastag", "sbi fastag",
-        "axis fastag", "airtel fastag", "idfc fastag", "kotak fastag", "park plus", "parkplus",
+        "tsrtc", "apsrtc", "gsrtc", "upsrtc", "hrtc", "rsrtc", "park plus", "parkplus",
         "get my parking", "getmyparking"
+      ]
+    },
+    {
+      "category": "tolls",
+      "names": [
+        "fastag", "nhai fastag", "nhai", "ihmcl", "netc", "netc fastag", "fastag recharge", "paytm fastag",
+        "icici fastag", "hdfc fastag", "sbi fastag", "axis fastag", "airtel fastag", "idfc fastag",
+        "kotak fastag", "bob fastag", "bank of baroda fastag", "indusind fastag", "yes bank fastag",
+        "equitas fastag", "federal bank fastag", "phonepe fastag", "amazon pay fastag", "park plus fastag",
+        "toll plaza", "toll tax", "tollway", "atal setu", "bandra worli sea link", "irb infrastructure",
+        "mep infrastructure", "ashoka buildcon"
       ]
     },
     {
@@ -482,13 +503,21 @@
     {
       "category": "government",
       "terms": [
-        "govt", "government", "tax payment", "income tax", "advance tax", "challan", "e challan",
-        "municipal", "municipality", "corporation tax", "property tax", "panchayat", "nagar nigam",
+        "govt", "government", "challan", "e challan",
+        "municipal", "municipality", "panchayat", "nagar nigam",
         "collectorate", "treasury", "passport", "registration fee", "stamp duty", "court", "high court",
         "district court", "tahsil", "tehsil", "mamlatdar", "e seva", "meeseva", "mee seva", "csc",
         "common service centre", "regional transport", "transport department", "police", "ministry",
-        "department of", "gst payment", "professional tax", "road tax", "house tax", "water tax", "tds payment",
-        "self assessment tax"
+        "department of"
+      ]
+    },
+    {
+      "category": "tax",
+      "terms": [
+        "tax payment", "tax payments", "taxes", "income tax", "advance tax", "self assessment tax", "tds",
+        "tds payment", "tcs payment", "gst", "gst payment", "goods and services tax", "professional tax",
+        "property tax", "house tax", "water tax", "road tax", "corporation tax", "municipal tax", "customs duty",
+        "challan 280", "challan 281", "tax department", "tax challan"
       ]
     },
     {
@@ -554,9 +583,16 @@
       "terms": [
         "cab", "cabs", "cab service", "cab services", "taxi", "taxis", "taxi service", "bike taxi",
         "auto rickshaw", "rickshaw", "metro", "metro rail", "metro card", "metro ticket", "metro tickets",
-        "metro recharge", "ncmc", "ncmc recharge", "toll", "toll plaza", "toll tax", "tollway", "expressway",
-        "fastag recharge", "bus", "buses", "bus pass", "roadways", "transport", "transports", "parking",
-        "car parking", "parking fee", "airport parking", "airport cab", "airport taxi"
+        "metro recharge", "ncmc", "ncmc recharge", "bus", "buses", "bus pass", "roadways", "transport",
+        "transports", "parking", "car parking", "parking fee", "airport parking", "airport cab", "airport taxi"
+      ]
+    },
+    {
+      "category": "tolls",
+      "terms": [
+        "toll", "tolls", "toll plaza", "toll tax", "tollway", "toll road", "toll gate", "toll booth", "toll fee",
+        "toll charges", "expressway", "fastag", "fas tag", "fastag recharge", "netc", "bridge toll",
+        "highway toll", "sea link"
       ]
     },
     {

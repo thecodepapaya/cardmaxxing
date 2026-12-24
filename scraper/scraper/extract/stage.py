@@ -11,13 +11,21 @@ status_reason 'citation_not_found: <why>'. Such a fact can never auto-publish:
 reconcile turns it into a citation_not_found conflict for review, and the
 database refuses to publish it without a human approval. Facts with no quote at
 all are dropped and only counted.
+
+Unmapped spend categories (D86): a benefit_rule fact whose document names a
+spend category no spend_categories key fits keeps that term (facts.py) and is
+written with status_reason 'unknown_category: <list> "<term>"; ...'. Reconcile
+turns it into a needs_review conflict whose detail shows the terms, so a
+category the document names is never silently lost. When the citation also
+fails, the two reasons are joined: 'citation_not_found: <why>; unknown_category: ...'
+(unknown_category always last).
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import psycopg
@@ -35,7 +43,13 @@ from scraper.core.models import (
 )
 from scraper.extract.chunking import DEFAULT_MAX_CHARS, chunk_pages
 from scraper.extract.citations import citation_problem
-from scraper.extract.facts import InvalidFact, KnownEntities, build_fact, db_effective_to
+from scraper.extract.facts import (
+    InvalidFact,
+    KnownEntities,
+    build_fact,
+    db_effective_to,
+    merge_unmapped,
+)
 from scraper.extract.prompt import (
     REPLY_SCHEMA,
     SCHEMA_NAME,
@@ -48,6 +62,7 @@ from scraper.extract.text import DocumentTextError, Page, extract_pages
 log = get_logger(__name__)
 
 CITATION_NOT_FOUND = "citation_not_found"
+UNKNOWN_CATEGORY = "unknown_category"
 
 
 @dataclass(frozen=True)
@@ -60,12 +75,15 @@ class ExtractStageResult(ExtractResult):
                        encrypted PDF, unsupported type) or whose tier is not 1-3
     unreadable_sources ids of the sources behind those unreadable documents
     bad_replies        model replies with no "facts" list
+    unmapped_categories  facts staged with spend-category terms no
+                       spend_categories key fits (they go to review)
     """
 
     invalid: int = 0
     skipped_documents: int = 0
     unreadable_sources: tuple[int, ...] = ()
     bad_replies: int = 0
+    unmapped_categories: int = 0
 
 
 def extract_documents(
@@ -91,6 +109,7 @@ def extract_documents(
     invalid = 0
     skipped_docs = 0
     bad_replies = 0
+    unmapped = 0
     unreadable: list[int] = []
 
     with transaction(conn):
@@ -108,7 +127,7 @@ def extract_documents(
                 continue
 
             existing = conn.execute(
-                "SELECT id, citation_verified FROM extracted_facts"
+                "SELECT id, citation_verified, status_reason FROM extracted_facts"
                 " WHERE run_id = %s AND source_id = %s AND citation_document_sha256 = %s"
                 " ORDER BY id",
                 (run.id, doc.source_id, doc.sha256),
@@ -116,6 +135,9 @@ def extract_documents(
             if existing:
                 fact_ids.extend(r["id"] for r in existing)
                 unverified += sum(1 for r in existing if not r["citation_verified"])
+                unmapped += sum(
+                    1 for r in existing if f"{UNKNOWN_CATEGORY}: " in (r["status_reason"] or "")
+                )
                 continue
 
             source = fetch_one(
@@ -159,6 +181,16 @@ def extract_documents(
                             "reason": problem,
                         },
                     )
+                if fact.unmapped_categories:
+                    unmapped += 1
+                    log.warning(
+                        "extract.unmapped_category",
+                        extra={
+                            "source_id": source.id,
+                            "entity_id": fact.entity_id,
+                            "terms": [f"{lst}: {term}" for lst, term in fact.unmapped_categories],
+                        },
+                    )
 
     result = ExtractStageResult(
         fact_ids=fact_ids,
@@ -168,6 +200,7 @@ def extract_documents(
         skipped_documents=skipped_docs,
         unreadable_sources=tuple(unreadable),
         bad_replies=bad_replies,
+        unmapped_categories=unmapped,
     )
     log.info(
         "extract.done",
@@ -179,6 +212,7 @@ def extract_documents(
             "skipped_documents": skipped_docs,
             "unreadable_sources": unreadable,
             "bad_replies": bad_replies,
+            "unmapped_categories": unmapped,
         },
     )
     return result
@@ -327,7 +361,18 @@ def _ask_model(
                 citation_problem(prior.citation.quote, page_map, prior.citation.page) is not None
                 and citation_problem(fact.citation.quote, page_map, fact.citation.page) is None
             ):
-                facts[key] = fact
+                kept = fact
+            else:
+                kept = prior
+            if prior is not None:
+                # Keep every unmapped term either copy reported.
+                kept = replace(
+                    kept,
+                    unmapped_categories=merge_unmapped(
+                        prior.unmapped_categories, fact.unmapped_categories
+                    ),
+                )
+            facts[key] = kept
     return list(facts.values()), dropped, invalid, bad_replies
 
 
@@ -373,7 +418,20 @@ def _insert_fact(
             fact.citation.page,
             fact.citation.quote,
             problem is None,
-            None if problem is None else f"{CITATION_NOT_FOUND}: {problem}",
+            status_reason(problem, fact.unmapped_categories),
         ),
     ).fetchone()
     return row["id"]
+
+
+def status_reason(problem: str | None, unmapped: Sequence[tuple[str, str]]) -> str | None:
+    """The staged fact's status_reason: the citation problem, then the unmapped
+    category terms, joined by '; ' (unknown_category always last, so reconcile
+    can take everything from 'unknown_category: ' to the end)."""
+    parts = []
+    if problem is not None:
+        parts.append(f"{CITATION_NOT_FOUND}: {problem}")
+    if unmapped:
+        terms = "; ".join(f'{lst} "{term}"' for lst, term in unmapped)
+        parts.append(f"{UNKNOWN_CATEGORY}: {terms}")
+    return "; ".join(parts) or None

@@ -27,6 +27,7 @@ Sections: [All issuers](#all-issuers) · [By issuer](#by-issuer) · [Card networ
   5. One cap shared across several rules (HDFC Millennia debit) is not expressible.
   6. `eligible_merchants` uses the phone's normalised merchant form; SMS strings such as `AMAZON PAY INDIA` need the phone's alias map to match `amazon`.
   7. The engine's gate is "at least"; Coral's fee waiver says "over ₹1.5 lakh".
+  8. Categories follow each issuer's own terms (D86), but some terms cannot be expressed: a per-category spend cap on earning (ICICI caps utility, insurance, grocery and department store, and transportation spend per statement cycle on Coral); education paid through third-party apps (HDFC excludes it, the phone sees only the app); parts of a key (HDFC Millennia debit excludes parking, postal and court-fee MCCs but not the rest of `transport` and `government`); and HDFC debit's "Business Services" MCCs, which have no key. Millennia credit's terms contradict themselves on gift cards in the 1% rate (page 1, 20 Jul 2026, and page 2 count them; page 3 does not); the seed follows the newer page.
 - **Derived values** (verified, computed from the quote): ICICI grace days 18 and HDFC 20 are the low ends of the stated ranges (18–48, 20–50). The Coral milestone ladder is expanded from one sentence. Amazon Pay "1% on all other spends" is 1 point per ₹100. HDFC UPI RuPay "3% CashPoints" is 3 points per ₹100 (the issuer's worked example confirms it).
 - **Formats seen once.** Every template in `templates-more` rests on one source. Each has priority 100 (or 90) and can be withdrawn without affecting the others.
 
@@ -50,7 +51,7 @@ Sections: [All issuers](#all-issuers) · [By issuer](#by-issuer) · [Card networ
 
 ### Axis Bank (catalog: Axis MY Zone credit card)
 
-- **Missing (catalog):** reward earn rate (EDGE REWARD points per spend); joining and annual fee for the Mastercard variant (only "₹NIL (Limited period offer on Visa Network)" is published); MITC PDF URL; Axis grace days.
+- **Missing (catalog):** reward earn rate (EDGE REWARD points per spend; the product page read on 2026-12-24 states "four EDGE REWARD points for every ₹200" and its exclusions, including gift cards and "Bridge Fees, Road Fees and Tolls", so it can now be seeded); joining and annual fee for the Mastercard variant (only "₹NIL (Limited period offer on Visa Network)" is published); MITC PDF URL; Axis grace days.
 - **Unverified (catalog):** `axis-my-zone-credit.dom-lounge.v1`. Axis measures ₹50,000 over the previous three calendar months (rolling) and waives the gate for new cards; the seed models the previous calendar quarter.
 - **Candidate templates:** `axis-upi-debit-v1`, `axis-upi-credit-v1` (multi-line UPI debit and credit, reconstructed).
 - **Missing (templates):** statement and due messages; ATM withdrawals.

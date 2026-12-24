@@ -107,11 +107,12 @@ class RealDataTest(unittest.TestCase):
     def test_only_generated_sql_and_in_order(self):
         names = [p.name for p in load.seed_files()]
         self.assertEqual(names, sorted(names))
-        self.assertEqual(names[:6], ["0100_catalog_spend_categories.sql",
-                                     "0101_catalog_spend_categories_d85.sql", "0110_catalog_issuers.sql",
+        self.assertEqual(names[:7], ["0100_catalog_spend_categories.sql",
+                                     "0101_catalog_spend_categories_d85.sql",
+                                     "0102_catalog_spend_categories_d86.sql", "0110_catalog_issuers.sql",
                                      "0120_catalog_card_products.sql", "0130_catalog_lounge_programmes.sql",
                                      "0140_catalog_sources.sql"])
-        self.assertEqual(names[6:], ["0200_lounges.sql", "0210_lounge_seed_documents.sql",
+        self.assertEqual(names[7:], ["0200_lounges.sql", "0210_lounge_seed_documents.sql",
                                      "0300_sms_senders_templates.sql"])
         nested = [p for p in SEEDS.rglob("*.sql") if p.parent != SEEDS]
         self.assertEqual(nested, [], "SQL below the top level is never applied by the API runner")

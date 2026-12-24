@@ -1,6 +1,6 @@
 # Server interfaces
 
-Last updated: 2026-12-23
+Last updated: 2026-12-24
 
 Binding contract for the Go API (`api/`), the Python scraper (`scraper/`), and the Postgres schema they share (`db/migrations/0001_init.sql`). The public HTTP API is specified in [api/openapi.yaml](../../api/openapi.yaml). Shapes owned by other specs:
 
@@ -490,6 +490,8 @@ def verify_citation(quote: str, pages: Mapping[int, str], page: int | None) -> b
 
 Undated facts get `effective_from = NULL` here.
 
+Spend categories (D86). The issuer's document is the authority: a `benefit_rule` names a category only when its source names or defines it, mapped by the document's own definition (its wording or MCC list) to `spend_categories` keys. Each reply fact carries `unmapped_categories`, a list of `{list: "eligible" | "excluded", term}` for spend terms the document uses that fit no key (`[]` for other facts; a missing list counts as empty; malformed items are ignored; terms are whitespace-collapsed, cut to 80 characters and deduplicated case-insensitively). A category key in the rule that is not a `spend_categories` id is stripped from the value and carried the same way, and the stripped value is checked again against the rule and the catalog schema. Non-purchase payments (EMI, cash advances, card bill payments, fees and charges, international spend) are not categories and are not reported. Such a fact is never dropped: it is written with `status_reason = 'unknown_category: <list> "<term>"; <list> "<term>"…'` (after `citation_not_found: <why>; ` when the citation also fails; `unknown_category:` is always last), logged as `extract.unmapped_category` and counted in `pipeline_runs.stats.extract.unmapped_categories`.
+
 Entity ids for facts: `issuer` → `issuers.id`; `card_product` → `card_products.id`; `lounge_programme` → `lounge_programmes.id`; `lounge_listing` → `<programme_id>:<location_code>:<normalised name>` with value `{name, location_code, terminal, kind, zone, city}`; `card_programme` → `<card_product_id>:<programme_id>` with value the `rule_series` string. `field` is a dotted snake_case path. The complete set for v1 (extract drops any other entity type or field):
 
 | `entity_type` | `entity_id` | `field` | `value` (JSON) | Becomes in the snapshot |
@@ -504,6 +506,7 @@ Entity ids for facts: `issuer` → `issuers.id`; `card_product` → `card_produc
 
 **reconcile.** For each `staging` fact of this run, in order:
 
+0. `status_reason` carries `unknown_category: …` (extract above) → `conflict`, kind `needs_review`, `detail` = the `unknown_category: …` text, so the review page shows the terms; when the citation is also unverified, kind `citation_not_found` with `detail` `quote not found in document; unknown_category: …`. This comes before step 2, so such a fact never auto-publishes and is never rejected as unchanged (stripping a key can leave `eligible_categories` empty, which would mean all spend).
 1. `citation_verified = false` → `conflict`, kind `citation_not_found`.
 2. Equal value (jsonb `=`) and equal dates to the published fact covering that period → `rejected`, `status_reason = 'unchanged'`.
 3. Another staging fact of this run for the same entity, field and overlapping period with a different value: same tier → both `conflict` (`same_tier_disagrees`); different tiers → the lower-authority one (higher tier number) becomes `conflict` (`lower_tier_disagrees`, `existing_fact_id` = the other).

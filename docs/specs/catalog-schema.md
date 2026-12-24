@@ -84,23 +84,58 @@ The list is closed and seeded (`db/seeds/catalog/catalog_seed.json`); keys are o
 | `entertainment` | Movies and entertainment | Movie tickets, events and streaming subscriptions. |
 | `fuel` | Fuel | Fuel stations. |
 | `gaming` | Online gaming | Online gaming and fantasy sports. |
-| `gift_cards` | Gift cards | Gift cards, vouchers and voucher platforms. |
-| `government` | Government payments | Taxes, challans and other government fees. |
+| `gift_cards` | Gift cards | Gift cards, vouchers, voucher platforms and prepaid card loads. |
+| `government` | Government payments | Government fees, challans, fines and other government services. Tax payments are `tax`. |
 | `groceries` | Groceries | Supermarkets, grocery stores and quick-commerce grocery delivery. |
 | `healthcare` | Healthcare | Hospitals, clinics and diagnostic labs. Medicines are `pharmacy`. |
 | `insurance` | Insurance | Insurance premiums. |
 | `investments` | Investments | Mutual funds, brokers and other investment platforms. |
-| `jewellery` | Gold and jewellery | Jewellers and gold purchases. |
+| `jewellery` | Gold and jewellery | Jewellers, and gold, silver and other precious metals. |
 | `online_shopping` | Online shopping | General online marketplaces. |
 | `pharmacy` | Pharmacy | Medicines: chemists and online pharmacies. |
 | `rent` | Rent | Rent payments, including through rent-payment platforms. |
 | `telecom` | Recharge and telecom | Prepaid recharge, postpaid mobile bills, DTH and broadband. |
-| `transport` | Cabs and transit | Cabs, metro, bus, FASTag and tolls, and parking. Not flights, hotels or rail, which are `travel`. |
+| `tax` | Tax payments | Income tax, GST, TDS, property and other tax payments. |
+| `tolls` | Tolls and FASTag | Road and bridge tolls and FASTag recharges. |
+| `transport` | Cabs and transit | Cabs, metro, bus and parking. Not tolls (`tolls`), or flights, hotels or rail (`travel`). |
 | `travel` | Travel | Flights, hotels, rail and travel agencies. |
 | `utilities` | Utilities | Electricity, gas (piped and cylinder), water and similar household utility bills. Not telecom, DTH or broadband, which are `telecom`. |
 | `wallet_load` | Wallet load | Loading money into a wallet. |
 
-`telecom` was carved out of `utilities` (D85). A rule whose source names "utilities" or "utility bills" lists `utilities` only; it lists `telecom` as well only where its cited text names telecom, mobile, recharge, DTH or broadband.
+**Issuer documents are the authority (D86).** A rule lists a category only where its cited source names or defines it, mapped by the document's own wording and, when it gives one, its merchant category code (MCC) list, never by our guess. The source's own definition is recorded on the rule as citations (the passage that names or defines the category) and a note; there is no schema field for it. A term a document uses that no key covers is not forced into a key: the scraper holds the fact for owner review (server-interfaces.md 4.4, extract and reconcile), and a key is added by decision if the term recurs or matters for rewards. `tax` was carved out of `government` and `tolls` out of `transport` (D86), because issuers treat them apart.
+
+What issuers' terms call each key, as found in the seeded cards' documents on 2026-12-24 (ICICI, HDFC, Axis, AU ixigo partner page):
+
+| Key | As named by issuers |
+|---|---|
+| `dining` | "Dining" (HDFC UPI RuPay: MCC 5812, 5814) |
+| `education` | "Education" (ICICI: MCC 8211, 8220, 8241, 8244, 8249, 8299, 8493, 8494, 7911; HDFC: "Education related transactions"); see note 2 |
+| `entertainment` | "Movie" (Axis) |
+| `fuel` | "Fuel" (ICICI: MCC 1361, 3851, 5172, 5541, 5542, 5983, 9752, 5555) |
+| `gaming` | "Skill Based Gaming" (ICICI: MCC 5816), "Online Skill-Based gaming" (HDFC) |
+| `gift_cards` | "Gift Card" (Axis), "Gift or Prepaid Card loads & Voucher Purchase" (HDFC: MCC 6540, shared with wallet loads) |
+| `government` | "Government" (ICICI: MCC 6760, 9222, 9211, 9399, 9402, 9405, and in its general list also 9311, 9313), "Govt related transactions" (HDFC), "Government Institutions" (Axis); see note 3 |
+| `groceries` | "Groceries, SuperMarket" (HDFC: MCC 5411), "Grocery & Department Store" (ICICI: MCC 3333, 5411, 5412, 5441, 9751, 5311, 5331, 5499) |
+| `insurance` | "Insurance" (ICICI: MCC 5960, 6300, 6381, 6399), "Insurance Premium Payment" (HDFC debit) |
+| `investments` | Security brokers (HDFC debit exclusion list: MCC 6211) |
+| `jewellery` | "Jewellery", "Gold & Jewellery" (Axis), "gold, silver, any precious metal" (ICICI Amazon Pay) |
+| `pharmacy` | "Pharmacy" (HDFC UPI RuPay: MCC 5912) |
+| `rent` | "Rent" (ICICI: MCC 7014, 7407, 5271, 6513; HDFC: MCC 6513) |
+| `tax` | "Tax" (ICICI Amazon Pay: MCC 9311, 9313), "Tax Payments (any medium)" (ICICI: 9311, 9313, 7276), "Government payments/tax" (ixigo AU) |
+| `telecom` | Inside "Utility" (ICICI: MCC 4812 to 4815, 4899), "Utility & Telecom" (Axis), "Telecom" (HDFC MITC) |
+| `tolls` | "Bridge Fees, Road Fees and Tolls" (Axis), MCC 4784 (HDFC debit exclusion list; inside ICICI "Transportation") |
+| `transport` | "Transportation" (ICICI: MCC 4111, 4112, 4784, 4131, which also spans rail and tolls), parking MCC 7523 (HDFC debit list) |
+| `utilities` | "Utility" (ICICI: MCC 4899, 4900, 4901, 3887, 4897, 5416, 5417, 4812 to 4815, 4821, 4896, 4902, 3886; HDFC UPI RuPay: MCC 4900 only) |
+| `wallet_load` | "Wallet", "E-Wallet Load" (ICICI, HDFC: MCC 6540) |
+
+Notes:
+
+1. Not spend categories, so no key: EMI, cash advances, card repayments and outstanding payments, fees and charges (the engine never counts these as spend, 4.4), and international spend (a property of the transaction, not the merchant).
+2. Some issuer terms cannot be told from a merchant name, so they stay on the rule as a note only. HDFC excludes education paid through third-party apps (CRED and the like) but not education paid to the school; the phone sees the app, not the school.
+3. Each issuer's definition decides. ICICI counts telecom and government (including tax) as utility, HDFC UPI RuPay's utility is MCC 4900 only, and Amazon Pay ICICI excludes tax but not other government MCCs. "Govt related" wording with no MCC list (HDFC, Axis) is read as covering tax too.
+4. Named in a seeded card's documents but used by no seeded rule, so no key yet: ICICI "Property Management" (another card's exclusion), HDFC debit "Business Services" (a grab-bag of 64 MCCs). `apparel`, `donations`, `electronics` and `healthcare` are named by no seeded card's reward terms; they serve the phone's spend view.
+
+`telecom` was carved out of `utilities` (D85). A rule whose source names "utilities" or "utility bills" lists `utilities` only; it lists `telecom` as well only where its cited text or MCC list names telecom, mobile, recharge, DTH or broadband.
 
 ### Lounge programme, lounge, card programme
 

@@ -10,7 +10,7 @@ The SQL that loaders apply sits at the top level and is generated. The hand-edit
 
 | Top-level file (applied in this order) | Generated from | By |
 |---|---|---|
-| `0100_catalog_spend_categories.sql`, `0101_catalog_spend_categories_d85.sql`, `0110_catalog_issuers.sql` … `0140_catalog_sources.sql` | `catalog/catalog_seed.json` | `catalog/seedtool.py generate` |
+| `0100_catalog_spend_categories.sql`, `0101_catalog_spend_categories_d85.sql`, `0102_catalog_spend_categories_d86.sql`, `0110_catalog_issuers.sql` … `0140_catalog_sources.sql` | `catalog/catalog_seed.json` | `catalog/seedtool.py generate` |
 | `0200_lounges.sql` | `lounges/sources.json`, `lounges/lists/*.csv` | `lounges/build_seed.py` |
 | `0210_lounge_seed_documents.sql` | `lounges/sources.json` (each list's `url`, `document_sha256`, `retrieved_on`) | `lounges/build_seed.py` |
 | `0300_sms_senders_templates.sql` | `templates/` (`senders.json`, `library/*.json`), `templates-more/banks/` and `templates-more/cards/` (`senders.json`, `templates/*.json`) | `build.py` |
@@ -52,4 +52,4 @@ The same files reach the database through every other path, unchanged:
 1. Edit the inputs in the topic directory and run that topic's checker (see its README).
 2. `python3 db/seeds/build.py`, then `db/seeds/verify.sh`.
 3. The API applies a seed file only once. Once a database has applied a file, a change to it reaches that database only through `db/seeds/load.sh` or a new numbered file (for example `0310_...sql`). Pick a number that keeps the dependency order above.
-   - Spend categories do this already: a category in `catalog_seed.json` with `"added_by": "D85"` goes into `0101_catalog_spend_categories_d85.sql`, not `0100`. To add more later, give them a new `added_by`, add its file to `CATEGORY_FILES` in `catalog/seedtool.py` (e.g. `0102_...`), and never move a category between files. `api/internal/platform` `TestMigrateRepoSeedsReachAnAlreadySeededDatabase` proves an already-seeded database gets the `0101` rows.
+   - Spend categories do this already: a category in `catalog_seed.json` with `"added_by": "D85"` goes into `0101_catalog_spend_categories_d85.sql`, and one with `"added_by": "D86"` into `0102_catalog_spend_categories_d86.sql`, not `0100`. To add more later, give them a new `added_by`, add its file to `CATEGORY_FILES` in `catalog/seedtool.py` (e.g. `0103_...`), and never move a category between files. `api/internal/platform` `TestMigrateRepoSeedsReachAnAlreadySeededDatabase` proves an already-seeded database gets the `0101` and `0102` rows.

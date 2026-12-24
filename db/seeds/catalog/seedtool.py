@@ -53,6 +53,7 @@ QUOTA_TYPES = {"domestic_airport_lounge", "international_airport_lounge", "railw
 SQL_FILES = [
     "0100_catalog_spend_categories.sql",
     "0101_catalog_spend_categories_d85.sql",
+    "0102_catalog_spend_categories_d86.sql",
     "0110_catalog_issuers.sql",
     "0120_catalog_card_products.sql",
     "0130_catalog_lounge_programmes.sql",
@@ -67,6 +68,7 @@ SQL_FILES = [
 CATEGORY_FILES = {
     None: "0100_catalog_spend_categories.sql",
     "D85": "0101_catalog_spend_categories_d85.sql",
+    "D86": "0102_catalog_spend_categories_d86.sql",
 }
 
 SEEDS_ROOT = REPO / "db" / "seeds"  # SEEDS_DIR default (server-interfaces.md 3.2); the SQL lives here

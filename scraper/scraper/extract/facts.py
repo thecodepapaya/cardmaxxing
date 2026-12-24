@@ -14,6 +14,13 @@ lounge_listing  <programme_id>:<CODE>:<norm name>   listing             {name, l
                                                                          kind, zone, city}
 card_programme  <card_product_id>:<programme_id>    rule_series         a benefit_rule series (string)
 ==============  ==================================  ==================  =================================
+
+Spend categories (D86). A benefit_rule may only name spend_categories keys. A
+key the model puts in eligible_categories or excluded_categories that is not
+one is stripped from the value, and kept, with the document terms the model
+reports in "unmapped_categories", on ExtractedFact.unmapped_categories. Such a
+fact is never dropped and never auto-publishes: the stage records the terms in
+status_reason ("unknown_category: ...") and reconcile sends it to review.
 """
 
 from __future__ import annotations
@@ -372,13 +379,68 @@ def _entity_id(entity_type: str, raw_id: Any, value: Any, known: KnownEntities) 
             raise InvalidFact(
                 f"rule series {raw_id!r} belongs to product {prefix!r}, not {product!r}"
             )
-        unknown = sorted(
-            {*value["eligible_categories"], *value["excluded_categories"]} - known.categories
-        )
-        if unknown:
-            raise InvalidFact(f"unknown spend categories {', '.join(unknown)}")
+        # Category keys outside spend_categories are not fatal: build_fact strips
+        # them from the value and carries them as unmapped terms for review.
         return raw_id
     raise InvalidFact(f"unknown entity_type {entity_type!r}")
+
+
+UNMAPPED_LISTS = ("eligible", "excluded")
+UNMAPPED_TERM_MAX = 80
+
+
+def _strip_unknown_categories(
+    rule: dict, known: KnownEntities
+) -> tuple[dict, tuple[tuple[str, str], ...]]:
+    """Drop category keys that are not spend_categories ids from a checked rule.
+
+    The dropped keys are returned as unmapped (list, key) pairs, so the fact goes
+    to review instead of being lost (D86). The stripped rule is checked again, so
+    an approved fact can never break the snapshot."""
+    unmapped: list[tuple[str, str]] = []
+    stripped = dict(rule)
+    for lst in UNMAPPED_LISTS:
+        key = f"{lst}_categories"
+        keep = [c for c in rule[key] if c in known.categories]
+        unmapped.extend((lst, c) for c in rule[key] if c not in known.categories)
+        stripped[key] = keep
+    if not unmapped:
+        return rule, ()
+    return _rule(stripped), tuple(unmapped)
+
+
+def _reported_unmapped(raw: Any) -> tuple[tuple[str, str], ...]:
+    """The model's unmapped_categories items that are well formed; others are ignored.
+    A missing or malformed list counts as empty (older replies have none)."""
+    if not isinstance(raw, list):
+        return ()
+    out: list[tuple[str, str]] = []
+    for it in raw:
+        if not isinstance(it, dict):
+            continue
+        lst, term = it.get("list"), it.get("term")
+        if lst not in UNMAPPED_LISTS or not isinstance(term, str):
+            continue
+        term = " ".join(term.split())
+        if not term:
+            continue
+        if len(term) > UNMAPPED_TERM_MAX:
+            term = term[: UNMAPPED_TERM_MAX - 1].rstrip() + "…"
+        out.append((lst, term))
+    return tuple(out)
+
+
+def merge_unmapped(*groups: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
+    """Concatenate, dropping repeats (same list, same term ignoring case), first wins."""
+    seen: set[tuple[str, str]] = set()
+    out: list[tuple[str, str]] = []
+    for group in groups:
+        for lst, term in group:
+            k = (lst, term.casefold())
+            if k not in seen:
+                seen.add(k)
+                out.append((lst, term))
+    return tuple(out)
 
 
 def _parse_date(v: Any, what: str) -> date | None:
@@ -419,6 +481,10 @@ def build_fact(
     except json.JSONDecodeError as exc:
         raise InvalidFact("value_json is not valid JSON") from exc
     value = checker(value)
+    unmapped: tuple[tuple[str, str], ...] = ()
+    if entity_type == "benefit_rule":
+        value, unmapped = _strip_unknown_categories(value, known)
+        unmapped = merge_unmapped(unmapped, _reported_unmapped(item.get("unmapped_categories")))
     entity_id = _entity_id(entity_type, item.get("entity_id"), value, known)
 
     effective_from = _parse_date(item.get("effective_from"), "effective_from")
@@ -441,6 +507,7 @@ def build_fact(
         effective_from=effective_from,
         effective_to=effective_to,
         citation=Citation(document_sha256=document_sha256, page=page, quote=quote or ""),
+        unmapped_categories=unmapped,
     )
 
 
