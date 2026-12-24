@@ -53,21 +53,12 @@ The dev stack uses a fake model and made-up bank documents, so it needs no API k
 
 More: [dev/README.md](dev/README.md) for the local stack, [app/README.md](app/README.md) for app builds, signing and release settings.
 
-## Status
+## Install
 
-This is an early, personal project.
-
-- It is not on the Play Store.
-- It has been developed against the local dev stack and an emulator, and has not yet been tested on a physical phone.
-- No version has been released yet. APKs will appear under [GitHub Releases](https://github.com/thecodepapaya/cardmaxxing/releases) once the first one is tagged.
-- Card rules are extracted automatically and may be incomplete or wrong. Check with your bank before relying on them.
+Signed APKs are on the [Releases](https://github.com/thecodepapaya/cardmaxxing/releases) page. Card rules are extracted automatically from bank documents, so confirm with your bank before relying on them.
 
 ## Documentation
 
 - [Architecture](docs/notes/architecture.md): design and reasons
 - [Specs](docs/specs/): the contracts between the components
 - [Deployment](deploy/README.md): running your own server
-
-## License
-
-No license has been chosen yet, so no permission to reuse or redistribute the code is granted. The bundled fonts keep [their own licenses](app/app/src/main/assets/licenses/fonts/).
