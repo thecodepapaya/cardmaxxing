@@ -1,10 +1,11 @@
 name: CD
 
-# push to main -> CI (every server job) -> images on GHCR -> the VM switches to them.
-# How the VM gets them (.github/README.md "How the VM gets a new version"):
-#   default           the VM polls GHCR every 5 minutes; nothing here connects to it
-#   DEPLOY_MODE=ssh   (repository variable) the deploy job below connects over SSH
-# App-only and docs-only pushes do not start this workflow; the app is app-release.yml.
+# push to main -> CI (every server job) -> images on GHCR. The VM polls GHCR every 5 minutes
+# and switches to them; nothing here connects to it (.github/README.md "How the VM gets a
+# new version"). Only main publishes: a run by hand on another branch stops after CI.
+# Only files that end up in an image or on the VM start this workflow. Pushes to main that
+# touch only other server files (tests, tools, specs) are tested by ci.yml, whose list of
+# these paths (step "f") must match this one. The app is app-release.yml.
 on:
   push:
     branches: [main]
@@ -12,14 +13,14 @@ on:
       - "api/**"
       - "scraper/**"
       - "db/**"
-      - "docs/specs/**"
-      - "tools/**"
-      - "tests/**"
       - "deploy/**"
+      - "!deploy/README.md"
+      - "!deploy/compose.smoke.yml"
+      - "!deploy/smoke/**"
+      - "!deploy/scripts/smoke*.sh"
       - "compose.yaml"
       - "Makefile"
       - ".dockerignore"
-      - ".github/workflows/ci.yml"
       - ".github/workflows/cd.yml"
   workflow_dispatch:
 
@@ -49,7 +50,7 @@ jobs:
   images:
     needs: ci
     # Stated in full: some CI jobs are skipped by design, and a skipped job must not skip this one.
-    if: ${{ !cancelled() && needs.ci.result == 'success' }}
+    if: ${{ !cancelled() && needs.ci.result == 'success' && github.ref == 'refs/heads/main' }}
     name: Image (${{ matrix.component }})
     runs-on: ${{ vars.IMAGE_ARCH == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 30
@@ -61,17 +62,17 @@ jobs:
       matrix:
         component: [api, scraper]
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@v4.4.1
-      - uses: docker/login-action@v4.8.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        uses: docker/metadata-action@v6.2.0
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           # metadata-action lowercases the repository owner/name for us.
           images: ghcr.io/${{ github.repository }}-${{ matrix.component }}
@@ -79,7 +80,7 @@ jobs:
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha,format=short
-      - uses: docker/build-push-action@v7.4.0
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: deploy/${{ matrix.component }}.Dockerfile
@@ -107,24 +108,24 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@v4.4.1
-      - uses: docker/login-action@v4.8.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        uses: docker/metadata-action@v6.2.0
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/${{ github.repository }}-deploy
           flavor: latest=false
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha,format=short
-      - uses: docker/build-push-action@v7.4.0
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: deploy/bundle.Dockerfile
@@ -132,69 +133,15 @@ jobs:
           push: true
           provenance: false
           tags: ${{ steps.meta.outputs.tags }}
-          # Includes org.opencontainers.image.revision, which deploy.sh reads.
-          labels: ${{ steps.meta.outputs.labels }}
+          # deploy.sh reads two labels: org.opencontainers.image.revision (from meta) and the
+          # run number. A re-run keeps its number, so the VM sees that an old run's commit is
+          # old. The number restarts if this file is renamed: see .github/README.md.
+          labels: |
+            ${{ steps.meta.outputs.labels }}
+            cardmaxxing.run=${{ github.run_number }}
           build-args: |
             VCS_REF=${{ github.sha }}
             SOURCE_URL=${{ github.server_url }}/${{ github.repository }}
       - name: Say what happens next
-        env:
-          MODE: ${{ vars.DEPLOY_MODE }}
         run: |
-          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
-            how="Not main: nothing is deployed."
-          elif [ "$MODE" = "ssh" ]; then
-            how="DEPLOY_MODE=ssh: the deploy job switches the VM now."
-          else
-            how="The VM's timer picks it up within about 5 minutes (AUTO_DEPLOY=pull). Result: make status on the VM."
-          fi
-          echo "Published sha-${GITHUB_SHA::7}. $how" | tee -a "$GITHUB_STEP_SUMMARY"
-
-  # Only with the repository variable DEPLOY_MODE=ssh, so forks and new repositories skip it.
-  deploy:
-    name: Deploy over SSH
-    runs-on: ubuntu-latest
-    needs: bundle
-    if: ${{ !cancelled() && needs.bundle.result == 'success' && github.ref == 'refs/heads/main' && vars.DEPLOY_MODE == 'ssh' }}
-    timeout-minutes: 20
-    concurrency:
-      group: deploy-production
-      cancel-in-progress: false
-    permissions:
-      packages: read
-    steps:
-      - name: Check the deploy secrets
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-        run: |
-          missing=""
-          for n in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
-            [ -n "${!n}" ] || missing="$missing $n"
-          done
-          if [ -n "$missing" ]; then
-            echo "::error::DEPLOY_MODE is ssh but these secrets are not set:$missing (see .github/README.md, Secrets and variables)"
-            exit 1
-          fi
-      - name: Switch the VM to this commit (rolls back if it is not healthy)
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-          GHCR_USER: ${{ github.actor }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          install -m 700 -d ~/.ssh
-          (umask 077; printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy)
-          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          # The key's forced command on the VM is deploy/scripts/cd-ssh.sh. It reads this
-          # run's short-lived GHCR login from stdin, never from a command line.
-          printf '%s\n%s\n' "$GHCR_USER" "$GHCR_TOKEN" \
-          | ssh -i ~/.ssh/id_deploy -p "${DEPLOY_PORT:-22}" -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
-              -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 \
-              "$DEPLOY_USER@$DEPLOY_HOST" "deploy sha-${GITHUB_SHA::7}"
+          echo "Published sha-${GITHUB_SHA::7}. The VM's timer picks it up within about 5 minutes (AUTO_DEPLOY=pull). Result: make status on the VM." | tee -a "$GITHUB_STEP_SUMMARY"

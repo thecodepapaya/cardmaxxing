@@ -3,85 +3,145 @@
 # Run on the VM from the deploy directory.
 #
 #   deploy.sh auto        deploy the newest commit CD published for IMAGE_REPO (deploy/.env),
-#                         unless it was already tried. The cardmaxxing-deploy timer runs this.
+#                         unless it was already tried or is older than one already seen.
+#                         The cardmaxxing-deploy timer runs this.
 #   deploy.sh pull TAG    deploy one published commit, e.g. sha-abc1234 (also how to go back
 #                         to an older one)
 #   deploy.sh local       use the cardmaxxing-*:latest images already built here (`make up`)
 #   deploy.sh rollback    go back to cardmaxxing-*:previous
 #
-# `pull` and `auto` fetch ghcr.io/IMAGE_REPO-{api,scraper,deploy}:TAG, unpack the Compose
-# files and scripts from the `deploy` image over this directory, retag the other two as
-# cardmaxxing-{api,scraper}:latest and run `up --wait`. deploy/.env, secrets, backups and
-# state are never touched. If the api is not healthy within DEPLOY_WAIT (default 180 s),
-# the previous images and files are put back and the script exits 1. Migrations only move
-# forward, so old images must tolerate a newer schema (migrations are additive by convention).
+# `pull` and `auto` first prepare everything while the old version keeps running: fetch
+# ghcr.io/IMAGE_REPO-{api,scraper,deploy}:TAG, unpack the Compose files and scripts to a
+# staging directory, check them, and dump the database (backup.sh predeploy). If any of that
+# fails, nothing has changed; `auto` tries again at the next ticks, DEPLOY_MAX_TRIES (12) times
+# in all, unless trying again cannot help. Then they switch: files and images are replaced and
+# `up --wait` runs. If the api is not healthy within DEPLOY_WAIT (default 180 s), the last
+# version that was healthy is put back and the script exits 1; that commit is not retried.
+# deploy/.env, secrets, backups and state are never touched. Migrations only move forward, so
+# old images must tolerate a newer schema (migrations are additive by convention).
 #
-# One deploy at a time (deploy/state/deploy.lock). The outcome is in deploy/state/deploy.status.
+# One deploy at a time (deploy/state/deploy.lock), and never together with the nightly run
+# (nightly.lock is held too). The outcome is in deploy/state/deploy.status.
+# Env: DEPLOY_WAIT, DEPLOY_MAX_TRIES, DEPLOY_MIN_FREE_MB (1024), DEPLOY_SKIP_BACKUP=1,
+# DEPLOY_LOCK_WAIT (seconds to wait for another deploy, default 0).
 set -euo pipefail
 export LOG_TAG=deploy
 . "$(dirname "$0")/lib.sh"
 load_env
 WAIT="${DEPLOY_WAIT:-180}"
+MAX_TRIES="${DEPLOY_MAX_TRIES:-12}"
 COMPONENTS="api scraper"
 REGISTRY="${IMAGE_REGISTRY:-ghcr.io}"
 STATE_DIR="${STATE_DIR:-$DEPLOY/state}"
 STATUS="$STATE_DIR/deploy.status"
 FILES_PREV="$STATE_DIR/files.previous.tgz"
+SUPERSEDED="$STATE_DIR/superseded-images" # ids that lost a cardmaxxing-* tag, to delete
+STAGE="$STATE_DIR/files.new"
+UNPACK_LABEL=cardmaxxing.unpack
+CID=""
+MODE=hand
 # Keep in step with deploy/bundle.Dockerfile.dockerignore.
 BUNDLE_FILES="compose.yaml Makefile deploy/docker-compose.yml deploy/.env.example deploy/README.md deploy/scripts deploy/systemd"
 
-up() { compose up -d --no-build --remove-orphans --wait --wait-timeout "$WAIT" db api; }
+clear_stage() { rm -rf "${STATE_DIR:?}/files.new"; }
 
-image_id() { docker image inspect -f '{{.Id}}' "$1" 2>/dev/null || true; }
-
-retag() { # retag FROM_SUFFIX TO_SUFFIX
-  for c in $COMPONENTS; do
-    if docker image inspect "cardmaxxing-$c:$1" >/dev/null 2>&1; then
-      docker tag "cardmaxxing-$c:$1" "cardmaxxing-$c:$2"
-    fi
-  done
+on_exit() {
+  if [ -n "$CID" ]; then docker rm -f "$CID" >/dev/null 2>&1 || true; fi
+  clear_stage
+  release_lock
 }
 
-save_previous() {
+# ---- deploy.status ----
+#   tag, result, at   the last version tried: pending (preparing, or to be tried again),
+#                     deploying (switching), ok, failed, rolled_back_by_hand
+#   why, tries        what stopped it, and how many times `auto` has started it
+#   auto_tag/_run     the newest commit seen as deploy:latest and its CD run number
+#   healthy           image ids of the last version that was healthy: the only one worth
+#                     keeping as :previous
+load_status() {
+  S_tag="$(status_get "$STATUS" tag || true)"
+  S_result="$(status_get "$STATUS" result || true)"
+  S_at="$(status_get "$STATUS" at || true)"
+  S_why="$(status_get "$STATUS" why || true)"
+  S_tries="$(status_get "$STATUS" tries || true)"
+  S_auto_tag="$(status_get "$STATUS" auto_tag || true)"
+  S_auto_run="$(status_get "$STATUS" auto_run || true)"
+  S_healthy="$(status_get "$STATUS" healthy || true)"
+  S_tries="${S_tries:-0}" S_auto_run="${S_auto_run:-0}"
+}
+
+save_status() {
+  write_status "$STATUS" "tag=$S_tag" "result=$S_result" "at=$S_at" "why=$S_why" "tries=$S_tries" \
+    "auto_tag=$S_auto_tag" "auto_run=$S_auto_run" "healthy=$S_healthy"
+}
+
+record() { # record RESULT [WHY]
+  S_result="$1"; S_why="${2:-}"; S_at="$(ts)"
+  save_status
+}
+
+# ---- images ----
+image_id() { docker image inspect -f '{{.Id}}' "$1" 2>/dev/null || true; }
+image_ids() { printf '%s,%s\n' "$(image_id "cardmaxxing-api:$1")" "$(image_id "cardmaxxing-scraper:$1")"; }
+
+up() { compose up -d --no-build --remove-orphans --wait --wait-timeout "$WAIT" db api; }
+
+known_good() { # was the version :latest names now ever healthy?
+  if [ -n "$S_healthy" ]; then [ "$S_healthy" = "$(image_ids latest)" ]; return; fi
+  # No record: a status file from an older deploy.sh, or none yet (`make up`).
+  case "$S_result" in ok | rolled_back_by_hand) return 0 ;; esac
+  [ "$(docker inspect -f '{{.State.Health.Status}} {{.Image}}' "$(compose ps -q api 2>/dev/null | head -n 1)" 2>/dev/null)" = "healthy $(image_id cardmaxxing-api:latest)" ]
+}
+
+save_previous() { # save_previous [files]: keep the current version for a rollback, unless it never worked
+  local c
+  if [ "$(image_ids latest)" = "," ]; then return 0; fi
+  if ! known_good; then log "the current images were never healthy: keeping the older :previous"; return 0; fi
+  mkdir -p "$STATE_DIR"
   for c in $COMPONENTS; do
     if docker image inspect "cardmaxxing-$c:latest" >/dev/null 2>&1; then
+      image_id "cardmaxxing-$c:previous" >>"$SUPERSEDED"
       docker tag "cardmaxxing-$c:latest" "cardmaxxing-$c:previous"
       log "saved cardmaxxing-$c:previous ($(image_id "cardmaxxing-$c:latest" | cut -c8-19))"
     fi
   done
+  if [ "${1:-}" = files ]; then save_files; else rm -f "$FILES_PREV"; fi
 }
 
-save_files() {
-  local f list=()
-  for f in $BUNDLE_FILES; do if [ -e "$ROOT/$f" ]; then list+=("$f"); fi; done
-  tar -czf "$FILES_PREV" -C "$ROOT" "${list[@]}"
+set_latest() { # set_latest PREFIX SUFFIX: cardmaxxing-C:latest = <PREFIX>C:<SUFFIX>
+  local c
+  for c in $COMPONENTS; do
+    image_id "cardmaxxing-$c:latest" >>"$SUPERSEDED"
+    docker tag "$1$c:$2" "cardmaxxing-$c:latest"
+  done
 }
 
-restore_files() {
-  if [ -f "$FILES_PREV" ]; then tar -xzf "$FILES_PREV" -C "$ROOT"; fi
+rm_if_untagged() { # never forced: an image in use stays
+  if [ "$(docker image inspect -f '{{len .RepoTags}}' "$1" 2>/dev/null)" = 0 ]; then docker image rm "$1" >/dev/null 2>&1 || true; fi
 }
 
-record() { # record TAG RESULT
-  write_status "$STATUS" "tag=$1" "result=$2" "at=$(ts)" "auto_tag=${AUTO_TAG:-$(status_get "$STATUS" auto_tag || true)}"
+clean_superseded() {
+  local id
+  [ -f "$SUPERSEDED" ] || return 0
+  sort -u "$SUPERSEDED" | while read -r id; do if [ -n "$id" ]; then rm_if_untagged "$id"; fi; done
+  rm -f "$SUPERSEDED"
 }
 
-switch_and_wait() {
-  if up; then
-    log "deploy OK: api healthy"
-    compose ps
-    return 0
-  fi
-  err "the stack did not become healthy within ${WAIT}s"
-  compose logs --tail 50 api >&2 || true
-  if ! docker image inspect cardmaxxing-api:previous >/dev/null 2>&1; then
-    err "nothing to roll back to (first deploy): fix the cause above, then deploy again"
-    return 1
-  fi
-  err "rolling back"
-  retag previous latest
-  restore_files
-  if up; then err "rolled back to the previous images; stack healthy"; else err "rollback ALSO failed; check 'docker compose logs api'"; fi
-  return 1
+# Delete this repo's superseded images, so they do not fill the disk: sha-* tags that are not
+# the current version, and images that lost their last tag. Touches nothing else.
+clean_images() {
+  local c ref id
+  for c in $COMPONENTS deploy; do
+    docker image ls --filter "reference=$REGISTRY/$REPO-$c" --format '{{.Repository}}:{{.Tag}} {{.ID}}' | while read -r ref id; do
+      case "$ref" in
+        *:latest) continue ;;
+        *'<none>') rm_if_untagged "$id"; continue ;;
+      esac
+      if [ "$c" != deploy ] && [ "$(image_id "$ref")" = "$(image_id "cardmaxxing-$c:latest")" ]; then continue; fi
+      docker image rm "$ref" >/dev/null 2>&1 || true
+    done
+  done
+  clean_superseded
 }
 
 need_repo() {
@@ -89,16 +149,71 @@ need_repo() {
   REPO="$(printf '%s' "$IMAGE_REPO" | tr '[:upper:]' '[:lower:]')"
 }
 
-pull_image() { # pull_image COMPONENT TAG
-  # PULL_DOCKER_CONFIG: a throwaway login from cd-ssh.sh; else the user's own `docker login`.
-  docker ${PULL_DOCKER_CONFIG:+--config "$PULL_DOCKER_CONFIG"} pull -q "$REGISTRY/$REPO-$1:$2" >/dev/null && return 0
-  # A stale `docker login ghcr.io` on the VM is refused even for public packages: retry without it.
+pull_ref() { # pull_ref IMAGE: without a login first (the packages are public), then with the user's own
+  local out
   mkdir -p "$STATE_DIR/anonymous-docker"
-  docker --config "$STATE_DIR/anonymous-docker" pull -q "$REGISTRY/$REPO-$1:$2" >/dev/null 2>&1 && return 0
-  err "cannot pull $REGISTRY/$REPO-$1:$2 (not published yet? package private: make it public or docker login ghcr.io? built for another CPU: IMAGE_ARCH, see .github/README.md)"
+  docker --config "$STATE_DIR/anonymous-docker" pull -q "$1" >/dev/null 2>&1 && return 0
+  out="$(docker pull -q "$1" 2>&1)" && return 0
+  err "cannot pull $1: $(printf '%s\n' "$out" | tail -n 1)"
   return 1
 }
 
+pull_image() { # pull_image COMPONENT TAG
+  pull_ref "$REGISTRY/$REPO-$1:$2" && return 0
+  err "(not published yet? package private: make it public or docker login $REGISTRY? built for another CPU: IMAGE_ARCH, see .github/README.md)"
+  return 1
+}
+
+read_newest() { # NEW_TAG, NEW_RUN: the commit deploy:latest names and the CD run that built it
+  local ref="$REGISTRY/$REPO-deploy:latest" rev
+  pull_image deploy latest || return 1
+  rev="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$ref")"
+  NEW_TAG="sha-${rev:0:7}"
+  NEW_RUN="$(docker image inspect -f '{{index .Config.Labels "cardmaxxing.run"}}' "$ref")"
+  case "$NEW_RUN" in '' | *[!0-9]*) NEW_RUN=0 ;; esac # published before runs were labelled
+}
+
+note_newest() { # remember it as seen, so `auto` leaves it alone from now on
+  if [ "$NEW_RUN" -ge "$S_auto_run" ]; then S_auto_tag="$NEW_TAG"; S_auto_run="$NEW_RUN"; fi
+}
+
+# ---- files ----
+save_files() {
+  local f list=()
+  for f in $BUNDLE_FILES; do if [ -e "$ROOT/$f" ]; then list+=("$f"); fi; done
+  tar -czf "$FILES_PREV.tmp" -C "$ROOT" "${list[@]}" && mv -f "$FILES_PREV.tmp" "$FILES_PREV"
+}
+
+swap_files() { # move the files in $STAGE into place, each by an atomic rename
+  local f new
+  new="$(cd "$STAGE" && find . -type f | sed 's#^\./##')"
+  printf '%s\n' "$new" | while IFS= read -r f; do
+    mkdir -p "$(dirname "$ROOT/$f")" && mv -f "$STAGE/$f" "$ROOT/$f" || exit 1
+  done || return 1
+  # Scripts and units that version does not have.
+  (cd "$ROOT" && find deploy/scripts deploy/systemd -type f) | while IFS= read -r f; do
+    printf '%s\n' "$new" | grep -qxF "$f" || rm -f "${ROOT:?}/${f:?}"
+  done
+}
+
+restore_files() {
+  [ -f "$FILES_PREV" ] || return 0
+  clear_stage && mkdir -p "$STAGE" && tar -xzf "$FILES_PREV" -C "$STAGE" && swap_files
+}
+
+unpack() { # unpack TAG into $STAGE
+  local left
+  left="$(docker ps -aq --filter "label=$UNPACK_LABEL")" # from a deploy that was killed here
+  # shellcheck disable=SC2086
+  if [ -n "$left" ]; then docker rm -f $left >/dev/null 2>&1 || true; fi
+  clear_stage && mkdir -p "$STAGE" || return 1
+  CID="$(docker create --label "$UNPACK_LABEL=1" "$REGISTRY/$REPO-deploy:$1" none)" || return 1
+  docker cp "$CID:/bundle/." - | tar -xf - --no-same-owner -C "$STAGE" || return 1
+  docker rm "$CID" >/dev/null && CID=""
+  [ -f "$STAGE/compose.yaml" ] && [ -f "$STAGE/deploy/docker-compose.yml" ] && [ -x "$STAGE/deploy/scripts/deploy.sh" ]
+}
+
+# ---- checks before the switch ----
 refuse_published_password() { # this repo's old default is in its public history
   local f
   f="$(deploy_path "${SECRETS_DIR:-./secrets}")/review_password"
@@ -119,88 +234,184 @@ preflight() {
   refuse_published_password
 }
 
-# Drop this repo's superseded images, so sha-* tags do not fill the disk. Touches nothing else.
-clean_old() { # clean_old TAG OLD_PREVIOUS_ID...
-  local tag="$1" ref id c; shift
-  for c in $COMPONENTS deploy; do
-    docker image ls --filter "reference=$REGISTRY/$REPO-$c" --format '{{.Repository}}:{{.Tag}}' | while IFS= read -r ref; do
-      case "$ref" in *":$tag" | *:latest | *'<none>') continue ;; esac
-      docker image rm "$ref" >/dev/null 2>&1 || true
-    done
-  done
-  for id in "$@"; do
-    for c in $COMPONENTS; do
-      if [ "$id" = "$(image_id "cardmaxxing-$c:latest")" ] || [ "$id" = "$(image_id "cardmaxxing-$c:previous")" ]; then continue 2; fi
-    done
-    docker image rm -f "$id" >/dev/null 2>&1 || true
+enough_space() {
+  local need="${DEPLOY_MIN_FREE_MB:-1024}" p free
+  for p in "$ROOT" "$(docker info -f '{{.DockerRootDir}}' 2>/dev/null)"; do
+    free="$(free_mb "$p")"
+    if [ -n "$free" ] && [ "$free" -lt "$need" ]; then err "only $free MB free on the disk of $p, want $need MB (DEPLOY_MIN_FREE_MB)"; return 1; fi
   done
 }
 
-deploy_tag() { # deploy_tag TAG
-  local tag="$1" c cid changed=0 old=()
-  preflight
-  for c in $COMPONENTS deploy; do pull_image "$c" "$tag" || exit 1; done
-  for c in $COMPONENTS; do
-    [ "$(image_id "$REGISTRY/$REPO-$c:$tag")" = "$(image_id "cardmaxxing-$c:latest")" ] || changed=1
-  done
-  record "$tag" deploying
-  # Deploying what already runs must not overwrite :previous with the same images.
-  if [ "$changed" = 1 ]; then
-    for c in $COMPONENTS; do old+=("$(image_id "cardmaxxing-$c:previous")"); done
-    save_previous
-    save_files
+new_images() { # the images the new Compose files name, other than ours; fails if the files are invalid
+  local out
+  cp "$ENV_FILE" "$STAGE/deploy/.env" || return 1
+  out="$(cd "$STAGE" && docker compose config --images)" || return 1
+  rm -f "$STAGE/deploy/.env"
+  printf '%s\n' "$out" | grep -v '^cardmaxxing-' || true
+}
+
+db_query() { compose exec -T db psql -U "${POSTGRES_USER:-app}" -d "${POSTGRES_DB:-catalog}" -tAqc "$1" </dev/null; }
+
+db_ready() { # is there a database to protect? Starts db if it is stopped. 0 yes, 1 no, 2 cannot tell
+  local n
+  docker volume inspect "${COMPOSE_PROJECT_NAME:-cardmaxxing}_pgdata" >/dev/null 2>&1 || return 1
+  if [ -z "$(compose ps -q --status running db 2>/dev/null)" ]; then
+    compose up -d --no-build --wait --wait-timeout "$WAIT" db || return 2
   fi
-  cid="$(docker create "$REGISTRY/$REPO-deploy:$tag" none)"
-  # tar replaces files rather than writing into them, so this running script is safe.
-  docker cp "$cid:/bundle/." - | tar -xf - --no-same-owner -C "$ROOT"
-  docker rm "$cid" >/dev/null
-  for c in $COMPONENTS; do docker tag "$REGISTRY/$REPO-$c:$tag" "cardmaxxing-$c:latest"; done
-  log "switching to $REGISTRY/$REPO-*:$tag"
-  if switch_and_wait; then
-    record "$tag" ok
-    for c in ${old[@]+"${old[@]}"}; do [ -z "$c" ] || clean_old "$tag" "$c"; done
-    clean_old "$tag"
+  n="$(db_query "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")" || return 2
+  [ "$n" -gt 0 ] || return 1 # a first deploy that failed before the migrations
+}
+
+same_postgres_major() { # same_postgres_major IMAGES: a new major needs the data moved by hand
+  local new old
+  new="$(printf '%s\n' "$1" | sed -n 's#^\(.*/\)\{0,1\}postgres:\([0-9]*\).*#\2#p' | head -n 1)"
+  old="$(db_query 'SHOW server_version_num')" || return 0
+  if [ -z "$new" ] || [ "$new" = "$((old / 10000))" ]; then return 0; fi
+  err "this version needs Postgres $new and the data is Postgres $((old / 10000)): follow deploy/README.md, Postgres major upgrade"
+  return 1
+}
+
+give_up() { # give_up again|final WHY: stop before the switch; the old version was not touched
+  err "not deployed ($2); the running version was left as it is"
+  if [ "$MODE" = auto ]; then
+    if [ "$1" = again ] && [ "$S_tries" -lt "$MAX_TRIES" ]; then
+      log "try $S_tries of $MAX_TRIES; the next timer run tries again"
+      record pending "$2"
+      exit 1
+    fi
+    record failed "$2"
+    log "$S_tag is not tried again. Fix the cause, then: deploy/scripts/deploy.sh pull $S_tag"
+  fi
+  clean_images
+  exit 1
+}
+
+# ---- the switch ----
+switch_and_wait() {
+  if up; then
+    S_healthy="$(image_ids latest)"
+    log "deploy OK: api healthy"
+    compose ps
+    return 0
+  fi
+  err "the stack did not become healthy within ${WAIT}s"
+  compose logs --tail 50 api >&2 || true
+  if ! docker image inspect cardmaxxing-api:previous cardmaxxing-scraper:previous >/dev/null 2>&1; then
+    err "nothing to roll back to (first deploy): fix the cause above, then deploy again"
+    return 1
+  fi
+  err "rolling back"
+  set_latest cardmaxxing- previous
+  restore_files || err "could not put the previous Compose files back ($FILES_PREV)"
+  if up; then
+    S_healthy="$(image_ids latest)"
+    err "rolled back to the previous images; stack healthy"
   else
-    record "$tag" failed
+    err "rollback ALSO failed; check 'docker compose logs api'"
+  fi
+  return 1
+}
+
+deploy_tag() { # deploy_tag TAG
+  local tag="$1" c images img db=0
+  preflight
+  if [ "$MODE" = auto ]; then
+    S_tag="$tag"
+    if [ "$S_tries" -ge "$MAX_TRIES" ]; then give_up final "interrupted $S_tries times"; fi
+    S_tries=$((S_tries + 1))
+    record pending "$S_why"
+  fi
+  enough_space || give_up again "disk space"
+  for c in $COMPONENTS deploy; do pull_image "$c" "$tag" || give_up again "pull"; done
+  unpack "$tag" || give_up final "unpack"
+  images="$(new_images)" || give_up final "invalid Compose files or deploy/.env"
+  db_ready || db=$?
+  if [ "$db" = 0 ]; then same_postgres_major "$images" || give_up final "Postgres major upgrade"; fi
+  for img in $images; do
+    docker image inspect "$img" >/dev/null 2>&1 || pull_ref "$img" || give_up again "pull"
+  done
+  if [ "${DEPLOY_SKIP_BACKUP:-}" = 1 ]; then
+    log "DEPLOY_SKIP_BACKUP=1: no backup before this deploy"
+  elif [ "$db" = 2 ]; then
+    err "the database does not answer, so it cannot be backed up (by hand, DEPLOY_SKIP_BACKUP=1 goes on without)"
+    give_up again "backup"
+  elif [ "$db" = 0 ]; then
+    "$DEPLOY/scripts/backup.sh" predeploy || give_up again "backup"
+  fi
+
+  # Deploying what already runs must not overwrite :previous with the same images.
+  if [ "$(image_id "$REGISTRY/$REPO-api:$tag"),$(image_id "$REGISTRY/$REPO-scraper:$tag")" != "$(image_ids latest)" ]; then save_previous files; fi
+  S_tag="$tag"
+  record deploying
+  log "switching to $REGISTRY/$REPO-*:$tag"
+  swap_files || err "could not replace every file"
+  set_latest "$REGISTRY/$REPO-" "$tag"
+  if switch_and_wait; then
+    S_tries=0
+    record ok
+    clean_images
+  else
+    record failed "not healthy"
+    clean_images
     exit 1
   fi
 }
 
-nightly_running() { # the scraper run must not lose its database to a Compose change
-  if (acquire_lock nightly && release_lock); then return 1; else return 0; fi
-}
-
 lock() {
   mkdir -p "$STATE_DIR"
-  acquire_lock deploy || { err "another deploy is running"; exit 75; }
-  trap release_lock EXIT
+  if ! wait_lock deploy "${DEPLOY_LOCK_WAIT:-0}"; then
+    if [ "$MODE" = auto ] && [ -z "${DEPLOY_LOCK_WAIT:-}" ]; then log "another deploy is running"; exit 0; fi
+    err "another deploy is running"; exit 75
+  fi
+  trap on_exit EXIT
+  load_status
+}
+
+lock_nightly() { # the scraper run must not lose its database to a Compose change, nor start during one
+  acquire_lock nightly && return 0
+  err "the nightly run is active. Wait for it, or stop it: sudo systemctl stop cardmaxxing-nightly"
+  exit 75
 }
 
 case "${1:-}" in
   auto)
+    MODE=auto
     need_repo
     lock
-    pull_image deploy latest || exit 1
-    rev="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$REGISTRY/$REPO-deploy:latest")"
-    tag="sha-${rev:0:7}"
-    # A commit is tried once: a failed one is not retried until a newer one is published,
-    # and `rollback` or `pull <older>` stays in force. An interrupted deploy is resumed.
-    if [ "$(status_get "$STATUS" result || true)" != deploying ]; then
-      for seen in "$(status_get "$STATUS" tag || true)" "$(status_get "$STATUS" auto_tag || true)"; do
-        if [ "$seen" = "$tag" ]; then
-          if [ -t 1 ]; then log "$tag was already deployed or tried; to force: deploy/scripts/deploy.sh pull $tag"; fi
-          exit 0
-        fi
-      done
+    read_newest || exit 1
+    say() { if [ -t 1 ]; then log "$*"; fi; } # the timer runs this every 5 minutes: be quiet there
+    target=""
+    if [ "$NEW_RUN" -lt "$S_auto_run" ]; then
+      # Someone re-ran an old CD run, which published its commit as deploy:latest again.
+      say "$NEW_TAG (CD run $NEW_RUN) is older than $S_auto_tag (run $S_auto_run): not deployed; to go back to it: deploy/scripts/deploy.sh pull $NEW_TAG"
+    elif [ "$NEW_TAG" = "$S_auto_tag" ] || [ "$NEW_TAG" = "$S_tag" ]; then
+      # A commit is tried once: `rollback`, `pull <older>` and a failure stay in force until a
+      # newer one is published.
+      say "$NEW_TAG was already deployed or tried; to force: deploy/scripts/deploy.sh pull $NEW_TAG"
+      if [ "$NEW_RUN" != "$S_auto_run" ] || [ "$NEW_TAG" != "$S_auto_tag" ]; then
+        note_newest
+        if [ -f "$STATUS" ]; then save_status; fi
+      fi
+    else
+      target="$NEW_TAG"
     fi
-    if nightly_running; then log "$tag is waiting for the nightly run to finish"; exit 0; fi
-    AUTO_TAG="$tag"
-    deploy_tag "$tag"
+    if [ -n "$target" ]; then
+      S_tries=0 S_why=""
+    else # finish what was interrupted or is to be tried again
+      case "$S_result:$S_tag" in pending:sha-* | deploying:sha-*) target="$S_tag" ;; *) exit 0 ;; esac
+    fi
+    if ! acquire_lock nightly; then log "$target is waiting for the nightly run to finish"; exit 0; fi
+    if [ "$target" = "$NEW_TAG" ]; then note_newest; fi
+    deploy_tag "$target"
     ;;
   pull)
     need_repo
-    tag="${2:?tag, e.g. sha-abc1234}"
+    tag="${2:-}"
+    [[ "$tag" =~ ^sha-[0-9a-f]{7,40}$ ]] || { err "give a tag like sha-abc1234"; exit 2; }
     lock
+    lock_nightly
+    S_tries=0
+    if read_newest; then note_newest; else err "cannot see the newest commit; the timer may replace $tag with it"; fi
     deploy_tag "$tag"
     ;;
   local)
@@ -208,23 +419,32 @@ case "${1:-}" in
     # building: `make up` does save-previous, build, then this.
     refuse_published_password
     lock
-    switch_and_wait
+    lock_nightly
+    S_tag=local
+    record deploying
+    if switch_and_wait; then record ok; else record failed "not healthy"; exit 1; fi
+    clean_superseded
     ;;
   save-previous)
-    save_previous
+    load_status
     # Files in a source checkout are the user's: `make up` never rolls them back.
-    rm -f "$FILES_PREV"
+    save_previous
     ;;
   rollback)
     lock
+    lock_nightly
     for c in $COMPONENTS; do docker image inspect "cardmaxxing-$c:previous" >/dev/null 2>&1 || { err "no cardmaxxing-$c:previous image"; exit 1; }; done
-    retag previous latest
+    if [ -f "$FILES_PREV" ]; then
+      same_postgres_major "$(tar -xOzf "$FILES_PREV" deploy/docker-compose.yml | sed -n 's/^ *image: //p')" || exit 1
+    fi
+    set_latest cardmaxxing- previous
     restore_files
     log "rolled images back to :previous"
-    up
-    if [ -f "$STATUS" ]; then record "$(status_get "$STATUS" tag)" rolled_back_by_hand; fi
+    if ! up; then record failed "rollback by hand not healthy"; err "not healthy; check 'docker compose logs api'"; exit 1; fi
+    S_healthy="$(image_ids latest)"
+    record rolled_back_by_hand
     log "rollback OK"
     compose ps
     ;;
-  *) sed -n '2,22p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,27p' "$0" >&2; exit 2 ;;
 esac

@@ -42,7 +42,7 @@ s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()
 }
 
 DC=(docker compose -p "$PROJECT" -f deploy/docker-compose.yml -f deploy/compose.smoke.yml --env-file "$ENV_FILE")
-export COMPOSE_CMD="${DC[*]}"
+export COMPOSE_CMD="${DC[*]}" COMPOSE_PROJECT_NAME="$PROJECT"
 export STATE_DIR="$WORK/state" BACKUP_DIR="$WORK/backups" SECRETS_DIR="$WORK/secrets" ENV_FILE
 
 cleanup() {

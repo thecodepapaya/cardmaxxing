@@ -81,15 +81,16 @@ Gradle uses the tools installed on the machine (D89); the versions are an agent'
 
 ### Cross-component checks
 
+- A migration with `DROP` or `RENAME` needs a `-- destructive-ok: <why>` comment (`.github/check-migrations.sh`, run in CI).
 - Contract checker: `cd tools/spec-check && go run .`. With `SPEC_CHECK_DATABASE_URL` (or `-db URL`) it also applies migrations and seeds to a scratch schema.
 - Tool tests: `go test ./...` in `tools/spec-check` and `tools/fake-openrouter`.
 - End-to-end (scraper → Postgres → API, fake model, synthetic documents): `tests/e2e/run.sh` (needs Docker, Go, uv; `--keep` leaves it running).
 - Compose smoke test of the production stack (NPM stand-in, test secrets, hardening, nightly lock, backup and restore), removed afterwards: `make smoke`.
-- Workflows: `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest`; deploy scripts: the same image with `--entrypoint shellcheck ... -x -S warning deploy/scripts/*.sh`.
+- Workflows: `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest`; deploy scripts: the same image with `--entrypoint shellcheck ... -x -S warning deploy/scripts/*.sh .github/*.sh`.
 
 ### Production deploy (`compose.yaml`, `deploy/`)
 
-- One target, production; no staging. A push to `main` that touches server files runs CD, which publishes `ghcr.io/thecodepapaya/cardmaxxing-{api,scraper,deploy}` (arm64). The VM needs no checkout (`-deploy` carries the Compose files and scripts) and pulls: with its timer on, `deploy.sh auto` runs every 5 minutes, checks health and rolls back. `make deploy` runs it now; `make smoke-deploy` tests that path locally.
+- One target, production; no staging. A push to `main` that changes what the VM runs (api, scraper, db, deploy) runs CD; tests, tools and specs alone run only CI, which publishes `ghcr.io/thecodepapaya/cardmaxxing-{api,scraper,deploy}` (arm64). The VM needs no checkout (`-deploy` carries the Compose files and scripts) and pulls: with its timer on, `deploy.sh auto` runs every 5 minutes, dumps the database, checks health and rolls back to the last healthy version; a Postgres major needs the steps in deploy/README.md. `make deploy` runs it now; `make smoke-deploy` tests that path locally.
 - Entry point: `compose.yaml` at the root includes `deploy/docker-compose.yml` with `deploy/.env`; plain `docker compose ...` from the root acts on production. Runbook, NPM/Cloudflare settings and checklist: [deploy/README.md](deploy/README.md).
 - `make secrets` (files in `deploy/secrets/`), `make up` (build, start, roll back if unhealthy), `make status`, `make logs`, `make backup`, `make restore-verify`, `make rollback`, `make down`. `make compose-config` validates (needs `deploy/.env` and the secret files).
 - No Caddy: TLS and ports 80/443 belong to the VM's existing Nginx Proxy Manager behind Cloudflare; the api joins NPM's Docker network (`NPM_NETWORK`) and publishes no host port.

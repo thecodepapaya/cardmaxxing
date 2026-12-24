@@ -2,12 +2,15 @@
 
 ## Workflows
 
-- `workflows/ci.yml`: on push and pull request. On `main` it runs only the `android` job; the server jobs run in CD, all of them, so a fix never ships beside code an earlier failed run left untested. Elsewhere, path-filtered jobs: `go` (build, vet, test with a Postgres service), `lint` (`golangci-lint` v2 with the default linters on `api`, `tools/spec-check` and `tools/fake-openrouter`; runs when `api/` or `tools/` change), `python` (uv sync, ruff, pytest; tests start their own Postgres via docker), `android` (JDK 25, the version in `app/gradle/gradle-daemon-jvm.properties`; SDK, `test lint assembleDebug`, debug APK artifact), `contracts` (`tools/spec-check` against a clean Postgres), `tools` (matrix over `tools/spec-check` and `tools/fake-openrouter`: `go vet`, `go test -race`), `seeds` (`db/seeds/tests` unit tests, `build.py --check`, then `db/seeds/verify.sh`, which starts its own Postgres container and loads the seeds twice), and `e2e` (`tests/e2e/run.sh` with Go and uv; it starts its own Postgres container; runs after `go` and `python` and is skipped only if one of them failed). `dev/` changes run only the `android` job, whose `LocalStackContractTest` checks that the app's local API port, app token and catalog key match `dev/compose.yaml`; no CI job starts the dev stack. `tools/` and `tests/` changes run `tools` and `e2e`; `db/seeds/` changes run `seeds`. `deploy/`, `compose.yaml`, `Makefile` and `.dockerignore` changes run `deploy` (shellcheck, then `deploy/scripts/smoke-deploy.sh`: publish to a throwaway registry, deploy, a broken release that must roll back, the SSH entry point). Changes under `db/` or `docs/specs/` run every job.
-- `workflows/cd.yml`: on every push to `main` that touches server files (`api`, `scraper`, `db`, `docs/specs`, `tools`, `tests`, `deploy`, the Compose files or the workflows), and by hand. Runs every server job of `ci.yml`, then publishes three images: `ghcr.io/<owner>/<repo>-api`, `-scraper` and `-deploy` (the Compose files and scripts of that commit). See [How the VM gets a new version](#how-the-vm-gets-a-new-version).
-- `workflows/app-release.yml`: on a `v*` tag, or by hand with a tag name. Builds the signed release app and publishes a GitHub release with one APK per CPU type, the universal APK, the AAB and `SHA256SUMS`. Fails at the first step, naming what is missing, if a secret or variable is not set. Android installs an update only if `versionCode` in `app/app/build.gradle.kts` went up, so raise it, and set `versionName` to the tag without its `v` (the workflow checks that), before tagging.
+- `workflows/ci.yml`: on push and pull request. On `main`, a push that starts CD runs only the `android` job here; the server jobs run in CD, all of them, so a fix never ships beside code an earlier failed run left untested. Everything else runs path-filtered jobs: `go` (build, vet, test with a Postgres service), `lint` (`golangci-lint` v2 with the default linters on `api`, `tools/spec-check` and `tools/fake-openrouter`; runs when `api/` or `tools/` change), `python` (uv sync, ruff, pytest; tests start their own Postgres via docker), `android` (JDK 25, the version in `app/gradle/gradle-daemon-jvm.properties`; SDK, `test lint assembleDebug`, debug APK artifact), `contracts` (`check-migrations.sh`, then `tools/spec-check` against a clean Postgres), `tools` (matrix over `tools/spec-check` and `tools/fake-openrouter`: `go vet`, `go test -race`), `seeds` (`db/seeds/tests` unit tests, `build.py --check`, then `db/seeds/verify.sh`, which starts its own Postgres container and loads the seeds twice), and `e2e` (`tests/e2e/run.sh` with Go and uv; it starts its own Postgres container; runs after `go` and `python` and is skipped only if one of them failed). `dev/` changes run only the `android` job, whose `LocalStackContractTest` checks that the app's local API port, app token and catalog key match `dev/compose.yaml`; no CI job starts the dev stack. `tools/` and `tests/` changes run `tools` and `e2e`; `db/seeds/` changes run `seeds`. `deploy/`, `compose.yaml`, `Makefile` and `.dockerignore` changes run `deploy` (shellcheck, then `deploy/scripts/smoke-deploy.sh`: publish to a throwaway registry, deploy, broken and interrupted releases, failures before the switch, locks, rollback). Changes under `db/` or `docs/specs/` run every job.
+- `workflows/cd.yml`: on every push to `main` that changes what the VM runs (`api`, `scraper`, `db`, `deploy` without its README and smoke tests, `compose.yaml`, `Makefile`, `.dockerignore`, `cd.yml`), and by hand. The same list is in `ci.yml` (step `f`); change both. A run by hand on another branch tests and publishes nothing. Runs every server job of `ci.yml`, then publishes three images: `ghcr.io/<owner>/<repo>-api`, `-scraper` and `-deploy` (the Compose files and scripts of that commit). See [How the VM gets a new version](#how-the-vm-gets-a-new-version).
+- `check-migrations.sh`: fails on `DROP` or `RENAME` in a migration, because a rollback keeps the new schema. If the previous release still works after it, say so in the file, `-- destructive-ok: <why>`, and it only warns.
+- `workflows/app-release.yml`: on a `v*` tag, or by hand with a tag name (an existing tag is built from its own commit, a new one from the chosen branch). Only commits on `main` are released, and an existing release is never changed unless a run by hand ticks `replace_files`. Builds the signed release app and publishes a GitHub release with one APK per CPU type, the universal APK, the AAB and `SHA256SUMS`. Fails at the first step, naming what is missing, if a secret or variable is not set, and before publishing if the APKs or the AAB are not signed with the expected certificate. Android installs an update only if `versionCode` in `app/app/build.gradle.kts` went up, so raise it, and set `versionName` to the tag without its `v` (the workflow checks that), before tagging.
 - `dependabot.yml`: weekly updates for Go, uv, Gradle, Docker (Dockerfiles and the `tag@digest` pins in `deploy/*.yml` and `dev/compose.yaml`) and Actions.
 
-All workflows default to `contents: read`; jobs raise it only where needed (`packages: write` for images, `contents: write` for the job that publishes the app release, which sees no signing secret). Actions are pinned to exact release tags (Dependabot bumps them), not to SHAs.
+All workflows default to `contents: read`; jobs raise it only where needed (`packages: write` for images, `contents: write` for the job that publishes the app release, which sees no signing secret). In `cd.yml` and `app-release.yml`, whose jobs can publish packages or see signing secrets, actions are pinned to commit SHAs with the version in a comment; in `ci.yml`, which has neither, to exact release tags. Dependabot bumps both, and the comment with the SHA.
+
+Not done yet: signed build provenance for the images (`actions/attest-build-provenance`). It needs `id-token: write` and `attestations: write`, and is only useful once the VM checks it.
 
 golangci-lint runs in the `lint` job (`golangci/golangci-lint-action`, tool pinned to `v2.16.0`, default linters, no config file) and is clean on all three Go modules. To bump it, change `version:` in `ci.yml` and run the same version locally first.
 
@@ -31,34 +34,28 @@ There is one deployment, production. The VM fetches new versions itself: a timer
 
 `deploy/scripts/deploy.sh` on the VM:
 
-1. It pulls the three images of one commit (`sha-<7>`). `deploy:latest` is published last and names that commit, so the VM never mixes two releases.
-2. It keeps the running images as `cardmaxxing-{api,scraper}:previous` and a copy of the Compose files, unpacks the new files, retags the new images as `:latest` and runs `docker compose up --no-build --wait`. The API applies migrations and seeds as it starts.
-3. If the api is not healthy within 180 s, it puts the previous images and files back and exits 1. That commit is not tried again; push a fix.
+1. **Prepare,** while the old version keeps running. It checks free disk space (1 GB, `DEPLOY_MIN_FREE_MB`), pulls the three images of one commit (`sha-<7>`; `deploy:latest` is published last and names that commit, so the VM never mixes two releases), unpacks the Compose files to a staging directory, checks them and dumps the database.
+2. **Switch.** It keeps the running images as `cardmaxxing-{api,scraper}:previous` with a copy of the Compose files, but only if that version was healthy. Then it moves the new files into place, retags the new images as `:latest` and runs `docker compose up --no-build --wait`. The API applies migrations and seeds as it starts.
+3. **Roll back** if the api is not healthy within 180 s: it puts the last healthy images and files back and exits 1.
 
-`deploy/.env`, secrets, backups and state on the VM are never touched. Changes to `deploy/systemd/` take effect after running `deploy/scripts/bootstrap-vm.sh` again.
+What is tried again:
 
-**Packages:** published from this public repository with `GITHUB_TOKEN`, so they are public and the VM needs no login. If they are ever private, run `docker login ghcr.io` on the VM with a classic token that has only `read:packages` (GHCR does not accept fine-grained tokens).
+- **Never** a commit that was unhealthy or whose files are broken: push a fix.
+- **At the next timer runs, 12 at most,** one that stopped in step 1 for a reason that can pass: registry, disk space, backup. An interrupted deploy is resumed too.
+- **Not an older commit:** re-running an old CD run publishes its commit as `deploy:latest` again, but the VM sees the lower run number (label `cardmaxxing.run`) and ignores it. To go back on purpose, use `deploy.sh pull sha-<older>`; it stays in force until a commit newer than any published so far.
+- The run number restarts at 1 if `cd.yml` is renamed. Then delete the `auto_run=` line from `deploy/state/deploy.status` on the VM.
+
+A deploy and the nightly run never overlap: each waits for the other. `deploy/.env`, secrets, backups and state on the VM are never touched. Changes to `deploy/systemd/` take effect after running `deploy/scripts/bootstrap-vm.sh` again.
+
+**Packages:** published from this public repository with `GITHUB_TOKEN`, so they are public. The VM pulls without a login first and falls back to the user's own `docker login`, which it never changes. If they are ever private, run `docker login ghcr.io` on the VM with a classic token that has only `read:packages` (GHCR does not accept fine-grained tokens).
 
 **CPU type:** images are built for `linux/arm64` on a native arm64 runner. If the VM is ever x86, set the repository variable `IMAGE_ARCH=amd64`.
-
-### Optional: let GitHub push the deploy over SSH
-
-Deploys then start at once and their result shows in the GitHub run, but GitHub holds a key and port 22 must be open to its runners. Without the variable below, the `deploy` job is skipped, not failed.
-
-1. Make a key only for this: `ssh-keygen -t ed25519 -N '' -C github-cd -f github-cd`.
-2. Add its public half to the VM user's `~/.ssh/authorized_keys`, on one line. The key can then only run `deploy sha-<commit>`, for images published from `IMAGE_REPO`:
-
-   ```
-   restrict,command="/opt/cardmaxxing/deploy/scripts/cd-ssh.sh" ssh-ed25519 AAAA... github-cd
-   ```
-3. Set the `DEPLOY_*` secrets below and the variable `DEPLOY_MODE=ssh`.
-4. On the VM set `AUTO_DEPLOY=off` in `deploy/.env` and run `deploy/scripts/bootstrap-vm.sh`.
 
 ## Secrets and variables
 
 All are repository-level: Settings → Secrets and variables → Actions, or `gh secret set NAME` / `gh variable set NAME`. No GitHub environments are used. CI, image publishing and the VM's own deploys need none.
 
-App release (`app-release.yml`), all required:
+App release (`app-release.yml`), all required except the last:
 
 | Name | Kind | What it is |
 |---|---|---|
@@ -67,17 +64,13 @@ App release (`app-release.yml`), all required:
 | `CC_APP_TOKEN` | secret | Contents of `deploy/secrets/app_token` on the VM. It ends up inside the public APK, so it only keeps casual callers out |
 | `CC_API_BASE_URL` | variable | `https://` and `API_HOST` |
 | `CC_CATALOG_KEYS` | variable | `<SNAPSHOT_KEY_ID>=<SNAPSHOT_PUBLIC_KEY>` from `deploy/.env` on the VM |
+| `CC_SIGNING_CERT_SHA256` | variable, optional | SHA-256 of the signing certificate (public). Default, in the workflow: `7A:63:15:B6:0D:6F:49:5F:BB:91:F2:A4:0B:E7:B7:01:E4:62:97:5F:58:A3:10:08:C3:74:67:CC:7F:13:21:87` |
 
-Deploy over SSH, only with `DEPLOY_MODE=ssh`:
-
-| Name | Required | What it is |
-|---|---|---|
-| `DEPLOY_HOST`, `DEPLOY_USER` | yes | VM address and SSH user |
-| `DEPLOY_SSH_KEY` | yes | Private half of the `github-cd` key |
-| `DEPLOY_KNOWN_HOSTS` | yes | Output of `ssh-keyscan -t ed25519 HOST`, compared with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the VM |
-| `DEPLOY_PORT` | no | SSH port, default 22 |
+Set `CC_API_BASE_URL` and release the app only after [TLS to the VM](../deploy/README.md#tls-to-the-vm) is set up.
 
 The server's own secrets are files on the VM, made there by `deploy/scripts/init-secrets.sh`; they never go through GitHub.
+
+Recommended for `main` (Settings → Rules → Rulesets; not set by anything here): block force pushes and deletion, and require pull requests with the CI checks if anyone else gets write access. What reaches `main` runs on the VM minutes later.
 
 Check workflow changes with `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest`, which also runs shellcheck on `run:` scripts.
 

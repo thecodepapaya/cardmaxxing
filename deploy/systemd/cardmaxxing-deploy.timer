@@ -1,11 +1,12 @@
+# The first check is 5 minutes after the timer starts (at boot, or when it is enabled), so
+# enabling it does not race a `make deploy` typed right after. No OnBootSec: on a VM that
+# booted long ago it would fire at once.
 [Unit]
 Description=CardMaxxing: check GHCR for new images every 5 minutes
 
 [Timer]
-OnBootSec=2min
-OnUnitInactiveSec=5min
-# Also start counting when the timer is first enabled on a VM that booted long ago.
 OnActiveSec=5min
+OnUnitInactiveSec=5min
 
 [Install]
 WantedBy=timers.target

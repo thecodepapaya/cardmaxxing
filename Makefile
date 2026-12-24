@@ -71,7 +71,7 @@ up:                                       ## build images here, start db + api, 
 	$(MAKE) images
 	deploy/scripts/deploy.sh local
 deploy:                                   ## on the VM: deploy the newest images CD published now, instead of waiting for the timer
-	deploy/scripts/deploy.sh auto
+	DEPLOY_LOCK_WAIT=900 deploy/scripts/deploy.sh auto
 rollback:                                 ## put back the images that ran before the last deploy
 	deploy/scripts/deploy.sh rollback
 down:                                     ## stop the stack (keeps the database volume)
@@ -96,5 +96,5 @@ keygen:                                   ## print a new snapshot signing key pa
 	deploy/scripts/gen-signing-key.sh $(KEY_ID)
 smoke:                                    ## local end-to-end check of the production Compose stack; removes everything after
 	deploy/scripts/smoke.sh
-smoke-deploy:                             ## local check of the CD path: registry, pull, switch, failed deploy, rollback
+smoke-deploy:                             ## local check of the CD path: registry, pull, switch, failed deploys, rollback, locks
 	deploy/scripts/smoke-deploy.sh

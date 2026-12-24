@@ -15,7 +15,7 @@ phone ──https──> Cloudflare ──https──> Nginx Proxy Manager (alre
 - **This stack:** Postgres, the Go API, and the scraper (Compose profile `jobs`, run only by the nightly timer).
 - **Not in this stack:** TLS, certificates, ports 80/443, HSTS, security headers and compression. They belong to the existing Nginx Proxy Manager (NPM) and Cloudflare.
 
-Contents: [Files](#files) · [Commands](#commands) · [First deploy](#first-deploy) · [Review page login](#review-page-login) · [Nginx Proxy Manager](#nginx-proxy-manager) · [Cloudflare](#cloudflare) · [Origin lock-down](#origin-lock-down) · [Operations](#operations) · [Secret rotation](#secret-rotation) · [Production checklist](#production-checklist)
+Contents: [Files](#files) · [Commands](#commands) · [First deploy](#first-deploy) · [Review page login](#review-page-login) · [Nginx Proxy Manager](#nginx-proxy-manager) · [Cloudflare](#cloudflare) · [TLS to the VM](#tls-to-the-vm) · [Origin lock-down](#origin-lock-down) · [Operations](#operations) · [Postgres major upgrade](#postgres-major-upgrade) · [Secret rotation](#secret-rotation) · [Production checklist](#production-checklist)
 
 ## Local development (not this stack)
 
@@ -31,10 +31,10 @@ To run the backend on your own machine for the emulator, use the separate dev st
 | `deploy/secrets/` | One file per secret: `postgres_password`, `app_token`, `openrouter_api_key`, `review_password`, `snapshot_signing_key`. Created by `init-secrets.sh`. Gitignored. |
 | `deploy/api.Dockerfile`, `deploy/scraper.Dockerfile` | Images. The build context is the repo root, filtered by the root `.dockerignore` allowlist. |
 | `deploy/bundle.Dockerfile` | The `deploy` image: `compose.yaml`, `Makefile` and `deploy/` of one commit, which `deploy.sh` unpacks on the VM. Its own allowlist is next to it. |
-| `deploy/scripts/` | `bootstrap-vm.sh`, `init-secrets.sh`, `deploy.sh` (switch images, roll back on failure), `nightly.sh`, `backup.sh`, `restore.sh`, `status.sh`, `gen-signing-key.sh`, `cd-ssh.sh` (GitHub's SSH entry point, optional), `smoke.sh` and `smoke-deploy.sh` (local only) |
+| `deploy/scripts/` | `bootstrap-vm.sh`, `init-secrets.sh`, `deploy.sh` (switch images, roll back on failure), `nightly.sh`, `backup.sh`, `restore.sh`, `status.sh`, `gen-signing-key.sh`, `smoke.sh` and `smoke-deploy.sh` (local only) |
 | `deploy/systemd/` | `cardmaxxing-nightly` (scraper and backup) and `cardmaxxing-deploy` (new images every 5 minutes), each a `.service` and a `.timer` |
 | `deploy/compose.smoke.yml`, `deploy/smoke/` | Local smoke test only: an nginx stand-in for NPM behind Cloudflare, a fake OpenRouter and a docs server |
-| `deploy/backups/`, `deploy/state/` | Dumps, plus the nightly status file and locks, on the VM. Gitignored. |
+| `deploy/backups/`, `deploy/state/` | Dumps, plus the deploy and nightly status files, the previous Compose files and locks, on the VM. Gitignored. |
 
 ## Commands
 
@@ -42,8 +42,8 @@ Run from the repo root (on the VM, from `/opt/cardmaxxing`).
 
 | Command | Does |
 |---|---|
-| `make secrets` | Creates any missing secret files. Fills in `SNAPSHOT_KEY_ID`, `SNAPSHOT_PUBLIC_KEY` and `SECRETS_GID` in `deploy/.env`. |
-| `make deploy` | Deploys the newest commit CD published, now instead of at the next timer run. |
+| `make secrets` | Creates any missing secret files; never changes an existing one. Fills in `SNAPSHOT_KEY_ID`, `SNAPSHOT_PUBLIC_KEY` and `SECRETS_GID` in `deploy/.env`. |
+| `make deploy` | Deploys the newest commit CD published, now instead of at the next timer run. Waits if a deploy is already running. |
 | `make up` | Needs the source code, so not on a VM set up as below. Saves the running images as `:previous` and builds the images here. Then starts db and api and waits until both are healthy, rolling back if the api is not. |
 | `make status` | Shows container health, the last deploy, catalog freshness (the API's `/status`), the last nightly run and the newest backup. Exits 1 if anything is wrong. |
 | `make logs` / `make ps` | Follows the api logs / lists the containers. |
@@ -51,10 +51,10 @@ Run from the repo root (on the VM, from `/opt/cardmaxxing`).
 | `make scraper-once` | Runs the scraper once, with no lock and no backup. |
 | `make backup` | Writes a dump to `deploy/backups/`, checks it and rotates old ones. |
 | `make restore-verify` | Restores the newest dump into a scratch database, compares row counts with the live database, then drops the scratch database. |
-| `make rollback` | Puts back the images that ran before the last deploy. |
+| `make rollback` | Puts back the images and Compose files of the last healthy version before this one. |
 | `make down` / `make down-volumes` | Stops the stack / also deletes the database volume. |
 | `make compose-config` | Validates the config. Needs `deploy/.env` and the secret files. |
-| `make smoke-deploy` | **Local only.** Tests the CD path against a throwaway registry: deploy, broken release, rollback, SSH entry point. |
+| `make smoke-deploy` | **Local only.** Tests the CD path against a throwaway registry: deploys, broken and interrupted releases, failures before the switch, locks, rollback, image clean-up, `bootstrap-vm.sh`. |
 | `make smoke` | **Local only.** Runs the whole production stack with test secrets and checks about 80 things (see the top-level README). |
 
 ## First deploy
@@ -72,11 +72,11 @@ The VM runs published images, so it needs no git checkout and builds nothing. It
    The rest runs on the VM in `/opt/cardmaxxing`, as a user in the `docker` group.
 3. **Settings:** `cp deploy/.env.example deploy/.env`, then set `NPM_NETWORK` (`docker network ls`, often `<npm project>_default`), `API_HOST` and `REVIEW_HOST`.
 4. **Secrets:** `make secrets`. It asks for the OpenRouter key and generates the rest. It prints the snapshot **public** key, which the app release needs.
-5. **Timers and checks:** `deploy/scripts/bootstrap-vm.sh` (uses sudo, safe to repeat). It checks Docker and the NPM network, installs the nightly timer and, with `AUTO_DEPLOY=pull`, the deploy timer. It adds swap only on a VM with under 4 GB of RAM and turns on unattended security updates only if they are off.
-6. **Start:** `make deploy`. The API applies migrations and seeds on its first start. If the first deploy fails there is nothing to roll back to: fix the cause it prints, then `deploy/scripts/deploy.sh pull sha-<commit>`.
-7. **Proxy:** add the [NPM proxy host](#nginx-proxy-manager) for the API, then check that `https://$API_HOST/healthz` says `ok`. Check the [Cloudflare](#cloudflare) settings.
+5. **Start:** `make deploy`. The API applies migrations and seeds on its first start. If the first deploy fails there is nothing to roll back to: fix the cause it prints, then `deploy/scripts/deploy.sh pull sha-<commit>`.
+6. **Timers:** `deploy/scripts/bootstrap-vm.sh` (uses sudo, safe to repeat). It checks Docker and the NPM network, installs the four `cardmaxxing-*` systemd units, and turns on the nightly timer (once the OpenRouter key is a real one) and, with `AUTO_DEPLOY=pull`, the deploy timer, which first checks 5 minutes later. With `--no-enable` it installs the units and leaves the timers as they are. It changes nothing else on the VM: no packages, swap or firewall.
+7. **Proxy:** add the [NPM proxy host](#nginx-proxy-manager) for the API, set up [TLS to the VM](#tls-to-the-vm), then check that `https://$API_HOST/healthz` says `ok`. Check the [Cloudflare](#cloudflare) settings.
 8. **First catalog:** `make nightly`, or wait for 03:00 IST. Then `make status` should say OK.
-9. **App release:** set the secrets and variables in [.github/README.md](../.github/README.md#secrets-and-variables) and push a `v*` tag.
+9. **App release,** only once [TLS to the VM](#tls-to-the-vm) is done: set the secrets and variables in [.github/README.md](../.github/README.md#secrets-and-variables) and push a `v*` tag.
 
 The review page is not reachable from outside until it has its own proxy host, so that can wait. When you want it: a DNS record for `REVIEW_HOST`, the second proxy host, then confirm the seeded lounges on **Seeded**.
 
@@ -101,11 +101,7 @@ NPM forwards to the api over the shared Docker network. The api publishes no hos
   - **Block Common Exploits** on
   - Websockets off
   - Cache Assets **off**
-- SSL:
-  - If the Cloudflare zone is in **Flexible** mode, choose no certificate and leave Force SSL **off**: Cloudflare then calls NPM over HTTP, and a redirect to HTTPS would loop forever. See [Cloudflare](#cloudflare) for what that costs.
-  - Otherwise, a certificate valid for Cloudflare Full (strict): a Cloudflare Origin Certificate added as a Custom certificate (recommended), or Let's Encrypt with the DNS challenge.
-  - With a certificate: **Force SSL** on, **HTTP/2** on.
-  - **HSTS** on. Leave HSTS subdomains off unless every subdomain is HTTPS.
+- SSL: the Cloudflare Origin CA certificate, following [TLS to the VM](#tls-to-the-vm) step by step (**Force SSL** goes on last). **HTTP/2** on.
 - Advanced, custom Nginx configuration:
 
   ```nginx
@@ -119,6 +115,7 @@ NPM forwards to the api over the shared Docker network. The api publishes no hos
   access_log off;
   add_header X-Content-Type-Options "nosniff" always;
   add_header Referrer-Policy "no-referrer" always;
+  # Then the block from "Origin lock-down": allow Cloudflare, deny all.
   ```
 
   NPM's default log format records no request headers, so the `X-App-Token` header is never logged. With `access_log off` nothing is logged at all. Errors still go to NPM's error log.
@@ -133,6 +130,7 @@ NPM forwards to the api over the shared Docker network. The api publishes no hos
   add_header X-Frame-Options "DENY" always;
   add_header X-Content-Type-Options "nosniff" always;
   add_header Referrer-Policy "same-origin" always;
+  # Then the block from "Origin lock-down": allow Cloudflare, deny all.
   ```
 
 - What the API does on this listener:
@@ -140,7 +138,7 @@ NPM forwards to the api over the shared Docker network. The api publishes no hos
   - It answers only to `REVIEW_HOST`. Cross-origin form POSTs get 403.
   - The API refuses to start without a review password, because the listener is not loopback-only in Docker. `init-secrets.sh` always writes one.
 - Optional, stronger:
-  - An NPM **Access List** (allow only your IPs, or add a second password).
+  - An NPM **Access List** with a second password. Not with client IPs: NPM sees Cloudflare's addresses, and an Access List's own allow rules replace the [Origin lock-down](#origin-lock-down) block.
   - **Cloudflare Access** (Zero Trust, free for a few users) in front of `REVIEW_HOST`, which adds SSO or email OTP before the request reaches the VM.
 
 NPM must pass the original `Host` header through (its default). The API's `REVIEW_ALLOWED_HOSTS` check depends on it.
@@ -150,7 +148,7 @@ NPM must pass the original `Host` header through (its default). The API's `REVIE
 The chain is client → Cloudflare → NPM → api.
 
 - **DNS:** `API_HOST` and `REVIEW_HOST` as proxied (orange cloud) A/AAAA records to the VM's public IP.
-- **SSL/TLS mode: Full (strict).** With "Flexible", Cloudflare talks to the origin over plain HTTP, so the app token and scrubbed messages cross the internet between Cloudflare and the VM unencrypted. The mode is zone-wide; to change it for one hostname only, add a certificate to its proxy host and a Cloudflare Configuration Rule that sets SSL to Full (strict) for that hostname. Turn on Always Use HTTPS. Minimum TLS 1.2.
+- **SSL/TLS: Full (strict)** for our hostnames. See [TLS to the VM](#tls-to-the-vm).
 - **Client address:** Cloudflare sets `CF-Connecting-IP` to the real client and overwrites any value the client sent. The API uses it for rate limiting (`CLIENT_IP_HEADER=CF-Connecting-IP`, the default in `.env.example`). It trusts the header only when the direct peer is a private address (NPM on the Docker network).
   - Without Cloudflare's header, the last `X-Forwarded-For` entry would be a Cloudflare edge address, and every user would share one rate-limit bucket.
   - The header is only trustworthy if nobody can reach NPM without going through Cloudflare: see [Origin lock-down](#origin-lock-down).
@@ -169,34 +167,66 @@ The chain is client → Cloudflare → NPM → api.
   - Keep Security Level at its default; never "I'm Under Attack" on the API hostname.
 - **Body size:** Cloudflare's upload limit (100 MB on Free) is far above ours (8 KiB), so it never limits the API.
 
+## TLS to the VM
+
+The zone's current mode is Flexible: Cloudflare calls the VM over plain HTTP, so the app token and scrubbed messages would cross the internet unencrypted. **Do not point phones at the API (no app release, no `ApiTarget.PRODUCTION` build) until step 3 is done.**
+
+These steps touch only CardMaxxing's own proxy host. Other sites on the VM and the zone's setting stay as they are, and the API stays reachable throughout.
+
+1. **Certificate.** Cloudflare → SSL/TLS → Origin Server → Create Certificate. Hostnames: `cardmaxxing.thecodepapaya.dev` and, for later, `cardmaxxing-review.thecodepapaya.dev`; remove the wildcard it suggests. Keep the page open: the private key is shown once.
+2. **NPM.** SSL Certificates → Add → Custom: paste the certificate and key, name it `cardmaxxing-origin`. Then edit **only** the `cardmaxxing.thecodepapaya.dev` proxy host → SSL → choose it. Leave **Force SSL off**: while Cloudflare still calls over HTTP, a redirect to HTTPS would loop.
+3. **Cloudflare.** Rules → Configuration Rules → Create: when *Hostname equals* `cardmaxxing.thecodepapaya.dev`, set **SSL** to **Full (strict)**. Do not change SSL/TLS → Overview, which is for the whole zone. The VM's port 443 must be open to Cloudflare.
+4. **Check, then force.** `curl -i https://cardmaxxing.thecodepapaya.dev/healthz` must say `200` and `ok`.
+   - `526`: the proxy host has another certificate. `521` or `522`: port 443 is closed. Turn the rule off while you fix it.
+   - When it is right, turn on **Force SSL** and **HSTS** (without subdomains) on that proxy host and check again.
+
+For the review page, repeat steps 2 to 4 with its own proxy host and rule. The Origin CA certificate lasts up to 15 years and is trusted only by Cloudflare, so a browser that goes straight to the VM shows a warning; that is expected.
+
 ## Origin lock-down
 
-**Recommended: allow ports 80/443 into the VM only from Cloudflare's ranges, in the Oracle VCN security list.**
+Anyone who knows the VM's address can send it a request with our `Host` header, skip Cloudflare and forge `CF-Connecting-IP`, which the API uses for rate limits. So the proxy host must accept only Cloudflare.
 
-- The security list filters before traffic reaches the VM, so Docker's iptables rules cannot bypass it. A host firewall can be bypassed that way: `ufw`/`firewalld` rules do not apply to ports Docker publishes (NPM's 80/443), which is the classic trap.
-- Steps:
-  1. Get the current ranges: `curl -s https://www.cloudflare.com/ips-v4; curl -s https://www.cloudflare.com/ips-v6`.
-  2. Oracle Console → Networking → your VCN → the subnet's Security List (or the instance's NSG) → Ingress rules:
-     - delete `0.0.0.0/0` for TCP 80 and 443;
-     - add one stateful rule per Cloudflare CIDR for TCP 443 (and 80 if NPM still needs HTTP for redirects);
-     - keep SSH (22), ideally limited to your own IP.
-  3. Re-check the list every few months. Cloudflare rarely changes it.
-- Check from a machine outside Cloudflare: `curl -m 5 -k https://<VM public IP>/healthz -H 'Host: api.example.com'` must time out.
-- **Check first:** other sites on the same NPM that are **not** behind Cloudflare stop working. Put them behind Cloudflare too, or use the next option.
+**Recommended, touches only our proxy hosts:** add this to the Advanced box of the API's proxy host, and of the review page's when it exists. Ranges as published on 2026-12-24:
 
-Also possible:
+```nginx
+# Cloudflare only: https://www.cloudflare.com/ips-v4 and /ips-v6
+allow 173.245.48.0/20;
+allow 103.21.244.0/22;
+allow 103.22.200.0/22;
+allow 103.31.4.0/22;
+allow 141.101.64.0/18;
+allow 108.162.192.0/18;
+allow 190.93.240.0/20;
+allow 188.114.96.0/20;
+allow 197.234.240.0/22;
+allow 198.41.128.0/17;
+allow 162.158.0.0/15;
+allow 104.16.0.0/13;
+allow 104.24.0.0/14;
+allow 172.64.0.0/13;
+allow 131.0.72.0/22;
+allow 2400:cb00::/32;
+allow 2606:4700::/32;
+allow 2803:f800::/32;
+allow 2405:b500::/32;
+allow 2405:8100::/32;
+allow 2a06:98c0::/29;
+allow 2c0f:f248::/32;
+deny all;
+```
 
-- **Cloudflare Authenticated Origin Pulls (mTLS):**
-  - Upload Cloudflare's origin-pull CA to NPM.
-  - Add `ssl_client_certificate /data/custom_ssl/cloudflare-origin-pull-ca.pem; ssl_verify_client on;` to the proxy hosts' Advanced config.
-  - Turn on "Authenticated Origin Pulls" in Cloudflare SSL/TLS → Origin Server.
-  - This protects per hostname without touching the firewall.
-- **Cloudflare Tunnel (`cloudflared`):** strongest. It needs no inbound ports at all. Run `cloudflared` as a container on `NPM_NETWORK` (or point it straight at `cardmaxxing-api`) and close 80/443 completely. This is a bigger change to the existing NPM set-up, so it is not the default.
+- **Check:** `https://$API_HOST/healthz` still says `ok`, and from your computer `curl -k -o /dev/null -w '%{http_code}\n' --resolve $API_HOST:443:<VM public IP> https://$API_HOST/healthz` says `403`.
+- **If Cloudflare gets 403 too,** NPM does not see the real source address (its error log shows a `172.x` one, as Docker does for IPv6). Remove the block and use the security list below.
+- **Keep the ranges current.** Cloudflare changes them rarely and announces it. Every few months, and whenever some users get 403, compare: `curl -s https://www.cloudflare.com/ips-v4; echo; curl -s https://www.cloudflare.com/ips-v6`.
+
+Stronger, but for the whole VM: allow ports 80 and 443 only from the same ranges in the Oracle VCN security list. It filters before traffic reaches the VM, unlike `ufw` or `firewalld`, whose rules do not apply to ports Docker publishes. **Other sites on this VM that are not behind Cloudflare would stop working,** so check them first.
+
+Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out other Cloudflare customers' traffic, and Cloudflare Tunnel, which needs no open port at all.
 
 ## Operations
 
 - **Nightly:** `cardmaxxing-nightly.timer` runs `nightly.sh` at 21:30 UTC (03:00 IST). `Persistent=true` runs a missed night after a reboot.
-  - Lock: `deploy/state/nightly.lock` uses `flock` on Linux. A second start exits 75 with a clear log line.
+  - Lock: `deploy/state/nightly.lock` uses `flock` on Linux. A second start exits 75 with a clear log line. A deploy holds the same lock: the nightly run waits for it, and a deploy waits for the nightly run.
   - The scraper is stopped after `NIGHTLY_TIMEOUT` (default 3h). The backup runs even if the scraper failed.
   - Logs: `journalctl -u cardmaxxing-nightly`. The last result is in `deploy/state/nightly.status`.
   - Run it now: `sudo systemctl start cardmaxxing-nightly`. Timer state: `systemctl list-timers cardmaxxing-nightly.timer`.
@@ -209,18 +239,37 @@ Also possible:
   The same data is on the review page: `https://$REVIEW_HOST/status` (JSON).
 - **Backups:** `backup.sh` (inside nightly, or `make backup`):
   - `pg_dump -Fc` to `deploy/backups/catalog-<UTC>.dump` plus `.sha256`, checked with `pg_restore --list`;
-  - keeps the newest `BACKUP_KEEP_DAILY` (14);
+  - keeps the newest `BACKUP_KEEP_DAILY` (7);
+  - before every deploy, a separate `predeploy-<UTC>.dump`, of which the newest `BACKUP_KEEP_DEPLOY` (3) stay;
+  - all dumps together stay under `BACKUP_MAX_MB` (1024): the oldest go first. A dump that would leave too little disk space is refused;
   - keeps them on the VM only. An off-VM copy is not set up: the owner skipped it on 2026-12-23 (D83). `scp` a dump off the VM by hand if you want one elsewhere.
 - **Restore test:** `make restore-verify`. Run it after changes and now and then.
 - **Restore for real:** `deploy/scripts/restore.sh replace deploy/backups/<file>.dump --yes`. It stops the api, recreates the database, runs `pg_restore`, then starts the api and waits until it is healthy. A dump copied in from elsewhere restores the same way.
 - **Update:**
-  - Automatic after every push to `main` that touches the server: CD publishes the images and the `cardmaxxing-deploy` timer deploys them within about 5 minutes, or puts the old version back if the new one is not healthy within 180 s. How it works, and the SSH alternative: [.github/README.md](../.github/README.md#how-the-vm-gets-a-new-version).
+  - Automatic after every push to `main` that changes what the VM runs: CD publishes the images and the `cardmaxxing-deploy` timer deploys them within about 5 minutes. If the new version is not healthy within 180 s, the last healthy one is put back. How it works: [.github/README.md](../.github/README.md#how-the-vm-gets-a-new-version).
   - Now: `make deploy`. Pause: `sudo systemctl disable --now cardmaxxing-deploy.timer`, or `AUTO_DEPLOY=off` and run `bootstrap-vm.sh` again.
-  - A new image waits while the nightly run is active.
-- **Roll back by hand:** `make rollback` (`:previous`), or `deploy/scripts/deploy.sh pull sha-<older>` for any older published commit. Either stays in force until a newer commit is published.
-  - Migrations only move forward. Old images must tolerate a newer schema, and migrations are additive by convention.
+  - **When the units change** (`deploy/systemd/`), run `deploy/scripts/bootstrap-vm.sh` once more; a deploy unpacks them but does not install them.
+- **Roll back by hand:** `make rollback` (`:previous`), or `deploy/scripts/deploy.sh pull sha-<older>` for any older published commit. `pull` stays in force until a commit newer than any published so far; `make rollback` until one the VM has not tried yet.
+  - Migrations only move forward. Old images must tolerate a newer schema, so migrations are additive; CI refuses `DROP` and `RENAME` without a `-- destructive-ok: <why>` comment.
+  - If a migration did damage data, restore the `predeploy` dump taken just before it.
 - **Graceful shutdown:** on SIGTERM the API stops accepting new connections, finishes in-flight requests for up to `SHUTDOWN_TIMEOUT` (10s), then exits. Compose waits 20 s (`stop_grace_period`) before killing it. Postgres gets 60 s for its shutdown checkpoint.
 - **Migrations** run at API start under a Postgres advisory lock, so two starts cannot race. Each file is applied once and recorded in `schema_migrations`.
+
+## Postgres major upgrade
+
+A new major (18 to 19) cannot read the old data. `deploy.sh` notices and refuses the release (`Postgres major upgrade` in `make status`), leaving the old version running; versions of the script from before that check try it, fail and roll back. These commands touch only CardMaxxing:
+
+```sh
+cd /opt/cardmaxxing
+make backup                                       # note the file name it prints
+make down-volumes                                 # deletes CardMaxxing's containers and database volume
+deploy/scripts/deploy.sh pull sha-<new commit>    # empty database; the API fills in migrations and seeds
+deploy/scripts/restore.sh replace deploy/backups/catalog-<stamp>.dump --yes
+make status
+```
+
+- Before the first nightly run and any review there is nothing worth keeping but seeds: skip the backup and the restore.
+- The API is down from the second command to the end. `deploy.sh` cannot go back across a major: to undo, run `make down-volumes`, `pull` the old commit and restore the same dump.
 
 ## Secret rotation
 
@@ -229,10 +278,10 @@ Each secret is a file in `deploy/secrets/`. Services read their secrets at start
 | Secret | Procedure |
 |---|---|
 | `review_password` | Replace the file, recreate `api` ([Review page login](#review-page-login)). |
-| `openrouter_api_key` | Create the new key at OpenRouter, replace the file, recreate `api`, then revoke the old key. |
+| `openrouter_api_key` | Create the new key at OpenRouter. `make secrets` asks for it only when the file is missing, so: `rm deploy/secrets/openrouter_api_key && make secrets && docker compose up -d --force-recreate api`. Then revoke the old key. If the file was a placeholder, run `deploy/scripts/bootstrap-vm.sh` afterwards: it turns on the nightly timer once the key is a real one (`sk-or-...`). |
 | `app_token` | Built into the app (`ccAppToken`), and the API accepts one token. Build and install the app with the new token, then replace the file and recreate `api`. In between, only template generation from an old app fails (401); catalog and template sync need no token. |
-| `postgres_password` | 1. `docker compose exec db psql -U app -d postgres -c '\password app'` (asks for the new password twice; it stays out of shell history). 2. Write the same value to the file. 3. Recreate `api`. `POSTGRES_PASSWORD_FILE` only matters on the first initialisation. |
-| `snapshot_signing_key` | The app pins public keys by key id, and a build can carry two keys (D61). **Overlap procedure:** 1. `make keygen KEY_ID=prod-2027-07` (new id). 2. Release an app build with **both** keys: `-PccCatalogKeys='prod-2027-01=<old>,prod-2027-07=<new>'`. 3. Wait until your phones run it. 4. On the VM, put the new seed in `deploy/secrets/snapshot_signing_key`, and set `SNAPSHOT_KEY_ID` and `SNAPSHOT_PUBLIC_KEY` to the new pair in `deploy/.env`. 5. Recreate `api`. 6. Re-sign the current catalog at once (the API refuses to serve a snapshot signed with another key): `docker compose --profile jobs run --rm scraper rollback --to <latest version> --reason "re-sign with prod-2027-07"`. 7. A later app release can drop the old key. |
+| `postgres_password` | 1. `docker compose exec db psql -U app -d postgres -c '\password app'` (asks for the new password twice; it stays out of shell history). 2. Write the same value to the file. 3. Recreate `api`. `POSTGRES_PASSWORD_FILE` only matters on the first initialisation, so `make secrets` refuses to invent a password while the database volume exists. |
+| `snapshot_signing_key` | The app pins public keys by key id, and a build can carry two keys (D61). **Overlap procedure:** 1. `make keygen KEY_ID=prod-2027-07` (new id). 2. Release an app build with **both** keys: `-PccCatalogKeys='prod-2027-01=<old>,prod-2027-07=<new>'`. 3. Wait until your phones run it. 4. On the VM, put the new seed in `deploy/secrets/snapshot_signing_key`, and set `SNAPSHOT_KEY_ID` and `SNAPSHOT_PUBLIC_KEY` to the new pair in `deploy/.env`. 5. Recreate `api`. 6. Re-sign the current catalog at once (the API refuses to serve a snapshot signed with another key): `docker compose --profile jobs run --rm scraper rollback --to <latest version> --reason "re-sign with prod-2027-07"`. 7. A later app release can drop the old key. If the file is lost, `make secrets` refuses to make another key while `SNAPSHOT_PUBLIC_KEY` is set: installed apps would reject it. `init-secrets.sh --force` overrides, then do this procedure. |
 
 ## Production checklist
 
@@ -269,13 +318,15 @@ Each secret is a file in `deploy/secrets/`. Services read their secrets at start
 - [x] Nightly job: systemd timer (`Persistent=true`), lock, timeout, journald, status file, `make status`.
 - [x] CD (`make smoke-deploy`):
   - publishes images only after every server test passed;
-  - the VM pulls by commit, waits for health, and rolls back images and Compose files automatically.
+  - the VM pulls by commit, backs up, waits for health, and rolls back images and Compose files to the last healthy version automatically;
+  - a re-run of an old CD run cannot downgrade the VM.
 
 **The owner must do by hand:**
 
 - [ ] DNS: proxied records for `API_HOST` and `REVIEW_HOST`.
-- [ ] Cloudflare: SSL **Full (strict)** (or accept Flexible, see [Cloudflare](#cloudflare)), Bot Fight Mode off, WAF *Skip* rule for the API host, Rocket Loader and Email Obfuscation off for the review host.
-- [ ] Origin lock-down: Oracle security list limiting 80/443 to Cloudflare's ranges (or Authenticated Origin Pulls / Tunnel).
+- [ ] [TLS to the VM](#tls-to-the-vm): Origin CA certificate, Full (strict) for our hostname, Force SSL. **Before any phone uses the API.**
+- [ ] [Origin lock-down](#origin-lock-down): the Cloudflare-only block on our proxy hosts.
+- [ ] Cloudflare: Bot Fight Mode off, WAF *Skip* rule for the API host, Rocket Loader and Email Obfuscation off for the review host.
 - [ ] NPM: a proxy host for the API, and one for the review page when wanted.
 - [ ] VM: [First deploy](#first-deploy).
 - [ ] App release: the secrets and variables in [.github/README.md](../.github/README.md#secrets-and-variables).
@@ -289,5 +340,5 @@ Each secret is a file in `deploy/secrets/`. Services read their secrets at start
 - Not verified locally:
   - the arm64 runtime on the real VM (images build for arm64, and the local test host is arm64 Docker Desktop);
   - real Cloudflare and NPM behaviour (stood in by an nginx in the smoke test);
-  - the systemd units on the VM;
-  - `app-release.yml` and the SSH deploy job on GitHub.
+  - the systemd timers on the VM;
+  - `app-release.yml` on GitHub.

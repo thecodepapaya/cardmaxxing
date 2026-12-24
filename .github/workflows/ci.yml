@@ -1,8 +1,8 @@
 name: CI
 
-# Who runs what: on a pull request or a branch, the jobs whose files changed. On main, this
-# workflow runs only the Android job; CD calls it with `server: true` and that runs every
-# server job (whatever the last push touched) before anything is published or deployed.
+# Who runs what: the jobs whose files changed. On main, a push that starts CD (cd.yml, its
+# `paths`) runs only the Android job here: CD calls this workflow with `server: true`, which
+# runs every server job, whatever the push touched, before anything is published.
 on:
   push:
     paths:
@@ -91,8 +91,12 @@ jobs:
           has() { echo "$files" | grep -qE "$1"; }
           out() { if has '^__ALL__$' || has '^(db|docs/specs|\.github/workflows/ci\.yml)/?' || has "$2"; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
           out app '^(app|dev)/'
-          # CD runs the server jobs for main (see the top of this file).
-          if [ "$EVENT" = "push" ] && [ "$REF" = "refs/heads/main" ]; then exit 0; fi
+          # CD runs the server jobs for these paths on main. Keep in step with cd.yml `paths`.
+          if [ "$EVENT" = "push" ] && [ "$REF" = "refs/heads/main" ] &&
+            echo "$files" | grep -vE '^deploy/(README\.md$|compose\.smoke\.yml$|smoke/|scripts/smoke[^/]*\.sh$)' \
+            | grep -qE '^((api|scraper|db|deploy)/|(compose\.yaml|Makefile|\.dockerignore|\.github/workflows/cd\.yml)$)'; then
+            exit 0
+          fi
           out api '^api/'
           out scraper '^scraper/'
           out contracts '^tools/'
@@ -251,6 +255,8 @@ jobs:
         with:
           go-version-file: tools/spec-check/go.mod
           cache-dependency-path: tools/spec-check/go.sum
+      - name: Migrations are additive
+        run: .github/check-migrations.sh
       - name: Run tools/spec-check
         working-directory: tools/spec-check
         run: go run .
@@ -313,7 +319,7 @@ jobs:
           persist-credentials: false
       - run: shellcheck -x -S warning deploy/scripts/*.sh
       # Builds the three images, publishes them to a throwaway registry and deploys from it:
-      # first deploy, a broken release that must roll back, the SSH entry point, rollback.
+      # first deploy, broken and interrupted releases, failures before the switch, locks, rollback.
       - run: deploy/scripts/smoke-deploy.sh
 
   e2e:

@@ -55,14 +55,17 @@ err() { printf '%s %s ERROR %s\n' "$(ts)" "${LOG_TAG:-cardmaxxing}" "$*" >&2; }
 # acquire_lock NAME: take an exclusive, non-blocking lock for the rest of this
 # process, or return 1 if another process holds it. Uses flock(1) when present
 # (Linux; released by the kernel even if the script is killed), else an atomic
-# mkdir with a PID file and stale-lock recovery (macOS).
+# mkdir with a PID file and stale-lock recovery (macOS). One process may hold several
+# (each has its own file descriptor): deploy.sh holds `deploy` and `nightly`.
+LOCK_DIRS=()
 acquire_lock() {
-  local dir="${STATE_DIR:-$DEPLOY/state}"
+  local dir="${STATE_DIR:-$DEPLOY/state}" fd=7
   mkdir -p "$dir"
   local f="$dir/$1.lock"
+  case "$1" in nightly) fd=9 ;; deploy) fd=8 ;; esac
   if command -v flock >/dev/null 2>&1 && [ -z "${FORCE_MKDIR_LOCK:-}" ]; then
-    exec 9>"$f"
-    flock -n 9 || return 1
+    eval "exec $fd>\"\$f\""
+    flock -n "$fd" || return 1
     return 0
   fi
   if ! mkdir "$f.d" 2>/dev/null; then
@@ -71,17 +74,35 @@ acquire_lock() {
     if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
       return 1
     fi
-    rm -rf "$f.d"
+    rm -rf "${f:?}.d"
     mkdir "$f.d" 2>/dev/null || return 1
   fi
   echo $$ >"$f.d/pid"
-  LOCK_DIR_TO_REMOVE="$f.d"
+  LOCK_DIRS+=("$f.d")
   return 0
 }
 
-release_lock() {
-  if [ -n "${LOCK_DIR_TO_REMOVE:-}" ]; then rm -rf "$LOCK_DIR_TO_REMOVE"; fi
+# wait_lock NAME SECONDS: acquire_lock, trying again for up to SECONDS.
+wait_lock() {
+  local end=$((SECONDS + $2))
+  until acquire_lock "$1"; do
+    [ "$SECONDS" -lt "$end" ] || return 1
+    sleep 2
+  done
 }
+
+# lock_held NAME: true if another process holds it. Takes nothing (it tries in a subshell).
+lock_held() {
+  if (LOCK_DIRS=(); acquire_lock "$1" && release_lock); then return 1; else return 0; fi
+}
+
+release_lock() {
+  local d
+  for d in ${LOCK_DIRS[@]+"${LOCK_DIRS[@]}"}; do rm -rf "${d:?}"; done
+}
+
+# free_mb PATH: free space in MB on the file system holding PATH; empty if PATH is not visible here.
+free_mb() { df -Pk "$1" 2>/dev/null | awk 'NR==2 {print int($4 / 1024)}' || true; }
 
 # Duration like 90m, 3h, 45s, or plain seconds -> seconds.
 to_seconds() {
@@ -105,10 +126,11 @@ status_get() {
   [ -f "$1" ] && sed -n "s/^$2=//p" "$1" | tail -n 1
 }
 
-# list_dumps DIR: backup file names (catalog-<UTC stamp>.dump), oldest first.
+# list_dumps DIR [KIND]: backup file names (<KIND>-<UTC stamp>.dump), oldest first. KIND is
+# catalog (nightly and by hand, the default) or predeploy (taken by deploy.sh).
 list_dumps() {
   local f
-  for f in "$1"/catalog-[0-9]*T[0-9]*Z.dump; do
+  for f in "$1/${2:-catalog}"-[0-9]*T[0-9]*Z.dump; do
     [ -e "$f" ] && basename "$f"
   done
   return 0

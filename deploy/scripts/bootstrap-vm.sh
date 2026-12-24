@@ -1,66 +1,41 @@
 #!/usr/bin/env bash
-# One-time (idempotent) preparation of the Oracle Cloud VM for this stack.
-# Run on the VM as the deploy user (needs sudo), from the deploy directory:
-#   deploy/scripts/bootstrap-vm.sh
+# Prepare the VM for this stack. Safe to run again: after a change to deploy/systemd/,
+# AUTO_DEPLOY or the OpenRouter key. Run on the VM as the deploy user (needs sudo), from the
+# deploy directory:
 #
-# The VM already runs Docker and Nginx Proxy Manager, so this does NOT install a web
-# server or open ports. It:
-#   1. checks Docker Engine and Compose (>= 2.20, for `include:` in compose.yaml) and
-#      that the deploy user can use Docker;
-#   2. adds a 2 GB swap file if the VM has no swap and less than 4 GB of RAM;
-#   3. enables unattended security updates (apt: unattended-upgrades; dnf: dnf-automatic);
-#   4. checks NPM_NETWORK from deploy/.env exists (`docker network ls`);
-#   5. creates deploy/secrets, deploy/backups, deploy/state with tight modes;
-#   6. installs and enables the systemd timers: nightly.sh, and with AUTO_DEPLOY=pull in
-#      deploy/.env the one that deploys new images (deploy.sh auto, every 5 minutes).
-# Run it again after a change to deploy/systemd/ or AUTO_DEPLOY.
-# Firewall / Cloudflare-only ingress is a manual step: deploy/README.md "Origin lock-down".
+#   deploy/scripts/bootstrap-vm.sh [--no-enable]
+#
+# The VM also hosts other services, so this changes nothing outside CardMaxxing: no packages,
+# swap, sysctl, firewall, Docker or proxy settings. It:
+#   1. checks Docker Engine and Compose (>= 2.20, for `include:` in compose.yaml), that the
+#      user can use Docker, and that NPM_NETWORK from deploy/.env exists;
+#   2. creates deploy/secrets, deploy/backups, deploy/state with tight modes;
+#   3. installs the four cardmaxxing-* systemd units, writing only those that changed;
+#   4. enables cardmaxxing-nightly.timer, once deploy/secrets/openrouter_api_key holds a real
+#      key (sk-or-...), and with AUTO_DEPLOY=pull cardmaxxing-deploy.timer (new images every
+#      5 minutes). --no-enable skips this step: timers stay as they are, on or off.
 set -euo pipefail
 export LOG_TAG=bootstrap
 . "$(dirname "$0")/lib.sh"
 load_env
 SUDO=sudo; [ "$(id -u)" -eq 0 ] && SUDO=
+ENABLE=1
+case "${1:-}" in
+  '') ;;
+  --no-enable) ENABLE=0 ;;
+  *) sed -n '2,19p' "$0" >&2; exit 2 ;;
+esac
 
-# 1. Docker
+# 1. Docker and NPM's network
 command -v docker >/dev/null || { err "Docker is not installed (https://docs.docker.com/engine/install/)"; exit 1; }
 docker info >/dev/null 2>&1 || { err "$(id -un) cannot talk to Docker: sudo usermod -aG docker $(id -un), then log in again"; exit 1; }
 v="$(docker compose version --short 2>/dev/null || echo 0)"
+v="${v#v}"
 major="${v%%.*}"; rest="${v#*.}"; minor="${rest%%.*}"
 if [ "${major:-0}" -lt 2 ] || { [ "$major" -eq 2 ] && [ "${minor:-0}" -lt 20 ]; }; then
   err "Docker Compose $v is too old; need >= 2.20 (install the docker-compose-plugin package)"; exit 1
 fi
 log "docker $(docker version -f '{{.Server.Version}}'), compose $v"
-
-# 2. Swap
-mem_kb="$(awk '/^MemTotal:/{print $2}' /proc/meminfo)"
-if [ -z "$(swapon --show 2>/dev/null)" ] && [ "$mem_kb" -lt 4000000 ]; then
-  log "no swap: creating /swapfile (2G)"
-  $SUDO fallocate -l 2G /swapfile
-  $SUDO chmod 600 /swapfile
-  $SUDO mkswap /swapfile >/dev/null
-  $SUDO swapon /swapfile
-  grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' | $SUDO tee -a /etc/fstab >/dev/null
-  echo 'vm.swappiness=10' | $SUDO tee /etc/sysctl.d/99-cardmaxxing-swap.conf >/dev/null
-  $SUDO sysctl -q --system
-else
-  log "swap not needed ($((mem_kb / 1024)) MB RAM) or already present"
-fi
-
-# 3. Unattended security updates
-if systemctl is-active --quiet unattended-upgrades 2>/dev/null; then
-  log "unattended-upgrades already on; left as it is"
-elif command -v apt-get >/dev/null; then
-  $SUDO apt-get install -y -qq unattended-upgrades >/dev/null
-  printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' | $SUDO tee /etc/apt/apt.conf.d/20auto-upgrades >/dev/null
-  log "unattended-upgrades enabled"
-elif command -v dnf >/dev/null; then
-  $SUDO dnf install -y -q dnf-automatic >/dev/null
-  $SUDO sed -i 's/^upgrade_type.*/upgrade_type = security/; s/^apply_updates.*/apply_updates = yes/' /etc/dnf/automatic.conf
-  $SUDO systemctl enable --now dnf-automatic.timer >/dev/null
-  log "dnf-automatic (security) enabled"
-fi
-
-# 4. NPM network
 if [ -n "${NPM_NETWORK:-}" ] && docker network inspect "$NPM_NETWORK" >/dev/null 2>&1; then
   log "NPM network $NPM_NETWORK found"
 else
@@ -68,26 +43,47 @@ else
   docker network ls --format '  {{.Name}}' >&2
 fi
 
-# 5. Directories
-for d in "$(deploy_path "${SECRETS_DIR:-./secrets}")" "$(deploy_path "${BACKUP_DIR:-./backups}")" "$DEPLOY/state"; do
+# 2. Directories
+SECRETS="$(deploy_path "${SECRETS_DIR:-./secrets}")"
+for d in "$SECRETS" "$(deploy_path "${BACKUP_DIR:-./backups}")" "$DEPLOY/state"; do
   mkdir -p "$d"; chmod 700 "$d"
 done
-[ -f "$ENV_FILE" ] && chmod 600 "$ENV_FILE"
+if [ -f "$ENV_FILE" ]; then chmod 600 "$ENV_FILE"; fi
 log "directories ready (0700)"
 
-# 6. systemd timers
+# 3. systemd units
+changed=""
 for u in cardmaxxing-nightly.service cardmaxxing-nightly.timer cardmaxxing-deploy.service cardmaxxing-deploy.timer; do
-  sed -e "s#@DEPLOY_USER@#$(id -un)#g" -e "s#@DEPLOY_ROOT@#$ROOT#g" "$DEPLOY/systemd/$u" | $SUDO tee "/etc/systemd/system/$u" >/dev/null
+  text="$(sed -e "s#@DEPLOY_USER@#$(id -un)#g" -e "s#@DEPLOY_ROOT@#$ROOT#g" "$DEPLOY/systemd/$u")"
+  if [ "$text" = "$(cat "/etc/systemd/system/$u" 2>/dev/null || true)" ]; then continue; fi
+  printf '%s\n' "$text" | $SUDO tee "/etc/systemd/system/$u" >/dev/null
+  changed="$changed $u"
 done
-$SUDO systemctl daemon-reload
-$SUDO systemctl enable --now cardmaxxing-nightly.timer >/dev/null
-log "timer installed: $(systemctl list-timers cardmaxxing-nightly.timer --no-legend 2>/dev/null | head -n1)"
-if [ "${AUTO_DEPLOY:-}" = pull ]; then
-  [ -n "${IMAGE_REPO:-}" ] || err "AUTO_DEPLOY=pull needs IMAGE_REPO=<owner>/<repo> in $ENV_FILE"
-  $SUDO systemctl enable --now cardmaxxing-deploy.timer >/dev/null
-  log "automatic deploys on: checks ghcr.io/${IMAGE_REPO:-?}-* every 5 minutes"
-else
-  $SUDO systemctl disable --now cardmaxxing-deploy.timer >/dev/null 2>&1 || true
-  log "automatic deploys from this VM off (AUTO_DEPLOY is not pull)"
+if [ -n "$changed" ]; then
+  $SUDO systemctl daemon-reload
+  for t in cardmaxxing-nightly.timer cardmaxxing-deploy.timer; do # a running timer keeps its old schedule
+    case "$changed" in *"$t"*) if systemctl is-active --quiet "$t"; then $SUDO systemctl restart "$t"; fi ;; esac
+  done
 fi
-log "next: make deploy (deploy/README.md, First deploy)"
+log "units installed; changed:${changed:- none}"
+
+# 4. Timers
+if [ "$ENABLE" = 0 ]; then
+  log "--no-enable: timers left as they are"
+else
+  if grep -q '^sk-or-' "$SECRETS/openrouter_api_key" 2>/dev/null; then
+    $SUDO systemctl enable --now cardmaxxing-nightly.timer >/dev/null
+    log "nightly timer on"
+  else
+    log "nightly timer NOT enabled: $SECRETS/openrouter_api_key is missing or a placeholder. Put a real key there, then run this again"
+  fi
+  if [ "${AUTO_DEPLOY:-}" = pull ]; then
+    [ -n "${IMAGE_REPO:-}" ] || err "AUTO_DEPLOY=pull needs IMAGE_REPO=<owner>/<repo> in $ENV_FILE"
+    $SUDO systemctl enable --now cardmaxxing-deploy.timer >/dev/null
+    log "automatic deploys on: checks ghcr.io/${IMAGE_REPO:-?}-* every 5 minutes, first in 5 minutes"
+  else
+    $SUDO systemctl disable --now cardmaxxing-deploy.timer >/dev/null 2>&1 || true
+    log "automatic deploys off (AUTO_DEPLOY is not pull)"
+  fi
+fi
+log "swap and OS security updates are yours to set up; this script leaves them alone"

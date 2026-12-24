@@ -15,10 +15,18 @@
 # which the containers get as a supplementary group so their non-root users can read them.
 # Values are never printed, except the public key.
 #
-# Usage: deploy/scripts/init-secrets.sh [KEY_ID]     (KEY_ID default prod-YYYY-MM)
+# Refuses to invent a replacement for a missing file when that would lock you out: a
+# postgres_password while the database volume exists (Postgres keeps the old one), or a
+# signing key while SNAPSHOT_PUBLIC_KEY is set (installed apps trust only the old one).
+# Put the old file back, or give --force if you mean it.
+#
+# Usage: deploy/scripts/init-secrets.sh [--force] [KEY_ID]     (KEY_ID default prod-YYYY-MM)
 set -euo pipefail
 export LOG_TAG=init-secrets
 . "$(dirname "$0")/lib.sh"
+
+FORCE=0
+if [ "${1:-}" = --force ]; then FORCE=1; shift; fi
 
 [ -f "$ENV_FILE" ] || { cp "$DEPLOY/.env.example" "$ENV_FILE"; chmod 600 "$ENV_FILE"; log "created $ENV_FILE from .env.example"; }
 load_env
@@ -45,6 +53,12 @@ put() { # put NAME VALUE
 
 have() { [ -s "$DIR/$1" ]; }
 
+PGVOLUME="${COMPOSE_PROJECT_NAME:-cardmaxxing}_pgdata"
+if ! have postgres_password && [ "$FORCE" = 0 ] && docker volume inspect "$PGVOLUME" >/dev/null 2>&1; then
+  err "$DIR/postgres_password is missing but the database volume $PGVOLUME exists and keeps its old password."
+  err "Put the old file back, or run with --force and then set the new password in Postgres (deploy/README.md, Secret rotation)"
+  exit 1
+fi
 have postgres_password || put postgres_password "$(openssl rand -hex 24)"
 have app_token || put app_token "$(openssl rand -hex 24)"
 if ! have review_password; then
@@ -67,6 +81,11 @@ if ! have openrouter_api_key; then
 fi
 
 if ! have snapshot_signing_key; then
+  if [ "$FORCE" = 0 ] && [ -n "${SNAPSHOT_PUBLIC_KEY:-}" ]; then
+    err "$DIR/snapshot_signing_key is missing but SNAPSHOT_PUBLIC_KEY is already set in $ENV_FILE."
+    err "Put the old key back: apps built with that public key reject any other. New key on purpose: --force (deploy/README.md, Secret rotation)"
+    exit 1
+  fi
   KEY_ID="${1:-${SNAPSHOT_KEY_ID:-prod-$(date +%Y-%m)}}"
   out="$("$DEPLOY/scripts/gen-signing-key.sh" "$KEY_ID" 2>/dev/null)"
   put snapshot_signing_key "$(printf '%s\n' "$out" | sed -n 's/^SNAPSHOT_SIGNING_KEY=//p')"

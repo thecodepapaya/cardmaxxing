@@ -5,7 +5,7 @@
 #   containers   docker compose ps (db and api must be healthy)
 #   catalog      the API's own GET /status (snapshot age, last pipeline run), via
 #                `/app/server status` inside the api container
-#   deploy       deploy/state/deploy.status written by deploy.sh (not for `make up`)
+#   deploy       deploy/state/deploy.status written by deploy.sh
 #   nightly      deploy/state/nightly.status written by nightly.sh
 #   backups      newest dump in BACKUP_DIR and its age
 set -uo pipefail
@@ -39,9 +39,11 @@ echo "== deploy"
 DSTATUS="${STATE_DIR:-$DEPLOY/state}/deploy.status"
 if [ -f "$DSTATUS" ]; then
   echo "  $(status_get "$DSTATUS" tag): $(status_get "$DSTATUS" result) at $(status_get "$DSTATUS" at)"
-  if [ "$(status_get "$DSTATUS" result)" = failed ]; then
-    echo "  that commit did not become healthy: journalctl -u cardmaxxing-deploy"; rc=1
-  fi
+  why="$(status_get "$DSTATUS" why)"
+  case "$(status_get "$DSTATUS" result)" in
+    failed) echo "  that version is not in use (${why:-not healthy}): journalctl -u cardmaxxing-deploy"; rc=1 ;;
+    pending) if [ -n "$why" ]; then echo "  not switched yet ($why); the timer tries again"; rc=1; fi ;;
+  esac
 else
   echo "  no published images deployed yet"
 fi

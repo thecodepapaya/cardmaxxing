@@ -4,6 +4,8 @@
 #
 # - One run at a time: a lock (deploy/state/nightly.lock) makes a second
 #   concurrent start exit 75 immediately with a clear log line.
+# - Never during a deploy: deploy.sh holds the same lock while it switches versions. A run
+#   that starts then waits for it, up to NIGHTLY_LOCK_WAIT (default 45m).
 # - The scraper run is killed after NIGHTLY_TIMEOUT (default 3h).
 # - The backup runs even if the scraper failed.
 # - Exit 0 only if both succeeded. Every line goes to stdout/stderr with a UTC
@@ -23,8 +25,16 @@ STATUS="$STATE_DIR/nightly.status"
 mkdir -p "$STATE_DIR"
 
 if ! acquire_lock nightly; then
-  err "another nightly run holds $STATE_DIR/nightly.lock; not starting a second one"
-  exit 75
+  if lock_held deploy; then
+    log "a deploy is running; waiting for it to finish"
+    if ! wait_lock nightly "$(to_seconds "${NIGHTLY_LOCK_WAIT:-45m}")"; then
+      err "the deploy did not finish in ${NIGHTLY_LOCK_WAIT:-45m}; no nightly run"
+      exit 75
+    fi
+  else
+    err "another nightly run holds $STATE_DIR/nightly.lock; not starting a second one"
+    exit 75
+  fi
 fi
 trap release_lock EXIT
 

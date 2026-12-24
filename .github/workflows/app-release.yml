@@ -2,7 +2,9 @@ name: App release
 
 # Publishes the signed Android app as a GitHub release: one APK per CPU type, the universal
 # APK, the app bundle (AAB) and SHA256SUMS. Start it with a v* tag, or by hand with the tag
-# to release. Secrets and variables: .github/README.md, "Secrets and variables".
+# to release: an existing tag is built from its own commit, a new one from the chosen branch.
+# Only commits on main are released, and a published release is never changed unless
+# replace_files says so. Secrets and variables: .github/README.md, "Secrets and variables".
 on:
   push:
     tags: ["v*"]
@@ -12,6 +14,10 @@ on:
         description: Release tag, e.g. v0.1.0 (created on the chosen branch if it does not exist)
         required: true
         type: string
+      replace_files:
+        description: If this release already exists, replace its files (to repair a half-uploaded one)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,12 +28,15 @@ concurrency:
 
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
+  REPLACE: ${{ inputs.replace_files || false }}
 
 jobs:
   build:
     name: Build and sign
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      commit: ${{ steps.commit.outputs.sha }}
     env:
       CC_API_BASE_URL: ${{ vars.CC_API_BASE_URL }}
       CC_CATALOG_KEYS: ${{ vars.CC_CATALOG_KEYS }}
@@ -54,15 +63,36 @@ jobs:
             echo "::error::Not set in the repository settings:$missing (see .github/README.md, Secrets and variables)"
             exit 1
           fi
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v6.3.0
+          fetch-depth: 0 # all branches and tags, for the next step
+      - name: Choose the commit
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if sha="$(git rev-parse -q --verify "refs/tags/$TAG^{commit}")"; then
+            echo "Tag $TAG exists: building its commit $sha"
+          else
+            sha="$GITHUB_SHA"
+            echo "Tag $TAG is new: it will be created on $sha"
+          fi
+          if ! git merge-base --is-ancestor "$sha" refs/remotes/origin/main; then
+            echo "::error::$sha is not on main; only commits on main are released"; exit 1
+          fi
+          if [ "$REPLACE" != "true" ] && gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists. Raise the version and use a new tag, or run by hand with replace_files to replace its files"; exit 1
+          fi
+          git checkout -q --detach "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "25"
-      - uses: android-actions/setup-android@v4.0.4
-      - uses: gradle/actions/setup-gradle@v6.5.0
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: true
       - name: Build the APKs and the bundle
@@ -86,6 +116,10 @@ jobs:
           ./gradlew --no-daemon :app:assembleRelease
           ./gradlew --no-daemon :app:bundleRelease
       - name: Collect, check signatures, checksum
+        env:
+          # Public. Android refuses an update signed with another certificate, so a wrong
+          # keystore must never be published.
+          EXPECTED_CERT: ${{ vars.CC_SIGNING_CERT_SHA256 || '7A:63:15:B6:0D:6F:49:5F:BB:91:F2:A4:0B:E7:B7:01:E4:62:97:5F:58:A3:10:08:C3:74:67:CC:7F:13:21:87' }}
         run: |
           set -euo pipefail
           mkdir release
@@ -101,18 +135,28 @@ jobs:
             echo "::error::Expected four per-CPU APKs and a universal one, got: $(cd release && echo ./*)"; exit 1
           fi
           apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n1)"
-          for f in "${apks[@]}"; do "$apksigner" verify "$f"; done
+          want="$(tr -d ': ' <<< "$EXPECTED_CERT" | tr '[:upper:]' '[:lower:]')"
+          same_cert() { # same_cert FILE DIGESTS
+            if [ "$2" != "$want" ]; then
+              echo "::error::$1 is signed with certificate ${2:-none}, expected $want (CC_SIGNING_CERT_SHA256)"; exit 1
+            fi
+          }
+          for f in "${apks[@]}"; do
+            "$apksigner" verify "$f"
+            same_cert "$f" "$("$apksigner" verify --print-certs "$f" | sed -n 's/^Signer .*certificate SHA-256 digest: *//p' | sort -u)"
+          done
           jarsigner -verify "release/cardmaxxing-$version.aab" > "$RUNNER_TEMP/jarsigner.txt"
           grep -q 'jar verified' "$RUNNER_TEMP/jarsigner.txt"
+          same_cert "the bundle" "$(keytool -printcert -jarfile "release/cardmaxxing-$version.aab" | sed -n 's/^.*SHA256: *//p' | tr -d ':' | tr '[:upper:]' '[:lower:]' | sort -u)"
           (cd release && sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS" && mv "$RUNNER_TEMP/SHA256SUMS" . && cat SHA256SUMS)
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
           path: release/
           if-no-files-found: error
           retention-days: 7
       # R8 renames code; this file turns a crash's stack trace back into readable names.
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: r8-mapping
           path: app/app/build/outputs/mapping/release/mapping.txt
@@ -127,19 +171,23 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
           path: release
-      - name: Create the release, or replace its files on a re-run
+      - name: Create the release
         env:
+          COMMIT: ${{ needs.build.outputs.commit }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           (cd release && sha256sum -c SHA256SUMS)
           if gh release view "$TAG" >/dev/null 2>&1; then
+            if [ "$REPLACE" != "true" ]; then
+              echo "::error::Release $TAG already exists; its files are not replaced without replace_files"; exit 1
+            fi
             gh release upload "$TAG" release/* --clobber
           else
-            gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "CardMaxxing $TAG" --generate-notes
+            gh release create "$TAG" release/* --target "$COMMIT" --title "CardMaxxing $TAG" --generate-notes
           fi
