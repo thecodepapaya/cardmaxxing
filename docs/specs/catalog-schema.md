@@ -52,7 +52,9 @@ The `lounges` dataset is `lounge_programmes`, `lounges` and `card_programmes`. E
 
 `id`, `name`, `short_name`, `typical_grace_days`, `website`, `citations`.
 
-`typical_grace_days` is the number of days from statement date to payment due date on the issuer's credit cards. The billing cycle estimator uses it as a fallback (statement date = due date minus grace days). `null` for an issuer with no credit cards.
+`typical_grace_days` is the number of days from statement date to payment due date on the issuer's credit cards. The billing cycle estimator uses it as a fallback (statement date = due date minus grace days). `null` for an issuer with no credit cards, and for one whose grace days no fact states.
+
+An issuer may have no product at all (P37). Its citation is then its identity fact: the issuer's own page naming it ([server-interfaces.md](server-interfaces.md) 4.4, discover). It is in the snapshot so that its senders are, and the phone lists it under "Which bank is it from?".
 
 ### Product
 
@@ -61,6 +63,8 @@ The `lounges` dataset is `lounge_programmes`, `lounges` and `card_programmes`. E
 - `short_name` is what explanations print, for example `Northwind Aurora Credit`.
 - `digital_only` is true when no physical card exists.
 - `upi_capable` is true only for RuPay credit cards that can be linked to UPI.
+- **A product may be known by name only (P37).** Such a product has its identity (issuer, name, kind, network), at least one citation, and nothing else: no `fees`, no benefit rule, no card programme. Its citation is its identity fact, quoted from the issuer's own listing page. The schema needs no change for it and has no field that says so: a reader tells "benefits not listed yet" from the absence of rules for the product (phone-data-model.md 8.4). The benefits engine returns nothing for it.
+- `network` is required and must be cited or set by the owner on the review page. A card whose network is not known is not in the snapshot; there is no "unknown" value.
 
 ### Citation
 
@@ -151,7 +155,7 @@ Notes:
 
 `key` is the normalised sender id defined in [template-format.md](template-format.md) section 5.1 (`AD-NWBANK-S` → `NWBANK`). The same normalisation is used for templates' `senders`, so a sender key and a template sender are directly comparable.
 
-Only `transactional` and `service` keys are processed. Messages whose key is `promotional` or not in the registry are ignored and never stored (D18). Because the `-P` suffix is dropped by normalisation, `kind` is a property of the key, not of the suffix: a bank that sends offers from the same header as alerts keeps that key `transactional`, and templates reject promotional text by pattern (template-format.md 5.1).
+The registry is what the server knows, not the limit of what the phone reads (P34, revising D18). A `transactional` or `service` key gives the phone the sender's issuer at once. A `promotional` key is never read. A business header that is in no registry is admitted by the phone on the shape of its message alone, kept on the phone under a local issuer key, and takes its issuer when a later snapshot lists the key (phone-data-model.md 8.5, 8.7). Only senders with status `active` and an issuer in the snapshot are published; a sender the server has not verified never is. Because the `-P` suffix is dropped by normalisation, `kind` is a property of the key, not of the suffix: a bank that sends offers from the same header as alerts keeps that key `transactional`, and templates reject promotional text by pattern (template-format.md 5.1).
 
 ### Changelog entry
 
@@ -340,6 +344,7 @@ Example from fixture 14: `4 domestic airport lounge visits available: 1 on North
 - `snapshot_version` only ever increases. A rollback is a new publish with a higher version, `rollback_of` set to the version whose content it restores, and changelog entries with reason `rollback`. The phone therefore needs one rule: accept a snapshot only if its version is higher than the installed one.
 - `datasets.*.version` increases only when that dataset's content changes.
 - `schema_version` changes only on a breaking change to this spec. Additive changes (a new optional field) keep it, so readers must ignore unknown fields **only** where the schema allows them. The current schema allows none, so any additive change also ships a schema update before the scraper writes it.
+- **Frozen for the released app (P39).** App v0.1.0 decodes strictly and rejects a whole snapshot for any of: a property it does not know, an enum value it does not know (network, kind, status, benefit type, period, delivery, operator, changelog `op`, `entity` or `reason`), a null `network`, `kind` or `status`, an empty `citations` list, a tier 4 citation, a quote over 1,000 code points, a `schema_version` other than 1, or `upi_capable` on anything but a RuPay credit card. So everything published on `/v1/catalog/*` stays inside this schema exactly as it is: more issuers, products, senders, rules, programmes and lounges in the existing shapes are safe, an issuer with no product is safe, a product with no rule is safe, and nothing else is. [catalog.schema.json](catalog.schema.json) does not change. What a newer app needs beyond this it derives on the phone. A later schema would be served beside this one, never in its place (decisions.md Q25).
 
 ## 6. Signing
 

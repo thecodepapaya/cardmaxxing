@@ -49,7 +49,20 @@ See [system-design.md](system-design.md) for the diagrams.
 6. **Ledger.** Every change is recorded: what changed, on which night, and why (source, citation, tier). A published rule found to repeat another is withdrawn to review, with a ledger row, never deleted.
 7. **Snapshot.** Versioned and signed, with a changelog. The scraper builds it from the database and signs it with Ed25519 (the private key is given to the scraper only). Anything without a citation is left out, and so is a card programme whose rule series has no published rule (catalog rule 9). A change to seed-owned tables also triggers a build.
 
-The scraper's stages run in this order: fetch, extract, reconcile, publish, lounges, snapshot.
+The scraper's stages run in this order: fetch, extract, reconcile, publish, lounges, snapshot. A `discover` stage between fetch and extract is specified and proposed (P37, below).
+
+### Any bank, any card (proposed 2026-12-25, P34 to P39)
+
+Written into the specs after the owner asked why "Add a card" showed three banks; being built, awaiting the owner's confirmation. The audit found the product was tied to the owner's nine cards in three places: the picker, the phone's sender filter (only banks with a published card were read at all), and a pipeline that could not create a card. The answer is mechanisms, not a longer list.
+
+- **Server: curate issuers, never cards.** A registry of banks is seeded and checked against the regulator's published list. `discover` reads each bank's own listing pages and proposes its cards as cited `identity` facts; ids are minted by code and every URL is a link found on the bank's own domain. The owner confirms per bank on `/discovered`. A confirmed card is in the snapshot by name alone until its benefits are read; a confirmed bank is in it with its senders even with no card. Fetching honours robots.txt, has budgets and backs off; model calls and cost are capped per night.
+- **Server: a template for any sender.** The templating endpoint no longer refuses a sender it has not listed; it records the header as unverified and the template stays a candidate (P38).
+- **Phone: any bank's messages.** The sender directory is the catalog's registry, senders named by held templates, and senders learned on the phone. An unknown business header is admitted on the shape of its message alone, in memory; personal numbers are never read and a message that fails is never stored (P34). A deterministic structural extractor then reads the fields any bank's alert has, through the same literal-presence guard as the model (P35).
+- **Phone: any card.** A card the list lacks can be added and tracked in full, and "My card isn't listed" is an answer, not a dead end (P36).
+- **What does not wait for the owner:** reading, parsing and tracking a card from any bank. **What does:** a bank's name and cards appearing in the pickers, benefits, and a template reaching other phones.
+- **Compatibility:** snapshots keep schema 1 exactly, because the released app rejects anything else (P39).
+
+Specs: phone-data-model.md 3, 8.5 to 8.7; ui-design.md "Cards layout", "Add a card"; server-interfaces.md 3.4, 3.5, 4.4; catalog-schema.md section 5. Not built: decisions.md Q20 to Q25.
 
 Safety for auto-publish: a fact publishes only if its quoted citation appears literally in the source document, and any snapshot version can be rolled back.
 
@@ -61,13 +74,13 @@ Issuers, card products, lounge programmes, the source registry, spend categories
 
 - **Card rules:** benefits, quotas, spend gates, caps, exclusions, period types, how an entitlement is delivered (swipe, voucher, app). Covers credit and debit cards.
 - **Lounge database:** lounge lists from all card providers merged into one. Merging means matching the same lounge across lists, by airport code, terminal, zone and normalised name. Each lounge links to the programmes and cards that admit it.
-- **Sender registry:** the known bank sender IDs the phone will accept.
+- **Sender registry:** the bank sender IDs the server knows, each with its issuer. Today the phone accepts only these; under P34 it is one of three sources.
 - **SMS parsing templates,** stored in Postgres, so a new bank format does not need an app release.
 - **Issuer facts** the app needs, such as typical grace period.
 
 ## Phone app
 
-1. **Sender filter first.** Only messages from senders in the registry are processed or stored.
+1. **Sender filter first.** Only messages from senders in the registry are processed or stored. (Proposed, P34: the registry stops being the limit; see "Any bank, any card".)
 2. **Parsing order,** local first.
    1. Deterministic templates per sender
    2. On-device LLM, where the phone has one
@@ -76,7 +89,7 @@ Issuers, card products, lounge programmes, the source registry, spend categories
 3. **LLM guard.** An extracted amount or card number is accepted only if it appears literally in the SMS text.
 4. **Rebuildable store.** Raw SMS is kept encrypted along with the parser version. Everything else is derived, so history can be re-parsed when templates improve.
 
-In the code the order is: sender filter, templates, event detector (not an event: dropped, nothing stored), store the raw SMS, on-device LLM, backend templating, review queue (`DefaultParsePipeline` in `app/core-parsing`, phone-data-model.md 8.1). A message that fails while the inbox is imported waits on a short list and is tried again by later runs, because raw SMS is what everything is rebuilt from. A failed try counts only when storing works (the run stored something, or a test row could be written and deleted), and at most once a day; after three counted tries the message is given up and Settings says how many were. So an outage gives up nothing and stops the run early, and bad messages cannot block the ones behind them.
+In the code the order is: sender filter, templates, event detector (not an event: dropped, nothing stored), store the raw SMS, on-device LLM, backend templating, review queue (`DefaultParsePipeline` in `app/core-parsing`, phone-data-model.md 8.1). The spec now puts sender admission first and a structural extractor after storing (P34, P35); the code follows when those packages land. A message that fails while the inbox is imported waits on a short list and is tried again by later runs, because raw SMS is what everything is rebuilt from. A failed try counts only when storing works (the run stored something, or a test row could be written and deleted), and at most once a day; after three counted tries the message is given up and Settings says how many were. So an outage gives up nothing and stops the run early, and bad messages cannot block the ones behind them.
 
 The UI follows `docs/specs/ui-design.md` and was rewritten against it on 2026-12-24, with a fix round after. It builds and its unit tests, lint and screenshots pass; it is not device-verified with data. Four tabs: Home, Spend, Benefits, Cards. Settings opens from Home, and the review queue, shown as "Messages we couldn't read", opens from Settings. This note does not describe screens further.
 

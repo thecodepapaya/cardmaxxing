@@ -21,7 +21,8 @@ or can get, it does not belong on a main screen.
 6. Real and expected amounts are never added into one figure. A total that may be short says so nearby.
 7. An estimate is called "Expected" (a bill), "Estimated" (a balance, a date) or "About" (cashback, points), never "Predicted".
 8. Messages the app could not read are "Messages we couldn't read". They are optional and never a task or a warning.
-9. A notification says what was found and what a tap does. No amounts in it.
+9. A notification says what was found and what a tap does. No amounts in it. The one exception is the notice Android
+   requires while past messages are being read: it says how far that is, in counts only (see "Reading past messages" in section 8).
 
 | In the code and the other docs | What users see |
 |---|---|
@@ -32,6 +33,10 @@ or can get, it does not belong on a main screen.
 | minimum due met | "Minimum paid" |
 | observed or estimated balance | "Updated 2 hours ago"; "Last bank update yesterday" with `≈` and "Estimated" |
 | unmapped card; map or match to a product | "Which card is this?", "Which Northwind card is this?" |
+| a card the list of cards does not have (`unlisted`) | "not listed yet": "My card isn't listed", "We don't have benefits listed for this card yet. Its spending and bills are tracked." Never "unsupported", "unknown", "unmapped" or "other" |
+| a bank the list does not have | "My bank isn't here", then the name the user typed. Before that, the sender as their Messages app shows it: "From NWBANK messages" |
+| a card or bank the list has since gained | "We now list Northwind cards. Is yours one of them?" |
+| sender admission, learned sender, structural extractor, issuer key | never shown. A card from a bank nobody listed simply appears, like any other |
 | archive, restore | "Not my card, hide it", "Show again" |
 | masked digits | "ending 4401"; "Aurora ··4401" where space is tight (see "Card names" in section 8); asked for as "Last 4 digits" |
 | quota, entitlement | "of 2 visits left this quarter" |
@@ -42,7 +47,7 @@ or can get, it does not belong on a main screen.
 | rule source, citation | "From Northwind's terms, checked 13 Dec. Confirm before you travel." (not a lounge: "Confirm with your bank."; a source other than the bank: "From published card terms") and "Read the full terms" |
 | needs setup | "Add bill date" for bill-cycle benefits, with "Set this card's bill date and we'll start counting." (no mention of Settings: Card detail has "Set bill date" itself); "Needs a detail" for the rest |
 | information-only benefit | no status label |
-| no catalog yet | "Connect to the internet to see your cards' benefits." |
+| no catalog yet | "Connect to the internet to see your cards' benefits." It never blocks adding a card or reading messages: only benefits wait for it |
 | bill forecast without a baseline | "Your actual bill may be higher." |
 | rail | "How you paid", "Any payment" |
 | no category | "Other" |
@@ -50,12 +55,13 @@ or can get, it does not belong on a main screen.
 | sync | "Update card info", "Checked 2 hours ago"; a failure is "Couldn't check. Tap to try again." (onboarding: "Can't connect right now"); offline, "You're offline. We'll check when you're connected." |
 | statement-day override | "Set by you" |
 | inbox backfill | "Finding your spending", "past spending" |
+| import progress | "Read 1,240 of 3,800 messages", the same words in the app and in the notification |
 | review queue | "Messages we couldn't read" |
 | scrubbed copy | "a copy with your personal details removed" |
 | placeholder | a tinted word where the detail was ("amount", "card number", "date"); the exact copy is one tap away, "See the exact text" |
 | upload consent | "Send copy"; in onboarding "Nothing is shared unless you say so" |
 | dismiss | "Skip" |
-| template, SMS format, parser, scrub, queue, snapshot, server, token, on-device model, confidence, versions, message counts, reasons and tries | never shown (diagnostics in debug builds excepted) |
+| template, SMS format, parser, scrub, queue, snapshot, server, token, on-device model, confidence, versions, message counts (other than how far reading past messages is, and how many could not be read), reasons and tries | never shown (diagnostics in debug builds excepted) |
 
 **Where the code does not follow this yet** (read on 2026-12-24):
 
@@ -66,6 +72,10 @@ or can get, it does not belong on a main screen.
 3. The Spend breakdown fades out and then in when a filter or the view changes (`ContentSwap`), not a true cross-fade.
 4. There are only six card face colours, so cards from two banks can share one.
 5. Benefits with no cards still says "Go to Cards"; other screens say "Add a card".
+6. "Any bank, any card" (decisions.md P34 to P36, proposed 2026-12-25) is specified below and not built yet: "Cards
+   layout", "Now listed", the new "Add a card", "My card isn't listed", and the unlisted states of Card reveal, Card
+   detail, Benefits and Home. Until it lands, "Add a card" lists only banks that have a card on the list and ends in
+   "If it isn't here, we don't cover it yet."; a card with no match stays under "New card found" for good.
 
 ## 1. Principles
 
@@ -508,8 +518,14 @@ thing it gives ("2 domestic lounge visits left" in accent, else "Spend ₹14,000
 more than three are true they are kept in this order: bill, limit, a benefit ready to use, spending, a benefit to
 unlock. A trailing slot holds "Show again" for hidden cards.
 
-**Card names** (`Names` in `ui.common`, one rule for every screen). Full name: nickname, else the catalog product
-name ("Northwind Aurora Credit"), else issuer and kind ("Northwind credit card"); used on Card detail, Cards, sheets,
+**Card names** (`Names` in `ui.common`, one rule for every screen). Full name, the first that exists: the nickname; the
+catalog product name ("Northwind Aurora Credit"); the bank and the card name the user typed ("Tidewater Summit"; the bank
+is not repeated when the typed card name already starts with it); the bank and the kind ("Northwind credit card"); the
+kind alone ("Credit card"). The bank is the catalog issuer's short name when the catalog has the card's issuer, else the
+bank name the user typed, else nothing: a bank is never guessed from a sender. A product id the installed catalog does
+not hold counts as no product here (the stored id is kept). A card whose bank is not known yet carries one caption where
+its issuer line would be, "From NWBANK messages" (the sender exactly as the phone's Messages app shows it), until the
+user says which bank it is. No screen ever prints "Unknown". Used on Card detail, Cards, sheets,
 Settings and Benefits. Short name: the full name without the issuer prefix ("Aurora Credit"), for rows that share their
 width with an amount (Home, Spend). Next to a `CardGlyph` a name never repeats the digits. Text with no glyph beside it
 says "Northwind Aurora Credit ending 4401" (`Names.withEnding`); `keepEnding` keeps "ending 4401" on one line. Where space is
@@ -602,29 +618,86 @@ no chip. An unknown amount reads "Amount not known". Real and expected amounts a
 
 **Benefits layout** (`ui/benefits/BenefitsScreen.kt`). Hero "Lounge visits left": the airport and railway counts side by
 side, stacked when a count and its meter do not fit half the width; a "Find a lounge" row ("12 take your cards"); "1 new
-card found" with "Choose your card to see its benefits"; "Ready to use", grouped by kind with one row per card and "Mark a
+card found" with "Choose your card to see its benefits" (only for cards that still need an answer, see "Cards layout"; a
+card the user said is not listed is never counted here); "Ready to use", grouped by kind with one row per card and "Mark a
 visit used" (spinner and no second tap while it saves); "Spend to unlock", closest first; "Earned from your spending";
-"N other benefits", folded.
+"N other benefits", folded. When the user has cards and none of them has benefits on the list (not listed, or listed
+by name only): an `EmptyState`, "No benefits listed yet", "We don't have benefits for your cards yet. Their spending and
+bills are still tracked." With some cards listed and some not, the unlisted ones simply add nothing; they are not an
+error and get no row.
 
 **Lounge finder** (`ui/benefits/LoungeFinder.kt`, P19). "Find a lounge" opens a sheet with a search ("City, airport or
 station") over the lounges the user's cards open, in "Airport lounges" and "Railway lounges" groups, with a chip per card
 that carries its last four digits and speaks up only when no visit is left. Closing it clears the search.
 
-**Add a card** (`AddCardSheet`, P14). From Cards: bank, then card, then last 4 digits, then the reveal. The bank and card
-steps are rows with a chevron, and a tap moves on. The digits are required: they are what a bank message names the card
-by, so a later SMS lands on the same card. Back goes one step (the system Back too). The digits field is numeric and takes
-at most 4; "Add card" is always enabled and checks on tap (or the keyboard's Done): short of 4, "Enter all 4 digits".
-"Which card is this?" (`MappingSheet`) asks the same of a card found in SMS and opens from Cards and from Card detail
-("Wrong card? Change it").
+**Cards layout** (`ui/cards/CardsScreen.kt`). Sections in this order, each only when it has rows: "New card found",
+"Credit cards", "Debit cards", "Bank accounts", "Hidden · 2" (folded). One rule decides "new" on every screen (P36): a
+card *needs an answer* while it has no card from the list, the user has not said "My card isn't listed", and it is not
+hidden (`Instrument.needsAnswer`; a product the installed list no longer holds counts as none). Only those cards sit
+under "New card found" and draw the "Which card is this?" hero; Home's "Finish setting up", Home's and Benefits' "Choose
+your card" and Card detail's prompt all read the same rule, so answering once, either way, ends all four. Every other
+card, listed or not, sits under its kind with the same `CardGlance` lines: bill, spending, limit, benefit. A card that
+is not listed shows the first three and no benefit line. "Add a card" is always there, with or without the list of
+cards and offline; with no cards at all the empty state is "No cards yet", "Add one yourself, or turn on SMS access and
+we'll find them.", "Add a card".
+
+**Now listed** (P36). When the list of cards gains something that could be one of the user's unlisted cards, one quiet
+row appears at the top of Cards and as Home's "Finish setting up" row: "We now list Northwind cards. Is yours one of
+them?" (`ListRow`, the card's glyph, a chevron; no banner, no notification, no badge). It opens "Which card is this?"
+for that card. It is offered for a card when the list has a card of its bank and kind, or one whose name or other
+names contain the card name the user typed, that the user has not already said no to. Picking one keeps the card's
+name, digits, history, bill date and everything typed. "None of these" (the sheet's "My card isn't listed" row) is
+remembered for those cards, and the row comes back only when the list gains another. Never more than one such row on
+screen; the card found most recently first. Nothing is ever matched without the user.
+
+**Add a card** (`AddCardSheet`, P14 as revised by P36). From Cards. It works for any bank and any card, with no list of
+cards downloaded and offline. Steps, each a picker with rows and a chevron, and a tap moves on:
+
+1. *"Which bank is it from?"* Every bank on the list, A to Z, with a `SearchField` once there are more than 6 ("Search
+   banks"). The last row is always "My bank isn't here": it opens one field, "Bank name" (required, 60 characters at
+   most), and "Next". With no list yet this field is the whole step. One line under the list: "Bank accounts show up on
+   their own from your bank's messages."
+2. *"Which card is it?"* That bank's cards on the list, with search past 6, credit first. The last row is always "My
+   card isn't listed"; with no cards for that bank it is the only row, under "Not here? Add it anyway. We'll track its
+   spending and bills." It asks: "Name on the card" (optional, "As printed, for example Summit"), "Credit card" or "Debit
+   card" (`SegmentedControl`, required, no default), and "Network" (optional chips: Visa, Mastercard, RuPay, Amex,
+   Diners).
+3. *"Last 4 digits"*, as before: required, because they are what a bank message names the card by, so a later message
+   lands on the same card. The field is numeric and takes at most 4; "Add card" is always enabled and checks on tap (or
+   the keyboard's Done): short of 4, "Enter all 4 digits".
+4. *Credit cards only, optional:* "A couple of details, if you know them": "Bill date" (opens the bill date sheet) and
+   "Credit limit" (a rupee amount). "Skip" and "Done" both finish. Neither is asked for a card from the list, whose bill
+   date is asked for where it matters.
+
+Then the reveal. Back goes one step (the system Back too). If the phone already knows a card with those digits that
+could be this one (found in messages, or added before), the sheet says "You already have this card" and opens it
+instead of adding a second.
+
+**Which card is this?** (`MappingSheet`). Asks about a card found in messages; opens from Cards, Card detail ("Wrong
+card? Change it") and the "Now listed" row. The bank's cards first, then the other banks', with search. The last row is
+always "My card isn't listed", so the sheet has an answer with no cards to pick from and with no list at all. That row
+asks "Name on the card" (optional) and, when the bank is not known, "Which bank is it from?" (step 1 above). Then the
+reveal. The buttons stay "This is my card" and "Not my card, hide it"; hiding is for a card that is not the user's, never
+the way out for one that is not listed. The old footnote ("Can't find your card? Close this for now.") is gone.
 
 **Card reveal** (`CardReveal`, P18). Adding a card and identifying one both end on it: the card face large, a check, its
 name, up to 5 of its benefits rising in one by one (then "And N more in Benefits"; with none, "We don't have benefits
-listed for this card yet."), and "Done".
+listed for this card yet."), and "Done". A card that is not listed, and one the list knows by name only, end the same
+way, with one more line under that sentence: "Its spending and bills are tracked." The reveal never says why benefits are
+missing and never asks for anything.
 
 **Card detail** (`ui/carddetail`). Besides the bill card: what was spent since the last bill, the billing cycle, limit or
 balances, benefits, and recent activity (dates without times). While a credit card's bill date is unknown, "Set bill date"
 opens the same sheet as Settings (`StatementDaySheet`). A benefit that follows the card year has no action, because
-nothing can set a card year yet (decisions.md Q9).
+nothing can set a card year yet (decisions.md Q9). The benefits section is always there for a card: for one with no
+benefits on the list it is one line, "We don't have benefits listed for this card yet.", and, when the card is not
+listed, a text action "Is it listed now? Choose your card" (the "Which card is this?" sheet). The "Which Northwind card
+is this?" prompt shows only while the card needs an answer ("Cards layout"), and always opens the sheet, never the
+Cards tab. For a card the user added or described by hand, "Card details" opens a sheet to change what they typed: bank
+name, name on the card, network, credit limit. A typed credit limit shows as "Credit limit ₹2,00,000, set by you" beside
+the limit left that the bank's messages give; the app never works one out from the other. For a card whose bank is not
+on the list, the bill date sheet has a second, optional field, "Pay by" (a day of the month, "Set by you"), so an
+expected bill can have a date; without it an expected bill shows no pay-by date, and none is ever assumed.
 
 **Card glyph row** (`CardGlyphRow`, `ui/design/GlyphRow.kt`). A compact "these cards" summary: up to three
 `CardGlyph`s (`GlyphFace(last4, id)`) 4dp apart, never overlapping (so every card's digits stay readable), then a faint
@@ -636,7 +709,7 @@ give you.
 
 1. Hero: "Spent this month", the same total Spend opens with, on the canvas. One caption: more or less than by this time
    last month (only when the phone has messages from before last month began), else the dates covered, or that messages are
-   still being read (with a `WorkingBar`). "See where it went" opens Spend. Beside it, "2 messages not counted" when this
+   still being read (with the reading progress, below). "See where it went" opens Spend. Beside it, "2 messages not counted" when this
    month has unread messages, declined ones included; it opens "Messages we couldn't read".
 2. SMS access off: a `Banner` with "Turn on SMS access". It asks Android; if Android no longer asks, it opens the app's
    page in system settings.
@@ -646,8 +719,11 @@ give you.
 4. "Ready to use" (only with a card; "See all" opens Benefits): one headline card with the count in `numbers.large`, its
    level meter, label and summary, then up to two other benefits as rows. With several cards the per-card rows fold under a
    "Which cards" row (`CardGlyphRow`, `AnimatedReveal`, toggle haptic; items below follow through `ListFold`). With no
-   known card it asks "See your cards' benefits", with "Choose your card".
-5. "Finish setting up": at most one row (which card is this, or add your bill date). "Spend to unlock": at most one card
+   known card it asks "See your cards' benefits", with "Choose your card", but only while a card still needs an answer
+   ("Cards layout"). When every card is answered and none has benefits on the list, the section is left out: Home does
+   not ask again and does not explain.
+5. "Finish setting up": at most one row, the first that applies: which card is this (a card that needs an answer), a
+   card the list has since gained ("Now listed"), or add your bill date. "Spend to unlock": at most one card
    (what to spend and by when, what it gives, the card, a bar), shown only from 80% of the spend needed.
 
 With SMS access off and no spending ever seen, there is no spend hero: the screen leads with the benefits, then the SMS
@@ -726,7 +802,7 @@ rises in, then the "No sign-up. No bank login." caption fades in (`ui/onboarding
 `motion_onboarding_sms_transform`).
 
 **First run** (`ui/onboarding`, P13). Each page has one idea and one thing to do. It never shows how the app works
-(downloads, message formats, the phone's AI model, message counts) and has no step counter.
+(downloads, message formats, the phone's AI model) and has no step counter. The one count is how many messages have been read (owner, D99).
 
 1. *Welcome*: "Your cards, in one place", the SMS → transaction moment, "Get started".
 2. *SMS access*: "Your bank's texts do the work", two privacy points (`PointRow`: nothing is shared unless you say so;
@@ -736,9 +812,9 @@ rises in, then the "No sign-up. No bank login." caption fades in (`ui/onboarding
    can be turned on from Home later. "Open the app", with the SMS request as the secondary action.
 4. *Finding your spending*: the hero is the user's own money. While messages are being read only this month's figure is
    shown ("Spent this month"), with words until there is one; once everything is read it may be the latest month found
-   ("Spent in August 2026"). A thin moving bar (`WorkingBar`) runs while more may turn up. Below it, the cards found so far
-   (up to four, `CardGlyph` rows). Never a zero for a figure not found yet. A low battery is mentioned only when it is what
-   blocks the start. "Start now" is available throughout; when everything is in, the title becomes "You're all set" and the
+   ("Spent in August 2026"). The reading progress (below) shows while more may turn up. Below it, the cards found so far
+   (up to four, `CardGlyph` rows). Never a zero for a figure not found yet. A low battery is not
+   mentioned, because reading no longer waits for it (D99). "Start now" is available throughout; when everything is in, the title becomes "You're all set" and the
    button "See my spending" (or "Open the app" when no spending was found). If some messages could not be read because of
    an error, it never says it is done: "Almost there" with "Couldn't get all your past spending" and "Try again". Messages
    given up after several tries are named under "You're all set": "We couldn't read 2 past messages, so some spending may
@@ -827,10 +903,25 @@ lit bar by bar), `titleLarge` title, one short sentence that says what will appe
 meter that stopped short), plain title, one short sentence on what to do (or that nothing was lost), "Try again". Every screen that reads the
 app's data has one (onboarding shows it in its hero): a failed read never closes the app, and "Try again" reads afresh.
 
+**Reading past messages** (`ReadingProgress`, D99). Shown wherever the first import is visible: onboarding's setup page, and
+Home while it still runs (under the hero, or in the "Finding your cards" empty state). `WorkingBar(fraction)` over one
+line of `bodySmall`: "Read 1,240 of 3,800 messages" and a bar filled that far once the total is known; before that the moving
+bar and "This can take a few minutes." (left out where the text above already says it; its line stays). Both states have the same height, so nothing
+jumps when the total arrives. The count is how far reading has got in the phone's inbox, not how many were from banks, and carries on where it was
+after the app is reopened. The line shrinks to fit (`shrinkToFitWidth`) and is never cut. TalkBack reads the bar's
+value and the line when focused; neither is a live region, so updates are not announced. The bar moves in whole percents.
+
+While reading runs, Android shows the same thing as a notification: "Finding your spending", "Read 1,240 of 3,800
+messages" with a bar, or "Reading your bank messages" with a moving bar before the total is known. Its own channel, "Reading past
+messages" (low importance: no sound, no badge). It cannot be swiped away on phones that honour that, holds counts only (no
+sender, amount or card), opens the app where it was, and goes away when reading ends or stops. There is no "done" notification: new
+cards are announced as before. No new permission is asked for it: without notification permission reading runs just the
+same, unseen. The optional card on the setup page stays the only place that asks.
+
 **Skeleton** (`ScreenSkeleton`, `SkeletonRow`, `SkeletonLine`, `Modifier.skeleton()`). Every loading state. Shapes
 match the content they replace. No centred spinners; a spinner appears only inside a button or row that is working or a
-running `StepRow`. Work of unknown length shows `WorkingBar`, a thin slanted bar whose lit stretch moves back and forth
-(still when motion is reduced): Home while messages are being read, and onboarding.
+running `StepRow`. Work of unknown length shows `WorkingBar()`, a thin slanted bar whose lit stretch moves back and forth
+(still when motion is reduced); `WorkingBar(fraction)` is the same bar filled from the start, once the length is known.
 
 ## 9. Accessibility and performance rules
 

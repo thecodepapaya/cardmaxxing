@@ -312,7 +312,7 @@ paths:
         '422':
           description: |
             Well-formed but unacceptable. `code` is one of:
-            `unknown_sender` (sender_id not an active row of the sender registry),
+            `unknown_sender` (sender_id is not a valid sender id with at least one letter, or the registry lists it as retired or promotional; a sender the registry does not hold at all is accepted),
             `unscrubbed_text` (fails docs/specs/scrub-check.md: a run of 4+ digits, an unscrubbed amount, email, UPI id or link, only spaces, or a non-canonical space),
             `text_too_long` (over 2000 characters).
           content:
@@ -509,7 +509,7 @@ components:
         sender_id:
           type: string
           pattern: '^[A-Z0-9]{2,20}$'
-          description: Normalised sender id (template-format.md 5.1); must be an active row of the sender registry.
+          description: Normalised sender id (template-format.md 5.1), with at least one letter. It need not be in the sender registry; a new one is recorded as unverified (docs/specs/server-interfaces.md 3.4). Retired and promotional registry rows are refused.
         scrubbed_text:
           type: string
           minLength: 1

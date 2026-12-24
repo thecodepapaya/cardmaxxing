@@ -102,11 +102,31 @@ flowchart TD
     L --> K["Build versioned snapshot, leave out<br/>uncited items and rule-9 failures,<br/>sign with Ed25519"]
 ```
 
+Proposed 2026-12-25 (P37, specified, not built): how cards get into the catalog without anyone typing them.
+
+```mermaid
+flowchart TD
+    RG["Issuer registry seed<br/>banks, their domains and listing pages"] --> FI["Fetch listing pages<br/>robots.txt, budgets, back-off"]
+    FI --> DS{"Page text changed?"}
+    DS -- "no" --> DZ["Stop, no model call"]
+    DS -- "yes" --> DL["Parse links in code<br/>keep the bank's own domains"]
+    DL --> DM["Model lists cards on the page<br/>name and quote copied from it"]
+    DM --> DG{"Quote literal? URL one of<br/>the page's links?"}
+    DG -- "no" --> DD["Dropped"]
+    DG -- "yes" --> DI{"Same as a known card?"}
+    DI -- "yes" --> DK["Nothing minted"]
+    DI -- "maybe" --> DR
+    DI -- "no" --> DC["Candidate card, id minted by code,<br/>identity fact staged with citation"]
+    DC --> DR["Review page /discovered<br/>confirm per bank, in bulk"]
+    DR -- "confirmed" --> DP["Published: card listed by name,<br/>bank listed with its senders"]
+    DP --> DX["Its own page and documents become sources;<br/>benefits follow through extract"]
+```
+
 ## SMS parsing on the phone
 
 ```mermaid
 flowchart TD
-    A["SMS arrives, or inbox backfill"] --> B{"Sender in<br/>registry?"}
+    A["SMS arrives, or inbox backfill"] --> B{"Sender in<br/>registry? (today)"}
     B -- "no" --> X["Ignore, never stored"]
     B -- "yes" --> C{"Template<br/>matches?"}
     C -- "yes" --> P["Parsed event"]
@@ -131,4 +151,30 @@ flowchart TD
     J -- "no" --> Q["Manual review queue"]
     P --> S[("Encrypted event store<br/>raw SMS plus parser version")]
     S --> V["Spend, balances, billing cycles, benefits"]
+```
+
+Proposed 2026-12-25 (P34, P35, specified, not built): the first steps for any bank. The rest of the diagram above is unchanged.
+
+```mermaid
+flowchart TD
+    A["SMS arrives, or inbox backfill"] --> H{"Business header?<br/>(has a letter, normalises)"}
+    H -- "no: a personal number" --> X["Ignore, body never read"]
+    H -- "yes" --> PR{"Promotional?<br/>(suffix P, or listed as such)"}
+    PR -- "yes" --> X
+    PR -- "no" --> K{"In the phone's directory?<br/>catalog, template senders, learned"}
+    K -- "yes" --> C{"Template<br/>matches?"}
+    K -- "no" --> G{"Admission gate, in memory:<br/>money figure, completed verb,<br/>masked ending; not OTP, offer,<br/>failed or not yet happened"}
+    G -- "fails" --> X2["Ignore, never stored"]
+    G -- "passes" --> LS["Remember the sender on this phone,<br/>read the inbox again for it"]
+    LS --> C
+    C -- "yes" --> P["Parsed event"]
+    C -- "no" --> D{"Likely event?<br/>(failed and future payments are not)"}
+    D -- "no" --> X2
+    D -- "yes" --> ST["Store raw SMS, encrypted"]
+    ST --> SE{"Structural extractor:<br/>unambiguous?"}
+    SE -- "yes" --> LG{"Values appear literally<br/>in the SMS?"}
+    LG -- "yes" --> P
+    LG -- "no" --> M
+    SE -- "no" --> M["On-device LLM, then backend<br/>templating, then review (as above)"]
+    P --> R["Find the card: exact, then a card added by hand<br/>or under a local key with the same digits,<br/>else a new card"]
 ```

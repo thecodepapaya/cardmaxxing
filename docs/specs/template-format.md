@@ -1,7 +1,7 @@
 # SMS template format
 
 Status: binding contract, format version 1
-Last updated: 2026-12-23
+Last updated: 2026-12-25 (5.1: any suffix letter, inner hyphens; 7.1: card and account endings from longer runs; P35, proposed, engines not yet changed)
 Owners: this file, [template.schema.json](template.schema.json), and the conformance fixtures in [fixtures/templates/](fixtures/templates/).
 
 This document defines the SMS parsing template: what it contains, the regex dialect it uses, how a phone picks and applies templates, how values are converted, the placeholder vocabulary used when scrubbing, how long a template lives on the phone, and how templates are versioned for delta sync.
@@ -148,12 +148,15 @@ The raw sender address (for example `AD-HDFCBK-S`) becomes a normalised id:
 
 1. Remove leading and trailing U+0020 and U+0009. Convert ASCII letters to upper case.
 2. If the result matches `^[A-Z0-9]{2}-(.+)$`, keep only the captured part (drops the operator and circle prefix).
-3. If the result matches `^(.+)-[STPG]$`, keep only the captured part (drops the TRAI category suffix).
-4. If the result does not match `^[A-Z0-9]{2,20}$`, the sender is invalid and no template applies.
+3. If the result matches `^(.+)-([A-Z])$`, keep only the first captured part (drops the category suffix the operator adds). The letter is the header's *category*. Any single letter is dropped, not a fixed list: `S`, `T`, `P` and `G` are the ones in use, and a new one must not make a bank's header invalid (P35).
+4. Remove every remaining `-` (a header registered with an inner hyphen, `JM-HDFC-BK`).
+5. If the result does not match `^[A-Z0-9]{2,20}$`, the sender is invalid and no template applies.
 
-Examples: `AD-HDFCBK-S` → `HDFCBK`; `VM-ICICIT` → `ICICIT`; `jd-axisbk-t` → `AXISBK`; `+919000000001` → invalid.
+Examples: `AD-HDFCBK-S` → `HDFCBK`; `VM-ICICIT` → `ICICIT`; `jd-axisbk-t` → `AXISBK`; `AD-HDFCBK-X` → `HDFCBK`; `JM-HDFC-BK` → `HDFCBK`; `+919000000001` → invalid.
 
-A template applies to a message only if the normalised id is in its `senders`. Promotional (`-P`) senders normalise to the same id as transactional ones; templates reject promotional text by pattern, not by sender.
+Until 2026-12-25 step 3 dropped only `-[STPG]` and step 4 did not exist; an engine built before that treats the two new examples as invalid, which only means no template applies there.
+
+A template applies to a message only if the normalised id is in its `senders`. Promotional (`-P`) senders normalise to the same id as transactional ones; templates reject promotional text by pattern, not by sender. The template engines ignore the category. The phone's sender filter, which runs before any template, uses it: a `P` message is dropped unread (phone-data-model.md 8.5).
 
 ### 5.2 Canonical text
 
@@ -249,8 +252,8 @@ The fixtures were checked on the JVM (OpenJDK 21 and 25) and in Go. Android's IC
 |---|---|---|
 | `amount` | amount | Transaction amount, fee, refund, payment or EMI principal. |
 | `currency` | currency | Only when the SMS names a currency next to `amount`. Absent means INR. |
-| `card_last4` | last4 | Last 4 card digits. |
-| `account_suffix` | account_suffix | Last 3 to 6 digits of a bank account. |
+| `card_last4` | last4 | Last 4 card digits. From a longer printed ending (some cards print 5), its last 4 (7.1). |
+| `account_suffix` | account_suffix | Last 3 to 6 digits of a bank account. From a longer printed run, its last 4 (7.1). |
 | `upi_ref` | ref | UPI reference (RRN). |
 | `txn_ref` | ref | Any other transaction reference. |
 | `vpa` | vpa | UPI id of the counterparty. |
@@ -296,9 +299,11 @@ This stops a pattern from taking `500` out of `5000` or `1,500.75`. A failed che
 
 **integer.** `raw` must match `^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{2,3})+)$`, at most 15 digits. Remove commas. Output: JSON integer.
 
-**last4.** `raw` must match `^[0-9]{4}$`. Output: string.
+**last4.** `raw` must match `^[0-9]{4,8}$`. Output: string, the last 4 digits of `raw`. A bank that prints five or more digits of a card ("ending 91234") is read as the card ending in the last four (P35); a card is still known everywhere by 4 digits. Until 2026-12-25 `raw` had to be exactly 4 digits.
 
-**account_suffix.** `raw` must match `^[0-9]{3,6}$`. Output: string.
+**account_suffix.** `raw` must match `^[0-9]{3,18}$`. Output: string: `raw` itself when it has 3 to 6 digits (as before), else its last 4 digits. So `XXXXXXXX00012345` gives `2345`.
+
+For both, digit isolation applies to the whole of `raw`: the derived value is always the end of a literally present, digit-isolated run, never digits cut from the middle of a number. A pattern that wants only 4-digit endings keeps `[0-9]{4}`; nothing changes for it.
 
 **ref.** `raw` must match `^[A-Za-z0-9]{4,40}$`. Output: string, as captured.
 
@@ -397,13 +402,15 @@ A match produces:
 
 A value counts only if it appears literally in the SMS (D20). For template matches this holds by construction, because every raw value is a substring of the canonical text, and digit isolation (7.1) makes sure a number is not cut out of a longer one.
 
-The on-device LLM path must meet the same bar using the same functions. For each value the LLM returns, it must also return the raw substring it read. The value is accepted only if:
+The on-device LLM path, and the phone's deterministic structural extractor (phone-data-model.md 8.6), must meet the same bar using the same functions. For each value they return, they must also return the raw substring it was read from. The value is accepted only if:
 
 1. the raw substring is non-empty and occurs in the canonical text (exact code-point comparison, case-sensitive);
 2. for types amount, integer, last4 and account_suffix, at least one occurrence is digit-isolated;
 3. converting the raw substring with the field's type (and, for dates and times, a format) gives exactly the value the LLM claimed.
 
 An `amount` or `card_last4` that fails these checks makes the whole extraction fail; other fields that fail are dropped.
+
+For `card_last4` and `account_suffix` the raw substring is the whole printed run and the claimed value is its conversion (7.1): `raw` `91234`, value `1234`. A claim whose raw substring is only part of a longer digit run fails rule 2.
 
 ## 9. Scrubbed text and placeholders
 
@@ -559,6 +566,7 @@ Each file in [fixtures/templates/](fixtures/templates/) (top level) is one test 
 - `expected.template_state_after`, when present, is the local state after processing.
 - `rehydration`, when present, lists the rehydrated texts of the template's `scrubbed_sample` and the fields each must produce (all with the 9.3 settings).
 - All SMS text is synthetic. Card digits, account digits, references, names, merchants and UPI ids are invented.
+- Fixtures `37-sender-any-suffix-letter`, `38-sender-inner-hyphen`, `39-card-ending-five-digits` and `40-account-long-run` (to be added with the engines' change) cover the 2026-12-25 changes to 5.1 and 7.1 (P35). They use an invented bank.
 
 Files in `fixtures/templates/invalid/` hold `{ "fixture_format": 1, "name", "description", "template", "expected": { "valid": false, "rule": "T0x" } }`. Every template in the top-level fixtures must validate cleanly.
 

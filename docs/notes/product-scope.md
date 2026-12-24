@@ -6,8 +6,8 @@ The app is called **CardMaxxing** (package `dev.thecodepapaya.cardmaxxing`, D73)
 
 ## Core features
 
-1. **Cards held.** The user picks their card products manually from a catalog.
-2. **Cards detected from SMS.** A bank SMS gives the bank and the last four digits, never the card variant. A newly seen card prompts the user to map it to a catalog product.
+1. **Cards held.** The user picks their card products manually from a catalog. Proposed 2026-12-25 (P36): a card or bank the catalog lacks can be added by hand and is tracked in full, without benefits until the catalog lists it.
+2. **Cards detected from SMS.** A bank SMS gives the bank and the last four digits, never the card variant. A newly seen card prompts the user to map it to a catalog product. Proposed (P34, P36): this works for any bank's messages, and "my card isn't listed" is a valid answer.
 3. **Spend tracking** per card, from SMS.
    - **UPI spend** too, through the same SMS pipeline and templates.
    - **Debit cards** are in scope: they have no billing cycle but do carry spend-gated benefits.

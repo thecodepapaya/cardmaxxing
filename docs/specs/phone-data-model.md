@@ -170,6 +170,13 @@ fun Instant.indiaDate(): LocalDate = atZone(INDIA).toLocalDate()
 
 Cards and bank accounts discovered from SMS (D37) and mapped by the user to catalog products. A bank SMS gives the bank and the last digits, never the card variant, so `productId` starts null and a newly seen card prompts the user to map it.
 
+**Any bank, any card (P34, P36).** Nothing here needs the catalog to know the bank or the card:
+
+- **Issuer key.** `issuerId` is a catalog issuer id, or a *local key* while the catalog does not know the bank: `sender:<KEY>` for a card found in messages from a sender with no catalog issuer (`KEY` is the normalised sender id, template-format.md 5.1), `user:<slug>` for a bank the user typed. A catalog id cannot contain `:`, so the two never collide. `IssuerKeys` below builds and tells them apart. New rows always have a key; null remains readable for rows written before this.
+- **A card the catalog does not list** is a full card: the user can name its bank and the card, say it is credit or debit, and optionally give its network, credit limit, bill date (`statementDayOverride`) and pay-by day. `unlisted = true` records the user's answer "my card isn't listed", which ends the "Which card is this?" prompts (ui-design.md, "Cards layout"). It is cleared when the card is mapped to a product.
+- **What the user typed is user data**: `bankName`, `cardName`, `network`, `creditLimit`, `dueDayOverride`, `unlisted`, `declinedProductIds`. Never derived, never rebuilt, never sent anywhere.
+- **Bank accounts are never added by hand** (they have nothing to show without messages); they appear from SMS only.
+
 `Instrument.kt`:
 
 ```kotlin
@@ -179,11 +186,35 @@ package dev.thecodepapaya.cardmaxxing.core.model
 
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.InstantIso
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.LocalDateIso
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import java.time.Instant
 import java.time.LocalDate
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
+
+/** Issuer keys (P34, P36): a catalog issuer id, or a local key for a bank the catalog does not know. */
+object IssuerKeys {
+    /** Issuer of a card found in messages from a sender that has no catalog issuer. */
+    fun forSender(senderKey: String): String = "sender:$senderKey"
+
+    /**
+     * Issuer for a bank name the user typed: lower case, every run of characters other than a-z and 0-9 becomes "-",
+     * trimmed of "-", cut to 40; "bank" when nothing is left. The same name always gives the same key.
+     */
+    fun forTypedBank(name: String): String {
+        val slug = name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40).trim('-')
+        return "user:" + slug.ifEmpty { "bank" }
+    }
+
+    /** True for "sender:..." and "user:..." keys. A catalog id never contains ':'. */
+    fun isLocal(issuerId: String?): Boolean = issuerId != null && ':' in issuerId
+
+    /** The sender key of a "sender:<KEY>" issuer, else null. */
+    fun senderOf(issuerId: String?): String? = issuerId?.takeIf { it.startsWith("sender:") }?.removePrefix("sender:")
+}
 
 @Serializable
 enum class InstrumentKind {
@@ -198,12 +229,15 @@ enum class InstrumentKind {
  * Identity is (issuerId, kind, last4). From a template match (template-format.md section 4):
  * funding credit_card + card_last4 -> CREDIT_CARD; funding bank_account + card_last4 -> DEBIT_CARD;
  * funding bank_account + account_suffix only -> BANK_ACCOUNT.
+ * The properties after [archived] (P36) have defaults and are left out of the JSON when default, so JSON written
+ * before them, and every fixture, decodes and re-encodes unchanged.
  */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class Instrument(
     val id: InstrumentId,
     val kind: InstrumentKind,
-    /** Catalog issuer id, from the sender registry. Null only for manually added instruments with an unknown issuer. */
+    /** Issuer key: a catalog issuer id or a local key ([IssuerKeys]). Null only in rows written before local keys existed. */
     @SerialName("issuer_id") val issuerId: String?,
     /** Cards: the 4 digits of card_last4. Bank accounts: the 3 to 6 digits of account_suffix. */
     val last4: String,
@@ -218,13 +252,34 @@ data class Instrument(
     /** User override of the statement day, 1..31. Wins over the estimate (architecture: manual override). */
     @SerialName("statement_day_override") val statementDayOverride: Int?,
     val archived: Boolean,
+    /** Bank name the user typed, 1 to 60 code points, trimmed. Shown when the catalog has no issuer for [issuerId]. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("bank_name") val bankName: String? = null,
+    /** Name printed on the card, as the user typed it, 1 to 60 code points, trimmed. Cards only. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("card_name") val cardName: String? = null,
+    /** Network the user chose. Display only; a mapped product's network wins. Cards only. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val network: Network? = null,
+    /** The user said "my card isn't listed". Ends the "Which card is this?" prompts. False whenever productId is set. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val unlisted: Boolean = false,
+    /** Total credit limit the user typed. Credit cards only. Display only: no rule or estimate computes with it. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("credit_limit") val creditLimit: Paise? = null,
+    /** Day of month the bill is to be paid by, 1..31, set by the user. Used only when nothing better is known (8.3). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("due_day_override") val dueDayOverride: Int? = null,
+    /** Catalog products the user was offered for this card and said no to; they are not offered again (ui-design.md, "Now listed"). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("declined_product_ids") val declinedProductIds: List<String> = emptyList(),
 ) {
     init {
         require(last4.all { it in '0'..'9' }) { "last4 must be ASCII digits" }
         require(if (kind == InstrumentKind.BANK_ACCOUNT) last4.length in 3..6 else last4.length == 4) { "bad last4 length" }
         require(statementDayOverride == null || statementDayOverride in 1..31)
         require(kind != InstrumentKind.BANK_ACCOUNT || productId == null) { "bank accounts map to no product" }
+        require(dueDayOverride == null || dueDayOverride in 1..31)
+        require(creditLimit == null || (kind == InstrumentKind.CREDIT_CARD && creditLimit.value > 0)) { "credit limit is for credit cards" }
+        require(!unlisted || (productId == null && kind != InstrumentKind.BANK_ACCOUNT)) { "unlisted is for cards with no product" }
+        require(kind != InstrumentKind.BANK_ACCOUNT || (cardName == null && network == null)) { "card details are for cards" }
     }
+
+    /** No product and no answer yet: the one predicate behind every "Which card is this?" prompt. */
+    val needsAnswer: Boolean get() = isCard && productId == null && !unlisted && !archived
 
     val isCard: Boolean get() = kind != InstrumentKind.BANK_ACCOUNT
 }
@@ -552,6 +607,9 @@ enum class ParseStatus {
 @Serializable
 enum class ParsedBy {
     @SerialName("template") TEMPLATE,
+
+    /** The deterministic structural extractor (8.6, P35): rules only, no bank names, no model. */
+    @SerialName("structural") STRUCTURAL,
     @SerialName("on_device_llm") ON_DEVICE_LLM,
 
     /** A template the backend wrote for this message, tested locally first (D43). */
@@ -560,9 +618,11 @@ enum class ParsedBy {
 }
 
 /**
- * One SMS from a registered sender that the detector judged a likely event (D21).
+ * One SMS from an admitted sender that the detector judged a likely event (D21).
  * Stored in the SQLCipher database. The source of truth: every event with an Sms source is rebuilt from these.
- * Messages from unregistered senders and messages detected as not-an-event are never stored.
+ * Admitted (8.5, P34): a sender in the phone's directory, or a business header whose message passed the admission
+ * gate. Messages from personal numbers, promotional messages, messages that fail admission and messages detected as
+ * not-an-event are never stored.
  */
 @Serializable
 data class RawSms(
@@ -1269,13 +1329,63 @@ import kotlin.time.Duration
 
 // ---------------------------------------------------------------- sender filter
 
-/** Sender registry lookup (D18). Normalisation rules: catalog-schema.md, Sender. */
-interface SenderFilter {
-    /** Registry key for a raw header, or null if it does not normalise. */
-    fun normalise(header: String): String?
+/**
+ * A raw header split by template-format.md 5.1. [key] is the normalised sender id. [category] is the DLT suffix
+ * letter the operator added ('S', 'T', 'P', 'G' or any other single letter), upper case, or null when there was none.
+ */
+data class SenderHeader(val key: String, val category: Char?)
 
-    /** The registry entry if the sender is registered and not promotional; null means ignore and never store. */
-    fun accept(header: String): Sender?
+/** How the phone knows a sender (8.5). */
+enum class SenderStanding {
+    /** In the installed catalog's sender registry, kind transactional or service. */
+    LISTED,
+
+    /** Not in the catalog, but named by a template the phone holds that is not withdrawn. */
+    TEMPLATE,
+
+    /** Admitted earlier by the admission gate and remembered on this phone. */
+    LEARNED,
+}
+
+sealed interface SenderVerdict {
+    /** In the phone's directory. [issuerKey] is the catalog issuer id for LISTED, else IssuerKeys.forSender(key). */
+    data class Known(val key: String, val standing: SenderStanding, val issuerKey: String) : SenderVerdict
+
+    /** A business header in no directory. The body decides (AdmissionGate); nothing is stored unless it passes. */
+    data class Unknown(val key: String, val category: Char?) : SenderVerdict
+
+    /** Never read further and never stored. */
+    data class Rejected(val reason: IgnoreReason) : SenderVerdict
+}
+
+/**
+ * The phone's sender directory (D18 as revised by P34): catalog registry, template senders and learned senders.
+ * Decides from the header alone; it never sees a message body. Rules: 8.5.
+ */
+interface SenderFilter {
+    /** template-format.md 5.1 with the suffix letter kept, or null when the header does not normalise. */
+    fun parse(header: String): SenderHeader?
+
+    /** Normalised key for a raw header, or null if it does not normalise. */
+    fun normalise(header: String): String? = parse(header)?.key
+
+    fun classify(header: String): SenderVerdict
+}
+
+/**
+ * The body test for a sender in no directory (8.5): a money figure, a completed-transaction verb and a masked
+ * instrument tail, and none of the OTP, promotional, failed or not-yet-happened shapes. Pure, in memory, no I/O.
+ */
+fun interface AdmissionGate {
+    fun admits(canonicalText: String): Boolean
+}
+
+/** Remembers senders the admission gate let in (table learned_senders). Phone-only; never synced or sent. */
+interface LearnedSenders {
+    suspend fun keys(): Set<String>
+
+    /** Adds [key] or counts one more message for it. Returns true when the key is new. */
+    suspend fun learn(key: String, seenAt: Instant): Boolean
 }
 
 // ---------------------------------------------------------------- parsed fields
@@ -1283,7 +1393,7 @@ interface SenderFilter {
 /**
  * Typed field values, named and converted exactly as template-format.md section 7 says
  * (amounts in hundredths of the currency unit, dates "YYYY-MM-DD" parsed to LocalDate, times "HH:MM:SS").
- * Absent fields are null. Produced by a template match or by the on-device LLM.
+ * Absent fields are null. Produced by a template match, the structural extractor or the on-device LLM.
  */
 data class ParsedFields(
     val amount: Paise? = null,
@@ -1365,6 +1475,16 @@ data class Detection(
 /** Likely-event detection. Sender and keyword rules now; a bundled classifier may replace it later (D34, D51). Pure. */
 fun interface EventDetector {
     fun detect(senderKey: String, canonicalText: String): Detection
+}
+
+/**
+ * Deterministic field extraction with no bank names and no model (8.6, P35). Returns claims in the on-device LLM's
+ * shape, each with the raw substring it was read from, so the same ExtractionGuard enforces literal presence (D20).
+ * Null when the message is not one of its types or is not unambiguous; the pipeline then goes on to the model.
+ * Pure, no I/O, no clock other than [receivedAt].
+ */
+fun interface StructuralExtractor {
+    fun extract(canonicalText: String, receivedAt: Instant, hint: EventType?): LlmExtraction?
 }
 
 // ---------------------------------------------------------------- templates
@@ -1498,7 +1618,8 @@ fun interface UploadConsent {
 /**
  * Finds or creates the instrument a parsed message is about (D37), by the rules in the Instrument KDoc.
  * Returns null when the message names no instrument and the issuer has no single obvious one; the message then goes to
- * review (INSTRUMENT_UNKNOWN).
+ * review (INSTRUMENT_UNKNOWN). [issuerId] is the issuer key of SenderVerdict.Known: a catalog id or "sender:<KEY>".
+ * Which existing card a message joins, and when a new one is made: 8.7.
  */
 interface InstrumentResolver {
     suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument?
@@ -1530,6 +1651,11 @@ interface MerchantNormaliser {
     fun category(merchantKey: String?, vpa: String?): String?
 }
 
+/**
+ * UNREGISTERED_SENDER: a header that does not normalise or has no letter (a personal number), or a business header in
+ * no directory whose message failed the admission gate. PROMOTIONAL_SENDER: suffix P, or a key the catalog lists as
+ * promotional.
+ */
 enum class IgnoreReason { UNREGISTERED_SENDER, PROMOTIONAL_SENDER, NOT_AN_EVENT, ALREADY_STORED }
 
 sealed interface ParseOutcome {
@@ -1548,16 +1674,19 @@ sealed interface ParseOutcome {
 
 /**
  * D19 order, local first:
- * 1. SenderFilter: unregistered or promotional key -> Ignored, nothing stored.
+ * 1. SenderFilter.classify: Rejected -> Ignored, nothing stored. Unknown -> AdmissionGate on the canonical text:
+ *    fail -> Ignored(UNREGISTERED_SENDER), nothing stored; pass -> LearnedSenders.learn, and the sender is Known
+ *    (LEARNED) from here on.
  * 2. TemplateEngine.match (mode per ParseMode) -> Parsed(TEMPLATE).
  * 3. EventDetector: not a likely event -> Ignored(NOT_AN_EVENT), nothing stored.
  * 4. Store RawSms (status PENDING).
- * 5. OnDeviceLlm when AVAILABLE, then ExtractionGuard -> Parsed(ON_DEVICE_LLM). A model that has not tried the message
- *    yet -> Queued(WAITING_FOR_PHONE_MODEL), and step 6 is not reached.
- * 6. Not in REPARSE mode: Scrubber, UploadConsent, TemplateBackend.requestTemplate, then TemplateEngine.test on the
+ * 5. StructuralExtractor, then ExtractionGuard -> Parsed(STRUCTURAL). Null or rejected: go on.
+ * 6. OnDeviceLlm when AVAILABLE, then ExtractionGuard -> Parsed(ON_DEVICE_LLM). A model that has not tried the message
+ *    yet -> Queued(WAITING_FOR_PHONE_MODEL), and step 7 is not reached.
+ * 7. Not in REPARSE mode: Scrubber, UploadConsent, TemplateBackend.requestTemplate, then TemplateEngine.test on the
  *    original -> Parsed(BACKEND_TEMPLATE), and the template is stored as returned, normally status candidate (D55).
  *    A failed test -> Queued(TEMPLATE_TEST_FAILED).
- * 7. Otherwise Queued with the matching ReviewReason.
+ * 8. Otherwise Queued with the matching ReviewReason.
  * Then InstrumentResolver and EventFactory. Every Parsed outcome stores ParserVersion on the RawSms and, for template
  * matches, updates TemplateLocalState.lastMatchedAt.
  */
@@ -1647,6 +1776,22 @@ fun interface UpiDeduplicator {
     fun dedupe(events: List<Event>, instruments: List<Instrument>): DedupResult
 }
 
+/** Where an SMS-derived event came from. [listed] is false for a TEMPLATE or LEARNED sender (8.5). */
+data class EventOrigin(val senderKey: String, val listed: Boolean, val receivedAt: Instant)
+
+/**
+ * P34: once any business sender can be admitted, a shop or payment app may report a payment the bank also reports.
+ * Pure. Runs after UpiDeduplicator, on what it kept. Groups Spend, Refund and PaymentReceived events with an origin
+ * that share (instrumentId, event type, amount), come from different sender keys of which at least one is not listed,
+ * and whose messages arrived within 10 minutes of each other (chained: each within 10 minutes of the one before, by
+ * receivedAt). Keeps one per group: an event from a listed sender if there is one, else the earliest by
+ * (receivedAt, id). Two listed senders are never grouped, so curated banks behave as before. Two events that both
+ * carry a upiRef and disagree are never grouped. Removed events' balanceAfter is re-emitted as in UpiDeduplicator.
+ */
+fun interface CrossSenderDeduplicator {
+    fun dedupe(events: List<Event>, originOf: (EventId) -> EventOrigin?): DedupResult
+}
+
 /** D24: deterministic, no LLM, no clock, no I/O. Semantics and explanation templates: catalog-schema.md section 4. */
 fun interface BenefitsEngine {
     fun evaluate(
@@ -1685,15 +1830,18 @@ fun instrumentKindOf(fundingSource: FundingSource, fields: ParsedFields): Instru
 
 `ParsePipeline` follows D19 and the diagram in system-design.md:
 
-1. **Sender filter.** Unregistered or promotional keys: ignored, nothing stored.
+1. **Sender admission** (8.5). A personal number or a promotional message: ignored, nothing stored, body never read. A sender in the phone's directory goes on. A business header in no directory goes on only if its message passes the admission gate, and is then remembered; otherwise ignored, nothing stored.
 2. **Templates.** `TemplateEngine.match`, mode `NEW` for `ON_ARRIVAL` and `BACKFILL`, `REPARSE` for `REPARSE`.
-3. **Likely event?** `EventDetector`. Not an event (OTPs, offers): ignored, nothing stored.
+3. **Likely event?** `EventDetector`. Not an event (OTPs, offers, payments that failed or have not happened yet, 8.5): ignored, nothing stored.
 4. **Store** the `RawSms` (status `PENDING`).
-5. **On-device LLM** if `availability()` is `AVAILABLE`. Output passes `ExtractionGuard` or is discarded. The message queues with `WAITING_FOR_PHONE_MODEL`, and step 6 is not reached, when the model has not tried it yet: the slow stages were put off (inbox backfill), the model is `DOWNLOADABLE`, its status took over 5 seconds, or its answer took over 30 seconds or failed.
-6. **Backend templating** (not in `REPARSE`): `Scrubber` on the canonical text; the pipeline refuses to upload if the scrubbed text fails the shared scrubbed-text check ([scrub-check.md](scrub-check.md)); `UploadConsent`, asked with the message id and the exact text that would be sent (`ASK_LATER` queues with `AWAITING_UPLOAD_CONSENT`); `TemplateBackend.requestTemplate`; `TemplateEngine.test` against the original. A pass stores the template as returned (normally status `candidate`, D55) with fresh local state and parses; a fail queues with `TEMPLATE_TEST_FAILED`.
-7. **Review queue** otherwise, with the matching `ReviewReason`.
+5. **Structural extractor** (8.6). Fast and deterministic, so it runs in every mode, the inbox backfill included. Its claims pass `ExtractionGuard` or are discarded.
+6. **On-device LLM** if `availability()` is `AVAILABLE`. Output passes `ExtractionGuard` or is discarded. The message queues with `WAITING_FOR_PHONE_MODEL`, and step 7 is not reached, when the model has not tried it yet: the slow stages were put off (inbox backfill), the model is `DOWNLOADABLE`, its status took over 5 seconds, or its answer took over 30 seconds or failed.
+7. **Backend templating** (not in `REPARSE`): `Scrubber` on the canonical text; the pipeline refuses to upload if the scrubbed text fails the shared scrubbed-text check ([scrub-check.md](scrub-check.md)); `UploadConsent`, asked with the message id and the exact text that would be sent (`ASK_LATER` queues with `AWAITING_UPLOAD_CONSENT`); `TemplateBackend.requestTemplate`; `TemplateEngine.test` against the original. A pass stores the template as returned (normally status `candidate`, D55) with fresh local state and parses; a fail queues with `TEMPLATE_TEST_FAILED`.
+8. **Review queue** otherwise, with the matching `ReviewReason`.
 
-One message is worked on by one run at a time (arrival, inbox backfill, consent retry, re-parse or batch retry): a run that finds the message taken leaves it alone, and a consent retry then tells the user to try again in a moment. An arrival that finds it taken also schedules a batch run, because the other run may fail before it stores the message. So does an arrival that the on-device model has yet to try (step 5). The backfill waits for the message instead of moving its cursor past it.
+A learned sender is treated like any other from step 2 on: the backend accepts a sender it has not verified (server-interfaces.md 3.4), so step 7 is the same for every bank. What leaves the phone does not change: only the scrubbed text, the sender key and a type hint, only after consent.
+
+One message is worked on by one run at a time (arrival, inbox backfill, consent retry, re-parse or batch retry): a run that finds the message taken leaves it alone, and a consent retry then tells the user to try again in a moment. An arrival that finds it taken also schedules a batch run, because the other run may fail before it stores the message. So does an arrival that the on-device model has yet to try (step 6). The backfill waits for the message instead of moving its cursor past it.
 
 **A message the phone's model has not tried is never sent (P30).** An item with `WAITING_FOR_PHONE_MODEL`:
 
@@ -1716,8 +1864,22 @@ The reason is only ever a first one: a message that has moved on does not go bac
 - An inbox that cannot be read (the provider gives no cursor) is a failed run, tried again later. A waiting row is dropped as deleted only when the inbox was read and the row is not in it.
 - The import's worker retries 3 times with growing delays (from 1 minute), then leaves the rest to the daily batch. Runs that only waited for the card list or for the database to open are not counted. It starts a charging batch only when something was stored or nothing is waiting.
 - While a failed message waits, the backfill is not finished and setup does not show it as done.
-- A catalog that adds a sender rescans the whole inbox, given-up messages included.
+- The inbox is read again from the start, given-up messages included, whenever the set of keys the directory knows has grown since the last complete read: a catalog or a template sync that adds a sender, or a newly learned sender (its earlier bills and reminders have no transaction verb, so they were passed over before it was learned). A message already stored is skipped (`ALREADY_STORED`). Several additions while a read runs cause one more read, not one each.
 - One backfill runs at a time.
+
+**How the import runs (D99, P33).** The import is WorkManager job `sms.backfill` (`InboxBackfillWorker`), never app-scope work:
+
+| Trigger | Constraints | Unique-work policy |
+|---|---|---|
+| SMS access allowed, onboarding reopened | none, expedited | `KEEP`: a running or waiting import is left alone |
+| "Try again" after a failure | none, expedited | `REPLACE`: starts at once, from the saved place |
+| Daily batch, batch after an import, re-parse (`SmsBatchWorker`) | charging | unchanged |
+
+- The import runs as a foreground service of type `dataSync` with a notification (ui-design.md, "Reading past messages"). Android ends an ordinary job's process when the app is swiped away; it leaves a foreground service running. The slow stages stay in the charging batch.
+- Foreground is asked for only while the app is on screen: Android 12+ refuses it otherwise, and a refused request would leave WorkManager holding a wake lock and ignoring stops. In the background, or if Android still refuses, the import runs as an ordinary job, and moves to the foreground when the app is next on screen.
+- With no card list yet, a foreground run waits up to 2 minutes for the download before it gives up its turn and retries with backoff.
+- When Android stops it (6 hours of `dataSync` in 24 hours on Android 15+, a job time limit, memory) the job is queued again and goes on from the cursor. A stop does not count as one of the 3 retries.
+- Progress is inbox rows up to the cursor out of all inbox rows. The total is counted once, when a run starts. It is published at most twice a second, as WorkManager progress and in the notification, and saved with the cursor so a reopened app or restarted job shows the right place at once. A batch that was cut short is read again, so the count may go back by up to one batch (200).
 
 As a second guard, both saves are a compare-and-set in one transaction. A refused save writes nothing and the outcome is `Ignored(ALREADY_STORED)`:
 
@@ -1728,7 +1890,9 @@ Dismissing a message ("Skip") resolves its review item, sets `DISMISSED` and del
 
 After a parse: `InstrumentResolver` (null result queues with `INSTRUMENT_UNKNOWN`), then `EventFactory`. A new card is stored before the parse, because its events refer to it, but only if the user has not settled the message by then; it is announced (`onSaved`) only once the parse is saved. If the save is refused (`onRefused`), a card created for that message is removed again, unless another message is using it, it has events, or the user has changed it. Every parsed `RawSms` records the `ParserVersion` (`pipeline` = the app's parser code version, `templateSet` = the template dataset version held at the time) and `parsedBy`, and template matches update `TemplateLocalState.matched(receivedAt)`.
 
-When a template sync adds or changes templates (D54), the daily job calls `reparse` on every `RawSms` that is `PENDING` or `IN_REVIEW`, and on messages parsed by a template that became `withdrawn`.
+When a template sync adds or changes templates (D54), the daily job calls `reparse` on every `RawSms` that is `PENDING` or `IN_REVIEW`, on messages parsed by a template that became `withdrawn`, and on messages with `parsedBy = STRUCTURAL` from a sender one of the added or changed templates names: a template, where one matches, replaces the structural parse. A re-parse of a `STRUCTURAL` message that matches no template keeps its parse and its events.
+
+The app's parser code version (`ParserVersion.pipeline`) goes up by one with the structural extractor and the negative rules. Stored messages are not re-parsed for that alone.
 
 ### 8.2 BalanceTracker rules
 
@@ -1762,12 +1926,106 @@ Only `CREDIT_CARD` instruments have a cycle; every other kind returns `method = 
 5. **graceDays:** the most common (`dueDate − statementDate`) in days over statements that state both; ties go to the smaller; else the issuer's `typicalGraceDays`.
 6. **nextStatementDate:** `clamp(D, this month)` if today is on or before it, else `clamp(D, next month)`.
 7. **nextDueDate:** the earliest stated due date on or after today, if any; else the earliest of (last statement date on or before today + graceDays) and (nextStatementDate + graceDays) that is on or after today; null without graceDays.
+8. **The user's pay-by day (P36).** `issuer` is null for every card whose issuer key is local or absent from the catalog, so such a card has no typical grace days. Grace days are taken in this order: the card's own statements (step 5, first half), the user's pay-by day, the issuer's `typicalGraceDays`. `dueDayOverride = P` gives them as the days from the statement day D to the next day-of-month P after it (`P − D` when `P > D`, else `P − D +` the length of the month D falls in, both clamped to that month). No pay-by day: `graceDays` stays null and no due date is guessed. Nothing is ever assumed for a bank the catalog does not know.
 
 Confidence is internal: it is shown only in settings or advanced settings (D23). The benefits engine receives `statementDay` from any method other than `NONE`.
 
 ### 8.4 BenefitsEngine
 
 `BenefitsEngine.evaluate` must reproduce every `expected` in [fixtures/benefits/](fixtures/benefits/) exactly, explanations included. The rules are catalog-schema.md section 4. The engine reads no clock: the caller passes `asOf` (normally today's India date).
+
+A card with no product, with a product id the catalog does not hold, or with a product that has no rule in the catalog contributes nothing and is never an error. The last case is a card the catalog knows by name only (catalog-schema.md, Product): the phone derives "no benefits listed yet" from the absence of rules, because the snapshot has no field for it (P39).
+
+### 8.5 Sender admission (P34)
+
+Revises D18. The aim: a card from any bank shows up, whether or not anyone has listed that bank, and nothing about anyone's personal messages is read or kept.
+
+**Header.** `SenderFilter.parse` applies template-format.md 5.1 and keeps the suffix letter.
+
+| Header | Verdict |
+|---|---|
+| Does not normalise, or the key has no letter (a phone number, a numeric short code) | `Rejected(UNREGISTERED_SENDER)`. The body is never read. |
+| Suffix `P`, or the catalog lists the key as `promotional` | `Rejected(PROMOTIONAL_SENDER)`. The body is never read. |
+| Key in the catalog registry (`transactional` or `service`) | `Known(LISTED, issuer id from the catalog)` |
+| Else, key named in `senders` of a stored template whose status is not `withdrawn` | `Known(TEMPLATE, "sender:<KEY>")` |
+| Else, key in `learned_senders` | `Known(LEARNED, "sender:<KEY>")` |
+| Else, suffix `G` | `Rejected(UNREGISTERED_SENDER)`: a government notice is not a bank alert |
+| Else | `Unknown(key, category)` |
+
+Any other suffix letter, or none, is treated as a service or transactional header: the set of letters operators use is not fixed, so only the two that mean "not a transaction" are named. The directory is held in memory and rebuilt when a catalog is installed, a template sync changes `template_senders`, or a sender is learned. It works with no catalog at all: then every sender is `TEMPLATE`, `LEARNED` or `Unknown`. So the inbox import does not need the card list: it still waits up to 2 minutes for it when the app is on screen (8.1), so that listed banks get their names at once, and then reads the inbox without it instead of giving up its turn. Cards found that way carry a `sender:` key until a catalog names their bank (8.7).
+
+**Admission gate** (`AdmissionGate`, for `Unknown` only). The canonical text is tested in memory, lower-cased. It passes when all of these hold:
+
+1. a money figure (a currency mark `rs`, `rs.`, `inr` or `₹` next to a number, either order);
+2. a completed-transaction verb: spent, debited, credited, withdrawn, paid, sent, received, deposited, refunded, reversed, charged, purchase, "txn of", "transaction of";
+3. a masked instrument tail: digits that follow a mask (`x`, `X`, `*`, `•` or `.` repeated, as in `XX4401`, `*4401`, `A/c ...4401`) or the words "ending", "ending with" or "ending in", with a card or account word (card, cc, a/c, ac, acct, account) in the message; the digit run is digit-isolated and 3 to 18 digits long;
+4. none of the detector's OTP-delivery shapes and none of its promotional wording (for an unknown sender promotional wording always fails, even beside a strong money event);
+5. the negative rules below do not apply.
+
+A message that fails is dropped: not stored, not logged, not counted per sender. A message that passes makes its key a learned sender (`LearnedSenders.learn`) and goes on to step 2 of 8.1. From then on the ordinary detector applies to that key, so its bills, reminders and reward messages are kept too, and the inbox is read once more for them (8.1). Learned senders stay on the phone: they are never uploaded, and a sender key leaves the phone only with a scrubbed message the user agreed to send.
+
+**Negative rules** (in `EventDetector`, for every sender, and in the gate). A payment that failed or has not happened is not an event:
+
+- *Failed:* declined, failed, unsuccessful, not successful, not processed, could not be, couldn't be, unable to, was blocked, is blocked, cancelled, canceled, rejected, not completed, insufficient.
+- *Not yet:* "will be" or "to be" before debited, credited, charged, deducted, processed or auto-debited; "is scheduled", "scheduled for"; "mandate" with created, registered, set up or approved; "request" with received or raised; "initiated" without a completed verb.
+
+A marker counts only in the sentence that holds the money figure the verb refers to, so a footer ("Not you? Call us to block your card", "never share your OTP") changes nothing. Sentences end at `.`, `!` or `?` followed by a space or the end; a dot inside a number or after `rs`, `inr`, `no`, `a/c`, `ac`, `acct`, `ref`, `txn` or a single letter does not end one. A failed-marker is overridden when the same message has a completed credit in the past tense (credited, refunded, reversed, not after "will be"): "Refund for your failed payment has been credited" is a refund. A not-yet message that states a due date and an amount may still be a `due_reminder` by the existing rule; it is never a spend, refund or payment received.
+
+A message dropped by these rules is never stored, so they lean towards keeping: when in doubt about which sentence a marker belongs to, the message is kept.
+
+**Limits, stated plainly.** English only. A business that is not a bank but words its messages like one (a wallet, a shop confirming a card payment) is admitted; `CrossSenderDeduplicator` and the resolver (8.7) keep its messages from counting a payment twice or inventing a second card, and the user can hide a card that is not theirs. There is no per-sender ignore list.
+
+### 8.6 Structural extractor (P35)
+
+Between templates and the phone's model: rules that read the parts every bank's alert has, so a bank nobody has written a template for still gets its spending, credits, balances and bills on any phone, with nothing sent anywhere. No bank, card or merchant name appears in it. It handles six event types and declines the rest (fee, EMI, reward points, lounge voucher, terms change go on to the model).
+
+It returns claims with their raw substrings (`LlmExtraction`); `ExtractionGuard` then applies template-format.md 8.4 exactly as for the model, so literal presence is enforced by the same code. It returns null unless the message is unambiguous:
+
+| Part | Rule |
+|---|---|
+| Type and direction | From the verb of the main clause (the sentence holding the transaction amount), never from rule order. Out: spent, debited, paid, sent, withdrawn, purchase, "txn of", "transaction of", charged → `spend`. In: credited, received, deposited → `payment_received`; refunded, reversed, refund, reversal → `refund`. "statement" with a total or amount due and no out or in verb → `statement_generated`. A due date with "due" and no out or in verb → `due_reminder`. A balance, limit or outstanding figure and no other amount → `balance_update`. Verbs of two directions in the main clause → null. |
+| `amount` | Exactly one money figure tied to the verb, after balance, limit, outstanding, due and minimum figures are set aside by their labels (bal, balance, avl, available, limit, outstanding, total due, amount due, min, minimum). Two candidates → null. A currency other than INR beside it → null. |
+| Instrument | At most one masked tail (8.5, item 3). A card word before it → `card_last4`; an account word → `account_suffix`; the run converts by template-format.md 7.1 (a longer run gives its last 4 digits). Two different tails → null. None → allowed only for `statement_generated` and `due_reminder`. |
+| `funding_source` | "credit card" wording, or a limit, outstanding, statement or due figure → `credit_card`. An account word, "debit card", "savings", "current", or an available balance → `bank_account`. Both or neither → null, except that a bare card tail with no other sign is `credit_card` for `statement_generated` and `due_reminder` only. |
+| `rail` | For spend, refund and payment received: "upi", a VPA or a UPI reference → `upi`; neft, imps or rtgs → `bank_transfer`; atm, "cash withdrawal" → `atm` (spend from a bank account only); a card tail → `card`; else `other`. Null for the other types. |
+| `merchant` | Spend and refund: the text after "at", "to", "towards" or "for" (payment received: after "from" or "by") up to the next of " on ", " ref", " upi", " avl", " bal", " not you", a sentence end, or the end; trimmed; left out when empty, over 120 code points or all digits. Optional. |
+| `vpa`, `upi_ref`, `txn_ref` | A VPA by the 7.1 shape. A reference after "ref", "ref no", "rrn", "utr" or "txn id": `upi_ref` when the rail is `upi`, else `txn_ref`. Optional. |
+| `txn_date`, `txn_time` | The one date and time in the main clause, tried against the formats of template-format.md 7.2 and 7.3 in a fixed list (`dd-MM-yy`, `dd-MM-yyyy`, `dd/MM/yy`, `dd/MM/yyyy`, `dd-MMM-yy`, `dd-MMM-yyyy`, `dd MMM yyyy`, `dd MMM yy`, `ddMMMyy`, `ddMMMyyyy`, `yyyy-MM-dd`, `dd.MM.yy`, `dd.MM.yyyy`, `dd MMM`, `dd-MMM`; `HH:mm:ss`, `HH:mm`, `hh:mm a`, `hh:mm:ss a`). More than one candidate date → both left out. Optional. |
+| Balances | `available_balance`, `available_limit`, `total_outstanding` by their labels, each at most once. Optional. |
+| Bills | `total_due`, `minimum_due` by their labels; `due_date` after "due on", "due by", "pay by" or "due date"; `statement_date` after "statement dated" or "statement date". `statement_generated` needs `total_due`; `due_reminder` needs `due_date`. |
+
+The result must also satisfy template-format.md sections 3 and 4 for its type (required fields, rail and funding rules), or it is null. The negative rules of 8.5 run first: a failed or not-yet message gives null. The extractor never guesses a value, never fills a field from another message, and uses no clock but `receivedAt` (for year inference, 7.2).
+
+A structural parse is `parsedBy = STRUCTURAL` with no template id. A template that later matches the message replaces it (8.1).
+
+**Conformance.** [fixtures/generic/](fixtures/generic/) holds a generated matrix of synthetic messages with invented bank and shop names (`tools/sms-fixture-gen`, fixed seed, checked in): header variants, amounts, tails, verbs, rails, word orders, footers, and the negatives. Each case states the expected header verdict, admission, detector outcome and, where the extractor must answer, the exact fields. The Kotlin tests run every case; `tools/spec-check` checks the files are current, well-formed and free of real-looking data. Properties every case must hold: every extracted amount and tail is a literal, digit-isolated substring; a `P` message is never stored; a negative never yields an event; the same text under any header variant of one key gives the same result. Where this text and a fixture disagree, that is a bug in this spec.
+
+### 8.7 Which card a message belongs to (P34, P36)
+
+Identity is still (issuer key, kind, last digits), and an instrument's id never changes once made. Three things can now differ between a card and the message about it: the card was added by hand under another issuer key, the sender has no catalog issuer, or a rule-based or model parse guessed credit for debit. A card is *soft* when its issuer key is local, or it was added by hand (`discoveredFrom == null`) and has no SMS-derived event yet.
+
+`InstrumentResolver.resolve`, for a message with issuer key K, kind k and digits d:
+
+1. **Exact:** the instrument (K, k, d), archived or not.
+2. **Other card kind, same issuer:** when the parse has no template (`templateId == null`) and k is a card kind, the one card (K, other card kind, d), if there is exactly one. Templates fix the funding source, so they never take this step.
+3. **Join:** when K is local, or the candidate is soft: the one non-archived instrument of kind k with digits d under any other issuer key, if there is exactly one (for a parse with no template, either card kind). Joining never changes a catalog issuer to a local one. When K is a catalog issuer and the card joined is soft, the card takes K as its issuer key: the bank that sends a card's messages is its issuer.
+4. **Create** (K, k, d) otherwise, with `productId` null and `unlisted` false.
+5. **No digits in the message:** the issuer's only card of that kind, as before, except that a `sender:` issuer with one card seen in fewer than two messages is not "the only card" yet: the message queues with `INSTRUMENT_UNKNOWN`.
+
+`addCard` by hand uses the same order with the user's bank as K and "added by hand" as the soft side, so a card the phone already found from messages is offered back (`AlreadyAdded`) instead of made twice.
+
+**Merge** (`InstrumentMerger`, in `:app`). Two instruments become one when a change makes their identities equal:
+
+| Trigger | What changes |
+|---|---|
+| A catalog is installed that maps sender `KEY` to issuer Y | every `sender:KEY` instrument takes issuer Y |
+| The user picks a product for a card whose issuer key is local | the card takes the product's issuer |
+| The user says which listed bank a card is from | the card takes that issuer |
+| The user types a bank for a `sender:` card | `bankName` only; the key stays, so later messages still find it |
+
+If no instrument has the new identity, the issuer key is rewritten in place. If one has, the two merge in one transaction: the survivor is the one with a product, else the older; it keeps its id; every user-typed field, the nickname, the bill and pay-by days, `cardSince`, `unlisted` and `declinedProductIds` are taken from the survivor where set and from the other where not; the other's events, manual entries, balance anchors and estimates are re-pointed or recomputed; `archived` is true only if both were; the other row is deleted. Nothing the user entered and no message is lost, and a rebuild from raw SMS reaches the same result because the resolver now finds the survivor.
+
+**Known limit.** Two different cards with the same kind and last four digits, one of them at a bank the catalog does not know, are taken for one card (about one chance in ten thousand per pair). The user cannot split them.
 
 ## 9. Fixture JSON encoding
 
@@ -1809,6 +2067,9 @@ Storage conventions: instants as epoch milliseconds, dates as `YYYY-MM-DD` text,
 | `catalog_snapshots` | Verified snapshot bytes and envelope | The active snapshot and the one before it. |
 | `sync_state` | Template dataset version, catalog version, last sync time; for a moment, the storage check's row (8.1) | Phone state. |
 | `category_overrides` | The user's spend-category corrections (core-merchant `CategoryOverride`), by merchant key | User data. Never rebuilt. Added in database version 2 (migration 1 to 2 creates the table). |
+| `learned_senders` | Senders the admission gate let in (8.5): key, first and last seen, message count | Phone state. Never rebuilt, never sent. Added in database version 3. |
+
+Database version 3 (P34, P36; migration 2 to 3): adds the `instruments` columns `bank_name`, `card_name`, `network`, `unlisted` (NOT NULL DEFAULT 0), `credit_limit`, `due_day_override`, `declined_product_ids` (NOT NULL DEFAULT `'[]'`), and creates `learned_senders`. No row is rewritten: existing instruments keep their issuer ids and a null issuer stays null.
 
 Entitlement state is not stored: it is cheap to compute and depends on today's date.
 
@@ -1843,6 +2104,25 @@ data class InstrumentEntity(
     @ColumnInfo(name = "card_since") val cardSince: String?,
     @ColumnInfo(name = "statement_day_override") val statementDayOverride: Int?,
     val archived: Boolean,
+    @ColumnInfo(name = "bank_name") val bankName: String? = null,
+    @ColumnInfo(name = "card_name") val cardName: String? = null,
+    /** Network @SerialName string, or null. */
+    val network: String? = null,
+    @ColumnInfo(defaultValue = "0") val unlisted: Boolean = false,
+    @ColumnInfo(name = "credit_limit") val creditLimit: Long? = null,
+    @ColumnInfo(name = "due_day_override") val dueDayOverride: Int? = null,
+    /** JSON array of catalog product ids (CoreJson). */
+    @ColumnInfo(name = "declined_product_ids", defaultValue = "[]") val declinedProductIds: String = "[]",
+)
+
+/** PHONE STATE. A sender the admission gate let in (8.5). Holds no message text. Survives a rebuild. */
+@Entity(tableName = "learned_senders")
+data class LearnedSenderEntity(
+    /** Normalised sender id (template-format.md 5.1). */
+    @PrimaryKey val key: String,
+    @ColumnInfo(name = "first_seen_at") val firstSeenAt: Long,
+    @ColumnInfo(name = "last_seen_at") val lastSeenAt: Long,
+    @ColumnInfo(name = "message_count") val messageCount: Int,
 )
 
 /** SOURCE OF TRUTH. RawSms (D21). */
@@ -2036,10 +2316,12 @@ personal data and are not rebuilt from raw SMS. Not backed up (D33 turns backup 
 
 The inbox backfill keeps its place in a second file, `sms_backfill`: the last inbox row id handled, the failed rows that
 wait for another try (row id, counted attempts, time of the last counted one; at most 1,000), the sender keys it ran under
-(public catalog data), running counts and how many worker runs only waited. Nothing from any message.
+(public catalog data), running counts, how many inbox rows are read out of how many, and how many worker runs only waited or were stopped. Nothing from any message.
 
 ## 11. Deviations and open points
 
 - **Template types not redefined.** `SmsTemplate` mirrors template.schema.json; `ParsedFields` uses the field names and conversions of template-format.md section 7; `TemplateLocalState` uses its section 10 (183-day retirement, `first_seen_at`). If template-format.md changes, these follow.
 - **Q1** (where the six-month clock lives) is still open in decisions.md. This model follows the working assumption and template-format.md: on the phone, in `template_state`.
 - **Lounge voucher benefit type** is inferred from the SMS text (section 8, `EventFactory`), because templates capture no benefit type.
+- **Any bank, any card (P34 to P36, P39)** is specified here and in ui-design.md and awaits the owner's confirmation (decisions.md). Sections 3, 8.1 step 1 and 5, 8.3 item 8, 8.5 to 8.7 and database version 3 describe the target; until the work packages land, the code still accepts catalog senders only, has no structural extractor and adds cards from the catalog only.
+- **Not covered by it** (decisions.md Q24): a spend whose message names no card or account at all, amounts in a foreign currency, wallets and prepaid cards as their own kind, and messages not in English. Such messages go to the model, the backend or the review queue as before.
