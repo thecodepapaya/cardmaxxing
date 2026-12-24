@@ -4,7 +4,8 @@ name: App release
 # APK, the app bundle (AAB) and SHA256SUMS. Start it with a v* tag, or by hand with the tag
 # to release: an existing tag is built from its own commit, a new one from the chosen branch.
 # Only commits on main are released, and a published release is never changed unless
-# replace_files says so. Secrets and variables: .github/README.md, "Secrets and variables".
+# replace_files says so. Versions below 1.0.0 are published as pre-releases, titled "(beta)".
+# dry_run builds and tests the permission, and publishes nothing. Secrets and variables: .github/README.md, "Secrets and variables".
 on:
   push:
     tags: ["v*"]
@@ -18,6 +19,10 @@ on:
         description: If this release already exists, replace its files (to repair a half-uploaded one)
         type: boolean
         default: false
+      dry_run:
+        description: Publish nothing; build, then create and delete an empty draft release to test the permission
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,6 +34,7 @@ concurrency:
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
   REPLACE: ${{ inputs.replace_files || false }}
+  DRY_RUN: ${{ inputs.dry_run || false }}
 
 jobs:
   build:
@@ -82,7 +88,7 @@ jobs:
           if ! git merge-base --is-ancestor "$sha" refs/remotes/origin/main; then
             echo "::error::$sha is not on main; only commits on main are released"; exit 1
           fi
-          if [ "$REPLACE" != "true" ] && gh release view "$TAG" >/dev/null 2>&1; then
+          if [ "$REPLACE" != "true" ] && [ "$DRY_RUN" != "true" ] && gh release view "$TAG" >/dev/null 2>&1; then
             echo "::error::Release $TAG already exists. Raise the version and use a new tag, or run by hand with replace_files to replace its files"; exit 1
           fi
           git checkout -q --detach "$sha"
@@ -187,11 +193,38 @@ jobs:
         run: |
           set -euo pipefail
           (cd release && sha256sum -c SHA256SUMS)
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          title="CardMaxxing $TAG"
+          prerelease=false
+          if [[ "$TAG" == v0.* ]]; then title="$title (beta)"; prerelease=true; fi
+
+          # GitHub answers 403 if the target commit's workflow files differ from main's, and
+          # GITHUB_TOKEN can never be given that permission. An existing tag needs no target.
+          target=""
+          tag_ref="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq '.[].ref | select(. == "refs/tags/" + env.TAG)')"
+          if [ -n "$tag_ref" ]; then
+            tagged="$(gh api "repos/$GH_REPO/commits/$tag_ref" --jq .sha)"
+            if [ "$tagged" != "$COMMIT" ]; then
+              echo "::error::Tag $TAG now points at $tagged, but $COMMIT was built"; exit 1
+            fi
+          else
+            target="$COMMIT"
+          fi
+
+          if [ "$DRY_RUN" = "true" ]; then
+            # The request gh release create starts with, under a tag name no release uses. A
+            # draft creates no tag. Deleted by id, so no other release can be hit.
+            id="$(gh api "repos/$GH_REPO/releases" -f tag_name="dry-run-$GITHUB_RUN_ID" -f name="$title" \
+              -F draft=true -F prerelease="$prerelease" -F generate_release_notes=true \
+              ${target:+-f target_commitish="$target"} --jq .id)"
+            gh api -X DELETE "repos/$GH_REPO/releases/$id"
+            echo "Dry run passed: draft release $id created and deleted, nothing published"
+          elif gh release view "$TAG" >/dev/null 2>&1; then
             if [ "$REPLACE" != "true" ]; then
               echo "::error::Release $TAG already exists; its files are not replaced without replace_files"; exit 1
             fi
             gh release upload "$TAG" release/* --clobber
-          else
-            gh release create "$TAG" release/* --target "$COMMIT" --title "CardMaxxing $TAG" --generate-notes
+          elif [ -z "$target" ]; then
+            gh release create "$TAG" release/* --verify-tag --title "$title" --prerelease="$prerelease" --generate-notes
+          elif ! gh release create "$TAG" release/* --target "$target" --title "$title" --prerelease="$prerelease" --generate-notes; then
+            echo "::error::Release not created. On a 403, main's workflow files changed after $target: push tag $TAG on that commit and run again"; exit 1
           fi

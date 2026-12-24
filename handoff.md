@@ -149,7 +149,7 @@ Not verified:
 
 0. The UI rewrite of 2026-12-24 (screens, navigation, onboarding, adding a card, polish pass) has not been seen with data on a device, and haptics, TalkBack, 320dp width and font scale 2 are unchecked. The release build has not been installed or run.
 1. Nothing has run on a physical phone: motion and haptics, Gemini Nano, real SMS, themed and round icon.
-2. `app-release.yml` has not run; no release is tagged.
+2. `v0.1.0` is published as a beta pre-release. `app-release.yml` built and signed it; its publish step failed (GitHub refuses `--target` for a commit whose workflow files differ from main) and was done by hand; the fix is in, not yet exercised by a real tag.
 3. Production: only db and api have run on the VM. No request through Nginx Proxy Manager, no timer-driven deploy. The first nightly run (2026-12-24 18:48 UTC) failed at extract on an unsupported model parameter; the fix (P31) is tested against the fake model only.
 4. Templates have not been checked against a real inbox.
 5. The Card switch in the Spend breakdown has unit tests but no screenshot.
