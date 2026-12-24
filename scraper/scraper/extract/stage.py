@@ -28,6 +28,17 @@ turns it into a needs_review conflict whose detail shows the terms, so a
 category the document names is never silently lost. When the citation also
 fails, the two reasons are joined: 'citation_not_found: <why>; unknown_category: ...'
 (unknown_category always last).
+
+Scope (P37). The model is told only about the source's issuer and that issuer's
+listed cards (every issuer and listed card when the source names no issuer), so
+the message does not grow with the catalog, and a fact about anything else is
+dropped as an unknown entity. Candidate and rejected cards are never listed: a
+document cannot bring a card nobody reviewed into the catalog.
+
+Budgets. No new document is started after TIME_BUDGET_S, after
+EXTRACT_MAX_CALLS model calls in this stage, or once the night's model cost
+(discover's included) has reached LLM_MAX_COST_USD. What is left stays pending
+and the result is partial.
 """
 
 from __future__ import annotations
@@ -40,6 +51,7 @@ from typing import Any
 
 import psycopg
 
+from scraper.core.config import Settings
 from scraper.core.db import Jsonb, end_read, fetch_all, fetch_one, transaction
 from scraper.core.llm import LLMClient, LLMError, LLMUsage
 from scraper.core.log import get_logger
@@ -73,6 +85,7 @@ from scraper.extract.prompt import (
 from scraper.extract.state import (
     close_earlier_facts,
     given_up_count,
+    index_sources,
     is_extracted,
     record,
     refund_attempt,
@@ -101,7 +114,8 @@ class ExtractStageResult(ExtractResult):
 
     invalid            facts the model proposed that do not fit the catalog
     skipped_documents  documents whose text could not be read (scanned or
-                       encrypted PDF, unsupported type) or whose tier is not 1-3
+                       encrypted PDF, unsupported type), whose tier is not 1-3,
+                       or whose source is an index page (discover's)
     unreadable_sources ids of the sources behind those unreadable documents
     bad_replies        model replies with no "facts" list
     unmapped_categories  facts staged with spend-category terms no
@@ -154,13 +168,27 @@ def extract_documents(
     max_chunk_chars: int = DEFAULT_MAX_CHARS,
     time_budget: float = TIME_BUDGET_S,
     clock: Callable[[], float] = time.monotonic,
+    settings: Settings | None = None,
+    max_calls: int | None = None,
+    max_cost_usd: float | None = None,
+    cost_before_usd: float | None = None,
 ) -> ExtractResult:
-    """Extract cited facts from `changed`, one transaction per document.
+    """Extract cited facts from `changed`, one transaction per document, in the
+    order given.
 
-    `changed` is normally ``pending_documents(conn)``. A document already
-    extracted is not sent to the model again; facts it got from this run are
-    returned. A document whose text cannot be read (for example a scanned PDF)
-    is skipped for good and counted (skipped_documents, unreadable_sources).
+    `changed` is normally ``pending_documents(conn)``, which sets the work order.
+    A document already extracted is not sent to the model again; facts it got
+    from this run are returned. A document whose text cannot be read (for example
+    a scanned PDF) is skipped for good and counted (skipped_documents,
+    unreadable_sources). An index source's document is skipped too.
+
+    Budgets: ``max_calls`` (default ``settings.extract_max_calls``) model calls
+    in this stage and ``max_cost_usd`` (default ``settings.llm_max_cost_usd``)
+    for the night; without ``settings`` the defaults of ``Settings`` apply.
+    ``cost_before_usd`` is what the night's model calls cost before this stage
+    (discover). When it is None it is taken from what `llm` has already been
+    billed (a client shared with discover) or, if larger, from this run's stored
+    ``stats.discover.model_usage.cost_usd``.
 
     Raises LLMError when the model cannot be used and nothing was extracted, and
     psycopg.OperationalError when the database connection is lost.
@@ -176,17 +204,38 @@ def extract_documents(
     stopped: str | None = None
     handled = 0
 
-    known, ctx_lists = _load_entities(conn)
+    limits = settings if settings is not None else Settings
+    if max_calls is None:
+        max_calls = limits.extract_max_calls
+    if max_cost_usd is None:
+        max_cost_usd = limits.llm_max_cost_usd
+    if cost_before_usd is None:
+        cost_before_usd = max(usage_before.cost_usd or 0.0, _discover_cost(conn, run))
+
+    catalog = _load_catalog(conn)
+    docs = list(dict.fromkeys(changed))
+    index = index_sources(conn, [d.source_id for d in docs])
     end_read(conn)
     started = clock()
-    docs = list(dict.fromkeys(changed))
     for doc in docs:
         if clock() - started >= time_budget:
             stopped = "time budget used up"
             break
+        spent = llm.usage.since(usage_before)
+        if spent.calls >= max_calls:
+            stopped = f"call budget used up ({spent.calls} of EXTRACT_MAX_CALLS {max_calls})"
+            break
+        cost = cost_before_usd + (spent.cost_usd or 0.0)
+        if cost >= max_cost_usd:
+            stopped = f"cost budget used up (${cost:.2f} of LLM_MAX_COST_USD ${max_cost_usd:.2f})"
+            break
         handled += 1
         if doc.tier not in (1, 2, 3):
             log.warning("extract.skip_tier", extra={"source_id": doc.source_id, "tier": doc.tier})
+            skipped_docs += 1
+            continue
+        if doc.source_id in index:
+            log.warning("extract.skip_index", extra={"source_id": doc.source_id})
             skipped_docs += 1
             continue
         if is_extracted(conn, doc):
@@ -206,7 +255,7 @@ def extract_documents(
         end_read(conn)
 
         try:
-            done = _extract_document(conn, run, doc, llm, known, ctx_lists, max_chunk_chars)
+            done = _extract_document(conn, run, doc, llm, catalog, max_chunk_chars)
         except DocumentTextError as exc:
             with transaction(conn):
                 record(conn, run, doc, "unreadable", error=_describe(exc), counts=False)
@@ -313,26 +362,33 @@ def _extract_document(
     run: Run,
     doc: ChangedDocument,
     llm: LLMClient,
-    known: KnownEntities,
-    ctx_lists: dict[str, list[tuple[str, str]]],
+    catalog: _Catalog,
     max_chunk_chars: int,
 ) -> _DocumentResult:
     """Extract one document and commit its facts together with its outcome."""
     with transaction(conn):
         rules = _known_rules(conn)
-        products = _products_about(conn, doc.source_id)
         source = fetch_one(conn, SourceRow, "SELECT * FROM sources WHERE id = %s", (doc.source_id,))
         if source is None:
             raise LookupError(f"source {doc.source_id} does not exist")
         pages = _document_pages(conn, doc, source)
 
+    # What this source may speak about, and so all the model is told and all a
+    # fact may name: its issuer and that issuer's listed cards.
+    issuers, products = catalog.scope(source.issuer_id)
+    known = KnownEntities(
+        issuers=frozenset(i for i, _ in issuers),
+        products=frozenset(i for i, _ in products),
+        programmes=frozenset(i for i, _ in catalog.programmes),
+        categories=frozenset(i for i, _ in catalog.categories),
+    )
     ctx = EntityContext(
-        issuers=ctx_lists["issuers"],
-        products=ctx_lists["products"],
-        programmes=ctx_lists["programmes"],
-        categories=ctx_lists["categories"],
-        source_hint=_source_hint(source),
-        rule_series=_rule_series(rules, products),
+        issuers=issuers,
+        products=products,
+        programmes=catalog.programmes,
+        categories=catalog.categories,
+        source_hint=_source_hint(source, known),
+        rule_series=_rule_series(rules, known.products),
     )
     facts, dropped, invalid, bad_replies = _ask_model(
         llm, ctx, doc.sha256, pages, known, max_chunk_chars
@@ -396,17 +452,6 @@ def _known_rules(conn: psycopg.Connection) -> list[ExtractedFactRow]:
     return list(known.values())
 
 
-def _products_about(conn: psycopg.Connection, source_id: int) -> frozenset[str]:
-    """The products a source may speak about: its issuer's, or all when it has no issuer.
-    Issuer terms cover more cards than the one a source is filed under."""
-    rows = conn.execute(
-        "SELECT p.id FROM card_products p JOIN sources s"
-        " ON s.id = %s AND (s.issuer_id IS NULL OR s.issuer_id = p.issuer_id)",
-        (source_id,),
-    ).fetchall()
-    return frozenset(r["id"] for r in rows)
-
-
 def _rule_series(
     facts: Iterable[ExtractedFactRow | ExtractedFact], products: frozenset[str] | None = None
 ) -> list[RuleSeries]:
@@ -421,35 +466,60 @@ def _rule_series(
     return [series[i] for i in sorted(series)]
 
 
-def _load_entities(
-    conn: psycopg.Connection,
-) -> tuple[KnownEntities, dict[str, list[tuple[str, str]]]]:
-    issuers = [
-        (r["id"], r["name"]) for r in conn.execute("SELECT id, name FROM issuers ORDER BY id")
-    ]
-    products = [
-        (r["id"], r["name"]) for r in conn.execute("SELECT id, name FROM card_products ORDER BY id")
-    ]
-    programmes = [
-        (r["id"], r["name"])
-        for r in conn.execute("SELECT id, name FROM lounge_programmes ORDER BY id")
-    ]
-    categories = [
-        (r["id"], r["name"])
-        for r in conn.execute("SELECT id, name FROM spend_categories ORDER BY id")
-    ]
-    known = KnownEntities(
-        issuers=frozenset(i for i, _ in issuers),
-        products=frozenset(i for i, _ in products),
-        programmes=frozenset(i for i, _ in programmes),
-        categories=frozenset(i for i, _ in categories),
+@dataclass(frozen=True)
+class _Catalog:
+    """The entities a fact may name, read once per stage. Cards are the listed ones
+    only: a candidate or rejected card is never offered to the model, so a fact
+    about one is an unknown entity."""
+
+    issuers: list[tuple[str, str]]  # (id, name)
+    products: list[tuple[str, str, str]]  # (id, name, issuer id), lifecycle 'listed'
+    programmes: list[tuple[str, str]]
+    categories: list[tuple[str, str]]
+
+    def scope(self, issuer_id: str | None) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+        """(issuers, products) for a source of `issuer_id`: that issuer and its
+        listed cards, or every issuer and listed card when the source names none."""
+        if issuer_id is None:
+            return self.issuers, [(i, n) for i, n, _ in self.products]
+        return (
+            [(i, n) for i, n in self.issuers if i == issuer_id],
+            [(i, n) for i, n, owner in self.products if owner == issuer_id],
+        )
+
+
+def _load_catalog(conn: psycopg.Connection) -> _Catalog:
+    def pairs(table: str) -> list[tuple[str, str]]:
+        return [
+            (r["id"], r["name"]) for r in conn.execute(f"SELECT id, name FROM {table} ORDER BY id")
+        ]
+
+    return _Catalog(
+        issuers=pairs("issuers"),
+        products=[
+            (r["id"], r["name"], r["issuer_id"])
+            for r in conn.execute(
+                "SELECT id, name, issuer_id FROM card_products"
+                " WHERE lifecycle = 'listed' ORDER BY id"
+            )
+        ],
+        programmes=pairs("lounge_programmes"),
+        categories=pairs("spend_categories"),
     )
-    return known, {
-        "issuers": issuers,
-        "products": products,
-        "programmes": programmes,
-        "categories": categories,
-    }
+
+
+def _discover_cost(conn: psycopg.Connection, run: Run) -> float:
+    """What discover's model calls cost in this run, as its stats recorded it (0
+    when it has not run, or stated no cost)."""
+    row = conn.execute(
+        "SELECT stats #>> '{discover,model_usage,cost_usd}' AS cost FROM pipeline_runs"
+        " WHERE id = %s",
+        (run.id,),
+    ).fetchone()
+    try:
+        return max(float(row["cost"]), 0.0) if row and row["cost"] is not None else 0.0
+    except ValueError:
+        return 0.0
 
 
 def _document_pages(
@@ -480,11 +550,12 @@ def _document_pages(
     return pages
 
 
-def _source_hint(source: SourceRow) -> str:
+def _source_hint(source: SourceRow, known: KnownEntities) -> str:
     about = []
     if source.issuer_id:
         about.append(f"issuer {source.issuer_id}")
-    if source.card_product_id:
+    # A card that is not listed is not named: the model may use only listed ids.
+    if source.card_product_id in known.products:
         about.append(f"card product {source.card_product_id}")
     if source.programme_id:
         about.append(f"lounge programme {source.programme_id}")

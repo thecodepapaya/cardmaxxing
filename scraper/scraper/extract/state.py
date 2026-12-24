@@ -4,6 +4,12 @@ A document is pending when it is the current document of an active tier 1-3
 source (``sources.last_sha256``) and has not been extracted: it has no row, or a
 ``failed`` row with fewer than MAX_ATTEMPTS counted attempts. Which run fetched
 it does not matter, so a failed or interrupted extract resumes on the next run.
+Index sources (``role = 'index'``, an issuer's listing page) are the discover
+stage's and are never extracted.
+
+Work order (server-interfaces.md 4.4, extract): ``sources.priority`` descending,
+then tier, then source id. The priority is recomputed here, in code, from what
+the database holds; there is no list of popular cards or banks anywhere.
 """
 
 from __future__ import annotations
@@ -21,11 +27,57 @@ from scraper.core.models import ChangedDocument, Run
 MAX_ATTEMPTS = 3
 MAX_ERROR_CHARS = 500
 
+# The parts of sources.priority.
+SEED_CARD_PRIORITY = 1000  # a hand-seeded source that names a card
+REQUEST_PRIORITY = 10  # per template request for a sender of the source's issuer
+MAX_REQUESTS_COUNTED = 20
+REQUEST_WINDOW_DAYS = 30
+
+
+def recompute_priorities(conn: psycopg.Connection) -> int:
+    """Set ``sources.priority`` for every source; returns how many rows changed.
+
+    1000 if the source was seeded by hand and names a card, plus 10 for each
+    template request of the last 30 days for a sender of the source's issuer (at
+    most 20 counted), plus the issuer's ``size_rank``. A source with no issuer
+    gets only the first part. Commits its own transaction.
+    """
+    with transaction(conn):
+        cur = conn.execute(
+            """
+            WITH requests AS (
+                SELECT sn.issuer_id, count(*) AS n
+                  FROM template_generation_requests t
+                  JOIN senders sn ON sn.id = t.sender_id
+                 WHERE sn.issuer_id IS NOT NULL
+                   AND t.created_at > now() - make_interval(days => %s)
+                 GROUP BY sn.issuer_id
+            ), computed AS (
+                SELECT s.id,
+                       CASE WHEN s.origin = 'seed' AND s.card_product_id IS NOT NULL
+                            THEN %s ELSE 0 END
+                       + %s * LEAST(COALESCE(r.n, 0), %s)
+                       + COALESCE(i.size_rank, 0) AS priority
+                  FROM sources s
+                  LEFT JOIN issuers i ON i.id = s.issuer_id
+                  LEFT JOIN requests r ON r.issuer_id = s.issuer_id
+            )
+            UPDATE sources s SET priority = c.priority
+              FROM computed c
+             WHERE c.id = s.id AND s.priority IS DISTINCT FROM c.priority
+            """,
+            (REQUEST_WINDOW_DAYS, SEED_CARD_PRIORITY, REQUEST_PRIORITY, MAX_REQUESTS_COUNTED),
+        )
+        return cur.rowcount
+
 
 def pending_documents(
-    conn: psycopg.Connection, *, max_attempts: int = MAX_ATTEMPTS
+    conn: psycopg.Connection, *, max_attempts: int = MAX_ATTEMPTS, recompute: bool = True
 ) -> list[ChangedDocument]:
-    """Documents still to be extracted, most authoritative tier first."""
+    """Documents still to be extracted, in work order: priority descending, then
+    tier, then source id. The priorities are recomputed first (``recompute``)."""
+    if recompute:
+        recompute_priorities(conn)
     rows = conn.execute(
         """
         SELECT s.id, s.last_sha256, s.tier
@@ -33,9 +85,9 @@ def pending_documents(
           JOIN raw_documents d ON d.sha256 = s.last_sha256
           LEFT JOIN document_extractions e
                  ON e.source_id = s.id AND e.document_sha256 = s.last_sha256
-         WHERE s.active AND s.tier BETWEEN 1 AND 3
+         WHERE s.active AND s.tier BETWEEN 1 AND 3 AND s.role <> 'index'
            AND (e.source_id IS NULL OR (e.status = 'failed' AND e.attempts < %s))
-         ORDER BY s.tier, s.id
+         ORDER BY s.priority DESC, s.tier, s.id
         """,
         (max_attempts,),
     ).fetchall()
@@ -51,12 +103,22 @@ def given_up_count(conn: psycopg.Connection, *, max_attempts: int = MAX_ATTEMPTS
           FROM sources s
           JOIN document_extractions e
             ON e.source_id = s.id AND e.document_sha256 = s.last_sha256
-         WHERE s.active AND s.tier BETWEEN 1 AND 3 AND e.status = 'failed' AND e.attempts >= %s
+         WHERE s.active AND s.tier BETWEEN 1 AND 3 AND s.role <> 'index'
+           AND e.status = 'failed' AND e.attempts >= %s
         """,
         (max_attempts,),
     ).fetchone()
     end_read(conn)
     return row["n"]
+
+
+def index_sources(conn: psycopg.Connection, source_ids: Sequence[int]) -> frozenset[int]:
+    """Which of these sources are index pages (discover's, never extracted)."""
+    rows = conn.execute(
+        "SELECT id FROM sources WHERE role = 'index' AND id = ANY(%s)", (list(source_ids),)
+    ).fetchall()
+    end_read(conn)
+    return frozenset(r["id"] for r in rows)
 
 
 def is_extracted(conn: psycopg.Connection, doc: ChangedDocument) -> bool:
@@ -126,7 +188,7 @@ def requeue(
     ids = sorted(set(source_ids))
     with transaction(conn):
         rows = conn.execute(
-            "SELECT s.id AS source_id, s.url, s.tier, s.active, s.last_sha256,"
+            "SELECT s.id AS source_id, s.url, s.tier, s.active, s.last_sha256, s.role,"
             "       e.status AS extraction"
             "  FROM sources s LEFT JOIN document_extractions e"
             "    ON e.source_id = s.id AND e.document_sha256 = s.last_sha256"
@@ -142,6 +204,10 @@ def requeue(
             elif r["tier"] not in (1, 2, 3):
                 problems.append(
                     f"source {r['source_id']} is tier {r['tier']}, which gives no facts"
+                )
+            elif r["role"] == "index":
+                problems.append(
+                    f"source {r['source_id']} is an index page, which discover reads, not extract"
                 )
             elif r["last_sha256"] is None:
                 problems.append(f"source {r['source_id']} has no document yet")
