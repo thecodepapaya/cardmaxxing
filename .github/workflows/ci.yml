@@ -110,7 +110,7 @@ jobs:
         working-directory: api
     services:
       postgres:
-        image: postgres:18
+        image: postgres:19
         env:
           POSTGRES_USER: app
           POSTGRES_PASSWORD: ci-only-password
@@ -230,7 +230,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:18
+        image: postgres:19
         env:
           POSTGRES_USER: app
           POSTGRES_PASSWORD: ci-only-password

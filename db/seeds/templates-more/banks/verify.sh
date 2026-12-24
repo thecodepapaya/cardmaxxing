@@ -19,7 +19,7 @@ SEEDS="$REPO/db/seeds"
 "$SEEDS/verify.sh"
 
 NAME="seedbanks-verify-$$"
-docker run -d --rm --name "$NAME" -e POSTGRES_PASSWORD=verify postgres:18-alpine >/dev/null
+docker run -d --rm --name "$NAME" -e POSTGRES_PASSWORD=verify postgres:19-alpine >/dev/null
 trap 'docker stop "$NAME" >/dev/null 2>&1 || true' EXIT
 for _ in $(seq 1 60); do
   docker exec "$NAME" pg_isready -U postgres >/dev/null 2>&1 && docker exec "$NAME" psql -U postgres -c 'SELECT 1' >/dev/null 2>&1 && break

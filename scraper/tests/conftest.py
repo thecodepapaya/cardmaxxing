@@ -14,7 +14,7 @@ Database fixtures
 
 Each test gets its own database, cloned from a migrated template database, so
 stages may commit freely. The server is a throwaway Docker container
-(``postgres:18`` by default, ``SCRAPER_TEST_PG_IMAGE`` to override) started once
+(``postgres:19`` by default, ``SCRAPER_TEST_PG_IMAGE`` to override) started once
 per session and removed at the end. Set ``SCRAPER_TEST_DATABASE_URL`` to an
 existing server instead (e.g. a CI service container); the URL needs rights to
 create databases. Without Docker or that variable, database tests are skipped.
@@ -46,7 +46,7 @@ from scraper.core.fakes import FakeLLMClient
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS_DIR = REPO_ROOT / "db" / "migrations"
 SPECS_DIR = REPO_ROOT / "docs" / "specs"
-PG_IMAGE = os.environ.get("SCRAPER_TEST_PG_IMAGE", "postgres:18")
+PG_IMAGE = os.environ.get("SCRAPER_TEST_PG_IMAGE", "postgres:19")
 PG_PASSWORD = "scraper-test"  # throwaway container only
 
 

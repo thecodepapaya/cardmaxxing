@@ -56,6 +56,6 @@ uv run ruff format --check
 uv run pytest tests/core          # or tests/<area>, or everything
 ```
 
-Database tests use the `pg_conn`, `pg_url` and `settings` fixtures from `tests/conftest.py`. Each test gets a fresh database cloned from a template that has `db/migrations` (and `db/seeds`, if present) applied the way the Go API applies them. The server is a throwaway `postgres:18` Docker container, removed when the session ends. To use an existing server instead (for example a CI service container), set `SCRAPER_TEST_DATABASE_URL` to a URL that may create databases. Without Docker or that variable, database tests are skipped.
+Database tests use the `pg_conn`, `pg_url` and `settings` fixtures from `tests/conftest.py`. Each test gets a fresh database cloned from a template that has `db/migrations` (and `db/seeds`, if present) applied the way the Go API applies them. The server is a throwaway `postgres:19` Docker container, removed when the session ends. To use an existing server instead (for example a CI service container), set `SCRAPER_TEST_DATABASE_URL` to a URL that may create databases. Without Docker or that variable, database tests are skipped.
 
 Tests never call OpenRouter or any other paid API: use `FakeLLMClient`, or give `OpenRouterClient` an `httpx.Client` built on `httpx.MockTransport`. Every SMS, card number and name in tests is synthetic.

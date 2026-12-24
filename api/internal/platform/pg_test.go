@@ -19,7 +19,7 @@ import (
 // TestMain starts on a random loopback port and removes at the end. Without
 // either, database tests are skipped.
 
-const testPostgresImage = "postgres:18"
+const testPostgresImage = "postgres:19"
 
 var (
 	adminURL    string // superuser URL of the server; each test gets its own database

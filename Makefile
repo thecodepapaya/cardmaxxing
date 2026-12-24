@@ -42,7 +42,7 @@ app-test:
 
 # ---- Local database for development ----
 db-up:                                    ## throwaway Postgres on localhost:5432 (user app, password dev, db catalog)
-	docker run -d --name cardmaxxing-dev-db -p 127.0.0.1:5432:5432 -e POSTGRES_USER=app -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=catalog postgres:18-alpine
+	docker run -d --name cardmaxxing-dev-db -p 127.0.0.1:5432:5432 -e POSTGRES_USER=app -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=catalog postgres:19-alpine
 db-down:
 	-docker rm -f -v cardmaxxing-dev-db
 

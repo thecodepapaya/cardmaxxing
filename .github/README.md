@@ -19,7 +19,7 @@ Dependabot (`dependabot.yml`) proposes most updates. What it does not do, or is 
 
 - **Go toolchain:** all six `go.mod` files (`api`, `tools/spec-check`, `tools/fake-openrouter`, `db/seeds/templates/checker`, `db/seeds/templates-more/{banks,cards}/tools/check`) pin `toolchain go1.27.5`, and Dependabot does not raise `toolchain` lines. Raise all six by hand together with the `golang` image (tag and digest) in `deploy/api.Dockerfile` and `deploy/compose.smoke.yml`, also when Dependabot proposes the image.
 - **uv:** one version, in `deploy/scraper.Dockerfile` and in the `version:` of every `astral-sh/setup-uv` step in `ci.yml`. Dependabot raises the image but not `version:`, so change both in the same pull request.
-- **Postgres majors** are ignored (a new major needs a data migration). The CI service containers and test helpers name `postgres:18` directly and are changed by hand.
+- **Postgres majors** are ignored (a new major needs a data migration). The CI service containers and test helpers name `postgres:19` directly and are changed by hand.
 - **Python** stays on 3.12 (`requires-python` in `scraper/pyproject.toml`): only patch releases of the image are proposed.
 - **Go modules** `tools/fake-openrouter` and the two under `db/seeds/templates-more` are not listed in `dependabot.yml`: they have no dependencies. Add one there when it gains its first.
 - **`registry:3`** in `deploy/scripts/smoke-deploy.sh` is pinned by digest and raised by hand.
@@ -85,6 +85,6 @@ Check workflow changes with `docker run --rm -v "$PWD:/repo" -w /repo rhysd/acti
 
 - `deploy/api.Dockerfile` and `deploy/scraper.Dockerfile` build from the repo root.
 - `tools/spec-check` is a Go module (`go run .`); it reads `SPEC_CHECK_DATABASE_URL` (or `-db`) and skips the migration and seed checks without it.
-- CI uses `postgres:18` for the Go service containers, matching the Go test helpers. Scraper tests start their own Postgres through docker (`postgres:18`; `fetch/` and `extract/` use `postgres:18-alpine`) and take their own override variables (`SCRAPER_TEST_DATABASE_URL`, `EXTRACT_TEST_DATABASE_URL`), not `TEST_DATABASE_URL`.
+- CI uses `postgres:19` for the Go service containers, matching the Go test helpers. Scraper tests start their own Postgres through docker (`postgres:19`; `fetch/` and `extract/` use `postgres:19-alpine`) and take their own override variables (`SCRAPER_TEST_DATABASE_URL`, `EXTRACT_TEST_DATABASE_URL`), not `TEST_DATABASE_URL`.
 - Go database tests read `TEST_DATABASE_URL`; without it they start their own throwaway Postgres container through docker (and skip if docker is unavailable). CI sets both `TEST_DATABASE_URL` and `DATABASE_URL`.
 - Android `app` module outputs `app/app/build/outputs/apk/debug/*.apk`.

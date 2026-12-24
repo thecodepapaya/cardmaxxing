@@ -1367,7 +1367,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--keep", action="store_true", help="keep logs and binaries (not containers)")
     ap.add_argument("--allow-incomplete", action="store_true",
                     help="exit 0 when nothing failed even if some checks could not run")
-    ap.add_argument("--pg-image", default=os.environ.get("E2E_PG_IMAGE", "postgres:18"))
+    ap.add_argument("--pg-image", default=os.environ.get("E2E_PG_IMAGE", "postgres:19"))
     args = ap.parse_args(argv)
 
     def on_signal(signum: int, _frame: Any) -> None:

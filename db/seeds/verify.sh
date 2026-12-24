@@ -10,11 +10,11 @@
 #      same load through the psql path (PSQL=...) gives the same rows.
 # The container is removed on exit. Needs Docker and uv.
 #
-#   db/seeds/verify.sh                       postgres:18-alpine (deploy's image)
+#   db/seeds/verify.sh                       postgres:19-alpine (deploy's image)
 #   PG_IMAGE=postgres:17-alpine db/seeds/verify.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-image="${PG_IMAGE:-postgres:18-alpine}"
+image="${PG_IMAGE:-postgres:19-alpine}"
 name="seeds-verify-$$-$RANDOM"
 work="$(mktemp -d)"
 

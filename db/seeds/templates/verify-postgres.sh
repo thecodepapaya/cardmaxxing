@@ -14,7 +14,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 name="seed-templates-pg-$$-$RANDOM"
 cleanup() { docker rm -f -v "$name" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
-docker run -d --name "$name" -e POSTGRES_PASSWORD=pw -p 127.0.0.1::5432 "${PG_IMAGE:-postgres:18-alpine}" >/dev/null
+docker run -d --name "$name" -e POSTGRES_PASSWORD=pw -p 127.0.0.1::5432 "${PG_IMAGE:-postgres:19-alpine}" >/dev/null
 port="$(docker port "$name" 5432/tcp | head -n1 | sed 's/.*://')"
 for _ in $(seq 1 60); do
   docker exec "$name" pg_isready -U postgres -q 2>/dev/null && docker exec "$name" psql -U postgres -c 'SELECT 1' >/dev/null 2>&1 && break

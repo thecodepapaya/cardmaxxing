@@ -115,7 +115,7 @@ def fetch_pg_url() -> Iterator[str]:
             "POSTGRES_DB=t",
             "-p",
             "127.0.0.1::5432",
-            "postgres:18-alpine",
+            "postgres:19-alpine",
         ],
         capture_output=True,
         text=True,

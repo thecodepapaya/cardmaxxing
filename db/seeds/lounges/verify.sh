@@ -5,12 +5,12 @@
 # catalog seed comes first; it must be idempotent), check row counts and
 # constraints, then remove the container.
 #
-#   ./verify.sh                 uses postgres:18-alpine (deploy's image)
+#   ./verify.sh                 uses postgres:19-alpine (deploy's image)
 #   PG_IMAGE=postgres:17-alpine ./verify.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../.." && pwd)"
-image="${PG_IMAGE:-postgres:18-alpine}"
+image="${PG_IMAGE:-postgres:19-alpine}"
 name="lounge-seed-verify-$$-$RANDOM"
 
 cleanup() { docker rm -f -v "$name" >/dev/null 2>&1 || true; }

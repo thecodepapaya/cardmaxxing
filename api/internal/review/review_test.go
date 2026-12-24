@@ -22,7 +22,7 @@ import (
 	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
 )
 
-const testPostgresImage = "postgres:18"
+const testPostgresImage = "postgres:19"
 
 var (
 	adminURL string // connection URL of the throwaway server's maintenance database

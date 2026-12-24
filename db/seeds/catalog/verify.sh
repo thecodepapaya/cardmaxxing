@@ -8,7 +8,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
-PG_IMAGE="${PG_IMAGE:-postgres:18}"
+PG_IMAGE="${PG_IMAGE:-postgres:19}"
 UVRUN=(uv run -q --no-project --python 3.12 --with jsonschema --with "psycopg[binary]" --with pytest)
 NAME="catalog-seed-verify-$$"
 

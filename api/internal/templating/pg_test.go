@@ -27,7 +27,7 @@ import (
 // against a throwaway postgres container started on a random loopback port
 // and removed at the end. Without either they are skipped.
 
-const testPostgresImage = "postgres:18"
+const testPostgresImage = "postgres:19"
 
 var (
 	adminURL    string
