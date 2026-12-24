@@ -21,19 +21,27 @@ import dev.thecodepapaya.cardmaxxing.core.model.template.FieldSpec
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateOriginKind
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
+import dev.thecodepapaya.cardmaxxing.core.ports.AdmissionGate
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.EventFactory
 import dev.thecodepapaya.cardmaxxing.core.ports.ExtractionGuard
 import dev.thecodepapaya.cardmaxxing.core.ports.FieldExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.GuardVerdict
+import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
 import dev.thecodepapaya.cardmaxxing.core.ports.InstrumentResolver
+import dev.thecodepapaya.cardmaxxing.core.ports.LearnedSenders
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.OnDeviceLlm
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParsedFields
 import dev.thecodepapaya.cardmaxxing.core.ports.ScrubResult
+import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
+import dev.thecodepapaya.cardmaxxing.core.ports.SenderHeader
+import dev.thecodepapaya.cardmaxxing.core.ports.SenderStanding
+import dev.thecodepapaya.cardmaxxing.core.ports.SenderVerdict
 import dev.thecodepapaya.cardmaxxing.core.ports.StoredTemplate
+import dev.thecodepapaya.cardmaxxing.core.ports.StructuralExtractor
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackend
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackendResult
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateEngine
@@ -221,4 +229,75 @@ class FakeEventFactory : EventFactory {
                 balanceAfter = null,
             ),
         )
+}
+
+/**
+ * A sender directory for the pipeline tests (the real one is in `detect`). Headers are `XX-KEY-S`; a header with no
+ * letter does not normalise. [listed] maps a key to its catalog issuer; [learned] may be a [FakeLearnedSenders]' set,
+ * so a sender the pipeline learns is Known from the next message on, or a set of its own, for a directory that has
+ * not caught up.
+ */
+class FakeDirectory(
+    val listed: Map<String, String> = emptyMap(),
+    val templateKeys: Set<String> = emptySet(),
+    val learned: Set<String> = emptySet(),
+    val promotional: Set<String> = emptySet(),
+) : SenderFilter {
+    val classified = mutableListOf<String>()
+
+    override fun parse(header: String): SenderHeader? {
+        if (header.none { it.isLetter() }) return null
+        val parts = header.uppercase().split('-')
+        return when (parts.size) {
+            1 -> SenderHeader(parts[0], null)
+            2 -> SenderHeader(parts[1], null)
+            else -> SenderHeader(parts[1], parts[2].singleOrNull())
+        }
+    }
+
+    override fun classify(header: String): SenderVerdict {
+        classified += header
+        val parsed = parse(header) ?: return SenderVerdict.Rejected(IgnoreReason.UNREGISTERED_SENDER)
+        val key = parsed.key
+        return when {
+            parsed.category == 'P' || key in promotional -> SenderVerdict.Rejected(IgnoreReason.PROMOTIONAL_SENDER)
+            key in listed -> SenderVerdict.Known(key, SenderStanding.LISTED, listed.getValue(key))
+            key in templateKeys -> SenderVerdict.Known(key, SenderStanding.TEMPLATE, "sender:$key")
+            key in learned -> SenderVerdict.Known(key, SenderStanding.LEARNED, "sender:$key")
+            parsed.category == 'G' -> SenderVerdict.Rejected(IgnoreReason.UNREGISTERED_SENDER)
+            else -> SenderVerdict.Unknown(key, parsed.category)
+        }
+    }
+}
+
+/** Admits what [admits] says; records every text it was shown. */
+class FakeGate(var admits: (String) -> Boolean = { true }) : AdmissionGate {
+    val seen = mutableListOf<String>()
+    override fun admits(canonicalText: String): Boolean {
+        seen += canonicalText
+        return admits.invoke(canonicalText)
+    }
+}
+
+class FakeLearnedSenders : LearnedSenders {
+    val known = linkedSetOf<String>()
+    val calls = mutableListOf<Pair<String, Instant>>()
+    var fail = false
+
+    override suspend fun keys(): Set<String> = known
+    override suspend fun learn(key: String, seenAt: Instant): Boolean {
+        if (fail) error("database closed")
+        calls += key to seenAt
+        return known.add(key)
+    }
+}
+
+/** Returns [result]; records the hints it was called with. */
+class FakeStructural(var result: LlmExtraction? = null, var throws: Boolean = false) : StructuralExtractor {
+    val hints = mutableListOf<EventType?>()
+    override fun extract(canonicalText: String, receivedAt: Instant, hint: EventType?): LlmExtraction? {
+        hints += hint
+        if (throws) error("extractor bug")
+        return result
+    }
 }
