@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -39,6 +40,14 @@ const LLMTimeout = 50 * time.Second
 var ist = time.FixedZone("Asia/Kolkata", 5*3600+30*60)
 
 var reSenderID = regexp.MustCompile(`^[A-Z0-9]{2,20}$`)
+
+// validSenderID reports whether id has the shape of a normalised sender id
+// (template-format.md 5.1) and holds at least one letter. A header of digits
+// only is a phone number or a short code, never a bank's registered header,
+// so it is refused before anything is stored.
+func validSenderID(id string) bool {
+	return reSenderID.MatchString(id) && strings.ContainsFunc(id, func(r rune) bool { return r >= 'A' && r <= 'Z' })
+}
 
 // TemplateID is "gen-" + the first 16 hex digits of
 // sha256(event_type + "\n" + pattern).
@@ -76,7 +85,9 @@ type Completion struct {
 // Repo is the database access of this package (senders and
 // template_generation_requests).
 type Repo interface {
-	SenderActive(ctx context.Context, senderID string) (bool, error)
+	// SenderRefused reports whether senders holds senderID as a retired or
+	// promotional row. A sender with no row at all is not refused (P38).
+	SenderRefused(ctx context.Context, senderID string) (bool, error)
 	// CachedTemplateID returns the template of the latest succeeded request
 	// with this sender and text hash whose template is not withdrawn.
 	CachedTemplateID(ctx context.Context, senderID, sha string) (id string, found bool, err error)
@@ -86,7 +97,10 @@ type Repo interface {
 	InsertCacheHit(ctx context.Context, r RequestRecord, templateID string) error
 	// InsertPending atomically counts model requests created at or after
 	// since and, only when fewer than limit, inserts a pending row. ok is
-	// false when the cap is reached.
+	// false when the cap is reached. In the same transaction, and only when
+	// the cap admits the request, a sender with no senders row gets one:
+	// no issuer, display name = the id, kind transactional, status
+	// unverified. Nothing about the caller is written.
 	InsertPending(ctx context.Context, r RequestRecord, since time.Time, limit int) (id int64, ok bool, err error)
 	Complete(ctx context.Context, id int64, c Completion) error
 }
@@ -148,13 +162,20 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	senderID, text := *req.SenderID, *req.ScrubbedText
 
-	active, err := s.Repo.SenderActive(ctx, senderID)
+	// Step 2: the id must look like a sender header, and the registry must
+	// not list it as retired or promotional. It need not be listed at all.
+	if !validSenderID(senderID) {
+		platform.WriteError(w, http.StatusUnprocessableEntity, platform.CodeUnknownSender,
+			"sender_id must match ^[A-Z0-9]{2,20}$ and hold at least one letter")
+		return
+	}
+	refused, err := s.Repo.SenderRefused(ctx, senderID)
 	if err != nil {
 		s.internal(w, "sender lookup failed", err)
 		return
 	}
-	if !active {
-		platform.WriteError(w, http.StatusUnprocessableEntity, platform.CodeUnknownSender, "sender_id is not an active registered sender")
+	if refused {
+		platform.WriteError(w, http.StatusUnprocessableEntity, platform.CodeUnknownSender, "sender_id is a retired or promotional sender")
 		return
 	}
 	switch checkText(text) {
@@ -220,7 +241,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Step 6.
+	// Step 6. A sender the registry does not hold is recorded here, as
+	// unverified, in the transaction that inserts the request row: after the
+	// rate limit and the daily cap, so at most DailyCap rows a day appear.
 	reqID, ok, err := s.Repo.InsertPending(ctx, rec, dayStart, s.DailyCap)
 	if err != nil {
 		s.internal(w, "recording request failed", err)
@@ -360,8 +383,8 @@ func decodeRequest(body []byte) (generateRequest, string) {
 	if _, err := dec.Token(); err != io.EOF {
 		return req, "unexpected data after the JSON object"
 	}
-	if req.SenderID == nil || !reSenderID.MatchString(*req.SenderID) {
-		return req, "sender_id must match ^[A-Z0-9]{2,20}$"
+	if req.SenderID == nil {
+		return req, "sender_id is required"
 	}
 	if req.ScrubbedText == nil || *req.ScrubbedText == "" {
 		return req, "scrubbed_text is required"

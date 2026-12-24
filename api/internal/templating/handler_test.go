@@ -48,7 +48,7 @@ func auOutput(pattern string) string {
 // fakeRepo is an in-memory Repo.
 type fakeRepo struct {
 	mu       sync.Mutex
-	senders  map[string]bool
+	senders  map[string]string // id -> "active", "retired", "promotional" or "unverified"
 	rows     []fakeRow
 	withdraw map[string]bool // template ids that are withdrawn
 	failNext error
@@ -65,10 +65,10 @@ type fakeRow struct {
 }
 
 func newFakeRepo() *fakeRepo {
-	return &fakeRepo{senders: map[string]bool{"AUBANK": true, "HDFCBK": true}, withdraw: map[string]bool{}}
+	return &fakeRepo{senders: map[string]string{"AUBANK": "active", "HDFCBK": "active", "OLDBNK": "retired", "NWPROM": "promotional"}, withdraw: map[string]bool{}}
 }
 
-func (r *fakeRepo) SenderActive(_ context.Context, id string) (bool, error) {
+func (r *fakeRepo) SenderRefused(_ context.Context, id string) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.failNext != nil {
@@ -76,7 +76,14 @@ func (r *fakeRepo) SenderActive(_ context.Context, id string) (bool, error) {
 		r.failNext = nil
 		return false, err
 	}
-	return r.senders[id], nil
+	st := r.senders[id]
+	return st == "retired" || st == "promotional", nil
+}
+
+func (r *fakeRepo) senderStatus(id string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.senders[id]
 }
 
 func (r *fakeRepo) CachedTemplateID(_ context.Context, sender, sha string) (string, bool, error) {
@@ -126,6 +133,9 @@ func (r *fakeRepo) InsertPending(_ context.Context, rec RequestRecord, since tim
 	}
 	if n >= limit {
 		return 0, false, nil
+	}
+	if _, ok := r.senders[rec.SenderID]; !ok {
+		r.senders[rec.SenderID] = "unverified"
 	}
 	r.rows = append(r.rows, fakeRow{RequestRecord: rec, status: "pending"})
 	return int64(len(r.rows)), true, nil
@@ -361,11 +371,27 @@ func TestGenerateRejectsBadRequests(t *testing.T) {
 		{"not json", testToken, "{", 400, "bad_request"},
 		{"unknown field", testToken, `{"sender_id":"AUBANK","scrubbed_text":"x {AMT}","device":"d"}`, 400, "bad_request"},
 		{"trailing data", testToken, `{"sender_id":"AUBANK","scrubbed_text":"x {AMT}"} {}`, 400, "bad_request"},
-		{"bad sender format", testToken, reqBody("au-bank", auSample, ""), 400, "bad_request"},
+		{"missing sender", testToken, `{"scrubbed_text":"x {AMT}"}`, 400, "bad_request"},
+		{"sender not a string", testToken, `{"sender_id":7,"scrubbed_text":"x {AMT}"}`, 400, "bad_request"},
+		{"sender lower case", testToken, reqBody("au-bank", auSample, ""), 422, "unknown_sender"},
+		{"sender with hyphen", testToken, reqBody("AD-NWBANK", auSample, ""), 422, "unknown_sender"},
+		{"sender too short", testToken, reqBody("N", auSample, ""), 422, "unknown_sender"},
+		{"sender too long", testToken, reqBody(strings.Repeat("N", 21), auSample, ""), 422, "unknown_sender"},
+		{"sender empty", testToken, reqBody("", auSample, ""), 422, "unknown_sender"},
+		{"sender digits only", testToken, reqBody("567678", auSample, ""), 422, "unknown_sender"},
+		{"sender phone number", testToken, reqBody("919000000001", auSample, ""), 422, "unknown_sender"},
+		{"sender with plus", testToken, reqBody("+919000000001", auSample, ""), 422, "unknown_sender"},
+		{"sender non-ascii letter", testToken, reqBody("NWBÄNK", auSample, ""), 422, "unknown_sender"},
+		{"sender full-width", testToken, reqBody("ＮＷＢＡＮＫ", auSample, ""), 422, "unknown_sender"},
+		{"sender with newline", testToken, reqBody("NWBANK\n", auSample, ""), 422, "unknown_sender"},
+		{"retired sender", testToken, reqBody("OLDBNK", auSample, ""), 422, "unknown_sender"},
+		{"promotional sender", testToken, reqBody("NWPROM", auSample, ""), 422, "unknown_sender"},
+		{"unknown sender, card digits", testToken, reqBody("ZZTEST", "Spent on card XX1234 at {MERCHANT}", ""), 422, "unscrubbed_text"},
+		{"unknown sender, amount", testToken, reqBody("ZZTEST", "Rs.500 spent on card XX{CARD4}", ""), 422, "unscrubbed_text"},
+		{"unknown sender, too long", testToken, reqBody("ZZTEST", long, ""), 422, "text_too_long"},
 		{"missing text", testToken, `{"sender_id":"AUBANK"}`, 400, "bad_request"},
 		{"empty text", testToken, reqBody("AUBANK", "", ""), 400, "bad_request"},
 		{"bad hint", testToken, reqBody("AUBANK", auSample, "purchase"), 400, "bad_request"},
-		{"unknown sender", testToken, reqBody("ZZBANK", auSample, ""), 422, "unknown_sender"},
 		{"too long", testToken, reqBody("AUBANK", long, ""), 422, "text_too_long"},
 		{"card digits", testToken, reqBody("AUBANK", "Spent on card XX1234 at {MERCHANT}", ""), 422, "unscrubbed_text"},
 		{"phone", testToken, reqBody("AUBANK", "Rs.{AMT} spent. Call 18000000000", ""), 422, "unscrubbed_text"},
@@ -391,6 +417,9 @@ func TestGenerateRejectsBadRequests(t *testing.T) {
 	}
 	if len(e.llm.Calls()) != 0 || len(e.repo.rows) != 0 {
 		t.Fatalf("rejected requests reached the model (%d) or the database (%d)", len(e.llm.Calls()), len(e.repo.rows))
+	}
+	if len(e.repo.senders) != 4 {
+		t.Fatalf("a rejected request recorded a sender: %v", e.repo.senders)
 	}
 }
 
@@ -584,9 +613,8 @@ func TestGenerateSamePatternReturnsExisting(t *testing.T) {
 	if a["id"] != b["id"] || a["scrubbed_sample"] != b["scrubbed_sample"] || second.body["cached"] != false {
 		t.Fatalf("second request should return the stored row: %v vs %v", a, b)
 	}
-	// From another registered sender: the existing row comes back with that
-	// sender added, so the phone's own test can match it.
-	e.repo.senders["AUCARD"] = true
+	// From another sender, one the registry has never seen: the existing row
+	// comes back with that sender added, so the phone's own test can match it.
 	third := e.post(t, testToken, reqBody("AUCARD", auSample+" Thanks.", ""))
 	if third.code != 200 {
 		t.Fatalf("third: %d %v", third.code, third.body)
@@ -594,6 +622,9 @@ func TestGenerateSamePatternReturnsExisting(t *testing.T) {
 	c := third.body["template"].(map[string]any)
 	if s := c["senders"].([]any); c["id"] != a["id"] || len(s) != 2 || s[1] != "AUCARD" {
 		t.Fatalf("senders not extended: %v", c)
+	}
+	if st := e.repo.senderStatus("AUCARD"); st != "unverified" {
+		t.Fatalf("AUCARD status = %q", st)
 	}
 }
 

@@ -17,12 +17,14 @@ func NewPGRepo(db *pgxpool.Pool) *PGRepo { return &PGRepo{db: db} }
 
 var _ Repo = (*PGRepo)(nil)
 
-// SenderActive reports whether senderID is an active row of senders.
-func (r *PGRepo) SenderActive(ctx context.Context, senderID string) (bool, error) {
-	var ok bool
+// SenderRefused implements Repo. It reads only id, status and kind, so the
+// nullable issuer_id of an unverified row (migration 0007) is never scanned.
+func (r *PGRepo) SenderRefused(ctx context.Context, senderID string) (bool, error) {
+	var refused bool
 	err := r.db.QueryRow(ctx,
-		`SELECT EXISTS (SELECT 1 FROM senders WHERE id = $1 AND status = 'active')`, senderID).Scan(&ok)
-	return ok, err
+		`SELECT EXISTS (SELECT 1 FROM senders
+		                 WHERE id = $1 AND (status = 'retired' OR kind = 'promotional'))`, senderID).Scan(&refused)
+	return refused, err
 }
 
 // CachedTemplateID implements Repo.
@@ -69,9 +71,11 @@ func (r *PGRepo) InsertCacheHit(ctx context.Context, rec RequestRecord, template
 // check with the insert of a pending row.
 const dailyCapLockKey = "template_daily_cap"
 
-// InsertPending implements Repo. The count and the insert run in one
+// InsertPending implements Repo. The count and the inserts run in one
 // transaction under a transaction-scoped advisory lock, so concurrent
-// requests cannot together pass the cap.
+// requests cannot together pass the cap, and an unverified sender row is
+// written only for a request the cap admitted. An existing senders row is
+// left untouched, whatever its status.
 func (r *PGRepo) InsertPending(ctx context.Context, rec RequestRecord, since time.Time, limit int) (id int64, ok bool, err error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
@@ -89,6 +93,12 @@ func (r *PGRepo) InsertPending(ctx context.Context, rec RequestRecord, since tim
 	}
 	if n >= limit {
 		return 0, false, nil
+	}
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO senders (id, issuer_id, display_name, kind, status)
+		 VALUES ($1, NULL, $1, 'transactional', 'unverified')
+		 ON CONFLICT (id) DO NOTHING`, rec.SenderID); err != nil {
+		return 0, false, err
 	}
 	if err := tx.QueryRow(ctx,
 		`INSERT INTO template_generation_requests

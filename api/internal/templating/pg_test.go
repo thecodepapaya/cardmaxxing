@@ -170,7 +170,7 @@ func TestRegisterEndToEndWithPostgres(t *testing.T) {
 		return res.StatusCode, readAll(t, res)
 	}
 
-	// Retired and unknown senders are refused.
+	// A retired sender is refused.
 	if code, body := post(reqBody("OLDBNK", auSample, "")); code != 422 || !strings.Contains(body, "unknown_sender") {
 		t.Fatalf("retired sender: %d %s", code, body)
 	}
@@ -309,11 +309,14 @@ func TestPGRepoCountsByDay(t *testing.T) {
 	if _, found, err := repo.CachedTemplateID(ctx, "AUBANK", sha("b {AMT}")); err != nil || found {
 		t.Fatalf("failed request must not be a cache source: %v %v", found, err)
 	}
-	if ok, _ := repo.SenderActive(ctx, "AUBANK"); !ok {
-		t.Fatal("AUBANK should be active")
+	if refused, err := repo.SenderRefused(ctx, "AUBANK"); err != nil || refused {
+		t.Fatalf("AUBANK is active: refused=%v err=%v", refused, err)
 	}
-	if ok, _ := repo.SenderActive(ctx, "OLDBNK"); ok {
-		t.Fatal("OLDBNK is retired")
+	if refused, err := repo.SenderRefused(ctx, "OLDBNK"); err != nil || !refused {
+		t.Fatalf("OLDBNK is retired: refused=%v err=%v", refused, err)
+	}
+	if refused, err := repo.SenderRefused(ctx, "ZZTEST"); err != nil || refused {
+		t.Fatalf("a sender with no row is not refused: refused=%v err=%v", refused, err)
 	}
 }
 
