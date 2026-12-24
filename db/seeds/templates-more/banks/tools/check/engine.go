@@ -41,10 +41,12 @@ type Template struct {
 
 var (
 	senderPrefixRe = regexp.MustCompile(`^[A-Z0-9]{2}-(.+)$`)
-	senderSuffixRe = regexp.MustCompile(`^(.+)-[STPG]$`)
+	senderSuffixRe = regexp.MustCompile(`^(.+)-[A-Z]$`)
 	senderValidRe  = regexp.MustCompile(`^[A-Z0-9]{2,20}$`)
 )
 
+// NormalizeSender implements template-format.md 5.1: any single suffix letter
+// is the category and is dropped (step 3), inner hyphens are removed (step 4).
 func NormalizeSender(raw string) (string, bool) {
 	s := strings.Trim(raw, " \t")
 	b := []byte(s)
@@ -60,6 +62,7 @@ func NormalizeSender(raw string) (string, bool) {
 	if m := senderSuffixRe.FindStringSubmatch(s); m != nil {
 		s = m[1]
 	}
+	s = strings.ReplaceAll(s, "-", "")
 	if !senderValidRe.MatchString(s) {
 		return "", false
 	}
@@ -590,8 +593,8 @@ func ParseTime(raw, format string) (string, error) {
 var (
 	amountRe  = regexp.MustCompile(`^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{2,3})+)(?:\.[0-9]{1,2})?$`)
 	integerRe = regexp.MustCompile(`^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{2,3})+)$`)
-	last4Re   = regexp.MustCompile(`^[0-9]{4}$`)
-	acctRe    = regexp.MustCompile(`^[0-9]{3,6}$`)
+	last4Re   = regexp.MustCompile(`^[0-9]{4,8}$`)
+	acctRe    = regexp.MustCompile(`^[0-9]{3,18}$`)
 	refRe     = regexp.MustCompile(`^[A-Za-z0-9]{4,40}$`)
 	vpaRe     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,255}@[A-Za-z][A-Za-z0-9.]{1,63}$`)
 	alpha3Re  = regexp.MustCompile(`^[A-Za-z]{3}$`)
@@ -671,10 +674,15 @@ func convert(typ, raw, format string, text string, start, end int, receivedAt ti
 		if !last4Re.MatchString(raw) {
 			return nil, false, fmt.Errorf("bad last4 %q", raw)
 		}
-		return raw, true, nil
+		// 7.1: a longer printed ending is read as its last 4 digits.
+		return raw[len(raw)-4:], true, nil
 	case "account_suffix":
 		if !acctRe.MatchString(raw) {
 			return nil, false, fmt.Errorf("bad account suffix %q", raw)
+		}
+		// 7.1: 3 to 6 digits as printed; a longer run gives its last 4.
+		if len(raw) > 6 {
+			raw = raw[len(raw)-4:]
 		}
 		return raw, true, nil
 	case "ref":

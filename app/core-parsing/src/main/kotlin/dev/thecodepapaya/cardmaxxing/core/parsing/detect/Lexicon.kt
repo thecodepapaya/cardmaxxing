@@ -1,0 +1,251 @@
+package dev.thecodepapaya.cardmaxxing.core.parsing.detect
+
+/**
+ * The words and shapes every bank's alert shares (phone-data-model.md 8.5, 8.6): money figures, transaction verbs,
+ * masked instrument tails, card and account words, balance and bill labels, sentences. Used by the admission gate,
+ * the detector's negative rules and the structural extractor, so the three never disagree about what a money figure
+ * or a sentence is. It names no bank, card or merchant.
+ *
+ * Every function takes text already passed through [fold], and every range is in UTF-16 indices of that text.
+ * [fold] keeps the length, so a range also addresses the canonical text it was folded from: a raw substring for
+ * the literal-presence guard is `canonicalText.substring(range)`.
+ *
+ * Pure and stateless. English only.
+ */
+object Lexicon {
+
+    /** ASCII letters to lower case, nothing else. Unlike `lowercase()` it never changes the length. */
+    fun fold(text: String): String {
+        var i = 0
+        while (i < text.length && text[i] !in 'A'..'Z') i++
+        if (i == text.length) return text
+        val out = CharArray(text.length) { text[it] }
+        while (i < out.size) {
+            if (out[i] in 'A'..'Z') out[i] = out[i] + 32
+            i++
+        }
+        return String(out)
+    }
+
+    // ------------------------------------------------------------------------------------------------ money
+
+    /** A currency mark next to a number. [range] covers both, [number] the digits with their separators. */
+    data class Money(val range: IntRange, val number: IntRange)
+
+    private const val NUM = """[0-9]+(?:,[0-9]+)*(?:\.[0-9]{1,2})?(?![0-9])"""
+    private const val FOREIGN_CODES = "usd|eur|gbp|aed|sgd|jpy|aud|cad|chf|sar|qar|thb|myr|hkd|cny"
+    private const val NOT_AFTER_TOKEN = """(?<![a-z0-9*•.,/:\-])"""
+
+    private val INR_BEFORE = Regex("""(?:(?<![a-z0-9])(?:rs|inr)\.?|₹) ?($NUM)""")
+    private val INR_AFTER = Regex("""$NOT_AFTER_TOKEN($NUM) ?(?:(?:inr|rs)(?![a-z])|₹)(?! ?[0-9])""")
+    private val FOREIGN_BEFORE = Regex("""(?:(?<![a-z0-9])(?:$FOREIGN_CODES)|[$€£¥]) ?($NUM)""")
+    private val FOREIGN_AFTER = Regex("""$NOT_AFTER_TOKEN($NUM) ?(?:(?:$FOREIGN_CODES)(?![a-z])|[$€£¥])(?! ?[0-9])""")
+    private val LOOSE_MONEY =
+        Regex("""(?:\brs\.?|\binr|₹|\busd|\beur|\bgbp|\baed) ?[0-9]|[0-9][0-9,]*\.[0-9]{2}\b|[0-9] ?(?:inr|rs\b)""")
+
+    /**
+     * Rupee figures (8.5 item 1): `rs`, `rs.`, `inr` or `₹` next to a number, mark first or number first, in text
+     * order. A number that sits between two marks ("XX4321 INR 500") belongs to the mark before it.
+     */
+    fun money(folded: String): List<Money> = figures(folded, INR_BEFORE, INR_AFTER)
+
+    /** Figures in another currency (a code such as `usd`, or `$`, `€`, `£`, `¥`), same shape as [money]. */
+    fun foreignMoney(folded: String): List<Money> = figures(folded, FOREIGN_BEFORE, FOREIGN_AFTER)
+
+    /**
+     * The detector's wider test: any rupee or foreign figure, or a bare number with two decimals. Used to decide
+     * whether a sentence talks about money at all, never to read an amount.
+     */
+    fun mentionsMoney(folded: String): Boolean = LOOSE_MONEY.containsMatchIn(folded)
+
+    private fun figures(t: String, before: Regex, after: Regex): List<Money> {
+        val out = ArrayList<Money>()
+        for (m in before.findAll(t)) out += Money(m.range, m.groups[1]!!.range)
+        for (m in after.findAll(t)) {
+            val number = m.groups[1]!!.range
+            if (out.none { it.number.first <= number.last && number.first <= it.number.last }) out += Money(m.range, number)
+        }
+        out.sortBy { it.range.first }
+        return out
+    }
+
+    // ------------------------------------------------------------------------------------------------ verbs
+
+    /** Which way the money went, by the verb (8.6, "Type and direction"). */
+    enum class Direction { OUT, IN, REFUND }
+
+    /**
+     * A transaction word. [completed] is true for the verbs of 8.5 item 2 (the money has moved); false for the
+     * nouns "refund" and "reversal", which give a direction but do not say it happened.
+     */
+    data class Verb(val range: IntRange, val direction: Direction, val completed: Boolean)
+
+    private val VERBS = listOf(
+        Triple(Regex("""\b(?:spent|debited|paid|sent|withdrawn|purchase|txn of|transaction of|charged)\b"""), Direction.OUT, true),
+        Triple(Regex("""\b(?:credited|received|deposited)\b"""), Direction.IN, true),
+        Triple(Regex("""\b(?:refunded|reversed)\b"""), Direction.REFUND, true),
+        Triple(Regex("""\b(?:refund|reversal)\b"""), Direction.REFUND, false),
+    )
+
+    /** Every transaction word, in text order. */
+    fun verbs(folded: String): List<Verb> =
+        VERBS.flatMap { (re, direction, completed) -> re.findAll(folded).map { Verb(it.range, direction, completed) } }
+            .sortedBy { it.range.first }
+
+    /** True when the text has a completed-transaction verb (8.5 item 2). */
+    fun hasCompletedVerb(folded: String): Boolean = VERBS.any { (re, _, completed) -> completed && re.containsMatchIn(folded) }
+
+    // ------------------------------------------------------------------------------------------------ instruments
+
+    enum class InstrumentWordKind { CARD, ACCOUNT }
+
+    /** "card", "cc" (card) or "a/c", "ac", "acct", "account" (account). */
+    data class InstrumentWord(val range: IntRange, val kind: InstrumentWordKind)
+
+    private val CARD_WORD = Regex("""(?<![a-z0-9])(?:cards?|cc)(?![a-z0-9])""")
+    private val ACCOUNT_WORD = Regex("""(?<![a-z0-9])(?:a/c|ac|acct|accounts?)(?![a-z0-9])""")
+
+    /** Card and account words, in text order. */
+    fun instrumentWords(folded: String): List<InstrumentWord> =
+        (
+            CARD_WORD.findAll(folded).map { InstrumentWord(it.range, InstrumentWordKind.CARD) } +
+                ACCOUNT_WORD.findAll(folded).map { InstrumentWord(it.range, InstrumentWordKind.ACCOUNT) }
+            ).sortedBy { it.range.first }.toList()
+
+    /** A masked ending. [digits] is the whole digit run (3 to 18, digit-isolated); [range] adds the mask or word. */
+    data class MaskedTail(val range: IntRange, val digits: IntRange)
+
+    // A mask is `x`, `*` or `•` (one or more), or two or more dots; one dot is a decimal point or a full stop.
+    private val MASK_TAIL = Regex("""(?:(?<![a-z])x|[*•]|\.\.)[x*•.]*([0-9]{3,18})(?![0-9])""")
+    private val ENDING_TAIL = Regex("""\bending(?: with| in)? ([0-9]{3,18})(?![0-9])""")
+
+    /**
+     * Masked instrument tails (8.5 item 3), in text order: digits after a mask (`XX4401`, `*4401`, `A/c ...4401`)
+     * or after "ending", "ending with", "ending in". Empty when the message has no card or account word, because
+     * a masked number alone can be an order or a ticket.
+     */
+    fun maskedTails(folded: String): List<MaskedTail> {
+        if (!CARD_WORD.containsMatchIn(folded) && !ACCOUNT_WORD.containsMatchIn(folded)) return emptyList()
+        return (MASK_TAIL.findAll(folded) + ENDING_TAIL.findAll(folded))
+            .map { MaskedTail(it.range, it.groups[1]!!.range) }
+            .sortedBy { it.range.first }
+            .toList()
+    }
+
+    // ------------------------------------------------------------------------------------------------ labels
+
+    /** What a figure after the label is, when it is not the transaction amount (8.6, `amount` and "Balances"). */
+    enum class Label {
+        /** "bal", "balance", with or without "avl", "available", "closing", "current", "ledger". */
+        BALANCE,
+
+        /** "limit", "lmt", with or without "avl", "available", "credit". */
+        LIMIT,
+
+        /** "avl" or "available" with neither word after it. */
+        AVAILABLE,
+        OUTSTANDING,
+
+        /** "total due", "amount due", "total amount due". */
+        TOTAL_DUE,
+
+        /** "min", "minimum", "min due", "minimum amount due". */
+        MINIMUM_DUE,
+    }
+
+    /** [available] is true when the label says "avl", "avbl", "avail" or "available". */
+    data class LabelHit(val range: IntRange, val label: Label, val available: Boolean)
+
+    private const val AVL = """(?:avl|avbl|avail|available)\.?"""
+    private val AVAILABLE_WORD = Regex("""\b$AVL""")
+    private val LABELS = listOf(
+        Label.MINIMUM_DUE to Regex("""\bmin(?:imum)?\b\.?(?: (?:amt\b\.?|amount))?(?: (?:due|payable))?"""),
+        Label.TOTAL_DUE to Regex("""\b(?:total (?:(?:amt\b\.?|amount) )?due|(?:amt\b\.?|amount) due)\b"""),
+        Label.OUTSTANDING to Regex("""\b(?:total )?outstanding\b"""),
+        Label.LIMIT to Regex("""\b(?:$AVL )?(?:(?:credit|cr\.?) )?(?:limit|lmt)\b"""),
+        Label.BALANCE to Regex("""\b(?:(?:$AVL|closing|current|ledger|clear) )?(?:bal|balance)\b"""),
+        Label.AVAILABLE to AVAILABLE_WORD,
+    )
+
+    /** Balance and bill labels, in text order, longest reading first, never overlapping. */
+    fun labels(folded: String): List<LabelHit> {
+        val out = ArrayList<LabelHit>()
+        for ((label, re) in LABELS) {
+            for (m in re.findAll(folded)) {
+                if (out.any { it.range.first <= m.range.last && m.range.first <= it.range.last }) continue
+                out += LabelHit(m.range, label, AVAILABLE_WORD.containsMatchIn(m.value))
+            }
+        }
+        out.sortBy { it.range.first }
+        return out
+    }
+
+    // ------------------------------------------------------------------------------------------------ sentences
+
+    private val NOT_A_STOP = setOf("rs", "inr", "no", "a/c", "ac", "acct", "ref", "txn")
+
+    /**
+     * Sentences (8.5): one ends at `.`, `!` or `?` followed by a space or the end. A dot inside a number, or after
+     * `rs`, `inr`, `no`, `a/c`, `ac`, `acct`, `ref`, `txn` or a single letter ("w.e.f."), does not end one. Each
+     * range runs from the first character that is not a space to the closing mark, so the ranges cover the text
+     * except the spaces between them. Blank text gives no sentence.
+     */
+    fun sentences(folded: String): List<IntRange> {
+        val out = ArrayList<IntRange>()
+        var start = 0
+        fun close(endInclusive: Int) {
+            var s = start
+            while (s <= endInclusive && folded[s] == ' ') s++
+            if (s <= endInclusive) out += s..endInclusive
+            start = endInclusive + 1
+        }
+        for (i in folded.indices) {
+            val c = folded[i]
+            if (c != '.' && c != '!' && c != '?') continue
+            if (i + 1 < folded.length && folded[i + 1] != ' ') continue
+            if (c == '.' && abbreviationBefore(folded, start, i)) continue
+            close(i)
+        }
+        if (start < folded.length) close(folded.length - 1)
+        return out
+    }
+
+    private fun abbreviationBefore(t: String, start: Int, dot: Int): Boolean {
+        var j = dot
+        while (j > start && (t[j - 1] in 'a'..'z' || t[j - 1] in '0'..'9' || t[j - 1] == '/')) j--
+        val token = t.substring(j, dot)
+        return token in NOT_A_STOP || (token.length == 1 && token[0] in 'a'..'z')
+    }
+
+    /** The sentence of [sentences] that holds [index], or null when the index sits between two. */
+    fun sentenceAt(sentences: List<IntRange>, index: Int): IntRange? = sentences.firstOrNull { index in it }
+
+    // ------------------------------------------------------------------------------------------------ not an alert
+
+    private const val OTP_WORD =
+        """(?:\botp\b|one[- ]time password|verification code|security code|\bpasscode\b|\bauth(?:entication)? code\b)"""
+    private const val CODE = """[0-9]{4,8}\b"""
+
+    /** Shapes that deliver a code. Warnings such as "do not share your OTP/PIN" match none of them. */
+    private val OTP_DELIVERY = listOf(
+        // "123456 is your OTP", "123456 is the one-time password", "use 4411 as OTP"
+        Regex("""\b$CODE (?:is|as) (?:your |the |ur )?$OTP_WORD"""),
+        // "OTP is 123456", "OTP: 123456", "OTP - 123456", "your verification code is 4411"
+        Regex("""$OTP_WORD ?(?:is|:|-|=) ?$CODE"""),
+        // "OTP for txn of Rs.2,500.00 on card 4821 is 123456"
+        Regex("""$OTP_WORD (?:for|to) [^\n]{0,100}? is:? $CODE"""),
+        // "Use one-time password 4411 to log in", "enter OTP 123456"
+        Regex("""\b(?:use|enter) (?:the |your )?$OTP_WORD:? $CODE"""),
+    )
+    private val PROMO = Regex(
+        """pre-?approved|apply now|click here|limited period|\bhurry\b|offer valid|exclusive offer|get up to|""" +
+            """\bupto [0-9]+% off|loan of up to|eligible for a\b|upgrade now|avail now|shop now|book now|\buse code\b|""" +
+            """\bwin\b|congratulations! you are eligible|instant loan""",
+    )
+
+    /** True when the text hands over a one-time code. */
+    fun deliversOtp(folded: String): Boolean = OTP_DELIVERY.any { it.containsMatchIn(folded) }
+
+    /** True when the text has offer wording ("pre-approved", "apply now", "click here"). */
+    fun hasPromotionalWording(folded: String): Boolean = PROMO.containsMatchIn(folded)
+}

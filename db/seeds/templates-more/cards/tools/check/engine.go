@@ -119,11 +119,12 @@ func (r eventRule) allowed(field string) bool {
 
 var (
 	reOperatorPrefix = regexp.MustCompile(`^[A-Z0-9]{2}-(.+)$`)
-	reCategory       = regexp.MustCompile(`^(.+)-[STPG]$`)
+	reCategory       = regexp.MustCompile(`^(.+)-[A-Z]$`)
 	reSenderID       = regexp.MustCompile(`^[A-Z0-9]{2,20}$`)
 )
 
-// NormalizeSender implements template-format.md 5.1.
+// NormalizeSender implements template-format.md 5.1: any single suffix letter
+// is the category and is dropped (step 3), inner hyphens are removed (step 4).
 func NormalizeSender(raw string) (string, bool) {
 	s := strings.Trim(raw, " \t")
 	b := []byte(s)
@@ -139,6 +140,7 @@ func NormalizeSender(raw string) (string, bool) {
 	if m := reCategory.FindStringSubmatch(s); m != nil {
 		s = m[1]
 	}
+	s = strings.ReplaceAll(s, "-", "")
 	if !reSenderID.MatchString(s) {
 		return "", false
 	}
@@ -180,8 +182,8 @@ func Canonical(body string) string {
 var (
 	reAmountRaw  = regexp.MustCompile(`^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{2,3})+)(?:\.[0-9]{1,2})?$`)
 	reIntegerRaw = regexp.MustCompile(`^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{2,3})+)$`)
-	reLast4      = regexp.MustCompile(`^[0-9]{4}$`)
-	reAcct       = regexp.MustCompile(`^[0-9]{3,6}$`)
+	reLast4      = regexp.MustCompile(`^[0-9]{4,8}$`)
+	reAcct       = regexp.MustCompile(`^[0-9]{3,18}$`)
 	reRef        = regexp.MustCompile(`^[A-Za-z0-9]{4,40}$`)
 	reVPA        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,255}@[A-Za-z][A-Za-z0-9.]{1,63}$`)
 	reCurrency   = regexp.MustCompile(`^[A-Za-z]{3}$`)
@@ -257,10 +259,15 @@ func convert(typ, raw, format string, text string, s, e int, receivedAt time.Tim
 		if !reLast4.MatchString(raw) {
 			return nil, fmt.Errorf("bad last4 %q", raw)
 		}
-		return raw, nil
+		// 7.1: a longer printed ending is read as its last 4 digits.
+		return raw[len(raw)-4:], nil
 	case tAcct:
 		if !reAcct.MatchString(raw) {
 			return nil, fmt.Errorf("bad account suffix %q", raw)
+		}
+		// 7.1: 3 to 6 digits as printed; a longer run gives its last 4.
+		if len(raw) > 6 {
+			raw = raw[len(raw)-4:]
 		}
 		return raw, nil
 	case tRef:

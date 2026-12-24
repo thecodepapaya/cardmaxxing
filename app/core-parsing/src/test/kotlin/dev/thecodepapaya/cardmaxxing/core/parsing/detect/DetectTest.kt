@@ -26,6 +26,8 @@ class SenderKeysTest {
         assertNull(SenderKeys.normalise("+919000000001"))
         assertEquals("NWBANK", SenderKeys.normalise(" \tAD-NWBANK-P "))
         assertEquals("NWBANK", SenderKeys.normalise("NWBANK"))
+        assertEquals("HDFCBK", SenderKeys.normalise("AD-HDFCBK-X"))
+        assertEquals("HDFCBK", SenderKeys.normalise("JM-HDFC-BK"))
         assertNull(SenderKeys.normalise("A"))
         assertNull(SenderKeys.normalise(""))
     }

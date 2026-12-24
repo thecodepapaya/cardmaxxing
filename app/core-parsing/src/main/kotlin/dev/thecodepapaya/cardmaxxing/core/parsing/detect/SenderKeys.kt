@@ -1,20 +1,24 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 
+import dev.thecodepapaya.cardmaxxing.core.parsing.template.Normalization
+import dev.thecodepapaya.cardmaxxing.core.ports.SenderHeader
+
 /**
- * Sender id normalisation of template-format.md 5.1, which catalog-schema.md (Sender) reuses for registry keys:
- * `AD-HDFCBK-S` -> `HDFCBK`, `VM-ICICIT` -> `ICICIT`, `jd-axisbk-t` -> `AXISBK`, `+919000000001` -> invalid.
+ * Sender headers for the phone's sender filter. Normalisation is template-format.md 5.1 and has one implementation,
+ * [Normalization.senderHeader], shared with the template engine, so a message can never be stored under one key and
+ * matched under another: `AD-NWBANK-S` -> (`NWBANK`, 'S'), `VM-NWBANK` -> (`NWBANK`, null), `jd-nwbank-x` ->
+ * (`NWBANK`, 'X'), `JM-NW-BANK` -> (`NWBANK`, null), `+919000000001` -> invalid.
  */
 object SenderKeys {
-    private val OPERATOR_PREFIX = Regex("^[A-Z0-9]{2}-(.+)$")
-    private val CATEGORY_SUFFIX = Regex("^(.+)-[STPG]$")
-    private val VALID = Regex("^[A-Z0-9]{2,20}$")
+    /** The key and the suffix letter, or null when the header is not a valid sender id. */
+    fun parse(header: String): SenderHeader? = Normalization.senderHeader(header)
 
     /** The normalised id, or null when the header is not a valid sender id. */
-    fun normalise(header: String): String? {
-        var s = header.trim { it == ' ' || it == '\t' }
-        s = buildString(s.length) { for (c in s) append(if (c in 'a'..'z') c - 32 else c) }
-        OPERATOR_PREFIX.matchEntire(s)?.let { s = it.groupValues[1] }
-        CATEGORY_SUFFIX.matchEntire(s)?.let { s = it.groupValues[1] }
-        return if (VALID.matches(s)) s else null
-    }
+    fun normalise(header: String): String? = parse(header)?.key
+
+    /**
+     * True when the key has a letter. A key of digits only is a phone number or a numeric short code, never a
+     * registered business header, and its messages are not read (phone-data-model.md 8.5).
+     */
+    fun isBusinessKey(key: String): Boolean = key.any { it in 'A'..'Z' }
 }

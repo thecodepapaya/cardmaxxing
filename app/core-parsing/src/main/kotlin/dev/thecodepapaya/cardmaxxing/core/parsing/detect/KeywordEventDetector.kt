@@ -14,8 +14,10 @@ import dev.thecodepapaya.cardmaxxing.core.ports.EventDetector
  *    "OTP for txn of Rs.500 is 123456", "OTP: 123456"), so a transactional SMS with a "never share your OTP/PIN"
  *    footer is still an event. Promotional wording: only when no strong money event matched (a money figure, a
  *    spent/debited/credited-style verb and card or account wording), so "To dispute click here" or "Win exciting
- *    rewards!" footers do not hide a real spend. A message dropped here is never stored, so these rules lean
- *    towards keeping messages.
+ *    rewards!" footers do not hide a real spend. A payment that failed is not an event; one that has not happened
+ *    yet ("will be debited", a mandate set up) is none of the events that need a money figure, so it can still be a
+ *    statement or a due reminder ([NegativeRules], phone-data-model.md 8.5). These apply to every sender. A message
+ *    dropped here is never stored, so these rules lean towards keeping messages.
  * 3. Event rules, first match wins, in this order: lounge voucher, terms change, statement, EMI conversion,
  *    reward points, fee, refund, due reminder, spend, payment received, balance update. Money events
  *    (spend, refund, payment received, fee, EMI, balance) also need a money figure in the text.
@@ -27,14 +29,17 @@ class KeywordEventDetector(private val knownSenderKeys: Set<String>? = null) : E
     override fun detect(senderKey: String, canonicalText: String): Detection {
         if (senderKey.isBlank()) return NOT_EVENT
         if (knownSenderKeys != null && senderKey !in knownSenderKeys) return NOT_EVENT
-        val t = canonicalText.lowercase()
+        val t = Lexicon.fold(canonicalText)
         if (t.isBlank()) return NOT_EVENT
-        if (OTP_DELIVERY.any { it.containsMatchIn(t) }) return NOT_EVENT
-        val hasMoney = MONEY.containsMatchIn(t)
-        val strongMoneyEvent = hasMoney && TXN_VERB.containsMatchIn(t) && INSTRUMENT_WORD.containsMatchIn(t)
-        if (!strongMoneyEvent && PROMO.containsMatchIn(t)) return NOT_EVENT
+        if (Lexicon.deliversOtp(t)) return NOT_EVENT
+        val hasMoney = Lexicon.mentionsMoney(t)
+        val strongMoneyEvent = hasMoney && Lexicon.hasCompletedVerb(t) && INSTRUMENT_WORD.containsMatchIn(t)
+        if (!strongMoneyEvent && Lexicon.hasPromotionalWording(t)) return NOT_EVENT
+        val negative = NegativeRules.check(t)
+        if (negative == NegativeRules.Verdict.FAILED) return NOT_EVENT
+        val notYet = negative == NegativeRules.Verdict.NOT_YET
         for (rule in RULES) {
-            if (rule.needsMoney && !hasMoney) continue
+            if (rule.needsMoney && (!hasMoney || notYet)) continue
             if (rule.all.all { it.containsMatchIn(t) }) return Detection(likelyEvent = true, type = rule.type, score = 1.0f)
         }
         return NOT_EVENT
@@ -47,31 +52,7 @@ class KeywordEventDetector(private val knownSenderKeys: Set<String>? = null) : E
     private companion object {
         val NOT_EVENT = Detection(likelyEvent = false, type = null, score = 0.0f)
 
-        private const val OTP_WORD =
-            """(?:\botp\b|one[- ]time password|verification code|security code|\bpasscode\b|\bauth(?:entication)? code\b)"""
-        private const val CODE = """[0-9]{4,8}\b"""
-
-        /** Shapes that deliver a code. Warnings such as "do not share your OTP/PIN" match none of them. */
-        val OTP_DELIVERY = listOf(
-            // "123456 is your OTP", "123456 is the one-time password", "use 4411 as OTP"
-            Regex("""\b$CODE (?:is|as) (?:your |the |ur )?$OTP_WORD"""),
-            // "OTP is 123456", "OTP: 123456", "OTP - 123456", "your verification code is 4411"
-            Regex("""$OTP_WORD ?(?:is|:|-|=) ?$CODE"""),
-            // "OTP for txn of Rs.2,500.00 on card 4821 is 123456"
-            Regex("""$OTP_WORD (?:for|to) [^\n]{0,100}? is:? $CODE"""),
-            // "Use one-time password 4411 to log in", "enter OTP 123456"
-            Regex("""\b(?:use|enter) (?:the |your )?$OTP_WORD:? $CODE"""),
-        )
-        val PROMO = Regex(
-            """pre-?approved|apply now|click here|limited period|\bhurry\b|offer valid|exclusive offer|get up to|""" +
-                """\bupto [0-9]+% off|loan of up to|eligible for a\b|upgrade now|avail now|shop now|book now|\buse code\b|""" +
-                """\bwin\b|congratulations! you are eligible|instant loan""",
-        )
-        val TXN_VERB = Regex(
-            """\b(?:spent|debited|credited|withdrawn|paid|sent|received|deposited|refunded|reversed|charged|purchase|txn of|transaction of)\b""",
-        )
         val INSTRUMENT_WORD = Regex("""\b(?:card|cards|cc|a/c|ac|acct|account|vpa|upi)\b""")
-        val MONEY = Regex("""(?:\brs\.?|\binr|₹|\busd|\beur|\bgbp|\baed) ?[0-9]|[0-9][0-9,]*\.[0-9]{2}\b|[0-9] ?(?:inr|rs\b)""")
 
         val RULES = listOf(
             Rule(EventType.LOUNGE_VOUCHER_ISSUED, false, """\blounge""", """voucher|\bpass\b|access code|\bcode\b"""),
