@@ -11,6 +11,10 @@ and every loader applies only the top-level NNNN_*.sql files, in lexical order:
     02xx  lounges/   -> 0200_lounges.sql, 0210_lounge_seed_documents.sql (lounges/build_seed.py)
     03xx  templates/, templates-more/banks/, templates-more/cards/
                      -> 0300_sms_senders_templates.sql (this file)
+          issuers/   -> 0310_issuer_registry.sql (issuers/registry.py: the issuer registry,
+                        checked against the regulator's bank-wise table)
+          catalog/   -> 0311_blocked_sources_inactive.sql (the sources catalog_seed.json
+                        records as blocked)
 
 The SMS seed merges the three template libraries into one file. Issuers, senders and
 templates that appear in more than one library are emitted once; the copies must agree
@@ -18,7 +22,12 @@ or the build fails. Issuers the catalog seed defines are left to the catalog fil
 Several templates per sender are normal (template-format.md); only the same template id,
 or the same regex for the same event type (sms_templates_pattern_uq), counts as a duplicate.
 
-Standard library only for the SMS part. The catalog step runs seedtool.py under
+The registry lists issuers and their card listing pages, never cards (decisions.md P37).
+It is validated before anything is written: ids and names of issuers the earlier files
+create are kept, every listing URL is on one of its issuer's domains, and every bank in the
+regulator's table with cards outstanding is in the registry or skipped with a reason.
+
+Standard library only for the SMS and registry parts. The catalog step runs seedtool.py under
 `uv run --with jsonschema` when uv is on PATH; pass --skip-catalog to leave it out.
 """
 from __future__ import annotations
@@ -34,8 +43,14 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 
+sys.path.insert(0, str(HERE / "issuers"))
+import registry as issuer_registry  # noqa: E402  (db/seeds/issuers/registry.py)
+
 SMS_SQL = HERE / "0300_sms_senders_templates.sql"
 CATALOG_SEED = HERE / "catalog" / "catalog_seed.json"
+LOUNGE_SOURCES = HERE / "lounges" / "sources.json"
+REGISTRY_SQL = HERE / issuer_registry.REGISTRY_SQL_NAME
+BLOCKED_SQL = HERE / issuer_registry.BLOCKED_SQL_NAME
 
 # Template libraries in load order: (label, sender registry, template files glob).
 LIBRARIES = [
@@ -249,6 +264,49 @@ def build_sms(check: bool) -> list[str]:
     return []
 
 
+def registry_outputs(m: dict[str, Any] | None = None, *, registry_json: Path = issuer_registry.REGISTRY_JSON,
+                     rbi_csv: Path = issuer_registry.RBI_CSV, catalog_seed: Path = CATALOG_SEED,
+                     lounge_sources: Path = LOUNGE_SOURCES) -> dict[str, str]:
+    """The text of 0310 and 0311, by file name. Raises BuildError when the registry is
+    wrong: checked against the issuers and source URLs the earlier seed files create, and
+    against the regulator's table. `m` is merge()'s result (computed when not given)."""
+    registry = issuer_registry.load_registry(registry_json)
+    rbi_rows = issuer_registry.load_rbi(rbi_csv)
+    catalog = json.loads(catalog_seed.read_text(encoding="utf-8")) if catalog_seed.exists() else {}
+    if m is None:
+        m = merge(catalog_seed=catalog_seed)
+    existing = {i["id"]: i for i in catalog.get("issuers", [])}
+    existing.update({i["id"]: i for i in m["issuers"]})
+    seeded_urls = {s["url"] for s in catalog.get("sources", [])}
+    if lounge_sources.exists():
+        seeded_urls |= {x["url"] for x in json.loads(lounge_sources.read_text(encoding="utf-8")).get("lists", [])
+                        if x.get("url")}
+    errors = issuer_registry.validate(registry, rbi_rows, existing_issuers=existing, seeded_urls=seeded_urls)
+    # Every issuer an earlier file creates must be in the registry, or discover never reaches it.
+    listed = {i.get("id") for i in registry.get("issuers", [])}
+    errors += [f"issuer {iid} is created by an earlier seed file but is not in the registry"
+               for iid in sorted(set(existing) - listed)]
+    if errors:
+        raise BuildError(errors)
+    return {
+        REGISTRY_SQL.name: issuer_registry.render_registry_sql(registry, rbi_rows),
+        BLOCKED_SQL.name: issuer_registry.render_blocked_sql(issuer_registry.blocked_seed_urls(catalog)),
+    }
+
+
+def build_registry(check: bool) -> list[str]:
+    """Returns the names of stale files (check) or writes them."""
+    stale = []
+    for name, text in registry_outputs().items():
+        path = HERE / name
+        if check:
+            if not path.exists() or path.read_text(encoding="utf-8") != text:
+                stale.append(name)
+        else:
+            path.write_text(text, encoding="utf-8")
+    return stale
+
+
 def run(cmd: list[str]) -> int:
     print("+", " ".join(cmd), flush=True)
     return subprocess.call(cmd, cwd=REPO)
@@ -284,6 +342,20 @@ def main(argv: list[str] | None = None) -> int:
         print(f"build.py: {SMS_SQL.name} up to date")
     else:
         print(f"build.py: wrote {SMS_SQL.name}")
+
+    names = f"{REGISTRY_SQL.name}, {BLOCKED_SQL.name}"
+    try:
+        stale = build_registry(args.check)
+    except BuildError as e:
+        print("build.py: the issuer registry is wrong:", *e.errors, sep="\n  ", file=sys.stderr)
+        return 1
+    if stale:
+        print(f"build.py: stale: {', '.join(stale)}; run python3 db/seeds/build.py", file=sys.stderr)
+        failed = True
+    elif args.check:
+        print(f"build.py: {names} up to date")
+    else:
+        print(f"build.py: wrote {names}")
 
     # Loaders (the API, its image, load.sh, spec-check, tests/e2e) apply only top-level
     # NNNN_*.sql files. SQL anywhere else would never be applied, or applied by some only.

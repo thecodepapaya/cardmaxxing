@@ -1,6 +1,6 @@
 # Seed data: gaps and unverified items
 
-Last updated: 2026-12-24
+Last updated: 2026-12-25
 
 This is the one list of what the seed data in `db/seeds` does not cover, what it covers without confirmation, and what needs a person to check. It merges the separate lists the five seed sets kept (catalog, lounges, templates, templates-more/banks, templates-more/cards). Everything was researched on 2026-12-23. Nothing below was guessed into a figure, a sender header or a template.
 
@@ -11,7 +11,7 @@ How to read it:
 - `candidate` templates are stored and visible on the review page but never reach phones until someone confirms the wording and sets them `active` (template-format.md 10, 11).
 - "Seen" means the header or wording appeared in public material: news coverage of the TRAI header suffix rules, the public test fixtures of the open-source PennyWise AI and bank-sms-parser projects, and a published DLT header list (December 2022). That material may itself be edited, so even `active` templates need confirming against a real inbox. Every sample value in this repository is invented.
 
-Sections: [All issuers](#all-issuers) · [By issuer](#by-issuer) · [Card networks and lounge programmes](#card-networks-and-lounge-programmes) · [Spec and scraper gaps](#spec-and-scraper-gaps) · [Resolved in integration](#resolved-in-integration)
+Sections: [All issuers](#all-issuers) · [Issuer registry](#issuer-registry) · [By issuer](#by-issuer) · [Card networks and lounge programmes](#card-networks-and-lounge-programmes) · [Spec and scraper gaps](#spec-and-scraper-gaps) · [Resolved in integration](#resolved-in-integration)
 
 ## All issuers
 
@@ -30,6 +30,50 @@ Sections: [All issuers](#all-issuers) · [By issuer](#by-issuer) · [Card networ
   8. Categories follow each issuer's own terms (D86), but some terms cannot be expressed: a per-category spend cap on earning (ICICI caps utility, insurance, grocery and department store, and transportation spend per statement cycle on Coral); education paid through third-party apps (HDFC excludes it, the phone sees only the app); parts of a key (HDFC Millennia debit excludes parking, postal and court-fee MCCs but not the rest of `transport` and `government`); and HDFC debit's "Business Services" MCCs, which have no key. Millennia credit's terms contradict themselves on gift cards in the 1% rate (page 1, 20 Jul 2026, and page 2 count them; page 3 does not); the seed follows the newer page.
 - **Derived values** (verified, computed from the quote): ICICI grace days 18 and HDFC 20 are the low ends of the stated ranges (18–48, 20–50). The Coral milestone ladder is expanded from one sentence. Amazon Pay "1% on all other spends" is 1 point per ₹100. HDFC UPI RuPay "3% CashPoints" is 3 points per ₹100 (the issuer's worked example confirms it).
 - **Formats seen once.** Every template in `templates-more` rests on one source. Each has priority 100 (or 90) and can be withdrawn without affecting the others.
+
+## Issuer registry
+
+Added 2026-12-25 (`issuers/registry.json`, `0310_issuer_registry.sql`, `0311_blocked_sources_inactive.sql`; decisions.md P37). Checked on that day from one machine, with the scraper's user agent.
+
+- **19 of 89 index sources did not answer and are seeded inactive.** Nothing is discovered for these issuers until the owner checks the page and turns the source on, or the issuer's documents are reached another way. Most of these addresses came from a web search and were never fetched; `found_via` in `registry.json` says so for each. Two differ: Bandhan's credit card site is linked from the bank's home page, and AU's credit card listing is the parent path of the product page in the hand-typed seed.
+
+  | Issuer | What answered | Sources |
+  |---|---|---|
+  | BOI | refused (bot challenge) | 2 |
+  | Bank of Maharashtra | no answer | 2 |
+  | Bandhan | no answer | 1 |
+  | CSB | refused (bot challenge) | 1 |
+  | Federal Bank | refused (bot challenge) | 2 |
+  | KVB | redirect loop | 1 |
+  | South Indian Bank | refused (bot challenge) | 2 |
+  | YES BANK | no answer | 1 |
+  | SBM Bank India | refused (bot challenge) | 2 |
+  | Airtel PB | refused (bot challenge) | 1 |
+  | AU Bank | refused (bot challenge) | 2 |
+  | Equitas | refused (bot challenge) | 2 |
+
+- **ESAF Small Finance Bank has no index source.** Its site returns 403 and a web search found no listing page on its domain.
+- **A 200 answer is not proof of a usable page.** A source counts as verified when the page answered HTTP 200 on the issuer's domain and was not a challenge or error page. Nobody read each page to confirm it lists every card. Some answer with little text and need a browser to render (seen: DBS credit cards, slice, Jio Payments Bank); fetch marks those `needs_render`.
+- **Coverage per issuer is one to three pages.** Business, corporate, prepaid, forex and NRI card pages are left out. A bank whose listing is split over more pages than that is covered in part. No credit card listing was found for: Central Bank, SBI, CSB, KVB, Nainital Bank, YES BANK, Airtel PB, Fino Payments Bank, IPPB, Jio Payments Bank, NSDL Payments Bank, Capital SFB, Jana Bank, Shivalik Bank (most issue none of their own; the table shows which have credit cards outstanding). No debit card listing was found for: Dhanlaxmi Bank, Amex, DBS Bank India, HSBC India, slice, SBI Card, BOBCARD.
+- **Listing pages that show another issuer's cards.** Bank of Baroda's home page labels its credit cards "BOBCARD Ltd", so its credit card listing probably shows BOBCARD's cards, and some banks list co-branded cards another company issues (seen in page titles: Punjab & Sind Bank "PSB SBI Co-branded Credit Card", Karnataka Bank "Co-Branded Credit Card"). Discover will propose those under the bank; the owner rejects them in review. Not read page by page.
+- **Names of the 26 new issuers** expand the regulator's table name (for example "CITY UNION BANK LTD." to "City Union Bank Limited"). The exact legal form was not checked against a second source. Names of the 32 existing issuers are unchanged, including the short forms the SMS seed chose ("Bandhan Bank", "Federal Bank").
+- **Card companies (NBFCs).** `sbi-card` and `bobcard` are in the registry as `nbfc`. No public regulator list of card-issuing NBFCs was found, so this group is not checked by `check_rbi.py`, and any other card-issuing NBFC is missing. Their size rank uses the parent bank's credit card count, because the regulator's table reports their cards there.
+- **Outside the regulator's table:** regional rural banks and co-operative banks. None is in the registry. Many issue RuPay debit cards. Add one when a user holds its card.
+- **Skipped banks of the table** (in `registry.json` `skipped`):
+
+  | Bank | Reason |
+  |---|---|
+  | CITI BANK | 281,242 credit cards and no debit cards in the table. Its India address redirects to a corporate page with no card listing (fetched 2026-12-25). Unverified, from memory: its consumer cards were sold to Axis Bank in 2023 and what remains are commercial cards. |
+  | BANK OF BAHRAIN & KUWAIT B.S.C. | Foreign bank branch with 1,545 debit cards and no credit cards in the table. No card listing page was looked for. Add it when a user holds one of its cards. |
+  | BARCLAYS BANK PLC | Foreign bank branch with 433 debit cards and no credit cards in the table. No card listing page was looked for. Add it when a user holds one of its cards. |
+  | DOHA BANK Q.P.S.C. | Foreign bank branch with 23,668 debit cards and no credit cards in the table. No card listing page was looked for. Add it when a user holds one of its cards. |
+  | KEB HANA BANK | Foreign bank branch with 2,135 debit cards and no credit cards in the table. No card listing page was looked for. Add it when a user holds one of its cards. |
+  | KOOKMIN BANK | Foreign bank branch with 424 debit cards and no credit cards in the table. No card listing page was looked for. Add it when a user holds one of its cards. |
+  | WOORI BANK | Foreign bank branch with 991 debit cards and no credit cards in the table. No card listing page was looked for. Add it when a user holds one of its cards. |
+
+- **The table itself:** August 2026 (revised), the newest month on the regulator's page on 2026-12-25. One figure is printed with a decimal (RBL Bank debit cards, 1592307.91) and is rounded down. Group names come from the table's headings.
+- **Hand-typed sources recorded as blocked are now inactive** (`0311`): the AU ixigo product page, the Uni key fact statement, and the two RuPay lounge pages. They were refetched every night before.
+- **`size_rank`, `issuer_type` and `domains` of an issuer change only through a seed.** `0310` fills them once per database; the owner has no review page for them.
 
 ## By issuer
 

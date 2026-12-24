@@ -76,7 +76,9 @@ sys.path.insert(0, ".")
 import build
 m = build.merge()
 cat = json.load(open("catalog/catalog_seed.json"))
-print(len(cat["issuers"]) + len(m["issuers"]), len(m["senders"]), len(m["templates"]),
+reg = json.load(open("issuers/registry.json"))
+issuers = {i["id"] for i in cat["issuers"]} | {i["id"] for i in m["issuers"]} | {i["id"] for i in reg["issuers"]}
+print(len(issuers), len(m["senders"]), len(m["templates"]),
       len(cat["products"]), len(cat["spend_categories"]))
 EOF
 )"
@@ -86,12 +88,36 @@ actual="$(psql_db seeds_url -At -F ' ' -c "SELECT (SELECT count(*) FROM issuers)
 echo "verify.sh: issuers senders templates products categories expected=$expected actual=$actual"
 [[ "$expected" == "$actual" ]] || { echo "verify.sh: FAIL row counts differ" >&2; exit 1; }
 
+# The issuer registry (0310) and the blocked hand-typed sources (0311): index sources, how many
+# of them are seeded inactive, issuers with a type, sources blocked; and no card from either.
+expected="$(cd "$here" && python3 - <<'EOF'
+import json
+reg = json.load(open("issuers/registry.json"))
+cat = json.load(open("catalog/catalog_seed.json"))
+src = [s for i in reg["issuers"] for s in i["index_sources"]]
+print(len(src), sum(not s["verified"] for s in src), sum(i["issuer_type"] is not None for i in reg["issuers"]),
+      sum(s.get("url_status") == "blocked" for s in cat["sources"]), len(cat["products"]))
+EOF
+)"
+actual="$(psql_db seeds_url -At -F ' ' -c "SELECT (SELECT count(*) FROM sources WHERE role = 'index' AND origin = 'seed'),
+    (SELECT count(*) FROM sources WHERE role = 'index' AND NOT active),
+    (SELECT count(*) FROM issuers WHERE issuer_type IS NOT NULL),
+    (SELECT count(*) FROM sources WHERE role = 'document' AND NOT active AND fetch_state = 'blocked'),
+    (SELECT count(*) FROM card_products)")"
+echo "verify.sh: index-sources inactive-index typed-issuers blocked-sources products expected=$expected actual=$actual"
+[[ "$expected" == "$actual" ]] || { echo "verify.sh: FAIL issuer registry counts differ" >&2; exit 1; }
+
 want_records="$(cd "$here" && ls [0-9]*.sql | sed 's/\.sql$//; s/^/seed:/' | sort)"
 got_records="$(psql_db seeds_url -At -c "SELECT name FROM schema_migrations WHERE name LIKE 'seed:%' ORDER BY name")"
 [[ "$want_records" == "$got_records" ]] || { echo "verify.sh: FAIL schema_migrations seed rows: $got_records" >&2; exit 1; }
 
 problems="$(psql_db seeds_url -At <<'EOF'
 SELECT 'duplicate issuer name: ' || lower(name) FROM issuers GROUP BY lower(name) HAVING count(*) > 1
+UNION ALL
+SELECT 'index source off its issuer''s domains: ' || s.url FROM sources s JOIN issuers i ON i.id = s.issuer_id
+ WHERE s.role = 'index' AND NOT (substring(s.url from '^https?://([^/:]+)') = ANY (i.domains))
+UNION ALL
+SELECT 'index source names a card: ' || url FROM sources WHERE role = 'index' AND card_product_id IS NOT NULL
 UNION ALL
 SELECT 'template sender not registered: ' || t.id FROM sms_templates t
  WHERE EXISTS (SELECT 1 FROM unnest(t.senders) s WHERE s NOT IN (SELECT id FROM senders))

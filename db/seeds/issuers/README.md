@@ -1,0 +1,63 @@
+# Issuer registry
+
+Last updated: 2026-12-25
+
+The list of card issuers the server knows, and where each one lists its cards. It holds issuers, never cards (decisions.md P37): the scraper's `discover` stage finds the cards on the listing pages named here, and the owner confirms them on the review page. Contract: server-interfaces.md 4.4 (discover, "Inputs") and section 6.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `registry.json` | The hand-edited input: 58 entries and 7 skipped banks. |
+| `rbi_bankwise.csv` | The regulator's table the registry is checked against: Reserve Bank of India, "Bank-wise ATM/POS/Card Statistics", August 2026 (revised), from https://rbi.org.in/ScriptS/ATMView.aspx?atmid=186, retrieved 2026-12-25. 63 banks; 62 have cards outstanding (40 credit, 60 debit). The source and month are also in the file's first lines. |
+| `registry.py` | Reads and validates the registry, computes `size_rank`, writes the SQL. Run through `python3 db/seeds/build.py`. |
+| `check_rbi.py` | Fails when a bank in the table with cards outstanding is neither in the registry nor in `skipped` with a reason. `build.py --check` runs the same check. |
+| `check_urls.py` | Fetches every website and listing page with the scraper's user agent and, with `--write`, records what answered. Needs the network; no test runs it. |
+
+Generated from them, at the top level of `db/seeds`: `0310_issuer_registry.sql` (issuers, their type, domains and size rank, the index sources) and `0311_blocked_sources_inactive.sql` (the sources `catalog/catalog_seed.json` records as `blocked` become inactive). Tests: `db/seeds/tests/test_issuers.py`.
+
+## An entry
+
+```json
+{
+  "id": "northwind",
+  "name": "Northwind Bank Limited",
+  "short_name": "Northwind Bank",
+  "issuer_type": "private",
+  "rbi_name": "NORTHWIND BANK LTD",
+  "website": "https://www.northwind.example",
+  "domains": ["www.northwind.example", "northwind.example"],
+  "index_sources": [
+    {"url": "https://www.northwind.example/cards/credit", "covers": "credit", "found_via": "home page link",
+     "http_status": 200, "result": "ok", "verified": true, "checked_on": "2026-12-25"}
+  ]
+}
+```
+
+- `id`, `name`, `short_name`: permanent once seeded. For an issuer an earlier seed file creates, they must equal that file's values, and the build fails if they do not; `0310` never renames a row.
+- `issuer_type`: `public`, `private`, `foreign`, `small_finance`, `payments`, `nbfc`, `cooperative` or `rrb`. For a bank, the group the regulator's table lists it under. `null` only for an entry that is not an issuer (one exists, see below).
+- `rbi_name`: the bank's name exactly as the regulator's table prints it, or `null` for an issuer the table has no row for. `counted_under` names the table row that reports a card company's cards (its parent bank).
+- `domains`: the lower-case host names discover may keep links on. A link on any other host is dropped, so list every host the issuer publishes cards on, with and without `www`.
+- `index_sources`: one to three listing pages, each on one of `domains`. `covers` is `credit`, `debit` or `cards` (both). An entry with none needs a `no_index_reason`.
+- `found_via`, `http_status`, `result`, `verified`, `checked_on`: how the address was found and what answered the scraper's user agent on that day. `check_urls.py --write` fills the last four. **A source with `verified: false` is seeded with `active = false`**, and its description says why.
+- `size_rank` is not typed: it is the decile (0 to 9) of the issuer's cards outstanding among the banks of the table. It only orders work.
+
+`skipped` lists banks of the table that are deliberately left out, each with a `reason`.
+
+## Changing it
+
+1. A new issuer: add an entry. Take the address from the bank's own redirect or a link on its site, not from memory. Run `python3 db/seeds/issuers/check_urls.py --only <id> --write`.
+2. A new month of the regulator's table: replace `rbi_bankwise.csv` (keep the columns and the source lines), run `python3 db/seeds/issuers/check_rbi.py`, and add or skip each bank it names.
+3. `python3 db/seeds/build.py`, `python3 -m unittest discover -s db/seeds/tests`, `db/seeds/verify.sh`.
+4. `0310` has been applied wherever the API has started with it. A later change reaches those databases only through `db/seeds/load.sh` or a new numbered seed file (next free: `0312`). `0310` adds missing issuers and index sources and fills `issuer_type`, `domains`, `size_rank` and an empty `website`; it never changes a name, and it never turns a source on or off after inserting it.
+5. To turn on an index source that was seeded inactive, check that it answers (`check_urls.py`), then set `active = true` on the row; a seed file is the durable way.
+
+Never add a card or a card's document here. A card's page and documents are found by discover from the listing pages.
+
+## What is in it, 2026-12-25
+
+- 58 entries: 55 banks of the regulator's table, 2 card companies (`sbi-card`, `bobcard`) and `onecard`, which is not an issuer (a co-brand programme of several banks; the SMS seed created the row, so it stays, with no type, no domains and no index source). 32 of the ids existed before; 26 are new.
+- 89 index sources. 70 answered HTTP 200 on their issuer's domain and are active. 19 did not and are inactive.
+- No address was typed from memory. Each website is where the bank's older address redirected, or was confirmed by a fetch; each listing page is a link on the bank's own site, a sibling path that was then fetched, or, for the sites that refuse automated requests, an address on the bank's domain returned by a web search (not fetched). `found_via` says which.
+
+What is unverified or missing is in [../GAPS.md](../GAPS.md#issuer-registry).

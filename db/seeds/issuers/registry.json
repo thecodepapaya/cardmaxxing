@@ -1,0 +1,1733 @@
+{
+  "format": 1,
+  "about": [
+    "The issuer registry (decisions.md P37): issuers, never cards. Hand-edited; db/seeds/build.py turns it into 0310_issuer_registry.sql. See README.md here.",
+    "name and short_name of an issuer an earlier seed file creates are that file's and cannot change here. Names of issuers added here expand the regulator's table name; the exact legal form was not checked against a second source.",
+    "issuer_type follows the group the regulator's table lists the bank under. domains are the hosts discover may keep links on: the website's host with and without www, the hosts of the index sources, and any other host the home page links its cards on.",
+    "Each index source records how it was found (found_via) and what answered the scraper's user agent on checked_on (http_status, result). verified false means it did not answer; it is seeded inactive.",
+    "No web address here was typed from memory: each came from a redirect of the bank's older address, a link on its own site, a sibling path that was then fetched, or a web search result on 2026-12-25 (found_via says which)."
+  ],
+  "rbi_table": {
+    "file": "rbi_bankwise.csv",
+    "title": "Bank-wise ATM/POS/Card Statistics",
+    "month": "2026-08",
+    "revised": true,
+    "source_url": "https://rbi.org.in/ScriptS/ATMView.aspx?atmid=186",
+    "retrieved_on": "2026-12-25"
+  },
+  "checked": {
+    "on": "2026-12-25",
+    "user_agent": "cardmaxxing-scraper/1.0"
+  },
+  "issuers": [
+    {
+      "id": "bank-of-baroda",
+      "name": "Bank of Baroda",
+      "short_name": "Bank of Baroda",
+      "issuer_type": "public",
+      "rbi_name": "BANK OF BARODA",
+      "website": "https://bankofbaroda.bank.in",
+      "domains": [
+        "bankofbaroda.bank.in",
+        "www.bankofbaroda.bank.in"
+      ],
+      "note": "Credit cards are issued by its subsidiary BOBCARD (issuer bobcard); the regulator counts them here.",
+      "index_sources": [
+        {
+          "url": "https://bankofbaroda.bank.in/digital-products/cards/debit-cards",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://bankofbaroda.bank.in/digital-products/cards/credit-cards",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "boi",
+      "name": "Bank of India",
+      "short_name": "BOI",
+      "issuer_type": "public",
+      "rbi_name": "BANK OF INDIA",
+      "website": "https://bankofindia.bank.in",
+      "domains": [
+        "bankofindia.bank.in",
+        "www.bankofindia.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://bankofindia.bank.in/credit-card",
+          "covers": "credit",
+          "found_via": "web search",
+          "http_status": 403,
+          "result": "refused (bot challenge)",
+          "verified": false,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://bankofindia.bank.in/cards2",
+          "covers": "debit",
+          "found_via": "web search",
+          "http_status": 403,
+          "result": "refused (bot challenge)",
+          "verified": false,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "refused (bot challenge)"
+    },
+    {
+      "id": "bank-of-maharashtra",
+      "name": "Bank of Maharashtra",
+      "short_name": "Bank of Maharashtra",
+      "issuer_type": "public",
+      "rbi_name": "BANK OF MAHARASHTRA",
+      "website": "https://bankofmaharashtra.bank.in",
+      "domains": [
+        "bankofmaharashtra.bank.in",
+        "www.bankofmaharashtra.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://bankofmaharashtra.bank.in/debit-cards",
+          "covers": "debit",
+          "found_via": "web search",
+          "http_status": null,
+          "result": "no answer",
+          "verified": false,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://bankofmaharashtra.bank.in/credit-cards",
+          "covers": "credit",
+          "found_via": "web search",
+          "http_status": null,
+          "result": "no answer",
+          "verified": false,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "no answer"
+    },
+    {
+      "id": "canara",
+      "name": "Canara Bank",
+      "short_name": "Canara",
+      "issuer_type": "public",
+      "rbi_name": "CANARA BANK",
+      "website": "https://www.canarabank.bank.in",
+      "domains": [
+        "www.canarabank.bank.in",
+        "canarabank.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.canarabank.bank.in/credit-cards",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.canarabank.bank.in/debit-cards",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "centralbank",
+      "name": "Central Bank of India",
+      "short_name": "Central Bank",
+      "issuer_type": "public",
+      "rbi_name": "CENTRAL BANK OF INDIA",
+      "website": "https://centralbank.bank.in",
+      "domains": [
+        "centralbank.bank.in",
+        "www.centralbank.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://centralbank.bank.in/en/debit-cards",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "indianbank",
+      "name": "Indian Bank",
+      "short_name": "Indian Bank",
+      "issuer_type": "public",
+      "rbi_name": "INDIAN BANK",
+      "website": "https://indianbank.bank.in",
+      "domains": [
+        "indianbank.bank.in",
+        "www.indianbank.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://indianbank.bank.in/en/credit-cards",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://indianbank.bank.in/en/debit-cards",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "iob",
+      "name": "Indian Overseas Bank",
+      "short_name": "IOB",
+      "issuer_type": "public",
+      "rbi_name": "INDIAN OVERSEAS BANK",
+      "website": "https://www.iob.bank.in",
+      "domains": [
+        "www.iob.bank.in",
+        "iob.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.iob.bank.in/en/credit-card",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.iob.bank.in/en/debit-card",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "punjab-and-sind",
+      "name": "Punjab & Sind Bank",
+      "short_name": "Punjab & Sind Bank",
+      "issuer_type": "public",
+      "rbi_name": "PUNJAB AND SIND BANK",
+      "website": "https://punjabandsind.bank.in",
+      "domains": [
+        "punjabandsind.bank.in",
+        "www.punjabandsind.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://punjabandsind.bank.in/content/debit-card-charges",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://punjabandsind.bank.in/content/credit-cards",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "pnb",
+      "name": "Punjab National Bank",
+      "short_name": "PNB",
+      "issuer_type": "public",
+      "rbi_name": "PUNJAB NATIONAL BANK",
+      "website": "https://pnb.bank.in",
+      "domains": [
+        "pnb.bank.in",
+        "www.pnb.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://pnb.bank.in/card-index.html",
+          "covers": "cards",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://pnb.bank.in/ATM-Debit-Card.html",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "sbi",
+      "name": "State Bank of India",
+      "short_name": "SBI",
+      "issuer_type": "public",
+      "rbi_name": "STATE BANK OF INDIA",
+      "website": "https://sbi.bank.in",
+      "domains": [
+        "sbi.bank.in",
+        "www.sbi.bank.in"
+      ],
+      "note": "Credit cards are issued by its subsidiary SBI Card (issuer sbi-card); the regulator counts them here.",
+      "index_sources": [
+        {
+          "url": "https://sbi.bank.in/web/personal-banking/cards/debit-card",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "uco",
+      "name": "UCO Bank",
+      "short_name": "UCO",
+      "issuer_type": "public",
+      "rbi_name": "UCO BANK",
+      "website": "https://uco.bank.in",
+      "domains": [
+        "uco.bank.in",
+        "www.uco.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://uco.bank.in/en/web/guest/debit-card",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://uco.bank.in/en/web/guest/credit-card1",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "unionbank",
+      "name": "Union Bank of India",
+      "short_name": "Union Bank",
+      "issuer_type": "public",
+      "rbi_name": "UNION BANK OF INDIA",
+      "website": "https://www.unionbankofindia.bank.in",
+      "domains": [
+        "www.unionbankofindia.bank.in",
+        "unionbankofindia.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.unionbankofindia.bank.in/en/listing/credit-cards",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.unionbankofindia.bank.in/en/listing/debit-cards",
+          "covers": "debit",
+          "found_via": "guessed from the credit card listing's path, then fetched",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "axis",
+      "name": "Axis Bank Limited",
+      "short_name": "Axis Bank",
+      "issuer_type": "private",
+      "rbi_name": "AXIS BANK LTD",
+      "website": "https://www.axis.bank.in",
+      "domains": [
+        "www.axis.bank.in",
+        "axis.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.axis.bank.in/cards/credit-card",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.axis.bank.in/cards/debit-card",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "bandhan",
+      "name": "Bandhan Bank",
+      "short_name": "Bandhan",
+      "issuer_type": "private",
+      "rbi_name": "BANDHAN BANK LTD",
+      "website": "https://bandhan.bank.in",
+      "domains": [
+        "bandhan.bank.in",
+        "www.bandhan.bank.in",
+        "creditcards.bandhan.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://creditcards.bandhan.bank.in/",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": null,
+          "result": "no answer",
+          "verified": false,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://bandhan.bank.in/personal/debit-card",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "city-union",
+      "name": "City Union Bank Limited",
+      "short_name": "City Union Bank",
+      "issuer_type": "private",
+      "rbi_name": "CITY UNION BANK LTD.",
+      "website": "https://cityunionbank.bank.in",
+      "domains": [
+        "cityunionbank.bank.in",
+        "www.cityunionbank.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://cityunionbank.bank.in/Creditcard",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://cityunionbank.bank.in/cub-debit-cards-prepaid-cards-for-individuals",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "csb",
+      "name": "CSB Bank",
+      "short_name": "CSB",
+      "issuer_type": "private",
+      "rbi_name": "CSB BANK LTD.",
+      "website": "https://www.csb.bank.in",
+      "domains": [
+        "www.csb.bank.in",
+        "csb.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.csb.bank.in/debitcards",
+          "covers": "debit",
+          "found_via": "web search",
+          "http_status": 200,
+          "result": "refused (bot challenge)",
+          "verified": false,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "refused (bot challenge)"
+    },
+    {
+      "id": "dcb",
+      "name": "DCB Bank Limited",
+      "short_name": "DCB Bank",
+      "issuer_type": "private",
+      "rbi_name": "DCB BANK LTD",
+      "website": "https://www.dcb.bank.in",
+      "domains": [
+        "www.dcb.bank.in",
+        "dcb.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.dcb.bank.in/personal/cards",
+          "covers": "cards",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "dhanlaxmi",
+      "name": "Dhanlaxmi Bank Limited",
+      "short_name": "Dhanlaxmi Bank",
+      "issuer_type": "private",
+      "rbi_name": "DHANALAXMI BANK LTD",
+      "website": "https://www.dhan.bank.in",
+      "domains": [
+        "www.dhan.bank.in",
+        "dhan.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.dhan.bank.in/credit-card/",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "federal",
+      "name": "Federal Bank",
+      "short_name": "Federal Bank",
+      "issuer_type": "private",
+      "rbi_name": "FEDERAL BANK LTD",
+      "website": "https://www.federal.bank.in",
+      "domains": [
+        "www.federal.bank.in",
+        "federal.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.federal.bank.in/credit-cards",
+          "covers": "credit",
+          "found_via": "web search",
+          "http_status": 200,
+          "result": "refused (bot challenge)",
+          "verified": false,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.federal.bank.in/cards",
+          "covers": "cards",
+          "found_via": "web search",
+          "http_status": 200,
+          "result": "refused (bot challenge)",
+          "verified": false,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "refused (bot challenge)"
+    },
+    {
+      "id": "hdfc",
+      "name": "HDFC Bank Limited",
+      "short_name": "HDFC Bank",
+      "issuer_type": "private",
+      "rbi_name": "HDFC BANK LTD",
+      "website": "https://www.hdfc.bank.in",
+      "domains": [
+        "www.hdfc.bank.in",
+        "hdfc.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.hdfc.bank.in/credit-cards",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.hdfc.bank.in/debit-cards",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "icici",
+      "name": "ICICI Bank Limited",
+      "short_name": "ICICI Bank",
+      "issuer_type": "private",
+      "rbi_name": "ICICI BANK LTD",
+      "website": "https://www.icici.bank.in",
+      "domains": [
+        "www.icici.bank.in",
+        "icici.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.icici.bank.in/personal-banking/cards/credit-card",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.icici.bank.in/personal-banking/cards/debit-card",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "idbi-bank",
+      "name": "IDBI Bank",
+      "short_name": "IDBI",
+      "issuer_type": "private",
+      "rbi_name": "IDBI BANK LTD",
+      "website": "https://www.idbi.bank.in",
+      "domains": [
+        "www.idbi.bank.in",
+        "idbi.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.idbi.bank.in/credit-card.aspx",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.idbi.bank.in/debit-card.aspx",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "idfc-first",
+      "name": "IDFC FIRST Bank Limited",
+      "short_name": "IDFC FIRST",
+      "issuer_type": "private",
+      "rbi_name": "IDFC FIRST BANK LTD",
+      "website": "https://www.idfcfirst.bank.in",
+      "domains": [
+        "www.idfcfirst.bank.in",
+        "idfcfirst.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.idfcfirst.bank.in/credit-card",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.idfcfirst.bank.in/personal-banking/payments/cards/debit-card",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "indusind",
+      "name": "IndusInd Bank Limited",
+      "short_name": "IndusInd",
+      "issuer_type": "private",
+      "rbi_name": "INDUSIND BANK LTD",
+      "website": "https://www.indusind.bank.in",
+      "domains": [
+        "www.indusind.bank.in",
+        "indusind.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.indusind.bank.in/in/en/personal/cards/credit-card.html",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.indusind.bank.in/in/en/personal/cards/debit-card.html",
+          "covers": "debit",
+          "found_via": "guessed from the credit card listing's path, then fetched",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "jk-bank",
+      "name": "The Jammu and Kashmir Bank Limited",
+      "short_name": "J&K Bank",
+      "issuer_type": "private",
+      "rbi_name": "JAMMU AND KASHMIR BANK LTD",
+      "website": "https://jkb.bank.in",
+      "domains": [
+        "jkb.bank.in",
+        "www.jkb.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://jkb.bank.in/transactions/services/credit-cards",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://jkb.bank.in/transactions/services/debit-cards",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "karnataka-bank",
+      "name": "The Karnataka Bank Limited",
+      "short_name": "Karnataka Bank",
+      "issuer_type": "private",
+      "rbi_name": "KARNATAKA BANK LTD",
+      "website": "https://www.karnatakabank.bank.in",
+      "domains": [
+        "www.karnatakabank.bank.in",
+        "karnatakabank.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.karnatakabank.bank.in/personal/debit-cards",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.karnatakabank.bank.in/personal/credit-cards",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "kvb",
+      "name": "The Karur Vysya Bank Limited",
+      "short_name": "KVB",
+      "issuer_type": "private",
+      "rbi_name": "KARUR VYSYA BANK LTD",
+      "website": "https://www.kvb.bank.in",
+      "domains": [
+        "www.kvb.bank.in",
+        "kvb.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.kvb.bank.in/personal/cards/kvb-debit-cards/savings-current/",
+          "covers": "debit",
+          "found_via": "web search",
+          "http_status": 302,
+          "result": "redirect loop",
+          "verified": false,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "redirect loop"
+    },
+    {
+      "id": "kotak",
+      "name": "Kotak Mahindra Bank Limited",
+      "short_name": "Kotak",
+      "issuer_type": "private",
+      "rbi_name": "KOTAK MAHINDRA BANK LTD",
+      "website": "https://www.kotak.bank.in",
+      "domains": [
+        "www.kotak.bank.in",
+        "kotak.bank.in",
+        "www.kotak811.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.kotak.bank.in/en/personal-banking/cards/credit-cards.html",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.kotak.bank.in/en/personal-banking/cards/debit-cards.html",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "nainital-bank",
+      "name": "The Nainital Bank Limited",
+      "short_name": "Nainital Bank",
+      "issuer_type": "private",
+      "rbi_name": "NAINITAL BANK LTD",
+      "website": "https://www.nainitalbank.bank.in",
+      "domains": [
+        "www.nainitalbank.bank.in",
+        "nainitalbank.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.nainitalbank.bank.in/en/debit-card",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "rbl-bank",
+      "name": "RBL Bank",
+      "short_name": "RBL",
+      "issuer_type": "private",
+      "rbi_name": "RBL BANK LTD",
+      "website": "https://www.rbl.bank.in",
+      "domains": [
+        "www.rbl.bank.in",
+        "rbl.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.rbl.bank.in/personal-banking/cards/credit-cards",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.rbl.bank.in/personal-banking/cards/debit-cards",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "south-indian-bank",
+      "name": "The South Indian Bank Limited",
+      "short_name": "South Indian Bank",
+      "issuer_type": "private",
+      "rbi_name": "SOUTH INDIAN BANK",
+      "website": "https://www.southindianbank.bank.in",
+      "domains": [
+        "www.southindianbank.bank.in",
+        "southindianbank.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.southindianbank.bank.in/personal/cards/debit-card",
+          "covers": "debit",
+          "found_via": "web search",
+          "http_status": 403,
+          "result": "refused (bot challenge)",
+          "verified": false,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.southindianbank.bank.in/personal/cards/credit-card",
+          "covers": "credit",
+          "found_via": "web search",
+          "http_status": 403,
+          "result": "refused (bot challenge)",
+          "verified": false,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "refused (bot challenge)"
+    },
+    {
+      "id": "tmb",
+      "name": "Tamilnad Mercantile Bank Limited",
+      "short_name": "TMB",
+      "issuer_type": "private",
+      "rbi_name": "TAMILNAD MERCANTILE BANK LTD",
+      "website": "https://www.tmb.bank.in",
+      "domains": [
+        "www.tmb.bank.in",
+        "tmb.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.tmb.bank.in/personal/retail-cards/tmb-visa-photo-debit-cards",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.tmb.bank.in/personal/retail-cards/tmb-wings-rupay-credit-card",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "yes",
+      "name": "YES BANK Limited",
+      "short_name": "YES BANK",
+      "issuer_type": "private",
+      "rbi_name": "YES BANK LTD",
+      "website": "https://www.yes.bank.in",
+      "domains": [
+        "www.yes.bank.in",
+        "yes.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.yes.bank.in/personal-banking/yes-individual/cards/debit-card",
+          "covers": "debit",
+          "found_via": "web search",
+          "http_status": null,
+          "result": "no answer",
+          "verified": false,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "no answer"
+    },
+    {
+      "id": "american-express",
+      "name": "American Express Banking Corp.",
+      "short_name": "Amex",
+      "issuer_type": "foreign",
+      "rbi_name": "AMERICAN EXPRESS BANKING CORPORATION",
+      "website": "https://americanexpress.bank.in",
+      "domains": [
+        "americanexpress.bank.in",
+        "www.americanexpress.bank.in",
+        "www.americanexpress.com"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.americanexpress.com/in/credit-cards/all-cards/",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "dbs",
+      "name": "DBS Bank India Limited",
+      "short_name": "DBS Bank India",
+      "issuer_type": "foreign",
+      "rbi_name": "DBS INDIA BANK LTD",
+      "website": "https://www.dbs.bank.in",
+      "domains": [
+        "www.dbs.bank.in",
+        "dbs.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.dbs.bank.in/in/credit-cards/default.html",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "deutsche-bank",
+      "name": "Deutsche Bank AG, India",
+      "short_name": "Deutsche Bank",
+      "issuer_type": "foreign",
+      "rbi_name": "DEUTSCHE BANK LTD",
+      "website": "https://www.deutsche.bank.in",
+      "domains": [
+        "www.deutsche.bank.in",
+        "deutsche.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.deutsche.bank.in/en/cards.html",
+          "covers": "cards",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "hsbc",
+      "name": "The Hongkong and Shanghai Banking Corporation Limited, India",
+      "short_name": "HSBC India",
+      "issuer_type": "foreign",
+      "rbi_name": "HSBC LTD",
+      "website": "https://www.hsbc.bank.in",
+      "domains": [
+        "www.hsbc.bank.in",
+        "hsbc.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.hsbc.bank.in/credit-cards/",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "sbm",
+      "name": "SBM Bank (India) Limited",
+      "short_name": "SBM Bank India",
+      "issuer_type": "foreign",
+      "rbi_name": "SBM BANK INDIA LTD",
+      "website": "https://www.sbm.bank.in",
+      "domains": [
+        "www.sbm.bank.in",
+        "sbm.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.sbm.bank.in/personal-banking/cards",
+          "covers": "cards",
+          "found_via": "web search",
+          "http_status": 403,
+          "result": "refused (bot challenge)",
+          "verified": false,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.sbm.bank.in/personal-banking/cards/debit-card",
+          "covers": "debit",
+          "found_via": "web search",
+          "http_status": 403,
+          "result": "refused (bot challenge)",
+          "verified": false,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "refused (bot challenge)"
+    },
+    {
+      "id": "standard-chartered",
+      "name": "Standard Chartered Bank",
+      "short_name": "StanChart",
+      "issuer_type": "foreign",
+      "rbi_name": "STANDARD CHARTERED BANK LTD",
+      "website": "https://www.sc.bank.in",
+      "domains": [
+        "www.sc.bank.in",
+        "sc.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.sc.bank.in/credit-cards/",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.sc.bank.in/debit-cards/",
+          "covers": "debit",
+          "found_via": "guessed from the credit card listing's path, then fetched",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "airtel-payments-bank",
+      "name": "Airtel Payments Bank",
+      "short_name": "Airtel PB",
+      "issuer_type": "payments",
+      "rbi_name": "AIRTEL PAYMENTS BANK",
+      "website": "https://www.airtelpayments.bank.in",
+      "domains": [
+        "www.airtelpayments.bank.in",
+        "airtelpayments.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.airtelpayments.bank.in/products/cards",
+          "covers": "debit",
+          "found_via": "web search",
+          "http_status": 403,
+          "result": "refused (bot challenge)",
+          "verified": false,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "refused (bot challenge)"
+    },
+    {
+      "id": "fino-payments-bank",
+      "name": "Fino Payments Bank Limited",
+      "short_name": "Fino Payments Bank",
+      "issuer_type": "payments",
+      "rbi_name": "FINO PAYMENTS BANK",
+      "website": "https://www.fino.bank.in",
+      "domains": [
+        "www.fino.bank.in",
+        "fino.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.fino.bank.in/cards",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "ippb",
+      "name": "India Post Payments Bank",
+      "short_name": "IPPB",
+      "issuer_type": "payments",
+      "rbi_name": "INDIA POST PAYMENTS BANK",
+      "website": "https://ippbonline.bank.in",
+      "domains": [
+        "ippbonline.bank.in",
+        "www.ippbonline.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://ippbonline.bank.in/web/ippb/virtual-debit-card",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "jio-payments-bank",
+      "name": "Jio Payments Bank Limited",
+      "short_name": "Jio Payments Bank",
+      "issuer_type": "payments",
+      "rbi_name": "JIO PAYMENTS BANK",
+      "website": "https://www.jiopayments.bank.in",
+      "domains": [
+        "www.jiopayments.bank.in",
+        "jiopayments.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.jiopayments.bank.in/cards/",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "nsdl-payments-bank",
+      "name": "NSDL Payments Bank Limited",
+      "short_name": "NSDL Payments Bank",
+      "issuer_type": "payments",
+      "rbi_name": "NSDL PAYMENTS BANK",
+      "website": "https://nsdlpayments.bank.in",
+      "domains": [
+        "nsdlpayments.bank.in",
+        "www.nsdlpayments.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://nsdlpayments.bank.in/debit_card.php",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "au",
+      "name": "AU Small Finance Bank Limited",
+      "short_name": "AU Bank",
+      "issuer_type": "small_finance",
+      "rbi_name": "AU SMALL FINANCE BANK LTD",
+      "website": "https://www.au.bank.in",
+      "domains": [
+        "www.au.bank.in",
+        "au.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.au.bank.in/personal-banking/credit-cards",
+          "covers": "credit",
+          "found_via": "parent path of a product page in the hand-typed source seed; never fetched",
+          "http_status": 403,
+          "result": "refused (bot challenge)",
+          "verified": false,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.au.bank.in/personal-banking/debit-cards",
+          "covers": "debit",
+          "found_via": "web search",
+          "http_status": 403,
+          "result": "refused (bot challenge)",
+          "verified": false,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "refused (bot challenge)"
+    },
+    {
+      "id": "capital-sfb",
+      "name": "Capital Small Finance Bank Limited",
+      "short_name": "Capital SFB",
+      "issuer_type": "small_finance",
+      "rbi_name": "CAPITAL SMALL FINANCE BANK LTD",
+      "website": "https://www.capital.bank.in",
+      "domains": [
+        "www.capital.bank.in",
+        "capital.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.capital.bank.in/debit-cards",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "equitas",
+      "name": "Equitas Small Finance Bank",
+      "short_name": "Equitas",
+      "issuer_type": "small_finance",
+      "rbi_name": "EQUITAS SMALL FINANCE BANK LTD",
+      "website": "https://equitas.bank.in",
+      "domains": [
+        "equitas.bank.in",
+        "www.equitas.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://equitas.bank.in/personal-banking/pay/credit-cards/",
+          "covers": "credit",
+          "found_via": "web search",
+          "http_status": 503,
+          "result": "refused (bot challenge)",
+          "verified": false,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://equitas.bank.in/personal-banking/pay/debit-cards/",
+          "covers": "debit",
+          "found_via": "web search",
+          "http_status": 503,
+          "result": "refused (bot challenge)",
+          "verified": false,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "refused (bot challenge)"
+    },
+    {
+      "id": "esaf",
+      "name": "ESAF Small Finance Bank Limited",
+      "short_name": "ESAF Bank",
+      "issuer_type": "small_finance",
+      "rbi_name": "ESAF SMALL FINANCE BANK LTD",
+      "website": "https://www.esaf.bank.in",
+      "domains": [
+        "www.esaf.bank.in",
+        "esaf.bank.in"
+      ],
+      "index_sources": [],
+      "no_index_reason": "The site refuses automated requests (403), so no listing page could be read, and a web search on 2026-12-25 found none on its domain.",
+      "website_result": "refused (bot challenge)"
+    },
+    {
+      "id": "jana",
+      "name": "Jana Small Finance Bank Limited",
+      "short_name": "Jana Bank",
+      "issuer_type": "small_finance",
+      "rbi_name": "JANA SMALL FINANCE BANK LTD",
+      "website": "https://www.jana.bank.in",
+      "domains": [
+        "www.jana.bank.in",
+        "jana.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.jana.bank.in/debit-cards",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "slice",
+      "name": "slice Small Finance Bank",
+      "short_name": "slice",
+      "issuer_type": "small_finance",
+      "rbi_name": "SLICE SMALL FINANCE BANK LTD",
+      "website": "https://slice.bank.in",
+      "domains": [
+        "slice.bank.in",
+        "www.slice.bank.in"
+      ],
+      "note": "Was a card-programme brand before it became a small finance bank; the id is kept.",
+      "index_sources": [
+        {
+          "url": "https://slice.bank.in/credit-card",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "shivalik",
+      "name": "Shivalik Small Finance Bank Limited",
+      "short_name": "Shivalik Bank",
+      "issuer_type": "small_finance",
+      "rbi_name": "SHIVALIK SMALL FINANCE BANK LTD",
+      "website": "https://shivalik.bank.in",
+      "domains": [
+        "shivalik.bank.in",
+        "www.shivalik.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://shivalik.bank.in/service/debit-cards",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "suryoday",
+      "name": "Suryoday Small Finance Bank Limited",
+      "short_name": "Suryoday Bank",
+      "issuer_type": "small_finance",
+      "rbi_name": "SURYODAY SMALL FINANCE BANK LTD",
+      "website": "https://suryoday.bank.in",
+      "domains": [
+        "suryoday.bank.in",
+        "www.suryoday.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://suryoday.bank.in/personal/cards/debit-cards/",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://suryoday.bank.in/personal/cards/credit-cards/",
+          "covers": "credit",
+          "found_via": "parent path of product pages linked from the home page, then fetched",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "ujjivan",
+      "name": "Ujjivan Small Finance Bank Limited",
+      "short_name": "Ujjivan SFB",
+      "issuer_type": "small_finance",
+      "rbi_name": "UJJIVAN SMALL FINANCE BANK LTD",
+      "website": "https://www.ujjivansfb.bank.in",
+      "domains": [
+        "www.ujjivansfb.bank.in",
+        "ujjivansfb.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.ujjivansfb.bank.in/cards/debit-cards",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.ujjivansfb.bank.in/cards/co-branded-credit-cards",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "unity",
+      "name": "Unity Small Finance Bank Limited",
+      "short_name": "Unity Bank",
+      "issuer_type": "small_finance",
+      "rbi_name": "UNITY SMALL FINANCE BANK LTD",
+      "website": "https://unity.bank.in",
+      "domains": [
+        "unity.bank.in",
+        "www.unity.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://unity.bank.in/personal-banking/cards/credit-card",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://unity.bank.in/personal-banking/cards/debit-card",
+          "covers": "debit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "utkarsh",
+      "name": "Utkarsh Small Finance Bank Limited",
+      "short_name": "Utkarsh SFB",
+      "issuer_type": "small_finance",
+      "rbi_name": "UTKARSH SMALL FINANCE BANK LTD",
+      "website": "https://www.utkarsh.bank.in",
+      "domains": [
+        "www.utkarsh.bank.in",
+        "utkarsh.bank.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.utkarsh.bank.in/personal/cards/credit-card",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.utkarsh.bank.in/personal/cards",
+          "covers": "cards",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "website_result": "ok"
+    },
+    {
+      "id": "sbi-card",
+      "name": "SBI Card",
+      "short_name": "SBI Card",
+      "issuer_type": "nbfc",
+      "rbi_name": null,
+      "website": "https://www.sbicard.com",
+      "domains": [
+        "www.sbicard.com",
+        "sbicard.com"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.sbicard.com/en/personal/credit-cards.html",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "counted_under": "STATE BANK OF INDIA",
+      "note": "A card company (NBFC), subsidiary of State Bank of India. The regulator's table has no row for it and counts its cards under the bank. Not checked against a regulator's list of card-issuing NBFCs: no public one was found.",
+      "website_result": "ok"
+    },
+    {
+      "id": "bobcard",
+      "name": "BOBCARD",
+      "short_name": "BOBCARD",
+      "issuer_type": "nbfc",
+      "rbi_name": null,
+      "website": "https://www.bobcard.co.in",
+      "domains": [
+        "www.bobcard.co.in",
+        "bobcard.co.in"
+      ],
+      "index_sources": [
+        {
+          "url": "https://www.bobcard.co.in/credit-card-types",
+          "covers": "credit",
+          "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        }
+      ],
+      "counted_under": "BANK OF BARODA",
+      "note": "A card company (NBFC), subsidiary of Bank of Baroda. The regulator's table has no row for it and counts its cards under the bank. Not checked against a regulator's list of card-issuing NBFCs: no public one was found.",
+      "website_result": "ok"
+    },
+    {
+      "id": "onecard",
+      "name": "OneCard",
+      "short_name": "OneCard",
+      "issuer_type": null,
+      "rbi_name": null,
+      "website": "https://www.getonecard.app",
+      "domains": [],
+      "note": "Not an issuer: a co-brand card programme whose cards are issued by several banks. The row exists because the SMS seed created it and ids are permanent. Its cards belong to the issuing banks' listings; its own site is a partner site (tier 4) and is not an index source.",
+      "index_sources": [],
+      "no_index_reason": "Not an issuer; a partner's site is never an index source.",
+      "website_result": "ok"
+    }
+  ],
+  "skipped": [
+    {
+      "rbi_name": "CITI BANK",
+      "reason": "281,242 credit cards and no debit cards in the table. Its India address redirects to a corporate page with no card listing (fetched 2026-12-25). Unverified, from memory: its consumer cards were sold to Axis Bank in 2023 and what remains are commercial cards."
+    },
+    {
+      "rbi_name": "BANK OF BAHRAIN & KUWAIT B.S.C.",
+      "reason": "Foreign bank branch with 1,545 debit cards and no credit cards in the table. No card listing page was looked for. Add it when a user holds one of its cards."
+    },
+    {
+      "rbi_name": "BARCLAYS BANK PLC",
+      "reason": "Foreign bank branch with 433 debit cards and no credit cards in the table. No card listing page was looked for. Add it when a user holds one of its cards."
+    },
+    {
+      "rbi_name": "DOHA BANK Q.P.S.C.",
+      "reason": "Foreign bank branch with 23,668 debit cards and no credit cards in the table. No card listing page was looked for. Add it when a user holds one of its cards."
+    },
+    {
+      "rbi_name": "KEB HANA BANK",
+      "reason": "Foreign bank branch with 2,135 debit cards and no credit cards in the table. No card listing page was looked for. Add it when a user holds one of its cards."
+    },
+    {
+      "rbi_name": "KOOKMIN BANK",
+      "reason": "Foreign bank branch with 424 debit cards and no credit cards in the table. No card listing page was looked for. Add it when a user holds one of its cards."
+    },
+    {
+      "rbi_name": "WOORI BANK",
+      "reason": "Foreign bank branch with 991 debit cards and no credit cards in the table. No card listing page was looked for. Add it when a user holds one of its cards."
+    }
+  ]
+}
