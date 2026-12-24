@@ -266,7 +266,7 @@ def main(argv: list[str] | None = None) -> int:
         if uv is None:
             print("build.py: uv not on PATH; run with --skip-catalog or install uv", file=sys.stderr)
             return 2
-        failed |= run([uv, "run", "-q", "--no-project", "--python", "3.12", "--with", "jsonschema",
+        failed |= run([uv, "run", "-q", "--no-project", "--python", "3.15", "--with", "jsonschema",
                        "python", "-I", str(HERE / "catalog" / "seedtool.py"),
                        "check" if args.check else "generate"]) != 0
     cmd = [sys.executable, "-I", str(HERE / "lounges" / "build_seed.py")]

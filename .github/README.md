@@ -20,7 +20,7 @@ Dependabot (`dependabot.yml`) proposes most updates. What it does not do, or is 
 - **Go toolchain:** all six `go.mod` files (`api`, `tools/spec-check`, `tools/fake-openrouter`, `db/seeds/templates/checker`, `db/seeds/templates-more/{banks,cards}/tools/check`) pin `toolchain go1.27.5`, and Dependabot does not raise `toolchain` lines. Raise all six by hand together with the `golang` image (tag and digest) in `deploy/api.Dockerfile` and `deploy/compose.smoke.yml`, also when Dependabot proposes the image.
 - **uv:** one version, in `deploy/scraper.Dockerfile` and in the `version:` of every `astral-sh/setup-uv` step in `ci.yml`. Dependabot raises the image but not `version:`, so change both in the same pull request.
 - **Postgres majors** are ignored (a new major needs a data migration). The CI service containers and test helpers name `postgres:19` directly and are changed by hand.
-- **Python** stays on 3.12 (`requires-python` in `scraper/pyproject.toml`): only patch releases of the image are proposed.
+- **Python** stays on 3.15 (`requires-python` in `scraper/pyproject.toml`): only patch releases of the image are proposed.
 - **Go modules** `tools/fake-openrouter` and the two under `db/seeds/templates-more` are not listed in `dependabot.yml`: they have no dependencies. Add one there when it gains its first.
 - **`registry:3`** in `deploy/scripts/smoke-deploy.sh` is pinned by digest and raised by hand.
 - **Before merging a change under `deploy/`,** run `make smoke` and `make smoke-deploy`. CI runs only the second.

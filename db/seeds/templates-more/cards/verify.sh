@@ -16,7 +16,7 @@ REPO="$(cd "$HERE/../../../.." && pwd)"
 SEEDS="$REPO/db/seeds"
 
 (cd "$HERE/tools/check" && go vet ./... && go test -count=1 ./... && go run . -root ../..)
-(cd "$REPO" && uv run --no-project --python 3.12 --with jsonschema python -I db/seeds/templates-more/cards/tools/schema_check.py)
+(cd "$REPO" && uv run --no-project --python 3.15 --with jsonschema python -I db/seeds/templates-more/cards/tools/schema_check.py)
 "$SEEDS/verify.sh"
 
 NAME="seedcards-verify-$$"

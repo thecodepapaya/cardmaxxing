@@ -83,7 +83,7 @@ class PoliteFetcher:
                 if when.tzinfo is None:
                     when = when.replace(tzinfo=UTC)
                 return min(max((when - datetime.now(UTC)).total_seconds(), 0.0), 60.0)
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 return None
 
     def get(self, url: str) -> HttpResponse:

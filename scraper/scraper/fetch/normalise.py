@@ -275,7 +275,7 @@ def decode_html(body: bytes, content_type: str | None = None) -> str:
     for enc in candidates:
         try:
             return body.decode(enc)
-        except (UnicodeDecodeError, LookupError):
+        except UnicodeDecodeError, LookupError:
             continue
     return body.decode("latin-1")
 

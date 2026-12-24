@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.12,<3.13"
+# requires-python = ">=3.15,<3.16"
 # dependencies = [
 #     "httpx>=0.28",
 #     "cryptography>=44",
@@ -544,7 +544,7 @@ def run_scraper(ctx: Ctx, label: str) -> dict:
     )
     log_path = ctx.stack.tmp / f"scraper-{label}.log"
     with open(log_path, "wb") as fh:
-        p = subprocess.run([uv, "run", "--project", str(SCRAPER_DIR), "--python", "3.12",
+        p = subprocess.run([uv, "run", "--project", str(SCRAPER_DIR), "--python", "3.15",
                             "scraper", "run"], cwd=SCRAPER_DIR, env=env, stdout=fh,
                            stderr=subprocess.STDOUT, timeout=900, check=False)
     tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-30:])

@@ -12,7 +12,7 @@ Seed data for the nine cards in `docs/notes/user-cards.md`: issuers, card produc
 | `../GAPS.md` | Everything left out or marked unverified, and why, for all seed sets. |
 
 ```sh
-uv run --no-project --python 3.12 --with jsonschema --with "psycopg[binary]" python db/seeds/catalog/seedtool.py check
+uv run --no-project --python 3.15 --with jsonschema --with "psycopg[binary]" python db/seeds/catalog/seedtool.py check
 db/seeds/catalog/verify.sh
 ```
 

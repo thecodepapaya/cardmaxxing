@@ -23,7 +23,7 @@ Usage:
     python3 build_seed.py          write the outputs
     python3 build_seed.py --check  exit 1 if the outputs on disk are stale
 
-Standard library only, Python 3.12.
+Standard library only, Python 3.15.
 """
 
 from __future__ import annotations

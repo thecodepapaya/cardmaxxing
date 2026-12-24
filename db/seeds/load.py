@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Load every seed into a Postgres database, in order, idempotently.
 
-    uv run --no-project --python 3.12 --with "psycopg[binary]" python db/seeds/load.py \\
+    uv run --no-project --python 3.15 --with "psycopg[binary]" python db/seeds/load.py \\
         --database-url postgres://... [--migrate]
 
 (db/seeds/load.sh runs exactly that, after checking the generated files are current.)

@@ -360,7 +360,7 @@ Review decisions on facts take effect at the next nightly `publish` stage; the r
 
 ### 4.1 Project and layout
 
-One uv project at `scraper/`, Python 3.12, package `scraper`, console script `scraper = scraper.core.cli:main`. Libraries: `psycopg[binary]` 3, `httpx`, `cryptography` (Ed25519), `pypdf` or `pdfplumber` for PDF text, `selectolax` or `beautifulsoup4` for HTML. Tests with `pytest` under `scraper/tests/<area>/`; database tests use a throwaway Postgres with `db/migrations/*.sql` applied; LLM and HTTP are always fakes.
+One uv project at `scraper/`, Python 3.15, package `scraper`, console script `scraper = scraper.core.cli:main`. Libraries: `psycopg[binary]` 3, `httpx`, `cryptography` (Ed25519), `pypdf` or `pdfplumber` for PDF text, `selectolax` or `beautifulsoup4` for HTML. Tests with `pytest` under `scraper/tests/<area>/`; database tests use a throwaway Postgres with `db/migrations/*.sql` applied; LLM and HTTP are always fakes.
 
 ```
 scraper/

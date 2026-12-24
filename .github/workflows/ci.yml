@@ -178,7 +178,7 @@ jobs:
           version: "0.14.0" # same as deploy/scraper.Dockerfile
           enable-cache: true
           cache-dependency-glob: scraper/uv.lock
-          python-version: "3.12"
+          python-version: "3.15"
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
@@ -294,7 +294,7 @@ jobs:
           version: "0.14.0" # same as deploy/scraper.Dockerfile
           enable-cache: true
           cache-dependency-glob: scraper/uv.lock
-          python-version: "3.12"
+          python-version: "3.15"
       - run: python3 -m unittest discover -s db/seeds/tests
       - name: Generated seed SQL is up to date
         run: python3 db/seeds/build.py --check
@@ -339,5 +339,5 @@ jobs:
           version: "0.14.0" # same as deploy/scraper.Dockerfile
           enable-cache: true
           cache-dependency-glob: scraper/uv.lock
-          python-version: "3.12"
+          python-version: "3.15"
       - run: tests/e2e/run.sh

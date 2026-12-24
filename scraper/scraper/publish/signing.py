@@ -63,7 +63,7 @@ def verify_snapshot(
     try:
         signature = base64.b64decode(str(env.get("signature", "")), validate=True)
         public_key.verify(signature, digest)
-    except (InvalidSignature, binascii.Error, ValueError):
+    except InvalidSignature, binascii.Error, ValueError:
         return False
     return True
 

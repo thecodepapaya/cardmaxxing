@@ -22,7 +22,7 @@ go run . -root ../.. -write   # regenerate fixtures/
 python3 ../../../../build.py # regenerate the merged SQL seed (from db/seeds/templates-more/banks/tools/check)
 
 # from the repository root
-uv run --no-project --python 3.12 --with jsonschema python db/seeds/templates-more/banks/tools/schema_check.py
+uv run --no-project --python 3.15 --with jsonschema python db/seeds/templates-more/banks/tools/schema_check.py
 db/seeds/templates-more/banks/verify.sh
 ```
 

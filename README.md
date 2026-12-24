@@ -38,7 +38,7 @@ You need:
 
 - Docker
 - Go 1.27
-- [uv](https://docs.astral.sh/uv/) (Python 3.12)
+- [uv](https://docs.astral.sh/uv/) (Python 3.15)
 - Android Studio (its bundled JDK 25), with SDK platform 37.2 and build-tools 36.1.0
 
 Start an Android emulator, then:

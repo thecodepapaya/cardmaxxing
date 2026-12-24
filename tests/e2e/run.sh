@@ -3,4 +3,4 @@
 # Needs: docker (daemon running), go, uv. Starts and removes everything itself.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-exec uv run --no-project --python 3.12 --script "$here/e2e.py" "$@"
+exec uv run --no-project --python 3.15 --script "$here/e2e.py" "$@"

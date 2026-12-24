@@ -35,7 +35,7 @@ if [[ -z "${PSQL:-}" ]]; then
     : "${DATABASE_URL:?load.sh: set DATABASE_URL or PSQL}"
     args=(--database-url "$DATABASE_URL")
     ((migrate)) && args+=(--migrate)
-    exec uv run -q --no-project --python 3.12 --with "psycopg[binary]" \
+    exec uv run -q --no-project --python 3.15 --with "psycopg[binary]" \
         python -I "$here/load.py" "${args[@]}"
 fi
 

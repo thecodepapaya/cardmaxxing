@@ -5,7 +5,7 @@
     seedtool.py generate                   rewrite the generated SQL and JSON files from catalog_seed.json
     seedtool.py load --database-url URL    apply the SQL seeds (once each) and verify the rows
 
-Run with:  uv run --no-project --python 3.12 --with jsonschema --with "psycopg[binary]" \
+Run with:  uv run --no-project --python 3.15 --with jsonschema --with "psycopg[binary]" \
                python db/seeds/catalog/seedtool.py check
 
 catalog_seed.json is the hand-edited source of truth. The SQL files are generated from it so the

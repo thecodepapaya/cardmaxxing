@@ -2,7 +2,7 @@
 docs/specs/template.schema.json (JSON Schema draft 2020-12, rule T01).
 
 Run from the repository root:
-    uv run --no-project --python 3.12 --with jsonschema \
+    uv run --no-project --python 3.15 --with jsonschema \
         python db/seeds/templates-more/banks/tools/schema_check.py
 """
 

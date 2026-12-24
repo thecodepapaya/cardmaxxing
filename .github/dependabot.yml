@@ -19,7 +19,7 @@ updates:
     directory: /deploy
     schedule: { interval: weekly }
     ignore:
-      # scraper/pyproject.toml has requires-python <3.13: patch releases only.
+      # scraper/pyproject.toml has requires-python <3.16: patch releases only.
       - dependency-name: python
         update-types: [version-update:semver-major, version-update:semver-minor]
   # Image pins (tag@digest) inside deploy/docker-compose.yml, deploy/compose.smoke.yml and dev/compose.yaml.

@@ -133,7 +133,7 @@ def pg_server() -> Iterator[str]:
         pytest.skip("Docker not available and SCRAPER_TEST_DATABASE_URL not set")
     try:
         _docker("info", "--format", "{{.ServerVersion}}")
-    except (subprocess.SubprocessError, OSError):
+    except subprocess.SubprocessError, OSError:
         pytest.skip("Docker daemon not reachable and SCRAPER_TEST_DATABASE_URL not set")
     name = f"scraper-test-pg-{uuid.uuid4().hex[:10]}"
     _docker(
