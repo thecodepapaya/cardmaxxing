@@ -28,11 +28,22 @@ DEFAULT_SITEMAP_MAX_PAGES_PER_ISSUER = 8
 DEFAULT_SITEMAP_MAX_PAGES = 80
 DEFAULT_EXTRACT_MAX_CALLS = 150
 DEFAULT_LLM_MAX_COST_USD = 2.00
+# The paid steps of the stepped fetch (decisions.md D110, P64); used only with a key.
+DEFAULT_SCRAPINGBEE_BASE_URL = "https://app.scrapingbee.com/api/v1"
+DEFAULT_SCRAPINGBEE_MAX_CREDITS = 0  # no cap: until the account has none left
 LOG_LEVELS = ("debug", "info", "warn", "error")
 KEY_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 # Variables that may instead be read from a file named by NAME_FILE (Docker
 # Compose secrets under /run/secrets). Same set and rules as the Go API.
-FILE_VARS = ("DATABASE_URL", "DATABASE_PASSWORD", "OPENROUTER_API_KEY", "SNAPSHOT_SIGNING_KEY")
+FILE_VARS = (
+    "DATABASE_URL",
+    "DATABASE_PASSWORD",
+    "OPENROUTER_API_KEY",
+    "SNAPSHOT_SIGNING_KEY",
+    "SCRAPINGBEE_API_KEY",
+)
+# Of these an empty file means "not set": Compose mounts /dev/null when there is no key.
+OPTIONAL_FILE_VARS = frozenset({"SCRAPINGBEE_API_KEY"})
 
 
 class ConfigError(ValueError):
@@ -66,6 +77,9 @@ class Settings:
     sitemap_max_pages: int = DEFAULT_SITEMAP_MAX_PAGES
     extract_max_calls: int = DEFAULT_EXTRACT_MAX_CALLS
     llm_max_cost_usd: float = DEFAULT_LLM_MAX_COST_USD
+    scrapingbee_api_key: str = ""  # empty: the paid steps do not exist
+    scrapingbee_base_url: str = DEFAULT_SCRAPINGBEE_BASE_URL
+    scrapingbee_max_credits: int = DEFAULT_SCRAPINGBEE_MAX_CREDITS
 
     def __repr__(self) -> str:  # never print secrets
         return (
@@ -89,7 +103,10 @@ class Settings:
             f"sitemap_max_pages_per_issuer={self.sitemap_max_pages_per_issuer}, "
             f"sitemap_max_pages={self.sitemap_max_pages}, "
             f"extract_max_calls={self.extract_max_calls}, "
-            f"llm_max_cost_usd={self.llm_max_cost_usd})"
+            f"llm_max_cost_usd={self.llm_max_cost_usd}, "
+            f"scrapingbee_api_key={'<set>' if self.scrapingbee_api_key else '<empty>'}, "
+            f"scrapingbee_base_url={self.scrapingbee_base_url!r}, "
+            f"scrapingbee_max_credits={self.scrapingbee_max_credits})"
         )
 
     __str__ = __repr__
@@ -138,8 +155,8 @@ def _bool(env: Mapping[str, str], name: str, default: bool) -> bool:
 def _resolve_files(env: Mapping[str, str]) -> dict[str, str]:
     """Return a copy of `env` with each NAME_FILE in FILE_VARS read into NAME.
 
-    NAME and NAME_FILE both set, an unreadable file or an empty file is a
-    ConfigError naming the variable (never its value). Trailing whitespace and
+    NAME and NAME_FILE both set, an unreadable file or an empty file (but for
+    OPTIONAL_FILE_VARS) is a ConfigError naming the variable (never its value). Trailing whitespace and
     newlines are trimmed.
     """
     out = dict(env)
@@ -154,6 +171,8 @@ def _resolve_files(env: Mapping[str, str]) -> dict[str, str]:
                 value = fh.read().rstrip(" \t\r\n")
         except OSError as exc:
             raise ConfigError(f"{name}_FILE: cannot read {path} ({type(exc).__name__})") from None
+        if not value and name in OPTIONAL_FILE_VARS:
+            continue
         if not value:
             raise ConfigError(f"{name}_FILE: {path} is empty")
         out[name] = value
@@ -205,6 +224,13 @@ def load_settings(env: Mapping[str, str] = os.environ, *, require_llm: bool = Tr
     if key_id is not None and not KEY_ID_RE.match(key_id):
         raise ConfigError("SNAPSHOT_KEY_ID must match ^[A-Za-z0-9._-]{1,64}$")
 
+    bee_key = _get(env, "SCRAPINGBEE_API_KEY") or ""
+    if bee_key and not re.fullmatch(r"[\x21-\x7e]+", bee_key):
+        raise ConfigError("SCRAPINGBEE_API_KEY must be one line of printable characters")
+    bee_url = (_get(env, "SCRAPINGBEE_BASE_URL") or DEFAULT_SCRAPINGBEE_BASE_URL).rstrip("/")
+    if not re.match(r"^https?://", bee_url):
+        raise ConfigError("SCRAPINGBEE_BASE_URL must start with http:// or https://")
+
     return Settings(
         database_url=database_url,
         openrouter_api_key=api_key,
@@ -232,4 +258,9 @@ def load_settings(env: Mapping[str, str] = os.environ, *, require_llm: bool = Tr
         sitemap_max_pages=_int(env, "SITEMAP_MAX_PAGES", DEFAULT_SITEMAP_MAX_PAGES),
         extract_max_calls=_int(env, "EXTRACT_MAX_CALLS", DEFAULT_EXTRACT_MAX_CALLS),
         llm_max_cost_usd=_float(env, "LLM_MAX_COST_USD", DEFAULT_LLM_MAX_COST_USD),
+        scrapingbee_api_key=bee_key,
+        scrapingbee_base_url=bee_url,
+        scrapingbee_max_credits=_int(
+            env, "SCRAPINGBEE_MAX_CREDITS", DEFAULT_SCRAPINGBEE_MAX_CREDITS
+        ),
     )

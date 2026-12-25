@@ -145,8 +145,8 @@ def test_typed_rows_and_jsonb(pg_conn):
     run = fetch_one(
         pg_conn,
         PipelineRunRow,
-        "SELECT id, run_date, status, started_at, finished_at, stats, error FROM pipeline_runs"
-        " WHERE run_date = %s",
+        "SELECT id, run_date, status, started_at, finished_at, stats, error,"
+        " scrapingbee_credits FROM pipeline_runs WHERE run_date = %s",
         (date(2026, 12, 23),),
     )
     assert run is not None and run.stats == {"fetch": {"changed": 1}} and run.status == "running"

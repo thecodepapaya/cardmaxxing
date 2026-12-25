@@ -2,7 +2,7 @@
 
 The nightly CardMaxxing catalog pipeline. It fetches issuer and network documents, discovers the cards each issuer lists on its own site, extracts cited facts through OpenRouter, reconciles them by source tier, publishes them, merges lounge lists, and builds a signed catalog snapshot. The contract is [docs/specs/server-interfaces.md](../docs/specs/server-interfaces.md) section 4.
 
-Python 3.15, managed with [uv](https://docs.astral.sh/uv/). The Go API owns database migrations; the scraper refuses to run until `0007_unverified_senders` (and so every earlier migration) is recorded in `schema_migrations`.
+Python 3.15, managed with [uv](https://docs.astral.sh/uv/). The Go API owns database migrations; the scraper refuses to run until `0010_stepped_fetch` (and so every earlier migration) is recorded in `schema_migrations`.
 
 Fetch stores every raw document, PDF or HTML, exactly as served under the sha256 of its bytes, so citations always point at exact bytes. For HTML it also records the sha256 of the page's normalised main text in `sources.last_text_sha256` (migration `0002`); that hash alone decides whether the page counts as `new`, so navigation or timestamp noise does not trigger re-extraction. Noisy-but-unchanged bytes are still stored and recorded in `source_fetches`, while `sources.last_sha256` keeps naming the document the current facts came from. Tier 4 (community) pages are never stored: a stub holding the URL and the text hash stands in for them.
 
@@ -10,10 +10,20 @@ Fetch is polite and bounded (server-interfaces.md 4.4):
 
 - `robots.txt` is fetched once per host and night, and a longer `Crawl-delay` in it is honoured. Its rules are not enforced (`FETCH_OBEY_ROBOTS=false`, the default; the owner's decision, decisions.md D100): every source is requested whatever robots.txt says or when it cannot be read, `stats.fetch.robots_ignored` counts the requests it forbids, and a source an earlier night set `disallowed` is switched on again. With `FETCH_OBEY_ROBOTS=true` it is obeyed for our user agent and `*`: a disallowed URL is not requested and its source becomes inactive with `fetch_state = 'disallowed'`; a robots.txt that cannot be fetched holds that host back for the night; a 404 means allowed.
 - Budgets: `FETCH_HOST_DELAY_S` between two requests to one host, at most `FETCH_MAX_PER_HOST` requests to a host and `FETCH_MAX_REQUESTS` in all per night, and at most `FETCH_MAX_STORE_MB` of new documents. What does not fit stays due; banks' listing pages are taken first and pages known only from a sitemap last; within each group sources go by `priority`, then fewest failures, then oldest first, with every fourth place for the one due longest. At `DATABASE_MAX_MB` fetch and discover do nothing and the run is `partial`.
-- A 403, 429, time-out or connection error is not retried. After 3 failed nights in a row, whatever the failure, the source waits 7 days; after 6 it is `blocked` and inactive until the owner turns it on again (deploy/README.md). One user agent, no proxies.
+- A 403, 429, time-out or connection error is not retried. After 3 failed nights in a row, whatever the failure, the source waits 7 days; after 6 it is `blocked` and inactive until the owner turns it on again (deploy/README.md). One user agent.
 - A redirect is followed only on the source's own host or the issuer's `domains`, never to a private address or an unusual port. A page may be 5 MB and a PDF 20 MB.
 - A page with under 200 characters of text is a script shell: `fetch_state = 'needs_render'`, never sent to the model.
 - HTML whose normalised text did not change is not stored again; PDFs are unchanged only when their bytes are.
+
+## Stepped fetch
+
+With `SCRAPINGBEE_API_KEY`, a bank's page our own request does not bring is asked for through ScrapingBee, first without JavaScript (1 credit), then with it (5), and only then recorded as not fetched (`fetch/scrapingbee.py`; server-interfaces.md 4.4, "Stepped fetch"; decisions.md D110, P64). Without a key nothing changes.
+
+- A 404 or 410 never goes further. A script shell goes straight to the JavaScript step. A PDF never does.
+- No cap on credits unless `SCRAPINGBEE_MAX_CREDITS` is set. When the account has none left, the rest of the run goes on without it.
+- A page read this way is fetched at most once a week, with the free direct request first and then the step that last worked.
+- Tests use a fake account (`tests/fetch/test_stepped_fetch.py`). Never point a test at the real one: it spends credits.
+- `uv run scraper fetch --retry-failed` asks once, now, for every page that is `blocked`, `needs_render` or failing. `--dry-run` only lists them. Run it after installing a key.
 
 ## Sitemaps
 
@@ -68,6 +78,7 @@ A benefit rule must say what the cardholder gets: a rate, a number of uses, or a
 uv sync
 uv run scraper run                # all stages for tonight (alias: nightly)
 uv run scraper fetch              # one stage: fetch | discover | extract | reconcile | publish | lounges | snapshot
+uv run scraper fetch --retry-failed --dry-run   # pages whose last fetch failed; drop --dry-run to ask for them now
 uv run scraper requeue --source 12 --source 31 --dry-run   # which documents; drop --dry-run to do it
 uv run scraper rollback --to 3 --reason "bad lounge list"
 uv run scraper keygen --key-id prod-2027-01
@@ -105,6 +116,9 @@ The rules are in server-interfaces.md 4.4.
 | `FETCH_HOST_DELAY_S` | seconds between two requests to one host | `5` |
 | `FETCH_OBEY_ROBOTS` | `true` enforces the sites' robots.txt rules; `false` requests every source regardless (D100) | `false` |
 | `FETCH_MAX_STORE_MB` | MB of new documents stored a night, counted before compression | `100` |
+| `SCRAPINGBEE_API_KEY` (or `_FILE`) | the paid fetch steps | none: they are skipped |
+| `SCRAPINGBEE_BASE_URL` | | `https://app.scrapingbee.com/api/v1` |
+| `SCRAPINGBEE_MAX_CREDITS` | credits a night at most; `0` is no cap | `0` |
 | `DATABASE_MAX_MB` | database size at which fetch and discover add nothing more | `800` |
 | `DISCOVER_MAX_CALLS` | model calls a night for listing pages | `30` |
 | `DISCOVER_MAX_SOURCES_PER_PRODUCT` | sources discover may add for one card | `6` |

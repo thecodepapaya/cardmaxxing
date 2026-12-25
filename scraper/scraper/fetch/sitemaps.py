@@ -26,8 +26,9 @@ from xml.parsers import expat
 
 from scraper.core.cardpaths import SiteRules, card_pages, https, on_site, url_key
 
-from .http import BudgetReached, FetchError, HostHeld, PoliteFetcher
+from .http import BudgetReached, FetchError, HostHeld, HttpResponse, PoliteFetcher
 from .robots import RobotsCache
+from .scrapingbee import PLAIN, ScrapingBee
 
 log = logging.getLogger("scraper.fetch")
 
@@ -42,6 +43,8 @@ MAX_WALK_BYTES = 48 * 1024 * 1024
 MAX_URLS = 200_000
 # More new card pages than any bank has cards: a rule went wrong, or the file is junk.
 MAX_CARD_PAGES = 400
+# Files of one walk a refusing site may cost a credit for (never with JavaScript).
+MAX_PAID_FILES = 5
 USUAL_PATHS = ("/sitemap.xml", "/sitemap_index.xml", "/sitemap-index.xml")
 
 _NAMESPACE_SEP = "\x1f"
@@ -176,13 +179,15 @@ def walk(
     hosts: list[str],
     rules: SiteRules,
     may_ask: Callable[[], bool],
+    bee: ScrapingBee | None = None,
 ) -> Walk:
     """Read `website`'s sitemap: the files `rules` name, or those robots.txt names, else
     the usual addresses; an index leads to its children, the likeliest first.
 
     Raises _CutShort when `may_ask` says no before the walk is done, BudgetReached, and
     HostHeld when the host was left alone before the walk began. Everything the site
-    itself gets wrong is in ``Walk.result``."""
+    itself gets wrong is in ``Walk.result``. With `bee`, up to MAX_PAID_FILES files the
+    site refuses us are read through ScrapingBee."""
     out = Walk()
     site = "{0.scheme}://{0.netloc}".format(urlsplit(website))
     secure = site.startswith("https:")
@@ -196,7 +201,26 @@ def walk(
             return None
         return https(url) if secure else url
 
-    named = rules.sitemaps or robots.sitemaps(site)
+    paid = 0
+
+    def ask(url: str) -> HttpResponse:
+        nonlocal paid
+        try:
+            return fetcher.get(url, hosts=hosts, retry=False, cut_at=MAX_FILE_BYTES + 1)
+        except (HostHeld, FetchError) as exc:
+            if isinstance(exc, FetchError) and not exc.escalate:
+                raise
+            if bee is None or paid >= MAX_PAID_FILES or not bee.affords(PLAIN):
+                raise
+            paid += 1
+            return bee.get(PLAIN, url, hosts)
+
+    try:
+        named = rules.sitemaps or robots.sitemaps(site)
+    except HostHeld:
+        if bee is None or not bee.affords(PLAIN):
+            raise
+        named = []
     start = [u for n in named if (u := ours(n.strip(), site + "/"))]
     queue: list[tuple[int, int, int, str]] = []  # (-score, order, depth, url)
     seen: set[str] = set()
@@ -235,7 +259,7 @@ def walk(
             raise _CutShort
         out.files += 1
         try:
-            resp = fetcher.get(url, hosts=hosts, retry=False, cut_at=MAX_FILE_BYTES + 1)
+            resp = ask(url)
             size += len(resp.body)
             sitemap = parse_sitemap(resp.body)
         except (FetchError, SitemapError) as exc:
@@ -302,6 +326,7 @@ def walk_sitemaps(
     now: datetime,
     max_requests: int,
     out_of_time: Callable[[], bool],
+    bee: ScrapingBee | None = None,
 ) -> SitemapCounts:
     """Walk the sitemaps of `issuers` with at most `max_requests` requests in all, one
     transaction per issuer and none open while the network works. What does not fit
@@ -326,6 +351,7 @@ def walk_sitemaps(
                 hosts=issuer["domains"],
                 rules=SiteRules.of(issuer["rules"]),
                 may_ask=may_ask,
+                bee=bee,
             )
         except _CutShort, BudgetReached, HostHeld:
             counts.left += 1  # a held host was not asked: another night

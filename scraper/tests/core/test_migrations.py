@@ -1,4 +1,5 @@
-"""0006_discovery, 0007_unverified_senders and 0008_sitemaps (server-interfaces.md section 6).
+"""0006_discovery, 0007_unverified_senders, 0008_sitemaps and
+0010_stepped_fetch (server-interfaces.md section 6).
 
 Two kinds of test: the migrations applied to a database that already holds the
 seeds of the previous release (what production looks like when they run), and
@@ -34,7 +35,9 @@ from scraper.core.models import (
 from tests.conftest import MIGRATIONS_DIR, REPO_ROOT
 
 SEEDS_DIR = REPO_ROOT / "db" / "seeds"
-NEW_MIGRATIONS = ("0006_discovery", "0007_unverified_senders", "0008_sitemaps")
+NEW_MIGRATIONS = (
+    "0006_discovery", "0007_unverified_senders", "0008_sitemaps", "0010_stepped_fetch",
+)  # fmt: skip
 # Seed files of the release before these migrations; 0310 and later need them.
 FIRST_NEW_SEED = "0310"
 
@@ -214,7 +217,7 @@ CARD = (
 
 
 def test_required_migration_is_the_newest(pg_conn):
-    assert REQUIRED_MIGRATION == "0008_sitemaps"
+    assert REQUIRED_MIGRATION == "0010_stepped_fetch"
     assert sorted(p.stem for p in MIGRATIONS_DIR.glob("*.sql"))[-1] == REQUIRED_MIGRATION
     require_schema(pg_conn, REQUIRED_MIGRATION)
 
@@ -576,7 +579,7 @@ def test_fetch_stage_result_adds_the_politeness_counts():
         "disallowed", "backed_off", "blocked", "needs_render", "requests", "budget_reached",
         "stored_bytes", "robots_unreadable", "partial_reason", "robots_ignored",
         "sitemaps_walked", "sitemaps_failed", "sitemaps_left", "sitemap_pages_added",
-        "sitemap_pages_left",
+        "sitemap_pages_left", "scrapingbee",
     ]  # fmt: skip
     assert summarise_result(result) == {
         "changed": 0, "unchanged": 1, "errors": 0, "skipped": 2, "signals": 0,
@@ -584,7 +587,7 @@ def test_fetch_stage_result_adds_the_politeness_counts():
         "budget_reached": "FETCH_MAX_PER_HOST", "stored_bytes": 0, "robots_unreadable": None,
         "partial_reason": None, "robots_ignored": 0,
         "sitemaps_walked": 0, "sitemaps_failed": 0, "sitemaps_left": 0, "sitemap_pages_added": 0,
-        "sitemap_pages_left": 0,
+        "sitemap_pages_left": 0, "scrapingbee": None,
     }  # fmt: skip
     plain = FetchStageResult(changed=[], unchanged=0, errors=0, skipped=0, signals=0)
     assert plain.budget_reached is None and plain.requests == 0

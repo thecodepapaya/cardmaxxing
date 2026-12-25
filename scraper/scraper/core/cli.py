@@ -7,6 +7,9 @@ Commands (server-interfaces.md 4.3):
                        run record
   fetch | discover | extract | reconcile | publish | lounges | snapshot
                        one stage against tonight's run record
+  fetch --retry-failed [--dry-run]
+                       ask once, now, for every page whose last fetch failed,
+                       through ScrapingBee when the direct request fails again
   rollback --to N --reason TEXT
                        re-issue snapshot N as a new, higher version
   requeue --source ID [--source ID ...] [--dry-run]
@@ -54,7 +57,7 @@ from scraper.core.keys import generate_key_pair, load_signing_key
 from scraper.core.llm import stated_spend
 from scraper.core.log import configure_logging, get_logger
 from scraper.core.models import Run, summarise_result
-from scraper.core.runs import finish_run, night_of, start_run
+from scraper.core.runs import finish_run, lock_pipeline, night_of, start_run
 
 log = get_logger(__name__)
 
@@ -73,6 +76,8 @@ HTTP_TIMEOUT_S = 60.0
 EXIT_PARTIAL = 3
 # StageContext.extras key: what discover's model calls cost tonight, in US dollars.
 DISCOVER_COST = "discover_cost_usd"
+# StageContext.extras key: fetch asks only for the sources whose last fetch failed.
+RETRY_FAILED = "retry_failed"
 
 
 @dataclass
@@ -106,10 +111,13 @@ def _stage_module(name: str) -> Any:
 
 def _run_fetch(ctx: StageContext) -> Any:
     mod = _stage_module("fetch")
-    with httpx.Client(
-        headers={"User-Agent": ctx.settings.user_agent},
-        timeout=HTTP_TIMEOUT_S,
-    ) as http:
+    with (
+        httpx.Client(
+            headers={"User-Agent": ctx.settings.user_agent},
+            timeout=HTTP_TIMEOUT_S,
+        ) as http,
+        httpx.Client() as scrapingbee,  # its own, so no bank's cookie can reach it
+    ):
         return mod.fetch_sources(
             ctx.conn,
             ctx.run,
@@ -117,6 +125,8 @@ def _run_fetch(ctx: StageContext) -> Any:
             now=ctx.now,
             settings=ctx.settings,
             deadline=ctx.deadline("fetch"),
+            scrapingbee=scrapingbee,
+            retry_failed=bool(ctx.extras.get(RETRY_FAILED)),
         )
 
 
@@ -220,6 +230,7 @@ def run_stages(
     *,
     now: datetime,
     stages: Mapping[str, StageRunner] = DEFAULT_STAGES,
+    extras: Mapping[str, Any] | None = None,
 ) -> tuple[Run, dict[str, Any], str | None]:
     """Run `names` in order inside tonight's run record.
 
@@ -232,6 +243,7 @@ def run_stages(
     """
     run = start_run(conn, night_of(now))
     ctx = StageContext(conn=conn, run=run, settings=settings, now=now, names=tuple(names))
+    ctx.extras.update(extras or {})
     stats: dict[str, Any] = {}
     partial: list[str] = []
     log.info(
@@ -284,7 +296,15 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("run", aliases=["nightly"], help="run every stage in order for tonight")
     for name in PIPELINE:
-        sub.add_parser(name, help=f"run only the {name} stage against tonight's run")
+        stage = sub.add_parser(name, help=f"run only the {name} stage against tonight's run")
+        if name == "fetch":
+            stage.add_argument(
+                "--retry-failed", action="store_true",
+                help="ask once, now, for every page whose last fetch failed, blocked ones too",
+            )  # fmt: skip
+            stage.add_argument(
+                "--dry-run", action="store_true", help="with --retry-failed: only list the pages"
+            )
     rb = sub.add_parser("rollback", help="re-issue an older snapshot as a new version")
     rb.add_argument("--to", dest="to_version", type=int, required=True, metavar="N")
     rb.add_argument("--reason", required=True, metavar="TEXT")
@@ -365,9 +385,26 @@ def main(
         if command == "requeue":
             return _requeue(conn, args.sources, args.dry_run, out)
 
+        retry_failed = getattr(args, "retry_failed", False)
+        if command == "fetch" and args.dry_run:
+            if not retry_failed:
+                print("scraper: --dry-run needs --retry-failed", file=sys.stderr)
+                return 2
+            print(json.dumps(_stage_module("fetch").failed_sources(conn), indent=2), file=out)
+            return 0
+
+        if not lock_pipeline(conn):
+            log.error("run.locked")
+            print("scraper: another scraper run is going; nothing was done", file=sys.stderr)
+            return 1
         try:
             run, stats, partial = run_stages(
-                conn, settings, names, now=clock(), stages=stages or DEFAULT_STAGES
+                conn,
+                settings,
+                names,
+                now=clock(),
+                stages=stages or DEFAULT_STAGES,
+                extras={RETRY_FAILED: retry_failed},
             )
         except StageFailed:
             return 1

@@ -140,6 +140,14 @@ func TestMigrateAppliesInOrderOnceAndRecords(t *testing.T) {
 	if n := countRows(t, pool, "a"); n != 3 {
 		t.Errorf("rows = %d, want 3", n)
 	}
+	// So is one whose number is below the newest applied: two branches may land out of order.
+	writeFiles(t, migs, map[string]string{"0009_late.sql": "CREATE TABLE late (x int);"})
+	if err := Migrate(ctx, pool, migs, seeds, nil); err != nil {
+		t.Fatalf("fourth Migrate: %v", err)
+	}
+	if !tableExists(t, pool, "late") {
+		t.Error("migration 0009 was passed over because 0010 and 0011 are applied")
+	}
 	var seedRows int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM schema_migrations WHERE name LIKE 'seed:%'`).Scan(&seedRows); err != nil {
 		t.Fatal(err)

@@ -28,7 +28,7 @@ To run the backend on your own machine for the emulator, use the separate dev st
 | `compose.yaml` (repo root) | Entry point; includes `deploy/docker-compose.yml` with `deploy/.env` |
 | `deploy/docker-compose.yml` | The production stack |
 | `deploy/.env.example` → `deploy/.env` | Non-secret settings: hostnames, NPM network, key id, limits. It holds no secrets. |
-| `deploy/secrets/` | One file per secret: `postgres_password`, `app_token`, `openrouter_api_key`, `review_password`, `snapshot_signing_key`. Created by `init-secrets.sh`. Gitignored. |
+| `deploy/secrets/` | One file per secret: `postgres_password`, `app_token`, `openrouter_api_key`, `review_password`, `snapshot_signing_key`, created by `init-secrets.sh`; and, optional and put there by you, `scrapingbee_api_key`. Gitignored. |
 | `deploy/api.Dockerfile`, `deploy/scraper.Dockerfile` | Images. The build context is the repo root, filtered by the root `.dockerignore` allowlist. |
 | `deploy/bundle.Dockerfile` | The `deploy` image: `compose.yaml`, `Makefile` and `deploy/` of one commit, which `deploy.sh` unpacks on the VM. Its own allowlist is next to it. |
 | `deploy/scripts/` | `bootstrap-vm.sh`, `init-secrets.sh`, `deploy.sh` (switch images, roll back on failure), `nightly.sh`, `backup.sh`, `restore.sh`, `status.sh`, `gen-signing-key.sh`, `smoke.sh` and `smoke-deploy.sh` (local only) |
@@ -247,6 +247,7 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
   | `FETCH_MAX_PER_HOST` | 60 | requests a night to one host |
   | `FETCH_HOST_DELAY_S` | 5 | seconds between two requests to one host |
   | `FETCH_OBEY_ROBOTS` | false | `true` enforces the sites' `robots.txt` rules; `false` requests every source regardless (below) |
+  | `SCRAPINGBEE_MAX_CREDITS` | 0 | ScrapingBee credits a night; 0 is no cap (below) |
   | `FETCH_MAX_STORE_MB` | 100 | MB of new documents stored a night, counted as downloaded (the database compresses them) |
   | `DATABASE_MAX_MB` | 800 | size of the whole database at which fetch and discover add nothing more |
   | `DISCOVER_MAX_CALLS` | 30 | model calls a night for listing pages |
@@ -259,9 +260,23 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
 
   - Time: whatever the budgets allow, the stages stop in time to publish inside `NIGHTLY_TIMEOUT`, so raising a budget or meeting a long backlog never costs a snapshot. A `deploy/.env` made before 2026-12-25 says `NIGHTLY_TIMEOUT=3h` with a 4-hour systemd unit; that is safe, only slower to catch up. **To set on the VM, when convenient:** first run `deploy/scripts/bootstrap-vm.sh`, which installs the 6h30 unit, then set `NIGHTLY_TIMEOUT=5h`. Never 5h with the old unit: systemd would kill the job before its backup.
   - Cost: `LLM_MAX_COST_USD` is a placeholder until real nights have been read. A reply that states no cost counts at a high estimate (`estimated_cost_usd`, log line `llm.cost_missing`), so the cap still ends the night. What a night used is in `pipeline_runs.stats` (`discover.model_usage`, `extract.model_usage`) and on the review page under Runs.
-  - Politeness: one user agent, the budgets above, no retry of a refusal. A source that failed 6 nights in a row, whatever the reason (a dead link too), is set `blocked` and stays off until you turn it on (below). The scraper reads each site's `robots.txt` first and honours a longer `Crawl-delay`, but does not enforce its rules unless `FETCH_OBEY_ROBOTS=true` ("robots.txt is not enforced", below); then a disallowed source is set `disallowed` and inactive, and a site whose `robots.txt` cannot be read is left alone that night. Do not lower `FETCH_HOST_DELAY_S` for real sites.
+  - Politeness: one user agent, the budgets above, no retry of a refusal by our own requests. A source that failed 6 nights in a row, whatever the reason (a dead link too), is set `blocked` and stays off until you turn it on (below). The scraper reads each site's `robots.txt` first and honours a longer `Crawl-delay`, but does not enforce its rules unless `FETCH_OBEY_ROBOTS=true` ("robots.txt is not enforced", below); then a disallowed source is set `disallowed` and inactive, and a site whose `robots.txt` cannot be read is left alone that night. Do not lower `FETCH_HOST_DELAY_S` for real sites.
   - Sitemaps (P47): each bank's sitemap is read about once a week, without the model, and the card pages it names a few a night, so the first two to three weeks find new cards every night. Those cards say "found in the bank's sitemap" on `/discovered`; many are old cards the bank no longer sells, so the bank's confirm button leaves them out and each is confirmed on its own row. Their pages are large (0.5 to 2 MB each before the database compresses them), so watch the database size against `DATABASE_MAX_MB`. How each walk went: `SELECT issuer_id, result, card_pages, walked_at FROM issuer_sitemaps ORDER BY 1`.
   - The first nights: about 97 listing pages are due at once (18 of them on sites that refuse the scraper: errors, which do not make a run `partial`) and discover makes 30 model calls a night (a long page takes several), so the first nights end `partial` until every bank's page has been read. Cards found wait on the review page under **Cards** (`/discovered`); senders phones asked a template for wait under **Senders** (`/senders`). Nothing found reaches a snapshot before you confirm it there. **Banks** (`/banks`) shows which listing pages answer, refuse or were not read yet.
+- **ScrapingBee** (optional; decisions.md D110). A bank's page that refuses the scraper is asked for through ScrapingBee: 1 credit, or 5 with JavaScript. Without a key this is simply off. To install the key, on the VM in `/opt/cardmaxxing`:
+
+  ```sh
+  (umask 077; read -rs KEY; printf '%s\n' "$KEY" > deploy/secrets/scrapingbee_api_key)   # paste the key, Enter
+  make secrets      # gives the file the mode and group of the other secrets (0640) and fills in SCRAPINGBEE_KEY_FILE
+  docker compose --profile jobs run --rm scraper fetch --retry-failed --dry-run   # the pages it will ask for
+  docker compose --profile jobs run --rm scraper fetch --retry-failed             # once, now
+  ```
+
+  - `make secrets` is needed: the scraper is not root in its container and cannot read a file of mode 600.
+  - The last command gives every `blocked`, script-only or failing page one try, whatever its hold. Without it a page on hold waits up to 7 days and a `blocked` one for ever. It refuses to start while another scraper run is going, and a nightly run that starts while it is going fails for that night, so keep clear of the nightly hour. What it read is used by the next nightly run.
+  - **Credits.** No cap: `SCRAPINGBEE_MAX_CREDITS=0` in `deploy/.env`. A number there caps one night. When the account is empty the scraper goes on without it. A page is bought at most once a week. What to expect: at most 6 credits a page, about 150 for one try of every listing page known to fail; but from the next nights on also up to 8 sitemap pages a night for each refusing bank, up to 480 credits a night in all. To keep a trial account from going on those, set `SCRAPINGBEE_MAX_CREDITS` after the first pass.
+  - `/runs` shows requests, credits, pages read and credits left; `/banks` marks a listing page that is read "through ScrapingBee".
+  - New key: replace the file, then `make secrets`. Stop using it: delete the file, then `make secrets`.
 - **When the database is full.** Stored documents are never deleted, so the database only grows. At `DATABASE_MAX_MB` the run ends `partial` with that name in `pipeline_runs.error`; extract, publish and snapshot still work on what is there. Look first: `df -h /`, and `docker compose exec db psql -U app -d catalog -c "SELECT pg_size_pretty(pg_database_size(current_database()))"`. Then raise `DATABASE_MAX_MB` in `deploy/.env` (no restart needed). Leave room for the dumps: documents hardly compress, so one dump is about as large as the database, and with `BACKUP_MAX_MB` (1024) below two dumps' worth only the newest is kept. If the disk is short, turn off sources you do not need instead (`UPDATE sources SET active = false WHERE id = ...`).
 - **Turn a source on again.** An applied seed file never runs twice, so do it in the database, after opening the page yourself. The failure count starts from zero again. A `disallowed` source needs nothing: the scraper turns it on itself unless `FETCH_OBEY_ROBOTS=true`, and with that setting it goes off again the same night.
 
@@ -335,6 +350,7 @@ Each secret is a file in `deploy/secrets/`. Services read their secrets at start
 | Secret | Procedure |
 |---|---|
 | `review_password` | Replace the file, recreate `api` ([Review page login](#review-page-login)). |
+| `scrapingbee_api_key` | Make a new key in the ScrapingBee dashboard, replace the file, run `make secrets`. The next scraper run reads it. |
 | `openrouter_api_key` | Create the new key at OpenRouter. `make secrets` asks for it only when the file is missing, so: `rm deploy/secrets/openrouter_api_key && make secrets && docker compose up -d --force-recreate api`. Then revoke the old key. If the file was a placeholder, run `deploy/scripts/bootstrap-vm.sh` afterwards: it turns on the nightly timer once the key is a real one (`sk-or-...`). |
 | `app_token` | Built into the app (`ccAppToken`), and the API accepts one token. Build and install the app with the new token, then replace the file and recreate `api`. In between, only template generation from an old app fails (401); catalog and template sync need no token. |
 | `postgres_password` | 1. `docker compose exec db psql -U app -d postgres -c '\password app'` (asks for the new password twice; it stays out of shell history). 2. Write the same value to the file. 3. Recreate `api`. `POSTGRES_PASSWORD_FILE` only matters on the first initialisation, so `make secrets` refuses to invent a password while the database volume exists. |

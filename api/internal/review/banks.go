@@ -33,11 +33,19 @@ var pageStateLabels = map[string]string{pageRead: "read", pageUnread: "fetched, 
 type listingPage struct {
 	URL         string
 	State       string
+	Step        string     // the fetch step that last read it (sources.fetch_step)
 	LastFetched *time.Time // the last time it answered
 	Error       *string    // of the latest failed fetch, while it fails
 }
 
-func (p listingPage) Label() string { return pageStateLabels[p.State] }
+// Label is the page's state in words, and whether its site only answers ScrapingBee.
+func (p listingPage) Label() string {
+	label := pageStateLabels[p.State]
+	if (p.State == pageRead || p.State == pageUnread) && strings.HasPrefix(p.Step, "scrapingbee") {
+		label += ", through ScrapingBee"
+	}
+	return label
+}
 
 func listingState(active bool, fetchState string, fetched *time.Time, failures int, read bool) string {
 	switch {
@@ -340,7 +348,7 @@ ORDER BY i.name, i.id`)
 
 func (s *server) bankPages(ctx context.Context, banks map[string]*bankRow) error {
 	rows, err := s.db.Query(ctx, `
-SELECT s.issuer_id, s.url, s.active, s.fetch_state, s.last_fetched_at, s.consecutive_errors,
+SELECT s.issuer_id, s.url, s.active, s.fetch_state, s.fetch_step, s.last_fetched_at, s.consecutive_errors,
        s.discovered_text_sha256 IS NOT NULL, e.error
 FROM sources s
 LEFT JOIN LATERAL (SELECT f.error FROM source_fetches f WHERE f.source_id = s.id AND f.outcome = 'error'
@@ -355,7 +363,7 @@ WHERE s.role = 'index' ORDER BY s.url`)
 		var issuer, fetchState string
 		var active, read bool
 		var failures int
-		if err := rows.Scan(&issuer, &p.URL, &active, &fetchState, &p.LastFetched, &failures, &read, &p.Error); err != nil {
+		if err := rows.Scan(&issuer, &p.URL, &active, &fetchState, &p.Step, &p.LastFetched, &failures, &read, &p.Error); err != nil {
 			return err
 		}
 		p.State = listingState(active, fetchState, p.LastFetched, failures, read)

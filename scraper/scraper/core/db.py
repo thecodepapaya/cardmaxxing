@@ -40,7 +40,7 @@ __all__ = [
 # The newest migration the scraper's queries rely on. The CLI passes it to
 # require_schema before any stage runs; raise it with every migration the
 # scraper needs (server-interfaces.md section 6).
-REQUIRED_MIGRATION = "0008_sitemaps"
+REQUIRED_MIGRATION = "0010_stepped_fetch"
 
 MB = 1024 * 1024
 

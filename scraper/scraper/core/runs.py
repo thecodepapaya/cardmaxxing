@@ -23,6 +23,18 @@ def night_of(now: datetime | None = None) -> date:
     return now.astimezone(INDIA).date()
 
 
+def lock_pipeline(conn: psycopg.Connection) -> bool:
+    """Take the one lock every command that runs stages holds until its connection
+    closes; False when another holds it. Two at once would ask, and pay, for the same
+    pages twice."""
+    got = conn.execute(
+        "SELECT pg_try_advisory_lock(hashtext('scraper_pipeline')) AS got"
+    ).fetchone()
+    end_read(conn)
+    assert got is not None
+    return bool(_get(got, "got", 0))
+
+
 def start_run(conn: psycopg.Connection, run_date: date) -> Run:
     """Upsert the pipeline_runs row for the night and mark it running.
 
@@ -73,7 +85,8 @@ def get_run_row(conn: psycopg.Connection, run: Run) -> PipelineRunRow | None:
     row = fetch_one(
         conn,
         PipelineRunRow,
-        "SELECT id, run_date, status, started_at, finished_at, stats, error"
+        "SELECT id, run_date, status, started_at, finished_at, stats, error,"
+        " scrapingbee_credits"
         " FROM pipeline_runs WHERE id = %s",
         (run.id,),
     )

@@ -17,7 +17,7 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 **Last verified, 2026-12-25:**
 
 - App: 3,116 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 853 screenshots.
-- Server side: scraper 2,035 tests, end-to-end 64 of 64, contract checker 739 with a database (715 without), Compose smoke 115, deploy smoke 87.
+- Server side: scraper 2,106 tests, end-to-end 64 of 64, contract checker 776 with a database (751 without), Compose smoke 118, deploy smoke 87.
 - Generic SMS fixture matrix: 1,037 cases (`python3 tools/sms-fixture-gen/gen.py --check`).
 
 **Not verified:** anything on a physical phone; the 12 instrumented emulator tests (not re-run since the UI rewrite); TalkBack and haptics; templates and the structural extractor against a real inbox.
@@ -28,7 +28,7 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 - The review page needs no hostname of its own (D103): with `REVIEW_PUBLIC_PATH=/review` in the VM's `deploy/.env` it is at https://cardmaxxing.thecodepapaya.dev/review/ (user `owner`, password in `deploy/secrets/review_password`). Confirm discovered banks and cards on `/discovered` and senders on `/senders` there; until then nothing new reaches "Add a card".
 - Back up the release key (`app/keystore/`, `app/key.properties`); GitHub secrets cannot be read back.
 - Confirm P34 to P48 (built, not confirmed).
-- 18 of the 97 issuer-registry listing pages (9 banks) refuse the scraper. All 97 are active since seed `0314` (not deployed yet), but these give no card, and most go `blocked` and inactive after 6 failed nights (about 3 weeks), unless there is another way to fetch them (P46; list: [db/seeds/GAPS.md](db/seeds/GAPS.md#issuer-registry)).
+- 18 of the 97 issuer-registry listing pages (9 banks) refuse the scraper. All 97 are active since seed `0314` (not deployed yet), but these give no card, and most go `blocked` and inactive after 6 failed nights (about 3 weeks), unless the ScrapingBee key is installed on the VM and `scraper fetch --retry-failed` run once (D110; deploy/README.md "ScrapingBee"; P46; list: [db/seeds/GAPS.md](db/seeds/GAPS.md#issuer-registry)).
 - Open questions and unconfirmed proposals: decisions.md.
 
 The UI follows [docs/specs/ui-design.md](docs/specs/ui-design.md); change the spec first. The launcher icon is Slant Meter (D79): vector layers in `app/app/src/main/res/drawable/ic_launcher_*.xml`, adaptive icons in `res/mipmap-anydpi/`; `ic_brand_mark.xml` is the bars alone as an asset (in the app, `BrandMark` draws the same bars from theme tokens; the slant motif is the UI signature, D84). Sources and the other concepts are in `design/icon-options/`.
@@ -56,6 +56,7 @@ The UI follows [docs/specs/ui-design.md](docs/specs/ui-design.md); change the sp
 - `scraper/scraper/publish/released.py` states what the released app accepts as a snapshot (P39). Never edit it to make a build pass: installed phones do not change.
 - Lint: `cd scraper && uv run ruff check . && uv run ruff format --check .`
 - Fetch does not enforce sites' `robots.txt` rules (owner's decision D100; `FETCH_OBEY_ROBOTS=false` is the default, `true` restores obeying). It still reads `robots.txt` for the Crawl-delay, and budgets, host delay and back-off are unchanged.
+- Stepped fetch (D110, P64): a bank's page that refuses us is asked for through ScrapingBee, 1 credit, then 5 with JavaScript (`fetch/scrapingbee.py`). Only with `SCRAPINGBEE_API_KEY(_FILE)`; no credit cap unless `SCRAPINGBEE_MAX_CREDITS` is set. `uv run scraper fetch --retry-failed [--dry-run]` asks once for every blocked, script-only or failing page. Tests never call the real service.
 - The bundled data pack: `uv run scraper pack-bundle` rewrites `data/pack/manifest.json` after any change in `data/pack/`, `--check` proves it is current, `pack-refresh --api URL --keys SPEC` takes the catalog and templates from the live pack (once there is one). No database, no key ([data/README.md](data/README.md)).
 - Extract chosen documents again: `uv run scraper requeue --source ID [--source ID ...] [--dry-run]` (needs only `DATABASE_URL`; the next run pays for them; scraper/README.md).
 - Test: `make scraper-test`. One test: `cd scraper && uv run pytest tests/fetch/test_stage.py -k <name>`.
@@ -94,7 +95,7 @@ Gradle uses the tools installed on the machine (D89); the versions are an agent'
 - Load into a database: `DATABASE_URL=... db/seeds/load.sh` (add `--migrate` for an empty database).
 - The issuer registry (`db/seeds/issuers/registry.json`, checked against the regulator's table by `build.py --check`) holds banks and their listing pages, never cards; `sitemaps.json` beside it holds what one bank's sitemap files differently (P47): [db/seeds/issuers/README.md](db/seeds/issuers/README.md).
 - Senders from the operators' header list (`db/seeds/senders/`, seed `0313_header_list_senders.sql`, D102): `aliases.json` is hand-edited (issuer to the list's entity name, exact; `not_the_issuers` leaves out a header a bank holds for another company), `issuer_headers.json` is derived; the seed only inserts and never changes a row that exists. [db/seeds/senders/README.md](db/seeds/senders/README.md).
-- Next free numbers: migration `0009`, seed `0316`.
+- Next free numbers: migration `0011` (`0009` belongs to work in flight), seed `0316`.
 
 ### Cross-component checks
 

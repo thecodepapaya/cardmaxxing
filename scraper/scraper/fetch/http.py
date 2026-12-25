@@ -1,5 +1,6 @@
 """HTTP fetching: one user agent, a gap between requests to a host, request
-budgets, and no way round a refusal (server-interfaces.md 4.4, fetch).
+budgets, and no way round a refusal of its own (server-interfaces.md 4.4, fetch; what
+a refusal leads to is the stepped fetch, scrapingbee.py).
 
 What this layer never does: retry a 403, a 429, a time-out or a connection
 error; change the user agent; use a proxy; follow a redirect without checking
@@ -40,6 +41,8 @@ RETRY_STATUS = {500, 502, 503, 504}
 REDIRECT_STATUS = {301, 302, 303, 307, 308}
 # The site said no, or said slow down. Never retried; counted towards back-off.
 REFUSAL_STATUS = {403, 429}
+# Statuses that keep us out of a page that may well exist.
+BLOCKED_STATUS = REFUSAL_STATUS | {401, 407}
 # Refusals, time-outs and connection errors in a row from one host before the
 # host is left alone for the rest of the night. A 429 does it at once.
 HOST_HOLD_AFTER = 3
@@ -61,14 +64,28 @@ class FetchError(Exception):
 
     `refusal` is True for a 403, a 429, a time-out or a connection error: the
     outcomes that are not asked again in the same night.
+
+    `escalate` is True when another way of asking may still bring the page (the
+    stepped fetch): by default a refusal, a 401, a 407 or a server fault. A page that
+    is gone, too large or of the wrong kind is so however it is asked for.
     """
 
     def __init__(
-        self, message: str, http_status: int | None = None, *, refusal: bool = False
+        self,
+        message: str,
+        http_status: int | None = None,
+        *,
+        refusal: bool = False,
+        escalate: bool | None = None,
     ) -> None:
         super().__init__(message)
         self.http_status = http_status
         self.refusal = refusal
+        if escalate is None:
+            escalate = refusal or (
+                http_status is not None and (http_status in BLOCKED_STATUS or http_status >= 500)
+            )
+        self.escalate = escalate
 
 
 class Disallowed(FetchError):
@@ -148,7 +165,7 @@ def check_redirect(url: str, first_url: str, hosts: Collection[str]) -> None:
     target, first = _host_port(url), _host_port(first_url)
     own = target == first or (target[0] == first[0] and target[1] is None)
     if not own and (target[1] is not None or target[0] not in {_bare(h) for h in hosts}):
-        raise FetchError(f"redirect to another site refused: {host_of(url)[:200]}")
+        raise FetchError(f"redirect to another site refused: {host_of(url)[:200]}", escalate=True)
     host = urlsplit(url).hostname or ""
     if host == (urlsplit(first_url).hostname or ""):
         return
@@ -167,6 +184,46 @@ class HttpResponse:
     content_type: str
     final_url: str
     location: str | None = None  # set on a redirect answer only
+
+
+def retry_after(resp: httpx.Response) -> float | None:
+    """Seconds the answer asks us to wait, at most a minute; None when it says nothing."""
+    value = resp.headers.get("Retry-After")
+    if not value:
+        return None
+    try:
+        return min(max(float(value), 0.0), 60.0)
+    except ValueError:
+        try:
+            when = parsedate_to_datetime(value)
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=UTC)
+            return min(max((when - datetime.now(UTC)).total_seconds(), 0.0), 60.0)
+        except TypeError, ValueError:
+            return None
+
+
+def read_body(
+    resp: httpx.Response, *, clock: Callable[[], float], cut_at: int | None = None
+) -> bytes:
+    """The whole body, or its first `cut_at` bytes; FetchError when it is larger
+    than its kind may be or takes too long."""
+    body = bytearray()
+    started = clock()
+    named_pdf = "application/pdf" in resp.headers.get("content-type", "").lower()
+    for chunk in resp.iter_bytes():
+        body += chunk
+        if cut_at is not None and len(body) >= cut_at:
+            return bytes(body[:cut_at])
+        pdf = named_pdf or body[:1024].lstrip().startswith(b"%PDF-")
+        limit = MAX_PDF_BYTES if pdf else MAX_PAGE_BYTES
+        if cut_at is None and len(body) > limit:
+            raise FetchError(f"response larger than {limit} bytes", resp.status_code)
+        if clock() - started > MAX_RESPONSE_S:
+            raise FetchError(
+                f"{TIMEOUT_PREFIX}response took more than {MAX_RESPONSE_S:.0f} s", refusal=True
+            )
+    return bytes(body)
 
 
 class Budget:
@@ -259,6 +316,10 @@ class PoliteFetcher:
             raise HostHeld(host, self.held[host])
         if self.budget is not None:
             self.budget.take(host)
+        self.pace(host)
+
+    def pace(self, host: str) -> None:
+        """Wait until `host` may be asked again, by us or by something else for us."""
         last = self._last.get(host)
         if last is not None:
             gap = max(self.delay, self.host_delay.get(host, 0.0)) - (self._clock() - last)
@@ -273,22 +334,6 @@ class PoliteFetcher:
             self.hold(host, "HTTP 429")
         elif count >= HOST_HOLD_AFTER:
             self.hold(host, f"{count} refused or failed requests in a row")
-
-    @staticmethod
-    def _retry_after(resp: httpx.Response) -> float | None:
-        value = resp.headers.get("Retry-After")
-        if not value:
-            return None
-        try:
-            return min(max(float(value), 0.0), 60.0)
-        except ValueError:
-            try:
-                when = parsedate_to_datetime(value)
-                if when.tzinfo is None:
-                    when = when.replace(tzinfo=UTC)
-                return min(max((when - datetime.now(UTC)).total_seconds(), 0.0), 60.0)
-            except TypeError, ValueError:
-                return None
 
     def get(
         self,
@@ -326,26 +371,6 @@ class PoliteFetcher:
                 raise FetchError(f"too many redirects (more than {MAX_REDIRECTS})", resp.status)
             url = urljoin(url, resp.location)
 
-    def _body(self, resp: httpx.Response, cut_at: int | None) -> bytes:
-        """The whole body, or its first `cut_at` bytes; FetchError when it is larger
-        than its kind may be or takes too long."""
-        body = bytearray()
-        started = self._clock()
-        named_pdf = "application/pdf" in resp.headers.get("content-type", "").lower()
-        for chunk in resp.iter_bytes():
-            body += chunk
-            if cut_at is not None and len(body) >= cut_at:
-                return bytes(body[:cut_at])
-            pdf = named_pdf or body[:1024].lstrip().startswith(b"%PDF-")
-            limit = MAX_PDF_BYTES if pdf else MAX_PAGE_BYTES
-            if cut_at is None and len(body) > limit:
-                raise FetchError(f"response larger than {limit} bytes", resp.status_code)
-            if self._clock() - started > MAX_RESPONSE_S:
-                raise FetchError(
-                    f"{TIMEOUT_PREFIX}response took more than {MAX_RESPONSE_S:.0f} s", refusal=True
-                )
-        return bytes(body)
-
     def _request(self, url: str, *, retry: bool, cut_at: int | None = None) -> HttpResponse:
         host = host_of(url)
         attempts = (self.retries if retry else 0) + 1
@@ -365,7 +390,7 @@ class PoliteFetcher:
                     status = last_status = resp.status_code
                     if status in RETRY_STATUS:
                         last_error = f"HTTP {status}"
-                        pause = self._retry_after(resp) or pause
+                        pause = retry_after(resp) or pause
                     elif status in REFUSAL_STATUS:
                         self._refused(host, status)
                         raise FetchError(f"HTTP {status}", status, refusal=True)
@@ -375,7 +400,7 @@ class PoliteFetcher:
                     elif status >= 300:
                         raise FetchError(f"HTTP {status}", status)
                     else:
-                        body = self._body(resp, cut_at)
+                        body = read_body(resp, clock=self._clock, cut_at=cut_at)
                         self._refusals[host] = 0
                         return HttpResponse(
                             status=status,

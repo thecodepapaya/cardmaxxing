@@ -104,6 +104,19 @@ func TestBanksPageCounts(t *testing.T) {
 	}
 }
 
+// TestListingPageThroughScrapingBee: a page says when its site answers only ScrapingBee.
+func TestListingPageThroughScrapingBee(t *testing.T) {
+	for want, p := range map[string]listingPage{
+		"read, through ScrapingBee": {State: pageRead, Step: "scrapingbee_js"},
+		"read":                      {State: pageRead, Step: "direct"},
+		"last fetch failed":         {State: pageFailing, Step: "scrapingbee"},
+	} {
+		if got := p.Label(); got != want {
+			t.Errorf("%+v: %q, want %q", p, got, want)
+		}
+	}
+}
+
 // TestBanksSitemap: a bank's sitemap is told apart from its listing pages, and its pages
 // are no listing pages of the bank.
 func TestBanksSitemap(t *testing.T) {

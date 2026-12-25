@@ -145,6 +145,9 @@ func newServer(base string, d platform.Deps) (*server, error) {
 			}
 			return *p
 		},
+		"beeStep": func(step string) string { // fetch steps of the scraper (scrapingbee.py)
+			return map[string]string{"scrapingbee": "without JavaScript", "scrapingbee_js": "with JavaScript"}[step]
+		},
 		"msg":     messageText,
 		"network": networkLabel,
 		"base":    func() string { return base },

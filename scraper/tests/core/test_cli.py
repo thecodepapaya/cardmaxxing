@@ -77,6 +77,20 @@ def test_run_executes_stages_in_order(command, env, pg_conn):
     assert set(row["stats"]) == set(cli.PIPELINE)
 
 
+def test_two_runs_at_once_are_refused(env, pg_conn, capsys):
+    """A page would be asked for, and paid for, twice."""
+    calls = []
+
+    def second(ctx):
+        calls.append(run_cli(["fetch", "--retry-failed"], env, stages=recording_stages(calls))[0])
+        return None
+
+    code, _ = run_cli(["fetch"], env, stages={**recording_stages([]), "fetch": second})
+    assert (code, calls) == (0, [1])  # the second ran no stage
+    assert "another scraper run is going" in capsys.readouterr().err
+    assert run_cli(["fetch"], env, stages=recording_stages(calls))[0] == 0  # let go with it
+
+
 def test_partial_extract_runs_later_stages_and_exits_3(env, pg_conn, capsys):
     calls = []
     code, out = run_cli(["run"], env, stages=recording_stages(calls, partial_at="extract"))
@@ -236,7 +250,18 @@ def test_discover_is_a_stage_after_fetch_and_needs_the_model_key(env):
     assert cli.PIPELINE.index("discover") < cli.PIPELINE.index("extract")
     no_llm = {k: v for k, v in env.items() if k != "OPENROUTER_API_KEY"}
     assert run_cli(["discover"], no_llm)[0] == 2
-    assert cli.REQUIRED_MIGRATION == "0008_sitemaps"
+    assert cli.REQUIRED_MIGRATION == "0010_stepped_fetch"
+
+
+def test_fetch_retry_failed_reaches_the_stage_and_dry_run_only_lists(env, pg_conn):
+    seen = []
+    stages = {**recording_stages([]), "fetch": lambda ctx: seen.append(dict(ctx.extras))}
+    assert run_cli(["fetch", "--retry-failed"], env, stages=stages)[0] == 0
+    assert run_cli(["fetch"], env, stages=stages)[0] == 0
+    assert [e[cli.RETRY_FAILED] for e in seen] == [True, False]
+    code, out = run_cli(["fetch", "--retry-failed", "--dry-run"], env, stages=stages)
+    assert code == 0 and len(seen) == 2 and isinstance(out, list | str)
+    assert run_cli(["fetch", "--dry-run"], env, stages=stages)[0] == 2
 
 
 def test_snapshot_passes_signing_key(env, monkeypatch, test_signing_key):

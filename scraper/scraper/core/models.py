@@ -92,6 +92,8 @@ class FetchStageResult(FetchResult):
                           not be, and sitemaps_left wait for a later night
     sitemap_pages_added   pages found in sitemaps and registered as sources
     sitemap_pages_left    such pages due and left for a later night by their own caps
+    scrapingbee     what the paid steps of the stepped fetch did (fetch.scrapingbee.BeeStats);
+                    None without a key
     """
 
     disallowed: int = 0
@@ -109,6 +111,7 @@ class FetchStageResult(FetchResult):
     sitemaps_left: int = 0
     sitemap_pages_added: int = 0
     sitemap_pages_left: int = 0
+    scrapingbee: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -354,6 +357,8 @@ class SourceRow:
     discover_failures: int
     discover_after: datetime | None
     sitemap_url: str | None  # 0008_sitemaps
+    fetch_step: str  # 0010_stepped_fetch
+    cheaper_tried_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -381,6 +386,7 @@ class PipelineRunRow:
     finished_at: datetime | None
     stats: dict[str, Any]
     error: str | None
+    scrapingbee_credits: int  # 0010_stepped_fetch
 
 
 @dataclass(frozen=True)
@@ -393,6 +399,7 @@ class SourceFetchRow:
     http_status: int | None
     document_sha256: str | None
     error: str | None
+    fetch_step: str | None  # 0010_stepped_fetch
 
 
 @dataclass(frozen=True)

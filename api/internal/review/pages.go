@@ -1,6 +1,7 @@
 package review
 
 import (
+	"encoding/json"
 	"net/http"
 	"time"
 )
@@ -131,6 +132,32 @@ type runRow struct {
 	Error                           *string
 	New, Unchanged, Errors, Skipped int
 	Failures                        []fetchFailure
+	Bee                             *beeUse // nil when the fetch had no ScrapingBee key
+	BeeNight                        int     // credits of the whole night, every pass
+}
+
+// beeUse is stats.fetch.scrapingbee: what the paid steps of the night's last fetch did
+// (server-interfaces.md 4.4, "Stepped fetch").
+type beeUse struct {
+	Requests      int            `json:"requests"`
+	CreditsByStep map[string]int `json:"credits_by_step"`
+	Rescued       map[string]int `json:"rescued"`
+	Unserved      int            `json:"unserved"`
+	CreditsLeft   *int           `json:"credits_left"`
+	Stopped       *string        `json:"stopped"`
+}
+
+// fetchBee reads it from a run's stats; nil when there is none.
+func fetchBee(stats []byte) *beeUse {
+	var s struct {
+		Fetch struct {
+			Bee *beeUse `json:"scrapingbee"`
+		} `json:"fetch"`
+	}
+	if json.Unmarshal(stats, &s) != nil {
+		return nil
+	}
+	return s.Fetch.Bee
 }
 
 type fetchFailure struct {
@@ -142,7 +169,7 @@ type fetchFailure struct {
 func (s *server) runs(r *http.Request) (string, any, error) {
 	ctx := r.Context()
 	rows, err := s.db.Query(ctx, `
-SELECT p.id, p.run_date, p.status, p.started_at, p.finished_at, p.stats::text, p.error,
+SELECT p.id, p.run_date, p.status, p.started_at, p.finished_at, p.stats::text, p.error, p.scrapingbee_credits,
        count(f.id) FILTER (WHERE f.outcome = 'new'),
        count(f.id) FILTER (WHERE f.outcome = 'unchanged'),
        count(f.id) FILTER (WHERE f.outcome = 'error'),
@@ -156,12 +183,13 @@ GROUP BY p.id ORDER BY p.run_date DESC LIMIT 30`)
 	for rows.Next() {
 		var x runRow
 		var stats string
-		if err := rows.Scan(&x.ID, &x.Date, &x.Status, &x.Started, &x.Finished, &stats, &x.Error,
+		if err := rows.Scan(&x.ID, &x.Date, &x.Status, &x.Started, &x.Finished, &stats, &x.Error, &x.BeeNight,
 			&x.New, &x.Unchanged, &x.Errors, &x.Skipped); err != nil {
 			rows.Close()
 			return "", nil, err
 		}
 		x.Stats = indentJSON([]byte(stats))
+		x.Bee = fetchBee([]byte(stats))
 		runs = append(runs, x)
 	}
 	rows.Close()

@@ -8,6 +8,8 @@
 #   review_password        $REVIEW_PASSWORD if set (16+ characters), else random, 32 hex
 #                          chars (HTTP Basic, user REVIEW_USER, default "owner")
 #   openrouter_api_key     from $OPENROUTER_API_KEY, or typed in (not echoed)
+#   scrapingbee_api_key    optional, never created here: put the key there yourself. When the
+#                          file exists its path goes into deploy/.env (SCRAPINGBEE_KEY_FILE)
 #   snapshot_signing_key   Ed25519 seed from gen-signing-key.sh; its public half and
 #                          key id go into deploy/.env (SNAPSHOT_PUBLIC_KEY, SNAPSHOT_KEY_ID)
 #
@@ -95,6 +97,14 @@ if ! have snapshot_signing_key; then
   set_env SNAPSHOT_PUBLIC_KEY "$pub"
   log "signing key $KEY_ID created; public key (build it into the app as ccCatalogKeys='$KEY_ID=<key>'):"
   echo "$pub"
+fi
+
+if have scrapingbee_api_key; then
+  set_env SCRAPINGBEE_KEY_FILE "$DIR/scrapingbee_api_key"
+  log "ScrapingBee key found; the scraper uses it from its next run"
+elif [ -n "${SCRAPINGBEE_KEY_FILE:-}" ]; then
+  set_env SCRAPINGBEE_KEY_FILE ""
+  log "no ScrapingBee key; the scraper runs without it"
 fi
 
 set_env SECRETS_GID "$GID"

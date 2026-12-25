@@ -176,6 +176,10 @@ services:
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-openai/gpt-6-luna}
       SNAPSHOT_SIGNING_KEY_FILE: /run/secrets/snapshot_signing_key
+      # Optional. Empty (no key installed): pages that refuse us are not asked for through
+      # ScrapingBee. Credits a night: 0 = no cap, until the account has none left.
+      SCRAPINGBEE_API_KEY_FILE: /run/secrets/scrapingbee_api_key
+      SCRAPINGBEE_MAX_CREDITS: ${SCRAPINGBEE_MAX_CREDITS:-0}
       SNAPSHOT_KEY_ID: ${SNAPSHOT_KEY_ID}
       SCRAPER_USER_AGENT: ${SCRAPER_USER_AGENT:-cardmaxxing-scraper/1.0}
       SCRAPER_ENABLE_PLAYWRIGHT: ${SCRAPER_ENABLE_PLAYWRIGHT:-}   # no effect unless playwright is added to the image
@@ -199,7 +203,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       HOME: /tmp
     # The signing private key is mounted here and nowhere else.
-    secrets: [postgres_password, openrouter_api_key, snapshot_signing_key]
+    secrets: [postgres_password, openrouter_api_key, snapshot_signing_key, scrapingbee_api_key]
     tmpfs:
       - /tmp:mode=1777,size=256m
     stop_grace_period: 30s
@@ -222,6 +226,9 @@ secrets:
     file: ${SECRETS_DIR:-./secrets}/review_password
   snapshot_signing_key:
     file: ${SECRETS_DIR:-./secrets}/snapshot_signing_key
+  # Optional, so its path is a setting that init-secrets.sh fills in once the file exists.
+  scrapingbee_api_key:
+    file: ${SCRAPINGBEE_KEY_FILE:-/dev/null}
 
 networks:
   # Postgres lives here only. internal: no route out, nothing published.

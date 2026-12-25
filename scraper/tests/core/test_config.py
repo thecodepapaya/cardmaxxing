@@ -178,3 +178,21 @@ def test_budget_defaults_and_overrides():
 def test_bad_budget_is_a_config_error_naming_the_variable(name, value):
     with pytest.raises(ConfigError, match=name):
         load_settings({**BASE, name: value})
+
+
+def test_scrapingbee_key_is_optional_and_never_shown(tmp_path):
+    key = tmp_path / "bee"
+    env = {**BASE, "SCRAPINGBEE_API_KEY_FILE": str(key)}
+    key.write_text("")  # what Compose mounts when there is no key (/dev/null)
+    assert load_settings(env).scrapingbee_api_key == ""
+    key.write_text("bee-secret-1\n")
+    s = load_settings(env)
+    assert s.scrapingbee_api_key == "bee-secret-1" and "bee-secret-1" not in repr(s)
+    assert s.scrapingbee_max_credits == 0  # no cap
+    assert s.scrapingbee_base_url == "https://app.scrapingbee.com/api/v1"
+    key.write_text("two\nlines")
+    with pytest.raises(ConfigError, match="SCRAPINGBEE_API_KEY") as e:
+        load_settings(env)
+    assert "lines" not in str(e.value)
+    with pytest.raises(ConfigError, match="SCRAPINGBEE_BASE_URL"):
+        load_settings({**BASE, "SCRAPINGBEE_BASE_URL": "app.scrapingbee.com"})

@@ -235,6 +235,16 @@ out="$("${DC[@]}" --profile jobs run --rm --no-deps -T --entrypoint sh scraper -
 printf '%s\n' "$out" | head -1 | grep -qx 10001 && pass "scraper runs as uid 10001" || fail "scraper uid: $out"
 printf '%s\n' "$out" | grep -q RO && pass "scraper: write to /app refused (read-only)" || fail "scraper root writable"
 printf '%s\n' "$out" | grep -qx snapshot_signing_key && pass "scraper has /run/secrets/snapshot_signing_key" || fail "scraper secrets: $out"
+bee_key() { "${DC[@]}" --profile jobs run --rm --no-deps -T --entrypoint python scraper -c 'from scraper.core.config import load_settings; print("key=" + load_settings(require_llm=False).scrapingbee_api_key)' 2>/dev/null | grep '^key=' || true; }
+out="$(bee_key)"
+[ "$out" = "key=" ] && pass "without a ScrapingBee key the scraper starts, and has none" || fail "no scrapingbee key: $out"
+# A key installed as the runbook says (a file, then init-secrets.sh) is readable in the container.
+mkdir -p "$WORK/secrets-bee" && cp "$SECRETS_DIR"/* "$WORK/secrets-bee/" && cp "$ENV_FILE" "$WORK/bee.env"
+printf 'bee-smoke-key\n' >"$WORK/secrets-bee/scrapingbee_api_key" && chmod 600 "$WORK/secrets-bee/scrapingbee_api_key"
+SECRETS_DIR="$WORK/secrets-bee" ENV_FILE="$WORK/bee.env" deploy/scripts/init-secrets.sh >"$WORK/bee.log" 2>&1 </dev/null || cat "$WORK/bee.log"
+SCRAPINGBEE_KEY_FILE="$(sed -n 's/^SCRAPINGBEE_KEY_FILE=//p' "$WORK/bee.env")"; export SCRAPINGBEE_KEY_FILE
+out="$(bee_key)"; unset SCRAPINGBEE_KEY_FILE
+[ "$out" = "key=bee-smoke-key" ] && ! grep -q bee-smoke-key "$WORK/bee.log" && pass "an installed ScrapingBee key reaches the scraper and is not printed" || fail "installed scrapingbee key: $out"
 m="$(docker inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$("${DC[@]}" ps -q api)")"
 case "$m" in *snapshot_signing_key*) fail "signing key mounted into the api ($m)";; *) pass "signing key not mounted into the api (mounts: $m)";; esac
 envs="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$("${DC[@]}" ps -q api)" "$("${DC[@]}" ps -q db)")"

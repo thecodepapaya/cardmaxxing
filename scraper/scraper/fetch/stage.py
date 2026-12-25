@@ -6,7 +6,7 @@ import logging
 import time
 from collections import Counter
 from collections.abc import Callable, Collection
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -17,6 +17,7 @@ from scraper.core.db import MB, database_full, database_size
 from scraper.core.models import ChangedDocument, FetchStageResult, Run
 from scraper.core.order import with_share_for_oldest
 
+from .challenge import challenge_in
 from .http import (
     CAP_HOST,
     CAP_STORE,
@@ -26,6 +27,7 @@ from .http import (
     Disallowed,
     FetchError,
     HostHeld,
+    HttpResponse,
     PoliteFetcher,
     host_of,
     was_refusal,
@@ -33,6 +35,7 @@ from .http import (
 from .normalise import decode_html, html_main_text, sha256_hex
 from .render import Renderer, default_renderer
 from .robots import RobotsCache
+from .scrapingbee import DIRECT, STEPS, ScrapingBee, ServiceError, steps_from
 from .sitemaps import SitemapCounts, due_issuers, walk_sitemaps
 
 log = logging.getLogger("scraper.fetch")
@@ -50,6 +53,14 @@ THIN_TEXT_CHARS = 200
 HOLD_AFTER = 3
 BLOCK_AFTER = 6
 HOLD_FOR = timedelta(days=7)
+# The stepped fetch. A page last read through ScrapingBee is fetched at most once a week,
+# whatever its cadence, each time with the free direct request first; so is one whose
+# paid steps cost something and brought nothing.
+PAID_EVERY_DAYS = 7
+# How long a climb starts at the paid step that last worked before all are tried again.
+CHEAPER_EVERY = timedelta(days=28)
+# source_fetches.fetch_step of a source passed over because its host was left alone.
+HELD = "held"
 
 TEXT_CONTENT_TYPE = "text/plain; charset=utf-8"
 HTML_CONTENT_TYPE = "text/html; charset=utf-8"
@@ -67,10 +78,30 @@ class FetchedDocument:
     text_sha256: str | None = None
 
 
-def is_due(last_fetched_at: datetime | None, cadence: str, now: datetime) -> bool:
+def is_due(
+    last_fetched_at: datetime | None, cadence: str, now: datetime, *, at_least_days: int = 0
+) -> bool:
     if last_fetched_at is None:
         return True
-    return last_fetched_at <= now - timedelta(days=CADENCE_DAYS[cadence]) + DUE_GRACE
+    days = max(CADENCE_DAYS[cadence], at_least_days)
+    return last_fetched_at <= now - timedelta(days=days) + DUE_GRACE
+
+
+def _due(src: Any, now: datetime, paid_steps: bool) -> bool:
+    """Whether the source is on, not held, and its cadence says tonight. A page that
+    costs credits waits a week."""
+    held = src["next_fetch_after"] is not None and src["next_fetch_after"] > now
+    paid = paid_steps and src["fetch_step"] != DIRECT
+    return (
+        src["active"]
+        and not held
+        and is_due(
+            src["last_fetched_at"],
+            src["cadence"],
+            now,
+            at_least_days=PAID_EVERY_DAYS if paid else 0,
+        )
+    )
 
 
 def _looks_like_pdf(body: bytes, content_type: str) -> bool:
@@ -85,6 +116,13 @@ class NeedsRender(Exception):
         super().__init__(f"only {chars} characters of text")
         self.http_status = http_status
         self.chars = chars
+
+
+class Challenge(FetchError):
+    """A bot check or block page answered 200 instead of the page."""
+
+    def __init__(self, whose: str, http_status: int) -> None:
+        super().__init__(f"block page instead of the page ({whose})", http_status, escalate=True)
 
 
 def fetch_document(
@@ -106,16 +144,35 @@ def fetch_document(
     may lead to.
 
     Raises NeedsRender for an HTML page with almost no text, FetchError for a
-    failed fetch, and whatever the fetcher raises for a request it did not make
-    (Disallowed, BudgetReached, HostHeld).
+    failed fetch (Challenge for a block page), and whatever the fetcher raises for a
+    request it did not make (Disallowed, BudgetReached, HostHeld).
     """
     resp = fetcher.get(url, hosts=hosts)
+    if renderer is None:
+        return read_document(resp, fmt)
+
+    def browser() -> str:
+        fetcher.charge(url)  # the browser's request counts and waits its turn too
+        return renderer.render(url)
+
+    return read_document(resp, fmt, browser)
+
+
+def read_document(
+    resp: HttpResponse, fmt: str, browser: Callable[[], str] | None = None
+) -> FetchedDocument:
+    """What an answer holds, however it was asked for (see fetch_document). `browser`
+    returns the page's HTML after its scripts have run, for a page with little text."""
     if not resp.body:
-        raise FetchError("empty response", resp.status)
+        raise FetchError("empty response", resp.status, escalate=True)
     if _looks_like_pdf(resp.body, resp.content_type):
         if not resp.body.lstrip().startswith(b"%PDF-"):
             raise FetchError("served as application/pdf but is not a PDF", resp.status)
         return FetchedDocument(resp.body, PDF_CONTENT_TYPE, sha256_hex(resp.body), resp.status)
+    html = decode_html(resp.body, resp.content_type)
+    text = html_main_text(html)
+    if (whose := challenge_in(html, text)) is not None:
+        raise Challenge(whose, resp.status)
     if fmt == "pdf":
         raise FetchError(
             f"expected a PDF, got {resp.content_type or 'unknown content type'}", resp.status
@@ -123,12 +180,11 @@ def fetch_document(
 
     body = resp.body
     content_type = resp.content_type or HTML_CONTENT_TYPE
-    text = html_main_text(decode_html(body, resp.content_type))
-    if len(text) < THIN_TEXT_CHARS and renderer is not None:
+    if len(text) < THIN_TEXT_CHARS and browser is not None:
+        url = resp.final_url
         log.info("thin html from %s (%d chars); rendering with a browser", url, len(text))
-        fetcher.charge(url)  # the browser's request counts and waits its turn too
         try:
-            rendered_html = renderer.render(url)
+            rendered_html = browser()
             rendered = html_main_text(rendered_html)
         except FetchError as exc:
             log.warning("render failed for %s (%s)", url, exc)
@@ -176,6 +232,139 @@ def _limits(settings: Settings | None) -> Settings | type[Settings]:
         return Settings  # its class attributes are the defaults
 
 
+@dataclass
+class Climb:
+    """One source on the paid steps. `first` is how the direct request failed."""
+
+    first: Exception
+    last: Exception  # how the last step that said something about the page failed
+    step: str = DIRECT  # that step, or the one that worked
+    said: list[str] = field(default_factory=list)
+    credits: int = 0
+    all_steps: bool = True  # no paid step was left out because a dearer one worked before
+    cut: bool = False  # ended for want of credits, time or ScrapingBee, not of steps
+
+
+def _escalates(exc: Exception) -> bool:
+    """Whether another step may still bring the page this one did not."""
+    return isinstance(exc, HostHeld | NeedsRender) or (isinstance(exc, FetchError) and exc.escalate)
+
+
+def _open_scrapingbee(
+    conn: Any,
+    run: Run,
+    limits: Settings | type[Settings],
+    http: httpx.Client | None,
+    fetcher: PoliteFetcher,
+    sleep: Callable[[float], None],
+    clock: Callable[[], float],
+) -> ScrapingBee | None:
+    """ScrapingBee with what tonight has spent already, or None without a key."""
+    if http is None or not limits.scrapingbee_api_key:
+        return None
+
+    def on_spend(credits: int) -> None:
+        # At once and on its own: a night that dies must still know what it spent.
+        conn.execute(
+            "UPDATE pipeline_runs SET scrapingbee_credits = scrapingbee_credits + %s WHERE id = %s",
+            (credits, run.id),
+        )
+        conn.commit()
+
+    spent = conn.execute(
+        "SELECT scrapingbee_credits AS n FROM pipeline_runs WHERE id = %s", (run.id,)
+    ).fetchone()["n"]
+    conn.commit()
+    return ScrapingBee(
+        http,
+        key=limits.scrapingbee_api_key,
+        base_url=limits.scrapingbee_base_url,
+        max_credits=limits.scrapingbee_max_credits,
+        spent_tonight=spent,
+        on_spend=on_spend,
+        pace=lambda url: fetcher.pace(host_of(url)),
+        sleep=sleep,
+        clock=clock,
+    )
+
+
+def _climb(
+    src: Any,
+    climb: Climb,
+    bee: ScrapingBee,
+    *,
+    now: datetime,
+    robots: RobotsCache | None,
+    in_time: Callable[[], bool],
+) -> FetchedDocument | None:
+    """Ask for the page by one paid step after another; the document, or None with the
+    reasons in `climb`.
+
+    A step is passed over when it cannot help: one without scripts for a page that is a
+    script shell, one with them for a PDF. A page that is gone ends the climb. `robots`
+    is given only when its rules are obeyed, and then checks where the page came from.
+    """
+    tried = src["cheaper_tried_at"]
+    steps = STEPS
+    if tried is not None and tried > now - CHEAPER_EVERY + DUE_GRACE:
+        steps = steps_from(src["fetch_step"])
+    climb.all_steps = steps == STEPS
+    # A block page tonight: what an earlier night took for a shell may have been one too.
+    shell = isinstance(climb.first, NeedsRender) or (
+        src["fetch_state"] == "needs_render" and not isinstance(climb.first, Challenge)
+    )
+    for step in steps:
+        if (step.renders and src["format"] == "pdf") or (shell and not step.renders):
+            continue
+        if not in_time() or not bee.affords(step):
+            climb.cut = True
+            break
+        before = bee.stats.credits
+        try:
+            resp = bee.get(step, src["url"], src["hosts"])
+            if robots is not None:
+                robots.check(resp.final_url)
+            doc = read_document(resp, src["format"])
+        except ServiceError as exc:
+            log.warning("scrapingbee failed for source %s: %s", src["id"], exc)
+            climb.said.append(f"{step.name}: {exc}")
+            climb.cut = True
+            break
+        except Disallowed:
+            raise
+        except (NeedsRender, FetchError) as exc:
+            climb.step, climb.last = step.name, exc
+            climb.said.append(f"{step.name}: {exc}")
+            shell = isinstance(exc, NeedsRender)
+            if not _escalates(exc):
+                break
+        else:
+            climb.step = step.name
+            rescued = bee.stats.rescued
+            rescued[step.name] = rescued.get(step.name, 0) + 1
+            return doc
+        finally:
+            climb.credits += bee.stats.credits - before
+    if climb.cut:
+        bee.stats.unserved += 1
+    return None
+
+
+def _verdict(climb: Climb) -> Exception:
+    """How a source no step read is recorded: as the direct request failed, unless there
+    was none, or a paid step learned what the page is (gone, too large, a script shell
+    even with its scripts run)."""
+    first, last = climb.first, climb.last
+    if isinstance(last, NeedsRender):
+        return last
+    asked = isinstance(first, NeedsRender | FetchError)
+    outcome = first if asked and _escalates(last) else last
+    if not isinstance(outcome, FetchError):
+        return outcome
+    said = [str(first), *climb.said] if isinstance(first, FetchError) else climb.said
+    return FetchError("; ".join(said), outcome.http_status, refusal=outcome.refusal)
+
+
 def _waiting_since(src: Any) -> datetime:
     """When the source became due: its creation if it was never fetched."""
     last = src["last_fetched_at"]
@@ -184,17 +373,12 @@ def _waiting_since(src: Any) -> datetime:
     )
 
 
-def _work_order(sources: list[Any], now: datetime) -> list[Any]:
+def _work_order(sources: list[Any], due: Callable[[Any], bool]) -> list[Any]:
     """`sources` (in priority order) with those that may be asked tonight first: banks'
     listing pages, then documents and cards' pages, then pages known only from a
     sitemap, so no cap is used up on a later group while an earlier one waits. Listing
     pages are few and due weekly, so they leave most nights to the rest. In the first
     two groups every fourth place goes to the source that has been due longest."""
-
-    def due(src: Any) -> bool:
-        held = src["next_fetch_after"] is not None and src["next_fetch_after"] > now
-        return src["active"] and not held and is_due(src["last_fetched_at"], src["cadence"], now)
-
     waiting = [s for s in sources if due(s)]
     return [
         *with_share_for_oldest([s for s in waiting if s["role"] == "index"], _waiting_since),
@@ -208,8 +392,30 @@ def _work_order(sources: list[Any], now: datetime) -> list[Any]:
 
 def _settled(row: Any) -> bool:
     """Whether an earlier row of this night stands: everything but an error that
-    was not a refusal. A refused source is not asked twice in one night."""
-    return row["outcome"] != "error" or was_refusal(row["http_status"], row["error"])
+    was not a refusal. A refused source is not asked twice in one night, nor is one the
+    paid steps could not read, nor one whose host was left alone. A source that was only
+    not due is looked at again: it may have been switched on since."""
+    if row["outcome"] == "skipped":
+        return row["http_status"] is not None or row["fetch_step"] == HELD
+    return (
+        row["outcome"] != "error"
+        or was_refusal(row["http_status"], row["error"])
+        or row["fetch_step"] not in (None, DIRECT)
+    )
+
+
+# Sources whose last fetch brought no page: what `scraper fetch --retry-failed` asks for.
+FAILED = """(s.fetch_state IN ('blocked', 'needs_render') OR (s.active AND s.consecutive_errors > 0))
+            AND (s.active OR s.fetch_state = 'blocked')"""
+
+
+def failed_sources(conn: Any) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        f"""SELECT s.id, s.url, s.role, s.fetch_state, s.active, s.consecutive_errors
+              FROM sources s WHERE {FAILED} ORDER BY s.issuer_id, s.id"""
+    ).fetchall()
+    conn.commit()
+    return rows
 
 
 def fetch_sources(
@@ -229,6 +435,8 @@ def fetch_sources(
     deadline: float | None = None,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
+    scrapingbee: httpx.Client | None = None,
+    retry_failed: bool = False,
 ) -> FetchStageResult:
     """Fetch the due sources politely, then write everything in one short transaction.
 
@@ -249,7 +457,17 @@ def fetch_sources(
     the source for 7 days at 3 and blocks it at 6.
 
     Banks' listing pages (role 'index') come first (_work_order). Pages known from a
-    bank's sitemap (role 'sitemap') come last and have caps of their own; the sitemaps themselves are walked at the end (sitemaps.py).
+    bank's sitemap (role 'sitemap') come last and have caps of their own; the sitemaps
+    themselves are walked at the end (sitemaps.py).
+
+    With `scrapingbee` (a client of its own) and SCRAPINGBEE_API_KEY, a bank's page the
+    direct request does not bring is asked for by the paid steps (scrapingbee.py) before
+    it is recorded as failed.
+
+    `retry_failed` asks for exactly the sources whose last fetch failed (FAILED), once,
+    whatever their hold, their cadence, `blocked` or what this night did before. One that
+    fails again keeps its state and its count; a 'blocked' one that answers is on again.
+    No sitemap is read.
 
     Every source ends in exactly one of changed, signals, unchanged, errors or
     skipped, except those a cap left out. disallowed, needs_render and a source
@@ -288,18 +506,20 @@ def fetch_sources(
                     len(again),
                 )
         sources = conn.execute(
-            """SELECT s.id, s.url, s.tier, s.format, s.cadence, s.active, s.last_fetched_at,
+            f"""SELECT s.id, s.url, s.tier, s.format, s.cadence, s.active, s.last_fetched_at,
                       s.last_sha256, s.last_text_sha256, s.next_fetch_after, s.created_at,
-                      s.role, s.issuer_id, s.sitemap_url,
-                      coalesce(i.domains, '{}') AS hosts
+                      s.role, s.issuer_id, s.sitemap_url, s.fetch_state,
+                      s.fetch_step, s.cheaper_tried_at,
+                      coalesce(i.domains, '{{}}') AS hosts
                FROM sources s LEFT JOIN issuers i ON i.id = s.issuer_id
+               WHERE {FAILED if retry_failed else "true"}
                ORDER BY s.priority DESC, s.consecutive_errors ASC,
                         s.last_fetched_at ASC NULLS FIRST, s.id"""
         ).fetchall()
         earlier = {
             r["source_id"]: r
             for r in conn.execute(
-                """SELECT source_id, outcome, document_sha256, http_status, error
+                """SELECT source_id, outcome, document_sha256, http_status, error, fetch_step
                    FROM source_fetches WHERE run_id = %s""",
                 (run.id,),
             ).fetchall()
@@ -311,11 +531,19 @@ def fetch_sources(
             (run.id,),
         ).fetchone()["n"]
         conn.commit()  # end the read transaction before any network work
+        if retry_failed:
+            earlier = {}
     except BaseException:
         conn.rollback()
         raise
-    sources = _work_order(sources, now)
-    sitemaps_due = due_issuers(conn, now) if limits.sitemap_max_requests > 0 else []
+    has_key = scrapingbee is not None and bool(limits.scrapingbee_api_key)
+
+    def due(src: Any) -> bool:
+        return retry_failed or _due(src, now, has_key)
+
+    sources = _work_order(sources, due)
+    walk_maps = limits.sitemap_max_requests > 0 and not retry_failed
+    sitemaps_due = due_issuers(conn, now) if walk_maps else []
     conn.commit()
     # The database may grow by this much tonight; what an earlier pass stored is in its size.
     room = database_max_mb * MB - database_size(conn)
@@ -344,16 +572,19 @@ def fetch_sources(
         fetcher, http.headers.get("User-Agent", "cardmaxxing-scraper/1.0"), obey=obey_robots
     )
     fetcher.gate = robots.check
+    bee = _open_scrapingbee(conn, run, limits, scrapingbee, fetcher, sleep, clock)
 
     changed: list[ChangedDocument] = []
     unchanged = errors = skipped = signals = 0
     disallowed = backed_off = blocked = needs_render = left_due = 0
     budget_reached: str | None = None
     skips: list[int] = []
+    held_back: list[int] = []
     forbidden: list[int] = []
     thin: list[tuple[int, int]] = []
     failures: list[tuple[int, FetchError]] = []
     docs: list[tuple[Any, FetchedDocument]] = []
+    climbs: dict[int, Climb] = {}
     # Pages known from a sitemap, asked for tonight: per issuer, an earlier pass included.
     sitemap_asked = Counter(
         s["issuer_id"]
@@ -367,6 +598,8 @@ def fetch_sources(
     for src in sources:
         sid = src["id"]
         row = earlier.get(sid)
+        if row is not None and row["outcome"] == "skipped" and not _settled(row):
+            row = None  # as if this pass were the night's first
         if row is not None and _settled(row):
             if row["outcome"] == "new":
                 if src["tier"] == 4:
@@ -383,28 +616,28 @@ def fetch_sources(
                     needs_render += 1
             continue
         if row is None:
-            if not src["active"] or not is_due(src["last_fetched_at"], src["cadence"], now):
+            if not due(src):
                 skips.append(sid)
                 skipped += 1
-                continue
-            if src["next_fetch_after"] is not None and src["next_fetch_after"] > now:
-                skips.append(sid)
-                skipped += 1
-                backed_off += 1
+                # On and due by its cadence, so only its back-off keeps it.
+                in_turn = is_due(src["last_fetched_at"], src["cadence"], now)
+                backed_off += src["active"] and in_turn and src["next_fetch_after"] is not None
                 continue
         elif not src["active"]:
             skipped += 1  # inactive source with an earlier error row: leave the row alone
             continue
 
         host = host_of(src["url"])
-        if host in fetcher.held:
+        # Only banks' pages are sent to ScrapingBee.
+        may_climb = bee is not None and src["issuer_id"] is not None
+        if host in fetcher.held and not may_climb:
             if row is None:
-                skips.append(sid)
+                held_back.append(sid)
                 skipped += 1
             else:
                 errors += 1  # its earlier error row stands
             continue
-        if src["role"] == "sitemap" and row is None:
+        if src["role"] == "sitemap" and row is None and not retry_failed:
             if (
                 sitemap_asked[src["issuer_id"]] >= limits.sitemap_max_pages_per_issuer
                 or sitemap_asked.total() >= limits.sitemap_max_pages
@@ -412,7 +645,7 @@ def fetch_sources(
                 sitemap_left += 1
                 continue
             sitemap_asked[src["issuer_id"]] += 1
-        cap = budget.exhausted(host)
+        cap = None if retry_failed and may_climb else budget.exhausted(host)
         if storage_full is None and stored - stored_before >= room:
             storage_full = (
                 f"new documents reach DATABASE_MAX_MB ({database_max_mb}); nothing more is stored"
@@ -433,7 +666,28 @@ def fetch_sources(
                 errors += 1
             continue
         try:
-            doc = fetch_document(fetcher, src["url"], src["format"], renderer, src["hosts"])
+            try:
+                doc = fetch_document(fetcher, src["url"], src["format"], renderer, src["hosts"])
+            except (BudgetReached, HostHeld, NeedsRender, FetchError) as exc:
+                # A cap ends the direct requests, not a retry of a page known to refuse them.
+                worth_it = _escalates(exc) or (retry_failed and isinstance(exc, BudgetReached))
+                unreadable = obey_robots and host in robots.unreadable_hosts
+                if not may_climb or not worth_it or unreadable:
+                    raise
+                if obey_robots:
+                    robots.check(src["url"])
+                climb = climbs[sid] = Climb(exc, exc)
+                found = _climb(
+                    src,
+                    climb,
+                    bee,
+                    now=now,
+                    robots=robots if obey_robots else None,
+                    in_time=lambda: deadline is None or clock() < deadline,
+                )
+                if found is None:
+                    raise _verdict(climb) from exc
+                doc = found
         except BudgetReached as exc:
             budget_reached = (budget_reached or exc.cap) if exc.cap == CAP_HOST else exc.cap
             left_due += 1
@@ -442,7 +696,7 @@ def fetch_sources(
             continue
         except HostHeld:
             if row is None:
-                skips.append(sid)
+                held_back.append(sid)
                 skipped += 1
             else:
                 errors += 1
@@ -487,6 +741,15 @@ def fetch_sources(
                    VALUES (%s, %s, %s, 'skipped') ON CONFLICT (run_id, source_id) DO NOTHING""",
                 (run.id, sid, now),
             )
+        for sid in held_back:
+            conn.execute(
+                """INSERT INTO source_fetches (run_id, source_id, fetched_at, outcome, fetch_step)
+                   VALUES (%s, %s, %s, 'skipped', %s)
+                   ON CONFLICT (run_id, source_id) DO UPDATE
+                   SET fetch_step = EXCLUDED.fetch_step
+                   WHERE source_fetches.outcome = 'skipped'""",
+                (run.id, sid, now, HELD),
+            )
         for sid in forbidden:
             _record_skip(conn, run.id, sid, now, None)
             conn.execute(
@@ -497,7 +760,8 @@ def fetch_sources(
             _record_skip(conn, run.id, sid, now, status)
             conn.execute(
                 """UPDATE sources SET last_fetched_at = %s, fetch_state = 'needs_render',
-                                      consecutive_errors = 0, next_fetch_after = NULL
+                                      consecutive_errors = 0, next_fetch_after = NULL,
+                                      active = active OR fetch_state = 'blocked'
                    WHERE id = %s""",
                 (now, sid),
             )
@@ -505,6 +769,8 @@ def fetch_sources(
             _record_error(conn, run.id, sid, now, exc)
             if sid in earlier and earlier[sid]["outcome"] == "error":
                 continue  # an earlier pass of this night counted it
+            if retry_failed:
+                continue  # asked for by hand: no step towards 'blocked', nor out of it
             # A 'blocked' source that is active was turned on again by the owner: it
             # starts from zero, so one more failure does not block it at once.
             count = conn.execute(
@@ -556,7 +822,8 @@ def fetch_sources(
                 conn.execute(
                     """UPDATE sources SET last_fetched_at = %s, last_changed_at = %s, last_sha256 = %s,
                                           last_text_sha256 = %s, consecutive_errors = 0,
-                                          next_fetch_after = NULL, fetch_state = 'ok'
+                                          next_fetch_after = NULL, fetch_state = 'ok',
+                                          active = active OR fetch_state = 'blocked'
                        WHERE id = %s""",
                     (now, now, doc.sha256, doc.text_sha256, sid),
                 )
@@ -570,11 +837,24 @@ def fetch_sources(
                     """UPDATE sources SET last_fetched_at = %s,
                                           last_text_sha256 = coalesce(last_text_sha256, %s),
                                           consecutive_errors = 0, next_fetch_after = NULL,
-                                          fetch_state = 'ok'
+                                          fetch_state = 'ok',
+                                          active = active OR fetch_state = 'blocked'
                        WHERE id = %s""",
                     (now, doc.text_sha256, sid),
                 )
                 unchanged += 1
+        _record_steps(conn, run.id, now, climbs, {src["id"] for src, _ in docs})
+        for sid in [*(src["id"] for src, _ in docs), *(s for s, _ in [*thin, *failures])]:
+            if sid not in climbs:
+                conn.execute(
+                    "UPDATE source_fetches SET fetch_step = %s WHERE run_id = %s AND source_id = %s",
+                    (DIRECT, run.id, sid),
+                )
+        conn.execute(
+            """UPDATE sources SET fetch_step = %s, cheaper_tried_at = NULL
+               WHERE id = ANY(%s) AND fetch_step <> %s""",
+            (DIRECT, [s["id"] for s, _ in docs if s["id"] not in climbs], DIRECT),
+        )
         conn.commit()
     except BaseException:
         conn.rollback()
@@ -590,6 +870,7 @@ def fetch_sources(
             now=now,
             max_requests=limits.sitemap_max_requests,
             out_of_time=lambda: deadline is not None and clock() >= deadline,
+            bee=None if obey_robots else bee,
         )
     return FetchStageResult(
         changed=changed,
@@ -612,7 +893,39 @@ def fetch_sources(
         sitemaps_left=maps.left,
         sitemap_pages_added=maps.pages_added,
         sitemap_pages_left=sitemap_left,
+        scrapingbee=asdict(bee.stats) if bee is not None else None,
     )
+
+
+def _record_steps(
+    conn: Any, run_id: int, now: datetime, climbs: dict[int, Climb], read: set[int]
+) -> None:
+    """How far tonight's climbs got and where the next ones start. Runs after the
+    outcomes are written, in their transaction."""
+    for sid, climb in climbs.items():
+        if climb.step != DIRECT or not isinstance(climb.first, HostHeld | BudgetReached):
+            conn.execute(
+                "UPDATE source_fetches SET fetch_step = %s WHERE run_id = %s AND source_id = %s",
+                (climb.step, run_id, sid),
+            )
+        if sid in read:
+            conn.execute(
+                """UPDATE sources SET fetch_step = %s,
+                          cheaper_tried_at = CASE WHEN %s THEN %s ELSE cheaper_tried_at END
+                   WHERE id = %s""",
+                (climb.step, climb.all_steps, now, sid),
+            )
+            continue
+        # Not read: the next climb tries every step, and not before a week when this one
+        # went to its end and some of it was paid for.
+        wait = climb.credits > 0 and not climb.cut
+        conn.execute(
+            """UPDATE sources SET cheaper_tried_at = NULL,
+                      next_fetch_after = CASE WHEN %s THEN greatest(next_fetch_after, %s)
+                                              ELSE next_fetch_after END
+               WHERE id = %s""",
+            (wait, now + timedelta(days=PAID_EVERY_DAYS) - DUE_GRACE, sid),
+        )
 
 
 def _document_exists(conn: Any, sha256: str | None) -> bool:

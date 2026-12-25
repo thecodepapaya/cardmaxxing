@@ -124,7 +124,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    A["Source registry<br/>with authority tiers"] --> B["Fetch document<br/>budgets, host delay, back-off"]
+    A["Source registry<br/>with authority tiers"] --> B["Fetch document<br/>budgets, host delay, back-off<br/>refused: ScrapingBee, then with JavaScript (D110)"]
     B --> D["Store raw document<br/>under sha256 of its bytes"]
     D --> C{"Changed?<br/>PDF: byte hash<br/>HTML: normalised-text hash"}
     C -- "no" --> Z["Stop"]
