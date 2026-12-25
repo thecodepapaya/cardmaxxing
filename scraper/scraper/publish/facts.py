@@ -38,9 +38,11 @@ the fact is not published: it goes back to review with a ``needs_review`` confli
 detail ``network_unknown``, because a snapshot cannot carry a card with no network.
 
 A list of lounges works the same way (D108): approving its ``lounge_programme`` identity
-makes it ``listed``. That is done first, so that what is staged of the list publishes in
-the same night. Until then its listings and card links stay as they are; those of a
-``rejected`` list are rejected (``list_rejected``). An approved listing or link whose list,
+makes it ``listed``. That is done first, so that what the owner approved of the list
+publishes in the same night. Until then its listings and card links stay as they are; those
+of a ``rejected`` list are rejected (``list_rejected``). A yes to a list is no yes to its rooms
+and cards: of a list a run found, or that the owner said a found one is, a new room or link
+publishes only with its own approval, tier 1 or not (``_owner_knows``, P86). An approved listing or link whose list,
 place, card or rule code could not settle names nothing a row could be made of: it goes back
 to review with the detail ``unresolved``.
 
@@ -182,6 +184,33 @@ def _list_and_unknowns(fact: ExtractedFactRow) -> tuple[str | None, bool]:
     return None, False
 
 
+# Whether the owner's list has the room or link of a staged fact already: confirmed by the
+# owner, or published before. A lounge_listing's id ends in the room's place and name.
+_ON_LIST = {
+    "lounge_listing": """
+SELECT 1 FROM programme_lounges pl JOIN lounges l ON pl.lounge_id IN (l.id, l.same_as)
+ WHERE pl.programme_id = split_part(%(id)s, ':', 1)
+   AND split_part(%(id)s, ':', 2) = l.location_code || '/' || coalesce(l.terminal, 'x')
+                                     || '/' || coalesce(l.zone, 'x')
+   AND (l.normalised_name = split_part(%(id)s, ':', 3) OR EXISTS (
+        SELECT 1 FROM lounge_aliases a WHERE a.lounge_id = pl.lounge_id
+           AND a.programme_id = pl.programme_id AND a.normalised_name = split_part(%(id)s, ':', 3)))
+   AND (pl.owner_decision = 'confirmed' OR (pl.owner_decision IS NULL AND pl.fact_id IS NOT NULL))
+ LIMIT 1""",
+    "card_programme": """
+SELECT 1 FROM card_programmes c
+ WHERE c.card_product_id = split_part(%(id)s, ':', 1) AND c.programme_id = split_part(%(id)s, ':', 2)
+   AND c.rule_series = split_part(%(id)s, ':', 3)
+   AND (c.owner_decision = 'confirmed' OR (c.owner_decision IS NULL AND c.fact_id IS NOT NULL))
+ LIMIT 1""",
+}
+
+
+def _owner_knows(cur: psycopg.Cursor, fact: ExtractedFactRow) -> bool:
+    cur.execute(_ON_LIST[fact.entity_type], {"id": fact.entity_id})
+    return cur.fetchone() is not None
+
+
 def _card_identity_block(cur: psycopg.Cursor, fact: ExtractedFactRow) -> str | None:
     """Why a card's identity fact cannot publish now, or None. Locks the card row."""
     cur.execute(
@@ -210,8 +239,15 @@ def publish(conn: psycopg.Connection, run: Run, *, now: datetime) -> PublishResu
         )
         rejected_n = cur.rowcount
 
-        cur.execute("SELECT id, lifecycle FROM lounge_programmes")
-        lists = {r["id"]: r["lifecycle"] for r in cur.fetchall()}
+        cur.execute(
+            "SELECT g.id, g.lifecycle, EXISTS (SELECT 1 FROM extracted_facts f"
+            "    WHERE f.entity_type = 'lounge_programme' AND f.entity_id = g.id)"
+            "  OR EXISTS (SELECT 1 FROM lounge_programmes o WHERE o.same_as = g.id) AS found"
+            " FROM lounge_programmes g"
+        )
+        rows = cur.fetchall()
+        lists = {r["id"]: r["lifecycle"] for r in rows}
+        found = {r["id"] for r in rows if r["found"]}
         for fact in _candidates(conn):
             list_id, unresolved = _list_and_unknowns(fact)
             if unresolved:
@@ -228,6 +264,13 @@ def publish(conn: psycopg.Connection, run: Run, *, now: datetime) -> PublishResu
             if lists.get(list_id) == "candidate":
                 continue
             published = published_for_key(conn, fact.entity_type, fact.entity_id, fact.field)
+            if (
+                list_id in found
+                and fact.review_decision is None
+                and not published
+                and not _owner_knows(cur, fact)
+            ):
+                continue
             card_identity = fact.entity_type == "card_product" and is_identity(
                 fact.entity_type, fact.field
             )

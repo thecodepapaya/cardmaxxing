@@ -605,7 +605,7 @@ func TestOverviewCountsLinksAndBanksLeadToLists(t *testing.T) {
 	e.post("/lounges/links/"+e.str(`SELECT id::text FROM card_programmes`)+"/undo", nil)
 	e.exec(`INSERT INTO lounge_programmes (id, name, operator, lifecycle) VALUES ('new-pass', 'New Pass', 'visa', 'candidate')`)
 	contains(t, e.get("/"), "1 card link and 1 new list wait too")
-	contains(t, e.get("/lounges/lists/new-pass"), "new list", "it cannot be confirmed here yet")
+	contains(t, e.get("/lounges/lists/new-pass"), "new list", "No document states it any more")
 	contains(t, e.get("/banks"), `href="/lounges?show=cards&amp;open=northwind#b-northwind"`)
 	if n := strings.Count(e.get("/banks").Body, "/lounges?show=cards"); n != 1 {
 		t.Fatalf("%d banks lead to card lists, want the one with a lounge benefit", n)

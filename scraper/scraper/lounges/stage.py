@@ -17,7 +17,8 @@ facts shorten their row, superseded or rejected facts lose it).
 Owner decisions (migration 0003) are never overridden silently. A fact that lands on a
 row the owner confirmed, with the same period (and, for a card programme, the same rule
 series, zones and exceptions), attaches to it; any other fact that overlaps a row carrying an owner decision
-(a different period or series, or a row the owner rejected) leaves the row alone and opens
+(a different period or series, or a row the owner rejected, for those also one that a fact
+gave and of any period) leaves the row alone and opens
 an ``owner_review_disagrees`` conflict whose detail starts ``<table>:<row id>;``.
 """
 
@@ -136,7 +137,7 @@ class _Stage:
 
     def _load_index(self) -> None:
         self.cur.execute(
-            "SELECT id, kind, location_code, terminal, zone, city, name, normalised_name "
+            "SELECT id, kind, location_code, terminal, zone, city, name, normalised_name, same_as "
             "FROM lounges ORDER BY id"
         )
         for r in self.cur.fetchall():
@@ -145,6 +146,8 @@ class _Stage:
                        r["city"], r["name"], r["normalised_name"])
             )  # fmt: skip
             self._persisted.add(r["id"])
+            if r["same_as"]:
+                self.index.same_as[r["id"]] = r["same_as"]
         self.cur.execute("SELECT lounge_id, programme_id FROM programme_lounges")
         for r in self.cur.fetchall():
             if r["lounge_id"] in self.index.lounges:
@@ -277,8 +280,16 @@ class _Stage:
             "card_programmes", {"card_product_id": card_id, "programme_id": programme_id},
             fact,
             {"rule_series": rule_series, "zones": value.get("zones"),
-             "except_lounges": value.get("except") or []},
+             "except_lounges": self._rooms_meant(value.get("except") or [])},
         )  # fmt: skip
+
+    def _rooms_meant(self, ids: list[str]) -> list[str]:
+        """The rooms an exception names, with each closed double as the room it is."""
+        self.cur.execute(
+            "SELECT id, same_as FROM lounges WHERE same_as IS NOT NULL AND id = ANY(%s)", (ids,)
+        )
+        meant = {r["id"]: r["same_as"] for r in self.cur.fetchall()}
+        return sorted({meant.get(i, i) for i in ids})
 
     def _upsert_dated(
         self, table: str, keys: dict[str, str], fact: dict, extra: dict[str, Any]
@@ -335,10 +346,14 @@ class _Stage:
     ) -> bool:
         """Handle rows carrying an owner decision that the fact overlaps. Returns True when
         the fact must not be written the normal way (it attached, or a conflict opened)."""
+        # A row a document gave and the owner refused ("Not right") blocks every later
+        # statement, whatever its dates: it says something new, and the owner is asked.
         owned = [
             r for r in rows
-            if r["owner_decision"] is not None and r["fact_id"] is None
-            and _overlaps(r["effective_from"], r["effective_to"], start, end)
+            if (r["owner_decision"] is not None and r["fact_id"] is None
+                and _overlaps(r["effective_from"], r["effective_to"], start, end))
+            or (r["owner_decision"] == "rejected" and r["fact_id"] is not None
+                and r.get("rule_series") == extra.get("rule_series"))
         ]  # fmt: skip
         if not owned:
             return False
@@ -355,6 +370,14 @@ class _Stage:
                 )
                 return True
         r = owned[0]
+        self.cur.execute(
+            "SELECT 1 FROM conflicts WHERE fact_id = %s AND kind = 'owner_review_disagrees'"
+            " AND status = 'resolved' AND resolution = 'keep_existing'"
+            " AND detail LIKE %s LIMIT 1",
+            (fact["id"], f"{table}:{r['id']}; owner {r['owner_decision']} %"),
+        )
+        if self.cur.fetchone() is not None:
+            return True  # answered already, and a fact is read again until a snapshot has it
         said = ", ".join(f"{k} {v}" for k, v in extra.items() if v)
         theirs = ", ".join(f"{k} {r[k]}" for k in extra if r[k])
         self._conflict(

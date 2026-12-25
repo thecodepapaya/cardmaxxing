@@ -3,7 +3,7 @@ package review
 // /lounges (lounges-and-benefits.md section 6): which lists of lounges there are, with
 // where each was read and what the owner has decided; which list each card's lounge
 // visits are spent at; and what is missing. The pages here only read; the actions are in
-// lounge_decisions.go.
+// lounge_decisions.go, lounge_found.go, lounge_lists.go and lounge_rooms.go.
 
 import (
 	"context"
@@ -15,7 +15,8 @@ import (
 	"time"
 )
 
-// room is one lounge on one list (a programme_lounges row).
+// room is one lounge on one list: a programme_lounges row, or, with Found, what a document
+// says and no run has published.
 type room struct {
 	ID                               int64
 	LoungeID, Name, Kind, Code, City string
@@ -25,14 +26,30 @@ type room struct {
 	Decision                         *string
 	DecidedAt, Missing               *time.Time
 	Quote, SourceURL                 *string
-	State                            string // confirmed, document, waiting, rejected or closed
+	State                            string // confirmed, document, waiting, rejected or closed; approved: by you, not published yet
+	Found                            *finding
+	Merged                           []option // lounges the owner said are this one
+	Renamed                          string   // its former name, when the owner's can be taken back
 	list                             string
 	live                             bool // in force today and citable
 }
 
-// section is the heading a room stands under. Every airport lounge has a zone and no other (database).
+// Anchor is where the room stands on its list's page.
+func (x *room) Anchor() string {
+	if x.Found != nil {
+		return "f-" + strconv.FormatInt(x.ID, 10)
+	}
+	return "r-" + strconv.FormatInt(x.ID, 10)
+}
+
+const notPlaced = "Place or zone not known"
+
+// section is the heading a room stands under. Every airport lounge in use has a zone and no
+// other (database); what a document says may lack it, or its place.
 func (x *room) section() string {
 	switch {
+	case x.Found != nil && (x.Code == "" || x.Kind == "airport" && x.Zone == nil):
+		return notPlaced
 	case x.Kind != "airport":
 		return "Railway"
 	case *x.Zone == "both":
@@ -41,12 +58,15 @@ func (x *room) section() string {
 	return strings.ToUpper((*x.Zone)[:1]) + (*x.Zone)[1:]
 }
 
-var roomSections = []string{"Domestic", "International", "Domestic and international", "Railway"}
+var roomSections = []string{"Domestic", "International", "Domestic and international", "Railway", notPlaced}
 
 // Label names the lounge outside a table: "Mumbai BOM T2: Adani Lounge".
 func (x *room) Label() string { return roomLabel(x.City, x.Code, x.Terminal, x.Name) }
 
 func roomLabel(city, code string, terminal *string, name string) string {
+	if code == "" {
+		return city + ": " + name
+	}
 	if terminal != nil {
 		code += " " + *terminal
 	}
@@ -59,7 +79,7 @@ func (x *room) onPhones() bool { return x.live && (x.State == "confirmed" || x.S
 // opens reports whether a link of a rule of this type, with these zones, covers the room
 // (lounges-and-benefits.md section 8).
 func (x *room) opens(benefitType string, zones, except []string) bool {
-	if benefitType == "lounge_guest_visit" || (benefitType == "railway_lounge") != (x.Kind != "airport") ||
+	if x.section() == notPlaced || benefitType == "lounge_guest_visit" || (benefitType == "railway_lounge") != (x.Kind != "airport") ||
 		slices.Contains(except, x.LoungeID) {
 		return false
 	}
@@ -81,12 +101,65 @@ type loungeListRow struct {
 	Sources                                           []listSource
 	Domestic, International, Railway                  int
 	Total, Waiting, Confirmed, Rejected, Cited, Alone int // Alone: waiting or confirmed with nothing to cite
+	Ready, Approved                                   int // Ready: waiting, and taken by a bulk confirm
 	Cards                                             int
+	Found                                             *foundList // set for a list that a run found
+	SameAs, SameName                                  string     // the list the owner said it is
+	Renamed                                           string     // its former name, when the owner's can be taken back
+	Links                                             []*finding // cards that a document links to it
+	decided                                           int        // rows the owner decided and "undo all" clears
 	rooms                                             []*room
 }
 
+// New reports whether the list waits for the owner's yes.
+func (l *loungeListRow) New() bool {
+	return l.Lifecycle == "candidate" && (l.Found == nil || l.Found.State != "approved")
+}
+
+// Seen names the lounges, and SeenLinks the cards, that one click confirms (seenOf).
+func (l *loungeListRow) Seen() string {
+	var keys []string
+	for _, x := range l.rooms {
+		switch {
+		case x.State != "waiting":
+		case x.Found == nil:
+			keys = append(keys, x.LoungeID)
+		case x.Found.Ready():
+			keys = append(keys, x.Found.Entity)
+		}
+	}
+	return seenOf(keys)
+}
+
+func (l *loungeListRow) SeenLinks() string {
+	var keys []string
+	for _, f := range l.Links {
+		if f.Ready() {
+			keys = append(keys, f.Entity)
+		}
+	}
+	return seenOf(keys)
+}
+
+// LinksReady is how many card links one click confirms.
+func (l *loungeListRow) LinksReady() int { return countOf(l.Links, (*finding).Ready) }
+
+// LinksWaiting is how many card links have no decision yet.
+func (l *loungeListRow) LinksWaiting() int {
+	return countOf(l.Links, func(f *finding) bool { return f.State == "waiting" })
+}
+
+func countOf[T any](all []T, is func(T) bool) (n int) {
+	for _, x := range all {
+		if is(x) {
+			n++
+		}
+	}
+	return n
+}
+
 // Undo reports whether the owner has decided anything on the list.
-func (l *loungeListRow) Undo() bool { return l.Confirmed+l.Rejected > 0 }
+func (l *loungeListRow) Undo() bool { return l.decided > 0 }
 
 var networkNames = map[string]string{"visa": "Visa", "mastercard": "Mastercard", "rupay": "RuPay", "diners": "Diners Club",
 	"amex": "American Express", "aggregator": "Lounge programmes", "issuer": "Banks"}
@@ -96,8 +169,8 @@ func (s *server) loadLists(ctx context.Context, id string) ([]*loungeListRow, er
 	rows, err := s.db.Query(ctx, `
 SELECT g.id, g.name, coalesce(i.name, g.operator), g.lifecycle, g.issuer_id, g.label,
        (SELECT count(DISTINCT c.card_product_id) FROM card_programmes c
-         WHERE c.programme_id = g.id AND c.owner_decision IS DISTINCT FROM 'rejected')
-FROM lounge_programmes g LEFT JOIN issuers i ON i.id = g.issuer_id
+         WHERE c.programme_id = g.id AND c.owner_decision IS DISTINCT FROM 'rejected'), coalesce(t.id, ''), coalesce(t.name, ''), `+renamedSQL("lounge_programme", "g")+`
+FROM lounge_programmes g LEFT JOIN issuers i ON i.id = g.issuer_id LEFT JOIN lounge_programmes t ON t.id = g.same_as
 WHERE $1 = '' OR g.id = $1`, id)
 	if err != nil {
 		return nil, err
@@ -107,7 +180,7 @@ WHERE $1 = '' OR g.id = $1`, id)
 	byID := map[string]*loungeListRow{}
 	for rows.Next() {
 		l := &loungeListRow{}
-		if err := rows.Scan(&l.ID, &l.Name, &l.Publisher, &l.Lifecycle, &l.Issuer, &l.Label, &l.Cards); err != nil {
+		if err := rows.Scan(&l.ID, &l.Name, &l.Publisher, &l.Lifecycle, &l.Issuer, &l.Label, &l.Cards, &l.SameAs, &l.SameName, &l.Renamed); err != nil {
 			return nil, err
 		}
 		if l.Label != nil && saidBy(l.Name, *l.Label) {
@@ -132,7 +205,58 @@ WHERE $1 = '' OR g.id = $1`, id)
 	for _, x := range rooms {
 		byID[x.list].add(x)
 	}
-	return out, s.loadListSources(ctx, id, byID)
+	found, err := findings(ctx, s.db, id, "", "")
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range found {
+		l := byID[f.List]
+		switch {
+		case l == nil: // which list it is, is a gap
+		case f.Room():
+			l.add(f.asRoom())
+		default:
+			l.Links = append(l.Links, f)
+		}
+	}
+	for _, l := range out {
+		slices.SortStableFunc(l.rooms, func(a, b *room) int {
+			key := func(x *room) string {
+				return strings.ToLower(x.City + "\t" + x.Code + "\t" + orLast(x.Terminal) + "\t" + x.Name)
+			}
+			return strings.Compare(key(a), key(b))
+		})
+		slices.SortStableFunc(l.Links, func(a, b *finding) int {
+			return strings.Compare(strings.ToLower(a.Label()), strings.ToLower(b.Label()))
+		})
+	}
+	if err := s.loadFoundLists(ctx, byID); err != nil {
+		return nil, err
+	}
+	if err := s.loadListSources(ctx, id, byID); err != nil {
+		return nil, err
+	}
+	for _, f := range found {
+		if l := byID[f.List]; l != nil {
+			f.Only = len(l.Sources) == 1
+		}
+	}
+	return out, nil
+}
+
+func orLast(p *string) string {
+	if p == nil {
+		return "~"
+	}
+	return *p
+}
+
+// renamedSQL is the former name of a row, "" unless the last thing the owner did to its name
+// was to change it to the one it has.
+func renamedSQL(entityType, alias string) string {
+	return `coalesce((SELECT CASE WHEN n.change_kind = 'owner_confirmed' AND n.new_value->>'name' = ` + alias + `.name THEN n.old_value->>'name' END
+    FROM change_ledger n WHERE n.reason = 'owner_review' AND n.entity_type = '` + entityType + `' AND n.field = 'name' AND n.entity_id = ` + alias + `.id
+    ORDER BY n.id DESC LIMIT 1), '')`
 }
 
 // saidBy reports whether every word of the label is in the name already.
@@ -154,9 +278,17 @@ func (l *loungeListRow) add(x *room) {
 		return
 	}
 	l.Total++
+	if x.Found == nil && x.FactID == nil && x.Decision != nil {
+		l.decided++
+	}
 	switch x.State {
 	case "waiting":
 		l.Waiting++
+		if x.Found == nil || x.Found.Ready() {
+			l.Ready++
+		}
+	case "approved":
+		l.Approved++
 	case "confirmed":
 		l.Confirmed++
 	case "rejected":
@@ -186,7 +318,8 @@ SELECT pl.programme_id, pl.id, l.id, l.name, l.kind, l.location_code, l.city, l.
        pl.effective_from, pl.effective_to, pl.fact_id, pl.owner_decision, pl.owner_decided_at, pl.missing_since,
        coalesce(f.citation_quote, sc.raw_name), coalesce(fs.url, sc.url),
        (pl.effective_from IS NULL OR pl.effective_from <= $2::date) AND (pl.effective_to IS NULL OR pl.effective_to > $2::date)
-         AND (f.status = 'published' OR (pl.fact_id IS NULL AND sc.url IS NOT NULL))
+         AND (f.status = 'published' OR (pl.fact_id IS NULL AND sc.url IS NOT NULL)),
+       (SELECT array_agg(d.id || E'\t' || d.name ORDER BY d.name) FROM lounges d WHERE d.same_as = l.id), `+renamedSQL("lounge", "l")+`
 FROM programme_lounges pl
 JOIN lounges l ON l.id = pl.lounge_id
 LEFT JOIN extracted_facts f ON f.id = pl.fact_id
@@ -197,7 +330,7 @@ LEFT JOIN LATERAL (
     JOIN seed_documents d ON d.source_id = a.source_id
     WHERE pl.fact_id IS NULL AND a.lounge_id = pl.lounge_id AND a.programme_id = pl.programme_id AND s.tier BETWEEN 1 AND 3
     ORDER BY s.tier, d.retrieved_at DESC, a.source_id, a.id LIMIT 1) sc ON true
-WHERE $1 = '' OR pl.programme_id = $1
+WHERE ($1 = '' OR pl.programme_id = $1) AND l.same_as IS NULL
 ORDER BY l.city, l.location_code, l.terminal NULLS LAST, l.name, pl.id`, list, s.night())
 	if err != nil {
 		return nil, err
@@ -208,11 +341,16 @@ ORDER BY l.city, l.location_code, l.terminal NULLS LAST, l.name, pl.id`, list, s
 		x := &room{}
 		var status string
 		var live *bool
+		var doubles []string
 		if err := rows.Scan(&x.list, &x.ID, &x.LoungeID, &x.Name, &x.Kind, &x.Code, &x.City, &x.Terminal, &x.Zone, &status,
-			&x.From, &x.To, &x.FactID, &x.Decision, &x.DecidedAt, &x.Missing, &x.Quote, &x.SourceURL, &live); err != nil {
+			&x.From, &x.To, &x.FactID, &x.Decision, &x.DecidedAt, &x.Missing, &x.Quote, &x.SourceURL, &live, &doubles, &x.Renamed); err != nil {
 			return nil, err
 		}
 		x.live = live != nil && *live
+		for _, d := range doubles {
+			double, name, _ := strings.Cut(d, "\t")
+			x.Merged = append(x.Merged, option{double, name})
+		}
 		switch {
 		case status != "active":
 			x.State = "closed"
@@ -234,7 +372,9 @@ func (s *server) loadListSources(ctx context.Context, id string, byID map[string
 WITH used AS (
     SELECT programme_id, source_id FROM lounge_aliases WHERE programme_id IS NOT NULL
     UNION SELECT programme_id, id FROM sources WHERE programme_id IS NOT NULL
-    UNION SELECT pl.programme_id, f.source_id FROM programme_lounges pl JOIN extracted_facts f ON f.id = pl.fact_id)
+    UNION SELECT pl.programme_id, f.source_id FROM programme_lounges pl JOIN extracted_facts f ON f.id = pl.fact_id
+    UNION SELECT f.entity_id, f.source_id FROM extracted_facts f WHERE f.entity_type = 'lounge_programme' AND f.field = 'identity'
+    UNION SELECT split_part(f.entity_id, ':', 1), f.source_id FROM extracted_facts f WHERE f.entity_type = 'lounge_listing' AND f.status IN ('staging', 'conflict'))
 SELECT u.programme_id, s.url, s.tier, s.source_type, host.bank, greatest(d.retrieved_at,
        (SELECT max(sf.fetched_at) FROM source_fetches sf WHERE sf.source_id = s.id AND sf.document_sha256 IS NOT NULL))
 FROM used u JOIN sources s ON s.id = u.source_id
@@ -282,6 +422,7 @@ type loungeRule struct {
 	Product, Card, Issuer, Bank, Network string
 	Series, Type, Words                  string
 	Links                                []*cardLink
+	Said                                 []*finding // links a document states and you have not decided
 }
 
 // Value names the rule in forms.
@@ -493,7 +634,7 @@ ORDER BY lower(i.name), i.id, lower(p.name), p.id, c.rule_series, g.name, c.id`)
 				case benefitType == "" || !x.opens(benefitType, l.Zones, l.Except):
 				case x.onPhones():
 					l.Opens++
-				case x.State == "waiting":
+				case x.State == "waiting" || x.State == "approved":
 					l.Waiting++
 				}
 			}
@@ -517,6 +658,7 @@ type loungeGap struct {
 	Lists          []*loungeListRow
 	Links          []*cardLink
 	Rooms          []*gapRoom
+	Notes          []gapNote
 }
 
 type gapRoom struct {
@@ -525,7 +667,9 @@ type gapRoom struct {
 }
 
 // N is how many rows the gap has.
-func (g loungeGap) N() int { return len(g.Rules) + len(g.Lists) + len(g.Links) + len(g.Rooms) }
+func (g loungeGap) N() int {
+	return len(g.Rules) + len(g.Lists) + len(g.Links) + len(g.Rooms) + len(g.Notes)
+}
 
 func (s *server) lounges(r *http.Request) (string, any, error) {
 	ctx := r.Context()
@@ -548,13 +692,41 @@ func (s *server) lounges(r *http.Request) (string, any, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	gaps, missing := loungeGaps(lists, rules, links), 0
+	said, err := findings(ctx, s.db, "", "card_programme", "")
+	if err != nil {
+		return "", nil, err
+	}
+	for _, f := range said {
+		i := slices.IndexFunc(rules, func(u *loungeRule) bool {
+			return f.State == "waiting" && u.Product == f.Product && u.Series == f.Series
+		})
+		if i >= 0 {
+			rules[i].Said = append(rules[i].Said, f)
+		}
+	}
+	gaps := loungeGaps(lists, rules, links)
+	read, err := s.readingGaps(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	gaps, missing := append(read, gaps...), 0
 	for _, g := range gaps {
 		missing += g.N()
 	}
 	banks := cardBanks(rules, r.URL.Query().Get("open"))
+	var fresh, used, refused []*loungeListRow
+	for _, l := range lists {
+		switch l.Lifecycle {
+		case "candidate":
+			fresh = append(fresh, l)
+		case "rejected":
+			refused = append(refused, l)
+		default:
+			used = append(used, l)
+		}
+	}
 	return "lounges", map[string]any{
-		"Nav": "lounges", "Msg": r.URL.Query().Get("msg"), "Show": show, "Lists": lists, "T": loungeTotals(lists, rules),
+		"Nav": "lounges", "Msg": r.URL.Query().Get("msg"), "Show": show, "Lists": used, "Fresh": fresh, "Refused": refused, "N": len(used) + len(fresh), "T": loungeTotals(lists, rules),
 		"Banks": banks, "NoRule": noRule, "Gaps": gaps, "Missing": missing,
 	}, nil
 }
@@ -569,14 +741,17 @@ func loungeTotals(lists []*loungeListRow, rules []*loungeRule) loungeSums {
 	t := loungeSums{Rules: len(rules)}
 	seen := map[string]bool{}
 	for _, l := range lists {
+		if l.Lifecycle == "rejected" {
+			continue
+		}
 		if l.Total > 0 {
 			t.Lists++
 		}
-		t.OnPhones += l.Confirmed + l.Cited
+		t.OnPhones += l.Confirmed + l.Cited + l.Approved
 		t.Waiting += l.Waiting
 		t.Rejected += l.Rejected
 		for _, x := range l.rooms {
-			if seen[x.LoungeID] || x.State == "closed" {
+			if x.Found != nil || seen[x.LoungeID] || x.State == "closed" {
 				continue
 			}
 			seen[x.LoungeID] = true
@@ -641,6 +816,9 @@ func loungeGaps(lists []*loungeListRow, rules []*loungeRule, links []*cardLink) 
 		}
 	}
 	for _, l := range lists {
+		if l.Lifecycle != "listed" {
+			continue // a list that waits is no gap, and a rejected one is gone
+		}
 		switch {
 		case l.Total == 0:
 			empty.Lists = append(empty.Lists, l)
@@ -670,7 +848,18 @@ func loungeGaps(lists []*loungeListRow, rules []*loungeRule, links []*cardLink) 
 type roomSection struct {
 	ID, Name string
 	Rooms    []*room
+	Open     bool // unfolded, when the page folds its zones
 }
+
+// Waiting is how many of its lounges have no decision yet.
+func (x roomSection) Waiting() int {
+	return countOf(x.Rooms, func(r *room) bool { return r.State == "waiting" })
+}
+
+// foldAbove is how many lounges a found list shows at once; above it each zone is folded.
+const foldAbove = 20
+
+func sectionID(name string) string { return "z" + strconv.Itoa(slices.Index(roomSections, name)) }
 
 // loungeList is the page of one list.
 func (s *server) loungeList(r *http.Request) (string, any, error) {
@@ -706,8 +895,9 @@ func (s *server) loungeList(r *http.Request) (string, any, error) {
 		}
 	}
 	var sections []roomSection
-	for i, name := range roomSections {
-		sec := roomSection{ID: "z" + strconv.Itoa(i), Name: name}
+	for _, name := range roomSections {
+		sec := roomSection{ID: sectionID(name), Name: name}
+		sec.Open = r.URL.Query().Get("open") == sec.ID
 		for _, x := range l.rooms {
 			if x.section() == name {
 				sec.Rooms = append(sec.Rooms, x)
@@ -717,8 +907,22 @@ func (s *server) loungeList(r *http.Request) (string, any, error) {
 			sections = append(sections, sec)
 		}
 	}
-	return "lounge-list", map[string]any{"Nav": "lounges", "Msg": r.URL.Query().Get("msg"), "L": l, "Sections": sections, "Uses": uses,
-		"Path": listPath(l.ID, "", 0)}, nil
+	var targets []*loungeListRow
+	if l.Lifecycle == "candidate" { // the same publisher's lists first
+		if targets, err = s.loadLists(ctx, ""); err != nil {
+			return "", nil, err
+		}
+		targets = slices.DeleteFunc(targets, func(t *loungeListRow) bool { return t.Lifecycle != "listed" })
+		other := func(t *loungeListRow) int {
+			if t.Publisher == l.Publisher {
+				return 0
+			}
+			return 1
+		}
+		slices.SortStableFunc(targets, func(a, b *loungeListRow) int { return other(a) - other(b) })
+	}
+	return "lounge-list", map[string]any{"Nav": "lounges", "Msg": r.URL.Query().Get("msg"), "L": l, "Sections": sections, "Uses": uses, "Targets": targets,
+		"Path": listPath(l.ID, "", 0), "Fold": l.Lifecycle != "listed" && len(l.rooms) > foldAbove}, nil
 }
 
 // loungeLink is the form that says at which list a card's visits are spent. Without a
@@ -775,7 +979,7 @@ func (s *server) loungeLink(r *http.Request) (string, any, error) {
 	}
 	var rooms, others []tick
 	for _, x := range list.rooms {
-		if x.State != "closed" && (x.Kind != "airport") == (u.Type == "railway_lounge") {
+		if x.Found == nil && x.State != "closed" && (x.Kind != "airport") == (u.Type == "railway_lounge") {
 			label, zone := x.Label(), strings.ToLower(x.section())
 			if !strings.Contains(strings.ToLower(x.Name), "("+zone+")") {
 				label += " (" + zone + ")"

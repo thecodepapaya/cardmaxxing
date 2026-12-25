@@ -96,7 +96,7 @@ RULE_BODY_KEYS = (
 RULE_CODE_KEYS = ("mcc_include", "mcc_exclude")
 RULE_OPTIONAL_KEYS = (*RULE_CODE_KEYS, "unlimited", "quota_limit", "spend_region", "note")
 # What the ledger calls the rows behind the part `lounges`.
-LOUNGE_ENTITIES = frozenset({"lounge_listing", "lounge_programme", "programme_lounge"})
+LOUNGE_ENTITIES = frozenset({"lounge", "lounge_listing", "lounge_programme", "programme_lounge"})
 
 __all__ = ["SnapshotInvalid", "build_document", "build_snapshot", "instant", "serialise"]
 
@@ -524,6 +524,14 @@ OWNER_NOTES = {
 }
 
 
+def _no_cause(row: dict[str, Any]) -> bool:
+    """A ledger row that changes nothing here: about a lounge, or the owner's answer to a link
+    that is not published yet (its publication has a row of its own)."""
+    return row["entity_type"] in LOUNGE_ENTITIES or (
+        row["reason"] == "owner_review" and row["field"] == "link"
+    )
+
+
 def owner_targets(row: dict[str, Any]) -> list[tuple[str, str]]:
     """Changelog entities an owner-review ledger row explains, strongest first."""
     eid = row["entity_id"] or ""
@@ -701,7 +709,7 @@ def build_snapshot(conn: psycopg.Connection, run: Run, *, now: datetime) -> Snap
             conn,
             "SELECT * FROM change_ledger WHERE snapshot_version IS NULL ORDER BY id FOR UPDATE",
         )
-        causes = [r for r in ledger if r["entity_type"] not in LOUNGE_ENTITIES]
+        causes = [r for r in ledger if not _no_cause(r)]
         if (
             latest is not None
             and not outdated

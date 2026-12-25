@@ -72,6 +72,7 @@ func blockKey(network *string, f cardFlags) string {
 // skipLine is one reason and the cards it holds back.
 type skipLine struct {
 	Reason string
+	What   string // what Names are, "cards" when empty
 	Names  []string
 }
 

@@ -49,7 +49,7 @@ flowchart LR
     SEED -- "applied by the API at start-up" --> PG
     PG --> API
     API -- "same listener,<br/>REVIEW_PUBLIC_PATH" --> REV
-    REV -- "owner confirms seeded lounges, card programmes,<br/>discovered banks and cards, senders (ledger rows)" --> PG
+    REV -- "owner confirms seeded and found lounges and lists, card programmes,<br/>discovered banks and cards, senders (ledger rows)" --> PG
     API --- NPM
     NPM --- CF
     PG -. "nightly dump" .-> BAK

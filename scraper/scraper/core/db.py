@@ -47,6 +47,7 @@ REQUIRED_MIGRATIONS = (
     "0011_reset_confirmed_cards",
     "0012_header_list",
     "0013_lounge_lists",
+    "0014_same_lounge",
 )
 
 MB = 1024 * 1024

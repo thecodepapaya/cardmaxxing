@@ -3,7 +3,7 @@
 
 {{define "ask"}}{{template "head" .}}{{with .A}}
 <h1>{{.Title}}</h1>
-{{if .Again}}<p class="note">The list changed since you were asked, so nothing was done. This is the new one.</p>{{end}}
+{{if .Again}}<p class="note">The list changed since you saw it, so nothing was done. This is the new one.</p>{{end}}
 <p class="lead">{{.Text}} Nothing has changed yet.</p>
 <div class="card">
 <form class="do" method="post" action="{{base}}{{.Action}}">{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<input type="hidden" name="sure" value="{{.Sure}}">
@@ -13,7 +13,7 @@
 </div>
 {{end}}{{template "foot"}}{{end}}
 
-{{define "skips"}}<ul class="skips">{{range .}}<li>{{if gt (len .Names) 3}}<details><summary><b>{{len .Names}} cards</b>: {{.Reason}}</summary><ul class="names">{{range .Names}}<li>{{.}}</li>{{end}}</ul></details>{{else}}<b>{{range $i, $n := .Names}}{{if $i}}; {{end}}{{$n}}{{end}}</b>: {{.Reason}}{{end}}</li>{{end}}</ul>{{end}}
+{{define "skips"}}<ul class="skips">{{range .}}<li>{{if gt (len .Names) 3}}<details><summary><b>{{len .Names}} {{or .What "cards"}}</b>: {{.Reason}}</summary><ul class="names">{{range .Names}}<li>{{.}}</li>{{end}}</ul></details>{{else}}<b>{{range $i, $n := .Names}}{{if $i}}; {{end}}{{$n}}{{end}}</b>: {{.Reason}}{{end}}</li>{{end}}</ul>{{end}}
 
 {{define "result"}}<div class="note"><p>{{.Done}} {{if eq .Done 1}}card{{else}}cards{{end}} {{.Verb}}{{if .Left}}, {{.Left}} left as {{if eq .Left 1}}it was{{else}}they were{{end}}{{if .Skips}}:{{else}}.{{end}}{{else}}.{{end}}</p>{{with .Skips}}{{template "skips" .}}{{end}}{{if and .More .Skips}}<p>and {{.More}} more.</p>{{end}}</div>{{end}}
 
@@ -119,6 +119,9 @@
 {{if $.Discovery}}
 <h2>Decide</h2>
 <p class="muted">This is about a card or bank found on a listing page. It is decided on <a href="{{base}}/discovered">Cards</a>, not here.</p>
+{{else if $.Lounge}}
+<h2>Decide</h2>
+<p class="muted">This is a lounge, or a card's link to a list, that a document states. It is decided on <a href="{{base}}{{$.Lounge}}">Lounges</a>, not here.</p>
 {{else if eq .Kind "lounge_match_ambiguous"}}
 <h2>Map to a lounge</h2>
 <form class="do" method="post" action="{{base}}/conflicts/{{.ID}}/map-lounge">
@@ -281,7 +284,7 @@
 <a class="tile" href="{{base}}/lounges?show=cards"><b>{{.Linked}} of {{.Rules}}</b>Card benefits with a list<span class="muted">visits a card gives, each spent at a list</span></a>
 {{end}}</div>
 <div class="tabs" role="navigation" aria-label="Lounges">
-<a href="{{base}}/lounges"{{if eq .Show "lists"}} class="on" aria-current="page"{{end}}>Lists ({{len .Lists}})</a>
+<a href="{{base}}/lounges"{{if eq .Show "lists"}} class="on" aria-current="page"{{end}}>Lists ({{.N}})</a>
 <a href="{{base}}/lounges?show=cards"{{if eq .Show "cards"}} class="on" aria-current="page"{{end}}>Cards and their lists ({{.T.Rules}})</a>
 <a href="{{base}}/lounges?show=gaps"{{if eq .Show "gaps"}} class="on" aria-current="page"{{end}}>What is missing ({{.Missing}})</a>
 </div>
@@ -289,6 +292,15 @@
 {{template "foot"}}{{end}}
 
 {{define "lounge-lists"}}
+{{with .Fresh}}<h2>New lists, found by the nightly run</h2>
+<div class="panel"><table class="stack">
+<thead><tr><th style="width:32%">List</th><th>The document says</th><th style="width:16%">Read of it</th><th style="width:170px">Status</th></tr></thead><tbody>
+{{range .}}<tr id="l-{{.ID}}"><td><a href="{{base}}/lounges/lists/{{.ID}}"><b>{{.Name}}</b></a>{{with .Label}} <span class="tag">{{.}}</span>{{end}}<span class="row muted">{{.Publisher}}</span></td>
+<td data-l="The document says">{{with .Found}}{{template "quote" .Quote}}<span class="row">{{template "link" .URL}}{{with .Page}} <span class="muted">page {{.}}</span>{{end}}</span>{{else}}<span class="muted">no document states it any more</span>{{end}}</td>
+<td data-l="Read of it">{{.Total}} {{if eq .Total 1}}lounge{{else}}lounges{{end}}{{with .Links}}<span class="row">{{len .}} {{if eq (len .) 1}}card{{else}}cards{{end}}</span>{{end}}</td>
+<td>{{if .New}}<a class="btn approve" href="{{base}}/lounges/lists/{{.ID}}">Look and decide</a>{{else}}<span class="tag ok">confirmed</span><span class="row muted">added by the next nightly run</span>{{end}}</td></tr>
+{{end}}</tbody></table></div>
+<h2>Lists in use</h2>{{end}}
 <p class="muted">Open a list to see its lounges and to confirm them, one by one or all at once.</p>
 {{if not .Lists}}<p class="empty">No lounge list yet.</p>{{else}}
 <div class="panel"><table class="stack">
@@ -299,15 +311,18 @@
 <td class="n" data-l="Domestic">{{template "count" .Domestic}}</td><td class="n" data-l="International">{{template "count" .International}}</td><td class="n" data-l="Railway">{{template "count" .Railway}}</td><td class="n" data-l="Cards">{{template "count" .Cards}}</td>
 <td data-l="Status">{{template "list-state" .}}</td></tr>
 {{end}}</tbody></table></div>{{end}}
+{{with .Refused}}<details class="fold"><summary><b>Rejected lists</b> <span class="tag">{{len .}}</span></summary>
+<table class="stack"><tbody>{{range .}}<tr id="l-{{.ID}}"><td style="width:40%"><a href="{{base}}/lounges/lists/{{.ID}}"><b>{{.Name}}</b></a><span class="row muted">{{.Publisher}}</span></td>
+<td>{{if .SameAs}}the same list as <a href="{{base}}/lounges/lists/{{.SameAs}}">{{.SameName}}</a>{{else}}<span class="muted">rejected</span>{{end}}{{with .Found}}{{with .DecidedAt}}<span class="row muted">by you, {{day .}}</span>{{end}}{{end}}</td></tr>{{end}}</tbody></table></details>{{end}}
 {{end}}
 
 {{define "count"}}{{if .}}{{.}}{{else}}<span class="muted">0</span>{{end}}{{end}}
 
 {{define "list-sources"}}{{range $i, $s := .Sources}}<span{{if $i}} class="row"{{end}}>{{template "link" .URL}}</span><span class="row muted">{{.Kind}}, {{with .ReadAt}}read {{day .}}{{else}}not read yet{{end}}</span>{{else}}<span class="muted">no page that could be read</span>{{end}}{{end}}
 
-{{define "list-state"}}{{if ne .Lifecycle "listed"}}{{if eq .Lifecycle "candidate"}}<span class="tag warn">new list</span><span class="row muted">found by the nightly run; it cannot be confirmed here yet</span>{{else}}<span class="tag bad">list {{.Lifecycle}}</span>{{end}}{{end}}{{if not .Total}}<span class="tag">no lounges</span>{{else}}{{if .Waiting}}<span class="tag warn">{{.Waiting}} waiting</span>{{end}}{{if .Confirmed}}<span class="tag ok">{{.Confirmed}} confirmed</span>{{end}}{{if .Cited}}<span class="tag ok">{{.Cited}} from a document</span>{{end}}{{if .Rejected}}<span class="tag bad">{{.Rejected}} rejected</span>{{end}}{{end}}{{end}}
+{{define "list-state"}}{{if eq .Lifecycle "rejected"}}<span class="tag bad">list rejected</span>{{else if .New}}<span class="tag warn">new list</span>{{end}}{{if not .Total}}<span class="tag">no lounges</span>{{else}}{{if .Waiting}}<span class="tag warn">{{.Waiting}} waiting</span>{{end}}{{if .Confirmed}}<span class="tag ok">{{.Confirmed}} confirmed</span>{{end}}{{if .Approved}}<span class="tag ok">{{.Approved}} confirmed, published by the next run</span>{{end}}{{if .Cited}}<span class="tag ok">{{.Cited}} from a document</span>{{end}}{{if .Rejected}}<span class="tag bad">{{.Rejected}} rejected</span>{{end}}{{end}}{{end}}
 
-{{define "lounge-state"}}{{if eq . "waiting"}}<span class="tag warn">waiting</span>{{else if eq . "confirmed"}}<span class="tag ok">confirmed</span>{{else if eq . "document"}}<span class="tag ok">from a document</span>{{else}}<span class="tag bad">{{.}}</span>{{end}}{{end}}
+{{define "lounge-state"}}{{if eq . "waiting"}}<span class="tag warn">waiting</span>{{else if eq . "confirmed"}}<span class="tag ok">confirmed</span>{{else if eq . "approved"}}<span class="tag ok">confirmed</span><span class="row muted">published by the next nightly run</span>{{else if eq . "document"}}<span class="tag ok">from a document</span>{{else}}<span class="tag bad">{{.}}</span>{{end}}{{end}}
 
 {{define "lounge-cards"}}
 <p class="muted">A card gives a number of visits; its list says where they can be used. A card with domestic and international visits needs a list for each.</p>
@@ -319,7 +334,7 @@
 {{range .Rules}}{{$u := .}}{{range $i, $l := .Links}}
 <tr id="k-{{.ID}}"{{if $i}} class="sub"{{end}}><td>{{if not $i}}{{template "rule" $u}}{{end}}</td>{{template "link-cells" .}}</tr>
 {{end}}
-{{if not .Linked}}<tr{{if .Links}} class="sub"{{end}}><td>{{if not .Links}}{{template "rule" .}}{{end}}</td><td data-l="List"><span class="muted">none yet</span></td><td></td><td></td><td><a class="btn approve" href="{{base}}{{.Choose}}">Choose a list</a></td></tr>
+{{if not .Linked}}<tr{{if .Links}} class="sub"{{end}}><td>{{if not .Links}}{{template "rule" .}}{{end}}</td><td data-l="List"><span class="muted">none yet</span>{{range .Said}}<div class="row">{{template "quote" .Quote}}</div>{{if ne .List "x"}}<a class="row" href="{{base}}/lounges/lists/{{.List}}#f-{{.ID}}">A document links it to a list: decide there</a>{{else}}<span class="row muted">the document does not say clearly which list</span>{{end}}{{end}}</td><td></td><td></td><td><a class="btn approve" href="{{base}}{{.Choose}}">Choose a list</a></td></tr>
 {{else}}<tr class="sub"><td></td><td colspan="4"><a href="{{base}}{{.Choose}}">Add another list</a></td></tr>{{end}}
 {{end}}</tbody></table>
 </details>
@@ -334,7 +349,7 @@
 {{define "link-cells"}}<td data-l="List"><a href="{{base}}/lounges/lists/{{.List}}">{{.ListName}}</a><span class="row muted">{{.Where}}{{with .ExceptNames}}, except {{range $i, $n := .}}{{if $i}}; {{end}}{{$n}}{{end}}{{end}}</span>{{if .Quote}}<div class="row">{{template "quote" deref .Quote}}</div>{{end}}</td>
 <td data-l="Opens">{{template "opens" .}}{{with .Problem}}<span class="row bad">Not on phones: {{.}}</span>{{end}}</td>
 <td data-l="Status">{{template "lounge-state" .State}}{{with .DecidedAt}}<span class="row muted">by you, {{day .}}</span>{{end}}</td>
-<td>{{if .FactID}}<span class="muted">stated by a document</span>{{else}}<div class="do">{{if ne .State "confirmed"}}<form method="post" action="{{base}}/lounges/links/{{.ID}}/confirm"><button class="approve" type="submit">Confirm</button></form>{{end}}
+<td>{{if .FactID}}<div class="do">{{if eq .State "rejected"}}<form method="post" action="{{base}}/lounges/links/{{.ID}}/undo"><button type="submit">Undo</button></form>{{else}}<form method="post" action="{{base}}/lounges/links/{{.ID}}/reject"><button class="reject" type="submit">Not right</button></form>{{end}}</div>{{else}}<div class="do">{{if ne .State "confirmed"}}<form method="post" action="{{base}}/lounges/links/{{.ID}}/confirm"><button class="approve" type="submit">Confirm</button></form>{{end}}
 {{if and .Series (not .Problem)}}<a class="btn" href="{{base}}{{.Change}}">Change</a>{{end}}
 {{if ne .State "rejected"}}<form method="post" action="{{base}}/lounges/links/{{.ID}}/reject"><button class="reject" type="submit">Reject</button></form>{{end}}
 {{if .Decision}}<form method="post" action="{{base}}/lounges/links/{{.ID}}/undo"><button type="submit">Undo</button></form>{{end}}</div>{{end}}</td>{{end}}
@@ -350,42 +365,104 @@
 {{range .Rules}}<tr><td>{{template "rule" .}}</td><td>{{.Bank}}</td><td><a class="btn approve" href="{{base}}{{.Choose}}">Choose a list</a></td></tr>{{end}}
 {{range .Links}}<tr><td><b>{{.Card}}</b><span class="row muted">{{.Bank}}</span></td><td><a href="{{base}}/lounges/lists/{{.List}}">{{.ListName}}</a><span class="row {{if .Problem}}bad{{else}}muted{{end}}">{{if .Problem}}{{.Problem}}{{else}}{{.Waiting}} of its lounges wait for you{{end}}</span></td><td><a class="btn" href="{{base}}/lounges?show=cards&amp;open={{.Issuer}}#k-{{.ID}}">See the link</a></td></tr>{{end}}
 {{range .Rooms}}<tr><td><b>{{.Name}}</b><span class="row muted">{{.City}} {{.Code}}{{with .Terminal}} {{.}}{{end}}</span></td><td>{{.ListName}}{{with .Missing}}<span class="row muted">missing since {{date .}}</span>{{end}}</td><td><a class="btn" href="{{base}}/lounges/lists/{{.List}}#r-{{.ID}}">See the lounge</a></td></tr>{{end}}
-{{range .Lists}}<tr><td><a href="{{base}}/lounges/lists/{{.ID}}"><b>{{.Name}}</b></a><span class="row muted">{{.Publisher}}</span></td><td>{{if .Total}}{{.Total}} lounges{{else if .Cards}}{{.Cards}} {{if eq .Cards 1}}card uses{{else}}cards use{{end}} it{{else}}<span class="muted">no card uses it</span>{{end}}</td><td></td></tr>{{end}}
+{{range .Notes}}<tr><td><b>{{.Title}}</b>{{with .Under}}<span class="row muted">{{.}}</span>{{end}}</td><td>{{.Text}}{{with .Quote}}<div class="row">{{template "quote" .}}</div>{{end}}{{with .URL}}<span class="row">{{template "link" .}}</span>{{end}}</td>
+<td><div class="do">{{if .To}}<a class="btn" href="{{base}}{{.To}}">{{.Button}}</a>{{end}}{{if .Refuse}}<form method="post" action="{{base}}/lounges/found/{{.Refuse}}/reject"><button class="reject" type="submit">Not right</button></form>{{end}}</div></td></tr>{{end}}
+{{range .Lists}}<tr><td><a href="{{base}}/lounges/lists/{{.ID}}"><b>{{.Name}}</b></a><span class="row muted">{{.Publisher}}</span></td><td>{{if .Total}}{{.Total}} {{if eq .Total 1}}lounge{{else}}lounges{{end}}{{else if .Cards}}{{.Cards}} {{if eq .Cards 1}}card uses{{else}}cards use{{end}} it{{else}}<span class="muted">no card uses it</span>{{end}}</td><td></td></tr>{{end}}
 </tbody></table></details>
 {{end}}
 {{end}}
 
-{{define "lounge-list"}}{{template "head" .}}{{$path := .Path}}{{with .L}}
+{{define "lounge-list"}}{{template "head" .}}{{$path := .Path}}{{$l := .L}}{{$off := eq .L.Lifecycle "rejected"}}{{with .L}}
 <p class="muted"><a href="{{base}}/lounges#l-{{.ID}}">All lists</a></p>
 <h1>{{.Name}}{{with .Label}} <span class="tag">{{.}}</span>{{end}}</h1>
+{{if ne .Lifecycle "listed"}}{{template "list-decide" $}}{{end}}
 <div class="card"><dl>
 <dt>Belongs to</dt><dd>{{.Publisher}}</dd>
 <dt>Read from</dt><dd>{{template "list-sources" .}}</dd>
 <dt>Lounges</dt><dd>{{template "list-state" .}}</dd>
-<dt>Cards</dt><dd>{{range $.Uses}}<span class="row"><a href="{{base}}/lounges?show=cards&amp;open={{.Issuer}}#k-{{.ID}}">{{.Card}}</a> <span class="muted">{{.Bank}}{{with .Words}}: {{.}}{{end}}</span></span>{{else}}<span class="muted">No card uses this list yet.</span> <a href="{{base}}/lounges?show=cards">Link a card</a>{{end}}</dd>
+<dt>Cards</dt><dd>{{range $.Uses}}<span class="row"><a href="{{base}}/lounges?show=cards&amp;open={{.Issuer}}#k-{{.ID}}">{{.Card}}</a> <span class="muted">{{.Bank}}{{with .Words}}: {{.}}{{end}}</span></span>{{end}}{{with .Links}}<span class="row"><a href="#cards">{{len .}}{{if $.Uses}} more{{end}} in the document</a></span>{{end}}{{if and (not $.Uses) (not .Links)}}<span class="muted">No card uses this list yet.</span>{{if eq .Lifecycle "listed"}} <a href="{{base}}/lounges?show=cards">Link a card</a>{{end}}{{end}}</dd>
 </dl>
-{{if .Total}}<div class="do" style="margin-top:12px">{{if .Waiting}}<form method="post" action="{{base}}{{$path}}/confirm"><button class="approve" type="submit">Confirm all {{.Waiting}} waiting</button></form>{{end}}
-{{if .Undo}}<form method="post" action="{{base}}{{$path}}/undo"><button type="submit">Undo all decisions</button></form>{{end}}<span class="muted">Check the list against its source first.</span></div>{{end}}
+{{if and .Total (not $off)}}<div class="do" style="margin-top:12px">{{if and .Ready (not .New)}}<form method="post" action="{{base}}{{$path}}/confirm"><input type="hidden" name="seen" value="{{.Seen}}"><button class="approve" type="submit">Confirm all {{.Ready}} waiting</button></form>{{end}}
+{{if .Undo}}<form method="post" action="{{base}}{{$path}}/undo"><button type="submit">Undo all decisions</button></form>{{end}}{{if not .New}}<span class="muted">Check the list against its source first.</span>{{end}}</div>{{end}}
 {{if .Alone}}<p class="bad">{{.Alone}} of them have no stored document to cite and do not reach phones even when confirmed.</p>{{end}}
-</div>{{end}}
-{{if not .Sections}}<p class="empty">No lounges are known for this list.</p>{{end}}
-{{if gt (len .Sections) 1}}<div class="tabs" role="navigation" aria-label="Zones">{{range .Sections}}<a href="#{{.ID}}">{{.Name}} ({{len .Rooms}})</a>{{end}}</div>{{end}}
-{{range .Sections}}
-<h2 class="at" id="{{.ID}}">{{.Name}} <span class="muted">{{len .Rooms}}</span></h2>
+{{if not $off}}<details class="help more" style="margin-top:12px"><summary>Rename this list</summary>
+<form class="do" method="post" action="{{base}}{{$path}}/rename"><input class="grow" type="text" name="name" value="{{.Name}}" maxlength="120" required aria-label="New name"><button type="submit">Rename</button></form>
+<p class="muted">This is the name phones show.{{with .Found}} The document calls it “{{.Heading}}”; that stays recorded.{{end}}</p></details>
+{{with .Renamed}}<div class="do"><span class="muted">Was “{{.}}”.</span><form method="post" action="{{base}}{{$path}}/undo-rename"><button type="submit">Undo the rename</button></form></div>{{end}}{{end}}
+</div>
+{{with .Links}}
+<h2 class="at" id="cards">Cards the document links to it <span class="muted">{{len .}}</span></h2>
+{{if and $l.LinksReady (not $l.New) (not $off)}}<form class="do" method="post" action="{{base}}{{$path}}/confirm-cards"><input type="hidden" name="seen" value="{{$l.SeenLinks}}"><button class="approve" type="submit">Confirm {{if eq $l.LinksReady 1}}the card{{else}}all {{$l.LinksReady}} cards{{end}}</button></form>{{end}}
 <div class="panel"><table class="stack fixed">
+<thead><tr><th style="width:28%">Card and visits</th><th style="width:19%">Opens</th><th>The document says</th><th style="width:13%">Status</th><th style="width:210px">Decision</th></tr></thead><tbody>
+{{range .}}<tr id="f-{{.ID}}"><td><b>{{.Label}}</b><span class="row muted">{{with .Bank}}{{.}}{{end}}{{with .Words}}: {{.}}{{end}}</span></td>
+<td data-l="Opens">{{.Where}}{{with .V.Except}}<span class="row muted">except {{len .}}</span>{{end}}</td>
+<td data-l="The document says">{{template "found-quote" .}}</td>
+<td data-l="Status">{{template "lounge-state" .State}}{{with .DecidedAt}}<span class="row muted">{{day .}}</span>{{end}}</td>
+<td>{{if not $off}}{{template "found-do" .}}{{end}}</td></tr>{{end}}
+</tbody></table></div>{{end}}
+{{end}}
+{{if not .Sections}}<p class="empty">No lounges are known for this list.</p>{{end}}
+{{if and (gt (len .Sections) 1) (not .Fold)}}<div class="tabs" role="navigation" aria-label="Zones">{{range .Sections}}<a href="#{{.ID}}">{{.Name}} ({{len .Rooms}})</a>{{end}}</div>{{end}}
+{{range .Sections}}
+{{if $.Fold}}<details class="fold" id="{{.ID}}"{{if .Open}} open{{end}}><summary><b>{{.Name}}</b> <span class="muted">{{len .Rooms}} {{if eq (len .Rooms) 1}}lounge{{else}}lounges{{end}}</span>{{with .Waiting}} <span class="tag warn">{{.}} waiting</span>{{end}}</summary>
+{{else}}<h2 class="at" id="{{.ID}}">{{.Name}} <span class="muted">{{len .Rooms}}</span></h2><div class="panel">{{end}}<table class="stack fixed">
 <thead><tr><th style="width:17%">Place</th><th>Lounge</th><th style="width:30%">The list says</th><th style="width:13%">Status</th><th style="width:210px">Decision</th></tr></thead><tbody>
 {{range .Rooms}}
-<tr id="r-{{.ID}}"><td><b>{{.City}}</b><span class="row muted">{{.Code}}{{with .Terminal}} {{.}}{{end}}</span></td>
-<td>{{.Name}}{{if or .From .To}}<span class="row muted">{{with date .From}}from {{.}} {{end}}{{with date .To}}until {{.}}{{end}}</span>{{end}}{{with .Missing}}<span class="row bad">not on the list since {{date .}}</span>{{end}}</td>
-<td data-l="The list says">{{with .Quote}}{{template "quote" .}}{{else}}<span class="bad">nothing to cite</span>{{end}}{{if gt (len $.L.Sources) 1}}{{with .SourceURL}}<span class="row">{{template "link" .}}</span>{{end}}{{end}}</td>
+<tr id="{{.Anchor}}"><td><b>{{.City}}</b><span class="row muted">{{.Code}}{{with .Terminal}} {{.}}{{end}}</span></td>
+<td>{{.Name}}{{if or .From .To}}<span class="row muted">{{with date .From}}from {{.}} {{end}}{{with date .To}}until {{.}}{{end}}</span>{{end}}{{with .Missing}}<span class="row bad">not on the list since {{date .}}</span>{{end}}
+{{range .Merged}}<div class="row do"><span class="muted">also “{{.Label}}”</span><form method="post" action="{{base}}/lounges/rooms/{{.ID}}/undo"><input type="hidden" name="list" value="{{$l.ID}}"><button type="submit">Make them two again</button></form></div>{{end}}</td>
+<td data-l="The list says">{{if .Found}}{{template "found-quote" .Found}}{{else}}{{with .Quote}}{{template "quote" .}}{{else}}<span class="bad">nothing to cite</span>{{end}}{{if gt (len $l.Sources) 1}}{{with .SourceURL}}<span class="row">{{template "link" .}}</span>{{end}}{{end}}{{end}}</td>
 <td data-l="Status">{{template "lounge-state" .State}}{{with .DecidedAt}}<span class="row muted">{{day .}}</span>{{end}}</td>
-<td>{{if and (not .FactID) (ne .State "closed")}}<div class="do">
-{{if ne .State "confirmed"}}<form method="post" action="{{base}}/lounges/rows/{{.ID}}/confirm"><button class="approve" type="submit">Confirm</button></form>{{end}}
+<td>{{if $off}}{{else if .Found}}{{template "found-do" .Found}}{{else if ne .State "closed"}}<div class="do">
+{{if .FactID}}{{if eq .State "rejected"}}<form method="post" action="{{base}}/lounges/rows/{{.ID}}/undo"><button type="submit">Undo</button></form>{{else}}<form method="post" action="{{base}}/lounges/rows/{{.ID}}/reject"><button class="reject" type="submit">Not right</button></form>{{end}}
+{{else}}{{if ne .State "confirmed"}}<form method="post" action="{{base}}/lounges/rows/{{.ID}}/confirm"><button class="approve" type="submit">Confirm</button></form>{{end}}
 {{if ne .State "rejected"}}<form method="post" action="{{base}}/lounges/rows/{{.ID}}/reject"><button class="reject" type="submit">Reject</button></form>{{end}}
-{{if .Decision}}<form method="post" action="{{base}}/lounges/rows/{{.ID}}/undo"><button type="submit">Undo</button></form>{{end}}
-</div>{{end}}</td></tr>
-{{end}}</tbody></table></div>
+{{if .Decision}}<form method="post" action="{{base}}/lounges/rows/{{.ID}}/undo"><button type="submit">Undo</button></form>{{end}}{{end}}
+<a href="{{base}}{{.Correct}}">Correct…</a></div>{{end}}</td></tr>
+{{end}}</tbody></table>{{if $.Fold}}</details>{{else}}</div>{{end}}
 {{end}}
+{{template "foot"}}{{end}}
+
+{{define "found-quote"}}{{template "quote" .Quote}}{{if .Only}}{{with .Page}}<span class="row muted">page {{.}}</span>{{end}}{{else}}<span class="row">{{template "link" .URL}}{{with .Page}} <span class="muted">page {{.}}</span>{{end}}</span>{{end}}{{if eq .State "waiting"}}{{with .Blocked}}<span class="row bad">Cannot be confirmed: {{.}}.</span>{{end}}{{with .Alone}}<span class="row warn">{{.}}</span>{{end}}{{end}}{{end}}
+
+{{define "found-do"}}<div class="do">
+{{if .Conflict}}<a class="btn" href="{{base}}/conflicts/{{.Conflict}}">See the conflict</a>{{else if and (eq .State "waiting") (not .Blocked)}}<form method="post" action="{{base}}/lounges/found/{{.ID}}/confirm"><button class="approve" type="submit">Confirm</button></form>{{end}}
+{{if eq .State "waiting"}}<form method="post" action="{{base}}/lounges/found/{{.ID}}/reject"><button class="reject" type="submit">Not right</button></form>{{else}}<form method="post" action="{{base}}/lounges/found/{{.ID}}/undo"><button type="submit">Undo</button></form>{{end}}
+{{if and (eq .State "waiting") (not .Conflict)}}{{if .Room}}<a href="{{base}}/lounges/correct?found={{.ID}}">Correct…</a>{{else if and .Blocked .Form}}<a href="{{base}}{{.Form}}">Set by hand</a>{{end}}{{end}}</div>{{end}}
+
+{{define "list-decide"}}{{$path := .Path}}{{with .L}}<div class="card">
+{{if eq .Lifecycle "rejected"}}<h2>{{if .SameAs}}This is the same list as <a href="{{base}}/lounges/lists/{{.SameAs}}">{{.SameName}}</a>{{else}}You rejected this list{{end}}</h2>
+<p class="muted">Nothing of it reaches phones under this name.{{with .Found}}{{with .Note}} Note: {{.}}.{{end}}{{end}}</p>
+<div class="do"><form method="post" action="{{base}}{{$path}}/undo-list"><button type="submit">Undo</button></form></div>
+{{else}}{{if .New}}<h2>Is this a list of lounges you want?</h2>{{else}}<h2>You confirmed this list</h2><p class="muted">The next nightly run adds it, with the lounges you confirmed.</p>{{end}}
+{{with .Found}}<p>The document calls it <b>{{.Heading}}</b>:</p>{{template "quote" .Quote}}<p>{{template "link" .URL}}{{with .Page}} <span class="muted">page {{.}}</span>{{end}}</p>{{else}}<p class="bad">No document states it any more, so it cannot be confirmed.</p>{{end}}
+<div class="do">{{if .New}}{{if .Found}}{{if .Ready}}<form method="post" action="{{base}}{{$path}}/confirm-list"><input type="hidden" name="with" value="rooms"><input type="hidden" name="seen" value="{{.Seen}}"><button class="approve" type="submit">Confirm the list and {{if eq .Ready 1}}its lounge{{else if eq .Ready .Total}}its {{.Ready}} lounges{{else}}{{.Ready}} of its {{.Total}} lounges{{end}}</button></form>{{end}}
+<form method="post" action="{{base}}{{$path}}/confirm-list"><button{{if not .Ready}} class="approve"{{end}} type="submit">Confirm the list only</button></form>{{end}}{{else}}<form method="post" action="{{base}}{{$path}}/undo-list"><button type="submit">Undo</button></form>{{end}}
+<form method="post" action="{{base}}{{$path}}/reject-list"><button class="reject" type="submit">Reject the list</button></form></div>
+{{with $.Targets}}<details class="help more" style="margin-top:12px"><summary>It is a list you have already</summary>
+<p class="muted">Its lounges and cards go to that list, and the next reading of the document does too.</p>
+<form class="do" method="post" action="{{base}}{{$path}}/same-list"><select class="grow" name="as" required aria-label="The list it is"><option value="">Choose the list</option>{{range .}}<option value="{{.ID}}">{{.Publisher}}: {{.Name}}{{with .Label}}, {{.}}{{end}} ({{.Total}} lounges)</option>{{end}}</select><button type="submit">Same list</button></form></details>{{end}}
+{{end}}</div>{{end}}{{end}}
+
+{{define "lounge-correct"}}{{template "head" .}}{{$x := .X}}{{$at := printf "/lounges/rows/%d" .X.ID}}{{if .X.Found}}{{$at = printf "/lounges/found/%d" .X.ID}}{{end}}
+<p class="muted"><a href="{{base}}{{.Back}}">{{.L.Name}}</a></p>
+<h1>{{.X.Label}}</h1>
+<p>{{template "lounge-state" .X.State}}{{with .X.Zone}}<span class="tag">{{if eq (deref .) "both"}}domestic and international{{else}}{{.}}{{end}}</span>{{end}}</p>
+{{with .X.Quote}}{{template "quote" .}}{{end}}
+<div class="card"><h2>It is the same lounge as another</h2>
+<p class="muted">{{if .X.Found}}The line is then read as that lounge, and is confirmed.{{else}}The one you choose stays, with the names and lists of both. You are asked again when the two are not at the same place.{{end}}</p>
+<form class="do" method="post" action="{{base}}{{$at}}/same-room"><select class="grow" name="room" required aria-label="The lounge that stays"><option value="">Choose the lounge that stays</option>
+{{with .Here}}<optgroup label="At {{$x.City}} {{$x.Code}}">{{range .}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</optgroup>{{end}}
+{{with .Elsewhere}}<optgroup label="Elsewhere">{{range .}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</optgroup>{{end}}</select>
+<button class="approve" type="submit">Same lounge</button></form></div>
+{{if not .X.Found}}<div class="card"><h2>Its name is wrong</h2>
+<p class="muted">Phones show the new name, on every list. The names the documents use stay recorded.</p>
+<form class="do" method="post" action="{{base}}{{$at}}/rename"><input class="grow" type="text" name="name" value="{{.X.Name}}" maxlength="120" required aria-label="New name"><button class="approve" type="submit">Rename</button></form>
+{{with .X.Renamed}}<div class="do" style="margin-top:12px"><span class="muted">Was “{{.}}”.</span><form method="post" action="{{base}}{{$at}}/undo-rename"><button type="submit">Undo the rename</button></form></div>{{end}}</div>{{end}}
+{{if ne .X.State "rejected"}}<div class="card"><h2>It is not right</h2>
+<p class="muted">It stays off phones for this list. The same line read again changes nothing.</p>
+<form class="do" method="post" action="{{base}}{{$at}}/reject"><input class="grow" type="text" name="note" placeholder="Why (optional)" aria-label="Why" maxlength="300"><button class="reject" type="submit">Not right</button></form></div>{{end}}
 {{template "foot"}}{{end}}
 
 {{define "lounge-link"}}{{template "head" .}}{{$u := .Rule}}

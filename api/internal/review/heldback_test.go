@@ -360,7 +360,7 @@ func TestSelectedAllAsksFirst(t *testing.T) {
 	e.post("/discovered/products/nw-x-000/reject", nil)
 	form.Set("sure", sure(t, ask))
 	ask = e.selected(at, form)
-	contains(t, ask, "Confirm 7 cards of Northwind Bank?", "The list changed since you were asked")
+	contains(t, ask, "Confirm 7 cards of Northwind Bank?", "The list changed since you saw it")
 	// As many cards, but another one: a yes is to the rows that were listed, not to their number.
 	form.Set("sure", sure(t, ask))
 	e.exec(`UPDATE card_products SET network = NULL WHERE id = 'nw-x-001'`)

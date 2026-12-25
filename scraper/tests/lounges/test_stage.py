@@ -340,3 +340,40 @@ def test_unpublished_facts_are_ignored(db):
     listing(c, run, "visa-pass", "Aurora Lounge", status="staging")
     res = merge_lounges(c, run)
     assert res.lounges_added == 0 and rows(c, "SELECT 1 FROM lounges") == []
+
+
+def test_a_room_the_owner_said_is_another_leads_there(db):
+    """ "Same room as...": the double is closed, and its name, its links' exceptions and a
+    later list all mean the room that stays."""
+    c, run = db
+    listing(c, run, "visa-pass", "Aurora Lounge", terminal="T3")
+    merge_lounges(c, run)
+    [kept] = rows(c, "SELECT id FROM lounges")
+    c.execute(
+        "INSERT INTO lounges (id, kind, location_code, location_name, city, terminal, zone, name,"
+        " normalised_name, status, same_as) VALUES ('del-t3-old', 'airport', 'DEL', 'Delhi',"
+        " 'Delhi', 'T3', 'domestic', 'Zephyr Rooms', 'zephyr rooms', 'closed', %s)",
+        (kept["id"],),
+    )
+    listing(c, run, "bank-own", "Zephyr Rooms", terminal="T3")
+    merge_lounges(c, run)
+    got = rows(c, "SELECT programme_id, lounge_id FROM programme_lounges ORDER BY programme_id")
+    assert [tuple(r.values()) for r in got] == [("bank-own", kept["id"]), ("visa-pass", kept["id"])]
+    assert len(rows(c, "SELECT 1 FROM lounges")) == 2
+
+
+def test_a_refused_room_of_a_document_is_not_overridden_by_a_later_period(db):
+    c, run = db
+    listing(c, run, "visa-pass", "Aurora Lounge", terminal="T3")
+    merge_lounges(c, run)
+    c.execute(
+        "UPDATE programme_lounges SET owner_decision = 'rejected', owner_decided_at = now(),"
+        " owner_decided_by = 'owner-review'"
+    )
+    later = _next_run(c, date(2027, 2, 1))
+    c.execute("UPDATE extracted_facts SET effective_to = '2027-02-01'")
+    listing(c, later, "visa-pass", "Aurora Lounge", terminal="T3", dates=(date(2027, 2, 1), None))
+    merge_lounges(c, later)
+    assert len(rows(c, "SELECT 1 FROM programme_lounges")) == 1
+    [conflict] = rows(c, "SELECT kind FROM conflicts")
+    assert conflict["kind"] == "owner_review_disagrees"

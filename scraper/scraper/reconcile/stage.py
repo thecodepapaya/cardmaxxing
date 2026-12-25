@@ -10,7 +10,9 @@ Then it works on every unreviewed ``staging`` fact, in id order. Those are tonig
 facts, plus any left by an earlier run that stopped between extract and publish.
 A leftover fact from a document that is no longer its source's current one
 (``sources.last_sha256``) is ``rejected`` first, ``status_reason =
-'document_superseded'``, so it cannot compete with the newer document. Then:
+'document_superseded'``, so it cannot compete with the newer document. So is a lounge or a
+card link the owner refused before and that is read again in the same words
+(``'refused_before'``). Then:
 
 0. status_reason carries one of ``HELD_REASONS`` (the document names a spend
    category no spend_categories key fits, D86, or a merchant code the table cannot
@@ -95,6 +97,7 @@ DUPLICATE_BENEFIT = "duplicate_benefit"
 SHORTER_LIST = "shorter_list"
 UNCHANGED = "unchanged"
 WORDING_ONLY = "wording_only"
+REFUSED_BEFORE = "refused_before"
 # In the id of a lounge fact, the part (list, place, card or rule) code could not settle.
 UNKNOWN = "x"
 # Why extract holds a fact for the owner (server-interfaces.md 4.4): each is followed by
@@ -127,6 +130,8 @@ FACT_COLUMNS = (
 # status_reason (extract/stage.py). A <why> that is one word is a code; any other says
 # which number, code or name stands in no quote.
 _HELD_RE = re.compile(rf"(?:^|; )((?:{'|'.join(HELD_REASONS)}): .*)\Z", re.DOTALL)
+# "12. " or "12 " before a line of a list.
+_LINE_NUMBER_RE = re.compile(r"\A\d{1,3}(?:[.):|]\s*|\s+)")
 _WHY_RE = re.compile(r"citation_not_found: (.* .*)\Z", re.DOTALL)
 
 
@@ -231,11 +236,13 @@ def decide(
     night: date,
     rules: Sequence[ExtractedFactRow] = (),
     categories: frozenset[str] = frozenset(),
+    refused: frozenset[int] = frozenset(),
 ) -> dict[int, Verdict]:
     """Pure decision logic for the staging facts (in id order).
 
     ``rules``: every published benefit_rule fact, of any series. ``categories``: every
-    spend category id."""
+    spend category id. ``refused``: the published facts the owner marked as not right; the
+    same in other words is a new statement, never a repetition."""
     verdicts: dict[int, Verdict] = {}
 
     # Identity facts are decided here, completely: they never reach step 4.
@@ -266,6 +273,12 @@ def decide(
             )
             continue
         p = covering_published(f, published.get(_key(f), []), night)
+        if (
+            p is not None
+            and p.id in refused
+            and not same_words(f.entity_type, f.citation_quote, p.citation_quote)
+        ):
+            continue
         if is_unchanged(f, p):
             verdicts[f.id] = Verdict("rejected", reason=UNCHANGED)
         elif (
@@ -591,6 +604,54 @@ def _release_settled(conn: psycopg.Connection, run: Run) -> int:
     return len(released)
 
 
+def same_words(entity_type: str, a: str, b: str) -> bool:
+    """Whether two quotes say the same: case and spaces aside and, for a lounge, the number
+    its list gives the line, which moves when another lounge is added above it."""
+
+    def words(quote: str) -> str:
+        text = " ".join(quote.split()).casefold()
+        return _LINE_NUMBER_RE.sub("", text) if entity_type == "lounge_listing" else text
+
+    return words(a) == words(b)
+
+
+def _drop_refused_lounges(conn: psycopg.Connection) -> int:
+    """Reject a room or card link the owner refused before, read again in the same words.
+
+    A line that says anything else is a new statement, and waits for the owner again."""
+    rows = conn.execute(
+        "SELECT f.id, f.entity_type, f.citation_quote AS quote, o.citation_quote AS refused"
+        "  FROM extracted_facts f JOIN extracted_facts o"
+        "    ON o.entity_type = f.entity_type AND o.entity_id = f.entity_id"
+        "   AND o.field = f.field AND o.id < f.id AND o.review_decision = 'rejected'"
+        " WHERE f.status = 'staging' AND f.review_decision IS NULL"
+        "   AND f.entity_type IN ('lounge_listing', 'card_programme')"
+        "   AND NOT EXISTS (SELECT 1 FROM extracted_facts y"
+        "     WHERE y.entity_type = o.entity_type AND y.entity_id = o.entity_id"
+        "       AND y.field = o.field AND y.id > o.id AND y.review_decision = 'approved')"
+    ).fetchall()
+    ids = {r["id"] for r in rows if same_words(r["entity_type"], r["quote"], r["refused"])}
+    return conn.execute(
+        "UPDATE extracted_facts SET status = 'rejected', status_reason = %s WHERE id = ANY(%s)",
+        (REFUSED_BEFORE, sorted(ids)),
+    ).rowcount
+
+
+def _refused_published(conn: psycopg.Connection) -> frozenset[int]:
+    """Published lounge facts whose row the owner marked "Not right": the row still has the
+    fact, or the owner kept the refusal when the fact came."""
+    rows = conn.execute(
+        "SELECT fact_id AS id FROM programme_lounges"
+        "  WHERE fact_id IS NOT NULL AND owner_decision = 'rejected'"
+        " UNION SELECT fact_id FROM card_programmes"
+        "  WHERE fact_id IS NOT NULL AND owner_decision = 'rejected'"
+        " UNION SELECT fact_id FROM conflicts"
+        "  WHERE kind = 'owner_review_disagrees' AND status = 'resolved'"
+        "    AND resolution = 'keep_existing' AND detail LIKE '%; owner rejected %'"
+    ).fetchall()
+    return frozenset(r["id"] for r in rows)
+
+
 def reconcile(conn: psycopg.Connection, run: Run) -> ReconcileResult:
     """Classify the staging facts of this and earlier runs. One transaction; idempotent."""
     auto = conflicts = unchanged = duplicates = 0
@@ -606,6 +667,7 @@ def reconcile(conn: psycopg.Connection, run: Run) -> ReconcileResult:
             " AND NOT (f.field = %s AND f.entity_type = ANY(%s))",
             (run.id, IDENTITY_FIELD, list(IDENTITY_ENTITY_TYPES)),
         )
+        unchanged += _drop_refused_lounges(conn)
         facts = fetch_all(
             conn,
             ExtractedFactRow,
@@ -618,7 +680,12 @@ def reconcile(conn: psycopg.Connection, run: Run) -> ReconcileResult:
             published[key] = published_for_key(conn, *key)
 
         verdicts = decide(
-            facts, published, run.run_date, published_rules(conn), spend_category_ids(conn)
+            facts,
+            published,
+            run.run_date,
+            published_rules(conn),
+            spend_category_ids(conn),
+            _refused_published(conn),
         )
         with conn.cursor() as cur:
             for f in facts:

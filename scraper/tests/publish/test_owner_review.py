@@ -168,6 +168,17 @@ def test_a_decision_on_a_lounge_starts_no_snapshot_and_is_stamped(world) -> None
     assert not {"lounges", "lounge_programmes"} & set(doc_of(world, v1.version))
     confirm_lounge(world, "bom-t2-alpha-lounge")
     confirm_lounge(world, "maa-t1-gamma-lounge", "rejected", "owner_rejected")
+    # Two rooms that are one, and the answer to a link that is not published (P86).
+    for etype, eid, field in (
+        ("lounge", "bom-t2-alfa-lounge", "same_as"),
+        ("card_programme", f"{world.credit}:{SEED_PROG}:{SERIES}", "link"),
+    ):
+        world.conn.execute(
+            "INSERT INTO change_ledger (night, change_kind, reason, entity_type, entity_id, field,"
+            " new_value) VALUES (%s, 'owner_confirmed', 'owner_review', %s, %s, %s, '{}'::jsonb)",
+            (NIGHT1, etype, eid, field),
+        )
+    world.conn.commit()
 
     run2 = world.run(NIGHT2)
     assert build_snapshot(world.conn, run2, now=NOW2) is None

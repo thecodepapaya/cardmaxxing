@@ -690,9 +690,10 @@ def _load_catalog(conn: psycopg.Connection, mcc: MccTable) -> _Catalog:
                 r["label"],
                 tuple(r["aliases"]),
                 r["lifecycle"],
+                r["same_as"],
             )
             for r in conn.execute(
-                "SELECT id, name, operator, issuer_id, label, aliases, lifecycle"
+                "SELECT id, name, operator, issuer_id, label, aliases, lifecycle, same_as"
                 "  FROM lounge_programmes ORDER BY id"
             )
         ],

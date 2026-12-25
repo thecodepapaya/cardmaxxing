@@ -14,8 +14,10 @@ from scraper.extract.lounge_lists import read_item
 from scraper.extract.stated import near
 from scraper.lounges import merge_lounges
 from scraper.lounges.places import lookup
+from scraper.pack.lounges import collect
 from scraper.publish.facts import publish
 from scraper.reconcile import reconcile
+from scraper.reconcile.stage import same_words
 
 AURORA, BOREALIS = "nwb-aurora-credit", "nwb-borealis-credit"
 NOW = datetime(2026, 12, 23, 20, 0, tzinfo=UTC)
@@ -117,6 +119,24 @@ def decide(world, entity_type, decision):
     world.conn.commit()
 
 
+def owner(world, entity_id, decision):
+    """The owner's answer about one list, room or link."""
+    world.conn.execute(
+        "UPDATE conflicts SET status = 'resolved', resolved_at = now(), resolution ="
+        " CASE %s WHEN 'approved' THEN 'accept_new' ELSE 'keep_existing' END"
+        " WHERE status = 'open' AND fact_id IN"
+        " (SELECT id FROM extracted_facts WHERE entity_id = %s)",
+        (decision, entity_id),
+    )
+    done = world.conn.execute(
+        "UPDATE extracted_facts SET review_decision = %s, reviewed_at = now()"
+        " WHERE entity_id = %s AND status IN ('staging', 'conflict')",
+        (decision, entity_id),
+    )
+    assert done.rowcount
+    world.conn.commit()
+
+
 TWO_SETS = [
     "Aurora: 2 domestic lounge visits a quarter",
     "Borealis: 2 domestic lounge visits a quarter",
@@ -170,8 +190,16 @@ def test_two_sets_of_a_bank_are_two_lists_and_each_card_has_its_own(world):
     details = table(world, "SELECT kind, detail FROM conflicts")
     assert all(c["kind"] == "needs_review" and c["detail"].startswith("identity") for c in details)
 
-    # Confirmed, it and what was read of it publish in one night.
+    # A yes to the lists alone is no yes to what was read of them.
     decide(world, "lounge_programme", "approved")
+    night(world)
+    assert not table(world, "SELECT 1 FROM lounge_programmes WHERE lifecycle = 'candidate'")
+    assert table(world, "SELECT 1 FROM programme_lounges") == []
+    assert table(world, "SELECT 1 FROM card_programmes") == []
+
+    # Confirmed, the rooms and links publish the same night.
+    decide(world, "lounge_listing", "approved")
+    decide(world, "card_programme", "approved")
     night(world)
     got = table(world, "SELECT programme_id, count(*) AS n FROM programme_lounges GROUP BY 1")
     assert {r["programme_id"]: r["n"] for r in got} == {
@@ -182,7 +210,192 @@ def test_two_sets_of_a_bank_are_two_lists_and_each_card_has_its_own(world):
         (AURORA, "nwb-lounges-set-a"),
         (BOREALIS, "nwb-lounges-set-b"),
     ]
-    assert not table(world, "SELECT 1 FROM lounge_programmes WHERE lifecycle = 'candidate'")
+
+
+def pack_part(world):
+    """The part `lounges` as the pack stage would collect it: (lists, (room, list) pairs)."""
+    with world.conn.cursor() as cur:
+        part = collect(cur, [], NOW)
+    world.conn.rollback()
+    rooms = {(x["name"], a["programme"]) for x in part["lounges"] for a in x["access"]}
+    return {p["id"] for p in part["programmes"]}, rooms
+
+
+@pytest.mark.db
+def test_only_what_the_owner_confirmed_of_a_found_list_reaches_the_pack(world):
+    read(world, TWO_SETS, TWO_SETS_REPLY)
+    night(world)
+    assert pack_part(world) == (set(), set())
+    # Set A and one of its rooms: yes. Its other room: no. Set B: no, though its room had a yes.
+    owner(world, "nwb-lounges-set-a", "approved")
+    owner(world, "nwb-lounges-set-a:BLR/T2/domestic:meridian lounge", "approved")
+    owner(world, "nwb-lounges-set-a:BOM/x/domestic:copper lounge", "rejected")
+    owner(world, "nwb-lounges-set-b", "rejected")
+    owner(world, "nwb-lounges-set-b:DEL/T3/domestic:tamarind lounge", "approved")
+    world.conn.execute(
+        "UPDATE lounge_programmes SET lifecycle = 'rejected' WHERE id = 'nwb-lounges-set-b'"
+    )
+    world.conn.commit()
+    night(world)
+    assert pack_part(world) == ({"nwb-lounges-set-a"}, {("Meridian Lounge", "nwb-lounges-set-a")})
+    # The room without an answer after a later reading, and the refused one, still wait or stay out.
+    read(world, [*TWO_SETS, "A new line"], TWO_SETS_REPLY)
+    night(world)
+    assert pack_part(world)[1] == {("Meridian Lounge", "nwb-lounges-set-a")}
+    # "Not right" on a room a document gave takes it out, and the same words do not bring it back.
+    world.conn.execute(
+        "UPDATE programme_lounges SET owner_decision = 'rejected', owner_decided_at = now(),"
+        " owner_decided_by = 'owner-review'"
+    )
+    world.conn.commit()
+    read(world, [*TWO_SETS, "Another new line"], TWO_SETS_REPLY)
+    night(world)
+    assert pack_part(world) == (set(), set())
+    assert table(world, "SELECT 1 FROM conflicts WHERE kind = 'owner_review_disagrees'") == []
+
+
+@pytest.mark.db
+def test_a_refused_room_is_asked_about_again_only_in_other_words(world):
+    room_id = "nwb-lounges-set-a:BOM/x/domestic:copper lounge"
+    read(world, TWO_SETS, TWO_SETS_REPLY)
+    night(world)
+    owner(world, "nwb-lounges-set-a", "approved")
+    owner(world, room_id, "rejected")
+    night(world)
+
+    def last():
+        [row] = table(world, "SELECT status, status_reason FROM extracted_facts"
+                      " WHERE entity_id = %s ORDER BY id DESC LIMIT 1", room_id)  # fmt: skip
+        return tuple(row.values())
+
+    read(world, [*TWO_SETS, "Page 2"], TWO_SETS_REPLY)
+    night(world)
+    assert last() == ("rejected", "refused_before")
+    lines = ["Copper Lounge (reopened)" if x == "Copper Lounge" else x for x in TWO_SETS]
+    reply = [
+        room("Copper Lounge", "Mumbai", "Set A", quote="Copper Lounge (reopened)", zone="domestic")
+        if json.loads(i["value_json"]).get("name") == "Copper Lounge" else i
+        for i in TWO_SETS_REPLY
+    ]  # fmt: skip
+    read(world, lines, reply)
+    night(world)
+    assert last() == ("staging", None)
+    assert table(world, "SELECT 1 FROM programme_lounges") == []
+
+
+def reworded(old, new):
+    """TWO_SETS and its reply with one lounge's line printed in other words."""
+    reply = [
+        room("Copper Lounge", "Mumbai", "Set A", quote=new, zone="domestic")
+        if json.loads(i["value_json"]).get("name") == "Copper Lounge" else i
+        for i in TWO_SETS_REPLY
+    ]  # fmt: skip
+    return [new if x == old else x for x in TWO_SETS], reply
+
+
+@pytest.mark.db
+def test_not_right_on_a_published_room_ends_when_its_line_changes(world):
+    """The words count, also when the room they name is the same: the owner is asked, and the
+    room stays off phones until they answer. A new line number or another case are no words."""
+    room_id = "nwb-lounges-set-a:BOM/x/domestic:copper lounge"
+    read(world, TWO_SETS, TWO_SETS_REPLY)
+    night(world)
+    owner(world, "nwb-lounges-set-a", "approved")
+    owner(world, room_id, "approved")
+    night(world)
+    assert pack_part(world)[1] == {("Copper Lounge", "nwb-lounges-set-a")}
+    world.conn.execute(
+        "UPDATE programme_lounges SET owner_decision = 'rejected', owner_decided_at = now(),"
+        " owner_decided_by = 'owner-review'"
+    )
+    world.conn.commit()
+
+    def asked():
+        return len(table(world, "SELECT 1 FROM conflicts WHERE status = 'open'"
+                         " AND kind = 'owner_review_disagrees'"))  # fmt: skip
+
+    for same in ("7. Copper Lounge", "COPPER\u00a0 Lounge"):
+        read(world, *reworded("Copper Lounge", same))
+        night(world)
+        assert asked() == 0, same
+    for again in ("Copper Lounge (reopened)", "Copper Lounge (open all night)"):
+        read(world, *reworded("Copper Lounge", again))
+        night(world)
+        assert asked() == 1, again
+        assert pack_part(world)[1] == set()
+        world.conn.execute(
+            "UPDATE conflicts SET status = 'resolved', resolution = 'keep_existing',"
+            " resolved_at = now() WHERE kind = 'owner_review_disagrees'"
+        )
+        world.conn.commit()
+        read(world, *reworded("Copper Lounge", again.upper()))
+        night(world)
+        assert asked() == 0, again
+
+
+@pytest.mark.parametrize(
+    ("entity_type", "a", "b", "same"),
+    [
+        ("lounge_listing", "4. Mumbai | Copper Lounge", "5.  mumbai |\u00a0copper LOUNGE", True),
+        ("lounge_listing", "4 Mumbai Copper Lounge", "Mumbai Copper Lounge", True),
+        ("lounge_listing", "Mumbai Copper Lounge", "Mumbai Copper Lounge, closed", False),
+        ("lounge_listing", "Copper Lounge T1", "Copper Lounge T2", False),
+        ("card_programme", "2 visits a quarter at Set A", "4 visits a quarter at Set A", False),
+    ],
+)
+def test_same_words(entity_type, a, b, same):
+    assert same_words(entity_type, a, b) is same
+
+
+@pytest.mark.db
+def test_a_list_the_owner_said_is_another_is_read_as_that_one(world):
+    """What "Same list as..." writes: the next reading mints nothing and files under the other,
+    also when that one has the same label; its rooms wait there."""
+    world.conn.execute(
+        "INSERT INTO lounge_programmes (id, name, operator, issuer_id, label) VALUES"
+        " ('nwb-partner-a', 'Northwind domestic lounges, first set', 'issuer', 'nwb', 'Set A')"
+    )
+    world.conn.commit()
+    heading_a = "Set A: Northwind international partner lounges"
+    lines = [heading_a, *TWO_SETS[3:7]]
+    reply = [
+        heading("Northwind international partner lounges", "Set A", heading_a),
+        room("Meridian Lounge", "Bengaluru", "Set A", terminal="T2", zone="domestic"),
+    ]
+    read(world, [*lines, "domestic"], reply)
+    [found] = table(world, "SELECT id FROM lounge_programmes WHERE lifecycle = 'candidate'")
+    night(world)
+    owner(world, found["id"], "rejected")
+    world.conn.execute(
+        "UPDATE lounge_programmes SET lifecycle = 'rejected', same_as = 'nwb-partner-a'"
+        " WHERE id = %s", (found["id"],)
+    )  # fmt: skip
+    world.conn.commit()
+    result, rows = read(world, [*lines, "domestic", "A new line"], reply)
+    assert result.new_lounge_lists == 0 and ids(rows, "lounge_programme") == []
+    assert ids(rows, "lounge_listing") == ["nwb-partner-a:BLR/T2/domestic:meridian lounge"]
+    # The other list is seeded and listed, yet what comes through a found list waits (P86).
+    night(world)
+    assert table(world, "SELECT 1 FROM programme_lounges") == []
+    owner(world, "nwb-partner-a:BLR/T2/domestic:meridian lounge", "approved")
+    night(world)
+    assert pack_part(world)[1] == {("Meridian Lounge", "nwb-partner-a")}
+
+
+@pytest.mark.db
+def test_a_renamed_list_is_found_again_by_its_printed_name(world):
+    """The owner's name says nothing the document prints; the old one is an alias."""
+    lines = ["Northwind international lounges", "Meridian Lounge", "Bengaluru", "international"]
+    reply = [heading(lines[0]), room("Meridian Lounge", "Bengaluru", zone="international")]
+    read(world, lines, reply)
+    world.conn.execute(
+        "UPDATE lounge_programmes SET aliases = ARRAY[name], name = 'Travel rooms'"
+        " WHERE lifecycle = 'candidate'"
+    )
+    world.conn.commit()
+    result, rows = read(world, [*lines, "A new line"], reply)
+    assert result.new_lounge_lists == 0
+    assert ids(rows, "lounge_listing")[0].startswith("nwb-lounges:BLR")
 
 
 @pytest.mark.db

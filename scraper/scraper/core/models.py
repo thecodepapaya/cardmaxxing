@@ -352,6 +352,7 @@ class LoungeProgrammeRow:
     label: str | None
     aliases: list[str]
     lifecycle: Literal["candidate", "listed", "rejected"]
+    same_as: str | None  # 0014_same_lounge
 
 
 @dataclass(frozen=True)
@@ -369,6 +370,7 @@ class LoungeRow:
     status: Literal["active", "closed"]
     created_at: datetime
     updated_at: datetime
+    same_as: str | None  # 0014_same_lounge
 
 
 @dataclass(frozen=True)

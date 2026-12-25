@@ -8,8 +8,10 @@ package review
 // card's lounge rule are spent at (card_programmes). Every decision is recorded on the row (owner_decision,
 // owner_decided_at, owner_decided_by = 'owner-review') and written to the change
 // ledger with reason 'owner_review'; the next data pack carries it (its lounges
-// part, data-pack.md section 14). Only rows with no fact take
-// an owner decision: a fact-backed row is governed by its citation.
+// part, data-pack.md section 14). A row that a document gave is governed by its
+// citation: the owner can only refuse it ("Not right"), and take that back. What
+// no nightly run has published yet is in lounge_found.go, whole lists in
+// lounge_lists.go, two rooms that are one in lounge_rooms.go.
 
 import (
 	"context"
@@ -162,11 +164,25 @@ func decisionSQL(decision *string) (any, any) {
 // decidedMsg is what the page says after an action on one row.
 var decidedMsg = map[string]string{"confirm": "confirmed", "reject": "rejected", "undo": "undone"}
 
-// loungeRowAction confirms, rejects or clears the decision on one seeded row.
+// ownFact refuses what the owner cannot decide on a row that a document gave.
+func ownFact(factID *int64, old, decision *string) error {
+	if factID == nil || decision != nil && *decision == "rejected" || decision == nil && (old == nil || *old == "rejected") {
+		return nil
+	}
+	return conflictErr("a document vouches for this (fact %d), so it needs no yes; it can only be marked as not right", *factID)
+}
+
+// loungeRowAction confirms, rejects or clears the decision on one row, or corrects its lounge.
 func (s *server) loungeRowAction(r *http.Request) (string, error) {
 	id, err := pathID(r)
 	if err != nil {
 		return "", err
+	}
+	switch r.PathValue("action") {
+	case "same-room":
+		return s.sameRoom(r, id)
+	case "rename", "undo-rename":
+		return s.renameRoom(r, id, r.PathValue("action") == "undo-rename")
 	}
 	decision, kind, err := ownerAction(r.PathValue("action"))
 	if err != nil {
@@ -182,16 +198,20 @@ func (s *server) loungeRowAction(r *http.Request) (string, error) {
 	var factID *int64
 	var old *string
 	var from, to *time.Time
-	err = tx.QueryRow(ctx, `SELECT programme_id, lounge_id, fact_id, owner_decision, effective_from, effective_to
-FROM programme_lounges WHERE id = $1 FOR UPDATE`, id).Scan(&programme, &lounge, &factID, &old, &from, &to)
+	var closed bool
+	err = tx.QueryRow(ctx, `SELECT pl.programme_id, pl.lounge_id, pl.fact_id, pl.owner_decision, pl.effective_from, pl.effective_to, l.status = 'closed'
+FROM programme_lounges pl JOIN lounges l ON l.id = pl.lounge_id WHERE pl.id = $1 FOR UPDATE OF pl`, id).Scan(&programme, &lounge, &factID, &old, &from, &to, &closed)
 	if noRows(err) {
 		return "", notFound("programme lounge row")
 	}
 	if err != nil {
 		return "", err
 	}
-	if factID != nil {
-		return "", conflictErr("row %d is backed by published fact %d; owner review applies only to rows with no fact", id, *factID)
+	if closed {
+		return "", conflictErr("this lounge is closed, or is another one now; look at the list again")
+	}
+	if err := ownFact(factID, old, decision); err != nil {
+		return "", err
 	}
 	if sameDecision(old, decision) {
 		return listPath(programme, "unchanged", id), nil
@@ -212,7 +232,11 @@ WHERE id = $1`, id, d, s.now(), by); err != nil {
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
-	return listPath(programme, decidedMsg[r.PathValue("action")], id), nil
+	msg := decidedMsg[r.PathValue("action")]
+	if factID != nil {
+		msg = map[string]string{"rejected": "doc_row_rejected", "undone": "doc_row_undone"}[msg]
+	}
+	return listPath(programme, msg, id), nil
 }
 
 func sameDecision(a, b *string) bool {
@@ -222,8 +246,9 @@ func sameDecision(a, b *string) bool {
 	return *a == *b
 }
 
-// programmeBulk confirms every unreviewed seeded row of a programme, or clears
-// every owner decision on its rows (undo). One ledger row per changed row.
+// programmeBulk confirms every unreviewed seeded row of a programme and every lounge found
+// for it that can be confirmed as it is, or clears every owner decision on its seeded rows
+// (undo). One ledger row per changed row.
 func (s *server) programmeBulk(r *http.Request) (string, error) {
 	programme := r.PathValue("list")
 	action := r.PathValue("action")
@@ -240,19 +265,28 @@ func (s *server) programmeBulk(r *http.Request) (string, error) {
 		return "", notFound("action")
 	}
 	ctx := r.Context()
-	tx, err := s.db.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var listName string
-	err = tx.QueryRow(ctx, `SELECT name FROM lounge_programmes WHERE id = $1`, programme).Scan(&listName)
-	if noRows(err) {
-		return "", notFound("lounge programme")
-	}
+	list, err := lockList(ctx, tx, programme)
 	if err != nil {
 		return "", err
 	}
+	var found []*finding
+	var skips []skipLine
+	if action == "confirm" {
+		if err := list.open(ctx, tx); err != nil {
+			return "", err
+		}
+		all, err := findings(ctx, tx, programme, "", "")
+		if err != nil {
+			return "", err
+		}
+		found, skips = readyOf(onlyType(all, "lounge_listing"), "lounges")
+	}
+	foundNames, foundKeys := labels(found)
 	type changed struct {
 		id       int64
 		lounge   string
@@ -284,7 +318,8 @@ WHERE pl.programme_id = $1 AND pl.fact_id IS NULL AND l.status = 'active' AND `+
 	if err := rows.Err(); err != nil {
 		return "", err
 	}
-	if len(todo) == 0 {
+	total := len(todo) + len(found)
+	if total == 0 {
 		return listPath(programme, "unchanged", 0), nil
 	}
 	listed, ids := make([]string, len(todo)), make([]int64, len(todo))
@@ -294,16 +329,14 @@ WHERE pl.programme_id = $1 AND pl.fact_id IS NULL AND l.status = 'active' AND `+
 			listed[i] += "\t" + *c.old
 		}
 	}
-	if sure := sureOf(listed, action); (action == "undo" || len(todo) > askAbove) && !agreed(r, sure) {
-		n, decisions := strconv.Itoa(len(todo)), " decisions"
-		if len(todo) == 1 {
-			decisions = " decision"
-		}
-		a := &askFirst{Nav: "lounges", Sure: sure, Title: "Confirm " + n + " lounges on " + listName + "?",
-			Text: "Phones get them with the next data pack. Each can be undone on its own.", Yes: "Yes, confirm " + n + " lounges",
+	late := action == "confirm" && changedSince(r, append(slices.Clone(listed), foundKeys...))
+	if sure := sureOf(append(listed, foundKeys...), action); (action == "undo" || late || total > askAbove) && !agreed(r, sure) {
+		n := counted(total, "lounge")
+		a := &askFirst{Nav: "lounges", Sure: sure, Again: late, Title: "Confirm " + n + " on " + list.Name + "?", Skips: skips,
+			Text: "Phones get them with the next data pack. Each can be undone on its own.", Yes: "Yes, confirm " + n,
 			Action: listPath(programme, "", 0) + "/" + action, Back: listPath(programme, "", 0)}
 		if action == "undo" {
-			a.Title, a.Yes, a.Danger = "Undo "+n+decisions+" on "+listName+"?", "Yes, undo "+n, true
+			a.Title, a.Yes, a.Danger = "Undo "+counted(total, "decision")+" on "+list.Name+"?", "Yes, undo "+strconv.Itoa(total), true
 			a.Text = "These lounges wait again, and the confirmed ones leave phones with the next data pack. " +
 				"This cannot be taken back: each lounge would have to be decided again."
 		}
@@ -314,6 +347,7 @@ WHERE pl.programme_id = $1 AND pl.fact_id IS NULL AND l.status = 'active' AND `+
 			}
 			a.Names = append(a.Names, line)
 		}
+		a.Names = append(a.Names, foundNames...)
 		slices.Sort(a.Names)
 		return "", a.repeat(r, "note")
 	}
@@ -332,6 +366,9 @@ WHERE id = ANY($1)`, ids, d, s.now(), by); err != nil {
 		}); err != nil {
 			return "", err
 		}
+	}
+	if err := s.approveAll(ctx, tx, found, note); err != nil {
+		return "", err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
@@ -532,7 +569,7 @@ ORDER BY id FOR UPDATE`, ref.product, programme, ref.series)
 // linkMsg is what the page says after an action on one link.
 var linkMsg = map[string]string{"confirm": "link_confirmed", "reject": "link_rejected", "undo": "link_undone"}
 
-// cardRowAction confirms, rejects or clears the owner decision on a card programme row with no fact.
+// cardRowAction confirms, rejects or clears the owner decision on a card programme row.
 func (s *server) cardRowAction(r *http.Request) (string, error) {
 	id, err := pathID(r)
 	if err != nil {
@@ -563,8 +600,8 @@ FROM card_programmes c JOIN card_products p ON p.id = c.card_product_id WHERE c.
 	if err != nil {
 		return "", err
 	}
-	if factID != nil {
-		return "", conflictErr("row %d is backed by published fact %d; owner review applies only to rows with no fact", id, *factID)
+	if err := ownFact(factID, old, decision); err != nil {
+		return "", err
 	}
 	if sameDecision(old, decision) {
 		return linksPath(issuer, "unchanged"), nil
@@ -712,26 +749,33 @@ func asOverlap(err error) error {
 // countLoungesWaiting is the overview count: lounges on lists, as /lounges counts them.
 func countLoungesWaiting(ctx context.Context, q querier) (int, error) {
 	var n int
-	err := q.QueryRow(ctx, `SELECT count(*) FROM programme_lounges pl JOIN lounges l ON l.id = pl.lounge_id
-WHERE pl.fact_id IS NULL AND pl.owner_decision IS NULL AND l.status = 'active'`).Scan(&n)
+	err := q.QueryRow(ctx, `SELECT (SELECT count(*) FROM programme_lounges pl JOIN lounges l ON l.id = pl.lounge_id
+  WHERE pl.fact_id IS NULL AND pl.owner_decision IS NULL AND l.status = 'active')
+ + (SELECT count(*) FROM (`+waitingFoundSQL+`) w WHERE w.entity_type = 'lounge_listing' AND w.entity_id NOT LIKE 'x:%')`).Scan(&n)
 	return n, err
+}
+
+// counted is a number with its noun: "1 lounge", "3 lounges".
+func counted(n int, what string) string {
+	if n != 1 {
+		what += "s"
+	}
+	return strconv.Itoa(n) + " " + what
 }
 
 // loungeExtras says which card links and lists wait beside the lounges: "1 card link and 2 new lists wait too".
 func (s *server) loungeExtras(ctx context.Context) (string, error) {
 	var links, lists int
-	err := s.db.QueryRow(ctx, `SELECT (SELECT count(*) FROM card_programmes WHERE fact_id IS NULL AND owner_decision IS NULL),
-  (SELECT count(*) FROM lounge_programmes WHERE lifecycle = 'candidate')`).Scan(&links, &lists)
+	err := s.db.QueryRow(ctx, `SELECT (SELECT count(*) FROM card_programmes WHERE fact_id IS NULL AND owner_decision IS NULL)
+  + (SELECT count(*) FROM (`+waitingFoundSQL+`) w WHERE w.entity_type = 'card_programme'),
+  (SELECT count(*) FROM lounge_programmes g WHERE g.lifecycle = 'candidate' AND NOT EXISTS (SELECT 1 FROM extracted_facts f
+    WHERE f.entity_type = 'lounge_programme' AND f.entity_id = g.id AND f.review_decision = 'approved'))`).Scan(&links, &lists)
 	var parts []string
-	for _, p := range []struct {
-		n    int
-		what string
-	}{{links, "card link"}, {lists, "new list"}} {
-		if p.n == 1 {
-			parts = append(parts, "1 "+p.what)
-		} else if p.n > 1 {
-			parts = append(parts, strconv.Itoa(p.n)+" "+p.what+"s")
-		}
+	if links > 0 {
+		parts = append(parts, counted(links, "card link"))
+	}
+	if lists > 0 {
+		parts = append(parts, counted(lists, "new list"))
 	}
 	switch links + lists {
 	case 0:

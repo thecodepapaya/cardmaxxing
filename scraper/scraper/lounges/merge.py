@@ -8,7 +8,7 @@ over plain lists, which is how the rules are tested.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Literal
 
@@ -177,6 +177,8 @@ class LoungeIndex:
         self.lounges: dict[str, Lounge] = {}
         self._by_code: dict[tuple[str, str], list[str]] = {}
         self._alias_map: dict[tuple[str, str, str, str], str] = {}
+        # A closed room -> the room the owner said it is. What matches the first is the second.
+        self.same_as: dict[str, str] = {}
 
     # -- seeding ---------------------------------------------------------
     def add_lounge(self, lounge: Lounge) -> None:
@@ -217,15 +219,20 @@ class LoungeIndex:
         p = prepare(listing)
         known = self._known_alias(p)
         if known is not None:
+            known = self.same_as.get(known, known)
             return Plan(p, Decision("match", known, 1.0, "known alias"), known)
-        scored: list[Candidate] = []
+        best: dict[str, Candidate] = {}
         for lid in self._by_code.get((p.kind, p.code), ()):
             lounge = self.lounges[lid]
             alias_names = tuple(sorted({a.normalised_name for a in lounge.aliases}))
             c = compare(p.key, lid, lounge.key, alias_names)
-            if c is not None:
-                scored.append(c)
-        return Plan(p, decide(scored))
+            if c is None:
+                continue
+            c = replace(c, lounge_id=self.same_as.get(lid, lid))
+            other = best.get(c.lounge_id)
+            if other is None or _strength(c) > _strength(other):
+                best[c.lounge_id] = c
+        return Plan(p, decide(list(best.values())))
 
     def apply(self, plan: Plan) -> Resolution:
         """Record the plan: attach to the matched lounge, or create a separate one."""
@@ -283,6 +290,10 @@ class LoungeIndex:
         )  # fmt: skip
         self.add_lounge(lounge)
         return lounge
+
+
+def _strength(c: Candidate) -> tuple[bool, bool, float]:
+    return (c.exact, c.terminal_equal, c.score)
 
 
 def sort_key(listing: Listing) -> tuple:

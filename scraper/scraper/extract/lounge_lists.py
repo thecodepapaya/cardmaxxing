@@ -75,6 +75,12 @@ class Programme:
     label: str | None = None
     aliases: tuple[str, ...] = ()
     lifecycle: str = "listed"
+    same_as: str | None = None  # the owner said it is this other list
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """The name shown, and those it had: the owner may have renamed it."""
+        return (self.name, *self.aliases)
 
 
 @dataclass(frozen=True)
@@ -265,11 +271,19 @@ class _Lists:
                 if p.issuer_id is None and networks == [p.operator]
             ]  # fmt: skip
         same = [p for p in own if fold(p.label or "") == key]
-        if len(same) > 1:  # _mint puts the label behind the heading
-            same = [p for p in same if fold(p.name) in (name, f"{name} {key}")]
-        elif same and _tells_apart(name) - _tells_apart(fold(same[0].name)):
+        if len({self._meant(p).id for p in same}) > 1:  # _mint puts the label behind the heading
+            printed = (name, f"{name} {key}")
+            same = [p for p in same if any(fold(n) in printed for n in p.names)]
+        elif same and _tells_apart(name) - _tells_apart(
+            fold(" ".join(n for p in same for n in p.names))
+        ):
             same = []  # a bank's international list is not its domestic one
-        return same[0] if len(same) == 1 and (key or self.single) else None
+        meant = {m.id: m for p in same if (m := self._meant(p))}
+        return next(iter(meant.values())) if len(meant) == 1 and (key or self.single) else None
+
+    def _meant(self, p: Programme) -> Programme:
+        """The list the owner said a found one is, or the list itself."""
+        return next((t for t in self.ctx.programmes if t.id == p.same_as), p)
 
     def _minted(self, key: str, label: str) -> Programme | None:
         heading = self.headings.get(key)

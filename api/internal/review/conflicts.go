@@ -103,7 +103,7 @@ func (s *server) conflicts(r *http.Request) (string, any, error) {
 	rows, err := s.db.Query(r.Context(), `
 SELECT c.id, c.kind, c.detail, c.created_at, c.fact_id, c.existing_fact_id
 FROM conflicts c JOIN extracted_facts f ON f.id = c.fact_id
-WHERE c.status = 'open' AND NOT `+discoveryConflictSQL+`
+WHERE c.status = 'open' AND NOT `+discoveryConflictSQL+` AND NOT `+loungeConflictSQL+`
 ORDER BY c.created_at DESC, c.id DESC LIMIT 200`)
 	if err != nil {
 		return "", nil, err
@@ -200,6 +200,25 @@ FROM conflicts WHERE id = $1`, id).Scan(&c.ID, &c.RunID, &c.Kind, &c.Detail, &c.
 	// Identity facts and the flags of discovered cards are decided on /discovered.
 	discovery := c.Fact.Field == "identity" || (c.Detail != nil && strings.HasPrefix(*c.Detail, flagNotListed))
 	data := map[string]any{"Nav": "conflicts", "C": c, "Discovery": discovery}
+	if c.Status == "open" {
+		f := &finding{ID: factID}
+		err := s.db.QueryRow(r.Context(), `SELECT f.entity_type, f.entity_id, `+foundListSQL+` FROM conflicts c JOIN extracted_facts f ON f.id = c.fact_id
+WHERE c.id = $1 AND `+loungeConflictSQL, id).Scan(&f.Type, &f.Entity, &f.List)
+		switch {
+		case err == nil:
+			// Its line on the list's page is that of all readings of it together.
+			all, err := findings(r.Context(), s.db, "", f.Type, f.Entity)
+			if err != nil {
+				return "", nil, err
+			}
+			if len(all) > 0 {
+				f = all[0]
+			}
+			data["Lounge"] = f.path("")
+		case !noRows(err):
+			return "", nil, err
+		}
+	}
 	if c.Kind == "lounge_match_ambiguous" && c.Status == "open" {
 		rows, err := s.db.Query(r.Context(), `
 SELECT id, name || ' (' || location_code || coalesce(' ' || terminal, '') || ', ' || kind || ')'
@@ -229,10 +248,10 @@ FROM lounges WHERE status = 'active' ORDER BY location_code, name LIMIT 1000`)
 // checks on the card (network known, no open duplicate flag) are made.
 func lockOpenConflict(ctx context.Context, tx pgx.Tx, id int64) (factID int64, kind string, err error) {
 	var status string
-	var discovery bool
-	err = tx.QueryRow(ctx, `SELECT c.fact_id, c.kind, c.status, `+discoveryConflictSQL+`
+	var discovery, lounge bool
+	err = tx.QueryRow(ctx, `SELECT c.fact_id, c.kind, c.status, `+discoveryConflictSQL+`, `+loungeConflictSQL+`
 FROM conflicts c JOIN extracted_facts f ON f.id = c.fact_id WHERE c.id = $1 FOR UPDATE OF c`, id).
-		Scan(&factID, &kind, &status, &discovery)
+		Scan(&factID, &kind, &status, &discovery, &lounge)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, "", notFound("conflict")
 	}
@@ -244,6 +263,9 @@ FROM conflicts c JOIN extracted_facts f ON f.id = c.fact_id WHERE c.id = $1 FOR 
 	}
 	if discovery {
 		return 0, "", conflictErr("conflict %d is about a card or bank found on a listing page; decide it on /discovered", id)
+	}
+	if lounge {
+		return 0, "", conflictErr("conflict %d is about a lounge or a card's link to a list; decide it on /lounges", id)
 	}
 	return factID, kind, nil
 }

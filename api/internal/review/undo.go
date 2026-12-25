@@ -45,6 +45,11 @@ WHERE entity_type = $1 AND entity_id = $2 AND field = 'identity' AND review_deci
 	if err := rows.Err(); err != nil || ids == nil {
 		return taken, err
 	}
+	return taken, reopenIDs(ctx, tx, ids)
+}
+
+// reopenIDs clears the decision on these facts and opens again the conflicts it closed.
+func reopenIDs(ctx context.Context, tx pgx.Tx, ids []int64) error {
 	// The decision and the conflicts it closed carry the same time (decideFacts).
 	if _, err := tx.Exec(ctx, `UPDATE conflicts SET status = 'open', resolution = NULL, resolved_at = NULL, resolution_note = NULL
 WHERE id IN (
@@ -53,10 +58,10 @@ WHERE id IN (
     AND c.resolution = CASE f.review_decision WHEN 'approved' THEN 'accept_new' ELSE 'keep_existing' END
     AND NOT EXISTS (SELECT 1 FROM conflicts o WHERE o.fact_id = f.id AND o.status = 'open')
   ORDER BY c.fact_id, c.id DESC)`, ids); err != nil {
-		return taken, err
+		return err
 	}
 	// Reconcile sends a staging identity fact to review; one with an open conflict is there.
-	_, err = tx.Exec(ctx, `UPDATE extracted_facts f SET review_decision = NULL, reviewed_at = NULL, review_note = NULL,
+	_, err := tx.Exec(ctx, `UPDATE extracted_facts f SET review_decision = NULL, reviewed_at = NULL, review_note = NULL,
   status = CASE WHEN o.open THEN 'conflict' ELSE 'staging' END,
   status_reason = CASE
     WHEN EXISTS (SELECT 1 FROM card_products p WHERE f.entity_type = 'card_product' AND p.id = f.entity_id AND p.network IS NULL) THEN $2
@@ -64,7 +69,7 @@ WHERE id IN (
 FROM (SELECT i.id, EXISTS (SELECT 1 FROM conflicts c WHERE c.fact_id = i.id AND c.status = 'open') AS open
       FROM unnest($1::bigint[]) i(id)) o
 WHERE f.id = o.id`, ids, flagNetworkUnknown)
-	return taken, err
+	return err
 }
 
 // takenBack is the decision an undo cleared.

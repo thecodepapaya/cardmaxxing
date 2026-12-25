@@ -189,8 +189,11 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.Handle("POST /templates/{id}/senders", s.post(keepTemplates(s.setSenders)))
 	mux.Handle("GET /lounges", s.page(s.lounges))
 	mux.Handle("GET /lounges/lists/{list}", s.page(s.loungeList))
-	mux.Handle("POST /lounges/lists/{list}/{action}", s.post(s.programmeBulk))
+	mux.Handle("POST /lounges/lists/{list}/{action}", s.post(s.loungeListAction))
 	mux.Handle("POST /lounges/rows/{id}/{action}", s.post(s.loungeRowAction))
+	mux.Handle("POST /lounges/found/{id}/{action}", s.post(s.loungeFoundAction))
+	mux.Handle("POST /lounges/rooms/{lounge}/undo", s.post(s.undoSameRoom))
+	mux.Handle("GET /lounges/correct", s.page(s.loungeCorrect))
 	mux.Handle("GET /lounges/link", s.page(s.loungeLink))
 	mux.Handle("POST /lounges/link", s.post(s.setCardProgramme))
 	mux.Handle("POST /lounges/links/{id}/{action}", s.post(s.cardRowAction))
@@ -241,7 +244,7 @@ type waitingCounts struct{ Discovered, Senders, Lounges, Conflicts, Templates in
 func (s *server) waiting(ctx context.Context) (c waitingCounts, err error) {
 	if err = s.db.QueryRow(ctx, `
 SELECT (SELECT count(*) FROM conflicts c JOIN extracted_facts f ON f.id = c.fact_id
-        WHERE c.status = 'open' AND NOT `+discoveryConflictSQL+`),
+        WHERE c.status = 'open' AND NOT `+discoveryConflictSQL+` AND NOT `+loungeConflictSQL+`),
        (SELECT count(*) FROM sms_templates WHERE status = 'candidate')`).Scan(&c.Conflicts, &c.Templates); err != nil {
 		return c, err
 	}
@@ -400,6 +403,23 @@ var messages = map[string]string{
 	"link_rejected":  "Link rejected. The next nightly snapshot leaves it out.",
 	"link_undone":    "Decision taken back. The link waits again, and the next nightly snapshot leaves it out.",
 	"unchanged":      "Nothing to change.",
+
+	"found_confirmed":    "Confirmed. The next nightly run publishes it, once its list is confirmed too.",
+	"found_rejected":     "Marked as not right. It comes back only when the document says it in other words.",
+	"found_undone":       "Decision taken back. It waits again.",
+	"doc_row_rejected":   "Marked as not right. It leaves phones with the next data pack, and comes back only when the document says it in other words and you agree.",
+	"doc_row_undone":     "Taken back. The document counts again, from the next data pack on.",
+	"list_confirmed":     "List confirmed. The next nightly run adds it. Its lounges still wait for you.",
+	"list_all_confirmed": "List and lounges confirmed. The next nightly run adds them.",
+	"list_rejected":      "List rejected, with everything read of it.",
+	"list_undone":        "Decision taken back. The list waits again.",
+	"list_same":          "Recorded as the same list. What was read of it is here now.",
+	"cards_confirmed":    "Card links confirmed. The next nightly run publishes them.",
+	"renamed":            "Renamed. Phones get the new name with the next data pack.",
+	"rename_undone":      "The former name is back.",
+	"room_same":          "Recorded as the same lounge. Its other names and its lists are here now.",
+	"room_split":         "Taken back. They are two lounges again.",
+
 	"owner_kept":     "Owner decision kept; the fact does not change the row.",
 	"owner_replaced": "Fact applied to the row; the owner decision is cleared. The next nightly snapshot follows.",
 

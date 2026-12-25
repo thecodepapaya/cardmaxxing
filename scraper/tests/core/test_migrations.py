@@ -47,6 +47,7 @@ NEW_MIGRATIONS = (
     "0006_discovery", "0007_unverified_senders", "0008_sitemaps", "0009_pack", "0010_stepped_fetch",
     "0012_header_list",
     "0013_lounge_lists",
+    "0014_same_lounge",
 )  # fmt: skip
 # Seed files of the release before these migrations; 0310 and later need them.
 FIRST_NEW_SEED = "0310"
@@ -368,7 +369,8 @@ def test_lounge_lists_and_card_links(pg_conn, issuer):
 def test_required_migrations_are_there_up_to_the_newest(pg_conn):
     files = sorted(p.stem for p in MIGRATIONS_DIR.glob("*.sql"))
     assert set(REQUIRED_MIGRATIONS) <= set(files) and files[-1] in REQUIRED_MIGRATIONS
-    assert {"0009_pack", "0010_stepped_fetch", "0011_reset_confirmed_cards", "0012_header_list", "0013_lounge_lists"} <= set(
+    assert {"0009_pack", "0010_stepped_fetch", "0011_reset_confirmed_cards", "0012_header_list", "0013_lounge_lists",
+            "0014_same_lounge"} <= set(
         REQUIRED_MIGRATIONS
     )  # fmt: skip
     require_schema(pg_conn, *REQUIRED_MIGRATIONS)

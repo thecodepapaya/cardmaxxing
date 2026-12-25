@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-25
 
-> **Built in part (D108, P55 to P60, P70, P82 to P84).** Work packages 1, 2 and 5 (section 11), and parts of 3 and 4. Package 1: the shapes in the schemas, the checks on both sides, spec-check, the tables, the fixtures, and the part `lounges` end to end. Package 2: extract, reconcile and publish read every kind of benefit, the lists, their rooms and the card links ([server-interfaces.md](server-interfaces.md) 4.4). Package 5: the app counts every kind of benefit and shows them, with the lounge finder ([catalog-schema.md](catalog-schema.md) section 4, [phone-data-model.md](phone-data-model.md) 8.4, [ui-design.md](ui-design.md)). Package 3: only the lists that banks publish themselves, seeded (`0316`). Package 4: the review page `/lounges`, but for what section 6 names. **Not built:** the rest of 3 and 4, package 6, and the hint of section 8. A new list that extract finds cannot be confirmed yet. Each builder folds its part into the spec that owns it and deletes it here.
+> **Built in part (D108, P55 to P60, P70, P82 to P84, P86).** Work packages 1, 2 and 5 (section 11), and parts of 3 and 4. Package 1: the shapes in the schemas, the checks on both sides, spec-check, the tables, the fixtures, and the part `lounges` end to end. Package 2: extract, reconcile and publish read every kind of benefit, the lists, their rooms and the card links ([server-interfaces.md](server-interfaces.md) 4.4). Package 5: the app counts every kind of benefit and shows them, with the lounge finder ([catalog-schema.md](catalog-schema.md) section 4, [phone-data-model.md](phone-data-model.md) 8.4, [ui-design.md](ui-design.md)). Package 3: only the lists that banks publish themselves, seeded (`0316`). Package 4: the review page `/lounges`, but for the two things section 6 names. **Not built:** the rest of 3, package 6, and the hint of section 8. Each builder folds its part into the spec that owns it and deletes it here.
 
 What the app must be able to say: how many lounge visits each card gives now, domestic and international apart, and what spending unlocked them; which lounges a card opens; and what else the card gives (golf, concierge, insurance and so on).
 
@@ -13,7 +13,7 @@ Owners of the shapes: the part `lounges` is [data-pack/lounges.schema.json](data
 1. **Nothing is guessed.** A lounge, a list, a card link and a benefit each come from a literal quote, or from the owner. "It is a Visa card, so Visa's list applies" is never inferred.
 2. **The model reads, code decides.** Ids, place codes, matching and joining are code. A name or place the model returns counts only if it is literally in the document.
 3. **What cannot be stated exactly is held for the owner,** never rounded to something the engine can compute.
-4. **Owner first (D70, D11).** Seeded rows, new lists, and tier 2 and 3 facts wait for the owner. A tier 1 listing of a list that is `listed`, and a tier 1 card link to one, publish by themselves, as every tier 1 fact does; the owner can take either back (section 6).
+4. **Owner first (D70, D11).** Seeded rows, new lists with all their rooms and links, and tier 2 and 3 facts wait for the owner. A tier 1 listing of a *seeded* list, and a tier 1 card link to one, publish by themselves, as every tier 1 fact does, until the owner says a found list is that one (section 6); the owner can take either back.
 5. **On the phone everything is deterministic,** and no visit leaves it.
 
 **Where this starts from** (checked against the code, the seeds, the banks' documents and the live catalog on 2026-12-25):
@@ -77,7 +77,7 @@ The ninth part of the data pack: `lounges`, `lounges.json`, format 1, canonical 
 | The same list is read again, or another list names the room | The same: found by alias, then by name, terminal and zone |
 | A list prints a new name for it | The same, when the match is certain or the owner maps it (`map-lounge`, today). The name shown changes only when the owner renames the room (section 6) |
 | It moves to another terminal | A new room: two known terminals that differ are never one. The old one ends when its lists stop naming it (5.2) |
-| Two rows prove to be one room | The older row stays, the other becomes `closed` (section 6, "Same room as") |
+| Two rows prove to be one room | The one the owner picks stays, the other becomes `closed` and points to it (section 6, "Same room as") |
 
 - **Size:** the 143 seeded lounges with 757 entries, 72 places, 25 lists and 21 documents, all confirmed, are 105,375 bytes and 10,243 compressed (measured with the collector, 2026-12-25). 1 MiB leaves room for about ten times that.
 
@@ -126,14 +126,14 @@ Budgets, delays, back-off and `FETCH_OBEY_ROBOTS` (D100) apply unchanged. A site
    - The table is a file in the scraper's image and not a database table, so a new spelling is one line, a deploy and a `requeue`. It holds every airport of India with scheduled flights and every station a list names. Codes: IATA's own code search for airports, Indian Railways' enquiry for stations, each row with the page it was checked on in `source`; reviewed by hand. The station codes GAPS.md calls unchecked (`BYNR`, `CHI`, `KHED`, `KRMI`, `THVM`, `UD`, `DWK`) are checked now or left out.
    - A test holds: no code twice for a kind; an alias shared by two places is on neither; every row of `db/seeds/lounges/lists/` finds its own code by its city, or is on a short list of exceptions in the test with the reason.
 3. **Zone** only when the list says it, by column, heading or address line. A list headed "Domestic" with no zone per row does not make its rooms domestic. No zone → held (`incomplete_listing`, as today).
-4. **Completeness,** by code: when at least 80% of the quotes of a list start with a whole number, the highest is compared with the listings read, held ones included; a difference is `stats.lounges.short_lists` and a gap on `/lounges`.
+4. **Completeness,** by code: when at least 80% of the quotes of a list start with a whole number, the highest is compared with the listings read, held ones included; a difference is a gap on `/lounges` (built there, section 6; `stats.lounges.short_lists` is not).
 5. **A room that leaves its list:** when the list's document is read in full again (point 4 agrees, or the list has no numbers and at least 80% of its rooms are still there) and neither it nor another current document of the list names a room, its membership ends. Otherwise nothing ends and the list is a gap.
    - A membership with a fact: the fact's `effective_to` becomes that night (rejected instead when it began that night) and the ledger gets `withdrawn` with the new reason `left_list`. The row follows its fact, as today.
    - One the owner confirmed from a seed is not ended by itself (D70): `programme_lounges.missing_since` is set, and the owner decides on `/lounges`. It is cleared when the list names the room again.
 
 ### 5.3 New lists
 
-**Built** (server-interfaces.md 4.4): the `identity` fact, the `candidate` row, known or new, and that everything of a list waits for the owner. For the page of section 6: **confirming a list** approves its identity and, with it, every listing of it that is staged and held for no reason of its own; held ones stay in Gaps. Rejecting it sets `lifecycle` `rejected`, and publish rejects them.
+**Built** (server-interfaces.md 4.4): the `identity` fact, the `candidate` row, known or new, and that everything of a list waits for the owner. What the owner does with it: section 6. Rejecting it sets `lifecycle` `rejected`, and publish rejects what was read of it.
 
 **The seed** (built, `0316_lounge_lists.sql`): 13 new lists and the lounges of `mastercard-india-lounges`, with `issuer_id` and `label` on the older ones; Axis's union is split into Set A (12 rooms, the id that exists) and Set B, and a row that moves keeps its decision; `ixa-t1-zesto-lounge`, whose code is wrong, is closed. What was read and where: [db/seeds/lounges/README.md](../../db/seeds/lounges/README.md). No `card_programmes` row is seeded: links come from facts or the owner.
 
@@ -151,24 +151,29 @@ Budgets, delays, back-off and `FETCH_OBEY_ROBOTS` (D100) apply unchanged. A site
 
 ### 5.6 Tables
 
-Built: migration `0013_lounge_lists.sql` ([server-interfaces.md](server-interfaces.md) section 6). The seed writes `issuer_id` and `label`; extract writes them and `lifecycle` for a new list. Nothing writes `aliases`, `missing_since` or `left_list` yet. `zones` and `except_lounges` are written when a fact has them, or when the owner sets them on `/lounges`.
+Built: migration `0013_lounge_lists.sql` ([server-interfaces.md](server-interfaces.md) section 6). The seed writes `issuer_id` and `label`; extract writes them and `lifecycle` for a new list. Nothing writes `missing_since` or `left_list` yet; the review page writes `aliases` when a list is renamed, and `same_as` of both tables (migration `0014_same_lounge.sql`). `zones` and `except_lounges` are written when a fact has them, or when the owner sets them on `/lounges`.
 
 ## 6. Review page: `/lounges`
 
-**Built** (P83): the lists, their lounges, cards and lists, gaps, several cards at once: [server-interfaces.md](server-interfaces.md) section 3.5, **Lounges**. **Not built:** confirming a waiting list, *Rename*, *Same room as…*, *Not right* on what a document gave, and three gaps (a short list, a place or card name not recognised, a document not readable for 30 days). Extract already makes waiting lists (P82): until confirming is built they are shown as new, counted on the overview, and nothing of them is published. The whole target:
+**Built** (P83, P86): [server-interfaces.md](server-interfaces.md) section 3.5, **Lounges**. **Not built:** taking over by hand a link that a document gave (reject it with *Not right* first, then nothing stands in for it: a second link of the same rule to the same list is refused), and the owner setting a place the table does not know.
 
-1. **Lists.** Each list: operator, number of lounges (confirmed, waiting, from a document), number of cards, source and the day it was last read. A waiting list is confirmed or rejected there (5.3), and its rooms open below it, each with its place, its quote and these actions: *Confirm*, *Reject*, *Rename* (the old name stays as an alias), *Same room as…* (its lists and aliases move to the older room, exceptions that name it follow, and it becomes `closed`).
-2. **Cards and lists.** By bank, each card with a lounge rule: the rule in words ("2 a quarter after ₹50,000 last quarter"), its list, zones, exceptions, **the number of lounges that gives**, and the quote or "set by you". The form sets list, zones and exceptions. Several cards of a bank can be given one list at once.
-3. **Gaps**, each a count with its rows: a lounge rule with no list (with the programme's printed name when 5.4 held one); a list some card uses with no lounges; a link whose rule is not published; a list no card uses; a short list (5.2); a room its list no longer names (`missing_since`); a place or printed card name not recognised; a list whose document has not been readable for 30 days.
+1. **Lists.** Each list: publisher, number of lounges (confirmed, waiting, from a document), number of cards, source and the day it was last read. **A list the nightly run found** stands above the others with its bank, the document it is printed in, the printed heading and label, its rooms by zone and place with each row's quoted line, and the cards the document links to it. The owner answers:
+   - *Confirm the list and its N lounges*, *Confirm the list only*, or *Reject the list*. **A yes to a list is no yes to its rooms or cards:** each of them publishes only with its own yes, also when tier 1 states it, tonight or on any later night. This holds for every list a run found and for a list that a found one is said to be.
+   - *Same list as…*: the found list is one that exists. What was read of it (waiting, confirmed or refused) moves there with the owner's answers; a room or link the other list already has is not shown twice, and its earlier decision stands. The found row stays, `rejected` with `same_as`, and keeps its printed name and label: the next reading finds it by them and files under the other list.
+   - *Rename*: the name shown and sent to phones. The old name becomes an alias, so the document's heading still finds the list; the printed label never changes.
+2. **A room on a list.** *Confirm*; *Reject*, called *Not right* where a document gave the row, with a note; and *Correct…*:
+   - *Same room as…*: the room picked stays, the other becomes `closed` with `same_as`. Its aliases, its places on lists and the exceptions that name it follow. Where both stood on one list the row of the room that stays is kept: confirmed by either is confirmed; its own decision stands otherwise. Rooms at another airport or station, terminal or zone need a second yes on a page that says what differs. For a row not published yet it says which known room the line means (a `manual` alias), and confirms it; the line must stand in the document. *Same list as* takes that name along, and *Not right* or *Undo* takes it back.
+   - *Rename*: the name shown. The name it is matched by does not change.
+3. **Cards and lists.** By bank, each card with a lounge rule: the rule in words ("2 a quarter after ₹50,000 last quarter"), its list, zones, exceptions, **the number of lounges that gives**, and the quote or "set by you". The form sets list, zones and exceptions. Several cards of a bank can be given one list at once.
+4. **Gaps**, each a count with its rows: a lounge rule with no list; a list some card uses with no lounges; a link whose rule is not published; a list no card uses; a room its list no longer names (`missing_since`); **a short list**: at least 80% of the lines read of a list in one document start with a whole number, and numbers from 1 to the highest are missing (unless another list of that document has them and the two share no number, so are numbered together); at least 5 lines; **a name not recognised**: a place, card, benefit, list or excepted room as printed; **a document not readable for 30 days**: the last try failed and the last good reading is older.
 
-**A wrong mapping is seen** by its number of lounges, its quote beside the list's name, and the gaps; **and taken back** also when a document gave it. Today a row with a fact takes no decision, so an automatically published link could not be undone. From now on:
+**A wrong mapping is seen** by its number of lounges, its quote beside the list's name, and the gaps; **and taken back** also when a document gave it:
 
-- *Not right*, on a link or a room, sets `owner_decision = 'rejected'` on the row, fact or not. The row is then in no snapshot and no pack. The same statement read again changes nothing; a different one opens `owner_review_disagrees`.
-- Setting a link by hand where a document gave one takes the row over: its values are the owner's, `fact_id` is cleared, `confirmed`. It is cited by its rule's citations (D70).
-- *Undo* clears the decision, or restores what the ledger row says was there before (P48). For *Same room as* it moves back exactly the rows its ledger entry lists.
-- Every action writes its ledger row and reaches phones with the next pack: rooms and lists with `make pack` or the nightly run, links with the nightly run, since they are in the catalog.
+- *Not right*, on a link or a room, sets `owner_decision = 'rejected'` on the row, fact or not; on one not published yet it rejects the fact. The row is then in no snapshot and no pack. The same line read again changes nothing (reconcile: `refused_before`, or `unchanged`); case, spaces and a lounge's line number are not words. Other words wait for the owner again, or open `owner_review_disagrees` where a row exists, also when they name the same room.
+- *Undo* clears the decision, or restores what the ledger row says was there before (P48). For *Same room as* and *Same list as* it moves back exactly the rows its ledger entry lists. A yes to a list, room or link that a run has published cannot be undone, only refused (*Not right*); nor can *Same list as* once a run has used it.
+- Every action writes its ledger row. Decisions on found lists, rooms and links are carried out by the next nightly run; those on existing rows reach phones with the next pack (`make pack`), links with the nightly run, since they are in the catalog.
 
-`GET /` counts the rooms waiting and, beside them, the links and lists that wait; each bank on `/banks` with a lounge rule leads to its part of block 2 (built).
+`GET /` counts the rooms waiting and, beside them, the links and lists that wait; each bank on `/banks` with a lounge rule leads to its part of block 3.
 
 ## 7. Spending abroad (answers Q27, P60)
 
@@ -212,7 +217,7 @@ They start when the data pack (its scraper, API and app parts), the merchant cod
 | 1 (built) | **Shapes** | `catalog.schema.json`, `data-pack/*.schema.json` and their copies in `publish/` and `pack/schemas/`; `example-manifest.json`; `fixtures/pack`, `fixtures/catalog`, `fixtures/benefits`; `tools/spec-check`; the migration; `scraper/scraper/pack/`, `publish/snapshot.py`, `publish/validate.py`, `publish/changelog.py`; `data/pack/{lounges,catalog,manifest}.json`; `api/internal/pack` tests; `core-model`, and the app's part reader under `net` | Everything typed: tables, schemas, Kotlin types, the vectors. Today's behaviour stays: the app reads lounges from the new part. It also makes the smallest changes in the others' files that the new tables and fact shapes force, `tests/e2e` included, so that `main` stays green; from then on the owners below hold them |
 | 2 (built) | **Scraper: reading** | `extract/`, `reconcile/`, `publish/facts.py`, and their tests | The facts of server-interfaces.md 4.4 |
 | 3 | **Scraper: finding, places, merging** | `discover/`, `fetch/sitemaps.py`, `lounges/` with `places.json`, `db/seeds/lounges/` and its generated SQL, `db/seeds/build.py`, GAPS.md | `places.lookup(kind: str, text: str) -> list[Place]` (one item is a hit), agreed here so that 2 can start with a stub |
-| 4 | **Review page** | `api/internal/review/` | |
+| 4 (built, but for section 6) | **Review page** | `api/internal/review/` | |
 | 5 (built) | **App** (Opus) | `core-benefits`, `core-domain`, `data`, `ui`. Engine and `CardLounges` first, then the screens | |
 | 6 | **Priority Pass** (not built: the owner said "skip", Q30) | a new `lounges/priority_pass.py`, its source rows and tests | Nothing depends on it |
 
