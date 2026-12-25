@@ -1,6 +1,8 @@
 {
   "name": "orbit-terms",
-  "match": ["E2E-DOC-TERMS"],
+  "match": [
+    "E2E-DOC-TERMS"
+  ],
   "kind": "extraction",
   "content": {
     "facts": [
@@ -23,6 +25,16 @@
         "effective_to": null,
         "page": 1,
         "quote": "Cardholders get 2 complimentary domestic airport lounge visits every calendar quarter."
+      },
+      {
+        "entity_type": "benefit_rule",
+        "entity_id": "e2e-test-bank-orbit-credit.golf",
+        "field": "rule",
+        "value_json": "{\"product_id\": \"e2e-test-bank-orbit-credit\", \"benefit_type\": \"golf_round\", \"title\": \"Complimentary golf rounds\", \"period\": \"calendar_year\", \"quota\": 4, \"quota_limit\": {\"quota\": 1, \"period\": \"calendar_month\"}, \"spend_gate\": {\"threshold_paise\": 5000000, \"measured_over\": \"previous_months\", \"months\": 3}, \"earn\": null, \"cap\": null, \"eligible_categories\": [], \"eligible_merchants\": [], \"excluded_categories\": [], \"upi_spend_counts\": true, \"delivery\": \"on_request\", \"reward_description\": null, \"more_quotes\": [{\"page\": 1, \"quote\": \"Golf needs spends of Rs. 50,000 in the previous 3 calendar months.\"}]}",
+        "effective_from": null,
+        "effective_to": null,
+        "page": 1,
+        "quote": "Golf: 4 complimentary rounds every calendar year, at most 1 in a month."
       }
     ]
   }

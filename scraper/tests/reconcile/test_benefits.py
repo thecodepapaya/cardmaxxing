@@ -75,6 +75,29 @@ def rule(slug, v, doc="a"):
          "possible"),
         (("lounge", value("domestic_airport_lounge", quota=2)),
          ("intl-lounge", value("international_airport_lounge", quota=2)), None),
+        # One count for both airport kinds stands beside neither of them; unlimited is a count.
+        (("lounge", value("airport_lounge", quota=8)),
+         ("dom-lounge", value("domestic_airport_lounge", quota=2)), "possible"),
+        (("lounge", value("airport_lounge", unlimited=True)),
+         ("lounge-visits", value("airport_lounge", quota=2)), "possible"),
+        (("lounge", value("airport_lounge", quota=8)),
+         ("rail", value("railway_lounge", quota=2)), None),
+        # Other counted benefits may be several, but not one of them twice.
+        (("golf", value("golf_round", quota=4)),
+         ("golf-games", value("golf_round", quota=4), "b"), "duplicate"),
+        (("golf", value("golf_round", quota=4)),
+         ("green-fees", value("golf_round", quota=6), "b"), "possible"),
+        (("golf", value("golf_round", quota=4)), ("green-fees", value("golf_round", quota=6)), None),
+        # Covers are told apart by their words.
+        (("air-cover", value("insurance_cover", reward_description="Air cover of Rs 1 crore")),
+         ("lost-card", value("insurance_cover", reward_description="Lost card cover")), None),
+        (("air-cover", value("insurance_cover", reward_description="Air cover of Rs 1 crore")),
+         ("accident", value("insurance_cover", reward_description="Rs 1 crore if you fly"), "b"),
+         "possible"),
+        (("concierge-desk", value("concierge", reward_description="Concierge")),
+         ("help", value("concierge", reward_description="A desk to call"), "b"), "possible"),
+        # Abroad only, as a key of its own.
+        (("forex", earn(500, spend_region="foreign")), ("base", earn(500), "b"), "possible"),
         # Genuinely different benefits of one type.
         (("dining", earn(500, eligible_categories=["dining"])),
          ("fuel", earn(500, eligible_categories=["fuel"]), "b"), None),
@@ -112,6 +135,12 @@ def test_engine_value_ignores_wording_and_list_order_only():
         "benefit_rule", {**a, "cap": {"amount": 1}}
     )
     assert engine_value("issuer", 20) == 20
+    golf = value("golf_round", quota=4)
+    noted = {**golf, "note": "Book ahead", "more_quotes": [{"page": 1, "quote": "4"}]}
+    assert engine_value("benefit_rule", golf) == engine_value("benefit_rule", noted)
+    assert engine_value("benefit_rule", golf) != engine_value(
+        "benefit_rule", {**golf, "quota_limit": {"quota": 1, "period": "calendar_month"}}
+    )
 
 
 @pytest.mark.parametrize(
@@ -214,6 +243,8 @@ REWARD_POINTS = {"delivery": "reward_points"}
         # Benefits.
         (earn(excluded_categories=["rent"]), None),
         (value("domestic_airport_lounge", quota=2), None),
+        (value("airport_lounge", unlimited=True), None),
+        (value("concierge", reward_description="Concierge service"), None),
         (gate(100000, reward_description="Gift voucher"), None),
         (gate(100000, reward_description="Gift voucher. Reward points are not earned on rent",
               excluded_categories=["rent"]), None),

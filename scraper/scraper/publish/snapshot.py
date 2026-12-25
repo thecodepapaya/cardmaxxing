@@ -223,15 +223,18 @@ class Built:
 
 
 def fact_citations(f: Fact) -> list[dict[str, Any]]:
-    """The fact's citation, and a second one when its merchant codes stand elsewhere in the
-    same document. A quote longer than a citation may be is cited in as many parts as it
+    """The fact's citation, one for each further line that states its numbers, and one when
+    its merchant codes stand elsewhere in the same document. A quote longer than a citation may be is cited in as many parts as it
     takes to show every code."""
     if not isinstance(f.value, dict):
         return [f.citation]
     codes = [i for k in (*RULE_CODE_KEYS, "mcc") for i in f.value.get(k) or ()]
     citations = [{**f.citation, "quote": q} for q in quote_parts(f.quote, codes, QUOTE_MAX)]
+    elsewhere = {k: v for k, v in f.citation.items() if k != "page"}
+    for more in f.value.get("more_quotes") or ():
+        citations.append(elsewhere | more | {"quote": more["quote"][:QUOTE_MAX]})
     if second := f.value.get("mcc_quote"):
-        c = {k: v for k, v in f.citation.items() if k != "page"} | second
+        c = elsewhere | second
         left = [i for i in codes if not find_code(i, f.quote)]
         citations += [{**c, "quote": q} for q in quote_parts(second["quote"], left, QUOTE_MAX)]
     return citations
@@ -312,9 +315,6 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
         rule = {"id": rule_id, "series": f.entity_id, "product_id": product_id}
         rule.update({k: f.value.get(k) for k in RULE_BODY_KEYS})
         rule.update({k: f.value[k] for k in RULE_OPTIONAL_KEYS if f.value.get(k)})
-        if rule["spend_gate"]:  # `months` is null in the fact unless previous_months
-            gate = rule["spend_gate"].items()
-            rule["spend_gate"] = {k: v for k, v in gate if v is not None}
         rule["effective_from"] = render_from(f.effective_from)
         rule["effective_to"] = render_to(f.effective_to)
         rule["citations"] = citations

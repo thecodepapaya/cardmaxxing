@@ -34,7 +34,6 @@ TABLE = MccTable(
 KNOWN = KnownEntities(
     issuers=frozenset({"nwb"}),
     products=frozenset({CARD}),
-    programmes=frozenset(),
     categories=frozenset({"fuel", "rent", "dining", "education", "transport", "travel"}),
     mcc=TABLE,
 )

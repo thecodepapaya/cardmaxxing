@@ -55,6 +55,7 @@ At the end of fetch each bank's sitemap is walked, about once a week and without
 A benefit rule must say what the cardholder gets: a rate, a number of uses, or a named reward or waiver. `not_a_benefit` in `scraper/reconcile/benefits.py` decides, without a model (catalog-schema.md 3, "What a rule must give").
 
 - Extract refuses a rule that is only an exclusion ("No reward points on rent"), names no reward, or states no rate: counted in `stats.extract.invalid`, logged as `extract.invalid_fact`.
+- Extract holds what code cannot settle exactly (an airport, a card or a list it does not know, a condition no key can state) with the printed words, for the owner: `stats.extract.held`, logged as `extract.held`; the reasons are in server-interfaces.md 4.4. New lounge lists count in `new_lounge_lists`.
 - The snapshot leaves out the ones already published: counted in `stats.snapshot.not_benefits`, logged as `snapshot.not_a_benefit`, removed in the changelog as a `correction`. The card itself stays.
 - `same_benefit`, next to it, finds one benefit under two series; publish withdraws the certain ones (server-interfaces.md 4.4).
 
@@ -77,6 +78,9 @@ A benefit rule must say what the cardholder gets: a rate, a number of uses, or a
 | `scraper/headers/parts.py` | Which two sender parts are in force: tonight's, or the committed ones (`parts_in_force`) |
 | `scraper/pack` | The data pack ([docs/specs/data-pack.md](../docs/specs/data-pack.md)): canonical JSON, checks of its parts, manifest, signature, the bundle in `data/pack/`. `assemble.py` is the last stage: newest snapshot, templates and the files of `PACK_DIR` become one signed pack |
 | `scraper/fx` | Daily exchange rates to the rupee for the pack part `fx_rates` (data-pack.md 15): one request a night to the European Central Bank; no rates that night fails nothing (`fx.fetch_failed` in the log, and on the review page's Runs). `pack/fx_rates.py` has the part's rules |
+| `scraper/extract/stated.py` | Whether a rule's numbers, kind and names are printed where it says |
+| `scraper/extract/reading.py` | Whether a count, period and spend condition are the rule's own, and what the document says that the rule leaves out |
+| `scraper/extract/lounge_lists.py` | Lounge lists, their rooms and card links: from printed words to the rows they mean |
 | `scraper/extract/mcc.py` | Merchant category codes: reads `data/pack/mcc.json` (`PACK_DIR`), checks codes against quotes, maps them to spend categories (data-pack.md 9) |
 | `scraper/core/codes.py` | Where a merchant code stands in a quote (not an amount or a phone number), and the cuts of a long quote that show every code |
 

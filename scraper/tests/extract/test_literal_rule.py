@@ -123,7 +123,6 @@ def test_property_every_window_of_a_page_verifies_and_any_digit_change_fails() -
 KNOWN = KnownEntities(
     issuers=frozenset({"zph"}),
     products=frozenset({"zph-nimbus-credit"}),
-    programmes=frozenset({"visa-domestic-lounges"}),
 )
 
 

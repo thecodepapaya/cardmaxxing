@@ -33,19 +33,36 @@ WORDING_FIELDS: dict[str, tuple[str, ...]] = {
         "mcc_exclude",
         "mcc_quote",
         "mcc_categories",
+        "more_quotes",
+        "note",
     ),
     "card_product": (
         "mcc",
         "mcc_quote",
         "mcc_categories",
     ),  # of not_earned; no other value has them
-    "lounge_listing": ("name", "terminal", "city"),
+    "lounge_listing": ("name", "place_text", "terminal", "city"),
 }
 UNORDERED_FIELDS = (
     "eligible_categories",
     "eligible_merchants",
     "excluded_categories",
     "categories",
+)
+
+# One count for both airport types, so never beside either of them; the types of which a card
+# has one counted series at a time (catalog-schema.md 3, rule 4).
+SPLIT_AIRPORT_TYPES = frozenset({"domestic_airport_lounge", "international_airport_lounge"})
+LOUNGE_TYPES = (
+    "domestic_airport_lounge",
+    "international_airport_lounge",
+    "airport_lounge",
+    "railway_lounge",
+    "lounge_guest_visit",
+)
+# Types that say in words what they give; movie and dining offers may be counted instead.
+DESCRIBED_TYPES = frozenset(
+    {"concierge", "membership", "insurance_cover", "movie_offer", "dining_offer"}
 )
 
 # Slug words that say nothing about which benefit it is.
@@ -67,8 +84,8 @@ _NUMBER_RE = re.compile(
     rf"(?:\s*(?P<after>%|per\s?cent\b|pct\b|/-|(?:{_RUPEE}|usd\b)(?!\s*\d)))?"
 )
 
-# The catalog has no field for "abroad only", so only a rule's name can say it.
-_ABROAD_RE = re.compile(r"international|overseas|foreign|forex|abroad")
+# A rule read before ``spend_region`` existed says "abroad only" in its name alone.
+ABROAD_RE = re.compile(r"international|overseas|foreign|forex|abroad|outside india")
 
 # "No reward points on rent", "CashPoints will not be earned on fuel", "not eligible for
 # cashback". Only words about earning: "no forex markup" and "points never expire" are not.
@@ -133,9 +150,19 @@ def engine_value(entity_type: str, value: Any) -> Any:
     for key in UNORDERED_FIELDS:
         if isinstance(out.get(key), list):
             out[key] = sorted(out[key], key=str)
-    if entity_type == "benefit_rule" and value.get("earn") is None and value.get("quota") is None:
+    if entity_type == "benefit_rule" and value.get("earn") is None and not _counted(value):
         out["stated_numbers"] = stated_numbers(value.get("title"), value.get("reward_description"))
     return out
+
+
+def _counted(rule: Mapping[str, Any]) -> bool:
+    """Whether the rule gives a number of uses, or any number of them."""
+    return rule.get("quota") is not None or bool(rule.get("unlimited"))
+
+
+def one_count(a: str, b: str) -> bool:
+    """Whether two lounge types share the count a voucher message is taken from."""
+    return a == b or ("airport_lounge" in (a, b) and bool(SPLIT_AIRPORT_TYPES & {a, b}))
 
 
 def stated_numbers(*texts: str | None) -> frozenset[tuple[str, Decimal]]:
@@ -167,8 +194,8 @@ def _fold(text: str | None) -> str:
 def not_a_benefit(rule: Mapping[str, Any]) -> NotABenefit | None:
     """Why a rule gives the cardholder nothing, or None when it is a benefit.
 
-    A rule with ``earn`` or ``quota`` gives that, and a fee waiver gives what its type
-    says. Any other rule gives only what its words say, so the words are what is read.
+    A rule with ``earn``, ``quota`` or ``unlimited`` gives that, a fee waiver gives what its
+    type says, and a described type (concierge, insurance) what its description says. Any other rule gives only what its words say, so the words are what is read.
     Losing a real benefit is worse than keeping a line of filler, so a rule goes only when
     its words are known to give nothing:
 
@@ -178,10 +205,10 @@ def not_a_benefit(rule: Mapping[str, Any]) -> NotABenefit | None:
     - ``no_rate_stated``: an ungated "other" rule that says only that the card earns
       points or cashback, with no number.
     """
-    if rule.get("earn") is not None or rule.get("quota") is not None:
+    if rule.get("earn") is not None or _counted(rule):
         return None
     kind, gated = rule.get("benefit_type"), rule.get("spend_gate") is not None
-    if kind == "fee_waiver":
+    if kind == "fee_waiver" or (kind in DESCRIBED_TYPES and _fold(rule.get("reward_description"))):
         return None
     title, reward = _fold(rule.get("title")), _fold(rule.get("reward_description"))
     clauses = [c for text in (title, reward) for c in _CLAUSE_RE.split(text) if c]
@@ -281,20 +308,23 @@ def _numbers(rule: Mapping[str, Any]) -> tuple[Any, ...]:
 
 
 def _abroad(rule: RuleFact) -> bool:
-    return bool(_ABROAD_RE.search(f"{rule.entity_id} {rule.value.get('title')}".casefold()))
+    return bool(ABROAD_RE.search(f"{rule.entity_id} {rule.value.get('title')}".casefold()))
 
 
 def quota_clash(a: RuleFact, b: RuleFact) -> bool:
-    """Two quota series of one product and type: the catalog allows one at a time
-    (catalog-schema.md 3, rule 4), so publishing both would fail the snapshot."""
+    """Two counted lounge series of one product and type, or ``airport_lounge`` beside the
+    domestic or international one: the catalog allows one at a time (catalog-schema.md 3,
+    rule 4), so publishing both would fail the snapshot."""
     x, y = a.value, b.value
+    if a.entity_id == b.entity_id or not isinstance(x, Mapping) or not isinstance(y, Mapping):
+        return False
+    types = (str(x.get("benefit_type")), str(y.get("benefit_type")))
     return (
-        a.entity_id != b.entity_id
-        and isinstance(x, Mapping)
-        and isinstance(y, Mapping)
-        and all(x.get(k) == y.get(k) for k in ("product_id", "benefit_type"))
-        and x.get("quota") is not None
-        and y.get("quota") is not None
+        x.get("product_id") == y.get("product_id")
+        and all(t in LOUNGE_TYPES for t in types)
+        and one_count(*types)
+        and _counted(x)
+        and _counted(y)
     )
 
 
@@ -311,11 +341,22 @@ def same_benefit(
     x, y = a.value, b.value
     if a.entity_id == b.entity_id or not isinstance(x, Mapping) or not isinstance(y, Mapping):
         return None
-    if any(x.get(k) != y.get(k) for k in ("product_id", "benefit_type")):
+    if x.get("product_id") != y.get("product_id"):
         return None
+    if x.get("benefit_type") != y.get("benefit_type"):
+        return "possible" if quota_clash(a, b) else None
     x, y = _canonical(x, categories), _canonical(y, categories)
     same_engine_value = engine_value("benefit_rule", x) == engine_value("benefit_rule", y)
-    same_value = same_engine_value and _abroad(a) == _abroad(b)
+    described = x.get("benefit_type") in DESCRIBED_TYPES and not (_counted(x) or _counted(y))
+    same_value = (
+        same_engine_value
+        and _abroad(a) == _abroad(b)
+        # Accident cover and lost-card cover are told apart by their words alone.
+        and (
+            not described
+            or _fold(x.get("reward_description")) == _fold(y.get("reward_description"))
+        )
+    )
     product = str(x.get("product_id"))
     same_name = slug_words(a.entity_id, product) == slug_words(b.entity_id, product)
     if same_name or quota_clash(a, b):
@@ -323,10 +364,21 @@ def same_benefit(
 
     scope_x, scope_y = _scope(x), _scope(y)
     overlap = scope_x == scope_y or bool(scope_x & scope_y)
+    same_document = a.citation_document_sha256 == b.citation_document_sha256
+    if _counted(x) or _counted(y) or described:
+        if same_value:
+            return "duplicate"
+        # One document lists several; another one may word the same benefit its own way.
+        if same_document or not overlap:
+            return None
+        if described and x.get("benefit_type") != "concierge":
+            numbers = stated_numbers(x.get("reward_description"))
+            same = numbers == stated_numbers(y.get("reward_description"))
+            return "possible" if numbers and same else None
+        return "possible"
     if not overlap or not _numbers(x) or not _numbers(y):
         return None
     equal_numbers = _numbers(x) == _numbers(y)
-    same_document = a.citation_document_sha256 == b.citation_document_sha256
     if x.get("earn") and y.get("earn"):
         if same_value:
             return "duplicate"

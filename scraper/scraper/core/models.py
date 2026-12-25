@@ -59,6 +59,9 @@ class ExtractedFact:
     # spend_categories key: (list, term) with list "eligible" or "excluded".
     # Such a fact goes to review (server-interfaces.md 4.4, extract).
     unmapped_categories: tuple[tuple[str, str], ...] = ()
+    # Why only the owner can settle the fact, each 'word: "printed words"', the word one of
+    # reconcile's HELD_REASONS.
+    held: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

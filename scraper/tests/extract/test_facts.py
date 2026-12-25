@@ -8,13 +8,11 @@ from scraper.extract.facts import (
     KnownEntities,
     build_fact,
     db_effective_to,
-    normalise_lounge_name,
 )
 
 KNOWN = KnownEntities(
     issuers=frozenset({"nwb"}),
     products=frozenset({"nwb-aurora-credit"}),
-    programmes=frozenset({"visa-domestic-lounges", "railrest"}),
     categories=frozenset({"fuel", "rent", "dining"}),
 )
 SHA = "a" * 64
@@ -90,68 +88,6 @@ def test_missing_page_defaults_to_the_only_page_of_the_chunk():
     assert f.citation.page == 4
     f = build_fact(item(page=None), document_sha256=SHA, chunk_pages=(4, 5), known=KNOWN)
     assert f.citation.page is None
-
-
-def test_lounge_listing_id_is_rebuilt_from_the_value():
-    value = {
-        "name": "Sky Lounge (Domestic)",
-        "location_code": "blr",
-        "terminal": "T1",
-        "kind": "airport",
-        "zone": "domestic",
-        "city": "Bengaluru",
-    }
-    f = build(
-        entity_type="lounge_listing",
-        entity_id="visa-domestic-lounges",
-        field="listing",
-        value_json=json.dumps(value),
-    )
-    assert f.entity_id == "visa-domestic-lounges:BLR/T1/domestic:sky lounge domestic"
-    assert f.value["location_code"] == "BLR"
-    with pytest.raises(InvalidFact, match="railway"):
-        build(
-            entity_type="lounge_listing",
-            entity_id="railrest",
-            field="listing",
-            value_json=json.dumps({**value, "kind": "railway"}),
-        )
-    with pytest.raises(InvalidFact, match="programme"):
-        build(
-            entity_type="lounge_listing",
-            entity_id="nope",
-            field="listing",
-            value_json=json.dumps(value),
-        )
-
-
-def test_normalise_lounge_name():
-    assert normalise_lounge_name("  Caf\u00e9 & Rest -- Lounge (T2) ") == "cafe and rest lounge t2"
-
-
-def test_card_programme():
-    f = build(
-        entity_type="card_programme",
-        entity_id="nwb-aurora-credit:visa-domestic-lounges",
-        field="link",
-        value_json=json.dumps("nwb-aurora-credit.dom-lounge"),
-    )
-    assert f.entity_id == ("nwb-aurora-credit:visa-domestic-lounges:nwb-aurora-credit.dom-lounge")
-    assert f.value == {"rule_series": "nwb-aurora-credit.dom-lounge", "zones": None, "except": []}
-    with pytest.raises(InvalidFact, match="catalog id"):
-        build(
-            entity_type="card_programme",
-            entity_id="nwb-aurora-credit:visa-domestic-lounges",
-            field="link",
-            value_json=json.dumps({"rule_series": "nwb-aurora-credit.dom-lounge"}),
-        )
-    with pytest.raises(InvalidFact, match="unknown lounge programme"):
-        build(
-            entity_type="card_programme",
-            entity_id="nwb-aurora-credit:nope",
-            field="link",
-            value_json=json.dumps("nwb-aurora-credit.dom-lounge"),
-        )
 
 
 RULE = {
@@ -375,7 +311,6 @@ def test_series_must_belong_to_the_rule_product():
     known = KnownEntities(
         issuers=KNOWN.issuers,
         products=KNOWN.products | {"nwb-zenith-credit"},
-        programmes=KNOWN.programmes,
         categories=KNOWN.categories,
     )
     with pytest.raises(InvalidFact, match="belongs to product"):
@@ -390,25 +325,6 @@ def test_series_must_belong_to_the_rule_product():
             chunk_pages=(1,),
             known=known,
         )
-
-
-def test_long_terminal_is_accepted():
-    f = build(
-        entity_type="lounge_listing",
-        entity_id="visa-domestic-lounges",
-        field="listing",
-        value_json=json.dumps(
-            {
-                "name": "Skyline Lounge",
-                "location_code": "BOM",
-                "terminal": "Terminal 2, International Departures, Level 4",
-                "kind": "airport",
-                "zone": "international",
-                "city": "Mumbai",
-            }
-        ),
-    )
-    assert f.value["terminal"] == "Terminal 2, International Departures, Level 4"
 
 
 # ---------------------------------------------------------------------------

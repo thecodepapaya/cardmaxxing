@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 
-from scraper.extract.facts import normalise_lounge_name as extract_normalise
 from scraper.lounges import (
     lounge_id_for,
     normalise_location_code,
@@ -53,11 +52,6 @@ def _corpus(n: int = 2000) -> list[str]:
 
 
 CORPUS = _corpus()
-
-
-def test_both_copies_of_the_name_rule_agree() -> None:
-    for s in CORPUS:
-        assert extract_normalise(s) == normalise_lounge_name(s), repr(s)
 
 
 def test_name_output_shape_and_idempotence() -> None:

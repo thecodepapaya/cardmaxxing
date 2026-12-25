@@ -64,7 +64,7 @@ An issuer may have no product at all (P37). Its citation is then its identity fa
 - `network` is required and must be cited or set by the owner on the review page. A card whose network is not known is not in the snapshot; there is no "unknown" value.
 - **One product per network (P45).** A card issued on several networks is one product for each, with the same `name` and `short_name` and its own `id`, `network` and rules. Two products of one issuer may therefore differ only by `id` and `network`; a reader shows the network next to the name when it offers them. Nothing in the data links them.
 - **`not_earned` (D107)**, optional: `{categories, mcc, citations}`, what the bank says the card as a whole earns nothing on. `categories` are spend category keys and `mcc` merchant category codes as on a rule (section 3); both are always there, ascending, and at least one has an item. It has its own citations, because many banks list this in a document that gives no rate. For display (4.2); it changes no figure. [data-pack.md](data-pack.md) section 9.
-- **Foreign spend is not a category.** A rule can say "international spends only" in its title and nowhere else, and a forex markup is no benefit (decisions.md Q27). The shapes for both are here (P60): a rule's `spend_region` and a card's optional `forex_markup_bp` (0 to 1000 basis points, without tax; a cost, so it is no rule). Nothing publishes them yet: [lounges-and-benefits.md](lounges-and-benefits.md) section 7. The app uses `forex_markup_bp` for its estimate of a foreign payment, and takes 350 when it is absent (D113); it leaves a rule with a `spend_region` out until its engine computes one.
+- **Foreign spend is not a category.** A rule can say "international spends only" in its title and nowhere else, and a forex markup is no benefit (decisions.md Q27). The shapes for both are here (P60): a rule's `spend_region` and a card's optional `forex_markup_bp` (0 to 1000 basis points, without tax; a cost, so it is no rule). Extract fills both; the engine's side is in [lounges-and-benefits.md](lounges-and-benefits.md) section 7. The app uses `forex_markup_bp` for its estimate of a foreign payment, and takes 350 when it is absent (D113); it leaves a rule with a `spend_region` out until its engine computes one.
 
 ### Citation
 
@@ -204,7 +204,7 @@ A rule is one dated version of one benefit on one product.
 | `spend_region` | `foreign` or `india`: only such spending counts ([lounges-and-benefits.md](lounges-and-benefits.md) section 7) | "5X on international spends" |
 | `note` | At most 200 characters, a condition the engine does not compute, shown with the benefit | "No spend needed in the first 3 months of a new card." |
 
-> **Not used yet.** The schema, the scraper's checks and spec-check know the new types and properties. Extract does not read them, and the engine (section 4) does not compute them: [lounges-and-benefits.md](lounges-and-benefits.md) sections 4 and 5. The same holds for a card's `forex_markup_bp`: the snapshot takes it from a `forex_markup` fact, which nothing writes yet.
+> **Not computed yet.** Extract reads the new types and properties and a card's `forex_markup_bp` ([server-interfaces.md](server-interfaces.md) 4.4). The engine (section 4) does not compute them: [lounges-and-benefits.md](lounges-and-benefits.md) section 4.
 
 **Benefit types.** The order, read down and left to right, is the order of the enum and of totals. Those of D108 in bold.
 
@@ -240,9 +240,9 @@ The schema enforces that quota types have a quota or `unlimited`, described type
 A rule is in the catalog only if it says what the cardholder gets (P43). The scraper's code decides (`not_a_benefit` in `scraper/reconcile/benefits.py`), not the model. A rule must have one of:
 
 1. an `earn` rate;
-2. a `quota`;
+2. a `quota`, or `unlimited`;
 3. a `spend_gate` and a `reward_description` or `title` that names the reward (a `fee_waiver` needs neither: its type says what it gives);
-4. neither, but a `reward_description` or `title` that names something the card gives (a welcome gift, insurance cover).
+4. neither, but a `reward_description` or `title` that names something the card gives (a welcome gift). A described type passes on its `reward_description` as it is.
 
 Losing a real benefit is worse than keeping a line of filler, so a rule whose words the code cannot place stays.
 
@@ -251,7 +251,7 @@ These are not benefits, and are refused by extract and left out of every snapsho
 | Reason | Rule |
 |---|---|
 | `exclusion_only` | Its title or description says only what earns nothing ("No reward points on rent"). A rule that also gives something ("1% fuel surcharge waived, no reward points on fuel") stays. |
-| `no_reward_stated` | No `earn` or `quota`, no `reward_description`, and a title that names no reward ("Quarterly spend milestone"); fee waivers excepted. |
+| `no_reward_stated` | No `earn`, `quota` or `unlimited`, no `reward_description`, and a title that names no reward ("Quarterly spend milestone"); fee waivers excepted. |
 | `no_rate_stated` | An `other` rule with no gate that says only that the card earns points or cashback, with no number. |
 
 An exclusion belongs in `excluded_categories` of the card's earning rules, stated by the document that gives their rates, and in the product's `not_earned` when it holds for the card as a whole. A refused rule's categories are not copied to the earning rules, whose citation does not state them. A rule that only lists `mcc_exclude` is an exclusion like any other.

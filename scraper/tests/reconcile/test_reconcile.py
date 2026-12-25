@@ -12,10 +12,11 @@ from scraper.publish.facts import publish
 from scraper.reconcile import reconcile
 from scraper.reconcile.periods import contains, overlaps
 from scraper.reconcile.stage import (
+    citation_detail,
     covering_published,
     decide,
+    held_detail,
     is_unchanged,
-    unknown_category_detail,
 )
 
 NIGHT = date(2026, 12, 23)
@@ -153,13 +154,19 @@ UNMAPPED = (
 )
 
 
-def test_unknown_category_detail_is_parsed_from_status_reason() -> None:
-    assert unknown_category_detail(UNMAPPED) == UNMAPPED
-    assert unknown_category_detail(f"citation_not_found: quote_not_in_document; {UNMAPPED}") == (
-        UNMAPPED
+def test_held_detail_is_parsed_from_status_reason() -> None:
+    assert held_detail(UNMAPPED) == UNMAPPED
+    assert held_detail(f"citation_not_found: quote_not_in_document; {UNMAPPED}") == (UNMAPPED)
+    assert held_detail("citation_not_found: quote_not_in_document") is None
+    assert held_detail(None) is None
+    held = 'place_unknown: "Goa"; card_unknown: "Zephyr"'
+    assert held_detail(held) == held
+    missing = "citation_not_found: numbers 6, 7 not in the quote"
+    assert held_detail(f"{missing}; {held}") == held
+    assert citation_detail(f"{missing}; {held}") == "numbers 6, 7 not in the quote"
+    assert citation_detail("citation_not_found: quote_not_in_document") == (
+        "quote not found in document"
     )
-    assert unknown_category_detail("citation_not_found: quote_not_in_document") is None
-    assert unknown_category_detail(None) is None
 
 
 def test_unmapped_category_needs_review_even_when_unchanged_and_tier1() -> None:

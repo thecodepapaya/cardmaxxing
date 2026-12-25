@@ -129,6 +129,7 @@ SCRUBBED_UNAVAILABLE = (
 )
 LOUNGE_SERIES = f"{PRODUCT_ID}.dom-lounge"
 WELCOME_SERIES = f"{PRODUCT_ID}.welcome"
+GOLF_SERIES = f"{PRODUCT_ID}.golf"
 LOUNGE_RULE = {
     "product_id": PRODUCT_ID, "benefit_type": "domestic_airport_lounge",
     "title": "Domestic airport lounge access", "period": "calendar_quarter", "quota": 2,
@@ -1142,6 +1143,14 @@ def phase_api(ctx: Ctx) -> None:
             check(rule[k] == v, f"rule {k}: {rule[k]!r} != {v!r}")
         check(any(c["quote"] == make_docs.TERMS_LOUNGE_QUOTE for c in rule["citations"]),
               "lounge rule lacks its citation")
+        golf = next((b for b in doc["benefit_rules"] if b["series"] == GOLF_SERIES), None)
+        check(golf is not None and golf["benefit_type"] == "golf_round", f"golf rule {golf}")
+        check((golf["quota"], golf["quota_limit"], golf["spend_gate"]) ==
+              (4, {"quota": 1, "period": "calendar_month"},
+               {"threshold_paise": 5000000, "measured_over": "previous_months", "months": 3}),
+              f"golf rule {golf}")
+        check([c["quote"] for c in golf["citations"]] == make_docs.TERMS_GOLF_QUOTES,
+              f"golf citations {golf['citations']}")
         check(not [b for b in doc.get("benefit_rules", []) if b["series"] == WELCOME_SERIES],
               "an unreviewed tier-2 rule reached the snapshot")
         log = doc.get("changelog", [])

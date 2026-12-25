@@ -110,6 +110,16 @@ def test_zone_conflict_separates():
     assert len(r.lounges) == 2
 
 
+@pytest.mark.parametrize("zone", ["domestic", "international"])
+def test_one_room_for_both_zones_against_one_zone_is_asked_about(zone):
+    r = merge_listings([L("p1", "Aurora Lounge", zone="both"), L("p2", "Aurora Lounge", zone=zone)])
+    assert len(r.lounges) == 2 and len(r.flags) == 1
+    same = merge_listings(
+        [L("p1", "Aurora Lounge", zone="both"), L("p2", "Aurora Lounge", zone="both")]
+    )
+    assert len(same.lounges) == 1 and same.flags == []
+
+
 def test_railway_lounges():
     a = L("p1", "Executive Lounge New Delhi Railway Station", "NDLS", kind="railway")
     b = L("p2", "Executive Lounge, New Delhi Railway Stn", "NDLS", kind="railway")

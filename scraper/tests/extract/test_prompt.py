@@ -1,6 +1,7 @@
 """The reply schema and system prompt (D86: unmapped spend categories)."""
 
 from scraper.extract.chunking import chunk_pages
+from scraper.extract.facts import BENEFIT_TYPES
 from scraper.extract.prompt import (
     REPLY_SCHEMA,
     SYSTEM_PROMPT,
@@ -54,16 +55,32 @@ def test_prompt_asks_for_one_line_quotes_and_known_series():
 def test_message_tells_the_networks_of_one_card_apart():
     products = [("p-credit", "P Card", "visa"), ("p-credit-rupay", "P Card", "rupay")]
     [chunk] = chunk_pages([Page(1, "text")])
-    message = user_message(EntityContext([], products, [], "hint"), chunk, 1)
+    message = user_message(EntityContext([], products, "hint"), chunk, 1)
     assert '{"id": "p-credit", "name": "P Card", "network": "visa"}' in message
     assert '{"id": "p-credit-rupay", "name": "P Card", "network": "rupay"}' in message
 
 
 def test_message_lists_the_known_rule_series():
     rule = RuleSeries("p.base", "p", "cashback", "1% on other spends")
-    ctx = EntityContext([], [], [], "hint", rule_series=[rule])
+    ctx = EntityContext([], [], "hint", rule_series=[rule])
     [chunk] = chunk_pages([Page(1, "text")])
     assert (
         '"known_rule_series": [{"id": "p.base", "product_id": "p",'
         ' "benefit_type": "cashback", "title": "1% on other spends"}]'
     ) in user_message(ctx, chunk, 1)
+
+
+def test_prompt_names_every_kind_of_benefit_and_gives_no_list_ids():
+    for kind in BENEFIT_TYPES:
+        assert kind in SYSTEM_PROMPT
+    assert "more_quotes" in SYSTEM_PROMPT and "unexpressed" in SYSTEM_PROMPT
+    [chunk] = chunk_pages([Page(1, "text")])
+    message = user_message(EntityContext([], [], "hint"), chunk, 1)
+    assert "lounge_programme" not in message and "lounge_lists_so_far" not in message
+    message = user_message(EntityContext([], [], "hint", lounge_lists=["Set A"]), chunk, 1)
+    assert '"lounge_lists_so_far": ["Set A"]' in message
+
+
+def test_prompt_stays_short():
+    # About 2,400 tokens, paid for every part of every document.
+    assert len(SYSTEM_PROMPT) < 10_000

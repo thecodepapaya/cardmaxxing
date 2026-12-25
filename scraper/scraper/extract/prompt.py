@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 
 from scraper.extract.chunking import Chunk
-from scraper.extract.facts import BENEFIT_TYPES, DELIVERIES, FIELDS, PERIODS
+from scraper.extract.facts import DELIVERIES, FIELDS, LOUNGE_FIELDS, PERIODS
 
 SCHEMA_NAME = "catalog_facts"
 
@@ -35,7 +35,7 @@ REPLY_SCHEMA: dict = {
                     "unmapped_categories",
                 ],
                 "properties": {
-                    "entity_type": {"type": "string", "enum": list(FIELDS)},
+                    "entity_type": {"type": "string", "enum": [*FIELDS, *LOUNGE_FIELDS]},
                     "entity_id": {"type": "string"},
                     "field": {"type": "string"},
                     "value_json": {"type": "string"},
@@ -63,8 +63,6 @@ REPLY_SCHEMA: dict = {
     },
 }
 
-_FIELD_LINES = "\n".join(f"- {entity}: {', '.join(fields)}" for entity, fields in FIELDS.items())
-
 SYSTEM_PROMPT = f"""You extract facts about Indian credit and debit cards from one public \
 document (an issuer's terms, a key-facts sheet, a product page, or a lounge list) \
 for a card catalog. Reply with JSON matching the given schema.
@@ -91,10 +89,7 @@ card_products with the same name and different "network" are one card issued on 
 networks: state a fact the document gives for one network for that id only, and a fact it \
 gives for the card as a whole once for each of the ids.
 
-Entity types and their fields:
-{_FIELD_LINES}
-
-Value shapes:
+Facts, by entity_type and field:
 - issuer, field "typical_grace_days": integer days from statement date to payment due \
 date (0 to 60), or null.
 - card_product, field "fees": {{"joining_paise": int, "annual_paise": int}}.
@@ -104,21 +99,44 @@ whether or not it also gives rates. One fact for each card it applies to, naming
 listed; "quote" is the line or list that says it. Not for something that only one rate, \
 offer or milestone leaves out, and not for "no accelerated points on" or "no bonus points \
 on": the card still earns its base rate there.
+- card_product, field "forex_markup": {{"rate_bp": int}}, what is added to a payment in a \
+foreign currency, in basis points without tax (3.5% is 350).
 - benefit_rule: entity_id is the rule series, a stable lower-case id of at most 60 \
 characters, "<card_product_id>.<slug>" (e.g. "<product>.dom-lounge"); field "rule"; value \
-object with exactly: product_id, benefit_type ({" | ".join(BENEFIT_TYPES)}), \
-title (max 80 chars), period ({" | ".join(PERIODS)}), quota (int or null), \
-spend_gate ({{"threshold_paise", "measured_over": previous_period | current_period}} or null), \
-earn ({{"unit": "paise", "rate_bp"}} or {{"unit": "points", "points", "per_spend_paise"}} \
-or null), cap ({{"amount"}} in the earn unit, or null), eligible_categories and \
-excluded_categories (lists of spend_categories ids, only those listed in the message), \
-eligible_merchants (list of lower-case merchant keys), upi_spend_counts \
-(bool), delivery ({" | ".join(DELIVERIES)}), reward_description (string of at most 200 \
-characters, or null). Lounge benefits have a quota and earn null. Earn benefits \
-(reward_rate, cashback, fuel_surcharge_waiver, or any rule with earn) have earn, and quota \
-and spend_gate null. milestone_reward and fee_waiver have a spend_gate, and quota and earn \
-null. cap is null unless there is earn. Three more keys only when the document prints \
-merchant category codes for the rule: mcc_include (codes that earn or count), mcc_exclude \
+object with exactly: product_id, benefit_type (below), title (max 80 chars), \
+period ({" | ".join(PERIODS)}; null when nothing is counted, earned or gated by one), \
+quota (int or null), spend_gate ({{"threshold_paise", "measured_over": previous_period | \
+current_period | previous_months}} or null; only previous_months has "months", for spends in \
+the previous n calendar months), earn ({{"unit": "paise", "rate_bp"}} or {{"unit": "points", \
+"points", "per_spend_paise"}} or null), cap ({{"amount"}} in the earn unit, only with earn, \
+or null), eligible_categories and excluded_categories (lists of spend_categories ids, only \
+those listed in the message), eligible_merchants (list of lower-case merchant keys), \
+upi_spend_counts (bool), delivery ({" | ".join(DELIVERIES)}; membership_card is a separate \
+card such as Priority Pass), reward_description (what is given, at most 200 characters, or null).
+- benefit_type is one of:
+  - counted, with a quota (or "unlimited"), earn null: domestic_airport_lounge, \
+international_airport_lounge, airport_lounge (one count for both), railway_lounge, \
+lounge_guest_visit (free visits counted for guests alone), golf_round (games, or one count \
+for games and lessons), golf_lesson, meet_and_greet, airport_transfer, spa_visit;
+  - movie_offer, dining_offer: a quota, or else a reward_description;
+  - described, quota and earn null, with a reward_description: concierge, membership (another \
+company's programme the card pays for), insurance_cover (one rule for each cover);
+  - reward_rate, cashback, fuel_surcharge_waiver: earn, quota and spend_gate null;
+  - milestone_reward, fee_waiver: a spend_gate, quota and earn null;
+  - welcome_benefit, other.
+- More keys of a benefit_rule, each left out when it does not apply: "unlimited": true (the \
+document says so; quota null); "quota_limit": {{"quota", "period": calendar_month | \
+calendar_quarter}}, a second limit in a longer period (8 a year, at most 2 a quarter); \
+"spend_region": "foreign" | "india" when only such spends count or earn; "note" (at most 200 \
+characters), a condition no key holds (guests use the same visits, no spend needed at \
+first); "more_quotes": [{{"page", "quote"}}]; "unexpressed": [the document's own words] for \
+each condition that no key can state exactly and that changes the count: steps by spend, \
+visits carried over, a count shared by cards, periods from the card's start, a limit for \
+each booking.
+- Every number of a rule, in its keys and texts, its period and its spend condition must \
+stand in "quote" or in one of "more_quotes": further lines that state the same rule, each copied like "quote".
+- Three more keys of a rule only when the document prints \
+merchant category codes for it: mcc_include (codes that earn or count), mcc_exclude \
 (codes that do not) and mcc_quote.
 - Merchant category codes (MCC, four digits): copy every code the document gives for the \
 fact, as a string "6513", or "3000-3299" for a printed range. Never add a code the document \
@@ -156,12 +174,17 @@ FASTag are tolls; flights, hotels and rail are travel; tax payments are tax, oth
 government fees, challans and services are government (plain "govt related transactions" \
 covers both government and tax); gift cards, vouchers and prepaid card loads are gift_cards, \
 wallet loads are wallet_load; skill-based or online gaming is gaming.
-- lounge_listing: entity_id is the lounge programme id whose list this is; field "listing"; \
-value {{"name", "location_code" (IATA airport code or railway station code, upper case), \
-"terminal" (e.g. "T1" or null), "kind" (airport | railway), "zone" (domestic | \
-international, or null; always null for railway), "city"}}. One fact per lounge.
-- card_programme: entity_id "<card_product_id>:<programme_id>"; field "link"; value \
-the benefit rule series (a string) whose quota is spent at that programme's lounges.
+- Lists of lounges. For the three facts below, entity_id is the label the document gives the \
+list ("Set A") when it prints several, else "". Copy names as printed.
+- lounge_programme, field "identity": {{"name": the list's heading}}. One for each list.
+- lounge_listing, field "listing": {{"name", "place_text" (the city, airport or station), \
+"address_text" (the address, only when it says which airport), "terminal" ("T1" or null), \
+"kind" (airport | railway), "zone" (domestic | international | both, only when the list says \
+it, else null)}}. One for each lounge.
+- card_programme, field "link", for each card printed under a list: {{"card": its name, \
+"benefit_type" (the lounge visits that are spent there), "zones" (from abroad, domestic, \
+international, those the document says these visits open, or null), "except": [lounges of the \
+list a footnote takes from this card]}}. A network's name alone is no list.
 
 If the document holds no facts about the listed entities, reply {{"facts": []}}."""
 
@@ -182,20 +205,21 @@ class EntityContext:
 
     issuers: Sequence[tuple[str, str]]  # (id, name)
     products: Sequence[tuple[str, str, str]]  # (id, name, network)
-    programmes: Sequence[tuple[str, str]]
     source_hint: str  # what this source is about
     categories: Sequence[tuple[str, str]] = ()  # spend_categories (id, name)
     rule_series: Sequence[RuleSeries] = ()  # benefit rules already recorded
+    lounge_lists: Sequence[str] = ()  # lists found in earlier parts of the document
 
 
 def user_message(ctx: EntityContext, chunk: Chunk, total_chunks: int) -> str:
     known = {
         "issuers": [{"id": i, "name": n} for i, n in ctx.issuers],
         "card_products": [{"id": i, "name": n, "network": w} for i, n, w in ctx.products],
-        "lounge_programmes": [{"id": i, "name": n} for i, n in ctx.programmes],
         "spend_categories": [{"id": i, "name": n} for i, n in ctx.categories],
         "known_rule_series": [asdict(r) for r in ctx.rule_series],
     }
+    if ctx.lounge_lists:
+        known["lounge_lists_so_far"] = list(ctx.lounge_lists)
     return (
         f"Source: {ctx.source_hint}\n"
         f"Known entities:\n{json.dumps(known, ensure_ascii=False)}\n\n"

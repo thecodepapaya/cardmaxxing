@@ -3,7 +3,8 @@
 Rules, all deterministic:
 
 * Kind (airport / railway) and location code must be equal; otherwise it is another lounge.
-* Two known terminals that differ, or two known zones that differ: another lounge.
+* Two known terminals that differ, or a domestic room and
+  an international one: another lounge. `both` against one of them may be the same room.
 * Names are compared as sets of "core" tokens (generic words such as "lounge" dropped,
   a few synonyms folded). Different digits, or a differing discriminating word such as
   "domestic" / "international" / "arrival", make them different lounges.
@@ -101,7 +102,8 @@ class Candidate:
     lounge_id: str
     score: float
     exact: bool  # same terminal and identical normalised name (or alias name)
-    terminal_equal: bool  # both terminals known and equal, or both unknown
+    # Both terminals known and equal, or both unknown; and no `both` against one zone.
+    terminal_equal: bool
 
 
 @dataclass(frozen=True)
@@ -119,7 +121,8 @@ def compare(
     """Score `listing` against one lounge (and its alias names). None = clearly another lounge."""
     if listing.kind != lounge.kind or listing.location_code != lounge.location_code:
         return None
-    if listing.zone and lounge.zone and listing.zone != lounge.zone:
+    zones = {listing.zone, lounge.zone} - {None}
+    if zones == {"domestic", "international"}:
         return None
     if (
         listing.terminal is not None
@@ -129,6 +132,9 @@ def compare(
         return None
     names = (lounge.normalised_name, *alias_names)
     terminal_equal = listing.terminal == lounge.terminal
+    # One room for both kinds of passenger may be the room of either: the owner says.
+    if len(zones) > 1:
+        terminal_equal = False
     exact = terminal_equal and listing.normalised_name in names
     score = max(name_similarity(listing.normalised_name, n) for n in names)
     return Candidate(lounge_id, score, exact, terminal_equal)

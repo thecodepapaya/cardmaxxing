@@ -36,7 +36,7 @@ class Listing:
     location_code: str
     kind: Literal["airport", "railway"] = "airport"
     terminal: str | None = None
-    zone: Literal["domestic", "international"] | None = None
+    zone: Literal["domestic", "international", "both"] | None = None
     city: str | None = None
     effective_from: date | None = None
     effective_to: date | None = None
@@ -139,7 +139,7 @@ class MergeResult:
 
 
 _ZONES = {"domestic": "domestic", "dom": "domestic", "international": "international",
-          "intl": "international", "int": "international"}  # fmt: skip
+          "intl": "international", "int": "international", "both": "both"}  # fmt: skip
 
 
 def _normalise_zone(raw: object) -> str | None:

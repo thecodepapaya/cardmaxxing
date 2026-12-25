@@ -14,14 +14,14 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 
 **Data pack (D105 to D107):** one signed set of everything the phone downloads, built on the server and in the app: [docs/specs/data-pack.md](docs/specs/data-pack.md), [data/README.md](data/README.md). The app ships `data/pack/` and replaces it daily with a newer pack from `GET /v1/pack/*`. A release build fails until `make pack-refresh` has written `data/production-pack.json` from the live API.
 
-**Lounges (D108, P70):** every reviewed lounge, its place and the lists (programmes) that name it are the ninth pack part, `lounges`, made by `scraper/scraper/pack/lounges.py` from the lounge tables; only rows the owner confirmed or a published fact backs are in it (D70). The catalog keeps the links from a card's rule to a list, with `zones` and `except`. The catalog's shapes for golf, concierge, insurance and the other premium benefits are there, but nothing extracts them yet, and the app leaves out a rule its engine cannot state exactly. What is still to build: [docs/specs/lounges-and-benefits.md](docs/specs/lounges-and-benefits.md) section 11.
+**Lounges (D108, P70):** every reviewed lounge, its place and the lists (programmes) that name it are the ninth pack part, `lounges`, made by `scraper/scraper/pack/lounges.py` from the lounge tables; only rows the owner confirmed or a published fact backs are in it (D70). The catalog keeps the links from a card's rule to a list, with `zones` and `except`. Extract reads all 22 kinds of benefit (golf, concierge, insurance…), lounge lists, their rooms and card links (P82): the model copies words, and code settles the list, the airport, the card and the rule (`extract/lounge_lists.py`) and checks that every number is printed (`extract/stated.py`) and is the rule's own, with its period and spend condition (`extract/reading.py`); what is not exact is held for the owner. A new list is a `candidate` that no review page shows yet, and the app leaves out a rule its engine cannot state exactly. What is still to build: [docs/specs/lounges-and-benefits.md](docs/specs/lounges-and-benefits.md) section 11.
 
 **Merchant category codes (D106, D107, D109):** extract keeps the codes a card's terms print and maps them to spend categories with `data/pack/mcc.json` (`scraper/extract/mcc.py`, no model), and a card can say what it earns nothing on (`not_earned`); the card's screen shows both. Without the table extract fails.
 
 **Last verified, 2026-12-25:**
 
 - App: 3,204 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 813 screenshots.
-- Server side: scraper 2,742 tests, end-to-end 65 of 65, contract checker 812 with a database (783 without), Compose smoke 125, deploy smoke 99.
+- Server side: scraper 2,932 tests, end-to-end 65 of 65, contract checker 812 with a database (783 without), Compose smoke 125, deploy smoke 99.
 - Generic SMS fixture matrix: 1,037 cases (`python3 tools/sms-fixture-gen/gen.py --check`).
 
 **Not verified:** anything on a physical phone; the 12 instrumented emulator tests (not re-run since the UI rewrite); TalkBack and haptics; templates and the structural extractor against a real inbox.

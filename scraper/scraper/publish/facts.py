@@ -37,6 +37,13 @@ only way a discovered card gets into the catalog. While the card's network is un
 the fact is not published: it goes back to review with a ``needs_review`` conflict,
 detail ``network_unknown``, because a snapshot cannot carry a card with no network.
 
+A list of lounges works the same way (D108): approving its ``lounge_programme`` identity
+makes it ``listed``. That is done first, so that what is staged of the list publishes in
+the same night. Until then its listings and card links stay as they are; those of a
+``rejected`` list are rejected (``list_rejected``). An approved listing or link whose list,
+place, card or rule code could not settle names nothing a row could be made of: it goes back
+to review with the detail ``unresolved``.
+
 Safety: a fact without review approval publishes only when it is tier 1 and
 its citation is verified (the database repeats the citation rule).
 """
@@ -63,6 +70,7 @@ from scraper.reconcile.stage import (
     FACT_COLUMNS,
     IDENTITY_DETAIL,
     IDENTITY_ENTITY_TYPES,
+    UNKNOWN,
     is_identity,
     published_for_key,
     published_rules,
@@ -73,6 +81,8 @@ WOULD_SPLIT = "would_split_period"
 ENDS_BEFORE_NIGHT = "ends_before_night"
 # An approved identity fact that names no card_products row (never written by discover).
 UNKNOWN_CARD = f"{IDENTITY_DETAIL}: no card_products row has this id"
+UNRESOLVED = "unresolved: the list, place, card or rule it is about is not known"
+LIST_REJECTED = "list_rejected"
 
 
 @dataclass(frozen=True)
@@ -155,10 +165,21 @@ def _candidates(conn: psycopg.Connection) -> list[ExtractedFactRow]:
         "        AND tier = 1 AND citation_verified"
         "        AND NOT (field = %s AND entity_type = ANY(%s)))"
         "    OR (status IN ('staging', 'conflict') AND review_decision = 'approved')"
-        " ORDER BY effective_from ASC NULLS FIRST, id"
+        " ORDER BY (entity_type = 'lounge_programme') DESC, effective_from ASC NULLS FIRST, id"
         " FOR UPDATE",
         (IDENTITY_FIELD, list(IDENTITY_ENTITY_TYPES)),
     )
+
+
+def _list_and_unknowns(fact: ExtractedFactRow) -> tuple[str | None, bool]:
+    """The lounge list a listing or link is about, and whether a part of its id is open."""
+    if fact.entity_type == "lounge_listing":
+        programme, place = (*fact.entity_id.split(":", 2), "")[:2]
+        return programme, UNKNOWN in (programme, place.split("/", 1)[0])
+    if fact.entity_type == "card_programme":
+        parts = fact.entity_id.split(":", 2)
+        return parts[1] if len(parts) > 1 else None, UNKNOWN in parts
+    return None, False
 
 
 def _card_identity_block(cur: psycopg.Cursor, fact: ExtractedFactRow) -> str | None:
@@ -189,7 +210,23 @@ def publish(conn: psycopg.Connection, run: Run, *, now: datetime) -> PublishResu
         )
         rejected_n = cur.rowcount
 
+        cur.execute("SELECT id, lifecycle FROM lounge_programmes")
+        lists = {r["id"]: r["lifecycle"] for r in cur.fetchall()}
         for fact in _candidates(conn):
+            list_id, unresolved = _list_and_unknowns(fact)
+            if unresolved:
+                _hold_for_review(cur, run, fact, [], UNRESOLVED)
+                continue
+            if lists.get(list_id) == "rejected":
+                cur.execute(
+                    "UPDATE extracted_facts SET status = 'rejected', status_reason = %s"
+                    " WHERE id = %s",
+                    (LIST_REJECTED, fact.id),
+                )
+                rejected_n += 1
+                continue
+            if lists.get(list_id) == "candidate":
+                continue
             published = published_for_key(conn, fact.entity_type, fact.entity_id, fact.field)
             card_identity = fact.entity_type == "card_product" and is_identity(
                 fact.entity_type, fact.field
@@ -230,6 +267,15 @@ def publish(conn: psycopg.Connection, run: Run, *, now: datetime) -> PublishResu
                     " WHERE id = %s AND lifecycle = 'candidate'",
                     (fact.entity_id,),
                 )
+
+            if fact.entity_type == "lounge_programme" and is_identity(fact.entity_type, fact.field):
+                cur.execute(
+                    "UPDATE lounge_programmes SET lifecycle = 'listed'"
+                    " WHERE id = %s AND lifecycle = 'candidate' RETURNING id",
+                    (fact.entity_id,),
+                )
+                if cur.fetchone() is not None:
+                    lists[fact.entity_id] = "listed"
 
             reason = (
                 "review_approved" if fact.review_decision == "approved" else "auto_publish_tier1"

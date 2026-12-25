@@ -90,9 +90,9 @@ FABRICATED = fact(
 # Right text, wrong page.
 WRONG_PAGE = fact(
     "card_programme",
-    f"{PRODUCT}:visa-domestic-lounges",
+    "",
     "link",
-    f"{PRODUCT}.dom-lounge",
+    {"card": "Northwind Aurora Credit Card", "benefit_type": "domestic_airport_lounge"},
     "Northwind Aurora Credit Card",
     2,
 )
@@ -116,7 +116,7 @@ def facts_rows(conn, run_id):
 
 
 def test_extracts_verifies_and_stages_facts(catalog, make_pdf):
-    doc = catalog.add_document(make_pdf(*MITC_PAGES))
+    doc = catalog.add_document(make_pdf(*MITC_PAGES), programme_id="visa-domestic-lounges")
     llm = FakeLLMClient(
         replies=[
             {
@@ -277,15 +277,14 @@ def test_lounge_list_with_table(catalog, make_pdf, pdf_page):
     )
     listing = fact(
         "lounge_listing",
-        "visa-domestic-lounges",
+        "",
         "listing",
         {
             "name": "Sky Lounge (Domestic)",
-            "location_code": "BLR",
+            "place_text": "BLR",
             "terminal": "T1",
             "kind": "airport",
             "zone": "domestic",
-            "city": "Bengaluru",
         },
         "BLR T1 Sky Lounge (Domestic)",
         1,

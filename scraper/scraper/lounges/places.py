@@ -41,3 +41,12 @@ def places() -> dict[tuple[str, str], Place]:
         (r["kind"], r["code"]): Place(*(r[k] for k in keys), aliases=tuple(r["aliases"]))
         for r in rows
     }
+
+
+def lookup(kind: str, text: str) -> list[Place]:
+    """The places of a kind called exactly `text`, or whose code it is in capitals: one is a
+    hit, several (Goa has two airports) say too little."""
+    code = text.strip()
+    return [
+        p for p in places().values() if p.kind == kind and (p.code == code or p.is_called(text))
+    ]

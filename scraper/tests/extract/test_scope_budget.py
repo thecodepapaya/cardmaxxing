@@ -123,8 +123,8 @@ def test_message_lists_only_the_sources_issuer_and_its_listed_cards(wide, make_p
     # No other issuer's data, and no card nobody reviewed, anywhere in the message.
     for absent in (OTHER_ISSUER, OTHER_PRODUCT, "Tidewater", CANDIDATE, "Zephyr", REJECTED, "Gale"):
         assert absent not in llm.calls[0].user
-    # Lounge programmes and spend categories do not belong to an issuer.
-    assert "visa-domestic-lounges" in ids(known["lounge_programmes"])
+    # Lounge lists are matched by code, so the model is told of none.
+    assert "visa-domestic-lounges" not in llm.calls[0].user
     assert "fuel" in ids(known["spend_categories"])
 
 
@@ -199,10 +199,10 @@ def test_a_fact_about_an_unlisted_card_is_dropped(wide, make_pdf, unlisted):
         ),
     }
     programme = {
-        **fees(f"{unlisted}:visa-domestic-lounges"),
+        **fees("Set A"),
         "entity_type": "card_programme",
         "field": "link",
-        "value_json": json.dumps(f"{unlisted}.dom-lounge"),
+        "value_json": json.dumps({"card": unlisted, "benefit_type": "railway_lounge"}),
     }
     llm = FakeLLMClient(replies=[{"facts": [fees(unlisted), rule, programme, fees(PRODUCT)]}])
     result = extract_documents(wide.conn, wide.run, [doc], llm=llm)

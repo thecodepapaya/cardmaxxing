@@ -22,6 +22,10 @@ TERMS_GRACE_QUOTE = "The payment due date is 20 days after the statement date."
 TERMS_LOUNGE_QUOTE = (
     "Cardholders get 2 complimentary domestic airport lounge visits every calendar quarter."
 )
+TERMS_GOLF_QUOTES = [
+    "Golf: 4 complimentary rounds every calendar year, at most 1 in a month.",
+    "Golf needs spends of Rs. 50,000 in the previous 3 calendar months.",
+]
 FEES_QUOTE = "Annual fee: Rs. 499 plus taxes."
 PRODUCT_QUOTE = "New cardholders receive welcome vouchers after their first spend."
 
@@ -32,6 +36,7 @@ TERMS_PAGES = [
         "Document code E2E-DOC-TERMS",
         "All names in this document are fictional.",
         TERMS_LOUNGE_QUOTE,
+        *TERMS_GOLF_QUOTES,
     ],
     [
         "Payment due date",

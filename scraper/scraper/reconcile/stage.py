@@ -12,16 +12,16 @@ A leftover fact from a document that is no longer its source's current one
 (``sources.last_sha256``) is ``rejected`` first, ``status_reason =
 'document_superseded'``, so it cannot compete with the newer document. Then:
 
-0. status_reason carries ``unknown_category: ...`` (the document names a spend
+0. status_reason carries one of ``HELD_REASONS`` (the document names a spend
    category no spend_categories key fits, D86, or a merchant code the table cannot
-   place, D106) -> ``conflict``
-   (``needs_review``, detail = the ``unknown_category: ...`` text), so the
-   owner sees the terms; with an unverified citation as well, kind
+   place, D106; a condition no field can state; a list, place, card or rule code
+   could not settle, D108) -> ``conflict``
+   (``needs_review``, detail = that text), so the owner sees the terms; with an unverified citation as well, kind
    ``citation_not_found`` with the same text in the detail. Checked before
    the unchanged rule, so such a fact never auto-publishes and is never
    quietly rejected as unchanged.
 1. citation not verified -> ``conflict`` (``citation_not_found``; the detail names the
-   merchant codes when it is they that stand in no quote).
+   numbers, codes or names when it is they that stand in no quote).
 2. same value and same dates as the published fact covering that period ->
    ``rejected`` with ``status_reason = 'unchanged'``. When only the wording
    differs (``benefits.WORDING_FIELDS``) a tier 2 or 3 fact is ``rejected`` with
@@ -51,7 +51,7 @@ A lower tier never overwrites anything here: it only ever becomes a conflict.
 Every fact moved to ``conflict`` gets exactly one open ``conflicts`` row.
 
 Identity facts (``issuer``/``card_product``, field ``identity``, written by discover
-only) say that a bank or a card exists. They never publish on their own, whatever their
+only, and ``lounge_programme``, by extract) say that a bank, a card or a list exists. They never publish on their own, whatever their
 tier: each goes to review (``needs_review``, detail starting ``identity``) and waits on
 the review page's ``/discovered``. One that repeats the published identity is
 ``rejected`` as ``unchanged``; one that differs from it goes to review as a rename.
@@ -95,10 +95,25 @@ DUPLICATE_BENEFIT = "duplicate_benefit"
 SHORTER_LIST = "shorter_list"
 UNCHANGED = "unchanged"
 WORDING_ONLY = "wording_only"
+# In the id of a lounge fact, the part (list, place, card or rule) code could not settle.
+UNKNOWN = "x"
+# Why extract holds a fact for the owner (server-interfaces.md 4.4): each is followed by
+# ': "<printed words>"'. ``unknown_category`` always comes last.
+HELD_REASONS = (
+    "not_expressible",
+    "list_unknown",
+    "place_unknown",
+    "card_unknown",
+    "rule_unknown",
+    "zones_unknown",
+    "lounge_unknown",
+    "programme_ambiguous",
+    "unknown_category",
+)
 # First word of the conflict detail of every identity fact (the review page keeps these
 # off /conflicts and shows them on /discovered).
 IDENTITY_DETAIL = "identity"
-IDENTITY_ENTITY_TYPES = ("issuer", "card_product")
+IDENTITY_ENTITY_TYPES = ("issuer", "card_product", "lounge_programme")
 
 FACT_COLUMNS = (
     "id, run_id, entity_type, entity_id, field, value, source_id, tier, effective_from,"
@@ -108,27 +123,31 @@ FACT_COLUMNS = (
 )
 
 
-# extract writes 'citation_not_found: <why>' first and 'unknown_category: ...' last in
-# status_reason (extract/stage.py). A <why> about codes names them.
-_CODES_NOT_QUOTED_RE = re.compile(r"MCC [\d, -]+ not in the quote")
-_UNKNOWN_CATEGORY_RE = re.compile(r"(?:^|; )(unknown_category: .*)\Z", re.DOTALL)
+# extract writes 'citation_not_found: <why>' first and the held reasons after it in
+# status_reason (extract/stage.py). A <why> that is one word is a code; any other says
+# which number, code or name stands in no quote.
+_HELD_RE = re.compile(rf"(?:^|; )((?:{'|'.join(HELD_REASONS)}): .*)\Z", re.DOTALL)
+_WHY_RE = re.compile(r"citation_not_found: (.* .*)\Z", re.DOTALL)
 
 
 def is_identity(entity_type: str, field: str) -> bool:
-    """True for the fact that says an issuer or a card exists (discover writes it)."""
+    """True for the fact that says an issuer or a card exists (discover writes it), or a
+    list of lounges (extract does)."""
     return field == IDENTITY_FIELD and entity_type in IDENTITY_ENTITY_TYPES
 
 
-def unknown_category_detail(status_reason: str | None) -> str | None:
-    """The 'unknown_category: ...' part of a staged fact's status_reason, if any."""
-    m = _UNKNOWN_CATEGORY_RE.search(status_reason or "")
+def held_detail(status_reason: str | None) -> str | None:
+    """Why only the owner can settle a staged fact, from its status_reason, if anything."""
+    m = _HELD_RE.search(status_reason or "")
     return m.group(1) if m else None
 
 
 def citation_detail(status_reason: str | None) -> str:
     """The conflict detail of a fact whose citation does not hold."""
-    m = _CODES_NOT_QUOTED_RE.search(status_reason or "")
-    return m.group(0) if m else "quote not found in document"
+    text = status_reason or ""
+    held = _HELD_RE.search(text)
+    m = _WHY_RE.match(text[: held.start()] if held else text)
+    return m.group(1) if m else "quote not found in document"
 
 
 @dataclass(frozen=True)
@@ -229,16 +248,16 @@ def decide(
     for f in facts:
         if f.id in verdicts:
             continue
-        unmapped = unknown_category_detail(f.status_reason)
-        if unmapped is not None:
+        held = held_detail(f.status_reason)
+        if held is not None:
             if f.citation_verified:
-                verdicts[f.id] = Verdict("conflict", "needs_review", None, unmapped)
+                verdicts[f.id] = Verdict("conflict", "needs_review", None, held)
             else:
                 verdicts[f.id] = Verdict(
                     "conflict",
                     "citation_not_found",
                     None,
-                    f"{citation_detail(f.status_reason)}; {unmapped}",
+                    f"{citation_detail(f.status_reason)}; {held}",
                 )
             continue
         if not f.citation_verified:
@@ -544,8 +563,7 @@ def _release_settled(conn: psycopg.Connection, run: Run) -> int:
     current = [
         f
         for f in facts
-        if f.status in ("staging", "conflict", "published")
-        and unknown_category_detail(f.status_reason) is None
+        if f.status in ("staging", "conflict", "published") and held_detail(f.status_reason) is None
     ]
     released = [
         h

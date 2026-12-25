@@ -17,17 +17,8 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
-# The types a card link may name, and of which a card has one counted series at a time: a
-# voucher message names a type, not a series.
-LOUNGE_TYPES = (
-    "domestic_airport_lounge",
-    "international_airport_lounge",
-    "airport_lounge",
-    "railway_lounge",
-    "lounge_guest_visit",
-)
-# One count for both airport types, so never beside either of them.
-SPLIT_AIRPORT_TYPES = frozenset({"domestic_airport_lounge", "international_airport_lounge"})
+from scraper.reconcile.benefits import LOUNGE_TYPES, one_count
+
 # What tells card links apart; at most one with the same key is in force on a day.
 CARD_LINK_KEY = ("product_id", "programme_id", "rule_series")
 
@@ -70,13 +61,6 @@ def _overlap(a_from: str, a_to: str | None, b_from: str, b_to: str | None) -> bo
     af, at, bf, bt = _d(a_from), _d(a_to), _d(b_from), _d(b_to)
     assert af is not None and bf is not None
     return (bt is None or af <= bt) and (at is None or bf <= at)
-
-
-def _one_count(a: str, b: str) -> bool:
-    """Whether two lounge types share the count a voucher message is taken from."""
-    if a == b:
-        return True
-    return "airport_lounge" in (a, b) and bool(SPLIT_AIRPORT_TYPES & {a, b})
 
 
 def link_problem(benefit_type: str, zones: list[str] | None) -> str | None:
@@ -165,7 +149,7 @@ def crossref_problems(doc: dict[str, Any]) -> list[str]:
             if (
                 a["series"] != b["series"]
                 and a["product_id"] == b["product_id"]
-                and _one_count(a["benefit_type"], b["benefit_type"])
+                and one_count(a["benefit_type"], b["benefit_type"])
                 and _overlap(
                     a["effective_from"], a["effective_to"], b["effective_from"], b["effective_to"]
                 )
