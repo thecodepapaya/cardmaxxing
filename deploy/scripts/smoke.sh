@@ -84,6 +84,7 @@ CLIENT_IP_HEADER=CF-Connecting-IP
 TEMPLATE_RATE_BURST=3
 LOG_LEVEL=info
 FETCH_HOST_DELAY_S=0
+HEADER_LIST_REFRESH=false
 EOF
 # As on the VM: init-secrets.sh writes every secret file, a random review password
 # (no REVIEW_PASSWORD given), the key pair and SECRETS_GID.

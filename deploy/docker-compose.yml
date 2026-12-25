@@ -201,6 +201,10 @@ services:
       SITEMAP_MAX_PAGES: ${SITEMAP_MAX_PAGES:-80}
       EXTRACT_MAX_CALLS: ${EXTRACT_MAX_CALLS:-150}
       LLM_MAX_COST_USD: ${LLM_MAX_COST_USD:-2.00}
+      # The operators' list of SMS headers (D111): one HEAD a night, 76 MB when it is a new one.
+      HEADER_LIST_REFRESH: ${HEADER_LIST_REFRESH:-true}
+      HEADER_LIST_URL: ${HEADER_LIST_URL:-https://www.ucc-bsnl.co.in/header_link_doc/}
+      HEADER_LIST_TOLERANCE_PCT: ${HEADER_LIST_TOLERANCE_PCT:-10}
       # RUN_TIME_LIMIT_S is set by nightly.sh from NIGHTLY_TIMEOUT (a run by hand: 3 hours).
       LOG_LEVEL: ${LOG_LEVEL:-info}
       HOME: /tmp

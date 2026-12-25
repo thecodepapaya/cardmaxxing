@@ -8,7 +8,7 @@ The headers the access providers' header list registers to issuers of the regist
 
 | File | What it is |
 |---|---|
-| `aliases.json` | Hand-edited and reviewed: for each issuer of `issuers/registry.json`, the principal entity (or entities) of the list that is that issuer, by its name exactly as the list prints it; or, under `unmatched`, why there is none. `not_the_issuers`: headers such an entity holds that are another company's. Nothing is matched by similarity, here or when the seed loads. |
+| `aliases.json` | Hand-edited and reviewed; the scraper image has it too, for the nightly refresh: for each issuer of `issuers/registry.json`, the principal entity (or entities) of the list that is that issuer, by its name exactly as the list prints it; or, under `unmatched`, why there is none. `not_the_issuers`: headers such an entity holds that are another company's. Nothing is matched by similarity, here or when the seed loads. |
 | `issuer_headers.json` | Derived by `tools/sender-headers/gen.py`: those entities' headers, and which list they came from (date, SHA-256). Not edited by hand. The data pack's `data/pack/bank_senders.json` is made from it (D104, D105). |
 | `seed.py` | Checks both against the issuer registry and writes the SQL. Run through `python3 db/seeds/build.py`. |
 
@@ -31,10 +31,10 @@ Generated: `0313_header_list_senders.sql`. Tests: `db/seeds/tests/test_senders.p
 - **A wrong one** is retired on `/senders`; the next snapshot leaves it out. The app ships the same headers (D104, in the data pack), but not for a bank the snapshot has any sender of, so a retired one does not come back from there. For good, add it to `not_the_issuers`. The rows are found by the label in the display name.
 - **`transactional` for all.** The list's purpose column says transactional, service or promotional; promotional headers are numbers and are left out. Many of the rest are plainly internal (HR, service desk, test). They are kept: on the phone a listed header only means its messages go on to the templates and the event detector, which drops what is no event.
 - Purely numeric headers and headers with a run of 7 or more digits are left out: the server and the phone refuse such keys everywhere.
-- **Made to be refreshed.** The key is the header and the statement is insert-only, so a later job that reads a newer list can add rows the same way without touching these (D102; not built).
+- **Refreshed every night** (D111). The scraper's `headers` stage reads the newest list with this `aliases.json` and adds a bank's new headers the same way: insert only. The seed is the start, not the current state.
 
 ## Changing it
 
 1. Edit `aliases.json`. Take the entity's name from the list, upper case with single spaces.
 2. `python3 tools/sender-headers/gen.py` (needs the list; see its README), then `uv run scraper pack-bundle` in `scraper/`, `python3 db/seeds/build.py`, `python3 -m unittest discover -s db/seeds/tests`, `db/seeds/verify.sh`.
-3. Once `0313` has been applied somewhere, a later change reaches that database only through `db/seeds/load.sh` or a new numbered seed file (next free: `0315`).
+3. Once `0313` has been applied somewhere, a later change reaches that database only through `db/seeds/load.sh` or a new numbered seed file (next free: `0316`).

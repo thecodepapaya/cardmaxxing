@@ -58,7 +58,7 @@ def rules_without_overrides(d: Path) -> Path:
 class ReadTest(unittest.TestCase):
     def read(self, rows, **kw):
         with tempfile.TemporaryDirectory() as d:
-            return gen.read_rows(pdf(Path(d) / "l.pdf", rows, **kw))
+            return list(gen.iter_rows(pdf(Path(d) / "l.pdf", rows, **kw)))
 
     def test_rows_are_read_as_written_across_pages(self):
         rows = [("NWBANK", "Northwind  Bank Ltd", "Transactional"), ("567678", "ACME STORES", "Promotional"),
@@ -78,7 +78,7 @@ class ReadTest(unittest.TestCase):
             p = Path(d) / "l.pdf"
             p.write_bytes(b"%PDF-1.4\nnothing\n")
             with self.assertRaises(gen.GenError):
-                gen.read_rows(p)
+                list(gen.iter_rows(p))
 
     def test_a_gap_in_the_serial_numbers_is_refused(self):
         with self.assertRaises(gen.GenError) as cm:
@@ -393,7 +393,7 @@ class CheckedInFilesTest(unittest.TestCase):
 class RealListTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.rows = gen.read_rows(gen.SOURCE)
+        cls.rows = list(gen.iter_rows(gen.SOURCE))
 
     def test_derived_files_are_current(self):
         for path, content in gen.derive().items():

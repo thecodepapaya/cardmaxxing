@@ -6,6 +6,7 @@
 !api/
 !db/migrations/
 !db/seeds/*.sql
+!db/seeds/senders/aliases.json
 !scraper/pyproject.toml
 !scraper/uv.lock
 !scraper/README.md

@@ -1,7 +1,7 @@
 """Pack stage: assemble, sign and store the data pack (data-pack.md section 5).
 
-Two parts come from the database (the latest catalog snapshot, the templates) and
-five from the files of PACK_DIR. The API serves what is stored here unchanged.
+Two parts come from the database (the latest catalog snapshot, the templates), two
+from the newest accepted header list (else PACK_DIR), three from the files of PACK_DIR. The API serves what is stored here unchanged.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from psycopg.rows import dict_row
 from scraper.core.db import transaction
 from scraper.core.log import get_logger
 from scraper.core.models import PackResult, Run
+from scraper.headers.parts import parts_in_force
 from scraper.pack import PARTS, build_manifest, canonical, check_pack, sign
 
 log = get_logger(__name__)
@@ -46,6 +47,7 @@ def assemble_pack(
             log.info("pack.no_snapshot")
             return None
         parts = {name: (pack_dir / file).read_bytes() for name, file in FILES.items()}
+        parts.update(parts_in_force(conn, pack_dir))
         parts["catalog"] = canonical(json.loads(snapshot["content"]))
         parts["templates"] = canonical(_templates(cur))
         check_pack(parts)

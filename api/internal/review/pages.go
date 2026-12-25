@@ -135,6 +135,45 @@ type runRow struct {
 	Bee                             *beeUse // nil when the fetch had no ScrapingBee key
 	BeeNight                        int     // credits of the whole night, every pass
 	PaidLeft                        int     // pages waiting for the weekly night with ScrapingBee
+	Headers                         *headersRun
+}
+
+// headersRun is stats.headers: what became of the operators' list of SMS headers that
+// night (server-interfaces.md 4.4, "headers"). Nil while the stage is off.
+type headersRun struct {
+	Outcome string  `json:"outcome"`
+	Reason  *string `json:"reason"`
+	AsOn    *string `json:"as_on"`
+	Banks   int     `json:"bank_headers"`
+	Others  int     `json:"other_headers"`
+	Added   int     `json:"senders_added"`
+}
+
+// Says is the outcome in words.
+func (h headersRun) Says() string {
+	switch h.Outcome {
+	case "same_file", "same_bytes":
+		return "no new list"
+	case "unchanged":
+		return "a new list, nothing in it changed for phones"
+	case "updated":
+		return "updated from a new list"
+	case "refused":
+		return "a new list was refused, the old one stays"
+	case "failed":
+		return "the list could not be read, the old one stays"
+	}
+	return h.Outcome
+}
+
+func headersOf(stats []byte) *headersRun {
+	var s struct {
+		Headers *headersRun `json:"headers"`
+	}
+	if json.Unmarshal(stats, &s) != nil || s.Headers == nil || s.Headers.Outcome == "" || s.Headers.Outcome == "off" {
+		return nil
+	}
+	return s.Headers
 }
 
 // beeUse is stats.fetch.scrapingbee: what the paid steps of the night's last fetch did
@@ -193,6 +232,7 @@ GROUP BY p.id ORDER BY p.run_date DESC LIMIT 30`)
 		}
 		x.Stats = indentJSON([]byte(stats))
 		x.Bee, x.PaidLeft = fetchBee([]byte(stats))
+		x.Headers = headersOf([]byte(stats))
 		runs = append(runs, x)
 	}
 	rows.Close()

@@ -2,7 +2,7 @@
 
 The nightly CardMaxxing catalog pipeline. It fetches issuer and network documents, discovers the cards each issuer lists on its own site, extracts cited facts through OpenRouter, reconciles them by source tier, publishes them, merges lounge lists, builds a catalog snapshot, and assembles and signs the data pack phones download. The contract is [docs/specs/server-interfaces.md](../docs/specs/server-interfaces.md) section 4.
 
-Python 3.15, managed with [uv](https://docs.astral.sh/uv/). The Go API owns database migrations; the scraper refuses to run until `0009_pack`, `0010_stepped_fetch` and `0011_reset_confirmed_cards` are recorded in `schema_migrations`.
+Python 3.15, managed with [uv](https://docs.astral.sh/uv/). The Go API owns database migrations; the scraper refuses to run until `0009_pack`, `0010_stepped_fetch`, `0011_reset_confirmed_cards` and `0012_header_list` are recorded in `schema_migrations`.
 
 Fetch stores every raw document, PDF or HTML, exactly as served under the sha256 of its bytes, so citations always point at exact bytes. For HTML it also records the sha256 of the page's normalised main text in `sources.last_text_sha256` (migration `0002`); that hash alone decides whether the page counts as `new`, so navigation or timestamp noise does not trigger re-extraction. Noisy-but-unchanged bytes are still stored and recorded in `source_fetches`, while `sources.last_sha256` keeps naming the document the current facts came from. Tier 4 (community) pages are never stored: a stub holding the URL and the text hash stands in for them.
 
@@ -72,17 +72,26 @@ A benefit rule must say what the cardholder gets: a rate, a number of uses, or a
 | `scraper/core/keys.py` | Ed25519 key loading and generation |
 | `scraper/core/log.py` | JSON logging to stderr |
 | `scraper/core/cli.py` | The `scraper` command |
-| `scraper/fetch`, `discover`, `extract`, `reconcile`, `publish`, `lounges` | The stages |
+| `scraper/fetch`, `discover`, `extract`, `reconcile`, `publish`, `lounges`, `headers` | The stages |
+| `scraper/headers/lists.py`, `entity_rules.json` | Reading the operators' list of SMS headers and what is derived from it; shared with `tools/sender-headers/gen.py`, so standard library only and nothing newer than Python 3.9 |
+| `scraper/headers/parts.py` | Which two sender parts are in force: tonight's, or the committed ones (`parts_in_force`) |
 | `scraper/pack` | The data pack ([docs/specs/data-pack.md](../docs/specs/data-pack.md)): canonical JSON, checks of its parts, manifest, signature, the bundle in `data/pack/`. `assemble.py` is the last stage: newest snapshot, templates and the files of `PACK_DIR` become one signed pack |
 | `scraper/extract/mcc.py` | Merchant category codes: reads `data/pack/mcc.json` (`PACK_DIR`), checks codes against quotes, maps them to spend categories (data-pack.md 9) |
 | `scraper/core/codes.py` | Where a merchant code stands in a quote (not an amount or a phone number), and the cuts of a long quote that show every code |
+
+## The header list (D111)
+
+`headers` looks at the access providers' list of SMS headers every night: one HEAD request, a download (76 MB, deleted once read) only when its size is new or a week has passed under new names, and new pack parts only when their content changed. No model. Off unless `HEADER_LIST_REFRESH=true`, which Compose sets. A refused list or a site that is down never fails the night; the reason is in `stats.headers` and on `/runs`. Rules: server-interfaces.md 4.4, headers.
+
+- **"no header any more for <bank>"**: the bank's registered name changed. Correct `db/seeds/senders/aliases.json` ([its README](../db/seeds/senders/README.md)) and deploy.
+- **Any other reason, and the list is right**: `scraper headers --accept`, then `scraper pack` (or wait for the night). It is the measure from then on. A file that is broken or has another layout cannot be accepted: that needs a change of `lists.py`.
 
 ## Commands
 
 ```sh
 uv sync
 uv run scraper run                # all stages for tonight (alias: nightly)
-uv run scraper fetch              # one stage: fetch | discover | extract | reconcile | publish | lounges | snapshot
+uv run scraper fetch              # one stage: fetch | discover | extract | reconcile | publish | lounges | headers | snapshot
 uv run scraper fetch --retry-failed --dry-run   # pages whose last fetch failed; drop --dry-run to ask for them now
 uv run scraper requeue --source 12 --source 31 --dry-run   # which documents; drop --dry-run to do it
 uv run scraper pack               # a new data pack now, if anything changed (no run record)
@@ -92,7 +101,7 @@ uv run scraper pack-bundle --check   # the data pack the app ships (../data/READ
 uv run python -m scraper --help   # same CLI
 ```
 
-`run` does fetch, discover, extract, reconcile, publish, lounges, snapshot, pack, in that order, inside one `pipeline_runs` row for the night. It stops at the first failing stage and records the run as failed. Fetch, discover and extract share `RUN_TIME_LIMIT_S` (`scraper/core/deadline.py`) and stop 30 minutes before it, so the later stages always have time. When discover or extract gets through only some of its work, the later stages still run and the run is recorded as `partial`. `LLM_MAX_COST_USD` is one cap over discover and extract: extract is told what discover spent tonight, also when the two are run as single stages. A single-stage command reuses tonight's row and merges its stats in. Exit codes: 0 success, 1 a stage failed, 2 bad configuration, 3 partial.
+`run` does fetch, discover, extract, reconcile, publish, lounges, headers, snapshot, pack, in that order, inside one `pipeline_runs` row for the night. It stops at the first failing stage and records the run as failed. Fetch, discover and extract share `RUN_TIME_LIMIT_S` (`scraper/core/deadline.py`) and stop 30 minutes before it, so the later stages always have time. When discover or extract gets through only some of its work, the later stages still run and the run is recorded as `partial`. `LLM_MAX_COST_USD` is one cap over discover and extract: extract is told what discover spent tonight, also when the two are run as single stages. A single-stage command reuses tonight's row and merges its stats in. Exit codes: 0 success, 1 a stage failed, 2 bad configuration, 3 partial.
 
 Extract keeps its state per document in `document_extractions` (migration `0004`), so documents left over by a failed or partial run are taken up by the next one without being fetched again. A document that failed 3 times is left alone until its content changes. `scraper requeue --source ID` makes a source's current document pending again, whether it failed or succeeded; the next `run` or `extract` then pays for that document only (one model call per 24,000 characters or so). Nothing is ever requeued automatically. A listing page (`role = 'index'`) is discover's and cannot be requeued. A card's own page and documents wait, without using an attempt, until the card is `listed`; they are extracted on the first run after that. On the VM, from `/opt/cardmaxxing`: `docker compose --profile jobs run --rm scraper requeue --source ID --dry-run`.
 

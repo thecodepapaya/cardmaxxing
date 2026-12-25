@@ -144,7 +144,24 @@ flowchart TD
     RC -- "yes" --> KS["Sign with Ed25519, store"]
 ```
 
-Stage order: fetch, discover, extract, reconcile, publish, lounges, snapshot, pack. A stage that runs out of budget or time leaves the rest for the next night, the later stages still run, and the run ends `partial`.
+Stage order: fetch, discover, extract, reconcile, publish, lounges, headers, snapshot, pack. A stage that runs out of budget or time leaves the rest for the next night, the later stages still run, and the run ends `partial`.
+
+The headers stage (D111), which never fails the night:
+
+```mermaid
+flowchart TD
+    A["HEAD: name and size of<br/>the operators' header list"] --> B{"The size last accepted?"}
+    B -- "yes, and compared<br/>within a week" --> Z["Nothing to do"]
+    B -- "no" --> C["Download to a temporary directory"]
+    C --> D{"Same SHA-256?"}
+    D -- "yes" --> Z
+    D -- "no" --> E["Read a page at a time, delete the file,<br/>derive both sender parts by fixed rules"]
+    E --> F{"Looks right?<br/>layout, counts, banks, classes"}
+    F -- "no" --> R["Refused: the old parts stay,<br/>reason on the Runs page"]
+    R -. "owner: headers --accept" .-> G
+    F -- "yes" --> G["Store the row; a part changes only<br/>when its content does"]
+    G --> H["Insert banks' new headers<br/>into the sender registry"]
+```
 
 The discover stage (P37, built 2026-12-25, not confirmed by the owner): how cards get into the catalog without anyone typing them.
 

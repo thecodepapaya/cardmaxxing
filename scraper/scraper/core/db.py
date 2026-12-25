@@ -41,7 +41,12 @@ __all__ = [
 # passes them to require_schema before any stage runs. Migrations may land out of order
 # (production applied 0010 before 0009 existed), so every one that is needed is named
 # here: add a new one to this line and nowhere else.
-REQUIRED_MIGRATIONS = ("0009_pack", "0010_stepped_fetch", "0011_reset_confirmed_cards")
+REQUIRED_MIGRATIONS = (
+    "0009_pack",
+    "0010_stepped_fetch",
+    "0011_reset_confirmed_cards",
+    "0012_header_list",
+)
 
 MB = 1024 * 1024
 

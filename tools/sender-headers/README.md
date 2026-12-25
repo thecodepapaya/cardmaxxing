@@ -17,7 +17,7 @@ python3 -m unittest discover -s tools/sender-headers     # the script's tests
 
 **The list is never committed.** It is 76 MB and names every registered business, sole traders under their own names among them. Its place is `source/header-list.pdf`, which git ignores. Only the derived files are checked in, and none holds a name that is not an issuer's.
 
-Python standard library only (`re` and `zlib` read the PDF), and importable: `read_rows`, `by_key`, `Rules`, `other_keys`, `issuer_headers`, `render_phone_asset`, `read_phone_asset`, `bank_senders`, `render_bank_asset`, `read_bank_asset`, `render_bank_part`, `check_derived`. A scheduled job can use the module as it is (D102; not built). `tools/spec-check` runs `--check`, and so does the Seeds job in CI. Without the list `--check` checks the derived files against each other (one list date, no issuer's header in the header-class file, `bank_senders.json` byte for byte what `issuer_headers.json` gives), says so and passes.
+Reading the list and deriving from it is `scraper/scraper/headers/lists.py`, with the class rules beside it. `gen.py` imports it, and so does the scraper's `headers` stage, which does the same with the newest list every night (D111; server-interfaces.md 4.4). **Production needs no run of this script;** it makes the committed files: the seed and the bundled pack parts. Both are Python standard library only. `tools/spec-check` runs `--check`, and so does the Seeds job in CI. Without the list `--check` checks the derived files against each other (one list date, no issuer's header in the header-class file, `bank_senders.json` byte for byte what `issuer_headers.json` gives), says so and passes.
 
 ## What it writes
 
@@ -33,7 +33,7 @@ A header is used only when it is a business sender key: letters and digits, at l
 
 ## How an entity gets its class
 
-By its name alone, through [entity_rules.json](entity_rules.json): lists of words, reviewed by hand, that name no company, and a table for corrections of single names. The phone never reads a message of a header in its file and the user cannot undo that there, so a header goes in only when the name says what the business is.
+By its name alone, through [entity_rules.json](../../scraper/scraper/headers/entity_rules.json): lists of words, reviewed by hand, that name no company, and a table for corrections of single names. The phone never reads a message of a header in its file and the user cannot undo that there, so a header goes in only when the name says what the business is.
 
 | Class | Rule | Entities | Keys |
 |---|---|---|---|
@@ -46,6 +46,8 @@ By its name alone, through [entity_rules.json](entity_rules.json): lists of word
 `overrides` in the rules file corrects one exact entity name, with a reason. It is empty at present. An override for an entity that has left the list fails the script.
 
 ## A new list
+
+Served packs follow the list by themselves. This refreshes the committed files, for example before an app release.
 
 1. `gen.py --download` (the date comes from the download's file name), or put the file in place and pass `--as-on`.
 2. If it fails on `aliases.json`, an issuer's registered name changed: correct it there ([its README](../../db/seeds/senders/README.md)).

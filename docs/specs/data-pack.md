@@ -23,13 +23,13 @@ Machine-readable: [data-pack/manifest.schema.json](data-pack/manifest.schema.jso
 
 | Name | File | Content | Shape and rules | Made from | Max size |
 |---|---|---|---|---|---|
-| `bank_senders` | `bank_senders.json` | Banks' SMS headers with issuer id and name (D104) | `$defs/bank_senders`; no id and no header twice | `tools/sender-headers/gen.py` | 64 KiB |
+| `bank_senders` | `bank_senders.json` | Banks' SMS headers with issuer id and name (D104) | `$defs/bank_senders`; no id and no header twice | the header list: nightly by the `headers` stage; `tools/sender-headers/gen.py` for the bundle | 64 KiB |
 | `catalog` | `catalog.json` | The latest catalog snapshot | [catalog-schema.md](catalog-schema.md) sections 1 to 3, and section 9 here | `catalog_snapshots` | 8 MiB |
 | `lounges` (target, D108) | `lounges.json` | Every reviewed lounge, its place, and the lounge lists that name it | [data-pack/lounges.schema.json](data-pack/lounges.schema.json); section 14 | the lounge tables | 1 MiB |
 | `mcc` | `mcc.json` | Merchant category codes with our name and spend category (D106) | `$defs/mcc`; section 9 | edited by hand | 128 KiB |
 | `merchant_rules` | `merchant_rules.json` | Merchant dictionary | `$defs/merchant_rules`; the phone also runs `MerchantRules.validate`, and an app test runs it on the committed file | edited by hand | 256 KiB |
 | `scrub_rules` | `scrub_rules.json` | Scrubbed-text rules (D68) | [scrub-check.md](scrub-check.md), [scrub-check.schema.json](scrub-check.schema.json) | edited by hand | 64 KiB |
-| `sender_headers` | `sender_headers.bin` | Headers of non-financial businesses (D102) | the header-class file of phone-data-model.md 8.5, unchanged | `tools/sender-headers/gen.py` | 1 MiB |
+| `sender_headers` | `sender_headers.bin` | Headers of non-financial businesses (D102) | the header-class file of phone-data-model.md 8.5, unchanged | the same | 1 MiB |
 | `templates` | `templates.json` | Active templates, and ids of withdrawn ones | `$defs/templates`. A reader checks the shape only: a pattern its engine cannot use never matches (as today) and does not refuse the pack | `sms_templates` | 1 MiB |
 
 - All seven are at format 1. The signed manifest may be at most 64 KiB and all parts together at most 10 MiB. Writer and reader both enforce every limit.
@@ -61,7 +61,7 @@ In Python: `json.dumps(o, sort_keys=True, ensure_ascii=False, separators=(",", "
 
 - **Canonical:** the manifest, the signed file, `bank_senders`, `catalog`, `templates`. The same input therefore gives the same bytes and hash.
 - **As committed:** `mcc`, `merchant_rules`, `scrub_rules`. The file people edit *is* the part; nothing rewrites it. White space, key order and escapes are free; for the rest the rules above hold (no byte-order mark, no key twice, the same keys, numbers, strings and depth), and the writer refuses a file that breaks them.
-- **Only Python writes.** `tools/sender-headers/gen.py` writes `bank_senders` in the same form, with the line above. Go and Kotlin hash the bytes they receive. No reader re-serialises, and none checks that a file is canonical.
+- **Only Python writes.** `scraper/scraper/headers/lists.py` writes `bank_senders` in the same form, with the line above. Go and Kotlin hash the bytes they receive. No reader re-serialises, and none checks that a file is canonical.
 
 **Manifest:** `format`, `version`, `created_at`, and per part `name`, `format`, `sha256`, `size` (the schema has the detail). A part's own content date, where it has one, is inside the part.
 
@@ -97,7 +97,7 @@ An app reads a set of (name, format) pairs built into it. This is the only compa
 
 **`scraper pack`** (stage `pack`, also the last stage of `scraper run`, after `snapshot`), in one transaction under `pg_advisory_xact_lock(hashtext('pack'))`. It needs `DATABASE_URL`, `SNAPSHOT_SIGNING_KEY` and `SNAPSHOT_KEY_ID`, and no run (`packs.run_id` is then null):
 
-1. **Collect.** `catalog`: canonical form of the `content` of the highest `catalog_snapshots` version. `templates`: every `active` row and the ids of the `withdrawn` ones, both by id. The other five: the files in the image (`PACK_DIR`).
+1. **Collect.** `catalog`: canonical form of the `content` of the highest `catalog_snapshots` version. `templates`: every `active` row and the ids of the `withdrawn` ones, both by id. `bank_senders` and `sender_headers`: the parts in force (server-interfaces.md 4.4, headers), from the newest header list accepted, else the files in the image. The other three: the files in the image (`PACK_DIR`).
 2. **No snapshot yet:** log `pack.no_snapshot`, store nothing, succeed.
 3. **Check** every part: size, schema, the rules of section 2, the catalog's cross-reference rules, and after the freeze the released formats (section 4). Template patterns are not checked again: the API validated them on insert, and spec-check the seeded ones. Any failure: nothing is stored, exit 1, the run is `failed`, and phones keep the pack they have.
 4. **Unchanged:** the same (name, format, sha256) set under the same key id as the newest pack stores nothing.
@@ -113,7 +113,7 @@ An app reads a set of (name, format) pairs built into it. This is the only compa
 | Owner's review actions | the next nightly run, or `make pack` at once; phones ask once a day. So a bad template that is withdrawn can live on a phone for about two days, or one with `make pack` |
 | `scraper rollback` | runs `pack` after it stores the restored snapshot |
 
-A weekly job that brings a new header list is not built and not provided for here: until it is, a new list is a commit of the two sender files.
+A new header list needs no commit: the `headers` stage (D111, built) reads it at night, and the pack made after it carries the two sender parts when their content changed. The committed two stay the bundle, and are refreshed by hand with `gen.py` before a release.
 
 There is no pack rollback: a bad catalog is rolled back (server-interfaces.md 4.4), a bad template withdrawn, a bad file reverted and deployed. Each gives a new, higher pack.
 

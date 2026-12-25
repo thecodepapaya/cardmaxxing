@@ -37,6 +37,11 @@ DEFAULT_SCRAPINGBEE_MAX_CREDITS = 0  # no cap: until the account has none left
 DEFAULT_SCRAPINGBEE_PREMIUM = True
 # As date.weekday() counts them.
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+# The nightly look at the operators' list of SMS headers (decisions.md D111). Off unless the
+# deployment turns it on: a run on a developer's machine does not download 76 MB.
+DEFAULT_HEADER_LIST_REFRESH = False
+DEFAULT_HEADER_LIST_URL = "https://www.ucc-bsnl.co.in/header_link_doc/"
+DEFAULT_HEADER_LIST_TOLERANCE_PCT = 10
 LOG_LEVELS = ("debug", "info", "warn", "error")
 KEY_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 # Variables that may instead be read from a file named by NAME_FILE (Docker
@@ -89,6 +94,9 @@ class Settings:
     scrapingbee_max_credits: int = DEFAULT_SCRAPINGBEE_MAX_CREDITS
     scrapingbee_premium: bool = DEFAULT_SCRAPINGBEE_PREMIUM
     scrapingbee_weekday: int | None = None  # the one paid night, 0 = Monday; None: every night
+    header_list_refresh: bool = DEFAULT_HEADER_LIST_REFRESH
+    header_list_url: str = DEFAULT_HEADER_LIST_URL
+    header_list_tolerance_pct: int = DEFAULT_HEADER_LIST_TOLERANCE_PCT
 
     def __repr__(self) -> str:  # never print secrets
         return (
@@ -118,7 +126,10 @@ class Settings:
             f"scrapingbee_base_url={self.scrapingbee_base_url!r}, "
             f"scrapingbee_max_credits={self.scrapingbee_max_credits}, "
             f"scrapingbee_premium={self.scrapingbee_premium}, "
-            f"scrapingbee_weekday={self.scrapingbee_weekday})"
+            f"scrapingbee_weekday={self.scrapingbee_weekday}, "
+            f"header_list_refresh={self.header_list_refresh}, "
+            f"header_list_url={self.header_list_url!r}, "
+            f"header_list_tolerance_pct={self.header_list_tolerance_pct})"
         )
 
     __str__ = __repr__
@@ -260,6 +271,10 @@ def load_settings(env: Mapping[str, str] = os.environ, *, require_llm: bool = Tr
     if not re.match(r"^https?://", bee_url):
         raise ConfigError("SCRAPINGBEE_BASE_URL must start with http:// or https://")
 
+    list_url = _get(env, "HEADER_LIST_URL") or DEFAULT_HEADER_LIST_URL
+    if not re.match(r"^https?://", list_url):
+        raise ConfigError("HEADER_LIST_URL must start with http:// or https://")
+
     return Settings(
         database_url=database_url,
         openrouter_api_key=api_key,
@@ -295,4 +310,9 @@ def load_settings(env: Mapping[str, str] = os.environ, *, require_llm: bool = Tr
         ),
         scrapingbee_premium=_bool(env, "SCRAPINGBEE_PREMIUM", DEFAULT_SCRAPINGBEE_PREMIUM),
         scrapingbee_weekday=_weekday(env, "SCRAPINGBEE_WEEKDAY"),
+        header_list_refresh=_bool(env, "HEADER_LIST_REFRESH", DEFAULT_HEADER_LIST_REFRESH),
+        header_list_url=list_url,
+        header_list_tolerance_pct=_int(
+            env, "HEADER_LIST_TOLERANCE_PCT", DEFAULT_HEADER_LIST_TOLERANCE_PCT
+        ),
     )

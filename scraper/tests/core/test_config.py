@@ -210,3 +210,17 @@ def test_scrapingbee_key_is_optional_and_never_shown(tmp_path):
     assert "lines" not in str(e.value)
     with pytest.raises(ConfigError, match="SCRAPINGBEE_BASE_URL"):
         load_settings({**BASE, "SCRAPINGBEE_BASE_URL": "app.scrapingbee.com"})
+
+
+def test_header_list_settings():
+    s = load_settings(BASE)
+    assert s.header_list_refresh is False  # only a deployment turns it on
+    assert (s.header_list_url, s.header_list_tolerance_pct) == (
+        "https://www.ucc-bsnl.co.in/header_link_doc/",
+        10,
+    )
+    env = {**BASE, "HEADER_LIST_REFRESH": "true", "HEADER_LIST_TOLERANCE_PCT": "3"}
+    assert load_settings(env).header_list_refresh is True
+    assert load_settings(env).header_list_tolerance_pct == 3
+    with pytest.raises(ConfigError, match="HEADER_LIST_URL"):
+        load_settings({**BASE, "HEADER_LIST_URL": "www.ucc-bsnl.co.in"})

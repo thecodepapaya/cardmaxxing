@@ -18,7 +18,7 @@ Neither command needs a database or a signing key. `tools/spec-check` checks the
 | File | Comes from | To change it |
 |---|---|---|
 | `pack/manifest.json` | `pack-bundle`: unsigned, canonical | Never by hand |
-| `pack/bank_senders.json` | `tools/sender-headers/gen.py` | [its README](../tools/sender-headers/README.md) |
+| `pack/bank_senders.json` | `tools/sender-headers/gen.py`; on the server a newer list read at night replaces it (D111) | [its README](../tools/sender-headers/README.md) |
 | `pack/sender_headers.bin` | the same | the same |
 | `pack/catalog.json` | production, canonical | `pack-refresh` |
 | `pack/templates.json` | production, canonical | `pack-refresh` |

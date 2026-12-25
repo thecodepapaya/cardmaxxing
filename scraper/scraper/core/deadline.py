@@ -3,7 +3,7 @@
 The nightly job kills the scraper at its time limit (deploy/scripts/nightly.sh,
 which passes the limit as RUN_TIME_LIMIT_S). A run killed during extract would
 publish nothing, so fetch, discover and extract share what is left after a
-reserve kept for reconcile, publish, lounges, snapshot and pack
+reserve kept for reconcile, publish, lounges, headers, snapshot and pack
 (server-interfaces.md 4.3). The reserve also covers the one request or model call that is under way
 when a deadline passes.
 """

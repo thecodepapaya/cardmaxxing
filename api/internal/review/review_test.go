@@ -673,6 +673,22 @@ func TestRunsSignalsSnapshots(t *testing.T) {
 	e.exec(`UPDATE pipeline_runs SET scrapingbee_credits = 19, stats = '{}' WHERE run_date = '2027-01-10'`) // killed before it could report
 	contains(t, e.get("/runs"), "ScrapingBee: 19 credits this night. No report")
 
+	if strings.Contains(e.get("/runs").Body, "SMS header list") {
+		t.Error("the header list shown for a night that did not look at it")
+	}
+	for stats, want := range map[string]string{
+		`{"outcome": "off"}`: "",
+		`{"outcome": "same_file", "reason": null, "as_on": "2027-01-09"}`:                                             "SMS header list: no new list (as on 2027-01-09).</p>",
+		`{"outcome": "updated", "as_on": "2027-01-10", "bank_headers": 1414, "other_headers": 9, "senders_added": 1}`: "SMS header list: updated from a new list (as on 2027-01-10). 1414 bank headers, 9 of other businesses, 1 new bank sender.",
+		`{"outcome": "refused", "reason": "rows: 5 <x>"}`:                                                             `a new list was refused, the old one stays. <span class="warn">rows: 5 &lt;x&gt;</span> What to do: deploy/README.md`,
+	} {
+		e.exec(`UPDATE pipeline_runs SET stats = jsonb_build_object('headers', $1::jsonb) WHERE run_date = '2027-01-10'`, stats)
+		body := e.get("/runs").Body
+		if want == "" && strings.Contains(body, "SMS header list") || !strings.Contains(body, want) {
+			t.Errorf("%s: want %q on the page", stats, want)
+		}
+	}
+
 	e.exec(`UPDATE sources SET last_changed_at = $1 WHERE tier = 4`, fixedNow.Add(-24*time.Hour))
 	sig := e.get("/signals")
 	contains(t, sig, "https://community.example.test/thread")

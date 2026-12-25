@@ -182,6 +182,33 @@ class LoungeMergeResult:
 
 
 @dataclass(frozen=True)
+class HeadersResult:
+    """What the headers stage did (server-interfaces.md 4.4, headers).
+
+    outcome   off         HEADER_LIST_REFRESH is false
+              same_file   the site has a file of the last accepted list's size: no download
+              same_bytes  downloaded, and it is the list last accepted
+              unchanged   another list, which gives the same two parts
+              updated     a part changed
+              refused     the list looks wrong (reason): nothing changed
+                          (`headers --accept` takes it; reason then says so)
+              failed      the list could not be had (reason): nothing changed
+    A refused or failed list never makes the night partial.
+    """
+
+    outcome: str
+    reason: str | None = None
+    as_on: str | None = None  # the list's date, YYYY-MM-DD
+    rows: int = 0
+    downloaded_bytes: int = 0
+    bank_headers: int = 0  # headers in part bank_senders; 0 when no list was read
+    other_headers: int = 0  # the same for sender_headers
+    bank_senders_changed: bool = False
+    sender_headers_changed: bool = False
+    senders_added: int = 0  # banks' headers new in the sender registry
+
+
+@dataclass(frozen=True)
 class SnapshotResult:
     version: int
     sha256: str

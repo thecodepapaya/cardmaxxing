@@ -1,5 +1,5 @@
-"""0006_discovery, 0007_unverified_senders, 0008_sitemaps, 0009_pack and
-0010_stepped_fetch (server-interfaces.md section 6).
+"""0006_discovery, 0007_unverified_senders, 0008_sitemaps, 0009_pack,
+0010_stepped_fetch and 0012_header_list (server-interfaces.md section 6).
 
 Two kinds of test: the migrations applied to a database that already holds the
 seeds of the previous release (what production looks like when they run), and
@@ -41,6 +41,7 @@ from tests.conftest import MIGRATIONS_DIR, REPO_ROOT
 SEEDS_DIR = REPO_ROOT / "db" / "seeds"
 NEW_MIGRATIONS = (
     "0006_discovery", "0007_unverified_senders", "0008_sitemaps", "0009_pack", "0010_stepped_fetch",
+    "0012_header_list",
 )  # fmt: skip
 # Seed files of the release before these migrations; 0310 and later need them.
 FIRST_NEW_SEED = "0310"
@@ -270,9 +271,9 @@ CARD = (
 def test_required_migrations_are_there_up_to_the_newest(pg_conn):
     files = sorted(p.stem for p in MIGRATIONS_DIR.glob("*.sql"))
     assert set(REQUIRED_MIGRATIONS) <= set(files) and files[-1] in REQUIRED_MIGRATIONS
-    assert {"0009_pack", "0010_stepped_fetch", "0011_reset_confirmed_cards"} <= set(
+    assert {"0009_pack", "0010_stepped_fetch", "0011_reset_confirmed_cards", "0012_header_list"} <= set(
         REQUIRED_MIGRATIONS
-    )
+    )  # fmt: skip
     require_schema(pg_conn, *REQUIRED_MIGRATIONS)
 
 

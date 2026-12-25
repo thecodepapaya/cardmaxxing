@@ -248,6 +248,7 @@
 <tr class="sub"><td colspan="8">{{with .Error}}<p class="bad">{{.}}</p>{{end}}
 {{with .Bee}}<p>ScrapingBee: {{.Requests}} {{if eq .Requests 1}}request{{else}}requests{{end}}, {{$row.BeeNight}} credits this night{{range $step, $n := .CreditsByStep}}, {{$n}} {{beeStep $step}}{{end}}. Pages it read{{range $step, $n := .Rescued}}, {{$n}} {{beeStep $step}}{{else}}: none{{end}}.{{with .Unserved}} {{.}} went without.{{end}} Credits left: {{with .CreditsLeft}}{{.}}{{else}}not known{{end}}.{{with .Stopped}} <span class="warn">{{.}}</span>{{end}}</p>{{else}}{{with .BeeNight}}<p>ScrapingBee: {{.}} credits this night. No report: the fetch is still going, or was cut short.</p>{{end}}{{end}}
 {{with .PaidLeft}}<p>Waiting for the weekly ScrapingBee night: {{.}} {{if eq . 1}}page{{else}}pages{{end}}.</p>{{end}}
+{{with .Headers}}<p>SMS header list: {{.Says}}{{with .AsOn}} (as on {{.}}){{end}}.{{if .Banks}} {{.Banks}} bank headers, {{.Others}} of other businesses, {{.Added}} new bank {{if eq .Added 1}}sender{{else}}senders{{end}}.{{end}}{{with .Reason}} <span class="warn">{{.}}</span>{{end}}{{if eq .Outcome "refused"}} What to do: deploy/README.md, "SMS header list".{{end}}</p>{{end}}
 <div class="do"><details><summary>All figures</summary><pre>{{.Stats}}</pre></details>
 {{if .Failures}}<details><summary>Pages that failed ({{.Errors}})</summary><table class="stack"><tbody>{{range .Failures}}<tr><td>{{template "link" .URL}}</td><td>{{.Error}}</td></tr>{{end}}</tbody></table></details>{{end}}</div></td></tr>
 {{end}}</tbody></table></div>{{end}}

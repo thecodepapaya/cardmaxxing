@@ -303,6 +303,16 @@ def fake_module(monkeypatch, name, **functions):
     monkeypatch.setitem(sys.modules, name, module)
 
 
+def test_headers_accept_reaches_the_stage_and_only_that_night(env, pg_conn):
+    seen = []
+    stages = {"headers": lambda ctx: seen.append(ctx.extras[cli.ACCEPT_LIST])}
+    assert cli.main(["headers"], env=env, stages=stages, out=io.StringIO()) == 0
+    assert cli.main(["headers", "--accept"], env=env, stages=stages, out=io.StringIO()) == 0
+    assert seen == [False, True]
+    assert cli.PIPELINE.index("headers") < cli.PIPELINE.index("snapshot")
+    assert cli.PIPELINE[-1] == "pack"
+
+
 def test_snapshot_needs_no_signing_key(env, monkeypatch):
     seen = {}
     fake_module(

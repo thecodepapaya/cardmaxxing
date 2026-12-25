@@ -19,7 +19,7 @@ def test_stages_share_the_limit_and_leave_time_to_publish(limit):
     assert 100.0 < ends[0] < ends[1] < ends[2]
     assert ends[2] == 100.0 + limit - min(RESERVE_S, limit / 4)
     # The stages after extract are not bounded: they must run.
-    for stage in ("reconcile", "publish", "lounges", "snapshot"):
+    for stage in ("reconcile", "publish", "lounges", "headers", "snapshot"):
         assert stage_deadline(stage, PIPELINE, started=100.0, limit_s=limit) is None
 
 

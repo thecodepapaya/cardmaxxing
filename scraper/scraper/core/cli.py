@@ -3,15 +3,17 @@
 Commands (server-interfaces.md 4.3):
 
   run (alias nightly)  start_run -> fetch -> discover -> extract -> reconcile
-                       -> publish -> lounges -> snapshot -> pack -> finish_run,
-                       in one run record
-  fetch | discover | extract | reconcile | publish | lounges | snapshot
+                       -> publish -> lounges -> headers -> snapshot -> pack
+                       -> finish_run, in one run record
+  fetch | discover | extract | reconcile | publish | lounges | headers | snapshot
                        one stage against tonight's run record
   fetch --retry-failed [--issuer ID ...] [--dry-run]
                        ask once, now, for every page whose last fetch failed,
                        through ScrapingBee when the direct request fails again
   run | fetch --paid   with the paid fetch steps whatever SCRAPINGBEE_WEEKDAY says
                        (--retry-failed always has them)
+  headers --accept     take a header list that was refused for differing too much
+                       from the last one (the reason is on the Runs page)
   pack                 assemble, sign and store the data pack when it changed,
                        with no run record (after a deploy, or to publish an
                        owner's decision at once)
@@ -34,7 +36,7 @@ Exit codes: 0 success, 1 a stage or command failed, 2 bad configuration or usage
 the database has reached its size limit (DATABASE_MAX_MB) and fetch stored nothing more.
 
 RUN_TIME_LIMIT_S bounds the whole run: fetch, discover and extract stop starting work
-early enough that reconcile, publish, lounges, snapshot and pack run inside it.
+early enough that reconcile, publish, lounges, headers, snapshot and pack run inside it.
 
 The nightly model budget (LLM_MAX_COST_USD) covers discover and extract
 together: extract is told what discover spent tonight.
@@ -73,6 +75,7 @@ PIPELINE: tuple[str, ...] = (
     "reconcile",
     "publish",
     "lounges",
+    "headers",
     "snapshot",
     "pack",
 )
@@ -88,6 +91,8 @@ RETRY_FAILED = "retry_failed"
 PAID = "paid"
 # StageContext.extras key: with RETRY_FAILED, only the pages of these issuers.
 ISSUERS = "issuers"
+# StageContext.extras key: the owner vouches for a header list the stage refused.
+ACCEPT_LIST = "accept_list"
 
 
 @dataclass
@@ -212,6 +217,22 @@ def _run_lounges(ctx: StageContext) -> Any:
     return _stage_module("lounges").merge_lounges(ctx.conn, ctx.run)
 
 
+def _run_headers(ctx: StageContext) -> Any:
+    limit = ctx.settings.run_time_limit_s
+    with httpx.Client(
+        headers={"User-Agent": ctx.settings.user_agent}, timeout=HTTP_TIMEOUT_S
+    ) as http:
+        return _stage_module("headers.stage").refresh_headers(
+            ctx.conn,
+            ctx.run,
+            http=http,
+            settings=ctx.settings,
+            pack_dir=ctx.settings.pack_dir,
+            time_left_s=ctx.started + limit - time.monotonic() if limit > 0 else None,
+            accept=bool(ctx.extras.get(ACCEPT_LIST)),
+        )
+
+
 def _run_snapshot(ctx: StageContext) -> Any:
     return _stage_module("publish").build_snapshot(ctx.conn, ctx.run, now=ctx.now)
 
@@ -236,6 +257,7 @@ DEFAULT_STAGES: dict[str, StageRunner] = {
     "reconcile": _run_reconcile,
     "publish": _run_publish,
     "lounges": _run_lounges,
+    "headers": _run_headers,
     "snapshot": _run_snapshot,
     "pack": _run_pack,
 }
@@ -343,6 +365,11 @@ def build_parser() -> argparse.ArgumentParser:
             stage.add_argument(
                 "--issuer", dest="issuers", action="append", metavar="ID",
                 help="with --retry-failed: only this bank's pages; repeat for more",
+            )  # fmt: skip
+        if name == "headers":
+            stage.add_argument(
+                "--accept", action="store_true",
+                help="take the list although it differs too much from the last one",
             )  # fmt: skip
     rb = sub.add_parser("rollback", help="re-issue an older snapshot as a new version")
     rb.add_argument("--to", dest="to_version", type=int, required=True, metavar="N")
@@ -466,6 +493,7 @@ def main(
                     RETRY_FAILED: retry_failed,
                     PAID: getattr(args, "paid", False),
                     ISSUERS: issuers,
+                    ACCEPT_LIST: getattr(args, "accept", False),
                 },
             )
         except StageFailed:

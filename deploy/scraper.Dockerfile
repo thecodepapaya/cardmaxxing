@@ -12,6 +12,8 @@ WORKDIR /app/scraper
 COPY scraper/pyproject.toml scraper/uv.lock scraper/README.md ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project
 COPY scraper/scraper ./scraper
+# The headers stage needs to know which entities of the header list are which bank.
+COPY db/seeds/senders/aliases.json ./scraper/headers/aliases.json
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-editable
 # extract, publish and pack import jsonschema at runtime: fail the build if a runtime
 # dependency is missing from the --no-dev environment.
@@ -37,6 +39,7 @@ ENV PATH="/app/scraper/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 # extract refuses to run without the merchant code table: fail the build instead.
 RUN python -c "import os; from scraper.core.config import pack_dir; from scraper.extract.mcc import load_table; load_table(pack_dir(os.environ))"
+RUN python -c "from scraper.headers.parts import aliases_path, load_aliases; load_aliases(); assert aliases_path().parent.name == 'headers'"
 USER 10001:10001
 ENTRYPOINT ["scraper"]
 CMD ["run"]
