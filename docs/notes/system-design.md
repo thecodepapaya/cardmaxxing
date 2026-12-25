@@ -75,6 +75,38 @@ What crosses the phone boundary:
 - **Down:** the signed catalog snapshot and the SMS templates, fetched on first launch and checked once a day by a WorkManager job. A template written for an unmatched message also comes back directly. The scraper signs the snapshot; the API checks the signature and serves the bytes unchanged; the app verifies them against public keys built into it (`ccCatalogKeys`) before installing.
 - **Up:** scrubbed text of messages no template matched, with the sender's header. Nothing else. A sender the phone learned stays on the phone; the server learns a header only from such a request, and records it as unverified.
 
+## Data pack (target, D105, not built yet)
+
+Replaces the arrows "signed catalog snapshot, SMS templates" and "Header lists shipped in the app" above. Contract: [data-pack.md](../specs/data-pack.md).
+
+```mermaid
+flowchart LR
+    HAND["Edited by hand<br/>data/pack: merchant rules,<br/>merchant codes, scrub rules"]
+    HDR["Header list generator<br/>banks' senders, other businesses"]
+    SNAP["Catalog snapshot"]
+    TPL["Active and withdrawn<br/>templates"]
+    PACK["scraper pack<br/>check, hash, sign"]
+    PG[("Postgres<br/>packs, pack_parts")]
+    API["Go API<br/>/v1/pack/manifest<br/>/v1/pack/parts/{sha256}"]
+    REPO["data/pack in the repo<br/>unsigned bundle"]
+    subgraph PHONE["Phone"]
+        FLOOR["Bundled pack<br/>the floor"]
+        CUR["CurrentPack<br/>one version, all parts"]
+    end
+
+    HAND --> PACK
+    HDR --> PACK
+    SNAP --> PACK
+    TPL --> PACK
+    PACK --> PG --> API
+    API -- "daily: signature, version,<br/>then only changed parts" --> CUR
+    API -- "make pack-refresh,<br/>before a release" --> REPO
+    HAND --> REPO
+    HDR --> REPO
+    REPO -- "in the APK" --> FLOOR
+    FLOOR -- "until a newer pack<br/>is installed" --> CUR
+```
+
 ## Build and release
 
 ```mermaid

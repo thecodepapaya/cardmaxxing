@@ -746,6 +746,10 @@ expected bill can have a date; without it an expected bill shows no pay-by date,
 Under the last benefit, one quiet line when it applies: "Doesn't earn on: Fuel · Rent · Taxes" (bodySmall, muted, on the
 canvas, like the senders note), the categories the card earns nothing on (catalog-schema.md 4.2, "Not earned on"), A to Z.
 There is no line for a card with no benefits listed, and none on Home or Benefits.
+Target, not built yet (D106, D107): the line also has what the bank says for the whole card (`product.not_earned`), and is then there for a
+card with no benefits listed too, under "We don't have benefits for this card yet.". The merchant codes the bank names follow their category in brackets, and codes of no listed
+category come last by name: "Doesn't earn on: Rent (6513) · Parking (7523)" (data-pack.md section 9). Codes are plain text,
+never a chip or a link. At most five a category and five after the categories, then "and 3 more".
 
 "Who tells us about this card" (`SendersSection`, phone-data-model.md 8.7, "Own reports") follows recent activity, and only
 when some sender's messages are left out or more than one counts because the user said so. One row per sender, the counted

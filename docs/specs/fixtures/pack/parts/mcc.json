@@ -1,0 +1,44 @@
+{
+  "format": 1,
+  "codes": [
+    {
+      "code": "5411",
+      "name": "Supermarket",
+      "category": "groceries",
+      "main": true
+    },
+    {
+      "code": "5541",
+      "name": "Fuel station",
+      "category": "fuel",
+      "main": true
+    },
+    {
+      "code": "5814",
+      "name": "Fast food",
+      "category": "dining",
+      "main": false
+    },
+    {
+      "code": "6513",
+      "name": "Rent agent",
+      "category": "rent",
+      "main": true
+    },
+    {
+      "code": "8999",
+      "name": "Professional services",
+      "category": null,
+      "main": false
+    }
+  ],
+  "ranges": [
+    {
+      "from": "3000",
+      "to": "3299",
+      "name": "Airline",
+      "category": "travel",
+      "main": false
+    }
+  ]
+}

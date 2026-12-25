@@ -29,6 +29,9 @@ servers:
 tags:
   - name: health
   - name: catalog
+    description: Removed when the data pack is built (docs/specs/data-pack.md section 13).
+  - name: pack
+    description: Specified, not built yet (D105, docs/specs/data-pack.md section 6).
   - name: templates
   - name: privacy
 
@@ -233,6 +236,78 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /v1/pack/manifest:
+    get:
+      tags: [pack]
+      operationId: getPackManifest
+      summary: The signed manifest of the newest data pack.
+      description: |
+        Specified, not built yet. One JSON object holding the manifest as a
+        string and an Ed25519 signature over the SHA-256 of its bytes
+        (docs/specs/data-pack.md section 3). Served as stored. No app token,
+        not rate limited. An error answer is `Cache-Control: no-store`.
+      parameters:
+        - name: If-None-Match
+          in: header
+          required: false
+          schema: { type: string, example: '"1798234805"' }
+      responses:
+        '200':
+          description: The signed file.
+          headers:
+            ETag:
+              description: The pack version in quotes.
+              schema: { type: string, example: '"1798234805"' }
+            Cache-Control:
+              schema: { type: string, example: 'no-cache' }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignedPack'
+        '304':
+          description: The caller already has the newest pack.
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/pack/parts/{sha256}:
+    get:
+      tags: [pack]
+      operationId: getPackPart
+      summary: The exact bytes of one part of a stored pack.
+      description: |
+        Specified, not built yet. The caller checks size and SHA-256 against
+        the verified manifest before it reads the content. No app token, not
+        rate limited. An error answer is `Cache-Control: no-store`.
+      parameters:
+        - name: sha256
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      responses:
+        '200':
+          description: The part. JSON, except `sender_headers`, which is binary.
+          headers:
+            ETag:
+              description: The SHA-256 in quotes.
+              schema: { type: string }
+            Cache-Control:
+              schema: { type: string, example: 'public, max-age=31536000, immutable' }
+          content:
+            application/json:
+              schema: {}
+            application/octet-stream:
+              schema: {}
+        '304':
+          description: The caller already has this part.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /v1/templates:
     get:
       tags: [templates]
@@ -311,6 +386,12 @@ paths:
         comes from the header named by CLIENT_IP_HEADER (e.g.
         `CF-Connecting-IP`) or X-Forwarded-For, trusted only from a loopback
         or private peer (docs/specs/server-interfaces.md section 3.4).
+
+        Specified, not built yet (D107, docs/specs/data-pack.md section 8):
+        an optional body property `scrub_rules`, the SHA-256 (64 lower-case
+        hex digits) of the rule set the phone checked with, and 409 with code
+        `scrub_rules_outdated` when the text breaks a rule and that hash is
+        missing or not the server's: sync the pack, check again, send once more.
 
         Every response, whatever its status (401, 413 and 429 included),
         carries `Cache-Control: no-store`.
@@ -510,6 +591,10 @@ components:
           description: The snapshot's own `changelog` array, as stored.
           items:
             $ref: '../docs/specs/catalog.schema.json#/$defs/changelog_entry'
+
+    SignedPack:
+      description: The signed file of docs/specs/data-pack.md section 3. Specified, not built yet.
+      $ref: '../docs/specs/data-pack/manifest.schema.json#/$defs/signed_pack'
 
     Template:
       description: The template object of docs/specs/template-format.md section 2.

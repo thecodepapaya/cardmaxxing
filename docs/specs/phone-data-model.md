@@ -1858,6 +1858,8 @@ fun instrumentKindOf(fundingSource: FundingSource, fields: ParsedFields): Instru
 }
 ```
 
+> **Target, not built yet (D105, D106):** templates, bank senders, header classes, merchant rules, merchant codes, scrub rules and the catalog all come from one holder, `CurrentPack`. [data-pack.md](data-pack.md) section 8 owns storage, sync, what a changed part sets off, and the floor. It replaces `TemplateSync`, `SnapshotVerifier`'s envelope and the separate bundled files of 8.5.
+
 ### 8.1 Parse order
 
 `ParsePipeline` follows D19 and the diagram in system-design.md:
@@ -2231,6 +2233,8 @@ data class BenefitsFixture(
 The test is: `engine.evaluate(f.catalog, f.instruments, f.statementDays, f.events, f.asOf) == f.expected`.
 
 ## 10. Room entities
+
+> **Target (D105):** version 4 adds `packs` and `pack_parts` and drops `catalog_snapshots` ([data-pack.md](data-pack.md) section 8). No user data changes.
 
 Room 3 (`androidx.room3`, 3.0.3) with KSP, on SQLCipher for Android (`net.zetetic:sqlcipher-android` 4.22.0) through its `SQLCipherDriver` passed to `setDriver`, per D33. Room 3 has no SupportSQLite API, so the SQLCipher driver is the integration point. The passphrase is random, generated on first run, wrapped by an Android Keystore key, and Android auto-backup is off for the app (`android:allowBackup="false"`). If SQLCipher's Room 3 driver turns out unusable, fall back to Room 2.8.5 (`androidx.room`) with SQLCipher's `SupportOpenHelperFactory`; the entities stay the same apart from the import package.
 

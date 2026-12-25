@@ -9,6 +9,10 @@ One rule set answers "is this text really scrubbed?" for both ends of `POST /v1/
 
 The rules are data, not code: [scrub-check/scrub-check.json](scrub-check/scrub-check.json), structure in [scrub-check.schema.json](scrub-check.schema.json). Both sides load that one file and run a small generic interpreter over it. Neither side may add, drop or reorder a text rule in code. To change a rule, edit the JSON, add fixtures, and run both test suites.
 
+> **Target, not built yet (D105):** the file moves to `data/pack/scrub_rules.json` and is the `scrub_rules` part of the data pack, so the phone can get a newer one. The active pack's rules are then the ones that apply (D107); without valid rules nothing is sent. The server always applies its own embedded copy, and answers 409 `scrub_rules_outdated` when a text fails and the phone used other rules. [data-pack.md](data-pack.md) section 8.
+>
+> **Target, foreign amounts (D107):** `USD 25.00` and `$25` are treated like `Rs 25`. One more rule, `foreign_amount` (`reject_match`, `unscrubbed_text`): one of the scrubber's currency codes, after a non-letter, or `$`, `€`, `£` or `¥`, then an optional space, then a digit. Codes are written as letter classes like `currency_amount`, with `ſ` for s and the Kelvin sign `K` for k. Today the scrubber hides digits after a code but not after a symbol, and digits before a foreign code only when they have decimals. It must hide all of these first, so scrubber, rule, fixtures and the server's copy change in one commit. Digits *before* a code (`25 USD`) are the scrubber's job alone, as `25 INR` is.
+
 ## 1. How the file reaches each side
 
 | Side | How |

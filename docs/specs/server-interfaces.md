@@ -9,6 +9,8 @@ Binding contract for the Go API (`api/`), the Python scraper (`scraper/`), and t
 
 Where this file and one of those specs disagree about a shape they own, that spec wins. Where they disagree about a table, column, route or env var, this file wins.
 
+> **Target, specified and not built yet (D105, D106):** the data pack replaces the routes, signing and files marked "target" below, and adds stage `pack` and merchant codes. [data-pack.md](data-pack.md) owns all of it.
+
 ## 1. Product rules the server enforces
 
 1. The server stores no personal data. No accounts, no device ids. Request bodies, scrubbed text, client addresses and the app token are never logged.
@@ -17,7 +19,7 @@ Where this file and one of those specs disagree about a shape they own, that spe
 4. A fact publishes automatically only when it is tier 1, its citation is verified, and reconcile found no conflict. Everything else waits for review. That includes the facts that say an issuer or a card exists (`identity`, 4.4): they come from tier 2 listing pages, so the owner confirms them, in bulk, on `/discovered` (3.5).
 7. **Issuers are curated; cards never are (P37).** The issuer registry is a seed, checked against the regulator's published list. No card product, and no source for one, is typed by hand any more: the `discover` stage finds them on the issuers' own listing pages, and a card's existence is a cited fact like any other. The model never supplies an id, a URL or a network that is not on the page.
 8. **A sender nobody has verified may ask for a template (P38)**, under rule 2 unchanged. The server records the sender's public header and nothing about who asked. Such a sender is in no snapshot, and its templates reach other phones only after the owner activates them.
-9. **Snapshots stay readable by app v0.1.0 (P39)**: schema 1, no new property or enum value, no null network, no empty citation list (catalog-schema.md section 5).
+9. **Snapshots stay readable by app v0.1.0 (P39)**: schema 1, no new property or enum value, no null network, no empty citation list (catalog-schema.md section 5). Target: this rule moves to the parts of the data pack, with app 0.1.3 as the first protected release ([data-pack.md](data-pack.md) section 4). It holds on `/v1/catalog/*` until those routes go.
 5. Snapshots are signed by the scraper at build time. The API serves the stored bytes and signature envelope unchanged.
 6. No LLM is involved in anything the phone treats as a rule. The LLM fills facts (which must cite literal text) and writes SMS templates (which the phone tests locally).
 
@@ -38,6 +40,7 @@ Where this file and one of those specs disagree about a shape they own, that spe
 | `SNAPSHOT_PUBLIC_KEY` | api | yes | | Base64 of the raw 32-byte Ed25519 public key. The same key is built into the app |
 | `MIGRATIONS_DIR` | api | no | `db/migrations` | Directory of `NNNN_name.sql` files. The Docker image copies `db/migrations` to `/app/db/migrations` and sets this |
 | `SEEDS_DIR` | api | no | `db/seeds` | Directory of seed `.sql` files; may be absent |
+| `PACK_DIR` | scraper | no | `data/pack` | Target (D105). Directory with the committed parts of the data pack; extract reads `mcc.json` from it. The image copies `data/pack` and sets this |
 | `TEMPLATE_RATE_PER_MINUTE` | api | no | `6` | Per-client token bucket refill for generation |
 | `TEMPLATE_RATE_BURST` | api | no | `3` | Per-client bucket size |
 | `TEMPLATE_DAILY_CAP` | api | no | `200` | Model calls per India-time day, across all clients |
@@ -224,6 +227,8 @@ func Register(m platform.Muxes, d platform.Deps) error
 - Body of `/{version}` is `content` verbatim, `Content-Type: application/json`, envelope in `X-Catalog-*` headers, `ETag: "<sha256>"`.
 - Changelog: rows with `version > since` ascending, `changes` = the stored `changelog` array as is.
 
+**pack** (target, replaces `catalog` and `GET /v1/templates`) — `GET /v1/pack/manifest`, `GET /v1/pack/parts/{sha256}`: [data-pack.md](data-pack.md) section 6. Reads `packs` and `pack_parts` only.
+
 **templates** — `GET /v1/templates`, plus the Store used by `templating` and `review`:
 
 ```go
@@ -282,7 +287,7 @@ var ErrNotFound = errors.New("template not found")
 **templating** — `POST /v1/templates/generate`. Handler order:
 
 1. `NoStore` (every response, errors included, carries `Cache-Control: no-store` for the CDN) → `RequireAppToken` (401) → rate limit by `ClientKeyFunc(CLIENT_IP_HEADER)` (429 `rate_limited`, `Retry-After`) → `LimitBody(8 KiB)` (413) → decode JSON, unknown fields rejected (400).
-2. `sender_id` must match `^[A-Z0-9]{2,20}$`, hold at least one letter and no run of 7 or more digits (it would be, or contain, a phone number, which the server never stores), and must not be a `retired` or `promotional` row of `senders` (422 `unknown_sender` otherwise). It need not be in `senders` at all (P38): a bank nobody has listed gets a template like any other. Then the shared scrubbed-text check of [scrub-check.md](scrub-check.md) (`internal/scrubcheck`): rule `too_long` (over 2000 code points) → 422 `text_too_long`; any other rule (empty, digit run, non-canonical space, amount, e-mail or UPI id, link) → 422 `unscrubbed_text`.
+2. `sender_id` must match `^[A-Z0-9]{2,20}$`, hold at least one letter and no run of 7 or more digits (it would be, or contain, a phone number, which the server never stores), and must not be a `retired` or `promotional` row of `senders` (422 `unknown_sender` otherwise). It need not be in `senders` at all (P38): a bank nobody has listed gets a template like any other. Then the shared scrubbed-text check of [scrub-check.md](scrub-check.md) (`internal/scrubcheck`): rule `too_long` (over 2000 code points) → 422 `text_too_long`; any other rule (empty, digit run, non-canonical space, amount, e-mail or UPI id, link) → 422 `unscrubbed_text`. Target (D107): the body has an optional `scrub_rules` (64 lower-case hex digits, never stored or logged with the request), and a text that breaks any rule gets 409 `scrub_rules_outdated` instead when that is missing or not the SHA-256 of the embedded rule file (data-pack.md section 8). Step 6's prompt asks for `currency` whenever a currency other than INR stands beside the amount (template-format.md 7.1).
 3. Cache: if an earlier `succeeded` request has the same `sender_id` and `scrubbed_sha256` (sha256 of the UTF-8 text) and its template is not `withdrawn`, insert a request row with `served_from_cache = true`, `status = 'succeeded'`, and return that template with `cached: true`.
 4. Daily cap: count of rows today (Asia/Kolkata) with `served_from_cache = false` ≥ `TemplateDailyCap` → 429 `daily_cap_reached`.
 5. `Deps.LLM == nil` → 503 `llm_unavailable`.
@@ -402,7 +407,7 @@ What protects both:
 - Every response, errors and 401/429 included, carries `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'` (no script at all).
 - The `Authorization` header is never logged.
 
-**`GET /status`** answers 200 with `Cache-Control: no-store` whenever the database answers (500 `internal` otherwise); the verdict is in the body:
+**`GET /status`** answers 200 with `Cache-Control: no-store` whenever the database answers (500 `internal` otherwise); the verdict is in the body: Target: `"pack": {"version", "created_at"} | null` is added (data-pack.md section 6).
 
 ```json
 {"status": "ok|stale|failed|empty", "now": "RFC 3339",
@@ -569,8 +574,9 @@ Every stage takes an open connection and commits its own work in one transaction
 | lounges | `merge_lounges(conn, run: Run) -> LoungeMergeResult` | `change_ledger` (this night, or not yet in a snapshot), `extracted_facts` (published), `lounges`, `lounge_aliases`, `lounge_programmes`, `card_products`, owner decisions on `programme_lounges` / `card_programmes` | `lounges`, `lounge_aliases`, `programme_lounges`, `card_programmes`, `conflicts` |
 | snapshot | `build_snapshot(conn, run: Run, *, signing_key: Ed25519PrivateKey, now: datetime) -> SnapshotResult \| None` | `issuers`, `card_products`, `lounge_programmes`, `lounges`, `programme_lounges`, `card_programmes`, `lounge_aliases`, `seed_documents`, `senders`, `spend_categories`, `extracted_facts` (published), `sources`, `source_fetches`, `raw_documents` (`first_seen_at`), `change_ledger`, `catalog_snapshots` | `catalog_snapshots`, `change_ledger.snapshot_version` |
 | rollback (manual) | `rollback_snapshot(conn, *, to_version: int, reason: str, signing_key: Ed25519PrivateKey, now: datetime) -> int` | `catalog_snapshots` | `catalog_snapshots`, `change_ledger` (`snapshot_rollback`) |
+| pack (target) | `assemble_pack(conn, run: Run \| None, *, pack_dir: Path, signing_key: Ed25519PrivateKey, key_id: str, now: datetime) -> PackResult \| None` | `catalog_snapshots`, `sms_templates`, `pack_parts`, `packs`, the files of `PACK_DIR` | `pack_parts`, `packs`, `pack_contents` ([data-pack.md](data-pack.md) section 5) |
 
-`scraper run` = `start_run` → fetch → discover → extract → reconcile → publish → lounges → snapshot → `finish_run`. A stage that raises ends the run as `failed`, and later stages do not run. When discover or extract leaves work for a later run (a budget, the clock, failures), or fetch or discover finds the database at `DATABASE_MAX_MB`, the later stages do run and the run ends `partial`, with the reason in `pipeline_runs.error` and in `stats.<stage>.partial_reason`. A due source fetch leaves for another night because of its own budgets is not a partial run (`stats.fetch.budget_reached`). Exit codes: 0 succeeded, 1 failed, 2 bad configuration or usage, 3 partial. A systemd timer on the VM runs it nightly through `deploy/scripts/nightly.sh` (deploy owns the schedule). Other subcommands: `fetch`, `discover`, `extract`, `reconcile`, `publish`, `lounges`, `snapshot` (single stages against today's run), `rollback --to N --reason TEXT`, `requeue --source ID [--source ID ...] [--dry-run]` (4.4, extract; needs only `DATABASE_URL`), `keygen`.
+`scraper run` = `start_run` → fetch → discover → extract → reconcile → publish → lounges → snapshot → `finish_run`. A stage that raises ends the run as `failed`, and later stages do not run. When discover or extract leaves work for a later run (a budget, the clock, failures), or fetch or discover finds the database at `DATABASE_MAX_MB`, the later stages do run and the run ends `partial`, with the reason in `pipeline_runs.error` and in `stats.<stage>.partial_reason`. A due source fetch leaves for another night because of its own budgets is not a partial run (`stats.fetch.budget_reached`). Exit codes: 0 succeeded, 1 failed, 2 bad configuration or usage, 3 partial. A systemd timer on the VM runs it nightly through `deploy/scripts/nightly.sh` (deploy owns the schedule). Other subcommands: `fetch`, `discover`, `extract`, `reconcile`, `publish`, `lounges`, `snapshot` (single stages against today's run), `rollback --to N --reason TEXT`, `requeue --source ID [--source ID ...] [--dry-run]` (4.4, extract; needs only `DATABASE_URL`), `keygen`. Target: `pack` runs last, after snapshot; `snapshot` and `rollback` lose `signing_key`.
 
 **Time.** A run always gets to publish: of `RUN_TIME_LIMIT_S`, 30 minutes (a quarter, if that is less) are kept for the stages after extract and for the request or model call under way when a stage must stop. Of the rest, fetch starts nothing new after 45%, discover after 60% and extract after all of it, counted from the start of the run; time a stage does not use goes to the next. The last of the three in a command gets everything.
 
@@ -685,6 +691,7 @@ Entity ids for facts: `issuer` → `issuers.id`; `card_product` → `card_produc
 | `issuer` | `issuers.id` | `identity` | `{name}`. Written by discover only | a citation of the issuer, which is what puts an issuer with no product, and its senders, in the snapshot |
 | `card_product` | `card_products.id` | `fees` | `{joining_paise, annual_paise}` | `product.fees` (left out when no fact) |
 | `card_product` | `card_products.id` | `identity` | `{issuer_id, name, kind, network, product_url}`; `network` and `product_url` may be `null` while staged; `network_quote` and `network_url` are present when a page's line states the network. Written by discover only | a citation of the product: a card known by name only is in the snapshot on this citation alone. The product's fields come from its `card_products` row, not from this value |
+| `card_product` | `card_products.id` | `not_earned` (target, D107) | `{categories, mcc}`, optional `mcc_quote`: what the card as a whole earns nothing on | `product.not_earned` with its citations (left out when no fact). [data-pack.md](data-pack.md) section 9 |
 | `benefit_rule` | the rule `series` (catalog id, at most 60 characters, conventionally `<product_id>.<slug>`) | `rule` | a catalog `benefit_rule` object without `id`, `series`, `effective_from`, `effective_to` and `citations` (so it includes `product_id`) | one `benefit_rule` per published fact: `id` = `<series>.v<fact id>`, `series` = entity id, dates from the fact |
 | `lounge_listing` | as above | `listing` | `{name, location_code, terminal, kind, zone, city}`; `terminal` and `zone` may be `null` | `lounges` and `programme_lounges` through the lounges stage |
 | `card_programme` | as above | `rule_series` | string, a `benefit_rule` series of that product | `card_programmes` through the lounges stage |
@@ -763,9 +770,16 @@ Database rows to snapshot fields (the snapshot must pass catalog.schema.json and
 
 **rollback.** Reads version `to_version`, re-emits its data as version latest + 1 with `rollback_of = to_version` (header fields such as version and changelog rewritten per catalog-schema.md), signs, stores, and writes a `snapshot_rollback` ledger row stamped with the new version. The next nightly build only runs when new ledger rows exist, so the rollback holds until facts change; fix or reject the bad facts in review before then.
 
+**Merchant category codes (target, D106).** [data-pack.md](data-pack.md) section 9 is the contract; in short:
+
+- `benefit_rule.rule` gains optional `mcc_include`, `mcc_exclude` (codes or ranges, as printed) and `mcc_quote` `{page, quote}`.
+- **extract** keeps a code only as copied, and checks that it stands as four digits of its own in the cited quote or in `mcc_quote`. If not, the fact goes to review (`citation_not_found`). It then maps codes to categories through `PACK_DIR/mcc.json`, in code. A code the table lacks joins the fact's unmapped terms (`unknown_category: excluded "MCC 9999"`), so it goes to review as an unknown category does. It is never dropped and never guessed.
+- **reconcile** treats the three properties as wording: they alone never make two facts disagree.
+- **snapshot** writes the two lists only when non-empty, and `mcc_quote` as a second citation.
+
 ### 4.5 Who signs
 
-The scraper signs at build time with `SNAPSHOT_SIGNING_KEY`; only the scraper container receives that key. The API holds only `SNAPSHOT_PUBLIC_KEY` and `SNAPSHOT_KEY_ID`, verifies before serving, and serves `content` and the stored envelope byte for byte. The app verifies with the public key it ships for that `key_id`.
+The scraper signs at build time with `SNAPSHOT_SIGNING_KEY`; only the scraper container receives that key. The API holds only `SNAPSHOT_PUBLIC_KEY` and `SNAPSHOT_KEY_ID`, verifies before serving, and serves `content` and the stored envelope byte for byte. The app verifies with the public key it ships for that `key_id`. Target: it signs the manifest of a data pack and nothing else ([data-pack.md](data-pack.md) sections 3 and 5).
 
 ## 5. Table ownership summary
 
@@ -786,6 +800,7 @@ The scraper signs at build time with `SNAPSHOT_SIGNING_KEY`; only the scraper co
 | `lounges`, `lounge_aliases`, `programme_lounges`, `card_programmes` | lounges stage; seeds (seeded lounges, aliases and memberships); review adds manual aliases, sets owner decisions on rows with no fact, inserts owner-confirmed `card_programmes` rows and applies a fact accepted in an `owner_review_disagrees` conflict | snapshot, review |
 | `seed_documents` | seeds (`0210_lounge_seed_documents.sql`) | snapshot, review |
 | `catalog_snapshots` | snapshot, rollback (insert only; rows immutable) | api catalog, review |
+| `packs`, `pack_contents`, `pack_parts` (target, the next free migration) | pack | pack, api pack, api `/status` |
 | `sms_templates` | seeds (`origin = 'curated'`), api templating (insert), api review (status, senders) | api templates |
 | `template_generation_requests` | api templating | api templating, review |
 | `schema_migrations` | api platform migration runner | scraper `require_schema` |

@@ -12,6 +12,8 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 
 **App releases:** `v0.1.1` is published as a beta pre-release, built and published by `app-release.yml` (its publish step has now run for a real tag). `v0.1.2` (`versionCode` 3) is in final review.
 
+**Specified, not built (D105, D106):** the data pack, one signed set of everything the phone downloads, and merchant category codes: [docs/specs/data-pack.md](docs/specs/data-pack.md). Until it is built, the rest of this file describes the code as it is.
+
 **Last verified, 2026-12-25:**
 
 - App: 3,070 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 808 screenshots.
@@ -115,7 +117,7 @@ Gradle uses the tools installed on the machine (D89); the versions are an agent'
 
 Design and reasons are in [docs/notes/architecture.md](docs/notes/architecture.md); diagrams in [docs/notes/system-design.md](docs/notes/system-design.md).
 
-**Contracts come first.** [docs/specs/](docs/specs/) is binding: `server-interfaces.md`, `catalog-schema.md` and `catalog.schema.json`, `template-format.md` and `template.schema.json`, `scrub-check.md` and `scrub-check/scrub-check.json` (the scrubbed-text rules both the phone and the server load), `phone-data-model.md`, `ui-design.md`, plus `api/openapi.yaml`, `db/migrations/` and shared fixtures in `docs/specs/fixtures/`. Change the spec first, then the code; `tools/spec-check` fails on drift.
+**Contracts come first.** [docs/specs/](docs/specs/) is binding: `server-interfaces.md`, `catalog-schema.md` and `catalog.schema.json`, `template-format.md` and `template.schema.json`, `scrub-check.md` and `scrub-check/scrub-check.json` (the scrubbed-text rules both the phone and the server load), `phone-data-model.md`, `ui-design.md`, `data-pack.md` (target, D105), plus `api/openapi.yaml`, `db/migrations/` and shared fixtures in `docs/specs/fixtures/`. Change the spec first, then the code; `tools/spec-check` fails on drift.
 
 **Components.**
 
@@ -186,7 +188,8 @@ The Android app is called CardMaxxing (package `dev.thecodepapaya.cardmaxxing`),
 - **An unknown sender is judged in memory.** A message that fails admission is never stored, a personal number's message is never read, and a learned sender stays on the phone.
 - **Money on a card comes from its own bank's senders,** never by message volume or a stated limit.
 - **The server never mints a card from a model's words.** Ids come from code, names and links from the bank's own page, and nothing discovered reaches phones before the owner confirms it.
-- **Snapshots stay readable by the released app** (schema 1, no new property or enum value, P39).
+- **Snapshots stay readable by the released app** (schema 1, no new property or enum value, P39). Once the data pack is built this becomes: **a released pack format never changes**; app 0.1.3 is the first protected one (nothing is frozen until a commit just before its tag), and a new shape is a new format beside the old (data-pack.md section 4).
+- **Scrub rules never fail open** (target, D105): no valid rules, no sending, and a pack with invalid rules is refused whole. The newest valid pack's rules are the ones that apply, looser or stricter (D107).
 - **No personal data in the repo.** Test fixtures use anonymised SMS.
 
 ## Notes

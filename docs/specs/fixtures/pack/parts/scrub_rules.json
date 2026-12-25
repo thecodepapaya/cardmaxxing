@@ -1,0 +1,63 @@
+{
+  "format_version": 1,
+  "description": "Is this text really scrubbed? The one rule set behind the phone's last check before upload (app net/ScrubbedPayloadGuard) and the server's check on POST /v1/templates/generate (api internal/scrubcheck). Semantics: docs/specs/scrub-check.md. Both sides load this file; neither may add, drop or reorder a rule in code.",
+  "pattern_input": ["fold_decimal_digits", "pad_with_spaces"],
+  "rules": [
+    {
+      "id": "empty",
+      "kind": "require_match",
+      "pattern": "[^ ]",
+      "reason": "text_empty",
+      "message": "text is empty"
+    },
+    {
+      "id": "too_long",
+      "kind": "max_code_points",
+      "max": 2000,
+      "reason": "text_too_long",
+      "message": "text is longer than 2000 code points"
+    },
+    {
+      "id": "digit_run",
+      "kind": "reject_match",
+      "pattern": "[0-9]{4}",
+      "reason": "unscrubbed_text",
+      "message": "text contains a run of 4 or more digits"
+    },
+    {
+      "id": "non_canonical_space",
+      "kind": "forbid_code_points",
+      "code_points": ["U+0009-U+000D", "U+001C-U+001F", "U+0085", "U+00A0", "U+1680", "U+2000-U+200A", "U+2028-U+2029", "U+202F", "U+205F", "U+3000"],
+      "reason": "not_canonical",
+      "message": "text contains a line break or a space other than U+0020"
+    },
+    {
+      "id": "currency_amount",
+      "kind": "reject_match",
+      "pattern": "(?:[^A-Za-z_](?:[Rr][Ssſ]\\.?|[Iiİı][Nn][Rr])|₹) ?[0-9]",
+      "reason": "unscrubbed_text",
+      "message": "text contains an unscrubbed amount"
+    },
+    {
+      "id": "at_address",
+      "kind": "reject_match",
+      "pattern": "[A-Za-z0-9._\\-]@[A-Za-z]",
+      "reason": "unscrubbed_text",
+      "message": "text contains an e-mail address or UPI id"
+    },
+    {
+      "id": "link",
+      "kind": "reject_match",
+      "pattern": "[^A-Za-z_](?:[Hh][Tt][Tt][Pp][Ssſ]?://|[Ww][Ww][Ww]\\.)",
+      "reason": "unscrubbed_text",
+      "message": "text contains a link"
+    },
+    {
+      "id": "link_domain_path",
+      "kind": "reject_match",
+      "pattern": "[A-Za-z0-9]\\.[A-Za-z]{2,}/",
+      "reason": "unscrubbed_text",
+      "message": "text contains a link"
+    }
+  ]
+}

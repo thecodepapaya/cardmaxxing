@@ -106,6 +106,14 @@ The UI follows `docs/specs/ui-design.md` and was rewritten against it on 2026-12
 - The public keys are built into the app (Gradle property `ccCatalogKeys`). Debug builds talking to the local dev stack use the published test key; a release build fails without a real key and refuses the test key. Two keys can ship at once while the signing key rotates.
 - Snapshot and template JSON is decoded strictly: unknown keys and wrongly typed values are errors. The API envelopes around them are decoded leniently.
 
+### Data pack (D105, D106; specified, not built yet)
+
+- Everything the phone downloads for all users becomes one versioned set: a signed manifest that names seven parts by hash (banks' senders, non-financial headers, merchant rules, merchant codes, scrub rules, templates, catalog). Contract: [data-pack.md](../specs/data-pack.md).
+- The app ships a pack, so a fresh install works offline from the first minute. A newer signed one replaces it whole, daily.
+- The scraper assembles and signs it as its last stage; the API only serves it. Unchanged parts are not downloaded again.
+- It replaces the catalog and template downloads described here, and the separate bundled files. One path to verify, one to store, one version to report.
+- Merchant codes named in card terms are kept with their citation and mapped to our spend categories on the server. The phone still decides by category, because an SMS carries no code.
+
 ### Merchants and spend categories
 
 SMS carries no merchant category code, so `app/core-merchant` normalises merchant text to a key and assigns a spend category from the installed catalog's categories (proposal P1). The categories are a closed, seeded list of 25 keys (catalog-schema.md, Spend category; D85 added `telecom`, `healthcare`, `transport`, `apparel`, `electronics`, `gift_cards`, `gaming`, `donations` and `investments`, with `telecom` carved out of `utilities`; D86 added `tax`, carved out of `government`, and `tolls`, carved out of `transport`). Issuers' documents are the authority for categories (D86): a rule lists a category only where its cited source names or defines it (its wording or MCC list), and a term the scraper finds with no key is held for owner review as a `needs_review` conflict (detail `unknown_category: ...`) rather than dropped. Until a catalog is installed every merchant is uncategorised. A user's correction is stored on the phone (`category_overrides`, Room database version 2) and re-categorises that merchant's stored SMS-derived spends and refunds in the same transaction; manual entries are left alone.

@@ -311,6 +311,8 @@ For both, digit isolation applies to the whole of `raw`: the derived value is al
 
 **text.** Remove leading and trailing U+0020. If nothing is left, the field is absent. Otherwise it must be at most 120 code points. Output: string.
 
+> **Target, foreign currency (D107).** What exists: every event type with an amount has the optional field `currency`, captured from the SMS, any three-letter code; `amount` is in hundredths of that unit. `currency` speaks of `amount` alone; balances and limits are in INR. What is added: (1) `$` and `us$` give `USD`, `€` gives `EUR`, `£` gives `GBP`; `¥` stays an error, because it is two currencies. (2) Rule T10 also fails a template whose `amount` stands beside a foreign mark in `scrubbed_sample` (a code of the scrubber's list or one of those symbols, before or after `{AMT}`) unless `currency` captures that mark. Without it a dollar purchase would count as rupees, since an absent currency means INR. (3) No schema change: `currency` is in [template.schema.json](template.schema.json). An amount with three decimals (KWD, BHD, OMR) still does not convert, and the message goes to review.
+
 **currency.** If `raw`, with ASCII letters lower-cased, is `rs`, `rs.`, `inr` or `₹`, output `"INR"`. Otherwise `raw` must match `^[A-Za-z]{3}$`; output it in upper case.
 
 **date.** Parse `raw` with the field's `format` (section 7.2). Output: string `YYYY-MM-DD`.
@@ -503,6 +505,8 @@ The phone keeps, for each template `id`, local state the server never sees:
 **Nothing is deleted.** A newer template never replaces an older one; both stay and are ordered by section 8.2. The phone keeps retired templates for re-parsing. The server keeps every template forever; withdrawal is a status, not a deletion.
 
 ## 11. Versioning and delta sync
+
+> **Target (D105):** the delta feed goes. All active templates and the ids of withdrawn ones are the `templates` part of the data pack; how a phone applies them is in [data-pack.md](data-pack.md) section 8. The record's `version`, its immutable properties and the direct answer of D55 stay.
 
 - `version` is a server-assigned integer from one global, strictly increasing sequence shared by all template records. Each insert of a template, and each change to a mutable property (`senders`, `priority`, `status`, `description`), gives the record the next value. Immutable properties never change after insert.
 - The **template dataset version** is the largest `version` the server has published. It is separate from the card-rules snapshot version (D52).

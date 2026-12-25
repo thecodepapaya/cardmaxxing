@@ -1,0 +1,46 @@
+{
+  "format": 1,
+  "gateway_prefixes": [
+    "razorpay"
+  ],
+  "gateway_words": [
+    "razorpay"
+  ],
+  "leading_noise": [
+    "pos"
+  ],
+  "legal_suffixes": [
+    "pvt ltd"
+  ],
+  "places": [
+    "mumbai"
+  ],
+  "canonical": {
+    "acme stores": [
+      "acme mart"
+    ]
+  },
+  "merchants": [
+    {
+      "category": "groceries",
+      "names": [
+        "acme stores",
+        "acme mart"
+      ]
+    },
+    {
+      "category": null,
+      "names": [
+        "paytm"
+      ]
+    }
+  ],
+  "keywords": [
+    {
+      "category": "dining",
+      "terms": [
+        "restaurant"
+      ]
+    }
+  ]
+}
