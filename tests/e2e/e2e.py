@@ -127,7 +127,7 @@ LOUNGE_RULE = {
     "delivery": "swipe", "reward_description": None,
 }
 REVIEW_PATHS = ["/", "/conflicts", "/ledger", "/runs", "/signals", "/snapshots",
-                "/templates?status=candidate", "/seeded", "/discovered", "/senders"]
+                "/templates?status=candidate", "/seeded", "/discovered", "/senders", "/banks"]
 # A retired header (fixtures/e2e_seed.sql): no template request for it is accepted.
 RETIRED_SENDER_ID = "E2ERTD"
 # The bank nobody typed a card for (fixtures/e2e_discovery_seed.sql, make_docs.py).

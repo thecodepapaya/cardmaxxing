@@ -9,10 +9,12 @@
 // /discovered (discovered.go), which also only records decisions for publish;
 // its edits of a card row write owner_review ledger rows too. Senders that
 // template generation recorded are assigned or retired on /senders (senders.go).
+// /banks (banks.go) only reads: every bank with its pages, cards and senders.
 package review
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -139,6 +141,10 @@ func newServer(base string, d platform.Deps) (*server, error) {
 		"msg":     messageText,
 		"network": networkLabel,
 		"base":    func() string { return base },
+		"title":   func(nav string) string { return pageTitles[nav] },
+		"long":    func(s string) bool { return len([]rune(s)) > 140 },
+		"short":   shortURL,
+		"words":   func(s string) string { return strings.ReplaceAll(s, "_", " ") },
 	}
 	s.tmpl, err = template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html")
 	if err != nil {
@@ -150,6 +156,7 @@ func newServer(base string, d platform.Deps) (*server, error) {
 // routes registers every route on mux, without base.
 func (s *server) routes(mux *http.ServeMux) {
 	mux.Handle("GET /{$}", s.page(s.index))
+	mux.Handle("GET /banks", s.page(s.banks))
 	mux.Handle("GET /conflicts", s.page(s.conflicts))
 	mux.Handle("GET /conflicts/{id}", s.page(s.conflict))
 	mux.Handle("POST /conflicts/{id}/resolve", s.post(s.resolveConflict))
@@ -164,8 +171,8 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.Handle("POST /seeded/card-programmes", s.post(s.setCardProgramme))
 	mux.Handle("POST /seeded/card-programmes/{id}/{action}", s.post(s.cardRowAction))
 	mux.Handle("GET /discovered", s.page(s.discovered))
-	mux.Handle("POST /discovered/issuers/{id}/{action}", s.post(s.discoveredIssuerAction))
-	mux.Handle("POST /discovered/products/{id}/{action}", s.post(s.discoveredProductAction))
+	mux.Handle("POST /discovered/issuers/{id}/{action}", s.post(keepPlace("", s.discoveredIssuerAction)))
+	mux.Handle("POST /discovered/products/{id}/{action}", s.post(keepPlace("c-", s.discoveredProductAction)))
 	mux.Handle("GET /senders", s.page(s.senders))
 	mux.Handle("POST /senders/{id}/assign", s.post(s.assignSender))
 	mux.Handle("POST /senders/retire", s.post(s.retireSenders))
@@ -196,6 +203,33 @@ func conflictErr(format string, a ...any) error {
 
 type pageFunc func(r *http.Request) (name string, data any, err error)
 
+// pageTitles are the browser tab titles, by navigation entry.
+var pageTitles = map[string]string{
+	"home": "Overview", "banks": "Banks", "discovered": "Cards", "senders": "Senders", "seeded": "Lounges",
+	"conflicts": "Conflicts", "templates": "Templates", "ledger": "Changes", "runs": "Nightly runs",
+	"signals": "Community", "snapshots": "Snapshots",
+}
+
+// waitingCounts are what waits for the owner; the navigation shows them on every page.
+type waitingCounts struct{ Discovered, Senders, Seeded, Conflicts, Templates int }
+
+func (s *server) waiting(ctx context.Context) (c waitingCounts, err error) {
+	if err = s.db.QueryRow(ctx, `
+SELECT (SELECT count(*) FROM conflicts c JOIN extracted_facts f ON f.id = c.fact_id
+        WHERE c.status = 'open' AND NOT `+discoveryConflictSQL+`),
+       (SELECT count(*) FROM sms_templates WHERE status = 'candidate')`).Scan(&c.Conflicts, &c.Templates); err != nil {
+		return c, err
+	}
+	if c.Seeded, err = countUnreviewedSeeded(ctx, s.db); err != nil {
+		return c, err
+	}
+	if c.Discovered, err = countDiscoveredWaiting(ctx, s.db); err != nil {
+		return c, err
+	}
+	c.Senders, err = countUnverifiedSenders(ctx, s.db)
+	return c, err
+}
+
 // page renders a GET page.
 func (s *server) page(f pageFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -207,6 +241,12 @@ func (s *server) page(f pageFunc) http.Handler {
 		if err != nil {
 			s.fail(w, r, err)
 			return
+		}
+		if m, ok := data.(map[string]any); ok {
+			if m["Counts"], err = s.waiting(r.Context()); err != nil {
+				s.fail(w, r, err)
+				return
+			}
 		}
 		s.render(w, r, http.StatusOK, name, data)
 	})
@@ -359,6 +399,15 @@ func pathID(r *http.Request) (int64, error) {
 func compactJSON(raw []byte) string {
 	var b bytes.Buffer
 	if err := json.Compact(&b, raw); err != nil {
+		return string(raw)
+	}
+	return b.String()
+}
+
+// indentJSON renders a jsonb value over several lines.
+func indentJSON(raw []byte) string {
+	var b bytes.Buffer
+	if err := json.Indent(&b, raw, "", "  "); err != nil {
 		return string(raw)
 	}
 	return b.String()

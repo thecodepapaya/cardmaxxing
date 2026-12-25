@@ -40,8 +40,9 @@ type registrySender struct {
 }
 
 type issuerSenders struct {
-	Issuer  string
-	Senders []registrySender
+	ID, Issuer string
+	Open       bool
+	Senders    []registrySender
 }
 
 func (s *server) senders(r *http.Request) (string, any, error) {
@@ -95,12 +96,12 @@ WHERE s.status IN ('active', 'retired') ORDER BY i.name NULLS LAST, s.id`)
 			retired = append(retired, x)
 			continue
 		}
-		name := ""
+		name, issuer := "", ""
 		if x.Issuer != nil {
-			name = *x.Issuer
+			name, issuer = *x.Issuer, *x.IssuerID
 		}
 		if n := len(active); n == 0 || active[n-1].Issuer != name {
-			active = append(active, &issuerSenders{Issuer: name})
+			active = append(active, &issuerSenders{ID: issuer, Issuer: name, Open: issuer != "" && issuer == r.URL.Query().Get("open")})
 		}
 		g := active[len(active)-1]
 		g.Senders = append(g.Senders, x)

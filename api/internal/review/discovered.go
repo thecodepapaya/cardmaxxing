@@ -75,15 +75,37 @@ func (f *cardFlags) add(conflictID int64, detail string) {
 	}
 }
 
+// The filters of the page (?show=): which waiting cards to list.
+const (
+	showReady   = "ready"   // nothing is missing: can be confirmed as it is
+	showNetwork = "network" // needs its network first
+	showCheck   = "check"   // a possible duplicate, off its listing page, or with no reading
+)
+
+// Needs is the filter a card that waits for a decision belongs to, "" for any other.
+func (c *discCard) Needs() string {
+	switch {
+	case !c.NeedsOwner():
+		return ""
+	case len(c.Flags.DupConflicts) > 0 || len(c.Flags.NotListedConflicts) > 0:
+		return showCheck
+	case c.Network == nil:
+		return showNetwork
+	case c.State == "waiting":
+		return showReady
+	}
+	return showCheck
+}
+
 // blockReason says why a card cannot be confirmed in bulk, or "" when it can.
 func blockReason(network *string, f cardFlags) string {
 	switch {
-	case network == nil:
-		return "network unknown: set it first"
 	case len(f.DupConflicts) > 0:
 		return "possible duplicate of " + f.DupOf + ": decide that first"
 	case len(f.NotListedConflicts) > 0:
 		return "no longer on the listing page: decide that first"
+	case network == nil:
+		return "network unknown: set it first"
 	}
 	return ""
 }
@@ -150,6 +172,9 @@ type discCard struct {
 	Flags   cardFlags
 	DupName string
 	Blocked string
+	// Before are the ids of cards that stood before this one and are not shown:
+	// their anchors, so a decided card leaves the page where it was.
+	Before []string
 }
 
 // NetworkFrom says where the card's network comes from: "owner" (set on this
@@ -192,6 +217,9 @@ type discIssuer struct {
 	// ConfirmFacts are the facts the bulk button confirms, exactly as shown.
 	ConfirmFacts []int64
 	Open         bool
+	After        []string // as Before, after the last card
+	Next         string   // the id of the next bank on the page
+	Above        []string // anchors of the banks before this one that are not shown, and of their cards
 }
 
 // NeedsOwner reports whether anything of the issuer waits for a decision.
@@ -200,7 +228,10 @@ func (i *discIssuer) NeedsOwner() bool { return i.State == "waiting" || i.Waitin
 func (s *server) discovered(r *http.Request) (string, any, error) {
 	ctx := r.Context()
 	q := r.URL.Query()
-	open := q.Get("open")
+	open, show := q.Get("open"), q.Get("show")
+	if show != "" && !slices.Contains([]string{showReady, showNetwork, showCheck}, show) {
+		return "", nil, badRequest("show must be ready, network or check")
+	}
 
 	rows, err := s.db.Query(ctx, `
 SELECT p.id, p.issuer_id, p.name, p.short_name, p.card_kind, p.network, p.co_brand, p.lifecycle, p.status, p.product_url,
@@ -350,7 +381,7 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 			i.identityState = *st
 			i.ConfirmFacts = slices.Clone(st.Facts)
 		}
-		i.Open = i.ID == open
+		i.Open = i.ID == open || show == showNetwork || show == showCheck
 		issuers[i.ID] = &i
 		issuerOrder = append(issuerOrder, &i)
 	}
@@ -358,6 +389,7 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 	if err := rows.Err(); err != nil {
 		return "", nil, err
 	}
+	need := map[string]int{}
 	for _, id := range cardOrder {
 		c := cards[id]
 		i := issuers[cardIssuer[id]]
@@ -382,29 +414,60 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 		case c.State == "approved" || c.State == "published":
 			i.Confirmed++
 		}
-		if c.Shown() {
+		need[c.Needs()]++
+		switch {
+		case c.Shown() && (show == "" || c.Needs() == show):
+			c.Before, i.After = i.After, nil
 			i.Cards = append(i.Cards, c)
+		case i.Open:
+			i.After = append(i.After, c.ID)
 		}
 	}
 	total := 0
+	var gone []string // anchors of what is not shown, for the next bank that is
 	for _, i := range issuerOrder {
-		i.Cards = groupVariants([]string{i.Name, i.ShortName}, i.Cards, listed[i.ID])
 		if i.NeedsOwner() {
-			waiting = append(waiting, i)
 			total += i.Waiting
 			if i.State == "waiting" {
 				total++
 			}
+		}
+		if !i.NeedsOwner() || (show != "" && len(i.Cards) == 0) {
+			gone = append(gone, "i-"+i.ID)
+			if i.Open {
+				for _, c := range i.Cards {
+					gone = append(gone, "c-"+c.ID)
+				}
+				for _, id := range i.After {
+					gone = append(gone, "c-"+id)
+				}
+			}
+		}
+		if show != "" && len(i.Cards) == 0 {
+			continue
+		}
+		i.Cards = groupVariants([]string{i.Name, i.ShortName}, i.Cards, listed[i.ID])
+		if i.NeedsOwner() {
+			i.Above, gone = gone, nil
+			waiting = append(waiting, i)
 		} else {
 			settled = append(settled, i)
 		}
 	}
+	for n := range len(waiting) - 1 {
+		waiting[n].Next = waiting[n+1].ID
+	}
+	msg := q.Get("msg")
+	bulk := msg == "bulk_discovered"
+	if bulk {
+		msg = "" // the page says how many
+	}
 	confirmed, _ := strconv.Atoi(q.Get("confirmed"))
 	skipped, _ := strconv.Atoi(q.Get("skipped"))
 	return "discovered", map[string]any{
-		"Nav": "discovered", "Msg": q.Get("msg"), "Issuers": waiting, "Settled": settled, "Waiting": total,
+		"Nav": "discovered", "Msg": msg, "Issuers": waiting, "Settled": settled, "Waiting": total,
 		"Networks": cardNetworks, "BulkConfirmed": confirmed, "BulkSkipped": skipped,
-		"Bulk": q.Get("msg") == "bulk_discovered",
+		"Bulk": bulk, "Show": show, "Need": need, "Below": gone,
 	}, nil
 }
 
@@ -439,6 +502,31 @@ func discoveredRedirect(msg, issuer string, extra ...string) string {
 		frag = "#i-" + issuer
 	}
 	return "/discovered?" + v.Encode() + frag
+}
+
+// keepPlace sends the owner back to where a form on /discovered was: with the
+// filter the form's address carried, and, when anchor is set, to the row of the
+// {id} it was about instead of the top of its bank.
+func keepPlace(anchor string, f postFunc) postFunc {
+	return func(r *http.Request) (string, error) {
+		to, err := f(r)
+		if err != nil {
+			return "", err
+		}
+		u, err := url.Parse(to)
+		if err != nil {
+			return "", err
+		}
+		if show := r.URL.Query().Get("show"); show == showReady || show == showNetwork || show == showCheck {
+			q := u.Query()
+			q.Set("show", show)
+			u.RawQuery = q.Encode()
+		}
+		if anchor != "" {
+			u.Fragment = anchor + r.PathValue("id")
+		}
+		return u.String(), nil
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1069,13 +1157,11 @@ func (s *server) notListedCard(ctx context.Context, tx pgx.Tx, r *http.Request, 
 	return "disc_discontinued", nil
 }
 
-// countDiscoveredWaiting is the overview count "cards and banks waiting": the
-// banks and cards with an identity fact nobody decided, the candidates with no
-// confirmed fact, and the listed cards a listing page no longer shows.
-func countDiscoveredWaiting(ctx context.Context, q querier) (int, error) {
-	var n int
-	err := q.QueryRow(ctx, `
-SELECT count(*) FROM (
+// discoveredWaitingSQL selects (entity_type, entity_id) of what waits on
+// /discovered: the banks and cards with an identity fact nobody decided, the
+// candidates with no confirmed fact, and the listed cards a listing page no
+// longer shows.
+const discoveredWaitingSQL = `
     SELECT f.entity_type, f.entity_id FROM extracted_facts f
     WHERE f.field = 'identity' AND f.entity_type IN ('issuer', 'card_product')
       AND f.status IN ('staging', 'conflict') AND f.review_decision IS NULL
@@ -1091,6 +1177,11 @@ SELECT count(*) FROM (
     SELECT 'card_product', p.id FROM conflicts c JOIN extracted_facts f ON f.id = c.fact_id
     JOIN card_products p ON p.id = f.entity_id
     WHERE c.status = 'open' AND f.entity_type = 'card_product' AND p.lifecycle <> 'rejected'
-      AND coalesce(c.detail, '') LIKE 'not_listed%') waiting`).Scan(&n)
+      AND coalesce(c.detail, '') LIKE 'not_listed%'`
+
+// countDiscoveredWaiting is the count "cards and banks waiting".
+func countDiscoveredWaiting(ctx context.Context, q querier) (int, error) {
+	var n int
+	err := q.QueryRow(ctx, `SELECT count(*) FROM (`+discoveredWaitingSQL+`) waiting`).Scan(&n)
 	return n, err
 }

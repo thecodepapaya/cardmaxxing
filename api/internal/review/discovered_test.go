@@ -84,26 +84,26 @@ func TestDiscoveredPageListsIssuersCardsAndFlags(t *testing.T) {
 	}
 	contains(t, r, "Found on banks' sites", "<b>5</b> cards and banks wait", "Northwind Bank",
 		`<details id="i-northwind" open`, "Welcome to Northwind Bank", "https://example.test/product",
-		"Northwind Gold", "https://northwind.example/cards/gold", "not stated", "network_unknown",
-		"possible_duplicate_product", "Resembles Northwind Classic <code>nw-classic</code>",
-		"not_listed", "The listing page no longer shows this card",
-		"Cannot confirm yet: network unknown", "Cannot confirm yet: possible duplicate of nw-classic",
-		"Confirm the bank and 1 cards", "4 waiting, 0 confirmed, 0 rejected",
+		"Northwind Gold", "https://northwind.example/cards/gold", "not stated", "Needs a network (1)",
+		"possible duplicate", "Resembles Northwind Classic <code>nw-classic</code>",
+		"gone from the page", "The listing page no longer shows this card",
+		"Cannot confirm yet: network unknown", "<code>nw-classic</code>. Say whether it is the same card first.",
+		"Confirm the bank and 1 card<", "4 waiting, 0 confirmed, 0 rejected",
 		"Nothing waiting: Tidewater Bank (1 confirmed, 0 rejected)")
 	if strings.Contains(r.Body, "<i>Visa</i>") {
 		t.Error("quote was not HTML-escaped")
 	}
-	if strings.Contains(r.Body, `id="i-tidewater"`) {
+	if strings.Contains(r.Body, `<details id="i-tidewater"`) {
 		t.Error("an issuer with nothing waiting was not folded into one line")
 	}
 
 	// Identity facts and the flags of discovered cards stay off /conflicts and its count.
 	idx := e.get("/")
-	contains(t, idx, `<a href="/conflicts">0</a>`, `<a href="/discovered">5</a>`, "Cards and banks waiting")
+	contains(t, idx, `href="/conflicts"><b>0</b>`, `href="/discovered"><b>5</b>`, "Cards and banks waiting")
 	contains(t, e.get("/conflicts"), "No open conflicts.")
 	e.addConflict(e.addFact(2, "card_product", "example-gold", "fees", `{"joining_paise":0,"annual_paise":1}`, "conflict", "Fee"), nil, "needs_review")
 	e.exec(`UPDATE conflicts SET detail = NULL WHERE detail = 'values differ'`)
-	contains(t, e.get("/"), `<a href="/conflicts">1</a>`)
+	contains(t, e.get("/"), `href="/conflicts"><b>1</b>`)
 	list := e.get("/conflicts")
 	if strings.Contains(list.Body, "Northwind") || !strings.Contains(list.Body, "example-gold") {
 		t.Errorf("/conflicts lists the wrong rows\n%s", list.Body)
@@ -122,7 +122,7 @@ func TestIdentityConflictIsNotResolvedOnConflicts(t *testing.T) {
 		t.Error("the refused request changed state")
 	}
 	d := e.get(fmt.Sprintf("/conflicts/%d", id))
-	contains(t, d, `decided on <a href="/discovered">Discovered</a>`)
+	contains(t, d, `decided on <a href="/discovered">Cards</a>`)
 	if strings.Contains(d.Body, "Approve new fact") {
 		t.Error("the detail page offers to approve an identity fact")
 	}
@@ -145,7 +145,7 @@ func TestDiscoveredConfirmAndRejectCard(t *testing.T) {
 	if r := e.post("/discovered/products/nw-gold/confirm", nil); r.Code != 303 || !strings.Contains(r.Loc, "msg=unchanged") {
 		t.Errorf("confirm twice: %d %s", r.Code, r.Loc)
 	}
-	contains(t, e.get("/discovered?open=northwind"), "confirmed, published by the next nightly run")
+	contains(t, e.get("/discovered?open=northwind"), "published by the next nightly run")
 
 	for product, why := range map[string]string{"nw-plain": "no network", "nw-classic-plus": "open duplicate flag", "nw-classic": "no staged fact"} {
 		if r := e.post("/discovered/products/"+product+"/confirm", nil); r.Code != 409 {
@@ -312,7 +312,7 @@ func TestDiscoveredConfirmAllSkipsAndSaysWhy(t *testing.T) {
 	}
 	page := e.get(strings.SplitN(r.Loc, "#", 2)[0])
 	contains(t, page, "1 confirmed, 3 skipped", "Cannot confirm yet: network unknown: set it first",
-		"Cannot confirm yet: possible duplicate of nw-classic: decide that first", "Northwind Plain", "Northwind Classic Plus")
+		"<code>nw-classic</code>. Say whether it is the same card first.", "Northwind Plain", "Northwind Classic Plus")
 	// The same form again: everything it names is decided, the rest is skipped.
 	if r := e.post("/discovered/issuers/northwind/confirm-all", form); r.Code != 303 || !strings.Contains(r.Loc, "confirmed=0") || !strings.Contains(r.Loc, "skipped=3") {
 		t.Errorf("second confirm-all: %d %s", r.Code, r.Loc)
@@ -480,7 +480,7 @@ func TestSendersPageAssignRetire(t *testing.T) {
 	if strings.Index(r.Body, "<code>NWBANK</code>") > strings.Index(r.Body, "<code>ZZTEST</code>") {
 		t.Error("the sender with template requests is not listed first")
 	}
-	contains(t, e.get("/"), `<a href="/senders">2</a>`, "Unverified senders")
+	contains(t, e.get("/"), `href="/senders"><b>2</b>`, "Unverified senders")
 
 	assign := func(id string, form url.Values) resp { return e.post("/senders/"+id+"/assign", form) }
 	if r := assign("NWBANK", url.Values{"issuer_id": {"no-such-bank"}}); r.Code != 400 {
@@ -719,4 +719,57 @@ func TestDiscoveredAndSendersRoutesAreProtected(t *testing.T) {
 	if rec.Code != 200 {
 		t.Errorf("GET /discovered with the password: %d", rec.Code)
 	}
+}
+
+// The filters list only the cards they name, and a form sent from a filtered
+// page returns to it, at the card it was about.
+func TestDiscoveredFilterAndReturn(t *testing.T) {
+	e := newEnv(t)
+	e.seedDiscovered()
+	for show, want := range map[string]string{"ready": "nw-gold", "network": "nw-plain", "check": "nw-classic nw-classic-plus"} {
+		var got []string
+		for _, m := range regexp.MustCompile(`<tr id="c-([a-z-]+)"`).FindAllStringSubmatch(e.get("/discovered?show="+show).Body, -1) {
+			got = append(got, m[1])
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("show=%s lists %v, want %s", show, got, want)
+		}
+	}
+	contains(t, e.get("/discovered?show=network"), "<b>5</b> cards and banks wait",
+		`action="/discovered/products/nw-plain/confirm?show=network"`)
+	if r := e.get("/discovered?show=x"); r.Code != 400 {
+		t.Errorf("unknown filter: %d", r.Code)
+	}
+	r := e.post("/discovered/products/nw-plain/confirm?show=network", url.Values{"network": {"rupay"}})
+	if r.Loc != "/discovered?msg=disc_confirmed&open=northwind&show=network#c-nw-plain" {
+		t.Errorf("returned to %s", r.Loc)
+	}
+	// A value that is no filter is not copied into the address.
+	if r := e.post("/discovered/products/nw-gold/reject?show=//evil.example", nil); r.Loc != "/discovered?msg=disc_rejected&open=northwind#c-nw-gold" {
+		t.Errorf("returned to %s", r.Loc)
+	}
+	// The rejected card is gone from the list; its anchor stays where it was.
+	contains(t, e.get("/discovered?open=northwind"), `<span class="at" id="c-nw-gold"></span>`)
+}
+
+// A bank whose cards all left the filter keeps its place, and a bank that waits
+// can be confirmed from every filter.
+func TestDiscoveredFilterKeepsThePlaceAndTheBankButton(t *testing.T) {
+	e := newEnv(t)
+	e.seedDiscovered()
+	e.exec(`UPDATE card_products SET network = NULL WHERE id = 'nw-gold'`)
+	contains(t, e.get("/discovered?show=network"), "Confirm bank only", "Reject bank")
+	e.exec(`UPDATE card_products SET network = 'visa' WHERE id IN ('nw-gold', 'nw-plain')`)
+	contains(t, e.get("/discovered?show=network"), "Nothing waiting here", `<span class="at" id="i-northwind"></span>`,
+		`<span class="at" id="c-nw-plain"></span>`)
+	// The duplicate is decided first, then Confirm is offered, with the network when it is missing.
+	e.exec(`UPDATE card_products SET network = NULL WHERE id = 'nw-classic-plus'`)
+	confirm := `action="/discovered/products/nw-classic-plus/confirm"`
+	r := e.get("/discovered?open=northwind")
+	contains(t, r, "<code>nw-classic</code>. Say whether it is the same card first.")
+	if strings.Contains(r.Body, confirm) {
+		t.Error("Confirm is offered on an undecided duplicate")
+	}
+	e.post("/discovered/products/nw-classic-plus/edit", url.Values{"not_duplicate": {"1"}})
+	contains(t, e.get("/discovered?open=northwind"), confirm, `aria-label="Network of Northwind Classic Plus"`)
 }

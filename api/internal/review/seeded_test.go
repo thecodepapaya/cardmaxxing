@@ -67,10 +67,10 @@ func TestSeededPageListsProgrammesWithCounts(t *testing.T) {
 	if r.Code != 200 {
 		t.Fatalf("code %d\n%s", r.Code, r.Body)
 	}
-	contains(t, r, "Seeded, unconfirmed", "Seed Pass", "Confirm all 3", "ALPHA LOUNGE", "https://example.test/seed-list.pdf",
-		"<b>3</b> rows await review", "No published lounge rule yet")
+	contains(t, r, "Lounges to confirm", "Seed Pass", "Confirm all 3", "ALPHA LOUNGE", "https://example.test/seed-list.pdf",
+		"<b>3</b> lounges wait", "No published lounge rule yet")
 	idx := e.get("/")
-	contains(t, idx, `<a href="/seeded">3</a>`)
+	contains(t, idx, `href="/seeded"><b>3</b>`)
 }
 
 func TestSeededRowConfirmRejectUndoWriteTheLedger(t *testing.T) {
@@ -111,7 +111,7 @@ func TestSeededRowConfirmRejectUndoWriteTheLedger(t *testing.T) {
 	if note != "closed for renovation" || newVal != "rejected" || snap != nil {
 		t.Fatalf("ledger row: note %q new %q snapshot %v", note, newVal, snap)
 	}
-	if page := e.get("/ledger?night=2027-01-10"); !strings.Contains(page.Body, "owner_review") {
+	if page := e.get("/ledger?night=2027-01-10"); !strings.Contains(page.Body, "owner review") {
 		t.Fatalf("ledger page does not show owner review rows\n%s", page.Body)
 	}
 }

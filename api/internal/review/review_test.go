@@ -244,7 +244,7 @@ func TestIndexCounts(t *testing.T) {
 	if r.Code != 200 {
 		t.Fatalf("code %d", r.Code)
 	}
-	contains(t, r, "Open conflicts", "<a href=\"/conflicts\">1</a>", "2027-01-10: failed", "none yet")
+	contains(t, r, "Open conflicts", `href="/conflicts"><b>1</b>`, "2027-01-10: failed", "none yet")
 }
 
 func TestConflictQueueAndDetail(t *testing.T) {
@@ -255,7 +255,7 @@ func TestConflictQueueAndDetail(t *testing.T) {
 	id := e.addConflict(newF, &old, "lower_tier_disagrees")
 
 	list := e.get("/conflicts")
-	contains(t, list, "lower_tier_disagrees", `{&#34;annual_paise&#34;:99900,&#34;joining_paise&#34;:0}`, `{&#34;annual_paise&#34;:50000,&#34;joining_paise&#34;:0}`,
+	contains(t, list, "lower tier disagrees", `{&#34;annual_paise&#34;:99900,&#34;joining_paise&#34;:0}`, `{&#34;annual_paise&#34;:50000,&#34;joining_paise&#34;:0}`,
 		"tier 2", "tier 1", "https://example.test/product", "https://example.test/terms.pdf", "Annual fee is 500")
 	if strings.Contains(list.Body, "<b>999</b>") {
 		t.Error("quote was not HTML-escaped")
@@ -590,7 +590,7 @@ func TestLedgerByNight(t *testing.T) {
 	  '{"amount": 100}', $1, s.id, 1, encode(sha256('doc one'::bytea), 'hex'), 'Joining fee 100' FROM sources s WHERE s.tier = 1`, f2)
 
 	latest := e.get("/ledger")
-	contains(t, latest, "<h2>2027-01-09</h2>", "auto_publish_tier1", "tier 1", `{&#34;amount&#34;:500}`, `{&#34;amount&#34;:750}`,
+	contains(t, latest, "<h2>2027-01-09</h2>", "auto publish tier1", "tier 1", `{&#34;amount&#34;:500}`, `{&#34;amount&#34;:750}`,
 		"https://example.test/terms.pdf", "fee revised", "page 2", "fees", "2027-01-08")
 	if strings.Contains(latest.Body, "<i>only</i>") {
 		t.Error("ledger quote not escaped")
@@ -599,7 +599,7 @@ func TestLedgerByNight(t *testing.T) {
 		t.Error("default night shows another night's rows")
 	}
 	older := e.get("/ledger?night=2027-01-08")
-	contains(t, older, "review_approved", "Joining fee 100", "added")
+	contains(t, older, "review approved", "Joining fee 100", "added")
 	if r := e.get("/ledger?night=2027-02-01"); r.Code != 200 || !strings.Contains(r.Body, "No changes recorded") {
 		t.Errorf("empty night: %d", r.Code)
 	}

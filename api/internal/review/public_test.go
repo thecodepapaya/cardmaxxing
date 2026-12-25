@@ -88,7 +88,7 @@ func TestPublicPathPages(t *testing.T) {
 	c := e.addConflict(e.addFact(1, "benefit_rule", "fake:public-test", "rule", `{"v": 1}`, "conflict", "quoted"), nil, "needs_review")
 
 	pages := []string{"/", "/conflicts", fmt.Sprintf("/conflicts/%d", c), "/templates", "/seeded", "/discovered",
-		"/discovered?open=northwind", "/senders", "/ledger", "/runs", "/signals", "/snapshots"}
+		"/discovered?open=northwind", "/discovered?show=network", "/banks", "/senders", "/ledger", "/runs", "/signals", "/snapshots"}
 	links := map[string]bool{}
 	for _, p := range pages {
 		rec := e.public("GET", publicBase+p, nil, signedIn(nil))

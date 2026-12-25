@@ -1,97 +1,157 @@
-{{define "error"}}{{template "head" .}}<h1>{{.Status}}</h1><p>{{.Text}}</p><p><a href="{{base}}/">Back to overview</a></p>{{template "foot"}}{{end}}
+{{define "error"}}{{template "head" .}}<h1>That did not work</h1>
+<div class="card"><p>{{.Text}}</p><p class="muted">Error {{.Status}}. Nothing was changed. Use your browser's Back button to return to where you were.</p><p><a class="btn" href="{{base}}/">Overview</a></p></div>{{template "foot"}}{{end}}
 
 {{define "index"}}{{template "head" .}}
 <h1>Overview</h1>
-<table>
-<tr><th>Open conflicts</th><td><a href="{{base}}/conflicts">{{.D.OpenConflicts}}</a></td></tr>
-<tr><th>Facts awaiting review (no decision yet)</th><td>{{.D.AwaitingReview}}</td></tr>
-<tr><th>Candidate templates</th><td><a href="{{base}}/templates">{{.D.Candidates}}</a></td></tr>
-<tr><th>Seeded lounge rows awaiting owner review</th><td><a href="{{base}}/seeded">{{.D.SeededUnreviewed}}</a></td></tr>
-<tr><th>Cards and banks waiting (found on banks' sites)</th><td><a href="{{base}}/discovered">{{.D.DiscoveredWaiting}}</a></td></tr>
-<tr><th>Unverified senders</th><td><a href="{{base}}/senders">{{.D.UnverifiedSenders}}</a></td></tr>
-<tr><th>Latest snapshot</th><td>{{with .D.SnapshotVersion}}<a href="{{base}}/snapshots">v{{.}}</a> {{tsp $.D.SnapshotAt}}{{else}}none yet{{end}}</td></tr>
-<tr><th>Last pipeline run</th><td>{{with .D.RunStatus}}<a href="{{base}}/runs">{{date $.D.RunDate}}: {{.}}</a>, started {{tsp $.D.RunStarted}}{{else}}none yet{{end}}</td></tr>
-</table>
+<h2>Waiting for you</h2>
+<div class="tiles">{{with .Counts}}
+<a class="tile{{if not .Discovered}} zero{{end}}" href="{{base}}/discovered"><b>{{.Discovered}}</b>Cards and banks waiting</a>
+<a class="tile{{if not .Senders}} zero{{end}}" href="{{base}}/senders"><b>{{.Senders}}</b>Unverified senders</a>
+<a class="tile{{if not .Seeded}} zero{{end}}" href="{{base}}/seeded"><b>{{.Seeded}}</b>Lounges to confirm</a>
+<a class="tile{{if not .Conflicts}} zero{{end}}" href="{{base}}/conflicts"><b>{{.Conflicts}}</b>Open conflicts</a>
+<a class="tile{{if not .Templates}} zero{{end}}" href="{{base}}/templates"><b>{{.Templates}}</b>Message templates to check</a>
+{{end}}</div>
+<h2>Catalog</h2>
+<div class="card"><dl>
+<dt>On phones now</dt><dd>{{with .D.SnapshotVersion}}<a href="{{base}}/snapshots">Snapshot v{{.}}</a> <span class="muted">made {{tsp $.D.SnapshotAt}}</span>{{else}}none yet{{end}}</dd>
+<dt>Last nightly run</dt><dd>{{with .D.RunStatus}}<a href="{{base}}/runs">{{date $.D.RunDate}}: {{.}}</a> <span class="muted">started {{tsp $.D.RunStarted}}</span>{{else}}none yet{{end}}</dd>
+<dt>Facts with no decision yet</dt><dd>{{.D.AwaitingReview}}</dd>
+<dt>Every bank</dt><dd><a href="{{base}}/banks">Banks, their pages and their cards</a></dd>
+</dl></div>
+{{template "foot"}}{{end}}
+
+{{define "banks"}}{{template "head" .}}
+<h1>Banks</h1>
+<p class="lead">Every bank we know, whether its site answers, and the cards found there. This page only shows; decisions are made on the other pages.</p>
+{{with .T}}
+<div class="tiles">
+<div class="tile"><b>{{.Banks}}</b>Banks known<span class="muted">{{.BanksInSnapshot}} with a card on phones{{with .BanksWaiting}}, {{.}} waiting for you{{end}}</span></div>
+<div class="tile"><b>{{.SnapshotCards}}</b>Cards on phones<span class="muted">{{.Listed}} listed in the catalog</span></div>
+<a class="tile" href="{{base}}/discovered"><b>{{.Waiting}}</b>Cards waiting<span class="muted">{{with .ListedWaiting}}{{.}} of them already listed. {{end}}{{.Confirmed}} confirmed, {{.Rejected}} rejected</span></a>
+<div class="tile"><b>{{.PagesAnswering}}</b>Listing pages answer<span class="muted">{{.PagesRefusing}} refuse or fail, {{.PagesRender}} need a browser, {{.PagesNever}} not fetched yet{{with .PagesOff}}, {{.}} off{{end}}</span></div>
+<a class="tile" href="{{base}}/senders"><b>{{.SendersActive}}</b>Active senders<span class="muted">{{.SendersUnverified}} unverified</span></a>
+<a class="tile" href="{{base}}/templates?status=active"><b>{{.TemplatesActive}}</b>Active templates<span class="muted">{{.TemplatesCandidate}} to check</span></a>
+<div class="tile"><b>{{.Rules}}</b>Benefit rules<span class="muted">published</span></div>
+<a class="tile" href="{{base}}/seeded"><b>{{.LoungesConfirmed}}</b>Lounges confirmed<span class="muted">{{$.Counts.Seeded}} to confirm</span></a>
+<a class="tile" href="{{base}}/snapshots"><b>{{with .SnapshotVersion}}v{{.}}{{else}}none{{end}}</b>Snapshot on phones{{with .SnapshotAt}}<span class="muted">{{tsp .}}</span>{{end}}</a>
+<a class="tile" href="{{base}}/runs"><b{{if eq (deref .RunStatus) "failed"}} class="bad"{{end}}>{{with .RunStatus}}{{.}}{{else}}none{{end}}</b>Last nightly run{{with .RunStarted}}<span class="muted">{{tsp .}}</span>{{end}}</a>
+</div>
+{{end}}
+{{if not .Banks}}<p class="empty">No banks yet.</p>{{else}}
+<div class="tabs" aria-label="Order">{{range .Sorts}}<a href="{{base}}/banks?sort={{.ID}}"{{if eq .ID $.Sort}} class="on" aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>
+<div class="panel"><table class="stack">
+<thead><tr><th style="width:26%">Bank</th><th>Listing pages</th><th class="n">Listed</th><th class="n">Waiting</th><th class="n">Rejected</th><th class="n">Network known</th><th class="n">Senders</th><th class="n">Templates</th><th class="n">Rules</th><th>On phones</th></tr></thead><tbody>
+{{range .Banks}}
+<tr id="b-{{.ID}}"><td><b>{{.Name}}</b><span class="row muted">{{.Kind}}{{if and .Kind .Website}}, {{end}}{{with .Website}}{{template "link" .}}{{end}}</span></td>
+<td data-l="Listing pages">{{range .PageCounts}}<span class="tag{{if eq .State "read"}} ok{{else if or (eq .State "refused") (eq .State "failing")}} bad{{else if eq .State "render"}} warn{{end}}">{{.N}} {{.Label}}</span>{{else}}<span class="muted">none known</span>{{end}}</td>
+<td class="n" data-l="Listed">{{.Listed}}</td>
+<td class="n" data-l="Waiting">{{if or .Waiting .BankWaits}}<a href="{{base}}/discovered?open={{.ID}}#i-{{.ID}}">{{if .Waiting}}{{.Waiting}}{{else}}the bank{{end}}</a>{{else}}0{{end}}{{with .ListedWaiting}}<span class="row muted">{{.}} already listed</span>{{end}}{{with .Confirmed}}<span class="row muted">{{.}} confirmed</span>{{end}}</td>
+<td class="n" data-l="Rejected">{{.Rejected}}</td>
+<td class="n" data-l="Network known">{{.WithNetwork}}{{with .NoNetwork}}<span class="row id warn">{{.}} not stated</span>{{end}}</td>
+<td class="n" data-l="Senders">{{if .Senders}}<a href="{{base}}/senders?open={{.ID}}#s-{{.ID}}">{{.Senders}}</a>{{else}}0{{end}}</td>
+<td class="n" data-l="Templates">{{.ActiveTemplates}}{{with .CandidateTemplates}}<span class="row muted">{{.}} to check</span>{{end}}</td>
+<td class="n" data-l="Rules">{{.Rules}}</td>
+<td data-l="On phones">{{if .SnapshotCards}}<span class="tag ok">{{.SnapshotCards}} {{if eq .SnapshotCards 1}}card{{else}}cards{{end}}</span>{{else if .InSnapshot}}<span class="tag">name only</span>{{else}}<span class="tag">no</span>{{end}}</td></tr>
+<tr class="sub"><td colspan="10">{{with .WhyNoCards}}<p class="warn">No cards: {{.}}</p>{{end}}
+{{if or .Cards .Pages}}<details{{if .Open}} open{{end}}><summary>{{len .Cards}} {{if eq (len .Cards) 1}}card{{else}}cards{{end}}, {{len .Pages}} listing {{if eq (len .Pages) 1}}page{{else}}pages{{end}}</summary>
+{{if .Pages}}<table class="stack"><thead><tr><th>Listing page</th><th>State</th><th>Last answered</th></tr></thead><tbody>
+{{range .Pages}}<tr><td>{{template "link" .URL}}</td><td data-l="State">{{.Label}}{{with .Error}}<span class="row muted">{{.}}</span>{{end}}</td><td data-l="Last answered">{{with .LastFetched}}{{tsp .}}{{else}}never{{end}}</td></tr>
+{{end}}</tbody></table>{{end}}
+{{if .Cards}}<table class="stack"><thead><tr><th>Card</th><th>Kind</th><th>Network</th><th>State</th></tr></thead><tbody>
+{{range .Cards}}<tr><td>{{if .URL}}<a href="{{.URL}}" rel="noreferrer noopener">{{.Name}}</a>{{else}}{{.Name}}{{end}}</td><td data-l="Kind">{{.Kind}}</td><td data-l="Network">{{with .Network}}{{network .}}{{else}}<span class="warn">not stated</span>{{end}}</td>
+<td data-l="State">{{if eq .State "listed"}}<span class="tag ok">listed</span>{{if .Waits}}<span class="tag warn">needs a look</span>{{end}}{{else if eq .State "waiting"}}<span class="tag warn">waiting</span>{{else if eq .State "confirmed"}}<span class="tag ok">confirmed, listed by the next nightly run</span>{{else}}<span class="tag bad">rejected</span>{{end}}{{if .Discontinued}}<span class="tag">discontinued</span>{{end}}</td></tr>
+{{end}}</tbody></table>{{end}}
+</details>{{end}}</td></tr>
+{{end}}
+</tbody></table></div>
+{{end}}
 {{template "foot"}}{{end}}
 
 {{define "conflicts"}}{{template "head" .}}
 <h1>Open conflicts</h1>
-{{if not .Rows}}<p>No open conflicts.</p>{{end}}
+<p class="lead">Two sources disagree, or a value could not be checked. Until you decide, phones keep the existing value.</p>
+{{if not .Rows}}<p class="empty">No open conflicts.</p>{{end}}
 {{range .Rows}}
 <div class="card">
-<p><a href="{{base}}/conflicts/{{.ID}}"><b>#{{.ID}}</b></a> <span class="tag">{{.Kind}}</span> <span class="muted">{{ts .CreatedAt}}</span></p>
+<h3><a href="{{base}}/conflicts/{{.ID}}">#{{.ID}}</a> <span class="tag warn">{{words .Kind}}</span> <span class="muted">{{ts .CreatedAt}}</span></h3>
 {{with .Detail}}<p>{{.}}</p>{{end}}
 <div class="cols">
-<div><h2>New fact</h2>{{template "fact" .Fact}}</div>
-<div><h2>Existing fact</h2>{{with .Existing}}{{template "fact" .}}{{else}}<p class="muted">None linked.</p>{{end}}</div>
+<div><h3>New fact</h3>{{template "fact" .Fact}}</div>
+<div><h3>Existing fact</h3>{{with .Existing}}{{template "fact" .}}{{else}}<p class="muted">None linked.</p>{{end}}</div>
 </div>
-<p><a href="{{base}}/conflicts/{{.ID}}">Review and decide</a></p>
+<p><a class="btn" href="{{base}}/conflicts/{{.ID}}">Review and decide</a></p>
 </div>
 {{end}}
 {{template "foot"}}{{end}}
 
 {{define "conflict"}}{{template "head" .}}
 {{with .C}}
-<h1>Conflict #{{.ID}} <span class="tag">{{.Kind}}</span></h1>
+<p><a href="{{base}}/conflicts">All conflicts</a></p>
+<h1>Conflict #{{.ID}} <span class="tag warn">{{words .Kind}}</span></h1>
 <p class="muted">Raised {{ts .CreatedAt}}, run {{.RunID}}, status {{.Status}}.</p>
 {{with .Detail}}<p>{{.}}</p>{{end}}
-{{if eq .Status "resolved"}}<p class="flash">Resolved {{tsp .ResolvedAt}}: <b>{{deref .Resolution}}</b>{{with .Note}} ({{.}}){{end}}</p>{{end}}
+{{if eq .Status "resolved"}}<p class="note">Resolved {{tsp .ResolvedAt}}: <b>{{deref .Resolution}}</b>{{with .Note}} ({{.}}){{end}}</p>{{end}}
 <div class="cols">
-<div class="card"><h2>New fact #{{.Fact.ID}}</h2>{{template "fact" .Fact}}
-<details open><summary>Document page text</summary>{{if .Fact.PageText}}<pre>{{.Fact.PageText}}</pre>{{if .Fact.PageTruncated}}<p class="muted">Truncated.</p>{{end}}{{else}}<p class="muted">No extracted text for this page.</p>{{end}}</details></div>
-<div class="card"><h2>Existing fact{{with .Existing}} #{{.ID}}{{end}}</h2>{{with .Existing}}{{template "fact" .}}
-<details><summary>Document page text</summary>{{if .PageText}}<pre>{{.PageText}}</pre>{{else}}<p class="muted">No extracted text for this page.</p>{{end}}</details>{{else}}<p class="muted">None linked.</p>{{end}}</div>
+<div class="card"><h2>New fact #{{.Fact.ID}}</h2>{{template "fact" .Fact}}</div>
+<div class="card"><h2>Existing fact{{with .Existing}} #{{.ID}}{{end}}</h2>{{with .Existing}}{{template "fact" .}}{{else}}<p class="muted">None linked.</p>{{end}}</div>
 </div>
 {{if eq .Status "open"}}
 <div class="card">
 {{if $.Discovery}}
 <h2>Decide</h2>
-<p class="muted">This is about a card or bank found on a listing page. It is decided on <a href="{{base}}/discovered">Discovered</a>, not here.</p>
+<p class="muted">This is about a card or bank found on a listing page. It is decided on <a href="{{base}}/discovered">Cards</a>, not here.</p>
 {{else if eq .Kind "lounge_match_ambiguous"}}
 <h2>Map to a lounge</h2>
-<form method="post" action="{{base}}/conflicts/{{.ID}}/map-lounge">
-<p><select name="lounge_id" required><option value="">Choose a lounge</option>{{range $.Lounges}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select></p>
-<p><input type="text" name="note" placeholder="Note (optional)" size="50"></p>
+<form class="do" method="post" action="{{base}}/conflicts/{{.ID}}/map-lounge">
+<select name="lounge_id" required aria-label="Lounge"><option value="">Choose a lounge</option>{{range $.Lounges}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select>
+<input class="grow" type="text" name="note" placeholder="Note (optional)" aria-label="Note">
 <button class="approve" type="submit">Add alias and resolve</button>
 </form>
 {{else if eq .Kind "owner_review_disagrees"}}
 <h2>Decide</h2>
-<p class="muted">This published fact disagrees with an owner decision on a seeded row (see <a href="{{base}}/seeded">Seeded</a>). Approving applies the fact to that row now and clears the owner decision; rejecting keeps the owner decision. Either way it reaches phones with the next nightly snapshot.</p>
-<form method="post" action="{{base}}/conflicts/{{.ID}}/resolve">
-<p><input type="text" name="note" placeholder="Note (optional)" size="50"></p>
+<p class="muted">This published fact disagrees with an owner decision on a seeded row (see <a href="{{base}}/seeded">Lounges</a>). Approving applies the fact to that row now and clears the owner decision; rejecting keeps the owner decision. Either way it reaches phones with the next nightly snapshot.</p>
+<form class="do" method="post" action="{{base}}/conflicts/{{.ID}}/resolve">
+<input class="grow" type="text" name="note" placeholder="Note (optional)" aria-label="Note">
 <button class="approve" type="submit" name="resolution" value="accept_new">Apply the fact</button>
 <button class="reject" type="submit" name="resolution" value="keep_existing">Keep the owner decision</button>
 </form>
 {{else}}
 <h2>Decide</h2>
 <p class="muted">The decision is recorded now and applied at the next nightly publish.</p>
-<form method="post" action="{{base}}/conflicts/{{.ID}}/resolve">
-<p><input type="text" name="note" placeholder="Note (optional)" size="50"></p>
+<form class="do" method="post" action="{{base}}/conflicts/{{.ID}}/resolve">
+<input class="grow" type="text" name="note" placeholder="Note (optional)" aria-label="Note">
 <button class="approve" type="submit" name="resolution" value="accept_new">Approve new fact</button>
 <button class="reject" type="submit" name="resolution" value="keep_existing">Reject, keep existing</button>
 </form>
 {{end}}
 </div>
 {{end}}
+<h2>Text of the pages they come from</h2>
+<div class="cols">
+<div class="card"><h3>New fact</h3>{{if .Fact.PageText}}<pre>{{.Fact.PageText}}</pre>{{if .Fact.PageTruncated}}<p class="muted">Truncated.</p>{{end}}{{else}}<p class="muted">No extracted text for this page.</p>{{end}}</div>
+<div class="card"><h3>Existing fact</h3>{{with .Existing}}{{if .PageText}}<pre>{{.PageText}}</pre>{{else}}<p class="muted">No extracted text for this page.</p>{{end}}{{else}}<p class="muted">None linked.</p>{{end}}</div>
+</div>
 {{end}}
 {{template "foot"}}{{end}}
 
 {{define "templates"}}{{template "head" .}}
 <h1>SMS templates</h1>
-<p>{{range .Statuses}}<a href="{{base}}/templates?status={{.}}"{{if eq . $.Status}} class="on"{{end}}>{{if eq . $.Status}}<b>{{.}}</b>{{else}}{{.}}{{end}}</a> &nbsp;{{end}}</p>
-{{if not .Rows}}<p>No {{.Status}} templates.</p>{{end}}
+<p class="lead">A template tells phones how to read one kind of bank message. Check that the message type fits the sample, then approve it: every phone gets it with its next daily update.</p>
+<div class="tabs">{{range .Statuses}}<a href="{{base}}/templates?status={{.}}"{{if eq . $.Status}} class="on" aria-current="true"{{end}}>{{if eq . "candidate"}}To check{{else if eq . "active"}}Active{{else}}Withdrawn{{end}}</a>{{end}}</div>
+{{if not .Rows}}<p class="empty">No {{.Status}} templates.</p>{{end}}
 {{range .Rows}}
 <div class="card">
-<p><b>{{.ID}}</b> <span class="tag">v{{.Version}}</span><span class="tag">{{.Status}}</span><span class="tag">{{.Origin}}</span><span class="tag">{{.EventType}}</span>{{with .Rail}}<span class="tag">{{.}}</span>{{end}}<span class="tag">{{.Funding}}</span><span class="tag">priority {{.Priority}}</span></p>
-<p class="muted">Created {{ts .CreatedAt}}. Model calls: {{.Requests}}, served from cache: {{.Cached}}.</p>
-{{with .Description}}<p>{{.}}</p>{{end}}
-<p>Pattern:</p><pre>{{.Pattern}}</pre>
-<p>Fields: <code>{{.Fields}}</code></p>
-{{with .Sample}}<p>Scrubbed sample:</p><blockquote>{{.}}</blockquote>{{end}}
+<h3>{{with .Description}}{{.}}{{else}}Template{{end}}</h3>
+<p><span class="tag">{{words .EventType}}</span>{{with .Rail}}<span class="tag">{{.}}</span>{{end}}<span class="tag">{{words .Funding}}</span><span class="tag">{{.Origin}}</span><span class="tag">{{.Status}}</span></p>
+{{with .Sample}}<p class="muted">Sample, personal details removed</p><blockquote>{{.}}</blockquote>{{end}}
 {{with .ReviewNote}}<p class="muted">Review note: {{.}}</p>{{end}}
-<form class="inline" method="post" action="{{base}}/templates/{{.ID}}/senders">Senders <input type="text" name="senders" value="{{range $i, $s := .Senders}}{{if $i}}, {{end}}{{$s}}{{end}}" size="30"> <button type="submit">Save senders</button></form>
-<form method="post" style="margin-top:.5rem">
-<input type="text" name="note" placeholder="Note (optional)" size="40">
+<details><summary>Pattern and details</summary>
+<pre>{{.Pattern}}</pre>
+<dl><dt>Fields</dt><dd><code>{{.Fields}}</code></dd><dt>Id</dt><dd><code>{{.ID}}</code>, v{{.Version}}, priority {{.Priority}}</dd><dt>Created</dt><dd>{{ts .CreatedAt}}. Model calls: {{.Requests}}, served from cache: {{.Cached}}.</dd></dl>
+</details>
+<form class="do" method="post" action="{{base}}/templates/{{.ID}}/senders" style="margin-top:12px"><label class="muted" for="s-{{.ID}}">Senders</label><input class="grow" type="text" id="s-{{.ID}}" name="senders" value="{{range $i, $s := .Senders}}{{if $i}}, {{end}}{{$s}}{{end}}"><button type="submit">Save senders</button></form>
+<form class="do" method="post" style="margin-top:8px">
+<input class="grow" type="text" name="note" placeholder="Note (optional)" aria-label="Note">
 {{if ne .Status "active"}}<button class="approve" type="submit" formaction="{{base}}/templates/{{.ID}}/activate">Approve (activate)</button>{{end}}
 {{if ne .Status "withdrawn"}}<button class="reject" type="submit" formaction="{{base}}/templates/{{.ID}}/withdraw">Reject (withdraw)</button>{{end}}
 </form>
@@ -100,225 +160,232 @@
 {{template "foot"}}{{end}}
 
 {{define "ledger"}}{{template "head" .}}
-<h1>Change ledger</h1>
-{{if not .Nights}}<p>The ledger is empty.</p>{{else}}
-<p>Night: {{range .Nights}}<a href="{{base}}/ledger?night={{.Night.Format "2006-01-02"}}">{{if eq (.Night.Format "2006-01-02") $.Night}}<b>{{.Night.Format "2006-01-02"}}</b>{{else}}{{.Night.Format "2006-01-02"}}{{end}}</a> ({{.Count}}) &nbsp;{{end}}</p>
+<h1>Changes</h1>
+{{if not .Nights}}<p class="empty">The ledger is empty.</p>{{else}}
+<p class="lead">What changed in the catalog, night by night, and why.</p>
+<form class="do" method="get" action="{{base}}/ledger"><select name="night" aria-label="Night">{{range .Nights}}{{$n := .Night.Format "2006-01-02"}}<option value="{{$n}}"{{if eq $n $.Night}} selected{{end}}>{{$n}} ({{.Count}})</option>{{end}}</select><button type="submit">Show this night</button></form>
 <h2>{{.Night}}</h2>
-{{if not .Rows}}<p>No changes recorded.</p>{{end}}
+{{if not .Rows}}<p class="empty">No changes recorded.</p>{{end}}
 {{range .Rows}}
 <div class="card">
-<p><b>#{{.ID}}</b> <span class="tag">{{.Kind}}</span><span class="tag">{{.Reason}}</span>{{with .Tier}}<span class="tag">tier {{.}}</span>{{end}}{{with .Snapshot}}<span class="tag">snapshot v{{.}}</span>{{end}} <span class="muted">{{ts .CreatedAt}}</span></p>
-{{if .EntityType}}<p><b>{{deref .EntityType}}</b> <code>{{deref .EntityID}}</code> . <code>{{deref .Field}}</code></p>
-<table><tr><th>Before</th><th>After</th><th>Effective</th></tr>
-<tr><td><code>{{with .Old}}{{.}}{{else}}(none){{end}}</code></td><td><code>{{with .New}}{{.}}{{end}}</code></td><td>{{with date .From}}{{.}}{{else}}(open){{end}} to {{with date .To}}{{.}}{{else}}(open){{end}}</td></tr></table>
-{{with .SourceURL}}<p>Source: <code>{{.}}</code></p>{{end}}
-{{if .Quote}}<p>Why, citing the source{{if .Page}}, page {{.Page}}{{end}}:</p><blockquote>{{deref .Quote}}</blockquote>{{end}}
-{{end}}
-{{with .Note}}<p>Note: {{.}}</p>{{end}}
+<h3>{{if .EntityType}}{{words (deref .EntityType)}} <code>{{deref .EntityID}}</code>, {{words (deref .Field)}}{{else}}Catalog{{end}}</h3>
+<p><span class="tag">{{words .Kind}}</span><span class="tag">{{words .Reason}}</span>{{with .Tier}}<span class="tag">tier {{.}}</span>{{end}}{{with .Snapshot}}<span class="tag">snapshot v{{.}}</span>{{end}} <span class="muted">#{{.ID}}, {{ts .CreatedAt}}</span></p>
+{{if .EntityType}}<dl>
+<dt>Before</dt><dd><code>{{with .Old}}{{.}}{{else}}(none){{end}}</code></dd>
+<dt>After</dt><dd><code>{{with .New}}{{.}}{{end}}</code></dd>
+{{if or .From .To}}<dt>In force</dt><dd>{{with date .From}}from {{.}}{{else}}no start date{{end}}, {{with date .To}}until {{.}}{{else}}no end date{{end}}</dd>{{end}}
+{{with .SourceURL}}<dt>Source</dt><dd>{{template "link" .}}</dd>{{end}}
+{{with .Note}}<dt>Note</dt><dd>{{.}}</dd>{{end}}
+</dl>
+{{if .Quote}}<p class="muted">The source says{{if .Page}}, page {{.Page}}{{end}}</p><blockquote>{{deref .Quote}}</blockquote>{{end}}
+{{else}}{{with .Note}}<p>Note: {{.}}</p>{{end}}{{end}}
 </div>
 {{end}}
 {{end}}
 {{template "foot"}}{{end}}
 
 {{define "runs"}}{{template "head" .}}
-<h1>Pipeline runs</h1>
-{{if not .Rows}}<p>No runs yet.</p>{{else}}
-<table><tr><th>Date</th><th>Status</th><th>Started</th><th>Finished</th><th>New</th><th>Unchanged</th><th>Errors</th><th>Skipped</th></tr>
-{{range .Rows}}<tr><td>{{.Date.Format "2006-01-02"}}</td><td class="{{if eq .Status "failed"}}bad{{else if eq .Status "succeeded"}}ok{{end}}">{{.Status}}</td><td>{{ts .Started}}</td><td>{{tsp .Finished}}</td><td>{{.New}}</td><td>{{.Unchanged}}</td><td>{{.Errors}}</td><td>{{.Skipped}}</td></tr>
-<tr><td colspan="8"><span class="muted">stats</span> <code>{{.Stats}}</code>{{with .Error}}<br><span class="bad">Error: {{.}}</span>{{end}}
-{{range .Failures}}<br><span class="bad">fetch error</span> (tier {{.Tier}}) <code>{{.URL}}</code>: {{.Error}}{{end}}</td></tr>
-{{end}}</table>{{end}}
+<h1>Nightly runs</h1>
+<p class="lead">Each night the banks' pages are fetched and read, and a new catalog is made. "partial" means some work was left for the next night.</p>
+{{if not .Rows}}<p class="empty">No runs yet.</p>{{else}}
+<div class="panel"><table class="stack"><thead><tr><th>Night</th><th>Result</th><th>Started</th><th>Finished</th><th class="n">New pages</th><th class="n">Unchanged</th><th class="n">Errors</th><th class="n">Skipped</th></tr></thead><tbody>
+{{range .Rows}}<tr><td class="nw"><b>{{.Date.Format "2006-01-02"}}</b></td><td data-l="Result"><span class="tag{{if eq .Status "failed"}} bad{{else if eq .Status "succeeded"}} ok{{else if eq .Status "partial"}} warn{{end}}">{{.Status}}</span></td><td class="nw" data-l="Started">{{ts .Started}}</td><td class="nw" data-l="Finished">{{with .Finished}}{{tsp .}}{{else}}not yet{{end}}</td><td class="n" data-l="New pages">{{.New}}</td><td class="n" data-l="Unchanged">{{.Unchanged}}</td><td class="n" data-l="Errors">{{.Errors}}</td><td class="n" data-l="Skipped">{{.Skipped}}</td></tr>
+<tr class="sub"><td colspan="8">{{with .Error}}<p class="bad">{{.}}</p>{{end}}
+<div class="do"><details><summary>All figures</summary><pre>{{.Stats}}</pre></details>
+{{if .Failures}}<details><summary>Pages that failed ({{.Errors}})</summary><table class="stack"><tbody>{{range .Failures}}<tr><td>{{template "link" .URL}}</td><td>{{.Error}}</td></tr>{{end}}</tbody></table></details>{{end}}</div></td></tr>
+{{end}}</tbody></table></div>{{end}}
 {{template "foot"}}{{end}}
 
 {{define "signals"}}{{template "head" .}}
-<h1>Community signals</h1>
-<p class="muted">Tier 4 sources whose content changed in the last 14 days. A signal means "look again", never data.</p>
-{{if not .Rows}}<p>No recent changes.</p>{{else}}
-<table><tr><th>Source</th><th>Changed</th><th>Detected in run</th><th>Last fetched</th><th>Latest fetch</th></tr>
-{{range .Rows}}<tr><td><code>{{.URL}}</code>{{with .Description}}<br>{{.}}{{end}}</td><td>{{tsp .ChangedAt}}</td><td>{{with .RunID}}run {{.}}{{else}}-{{end}}</td><td>{{tsp .FetchedAt}}</td><td>{{with .LastOutcome}}{{.}}{{end}}{{with .LastError}}: {{.}}{{end}}</td></tr>{{end}}</table>{{end}}
+<h1>Community</h1>
+<p class="lead">Forums and blogs that changed in the last 14 days. A change here only means "look again"; nothing is copied from them.</p>
+{{if not .Rows}}<p class="empty">No recent changes.</p>{{else}}
+<div class="panel"><table class="stack"><thead><tr><th>Source</th><th>Changed</th><th>Seen in run</th><th>Last fetched</th><th>Latest fetch</th></tr></thead><tbody>
+{{range .Rows}}<tr><td>{{template "link" .URL}}{{with .Description}}<span class="row">{{.}}</span>{{end}}</td><td class="nw" data-l="Changed">{{tsp .ChangedAt}}</td><td data-l="Seen in run">{{with .RunID}}run {{.}}{{else}}-{{end}}</td><td class="nw" data-l="Last fetched">{{tsp .FetchedAt}}</td><td data-l="Latest fetch">{{with .LastOutcome}}{{.}}{{end}}{{with .LastError}}: {{.}}{{end}}</td></tr>{{end}}</tbody></table></div>{{end}}
 {{template "foot"}}{{end}}
 
 {{define "snapshots"}}{{template "head" .}}
 <h1>Catalog snapshots</h1>
-{{if not .Rows}}<p>No snapshots yet.</p>{{else}}
-<table><tr><th>Version</th><th>Created</th><th>Schema</th><th>Size</th><th>Changes</th><th>Key</th><th>Lineage</th><th>SHA-256</th></tr>
-{{range .Rows}}<tr><td>v{{.Version}}</td><td>{{ts .CreatedAt}}</td><td>{{.Schema}}</td><td>{{.Size}}</td><td>{{.Changes}}</td><td>{{.KeyID}}</td><td>{{with .RollbackOf}}rollback of v{{.}}{{else}}{{with .RunID}}run {{.}}{{end}}{{end}}</td><td><code>{{.SHA}}</code></td></tr>{{end}}</table>{{end}}
+<p class="lead">Each version of the catalog phones download, newest first.</p>
+{{if not .Rows}}<p class="empty">No snapshots yet.</p>{{else}}
+<div class="panel"><table class="stack"><thead><tr><th>Version</th><th>Created</th><th class="n">Changes</th><th class="n">Bytes</th><th>Made by</th><th class="n">Schema</th><th>Key</th><th>SHA-256</th></tr></thead><tbody>
+{{range .Rows}}<tr><td><b>v{{.Version}}</b></td><td class="nw" data-l="Created">{{ts .CreatedAt}}</td><td class="n" data-l="Changes">{{.Changes}}</td><td class="n" data-l="Bytes">{{.Size}}</td><td class="nw" data-l="Made by">{{with .RollbackOf}}rollback of v{{.}}{{else}}{{with .RunID}}run {{.}}{{end}}{{end}}</td><td class="n" data-l="Schema">{{.Schema}}</td><td class="nw" data-l="Key">{{.KeyID}}</td><td data-l="SHA-256"><code>{{.SHA}}</code></td></tr>{{end}}</tbody></table></div>{{end}}
 {{template "foot"}}{{end}}
 
 {{define "seeded"}}{{template "head" .}}
-<h1>Seeded, unconfirmed</h1>
-<p>Seeded lounge memberships have no scraped fact, so they stay out of the catalog until you confirm them here. A confirmed row is published in the next nightly snapshot, cited from the seed list it was transcribed from (the quote below), and the change ledger records it as owner review. Rejected rows never reach phones. Undo withdraws a decision. Rows already backed by a published fact are listed for context and take no decision.</p>
-<p><b>{{.Unreviewed}}</b> rows await review.</p>
-{{if not .Programmes}}<p>No seeded rows.</p>{{end}}
-<table>
-<tr><th>Programme</th><th>Unreviewed</th><th>Confirmed</th><th>Rejected</th><th>Backed by a fact</th><th>Bulk</th></tr>
+<h1>Lounges to confirm</h1>
+<p class="lead">Lounges copied from the programmes' own lists. A lounge reaches phones only after you confirm it here. <b>{{.Unreviewed}}</b> {{if eq .Unreviewed 1}}lounge waits{{else}}lounges wait{{end}} for you.</p>
+<details class="help"><summary>How this works</summary><p>A confirmed lounge is published in the next nightly snapshot, cited from the list it was copied from (the quote in its row), and the change ledger records it as owner review. A rejected one never reaches phones. Undo withdraws a decision. Rows already backed by a published fact are listed for context and take no decision.</p></details>
+{{if not .Programmes}}<p class="empty">No lounges to confirm.</p>{{end}}
 {{range .Programmes}}
-<tr><td><a href="#p-{{.ID}}">{{.Name}}</a><br><code>{{.ID}}</code></td><td>{{.Unreviewed}}</td><td>{{.Confirmed}}</td><td>{{.Rejected}}</td><td>{{.Cited}}</td>
-<td>{{if .Unreviewed}}<form class="inline" method="post" action="{{base}}/seeded/programmes/{{.ID}}/confirm"><button class="approve" type="submit">Confirm all {{.Unreviewed}}</button></form>{{end}}
-{{if or .Confirmed .Rejected}}<form class="inline" method="post" action="{{base}}/seeded/programmes/{{.ID}}/undo"><button type="submit">Undo all decisions</button></form>{{end}}</td></tr>
-{{end}}
-</table>
-{{range .Programmes}}
-<details id="p-{{.ID}}"{{if .Open}} open{{end}} class="card"><summary><b>{{.Name}}</b> <span class="muted">{{len .Rows}} rows: {{.Unreviewed}} unreviewed, {{.Confirmed}} confirmed, {{.Rejected}} rejected, {{.Cited}} backed by a fact</span></summary>
+<details id="p-{{.ID}}"{{if .Open}} open{{end}} class="fold"><summary><b class="wide">{{.Name}}</b> {{if .Unreviewed}}<span class="tag warn">{{.Unreviewed}} waiting</span>{{else}}<span class="tag ok">all decided</span>{{end}} <span class="muted">{{.Confirmed}} confirmed, {{.Rejected}} rejected{{with .Cited}}, {{.}} backed by a fact{{end}}</span></summary>
+<div class="body">
+<div class="do">{{if .Unreviewed}}<form method="post" action="{{base}}/seeded/programmes/{{.ID}}/confirm"><button class="approve" type="submit">Confirm all {{.Unreviewed}}</button></form>{{end}}
+{{if or .Confirmed .Rejected}}<form method="post" action="{{base}}/seeded/programmes/{{.ID}}/undo"><button type="submit">Undo all decisions</button></form>{{end}}<span class="id">{{.ID}}</span></div>
 {{if .Uncitable}}<p class="bad">{{.Uncitable}} rows have no seed document to cite and cannot be published even when confirmed.</p>{{end}}
-<table>
-<tr><th>Lounge</th><th>Where</th><th>Seed list says</th><th>Status</th><th>Actions</th></tr>
+</div>
+<table class="stack">
+<thead><tr><th>Lounge</th><th>Where</th><th>The list says</th><th>Status</th><th style="width:200px">Decision</th></tr></thead><tbody>
 {{range .Rows}}
-<tr><td>{{.Name}}<br><code>{{.LoungeID}}</code></td>
-<td>{{.Code}}{{with .Terminal}} {{.}}{{end}}, {{.City}}<br><span class="muted">{{.Kind}}{{with .Zone}}, {{.}}{{end}}{{with date .From}}, from {{.}}{{end}}{{with date .To}}, until {{.}}{{end}}</span></td>
-<td>{{with .Quote}}<blockquote>{{.}}</blockquote>{{else}}<span class="bad">no seed document</span>{{end}}{{with .SourceURL}}<span class="muted">{{.}}</span>{{end}}</td>
-<td>{{if .FactID}}<span class="tag ok">fact {{.FactID}}</span>{{end}}{{with .Decision}}<span class="tag">{{.}}</span>{{else}}{{if not .FactID}}<span class="tag">unreviewed</span>{{end}}{{end}} <span class="muted">{{tsp .DecidedAt}}</span></td>
-<td>{{if not .FactID}}
-<form class="inline" method="post" action="{{base}}/seeded/lounges/{{.ID}}/confirm"><button class="approve" type="submit">Confirm</button></form>
-<form class="inline" method="post" action="{{base}}/seeded/lounges/{{.ID}}/reject"><button class="reject" type="submit">Reject</button></form>
-{{if .Decision}}<form class="inline" method="post" action="{{base}}/seeded/lounges/{{.ID}}/undo"><button type="submit">Undo</button></form>{{end}}
-{{end}}</td></tr>
+<tr><td><b>{{.Name}}</b><span class="row id">{{.LoungeID}}</span></td>
+<td data-l="Where">{{.Code}}{{with .Terminal}} {{.}}{{end}}, {{.City}}<span class="row muted">{{.Kind}}{{with .Zone}}, {{.}}{{end}}{{with date .From}}, from {{.}}{{end}}{{with date .To}}, until {{.}}{{end}}</span></td>
+<td data-l="The list says">{{with .Quote}}{{template "quote" .}}{{else}}<span class="bad">no seed document</span>{{end}}{{with .SourceURL}}<span class="row">{{template "link" .}}</span>{{end}}</td>
+<td data-l="Status">{{if .FactID}}<span class="tag ok">fact {{.FactID}}</span>{{end}}{{with deref .Decision}}<span class="tag{{if eq . "confirmed"}} ok{{else}} bad{{end}}">{{.}}</span>{{else}}{{if not .FactID}}<span class="tag warn">waiting</span>{{end}}{{end}}{{with .DecidedAt}}<span class="row muted">{{tsp .}}</span>{{end}}</td>
+<td>{{if not .FactID}}{{$d := deref .Decision}}<div class="do">
+{{if ne $d "confirmed"}}<form method="post" action="{{base}}/seeded/lounges/{{.ID}}/confirm"><button class="approve" type="submit">Confirm</button></form>{{end}}
+{{if ne $d "rejected"}}<form method="post" action="{{base}}/seeded/lounges/{{.ID}}/reject"><button class="reject" type="submit">Reject</button></form>{{end}}
+{{if .Decision}}<form method="post" action="{{base}}/seeded/lounges/{{.ID}}/undo"><button type="submit">Undo</button></form>{{end}}
+</div>{{end}}</td></tr>
 {{end}}
-</table>
+</tbody></table>
 </details>
 {{end}}
 
-<h2>Which programme each card's lounge rule uses</h2>
-<p>Pick a published lounge rule series of a card and the programme whose lounges it covers. The mapping is published with the citations of that rule; the ledger records the programme link as owner review. A card programme whose rule series is not in the snapshot stays out (catalog rule 9).</p>
+<h2>Which lounges a card opens</h2>
+<p class="lead">Link a card's published lounge rule to the programme whose lounges it covers. The link reaches phones with the next snapshot, if that rule is in it.</p>
 {{if .Rules}}
-<form method="post" action="{{base}}/seeded/card-programmes">
-<p><select name="rule" required><option value="">Card lounge rule</option>{{range .Rules}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select>
-<select name="programme" required><option value="">Programme</option>{{range .AllProgrammes}}<option value="{{.ID}}">{{.Label}} ({{.ID}})</option>{{end}}</select></p>
-<p><input type="text" name="note" placeholder="Note (optional)" size="50"> <button class="approve" type="submit">Set and confirm</button></p>
+<form class="card do" method="post" action="{{base}}/seeded/card-programmes">
+<select class="grow" name="rule" required aria-label="Card lounge rule"><option value="">Card lounge rule</option>{{range .Rules}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select>
+<select class="grow" name="programme" required aria-label="Programme"><option value="">Programme</option>{{range .AllProgrammes}}<option value="{{.ID}}">{{.Label}} ({{.ID}})</option>{{end}}</select>
+<input class="grow" type="text" name="note" placeholder="Note (optional)" aria-label="Note"><button class="approve" type="submit">Set and confirm</button>
 </form>
-{{else}}<p class="muted">No published lounge rule yet; a mapping needs one.</p>{{end}}
+{{else}}<p class="empty">No published lounge rule yet; a link needs one.</p>{{end}}
 {{if .Cards}}
-<table>
-<tr><th>Card</th><th>Programme</th><th>Rule series</th><th>Status</th><th>Actions</th></tr>
-{{range .Cards}}
-<tr><td><code>{{.Product}}</code></td><td><code>{{.Programme}}</code></td><td><code>{{deref .Series}}</code></td>
-<td>{{with .Decision}}<span class="tag">{{.}}</span>{{else}}<span class="tag">unreviewed</span>{{end}} <span class="muted">{{tsp .DecidedAt}}</span></td>
-<td><form class="inline" method="post" action="{{base}}/seeded/card-programmes/{{.ID}}/confirm"><button class="approve" type="submit">Confirm</button></form>
-<form class="inline" method="post" action="{{base}}/seeded/card-programmes/{{.ID}}/reject"><button class="reject" type="submit">Reject</button></form>
-{{if .Decision}}<form class="inline" method="post" action="{{base}}/seeded/card-programmes/{{.ID}}/undo"><button type="submit">Undo</button></form>{{end}}</td></tr>
+<div class="panel"><table class="stack">
+<thead><tr><th>Card</th><th>Programme</th><th>Rule</th><th>Status</th><th>Decision</th></tr></thead><tbody>
+{{range .Cards}}{{$d := deref .Decision}}
+<tr><td><code>{{.Product}}</code></td><td data-l="Programme"><code>{{.Programme}}</code></td><td data-l="Rule"><code>{{deref .Series}}</code></td>
+<td data-l="Status">{{with deref .Decision}}<span class="tag{{if eq . "confirmed"}} ok{{else}} bad{{end}}">{{.}}</span>{{else}}<span class="tag warn">waiting</span>{{end}}{{with .DecidedAt}}<span class="row muted">{{tsp .}}</span>{{end}}</td>
+<td><div class="do">{{if ne $d "confirmed"}}<form method="post" action="{{base}}/seeded/card-programmes/{{.ID}}/confirm"><button class="approve" type="submit">Confirm</button></form>{{end}}
+{{if ne $d "rejected"}}<form method="post" action="{{base}}/seeded/card-programmes/{{.ID}}/reject"><button class="reject" type="submit">Reject</button></form>{{end}}
+{{if .Decision}}<form method="post" action="{{base}}/seeded/card-programmes/{{.ID}}/undo"><button type="submit">Undo</button></form>{{end}}</div></td></tr>
 {{end}}
-</table>
+</tbody></table></div>
 {{end}}
 {{template "foot"}}{{end}}
 
 {{define "discovered"}}{{template "head" .}}
 <h1>Found on banks' sites</h1>
-<p>The nightly run reads each bank's own card listing pages and proposes the cards it finds. Nothing here reaches phones until you confirm it: a confirmed bank or card is published by the next nightly run and is in the snapshot after it. A card needs its network before it can be confirmed: choose it next to the card when the bank does not state it. A card the bank issues on several networks is one row per network, shown together under one heading; confirm the ones that exist and reject the others. A rejected card keeps its row, so it is not proposed again.</p>
-{{if .Bulk}}<p class="flash">{{.BulkConfirmed}} confirmed, {{.BulkSkipped}} skipped. Each skipped card is still listed below, with the reason or as found after the page was loaded.</p>{{end}}
-<p><b>{{.Waiting}}</b> cards and banks wait for a decision.</p>
-{{if not .Issuers}}<p>Nothing waiting.</p>{{end}}
-{{if .Issuers}}
-<table>
-<tr><th>Bank</th><th>Bank itself</th><th>Cards waiting</th><th>Confirmed</th><th>Rejected</th><th>Bulk</th></tr>
-{{range .Issuers}}
-<tr><td><a href="{{base}}/discovered?open={{.ID}}#i-{{.ID}}">{{.Name}}</a><br><code>{{.ID}}</code></td>
-<td>{{template "identity-state" .State}}</td><td>{{.Waiting}}</td><td>{{.Confirmed}}</td><td>{{.Rejected}}</td>
-<td>{{if .ConfirmFacts}}<form class="inline" method="post" action="{{base}}/discovered/issuers/{{.ID}}/confirm-all">{{range .ConfirmFacts}}<input type="hidden" name="fact" value="{{.}}">{{end}}<button class="approve" type="submit">Confirm the bank and {{.Confirmable}} cards</button></form>{{end}}</td></tr>
-{{end}}
-</table>
-{{end}}
-{{range .Issuers}}
-<details id="i-{{.ID}}"{{if .Open}} open{{end}} class="card"><summary><b>{{.Name}}</b> <span class="muted">{{.Waiting}} waiting, {{.Confirmed}} confirmed, {{.Rejected}} rejected</span></summary>
-<p>The bank itself: {{template "identity-state" .State}}
+<p class="lead">Cards the nightly run read on the banks' own pages. Confirm the real ones; nothing here reaches phones until you do. <b>{{.Waiting}}</b> cards and banks wait for a decision.</p>
+<details class="help"><summary>How this works</summary><p>A confirmed bank or card is published by the next nightly run and is in the snapshot after it. A card needs its network before it can be confirmed: choose it next to the card when the bank does not state it. A card the bank issues on several networks is one row per network, shown together under one heading; confirm the ones that exist and reject the others. A rejected card keeps its row, so it is not proposed again.</p></details>
+{{if .Bulk}}<p class="flash" role="status">{{.BulkConfirmed}} confirmed, {{.BulkSkipped}} skipped.{{if .BulkSkipped}} Each skipped card is still listed, with the reason or as found after the page was loaded.{{end}}</p>{{end}}
+<div class="tabs">
+<a href="{{base}}/discovered"{{if not .Show}} class="on" aria-current="true"{{end}}>All banks</a>
+<a href="{{base}}/discovered?show=ready"{{if eq .Show "ready"}} class="on" aria-current="true"{{end}}>Ready to confirm ({{index .Need "ready"}})</a>
+<a href="{{base}}/discovered?show=network"{{if eq .Show "network"}} class="on" aria-current="true"{{end}}>Needs a network ({{index .Need "network"}})</a>
+<a href="{{base}}/discovered?show=check"{{if eq .Show "check"}} class="on" aria-current="true"{{end}}>Needs a closer look ({{index .Need "check"}})</a>
+</div>
+{{if not .Issuers}}<p class="empty">Nothing waiting{{if .Show}} here. <a href="{{base}}/discovered">Show all banks</a>{{else}}.{{end}}</p>{{end}}
+{{range .Issuers}}{{range .Above}}<span class="at" id="{{.}}"></span>{{end}}
+<details id="i-{{.ID}}"{{if .Open}} open{{end}} class="fold"><summary><b>{{.Name}}</b> <span class="muted">{{.Waiting}} waiting, {{.Confirmed}} confirmed, {{.Rejected}} rejected</span>{{if eq .State "waiting"}} <span class="tag warn">new bank</span>{{end}}</summary>
+<div class="body">
+<div class="do">{{if and .ConfirmFacts (or (not $.Show) (eq $.Show "ready"))}}<form method="post" action="{{base}}/discovered/issuers/{{.ID}}/confirm-all{{with $.Show}}?show={{.}}{{end}}">{{range .ConfirmFacts}}<input type="hidden" name="fact" value="{{.}}">{{end}}<button class="approve" type="submit">Confirm {{if eq .State "waiting"}}the bank{{if .Confirmable}} and {{end}}{{end}}{{if .Confirmable}}{{.Confirmable}} {{if eq .Confirmable 1}}card{{else}}cards{{end}}{{end}}</button></form>{{end}}
 {{if eq .State "waiting"}}
-<form class="inline" method="post" action="{{base}}/discovered/issuers/{{.ID}}/confirm"><button class="approve" type="submit">Confirm bank</button></form>
-<form class="inline" method="post" action="{{base}}/discovered/issuers/{{.ID}}/reject"><button class="reject" type="submit">Reject bank</button></form>
-{{end}}</p>
-{{if .Quote}}<blockquote>{{.Quote}}</blockquote><p class="muted">Listing page: <a href="{{.SourceURL}}" rel="noreferrer noopener">{{.SourceURL}}</a></p>{{end}}
+{{if or .Confirmable (not .ConfirmFacts) (and $.Show (ne $.Show "ready"))}}<form method="post" action="{{base}}/discovered/issuers/{{.ID}}/confirm{{with $.Show}}?show={{.}}{{end}}"><button type="submit">Confirm bank only</button></form>{{end}}
+<form method="post" action="{{base}}/discovered/issuers/{{.ID}}/reject{{with $.Show}}?show={{.}}{{end}}"><button class="reject" type="submit">Reject bank</button></form>
+{{end}}</div>
+<p>The bank itself: {{template "identity-state" .State}}{{if .Quote}} <span class="muted">found on</span> {{template "link" .SourceURL}}{{end}}</p>
+{{if .Quote}}{{template "quote" .Quote}}{{end}}
+{{if not .Cards}}<p class="muted">No card of this bank waits.</p>{{end}}
+</div>
 {{if .Cards}}
-<table>
-<tr><th>Card</th><th>Kind</th><th>Network</th><th>Co-brand</th><th>The bank's page says</th><th>Status</th><th>Actions</th></tr>
+<table class="stack fixed">
+<thead><tr><th style="width:23%">Card</th><th style="width:19%">Network</th><th style="width:23%">The bank's page says</th><th style="width:14%">Status</th><th>Decision</th></tr></thead><tbody>
 {{range .Cards}}
-{{with .Group}}<tr><th colspan="7">One card, several networks: {{.Name}} <span class="muted">{{.Rows}} below{{range .Listed}}; already in the catalog: {{.Name}}{{with .Network}}, {{network .}}{{end}}{{end}}</span></th></tr>{{end}}
-<tr><td>{{if .Grouped}}<span class="muted">&#8627;</span> {{end}}{{.Name}}<br><code>{{.ID}}</code>{{with .ProductURL}}<br><a href="{{.}}" rel="noreferrer noopener">Card's own page</a>{{end}}</td>
-<td>{{.Kind}}</td>
-<td>{{with .Network}}<b>{{network .}}</b>{{else}}<span class="bad">not stated</span>{{end}}
-{{if eq .NetworkFrom "quote"}}<blockquote>{{.NetworkQuote}}</blockquote>{{if ne .NetworkURL .SourceURL}}<a class="muted" href="{{.NetworkURL}}" rel="noreferrer noopener">{{.NetworkURL}}</a>{{end}}
-{{else if eq .NetworkFrom "name"}}<br><span class="muted">in the card's name</span>
-{{else if eq .NetworkFrom "owner"}}<br><span class="muted">set by you</span>
-{{else if eq .NetworkFrom "unrecorded"}}<br><span class="muted">stating line not recorded: check the bank's page</span>{{end}}</td>
-<td>{{with .CoBrand}}{{.}}{{else}}<span class="muted">none stated</span>{{end}}</td>
-<td>{{if .Quote}}<blockquote>{{.Quote}}</blockquote><a class="muted" href="{{.SourceURL}}" rel="noreferrer noopener">{{.SourceURL}}</a>{{else}}<span class="bad">no staged fact</span>{{end}}</td>
-<td><span class="tag">{{.Lifecycle}}</span>{{template "identity-state" .State}}
-{{if .Flags.NetworkUnknown}}<span class="tag bad">network_unknown</span>{{end}}
-{{if .Flags.DupConflicts}}<span class="tag bad">possible_duplicate_product</span><br>Resembles {{with .DupName}}{{.}} {{end}}<code>{{.Flags.DupOf}}</code>{{end}}
-{{if .Flags.NotListedConflicts}}<span class="tag bad">not_listed</span><br>The listing page no longer shows this card.{{end}}
-{{if and .Blocked (eq .State "waiting")}}<br><span class="bad">Cannot confirm yet: {{.Blocked}}.</span>{{end}}
-{{if .PrintedName}}<br>The page prints this card as <b>{{.PrintedName}}</b>. Confirming does not rename it; use the printed name first if you want that.{{end}}</td>
-<td>
-{{if eq .State "waiting"}}
-<form class="inline" method="post" action="{{base}}/discovered/products/{{.ID}}/confirm">{{if not .Network}}<select name="network" required aria-label="Network"><option value="">Network...</option>{{range $.Networks}}<option value="{{.}}">{{network .}}</option>{{end}}</select> {{end}}<button class="approve" type="submit">{{if .PrintedName}}Confirm, keep the name{{else if not .Network}}Set network and confirm{{else}}Confirm{{end}}</button></form>
-{{if .PrintedName}}<form class="inline" method="post" action="{{base}}/discovered/products/{{.ID}}/edit"><input type="hidden" name="name" value="{{.PrintedName}}"><button type="submit">Use the printed name</button></form>{{end}}
-{{end}}
-<form class="inline" method="post" action="{{base}}/discovered/products/{{.ID}}/reject"><button class="reject" type="submit">Reject</button></form>
+{{with .Group}}<tr class="group"><th colspan="5">One card, several networks: {{.Name}} <span class="muted">{{.Rows}} below{{range .Listed}}; already in the catalog: {{.Name}}{{with .Network}}, {{network .}}{{end}}{{end}}</span></th></tr>{{end}}
+<tr id="c-{{.ID}}"><td>{{range .Before}}<span class="at" id="c-{{.}}"></span>{{end}}<b>{{.Name}}</b><span class="row">{{.Kind}}, co-brand: {{with .CoBrand}}{{.}}{{else}}<span class="muted">none stated</span>{{end}}</span>
+<span class="row id"><code>{{.ID}}</code></span>{{with .ProductURL}}<a class="row muted" href="{{.}}" rel="noreferrer noopener">Card's own page</a>{{end}}</td>
+<td data-l="Network">{{with .Network}}<b>{{network .}}</b>{{else}}<span class="warn">not stated</span>{{end}}
+{{if eq .NetworkFrom "quote"}}{{template "quote" .NetworkQuote}}{{if ne .NetworkURL .SourceURL}}<span class="row">{{template "link" .NetworkURL}}</span>{{end}}
+{{else if eq .NetworkFrom "name"}}<span class="row muted">in the card's name</span>
+{{else if eq .NetworkFrom "owner"}}<span class="row muted">set by you</span>
+{{else if eq .NetworkFrom "unrecorded"}}<span class="row muted">stating line not recorded: check the bank's page</span>{{end}}</td>
+<td data-l="The bank's page says">{{if .Quote}}{{template "quote" .Quote}}<span class="row">{{template "link" .SourceURL}}</span>{{else}}<span class="bad">no staged fact</span>{{end}}</td>
+<td data-l="Status">{{if eq .Lifecycle "listed"}}<span class="tag ok">in the catalog</span>{{end}}{{template "identity-state" .State}}
+{{if .Flags.DupConflicts}}<span class="tag bad">possible duplicate</span><span class="row">Resembles {{with .DupName}}{{.}} {{end}}<code>{{.Flags.DupOf}}</code>. Say whether it is the same card first.</span>{{end}}
+{{if .Flags.NotListedConflicts}}<span class="tag bad">gone from the page</span><span class="row">The listing page no longer shows this card. Keep it, or mark it discontinued.</span>{{end}}
+{{if and .Blocked (eq .State "waiting") (not (or .Flags.DupConflicts .Flags.NotListedConflicts))}}<span class="row muted">Cannot confirm yet: {{.Blocked}}.</span>{{end}}
+{{if .PrintedName}}<span class="row">The page prints this card as <b>{{.PrintedName}}</b>. Confirming does not rename it; use the printed name first if you want that.</span>{{end}}</td>
+<td><div class="do">
 {{if .Flags.DupConflicts}}
-<form class="inline" method="post" action="{{base}}/discovered/products/{{.ID}}/edit"><input type="hidden" name="same_as" value="{{.Flags.DupOf}}"><button type="submit">Same card as {{.Flags.DupOf}}</button></form>
-<form class="inline" method="post" action="{{base}}/discovered/products/{{.ID}}/edit"><input type="hidden" name="not_duplicate" value="1"><button type="submit">A different card</button></form>
+<form method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{with $.Show}}?show={{.}}{{end}}"><input type="hidden" name="same_as" value="{{.Flags.DupOf}}"><button type="submit">The same card</button></form>
+<form method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{with $.Show}}?show={{.}}{{end}}"><input type="hidden" name="not_duplicate" value="1"><button type="submit">A different card</button></form>
 {{end}}
 {{if .Flags.NotListedConflicts}}
-<form class="inline" method="post" action="{{base}}/discovered/products/{{.ID}}/discontinue"><button class="reject" type="submit">Discontinued</button></form>
-<form class="inline" method="post" action="{{base}}/discovered/products/{{.ID}}/keep"><button type="submit">Keep</button></form>
+<form method="post" action="{{base}}/discovered/products/{{.ID}}/keep{{with $.Show}}?show={{.}}{{end}}"><button type="submit">Keep</button></form>
+<form method="post" action="{{base}}/discovered/products/{{.ID}}/discontinue{{with $.Show}}?show={{.}}{{end}}"><button class="reject" type="submit">Discontinued</button></form>
 {{end}}
-<details><summary>Edit</summary>
-<form method="post" action="{{base}}/discovered/products/{{.ID}}/edit">
-<p>Name <input type="text" name="name" value="{{.Name}}" size="30"></p>
-<p>Short name <input type="text" name="short_name" value="{{.ShortName}}" size="20" maxlength="40"></p>
-<p>Network <select name="network"><option value="">{{if .Network}}(unchanged){{else}}Choose{{end}}</option>{{$n := deref .Network}}{{range $.Networks}}<option value="{{.}}"{{if eq . $n}} selected{{end}}>{{network .}}</option>{{end}}</select></p>
-<p>Same card as <input type="text" name="same_as" placeholder="existing card id" size="24"></p>
-<p><input type="text" name="note" placeholder="Note (optional)" size="30"> <button type="submit">Save</button></p>
+{{if eq .State "waiting"}}
+{{if not (or .Flags.DupConflicts .Flags.NotListedConflicts)}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/confirm{{with $.Show}}?show={{.}}{{end}}">{{if not .Network}}<select name="network" required aria-label="Network of {{.Name}}"><option value="">Network...</option>{{range $.Networks}}<option value="{{.}}">{{network .}}</option>{{end}}</select>{{end}}<button class="approve" type="submit">{{if .PrintedName}}Confirm, keep the name{{else if not .Network}}Set network and confirm{{else}}Confirm{{end}}</button></form>{{end}}
+{{if .PrintedName}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{with $.Show}}?show={{.}}{{end}}"><input type="hidden" name="name" value="{{.PrintedName}}"><button type="submit">Use the printed name</button></form>{{end}}
+{{end}}
+<form method="post" action="{{base}}/discovered/products/{{.ID}}/reject{{with $.Show}}?show={{.}}{{end}}"><button class="reject" type="submit">Reject</button></form>
+<details><summary class="btn">Edit</summary>
+<form class="fields" method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{with $.Show}}?show={{.}}{{end}}">
+<label>Name <input type="text" name="name" value="{{.Name}}"></label>
+<label>Short name <input type="text" name="short_name" value="{{.ShortName}}" maxlength="40"></label>
+<label>Network <select name="network"><option value="">{{if .Network}}(unchanged){{else}}Choose{{end}}</option>{{$n := deref .Network}}{{range $.Networks}}<option value="{{.}}"{{if eq . $n}} selected{{end}}>{{network .}}</option>{{end}}</select></label>
+<label>Same card as <input type="text" name="same_as" placeholder="existing card id"></label>
+<label>Note <input type="text" name="note" placeholder="optional"></label>
+<button type="submit">Save</button>
 </form></details>
-</td></tr>
+</div></td></tr>
 {{end}}
-</table>
-{{else}}<p class="muted">No card of this bank waits.</p>{{end}}
+</tbody></table>
+{{end}}
+<div class="body">{{range .After}}<span class="at" id="c-{{.}}"></span>{{end}}{{with .Next}}<a href="{{base}}/discovered?open={{.}}{{with $.Show}}&amp;show={{.}}{{end}}#i-{{.}}">Next bank</a>{{else}}<span class="muted">Last bank.</span>{{end}}</div>
 </details>
 {{end}}
+{{range .Below}}<span class="at" id="{{.}}"></span>{{end}}
 {{if .Settled}}<p class="muted">Nothing waiting: {{range $i, $x := .Settled}}{{if $i}}; {{end}}{{$x.Name}} ({{$x.Confirmed}} confirmed, {{$x.Rejected}} rejected{{if eq $x.State "rejected"}}, bank rejected{{end}}){{end}}.</p>{{end}}
 {{template "foot"}}{{end}}
 
-{{define "identity-state"}}{{if eq . "waiting"}}<span class="tag">waiting</span>{{else if eq . "approved"}}<span class="tag ok">confirmed, published by the next nightly run</span>{{else if eq . "published"}}<span class="tag ok">confirmed</span>{{else if eq . "rejected"}}<span class="tag bad">rejected</span>{{else}}<span class="tag">not found on a page yet</span>{{end}}{{end}}
+{{define "identity-state"}}{{if eq . "waiting"}}<span class="tag warn">waiting</span>{{else if eq . "approved"}}<span class="tag ok">confirmed</span><span class="row muted">published by the next nightly run</span>{{else if eq . "published"}}<span class="tag ok">confirmed</span>{{else if eq . "rejected"}}<span class="tag bad">rejected</span>{{else}}<span class="tag">not found on a page yet</span>{{end}}{{end}}
 
 {{define "senders"}}{{template "head" .}}
 <h1>Senders</h1>
-<p>A phone that meets a sender header the registry does not know may still ask for a template; the header is recorded here as unverified, with nothing about who asked. Assign it to its bank and it becomes active: the next nightly snapshot carries it when that bank is in the catalog, and phones then show the bank's name on its messages. Retire a header that is no bank's, and no template request for it is accepted any more. A retired sender can be restored below.</p>
+<p class="lead">The names bank messages come from. Assign a new one to its bank, or retire it if it is not a bank's.</p>
+<details class="help"><summary>How this works</summary><p>A phone that meets a sender the registry does not know may still ask for a template; the sender is recorded here as unverified, with nothing about who asked. Assigned to its bank it becomes active: the next nightly snapshot carries it when that bank is in the catalog, and phones then show the bank's name on its messages. No template request for a retired sender is accepted any more. A retired sender can be restored below.</p></details>
 <h2>Unverified ({{len .Waiting}})</h2>
-{{if not .Waiting}}<p>No unverified senders.</p>{{else}}
-<form id="retire-many" method="post" action="{{base}}/senders/retire"><button class="reject" type="submit">Retire the ticked senders</button></form>
-<table>
-<tr><th></th><th>Header</th><th>Template requests</th><th>Candidate templates</th><th>Assign to a bank</th><th>Retire</th></tr>
+{{if not .Waiting}}<p class="empty">No unverified senders.</p>{{else}}
+<div class="panel">
+<table class="stack fixed">
+<thead><tr><th style="width:19%">Sender</th><th style="width:15%">Requests</th><th style="width:19%">Templates</th><th>Assign to a bank</th><th style="width:102px">Not a bank</th></tr></thead><tbody>
 {{range .Waiting}}
-<tr><td><input type="checkbox" name="id" value="{{.ID}}" form="retire-many" aria-label="Tick {{.ID}}"></td>
-<td><code>{{.ID}}</code><br><span class="muted">first seen {{ts .CreatedAt}}</span></td>
-<td>{{.Requests}}{{with .LastRequest}}<br><span class="muted">last {{tsp .}}</span>{{end}}</td>
-<td>{{range .Templates}}<code>{{.}}</code> {{else}}<span class="muted">none</span>{{end}}{{if .Templates}}<br><a href="{{base}}/templates?status=candidate">Review templates</a>{{end}}
-{{if .Others}}<br><span class="muted">Its messages also match active templates that do not name it:</span> {{range .Others}}<code>{{.}}</code> {{end}}<br><a href="{{base}}/templates?status=active">Add it there</a> once you know the bank.{{end}}</td>
-<td><form method="post" action="{{base}}/senders/{{.ID}}/assign">
-<select name="issuer_id" required><option value="">Bank</option>{{range $.Issuers}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select>
-{{$k := .Kind}}<select name="kind">{{range $.Kinds}}<option value="{{.}}"{{if eq . $k}} selected{{end}}>{{.}}</option>{{end}}</select>
-<input type="text" name="display_name" placeholder="Display name (default: the bank's)" size="24" maxlength="80">
+<tr><td><label class="nw"><input type="checkbox" name="id" value="{{.ID}}" form="retire-many" aria-label="Tick {{.ID}}"> <code>{{.ID}}</code></label><span class="row muted">first seen {{ts .CreatedAt}}</span></td>
+<td data-l="Template requests">{{.Requests}}{{with .LastRequest}}<span class="row muted">last {{tsp .}}</span>{{end}}</td>
+<td data-l="Templates">{{range .Templates}}<code>{{.}}</code> {{else}}<span class="muted">none</span>{{end}}{{if .Templates}}<span class="row"><a href="{{base}}/templates?status=candidate">Review templates</a></span>{{end}}
+{{if .Others}}<span class="row muted">Its messages also match active templates that do not name it:</span> {{range .Others}}<code>{{.}}</code> {{end}}<span class="row"><a href="{{base}}/templates?status=active">Add it there</a> once you know the bank.</span>{{end}}</td>
+<td><form class="do" method="post" action="{{base}}/senders/{{.ID}}/assign">
+<select class="grow" name="issuer_id" required aria-label="Bank of {{.ID}}"><option value="">Bank</option>{{range $.Issuers}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select>
+{{$k := .Kind}}<select name="kind" aria-label="Kind of message">{{range $.Kinds}}<option value="{{.}}"{{if eq . $k}} selected{{end}}>{{.}}</option>{{end}}</select>
+<input class="grow" type="text" name="display_name" placeholder="Name shown (default: the bank's)" aria-label="Name shown" maxlength="80">
 <button class="approve" type="submit">Assign</button></form></td>
 <td><form method="post" action="{{base}}/senders/{{.ID}}/retire"><button class="reject" type="submit">Retire</button></form></td></tr>
 {{end}}
-</table>
+</tbody></table>
+</div>
+<form id="retire-many" class="bar do" method="post" action="{{base}}/senders/retire"><button class="reject" type="submit">Retire the ticked senders</button><span class="muted">Tick several to retire them together.</span></form>
 {{end}}
 <h2>Active registry ({{.ActiveCount}})</h2>
-{{if not .Active}}<p>No active senders.</p>{{end}}
+{{if not .Active}}<p class="empty">No active senders.</p>{{end}}
 {{range .Active}}
-<details class="card"><summary><b>{{.Issuer}}</b> <span class="muted">{{len .Senders}} senders</span></summary>
-<table>
-<tr><th>Header</th><th>Display name</th><th>Kind</th><th></th></tr>
-{{range .Senders}}<tr><td><code>{{.ID}}</code></td><td>{{.DisplayName}}</td><td>{{.Kind}}</td>
-<td><form class="inline" method="post" action="{{base}}/senders/{{.ID}}/retire"><label><input type="checkbox" name="confirm" value="1" required> phones stop knowing it</label> <button class="reject" type="submit">Retire</button></form></td></tr>{{end}}
-</table>
+<details class="fold" id="s-{{.ID}}"{{if .Open}} open{{end}}><summary><b>{{.Issuer}}</b> <span class="muted">{{len .Senders}} {{if eq (len .Senders) 1}}sender{{else}}senders{{end}}</span></summary>
+<table class="stack">
+<thead><tr><th>Sender</th><th>Name shown</th><th>Kind</th><th>Retire</th></tr></thead><tbody>
+{{range .Senders}}<tr><td><code>{{.ID}}</code></td><td data-l="Name shown">{{.DisplayName}}</td><td data-l="Kind">{{.Kind}}</td>
+<td><form class="do" method="post" action="{{base}}/senders/{{.ID}}/retire"><label class="muted"><input type="checkbox" name="confirm" value="1" required> phones stop knowing it</label> <button class="reject" type="submit">Retire</button></form></td></tr>{{end}}
+</tbody></table>
 </details>
 {{end}}
 {{if .Retired}}
-<details class="card"><summary><b>Retired</b> <span class="muted">{{len .Retired}} senders</span></summary>
-<table>
-<tr><th>Header</th><th>Bank</th><th></th></tr>
-{{range .Retired}}<tr><td><code>{{.ID}}</code></td><td>{{with .Issuer}}{{.}}{{else}}<span class="muted">none</span>{{end}}</td>
-<td><form class="inline" method="post" action="{{base}}/senders/{{.ID}}/restore"><button type="submit">Restore</button></form></td></tr>{{end}}
-</table>
+<h2>Retired ({{len .Retired}})</h2>
+<details class="fold"><summary><b>Retired</b> <span class="muted">{{len .Retired}} {{if eq (len .Retired) 1}}sender{{else}}senders{{end}}</span></summary>
+<table class="stack">
+<thead><tr><th>Sender</th><th>Bank</th><th>Restore</th></tr></thead><tbody>
+{{range .Retired}}<tr><td><code>{{.ID}}</code></td><td data-l="Bank">{{with .Issuer}}{{.}}{{else}}<span class="muted">none</span>{{end}}</td>
+<td><form method="post" action="{{base}}/senders/{{.ID}}/restore"><button type="submit">Restore</button></form></td></tr>{{end}}
+</tbody></table>
 </details>
 {{end}}
 {{template "foot"}}{{end}}
