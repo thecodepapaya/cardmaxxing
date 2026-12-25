@@ -203,7 +203,7 @@
 
 {{define "discovered"}}{{template "head" .}}
 <h1>Found on banks' sites</h1>
-<p>The nightly run reads each bank's own card listing pages and proposes the cards it finds. Nothing here reaches phones until you confirm it: a confirmed bank or card is published by the next nightly run and is in the snapshot after it. A card needs its network before it can be confirmed. A rejected card keeps its row, so it is not proposed again.</p>
+<p>The nightly run reads each bank's own card listing pages and proposes the cards it finds. Nothing here reaches phones until you confirm it: a confirmed bank or card is published by the next nightly run and is in the snapshot after it. A card needs its network before it can be confirmed: choose it next to the card when the bank does not state it. A card the bank issues on several networks is one row per network, shown together under one heading; confirm the ones that exist and reject the others. A rejected card keeps its row, so it is not proposed again.</p>
 {{if .Bulk}}<p class="flash">{{.BulkConfirmed}} confirmed, {{.BulkSkipped}} skipped. Each skipped card is still listed below, with the reason or as found after the page was loaded.</p>{{end}}
 <p><b>{{.Waiting}}</b> cards and banks wait for a decision.</p>
 {{if not .Issuers}}<p>Nothing waiting.</p>{{end}}
@@ -227,10 +227,17 @@
 {{if .Quote}}<blockquote>{{.Quote}}</blockquote><p class="muted">Listing page: <a href="{{.SourceURL}}" rel="noreferrer noopener">{{.SourceURL}}</a></p>{{end}}
 {{if .Cards}}
 <table>
-<tr><th>Card</th><th>Kind, network</th><th>The listing page says</th><th>Status</th><th>Actions</th></tr>
+<tr><th>Card</th><th>Kind</th><th>Network</th><th>Co-brand</th><th>The bank's page says</th><th>Status</th><th>Actions</th></tr>
 {{range .Cards}}
-<tr><td>{{.Name}}<br><code>{{.ID}}</code>{{with .ProductURL}}<br><a href="{{.}}" rel="noreferrer noopener">Card's own page</a>{{end}}</td>
-<td>{{.Kind}}, {{with .Network}}{{.}}{{else}}<span class="bad">network unknown</span>{{end}}</td>
+{{with .Group}}<tr><th colspan="7">One card, several networks: {{.Name}} <span class="muted">{{.Rows}} below{{range .Listed}}; already in the catalog: {{.Name}}{{with .Network}}, {{network .}}{{end}}{{end}}</span></th></tr>{{end}}
+<tr><td>{{if .Grouped}}<span class="muted">&#8627;</span> {{end}}{{.Name}}<br><code>{{.ID}}</code>{{with .ProductURL}}<br><a href="{{.}}" rel="noreferrer noopener">Card's own page</a>{{end}}</td>
+<td>{{.Kind}}</td>
+<td>{{with .Network}}<b>{{network .}}</b>{{else}}<span class="bad">not stated</span>{{end}}
+{{if eq .NetworkFrom "quote"}}<blockquote>{{.NetworkQuote}}</blockquote>{{if ne .NetworkURL .SourceURL}}<a class="muted" href="{{.NetworkURL}}" rel="noreferrer noopener">{{.NetworkURL}}</a>{{end}}
+{{else if eq .NetworkFrom "name"}}<br><span class="muted">in the card's name</span>
+{{else if eq .NetworkFrom "owner"}}<br><span class="muted">set by you</span>
+{{else if eq .NetworkFrom "unrecorded"}}<br><span class="muted">stating line not recorded: check the bank's page</span>{{end}}</td>
+<td>{{with .CoBrand}}{{.}}{{else}}<span class="muted">none stated</span>{{end}}</td>
 <td>{{if .Quote}}<blockquote>{{.Quote}}</blockquote><a class="muted" href="{{.SourceURL}}" rel="noreferrer noopener">{{.SourceURL}}</a>{{else}}<span class="bad">no staged fact</span>{{end}}</td>
 <td><span class="tag">{{.Lifecycle}}</span>{{template "identity-state" .State}}
 {{if .Flags.NetworkUnknown}}<span class="tag bad">network_unknown</span>{{end}}
@@ -240,7 +247,7 @@
 {{if .PrintedName}}<br>The page prints this card as <b>{{.PrintedName}}</b>. Confirming does not rename it; use the printed name first if you want that.{{end}}</td>
 <td>
 {{if eq .State "waiting"}}
-<form class="inline" method="post" action="{{base}}/discovered/products/{{.ID}}/confirm"><button class="approve" type="submit">{{if .PrintedName}}Confirm, keep the name{{else}}Confirm{{end}}</button></form>
+<form class="inline" method="post" action="{{base}}/discovered/products/{{.ID}}/confirm">{{if not .Network}}<select name="network" required aria-label="Network"><option value="">Network...</option>{{range $.Networks}}<option value="{{.}}">{{network .}}</option>{{end}}</select> {{end}}<button class="approve" type="submit">{{if .PrintedName}}Confirm, keep the name{{else if not .Network}}Set network and confirm{{else}}Confirm{{end}}</button></form>
 {{if .PrintedName}}<form class="inline" method="post" action="{{base}}/discovered/products/{{.ID}}/edit"><input type="hidden" name="name" value="{{.PrintedName}}"><button type="submit">Use the printed name</button></form>{{end}}
 {{end}}
 <form class="inline" method="post" action="{{base}}/discovered/products/{{.ID}}/reject"><button class="reject" type="submit">Reject</button></form>
@@ -256,7 +263,7 @@
 <form method="post" action="{{base}}/discovered/products/{{.ID}}/edit">
 <p>Name <input type="text" name="name" value="{{.Name}}" size="30"></p>
 <p>Short name <input type="text" name="short_name" value="{{.ShortName}}" size="20" maxlength="40"></p>
-<p>Network <select name="network"><option value="">{{if .Network}}(unchanged){{else}}Choose{{end}}</option>{{$n := deref .Network}}{{range $.Networks}}<option value="{{.}}"{{if eq . $n}} selected{{end}}>{{.}}</option>{{end}}</select></p>
+<p>Network <select name="network"><option value="">{{if .Network}}(unchanged){{else}}Choose{{end}}</option>{{$n := deref .Network}}{{range $.Networks}}<option value="{{.}}"{{if eq . $n}} selected{{end}}>{{network .}}</option>{{end}}</select></p>
 <p>Same card as <input type="text" name="same_as" placeholder="existing card id" size="24"></p>
 <p><input type="text" name="note" placeholder="Note (optional)" size="30"> <button type="submit">Save</button></p>
 </form></details>

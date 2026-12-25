@@ -398,13 +398,13 @@ func TestDiscoveryCannedProductURLIsChosenFromTheOfferedLinks(t *testing.T) {
 	canned := []Canned{{
 		Name: "listing", Match: []string{"NW-LISTING"}, Kind: KindDiscovery, Status: 200,
 		Content: json.RawMessage(`{"cards": [
-			{"name": "Northwind Summit Credit Card", "kind": "credit", "network": "visa", "co_brand": null,
+			{"name": "Northwind Summit Credit Card", "kind": "credit", "networks": [{"network": "visa", "quote": "x"}], "co_brand": null,
 			 "quote": "Northwind Summit Credit Card", "product_url": "/summit.html"},
-			{"name": "Northwind Harbor Debit Card", "kind": "debit", "network": null, "co_brand": null,
+			{"name": "Northwind Harbor Debit Card", "kind": "debit", "networks": [], "co_brand": null,
 			 "quote": "Northwind Harbor Debit Card", "product_url": null},
-			{"name": "Northwind Gale Credit Card", "kind": "credit", "network": null, "co_brand": null,
+			{"name": "Northwind Gale Credit Card", "kind": "credit", "networks": [], "co_brand": null,
 			 "quote": "x", "product_url": "/not-offered.html"},
-			{"name": "Northwind Mist Credit Card", "kind": "credit", "network": null, "co_brand": null,
+			{"name": "Northwind Mist Credit Card", "kind": "credit", "networks": [], "co_brand": null,
 			 "quote": "x", "product_url": ".html"}]}`),
 	}}
 	_, ts := newTestServer(t, ModeNormal, canned)
@@ -436,7 +436,7 @@ func TestDiscoveryFabricatedCitation(t *testing.T) {
 	canned := []Canned{{
 		Name: "listing", Match: []string{"NW-LISTING"}, Kind: KindDiscovery, Status: 200,
 		Content: json.RawMessage(`{"cards": [{"name": "Northwind Summit Credit Card", "kind": "credit",
-			"network": null, "co_brand": null, "quote": "Northwind Summit Credit Card", "product_url": null}]}`),
+			"networks": [], "co_brand": null, "quote": "Northwind Summit Credit Card", "product_url": null}]}`),
 	}}
 	_, ts := newTestServer(t, ModeFabricatedCitation, canned)
 	_, r := post(t, ts.URL, chatBody(t, "listed_cards", discoverySchema, "list cards", discoveryMessage()), true)

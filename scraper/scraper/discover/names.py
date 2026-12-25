@@ -91,6 +91,31 @@ def networks_named(text: str) -> list[str]:
     ]
 
 
+def variant_key(name: str, issuer_names: Iterable[str]) -> str:
+    """What is left of a card's identifying words without any network's name: equal
+    for "RuPay Platinum Debit Card" and "Platinum Debit Card". Cards of one issuer
+    and kind with the same key are one card on several networks (may be empty)."""
+    phrases = sorted({fold(n) for n in issuer_names if n}, key=len, reverse=True)
+    phrases += [s for spellings in NETWORK_SPELLINGS.values() for s in spellings]
+    tokens = fold(name).split()
+    for phrase in phrases:
+        tokens = _remove_phrase(tokens, phrase.split())
+    return " ".join(t for t in tokens if t not in GENERIC_WORDS)
+
+
+def variant_id(card_id: str, network: str, known_ids: Collection[str]) -> str:
+    """The id of `card_id` on another network: ``<base id>-<network>``, cut to 80
+    characters. Always the same for the same card and network, so a variant is never
+    minted twice; a variant's own variants hang off the same base."""
+    base = card_id
+    for n in NETWORKS:
+        if card_id.endswith(f"-{n}") and card_id.removesuffix(f"-{n}") in known_ids:
+            base = card_id.removesuffix(f"-{n}")
+            break
+    tail = f"-{network}"
+    return base[: ID_MAX - len(tail)].rstrip("-") + tail
+
+
 def short_name(name: str, issuer_names: Iterable[str]) -> str:
     """The name without the issuer prefix, cut to 40 characters."""
     text = " ".join(name.split())

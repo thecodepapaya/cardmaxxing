@@ -35,6 +35,15 @@ const discoveryConflictSQL = `(f.field = 'identity' OR coalesce(c.detail, '') LI
 
 var cardNetworks = []string{"visa", "mastercard", "rupay", "amex", "diners"}
 
+// networkLabel is a network as its own name is written.
+func networkLabel(network string) string {
+	if l, ok := map[string]string{"visa": "Visa", "mastercard": "Mastercard", "rupay": "RuPay",
+		"amex": "Amex", "diners": "Diners"}[network]; ok {
+		return l
+	}
+	return network
+}
+
 const (
 	flagDuplicate      = "possible_duplicate_product:"
 	flagNotListed      = "not_listed"
@@ -86,7 +95,10 @@ type identityState struct {
 	SourceURL string
 	Facts     []int64 // the waiting facts, oldest first
 	Name      string  // the name the shown waiting fact prints
-	shown     int     // rank of the fact whose quote is shown
+	// The network the shown fact was staged with, and the literal line and page
+	// that state it ("" when no page does, or for a fact older than the rule).
+	FactNetwork, NetworkQuote, NetworkURL string
+	shown                                 int // rank of the fact whose quote is shown
 }
 
 var stateRank = map[string]int{"rejected": 1, "published": 2, "approved": 3, "waiting": 4}
@@ -105,16 +117,22 @@ func factState(status string, decision *string) string {
 
 // see folds one more fact in; facts arrive in id order, so a later fact of the
 // same rank replaces the quote.
-func (s *identityState) see(id int64, state, name, quote, sourceURL string) {
+func (s *identityState) see(id int64, state string, f identityFact) {
 	if state == "waiting" {
-		s.Facts, s.Name = append(s.Facts, id), name
+		s.Facts, s.Name = append(s.Facts, id), f.Name
 	}
 	if stateRank[state] > stateRank[s.State] {
 		s.State = state
 	}
 	if stateRank[state] >= s.shown {
-		s.shown, s.Quote, s.SourceURL = stateRank[state], quote, sourceURL
+		s.shown, s.Quote, s.SourceURL = stateRank[state], f.Quote, f.SourceURL
+		s.FactNetwork, s.NetworkQuote, s.NetworkURL = f.Network, f.NetworkQuote, f.NetworkURL
 	}
+}
+
+// identityFact is what the page shows of one identity fact.
+type identityFact struct {
+	Name, Quote, SourceURL, Network, NetworkQuote, NetworkURL string
 }
 
 type discCard struct {
@@ -122,13 +140,33 @@ type discCard struct {
 	// PrintedName is the name the page prints for a listed card, when it is
 	// another one and waits for a decision. Confirming it renames nothing.
 	PrintedName       string
-	Network           *string
+	Network, CoBrand  *string
 	Lifecycle, Status string
 	ProductURL        *string
+	Group             *variantGroup // set on the first card of a group
+	Grouped           bool
+	OwnerSet          bool // the owner chose its network here
 	identityState
 	Flags   cardFlags
 	DupName string
 	Blocked string
+}
+
+// NetworkFrom says where the card's network comes from: "owner" (set on this
+// page), "name" (the card's name says it), "quote" (NetworkQuote states it),
+// "unrecorded", or "" when the card has none.
+func (c *discCard) NetworkFrom() string {
+	switch {
+	case c.Network == nil:
+		return ""
+	case c.OwnerSet:
+		return "owner"
+	case namesNetwork(c.Name, *c.Network):
+		return "name"
+	case c.NetworkQuote != "" && c.FactNetwork == *c.Network:
+		return "quote"
+	}
+	return "unrecorded"
 }
 
 // NeedsOwner reports whether the card waits for a decision.
@@ -146,7 +184,7 @@ func (c *discCard) Shown() bool {
 }
 
 type discIssuer struct {
-	ID, Name string
+	ID, Name, ShortName string
 	identityState
 	Cards                        []*discCard
 	Waiting, Confirmed, Rejected int
@@ -165,7 +203,10 @@ func (s *server) discovered(r *http.Request) (string, any, error) {
 	open := q.Get("open")
 
 	rows, err := s.db.Query(ctx, `
-SELECT p.id, p.issuer_id, p.name, p.short_name, p.card_kind, p.network, p.lifecycle, p.status, p.product_url
+SELECT p.id, p.issuer_id, p.name, p.short_name, p.card_kind, p.network, p.co_brand, p.lifecycle, p.status, p.product_url,
+       EXISTS (SELECT 1 FROM change_ledger l WHERE l.reason = 'owner_review' AND l.entity_type = 'card_product'
+               AND l.entity_id = p.id AND l.field = 'identity'
+               AND l.old_value->>'network' IS DISTINCT FROM l.new_value->>'network')
 FROM card_products p
 WHERE p.lifecycle <> 'listed'
    OR EXISTS (SELECT 1 FROM extracted_facts f WHERE f.entity_type = 'card_product' AND f.entity_id = p.id
@@ -184,7 +225,7 @@ ORDER BY p.name, p.id`)
 	for rows.Next() {
 		var c discCard
 		var issuer string
-		if err := rows.Scan(&c.ID, &issuer, &c.Name, &c.ShortName, &c.Kind, &c.Network, &c.Lifecycle, &c.Status, &c.ProductURL); err != nil {
+		if err := rows.Scan(&c.ID, &issuer, &c.Name, &c.ShortName, &c.Kind, &c.Network, &c.CoBrand, &c.Lifecycle, &c.Status, &c.ProductURL, &c.OwnerSet); err != nil {
 			rows.Close()
 			return "", nil, err
 		}
@@ -201,7 +242,8 @@ ORDER BY p.name, p.id`)
 	// Identity facts of issuers and cards, oldest first.
 	issuerState := map[string]*identityState{}
 	rows, err = s.db.Query(ctx, `
-SELECT f.id, f.entity_type, f.entity_id, f.status, f.review_decision, coalesce(f.value->>'name', ''), f.citation_quote, s.url
+SELECT f.id, f.entity_type, f.entity_id, f.status, f.review_decision, coalesce(f.value->>'name', ''), f.citation_quote, s.url,
+       coalesce(f.value->>'network', ''), coalesce(f.value->>'network_quote', ''), coalesce(f.value->>'network_url', '')
 FROM extracted_facts f JOIN sources s ON s.id = f.source_id
 WHERE f.field = 'identity' AND f.entity_type IN ('issuer', 'card_product') AND f.status <> 'superseded'
 ORDER BY f.id`)
@@ -210,9 +252,11 @@ ORDER BY f.id`)
 	}
 	for rows.Next() {
 		var fid int64
-		var typ, id, status, name, quote, src string
+		var typ, id, status string
+		var f identityFact
 		var decision *string
-		if err := rows.Scan(&fid, &typ, &id, &status, &decision, &name, &quote, &src); err != nil {
+		if err := rows.Scan(&fid, &typ, &id, &status, &decision, &f.Name, &f.Quote, &f.SourceURL,
+			&f.Network, &f.NetworkQuote, &f.NetworkURL); err != nil {
 			rows.Close()
 			return "", nil, err
 		}
@@ -223,10 +267,10 @@ ORDER BY f.id`)
 				st = &identityState{}
 				issuerState[id] = st
 			}
-			st.see(fid, state, name, quote, src)
+			st.see(fid, state, f)
 			issuerIDs[id] = true
 		} else if c := cards[id]; c != nil {
-			c.see(fid, state, name, quote, src)
+			c.see(fid, state, f)
 		}
 	}
 	rows.Close()
@@ -287,14 +331,18 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 	}
 	issuers := map[string]*discIssuer{}
 	var waiting, settled []*discIssuer
-	rows, err = s.db.Query(ctx, `SELECT id, name FROM issuers WHERE id = ANY($1) ORDER BY name, id`, ids)
+	listed, err := s.listedCards(ctx, ids)
+	if err != nil {
+		return "", nil, err
+	}
+	rows, err = s.db.Query(ctx, `SELECT id, name, short_name FROM issuers WHERE id = ANY($1) ORDER BY name, id`, ids)
 	if err != nil {
 		return "", nil, err
 	}
 	var issuerOrder []*discIssuer
 	for rows.Next() {
 		var i discIssuer
-		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+		if err := rows.Scan(&i.ID, &i.Name, &i.ShortName); err != nil {
 			rows.Close()
 			return "", nil, err
 		}
@@ -340,6 +388,7 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 	}
 	total := 0
 	for _, i := range issuerOrder {
+		i.Cards = groupVariants([]string{i.Name, i.ShortName}, i.Cards, listed[i.ID])
 		if i.NeedsOwner() {
 			waiting = append(waiting, i)
 			total += i.Waiting
@@ -357,6 +406,26 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 		"Networks": cardNetworks, "BulkConfirmed": confirmed, "BulkSkipped": skipped,
 		"Bulk": q.Get("msg") == "bulk_discovered",
 	}, nil
+}
+
+// listedCards are the cards of the given issuers that are in the catalog.
+func (s *server) listedCards(ctx context.Context, issuers []string) (map[string][]*discCard, error) {
+	rows, err := s.db.Query(ctx, `SELECT id, issuer_id, name, card_kind, network FROM card_products
+WHERE lifecycle = 'listed' AND issuer_id = ANY($1) ORDER BY name, id`, issuers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]*discCard{}
+	for rows.Next() {
+		var c discCard
+		var issuer string
+		if err := rows.Scan(&c.ID, &issuer, &c.Name, &c.Kind, &c.Network); err != nil {
+			return nil, err
+		}
+		out[issuer] = append(out[issuer], &c)
+	}
+	return out, rows.Err()
 }
 
 func discoveredRedirect(msg, issuer string, extra ...string) string {
@@ -759,6 +828,22 @@ func (s *server) confirmCard(ctx context.Context, tx pgx.Tx, r *http.Request, c 
 		}
 		return "", conflictErr("card %s has no staged identity fact; it returns when its listing page is read again", c.ID)
 	}
+	// The form may carry the network, so that a card whose page states none is
+	// decided in one step.
+	old := c.state()
+	changed, err := setNetwork(ctx, tx, r, c)
+	if err != nil {
+		return "", err
+	}
+	if changed {
+		if err := s.saveCard(ctx, tx, c); err != nil {
+			return "", err
+		}
+		if err := s.cardLedger(ctx, tx, "owner_confirmed", c.ID, old, c.state(),
+			ownerNote(r, "network set on the review page")); err != nil {
+			return "", err
+		}
+	}
 	if c.Network == nil {
 		return "", conflictErr("card %s has no network yet; set it before confirming", c.ID)
 	}
@@ -863,18 +948,10 @@ func (s *server) editCard(ctx context.Context, tx pgx.Tx, r *http.Request, c *ca
 		c.ShortName = short
 		changed = true
 	}
-	if network := strings.ToLower(strings.TrimSpace(r.PostFormValue("network"))); network != "" &&
-		(c.Network == nil || *c.Network != network) {
-		if !slices.Contains(cardNetworks, network) {
-			return "", badRequest("network must be one of %s", strings.Join(cardNetworks, ", "))
-		}
-		c.Network = &network
+	if set, err := setNetwork(ctx, tx, r, c); err != nil {
+		return "", err
+	} else if set {
 		changed = true
-		if _, err := tx.Exec(ctx, `UPDATE extracted_facts SET status_reason = NULL
-WHERE entity_type = 'card_product' AND entity_id = $1 AND field = 'identity'
-  AND status IN ('staging', 'conflict') AND status_reason = $2`, c.ID, flagNetworkUnknown); err != nil {
-			return "", err
-		}
 	}
 	if !changed {
 		return "unchanged", nil
@@ -886,6 +963,24 @@ WHERE entity_type = 'card_product' AND entity_id = $1 AND field = 'identity'
 		return "", err
 	}
 	return "disc_edited", nil
+}
+
+// setNetwork takes the form's network into c (not saved yet) and clears the
+// network_unknown mark of its waiting facts; false when the form names none or
+// the card's own.
+func setNetwork(ctx context.Context, tx pgx.Tx, r *http.Request, c *cardRow) (bool, error) {
+	network := strings.ToLower(strings.TrimSpace(r.PostFormValue("network")))
+	if network == "" || (c.Network != nil && *c.Network == network) {
+		return false, nil
+	}
+	if !slices.Contains(cardNetworks, network) {
+		return false, badRequest("network must be one of %s", strings.Join(cardNetworks, ", "))
+	}
+	c.Network = &network
+	_, err := tx.Exec(ctx, `UPDATE extracted_facts SET status_reason = NULL
+WHERE entity_type = 'card_product' AND entity_id = $1 AND field = 'identity'
+  AND status IN ('staging', 'conflict') AND status_reason = $2`, c.ID, flagNetworkUnknown)
+	return true, err
 }
 
 // sameCard records that a candidate is an existing card under another name:

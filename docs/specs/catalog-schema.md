@@ -65,6 +65,7 @@ An issuer may have no product at all (P37). Its citation is then its identity fa
 - `upi_capable` is true only for RuPay credit cards that can be linked to UPI.
 - **A product may be known by name only (P37).** Such a product has its identity (issuer, name, kind, network), at least one citation, and nothing else: no `fees`, no benefit rule, no card programme. Its citation is its identity fact, quoted from the issuer's own listing page. The schema needs no change for it and has no field that says so: a reader tells "benefits not listed yet" from the absence of rules for the product (phone-data-model.md 8.4). The benefits engine returns nothing for it.
 - `network` is required and must be cited or set by the owner on the review page. A card whose network is not known is not in the snapshot; there is no "unknown" value.
+- **One product per network (P45).** A card issued on several networks is one product for each, with the same `name` and `short_name` and its own `id`, `network` and rules. Two products of one issuer may therefore differ only by `id` and `network`; a reader shows the network next to the name when it offers them. Nothing in the data links them.
 
 ### Citation
 

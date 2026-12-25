@@ -146,6 +146,17 @@ def test_what_the_released_app_rejects_is_rejected(doc, what, mutate, expected) 
         validate_snapshot(broken)
 
 
+def test_one_card_on_two_networks_is_two_products_the_app_accepts(doc) -> None:
+    """P45: the variants of a card differ by id and network only."""
+    product = doc["products"][0]
+    other = "rupay" if product["network"] != "rupay" else "visa"
+    doc["products"].append(
+        {**copy.deepcopy(product), "id": f"{product['id']}-{other}", "network": other}
+    )
+    assert released_app_problems(doc) == []
+    validate_snapshot(doc)
+
+
 def test_more_of_the_existing_shapes_is_accepted(doc) -> None:
     """More issuers, products and senders in the shapes the app knows are safe."""
     cite = doc["issuers"][0]["citations"]

@@ -45,7 +45,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
@@ -65,6 +65,7 @@ from scraper.core.models import (
     SourceRow,
     summarise_result,
 )
+from scraper.discover.names import fold, networks_named
 from scraper.extract.chunking import DEFAULT_MAX_CHARS, chunk_pages
 from scraper.extract.citations import citation_problem
 from scraper.extract.facts import (
@@ -411,7 +412,7 @@ def _extract_document(
     issuers, products = catalog.scope(source.issuer_id)
     known = KnownEntities(
         issuers=frozenset(i for i, _ in issuers),
-        products=frozenset(i for i, _ in products),
+        products=frozenset(i for i, _, _ in products),
         programmes=frozenset(i for i, _ in catalog.programmes),
         categories=frozenset(i for i, _ in catalog.categories),
     )
@@ -509,18 +510,20 @@ class _Catalog:
     about one is an unknown entity."""
 
     issuers: list[tuple[str, str]]  # (id, name)
-    products: list[tuple[str, str, str]]  # (id, name, issuer id), lifecycle 'listed'
+    products: list[tuple[str, str, str, str]]  # (id, name, network, issuer id), 'listed'
     programmes: list[tuple[str, str]]
     categories: list[tuple[str, str]]
 
-    def scope(self, issuer_id: str | None) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    def scope(
+        self, issuer_id: str | None
+    ) -> tuple[list[tuple[str, str]], list[tuple[str, str, str]]]:
         """(issuers, products) for a source of `issuer_id`: that issuer and its
         listed cards, or every issuer and listed card when the source names none."""
         if issuer_id is None:
-            return self.issuers, [(i, n) for i, n, _ in self.products]
+            return self.issuers, [(i, n, net) for i, n, net, _ in self.products]
         return (
             [(i, n) for i, n in self.issuers if i == issuer_id],
-            [(i, n) for i, n, owner in self.products if owner == issuer_id],
+            [(i, n, net) for i, n, net, owner in self.products if owner == issuer_id],
         )
 
 
@@ -533,9 +536,9 @@ def _load_catalog(conn: psycopg.Connection) -> _Catalog:
     return _Catalog(
         issuers=pairs("issuers"),
         products=[
-            (r["id"], r["name"], r["issuer_id"])
+            (r["id"], r["name"], r["network"], r["issuer_id"])
             for r in conn.execute(
-                "SELECT id, name, issuer_id FROM card_products"
+                "SELECT id, name, network, issuer_id FROM card_products"
                 " WHERE lifecycle = 'listed' ORDER BY id"
             )
         ],
@@ -616,6 +619,7 @@ def _ask_model(
     invalid = 0
     bad_replies = 0
     known_series = {r.id for r in ctx.rule_series}
+    variants = _variant_networks(ctx.products)
     for number, chunk in enumerate(chunks):
         if number and (reason := overrun()):
             raise _OutOfBudget(reason)
@@ -645,6 +649,7 @@ def _ask_model(
                 fact = build_fact(
                     item, document_sha256=sha256, chunk_pages=chunk.pages, known=known
                 )
+                _check_variant(fact, variants)
             except InvalidFact as exc:
                 invalid += 1
                 log.info(
@@ -677,6 +682,25 @@ def _ask_model(
                 )
             facts[key] = kept
     return list(facts.values()), dropped, invalid, bad_replies
+
+
+def _variant_networks(products: Sequence[tuple[str, str, str]]) -> dict[str, str]:
+    """The network of each card that shares its name with a card on another one (P45)."""
+    networks: dict[str, set[str]] = {}
+    for _, name, network in products:
+        networks.setdefault(fold(name), set()).add(network)
+    return {i: network for i, name, network in products if len(networks[fold(name)]) > 1}
+
+
+def _check_variant(fact: ExtractedFact, variants: Mapping[str, str]) -> None:
+    """Raise InvalidFact for a fact about one network of a card whose quote names only
+    other networks: "1% on UPI (RuPay cards only)" is not a rule of the Visa one."""
+    product = fact.value.get("product_id") if fact.entity_type == "benefit_rule" else fact.entity_id
+    # A card_programme's id is <card>:<programme>.
+    network = variants.get(product.partition(":")[0])
+    named = networks_named(fact.citation.quote)
+    if network is not None and named and network not in named:
+        raise InvalidFact(f"quote is about {', '.join(named)}, the card is on {network}")
 
 
 def _dedupe_key(fact: ExtractedFact) -> tuple[Any, ...]:

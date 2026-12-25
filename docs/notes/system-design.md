@@ -129,7 +129,9 @@ flowchart TD
     DI -- "yes" --> DK["Nothing minted"]
     DI -- "maybe" --> DR
     DI -- "no" --> DC["Candidate card, id minted by code,<br/>identity fact staged with citation"]
-    DC --> DR["Review page /discovered<br/>confirm per bank, in bulk"]
+    DC --> DN["Networks read from stored pages, no model:<br/>one candidate per network a line states (P45)"]
+    DK --> DN
+    DN --> DR["Review page /discovered<br/>confirm per bank, in bulk"]
     DR -- "confirmed" --> DP["Published: card listed by name,<br/>bank listed with its senders"]
     DP --> DX["Its own page and documents become sources;<br/>benefits follow through extract"]
 ```

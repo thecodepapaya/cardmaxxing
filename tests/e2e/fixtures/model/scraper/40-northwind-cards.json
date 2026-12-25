@@ -7,7 +7,7 @@
       {
         "name": "Northwind Summit Credit Card",
         "kind": "credit",
-        "network": "visa",
+        "networks": [{"network": "visa", "quote": "On the Visa network, for people who travel."}],
         "co_brand": null,
         "quote": "Northwind Summit Credit Card",
         "product_url": "/northwind-summit.html"
@@ -15,7 +15,7 @@
       {
         "name": "Northwind Harbor Debit Card",
         "kind": "debit",
-        "network": "rupay",
+        "networks": [{"network": "rupay", "quote": "On the RuPay network, for everyday spends."}],
         "co_brand": null,
         "quote": "Northwind Harbor Debit Card",
         "product_url": null
@@ -23,7 +23,7 @@
       {
         "name": "Northwind Breeze Credit Card",
         "kind": "credit",
-        "network": null,
+        "networks": [],
         "co_brand": null,
         "quote": "Northwind Breeze Credit Card",
         "product_url": "/northwind-breeze.html"
@@ -31,7 +31,7 @@
       {
         "name": "Northwind Mirage Credit Card",
         "kind": "credit",
-        "network": "visa",
+        "networks": [{"network": "visa", "quote": "On the Visa network, for people who travel."}],
         "co_brand": null,
         "quote": "Northwind Mirage Credit Card, a card the page does not name",
         "product_url": "https://elsewhere.example/partner-card.html"

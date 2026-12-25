@@ -84,7 +84,7 @@ func TestDiscoveredPageListsIssuersCardsAndFlags(t *testing.T) {
 	}
 	contains(t, r, "Found on banks' sites", "<b>5</b> cards and banks wait", "Northwind Bank",
 		`<details id="i-northwind" open`, "Welcome to Northwind Bank", "https://example.test/product",
-		"Northwind Gold", "https://northwind.example/cards/gold", "network unknown", "network_unknown",
+		"Northwind Gold", "https://northwind.example/cards/gold", "not stated", "network_unknown",
 		"possible_duplicate_product", "Resembles Northwind Classic <code>nw-classic</code>",
 		"not_listed", "The listing page no longer shows this card",
 		"Cannot confirm yet: network unknown", "Cannot confirm yet: possible duplicate of nw-classic",

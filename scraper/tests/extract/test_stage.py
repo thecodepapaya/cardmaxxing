@@ -392,3 +392,36 @@ def test_reply_without_unmapped_categories_still_works(catalog, make_pdf):
         catalog.conn, catalog.run, [doc], llm=FakeLLMClient(replies=[{"facts": [legacy]}])
     )
     assert len(result.fact_ids) == 1 and result.unmapped_categories == 0
+
+
+def test_a_rule_for_one_network_of_a_card_stays_with_that_card(catalog, make_pdf):
+    """P45: the model is told so; code refuses a quote about the other network only."""
+    rupay = f"{PRODUCT}-rupay"
+    catalog.conn.execute(
+        "INSERT INTO card_products (id, issuer_id, name, short_name, card_kind, network)"
+        " SELECT %s, issuer_id, name, short_name, card_kind, 'rupay' FROM card_products"
+        " WHERE id = %s",
+        (rupay, PRODUCT),
+    )
+    catalog.conn.commit()
+    lines = [
+        "Joining fee on the RuPay card: Rs. 500",
+        "Annual fee on Visa and RuPay: Rs. 1,000",
+        "Annual fee: Rs. 2,000",
+    ]
+    doc = catalog.add_document(make_pdf(lines))
+    amounts = (50000, 100000, 200000)
+    facts = [
+        fact("card_product", p, "fees", {"joining_paise": 0, "annual_paise": amount}, line, 1)
+        for line, amount in zip(lines, amounts, strict=True)
+        for p in (PRODUCT, rupay)
+    ]
+    result = extract_documents(
+        catalog.conn, catalog.run, [doc], llm=FakeLLMClient(replies=[{"facts": facts}])
+    )
+    assert result.invalid == 1
+    got = {
+        (r["entity_id"], r["value"]["annual_paise"])
+        for r in facts_rows(catalog.conn, catalog.run.id)
+    }
+    assert got == {(rupay, a) for a in amounts} | {(PRODUCT, a) for a in amounts[1:]}

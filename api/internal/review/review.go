@@ -136,8 +136,9 @@ func newServer(base string, d platform.Deps) (*server, error) {
 			}
 			return *p
 		},
-		"msg":  messageText,
-		"base": func() string { return base },
+		"msg":     messageText,
+		"network": networkLabel,
+		"base":    func() string { return base },
 	}
 	s.tmpl, err = template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html")
 	if err != nil {

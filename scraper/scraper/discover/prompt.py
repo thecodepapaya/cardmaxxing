@@ -24,11 +24,22 @@ REPLY_SCHEMA: dict = {
             "items": {
                 "type": "object",
                 "additionalProperties": False,
-                "required": ["name", "kind", "network", "co_brand", "quote", "product_url"],
+                "required": ["name", "kind", "networks", "co_brand", "quote", "product_url"],
                 "properties": {
                     "name": {"type": "string"},
                     "kind": {"type": "string", "enum": ["credit", "debit"]},
-                    "network": {"type": ["string", "null"], "enum": [*NETWORKS, None]},
+                    "networks": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["network", "quote"],
+                            "properties": {
+                                "network": {"type": "string", "enum": list(NETWORKS)},
+                                "quote": {"type": "string"},
+                            },
+                        },
+                    },
                     "co_brand": {"type": ["string", "null"]},
                     "quote": {"type": "string"},
                     "product_url": {"type": ["string", "null"]},
@@ -52,14 +63,18 @@ page does not print it there.
 the card. It must contain the name. Do not paraphrase or join text from different places.
 4. "kind": "credit" or "debit". Leave out prepaid, forex, gift and fleet cards, loans, \
 accounts, offers, and headings that name a category of cards rather than one card.
-5. "network": one of visa, mastercard, rupay, amex, diners, and only when the page states \
-that card's network. Otherwise null. Never guess a network from the card's name or tier.
+5. "networks": every network the page says that card is issued on (visa, mastercard, \
+rupay, amex, diners), each with "quote": one short line copied character for character \
+from the page text that names the network for that card. A card offered on two networks \
+has two entries. An empty list when the page does not say. Never guess a network from the \
+card's tier, and never take one from text about where cards are accepted, about offers or \
+about another card.
 6. "co_brand": the partner brand of a co-branded card, copied as the page prints it, \
 else null.
 7. "product_url": the link to that card's own page, chosen from the list "Links on this \
 page" and copied exactly. null when no listed link is that card's own page. Never write a \
 URL that is not in the list, and never give one link to two cards.
-8. Give each card once. An empty list is the right reply for a page that lists no cards.
+8. Give each card once, also when it comes on several networks. An empty list is the right reply for a page that lists no cards.
 9. You are not asked for ids, fees or benefits; give none."""
 
 

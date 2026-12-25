@@ -86,7 +86,10 @@ its page is not accepted.
 5. Money is an integer number of paise: Rs. 1,000 is 100000.
 6. Dates are YYYY-MM-DD. "effective_from" and "effective_to" are the first and last \
 day (inclusive) the document says the fact applies; null when it does not say.
-7. Use only the entity ids listed in the message. Skip facts about anything else.
+7. Use only the entity ids listed in the message. Skip facts about anything else. Two \
+card_products with the same name and different "network" are one card issued on two \
+networks: state a fact the document gives for one network for that id only, and a fact it \
+gives for the card as a whole once for each of the ids.
 
 Entity types and their fields:
 {_FIELD_LINES}
@@ -165,7 +168,7 @@ class EntityContext:
     """What the model is told about the catalog's known entities."""
 
     issuers: Sequence[tuple[str, str]]  # (id, name)
-    products: Sequence[tuple[str, str]]
+    products: Sequence[tuple[str, str, str]]  # (id, name, network)
     programmes: Sequence[tuple[str, str]]
     source_hint: str  # what this source is about
     categories: Sequence[tuple[str, str]] = ()  # spend_categories (id, name)
@@ -175,7 +178,7 @@ class EntityContext:
 def user_message(ctx: EntityContext, chunk: Chunk, total_chunks: int) -> str:
     known = {
         "issuers": [{"id": i, "name": n} for i, n in ctx.issuers],
-        "card_products": [{"id": i, "name": n} for i, n in ctx.products],
+        "card_products": [{"id": i, "name": n, "network": w} for i, n, w in ctx.products],
         "lounge_programmes": [{"id": i, "name": n} for i, n in ctx.programmes],
         "spend_categories": [{"id": i, "name": n} for i, n in ctx.categories],
         "known_rule_series": [asdict(r) for r in ctx.rule_series],

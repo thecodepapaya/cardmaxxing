@@ -15,7 +15,7 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 **Last verified, 2026-12-25:**
 
 - App: 3,046 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 808 screenshots.
-- Server side: scraper 1,770 tests, end-to-end 60 of 60, contract checker 732 with a database (711 without), Compose smoke 111, deploy smoke 87.
+- Server side: scraper 1,824 tests, end-to-end 60 of 60, contract checker 732 with a database (711 without), Compose smoke 111, deploy smoke 87.
 - Generic SMS fixture matrix: 993 cases (`python3 tools/sms-fixture-gen/gen.py --check`).
 
 **Not verified:** anything on a physical phone; the 12 instrumented emulator tests (not re-run since the UI rewrite); TalkBack and haptics; templates and the structural extractor against a real inbox.
@@ -25,7 +25,7 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 - TLS from Cloudflare to the VM is plain HTTP ("Flexible"). It must be Full (strict) for this hostname (Q16); until then the review page's password crosses that leg unencrypted too.
 - The review page needs no hostname of its own (D103): with `REVIEW_PUBLIC_PATH=/review` in the VM's `deploy/.env` it is at https://cardmaxxing.thecodepapaya.dev/review/ (user `owner`, password in `deploy/secrets/review_password`). Confirm discovered banks and cards on `/discovered` and senders on `/senders` there; until then nothing new reaches "Add a card".
 - Back up the release key (`app/keystore/`, `app/key.properties`); GitHub secrets cannot be read back.
-- Confirm P34 to P44 and P46 (built, not confirmed).
+- Confirm P34 to P46 (built, not confirmed).
 - 18 of the 97 issuer-registry listing pages (9 banks) refuse the scraper. All 97 are active since seed `0314` (not deployed yet), but these give no card, and most go `blocked` and inactive after 6 failed nights (about 3 weeks), unless there is another way to fetch them (P46; list: [db/seeds/GAPS.md](db/seeds/GAPS.md#issuer-registry)).
 - Open questions and unconfirmed proposals: decisions.md.
 
@@ -126,7 +126,7 @@ Design and reasons are in [docs/notes/architecture.md](docs/notes/architecture.m
 
 **Catalog snapshot flow.** The scraper turns cited facts into a snapshot, signs it with Ed25519 (`SNAPSHOT_SIGNING_KEY`, scraper only) and stores bytes plus signature envelope in `catalog_snapshots`. The API checks the signature against `SNAPSHOT_PUBLIC_KEY` and serves the bytes unchanged (`GET /v1/catalog/*`). The app's daily `DailySyncWorker` downloads it, `SignedSnapshotVerifier` checks key id, size, SHA-256 and signature against the keys built in through `ccCatalogKeys`, then the schema and cross-reference rules, and only then installs it.
 
-**Cards without typing them (P37, P39).** The server curates issuers, never cards. The issuer registry seed lists banks, their domains and listing pages; `discover` reads those pages and stages each card as a cited `identity` fact (name copied from the page, id minted by code, links only on the bank's own domains). The owner confirms per bank on `/discovered`; a confirmed card is in the snapshot by name alone until extract reads its terms. Snapshots stay schema 1, and `released.py` refuses any the released app would reject.
+**Cards without typing them (P37, P39).** The server curates issuers, never cards. The issuer registry seed lists banks, their domains and listing pages; `discover` reads those pages and stages each card as a cited `identity` fact (name copied from the page, id minted by code, links only on the bank's own domains). The owner confirms per bank on `/discovered`; a confirmed card is in the snapshot by name alone until extract reads its terms. A card on several networks is one product per network (P45): each network needs a literal line of the bank's page (`discover/networks.py`, also read nightly from stored pages without the model), further ones get the id `<id>-<network>`, and with none stated the owner sets it on `/discovered`. Snapshots stay schema 1, and `released.py` refuses any the released app would reject.
 
 **SMS flow on the phone.** `SmsReceiver` and `InboxBackfillWorker` (the first import runs as a foreground job with a progress notification, D99) feed `DefaultParsePipeline` (`core-parsing`): sender admission (any bank: `StructuralAdmissionGate`, `PaymentSide`; a new sender needs two messages, P41; never a header the operators' list registers to a non-financial business, D102), templates, event detector, store the raw SMS, structural extractor (`RuleStructuralExtractor`, rules with no bank names, P35), on-device LLM (ML Kit GenAI), both behind the literal-presence guard, then scrub, the shared scrubbed-text check (`scrub/ScrubRules` over `docs/specs/scrub-check/scrub-check.json`, also run by `net/ScrubbedPayloadGuard` and the API), user consent and `POST /v1/templates/generate`, testing the returned template against the original; anything left goes to the review queue. Parsed fields become events through the event factory, which uses `core-merchant` for spend categories; per card only its own bank's reports count (`CountedEvents` in `core-domain`, used by the stored views and the screens). Templates sync daily (delta by version); new templates, synced or fetched directly, trigger a re-parse of waiting messages.
 

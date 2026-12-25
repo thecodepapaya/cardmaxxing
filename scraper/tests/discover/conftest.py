@@ -35,12 +35,16 @@ def html(*lines: str, links: dict[str, str] | None = None, title: str = "Northwi
 
 
 def card(name: str, kind: str = "credit", **kw: Any) -> dict[str, Any]:
+    """One item of the model's reply. `networks` maps a network to the quote said to
+    state it; `network` is short for one stated in the card's own quote."""
+    quote = kw.get("quote", name)
+    networks = kw.get("networks") or ({kw["network"]: quote} if kw.get("network") else {})
     return {
         "name": name,
         "kind": kind,
-        "network": kw.get("network"),
+        "networks": [{"network": n, "quote": q} for n, q in networks.items()],
         "co_brand": kw.get("co_brand"),
-        "quote": kw.get("quote", name),
+        "quote": quote,
         "product_url": kw.get("url"),
     }
 

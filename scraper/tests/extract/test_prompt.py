@@ -44,6 +44,14 @@ def test_prompt_asks_for_one_line_quotes_and_known_series():
     assert "What earns nothing is not a benefit" in text
 
 
+def test_message_tells_the_networks_of_one_card_apart():
+    products = [("p-credit", "P Card", "visa"), ("p-credit-rupay", "P Card", "rupay")]
+    [chunk] = chunk_pages([Page(1, "text")])
+    message = user_message(EntityContext([], products, [], "hint"), chunk, 1)
+    assert '{"id": "p-credit", "name": "P Card", "network": "visa"}' in message
+    assert '{"id": "p-credit-rupay", "name": "P Card", "network": "rupay"}' in message
+
+
 def test_message_lists_the_known_rule_series():
     rule = RuleSeries("p.base", "p", "cashback", "1% on other spends")
     ctx = EntityContext([], [], [], "hint", rule_series=[rule])

@@ -11,11 +11,12 @@ Part 1, for each listing page whose text changed since discover last read it:
 2. the page's anchors on the issuer's own hosts are collected, without a model;
 3. the model lists the cards the page names (one call per chunk of text);
 4. code checks every item: the quote and the name must be literally on the
-   page, a network must be named on the page, a product link must be one of the
-   anchors of step 2;
+   page, a network must be named by its own literal quote, a product link must be
+   one of the anchors of step 2;
 5. code decides whether an item is a card the issuer already has;
 6. code mints the id of a new card and inserts it as a ``candidate`` with its
-   ``card_product``/``identity`` fact. The model never supplies an id or a URL;
+   ``card_product``/``identity`` fact. The model never supplies an id or a URL.
+   A card the page states on several networks is one row per network;
 7. a listed card the page stopped naming on two changed readings in a row is
    sent to review (``not_listed``);
 8. the page's text hash is recorded, so an unchanged page costs no call.
@@ -29,8 +30,9 @@ so it never keeps the stage from the issuers after it. When the database has
 reached ``DATABASE_MAX_MB`` the stage does nothing and is partial.
 
 Part 2, without a model, runs every night: a card's own page becomes a source,
-links to its terms, fees and benefits found on that page become sources, and a
-candidate's network is filled from its own page when the page names exactly one.
+links to its terms, fees and benefits found on that page become sources, and the
+networks the stored listing pages and cards' own pages state are read (networks.py):
+a candidate with none gets one, and each further network is proposed as a card.
 
 Nothing here publishes anything. An identity fact is tier 2, so reconcile sends
 it to review and the owner confirms it on the review page.
@@ -41,6 +43,7 @@ from __future__ import annotations
 import hashlib
 import re
 import time
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime, timedelta
@@ -74,6 +77,17 @@ from scraper.discover.names import (
     near_match,
     networks_named,
     short_name,
+    variant_id,
+    variant_key,
+)
+from scraper.discover.networks import (
+    NetworkClaim,
+    PageLines,
+    network_lines,
+    printed_names,
+    quoted_network,
+    stated_networks,
+    telling_names,
 )
 from scraper.discover.prompt import REPLY_SCHEMA, SCHEMA_NAME, SYSTEM_PROMPT, user_message
 from scraper.extract.chunking import DEFAULT_MAX_CHARS, chunk_pages
@@ -106,9 +120,12 @@ class DiscoverStageResult(DiscoverResult):
     """DiscoverResult plus the counts the run stats should show
     (summarise_result writes every field to pipeline_runs.stats.discover).
 
-    dropped_items     model items refused by the guards (quote, name, network, kind)
+    dropped_items     model items refused by the guards (quote, name, kind)
+    dropped_networks  networks the model gave that their quote does not back; the
+                      card itself is kept
     renames           identity facts staged for a listed card printed under a new name
-    networks_filled   candidates whose network was read from their own page
+    networks_filled   candidates whose network was read from a stored page
+    variants          candidates minted for a further network of a card
     failed_pages      listing pages whose reading failed (model or unexpected error)
     unreadable_pages  listing pages whose text could not be read
     pending_pages     changed listing pages left for a later night
@@ -116,8 +133,10 @@ class DiscoverStageResult(DiscoverResult):
     """
 
     dropped_items: int = 0
+    dropped_networks: int = 0
     renames: int = 0
     networks_filled: int = 0
+    variants: int = 0
     failed_pages: int = 0
     unreadable_pages: int = 0
     pending_pages: int = 0
@@ -130,7 +149,7 @@ class CardItem:
 
     name: str
     kind: str
-    network: str | None
+    networks: tuple[NetworkClaim, ...]
     co_brand: str | None
     quote: str
     product_url: str | None
@@ -147,8 +166,10 @@ class _Counts:
     issuer_identities: int = 0
     sources_added: int = 0
     dropped_items: int = 0
+    dropped_networks: int = 0
     renames: int = 0
     networks_filled: int = 0
+    variants: int = 0
     failed_pages: int = 0
     unreadable_pages: int = 0
     pending_pages: int = 0
@@ -232,7 +253,7 @@ def discover_products(
     for src in _index_sources(conn):
         _handle_index_page(conn, run, src, budget, counts, max_chunk_chars, now)
 
-    _follow_cards(conn, settings, counts)
+    _follow_cards(conn, run, settings, counts)
 
     result = DiscoverStageResult(
         pages=counts.pages,
@@ -246,8 +267,10 @@ def discover_products(
         partial_reason=_partial_reason(counts, budget.stopped),
         model_usage=llm.usage.since(budget.usage_before),
         dropped_items=counts.dropped_items,
+        dropped_networks=counts.dropped_networks,
         renames=counts.renames,
         networks_filled=counts.networks_filled,
+        variants=counts.variants,
         failed_pages=counts.failed_pages,
         unreadable_pages=counts.unreadable_pages,
         pending_pages=counts.pending_pages,
@@ -384,12 +407,10 @@ def _read_index_page(
     max_chunk_chars: int,
 ) -> None:
     issuer = _issuer(conn, src["issuer_id"])
-    known_names = [
-        r["name"]
-        for r in conn.execute(
-            "SELECT name FROM card_products WHERE issuer_id = %s ORDER BY id", (issuer.id,)
-        ).fetchall()
-    ]
+    known_cards = conn.execute(
+        "SELECT name, aliases FROM card_products WHERE issuer_id = %s ORDER BY id", (issuer.id,)
+    ).fetchall()
+    known_names = [r["name"] for r in known_cards]
     end_read(conn)
     anchors = parse_anchors(bytes(raw["content"]), raw["content_type"], src["url"], issuer.domains)
     page_map = {p.number: p.text for p in pages}
@@ -419,8 +440,15 @@ def _read_index_page(
             raise LLMError('reply has no "cards" list', status=200, scope="input")
         raw_items.extend(cards)
 
-    items, dropped = check_items(raw_items, page_map, anchors)
-    tally = _Counts(dropped_items=dropped)  # added to the totals only once committed
+    items, dropped, dropped_networks = check_items(
+        raw_items,
+        page_map,
+        anchors,
+        issuer_names=(issuer.name, issuer.short_name),
+        known_names=[n for r in known_cards for n in (r["name"], *r["aliases"])],
+    )
+    # Added to the totals only once committed.
+    tally = _Counts(dropped_items=dropped, dropped_networks=dropped_networks)
     with transaction(conn):
         page = _PageWriter(conn, run, src, issuer, tally)
         page.stage_issuer_identity(pages)
@@ -450,27 +478,81 @@ def _read_index_page(
 
 
 def check_items(
-    raw_items: Sequence[Any], page_map: dict[int, str], anchors: Sequence[Anchor]
-) -> tuple[list[CardItem], int]:
-    """Keep the items the page itself backs; return them and how many were dropped.
+    raw_items: Sequence[Any],
+    page_map: dict[int, str],
+    anchors: Sequence[Anchor],
+    *,
+    issuer_names: Sequence[str] = (),
+    known_names: Sequence[str] = (),
+) -> tuple[list[CardItem], int, int]:
+    """Keep the items the page itself backs; return them, how many were dropped,
+    and how many networks of kept items were.
 
     Dropped: no literal quote, a name that is neither in the quote nor on the
-    page, a kind that is not credit or debit, a network the page does not name
-    as a word. A ``product_url`` that is not literally one of `anchors` becomes
-    None; so does a co-brand the page does not print.
+    page, a kind that is not credit or debit. A ``product_url`` that is not
+    literally one of `anchors` becomes None; so does a co-brand the page does not
+    print. A network is dropped, and the card kept, unless its own quote is
+    literally on the page, names it as a word and stands in or under the card's own
+    line (networks.quoted_network). `known_names` are the issuer's cards already
+    known; with the items' own names they tell whose line a quote is.
     """
     anchor_urls = {a.url for a in anchors}
     whole = {n: normalise(t) for n, t in page_map.items()}
-    page_networks = set(networks_named("\n".join(page_map.values())))
+    checked = [(raw, _check_item(raw, page_map, whole, anchor_urls)) for raw in raw_items]
+    dropped = sum(item is None for _, item in checked)
+    kept = [(raw, item) for raw, item in checked if item is not None]
+    lines = [PageLines.of(n, page_map[n]) for n in sorted(page_map)]
+
+    def forms(name: str) -> frozenset[str]:
+        # Unlike printed_names, one word too: it counts when it is a whole line.
+        return frozenset({fold(name), fold(short_name(name, issuer_names))} - {""})
+
+    every_name = frozenset().union(*(forms(n) for n in (*known_names, *(i.name for _, i in kept))))
     items: list[CardItem] = []
-    dropped = 0
-    for raw in raw_items:
-        item = _check_item(raw, page_map, whole, page_networks, anchor_urls)
-        if item is None:
-            dropped += 1
+    dropped_networks = 0
+    for raw, item in kept:
+        own = forms(item.name)
+        claims, refused = _check_networks(
+            raw.get("networks"), item, whole, lines, own, every_name - own
+        )
+        dropped_networks += refused
+        items.append(replace(item, networks=claims))
+    return items, dropped, dropped_networks
+
+
+def _check_networks(
+    raw: Any,
+    item: CardItem,
+    whole: dict[int, str],
+    lines: Sequence[PageLines],
+    names: frozenset[str],
+    other_names: frozenset[str],
+) -> tuple[tuple[NetworkClaim, ...], int]:
+    """The networks stated for an item, in the catalog's order, and how many the
+    model gave that nothing on the page backs. A name that names a network decides:
+    what the model says of such a card is not used."""
+    if named := networks_named(item.name):
+        quote, page = item.quote, item.page
+        if not set(named) <= set(networks_named(quote)):
+            # The quote leaves the name out, so the name itself is the evidence.
+            quote = item.name
+            page = next(n for n in sorted(whole) if quote in whole[n])
+        return tuple(NetworkClaim(n, quote, page) for n in named), 0
+    found: dict[str, NetworkClaim] = {}
+    refused = 0
+    for entry in raw if isinstance(raw, list) else []:
+        network = entry.get("network") if isinstance(entry, dict) else None
+        quote = _text(entry.get("quote"), MAX_QUOTE_CHARS) if isinstance(entry, dict) else None
+        claim = (
+            quoted_network(network, quote, names, other_names, lines)
+            if isinstance(network, str) and quote
+            else None
+        )
+        if claim is None:
+            refused += 1
         else:
-            items.append(item)
-    return items, dropped
+            found.setdefault(claim.network, claim)
+    return tuple(found[n] for n in NETWORKS if n in found), refused
 
 
 def _text(value: Any, limit: int) -> str | None:
@@ -484,7 +566,6 @@ def _check_item(
     raw: Any,
     page_map: dict[int, str],
     whole: dict[int, str],
-    page_networks: set[str],
     anchor_urls: set[str],
 ) -> CardItem | None:
     if not isinstance(raw, dict):
@@ -500,9 +581,6 @@ def _check_item(
         return None
     if not fold(name):
         return None  # nothing an id or a match could be made from
-    network = raw.get("network")
-    if network is not None and (network not in NETWORKS or network not in page_networks):
-        return None
     url = raw.get("product_url")
     if not isinstance(url, str) or url not in anchor_urls:
         url = None
@@ -510,7 +588,7 @@ def _check_item(
     if co_brand is not None and not any(co_brand in text for text in whole.values()):
         co_brand = None
     page_no = next(n for n in sorted(whole) if quote in whole[n])
-    return CardItem(name, kind, network, co_brand, quote, url, page_no)
+    return CardItem(name, kind, (), co_brand, quote, url, page_no)
 
 
 # ---------------------------------------------------------------------------
@@ -559,9 +637,15 @@ class _PageWriter:
         cards = select_rows(
             self.conn, CardProductRow, "card_products", "issuer_id = %s", (self.issuer.id,), "id"
         )
-        items = self._distinct(items)
-        matches = [(item, self._same_card(item, cards)) for item in items]
-        shown = {card.id for _, card in matches if card is not None}
+        # Cards whose name says their network first: a card named without one is not
+        # proposed again on a network such a card of the same page already has.
+        items = sorted(self._distinct(items), key=lambda i: not networks_named(i.name))
+        matches = []
+        shown: set[str] = set()
+        for item in items:
+            same = self._same_cards(item, cards)
+            matches.append((item, same[0] if same else None))
+            shown.update(c.id for c in same)
         seen_before = set(shown)
         taken = {
             r["id"]
@@ -573,6 +657,8 @@ class _PageWriter:
         for item, card in matches:
             if card is not None:
                 self.counts.matched_existing += 1
+                _filled, minted = self.give_networks(card.id, item.networks)
+                shown.update(minted)
                 self._update_matched(item, card)
                 continue
             # A card this very page also shows is a sibling, not an older name.
@@ -588,9 +674,11 @@ class _PageWriter:
                 None,
             )
             new_id = self._mint(item, taken, lookalike)
-            if new_id is not None:
-                taken.add(new_id)
-                shown.add(new_id)
+            taken.add(new_id)
+            shown.add(new_id)
+            _filled, minted = self.give_networks(new_id, item.networks)
+            shown.update(minted)
+            taken.update(minted)
         return shown
 
     def _key(self, name: str) -> str:
@@ -608,7 +696,11 @@ class _PageWriter:
             else:
                 merged[key] = replace(
                     prior,
-                    network=prior.network or item.network,
+                    networks=tuple(
+                        next(c for c in (*prior.networks, *item.networks) if c.network == n)
+                        for n in NETWORKS
+                        if any(c.network == n for c in (*prior.networks, *item.networks))
+                    ),
                     co_brand=prior.co_brand or item.co_brand,
                     product_url=prior.product_url or item.product_url,
                 )
@@ -621,7 +713,10 @@ class _PageWriter:
             for i in merged.values()
         ]
 
-    def _same_card(self, item: CardItem, cards: Sequence[CardProductRow]) -> CardProductRow | None:
+    def _same_cards(self, item: CardItem, cards: Sequence[CardProductRow]) -> list[CardProductRow]:
+        """The rows that are this card, the one to update first; several when the
+        card has a row for each of its networks."""
+        stated = {c.network for c in item.networks}
         key = self._key(item.name)
         same = [
             c
@@ -633,12 +728,10 @@ class _PageWriter:
                 or any(key == self._key(a) for a in c.aliases)
             )
         ]
-        if not same:
-            return None
-        return min(
+        return sorted(
             same,
             key=lambda c: (
-                item.network is not None and c.network != item.network,
+                bool(stated) and c.network not in stated,
                 c.lifecycle != "listed",
                 c.id,
             ),
@@ -652,28 +745,22 @@ class _PageWriter:
         )
 
     def _update_matched(self, item: CardItem, card: CardProductRow) -> None:
-        """An existing card was named again: a candidate gains a missing network or
-        link; a name not seen before for a listed card is staged as a rename."""
+        """An existing card was named again: a candidate gains a missing link; a name
+        not seen before for a listed card is staged as a rename."""
         if card.lifecycle == "rejected":
             return  # the row only keeps its id from being minted again
-        network, url = card.network, card.product_url
-        if card.lifecycle == "candidate":
-            if (
-                network is None
-                and item.network is not None
-                and set_candidate_network(
-                    self.conn, card.id, card.issuer_id, card.name, item.network
-                )
-            ):
-                network = item.network
-            if url is None and item.product_url is not None:
-                cur = self.conn.execute(
-                    "UPDATE card_products SET product_url = %s WHERE id = %s"
-                    " AND NOT EXISTS (SELECT 1 FROM card_products WHERE product_url = %s)",
-                    (item.product_url, card.id, item.product_url),
-                )
-                if cur.rowcount == 1:
-                    url = item.product_url
+        network = self.conn.execute(
+            "SELECT network FROM card_products WHERE id = %s", (card.id,)
+        ).fetchone()["network"]
+        url = card.product_url
+        if card.lifecycle == "candidate" and url is None and item.product_url is not None:
+            cur = self.conn.execute(
+                "UPDATE card_products SET product_url = %s WHERE id = %s"
+                " AND NOT EXISTS (SELECT 1 FROM card_products WHERE product_url = %s)",
+                (item.product_url, card.id, item.product_url),
+            )
+            if cur.rowcount == 1:
+                url = item.product_url
         live = self.conn.execute(
             f"SELECT value->>'name' AS name FROM extracted_facts"
             f" WHERE entity_type = 'card_product' AND entity_id = %s AND field = %s"
@@ -709,23 +796,173 @@ class _PageWriter:
             "product_url": product_url,
         }
 
-    def _mint(
-        self, item: CardItem, taken: set[str], lookalike: CardProductRow | None
-    ) -> str | None:
-        if (
-            item.network is not None
-            and self.conn.execute(
-                "SELECT 1 FROM card_products WHERE issuer_id = %s AND name = %s AND network = %s"
-                " LIMIT 1",
-                (self.issuer.id, item.name, item.network),
-            ).fetchone()
-        ):
-            # The same name and network as a card of the other kind: the table holds one.
-            self.counts.dropped_items += 1
-            log.warning(
-                "discover.name_taken", extra={"source_id": self.src["id"], "kind": item.kind}
-            )
+    # -- networks --------------------------------------------------------------
+
+    def give_networks(self, card_id: str, claims: Sequence[NetworkClaim]) -> tuple[bool, list[str]]:
+        """Apply the networks a page states for a card: a candidate with none takes the
+        first, and each other one becomes a candidate of its own, ``<id>-<network>``.
+        Returns whether the card's network was filled, and the ids minted.
+
+        A network some card of the same variant_key already has is left alone, so a page
+        read again changes nothing, "RuPay Platinum" is not proposed a second time as
+        "Platinum" on RuPay, and a variant the owner rejected does not come back."""
+        card = self.conn.execute(
+            "SELECT * FROM card_products WHERE id = %s FOR UPDATE", (card_id,)
+        ).fetchone()
+        if card["lifecycle"] == "rejected" or card["status"] != "active":
+            return False, []
+        named = networks_named(card["name"])
+        claims = [c for c in claims if not named or c.network in named]
+        if not claims:
+            return False, []
+        keys = {variant_key(n, self.issuer_names) for n in (card["name"], *card["aliases"])}
+        family = [
+            r
+            for r in self.conn.execute(
+                "SELECT id, name, aliases, network, lifecycle FROM card_products"
+                " WHERE issuer_id = %s AND card_kind = %s AND id <> %s",
+                (self.issuer.id, card["card_kind"], card_id),
+            ).fetchall()
+            if any(variant_key(n, self.issuer_names) in keys for n in (r["name"], *r["aliases"]))
+        ]
+        network, filled = card["network"], False
+        if network is None:
+            held = {r["network"] for r in family if r["lifecycle"] != "rejected"}
+            for claim in claims:
+                if claim.network not in held and self._fill_network(card, claim):
+                    network, filled = claim.network, True
+                    break
+        else:
+            self._record_evidence(card, claims)
+        held = {r["network"] for r in family} | {network}
+        minted = []
+        for claim in claims:
+            if claim.network not in held and (new_id := self._mint_variant(card, claim)):
+                minted.append(new_id)
+        return filled, minted
+
+    def _evidence(self, claim: NetworkClaim) -> dict[str, str]:
+        return {"network_quote": claim.quote, "network_url": self.src["url"]}
+
+    def _record_evidence(self, card: dict[str, Any], claims: Sequence[NetworkClaim]) -> None:
+        """A candidate whose network was filled before the line that states it was kept
+        gains that line, once, so the owner sees it. Its network does not change."""
+        claim = next((c for c in claims if c.network == card["network"]), None)
+        if claim is None or card["lifecycle"] != "candidate":
+            return
+        self.conn.execute(
+            "UPDATE extracted_facts SET value = value || %s"
+            " WHERE entity_type = 'card_product' AND entity_id = %s AND field = %s"
+            "   AND status IN ('staging', 'conflict') AND value->>'network' = %s"
+            "   AND value->>'network_quote' IS NULL",
+            (Jsonb(self._evidence(claim)), card["id"], IDENTITY_FIELD, claim.network),
+        )
+
+    def _fill_network(self, card: dict[str, Any], claim: NetworkClaim) -> bool:
+        """Give a candidate with no network one, unless the issuer already has a card of
+        that name and network (one of the other kind, say). Its waiting identity facts
+        lose the ``network_unknown`` flag and gain the line that states the network."""
+        cur = self.conn.execute(
+            """
+            UPDATE card_products SET network = %s
+             WHERE id = %s AND lifecycle = 'candidate' AND network IS NULL
+               AND NOT EXISTS (SELECT 1 FROM card_products o
+                                WHERE o.issuer_id = %s AND o.name = %s AND o.network = %s)
+            """,
+            (claim.network, card["id"], card["issuer_id"], card["name"], claim.network),
+        )
+        if cur.rowcount != 1:
+            return False
+        self.conn.execute(
+            "UPDATE extracted_facts SET value = value || %s,"
+            " status_reason = CASE WHEN status_reason = %s THEN NULL ELSE status_reason END"
+            " WHERE entity_type = 'card_product' AND entity_id = %s AND field = %s"
+            "   AND status IN ('staging', 'conflict')",
+            (
+                Jsonb({"network": claim.network, **self._evidence(claim)}),
+                CONFLICT_DETAIL_NETWORK_UNKNOWN,
+                card["id"],
+                IDENTITY_FIELD,
+            ),
+        )
+        return True
+
+    def _mint_variant(self, card: dict[str, Any], claim: NetworkClaim) -> str | None:
+        """A candidate row and identity fact for `card` on another network, cited by the
+        line that states the network. None when the id, or the name on that network,
+        is taken."""
+        ids = {
+            r["id"]
+            for r in self.conn.execute(
+                "SELECT id FROM card_products WHERE issuer_id = %s", (self.issuer.id,)
+            ).fetchall()
+        }
+        new_id = variant_id(card["id"], claim.network, ids)
+        inserted = self.conn.execute(
+            """
+            INSERT INTO card_products (id, issuer_id, name, short_name, card_kind, network,
+                                       co_brand, aliases, lifecycle)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'candidate')
+            ON CONFLICT DO NOTHING
+            """,
+            (
+                new_id,
+                self.issuer.id,
+                card["name"],
+                card["short_name"],
+                card["card_kind"],
+                claim.network,
+                card["co_brand"],
+                list(card["aliases"]),
+            ),
+        )
+        if inserted.rowcount != 1:
             return None
+        value = {
+            "issuer_id": self.issuer.id,
+            "name": card["name"],
+            "kind": card["card_kind"],
+            "network": claim.network,
+            "product_url": None,
+            **self._evidence(claim),
+        }
+        # What may be a card the bank already has may be one on every network.
+        doubt = self.conn.execute(
+            "SELECT c.existing_fact_id, c.detail FROM conflicts c"
+            " JOIN extracted_facts f ON f.id = c.fact_id"
+            " WHERE f.entity_type = 'card_product' AND f.entity_id = %s AND c.status = 'open'"
+            "   AND c.detail LIKE %s ORDER BY c.id LIMIT 1",
+            (card["id"], f"{CONFLICT_DETAIL_POSSIBLE_DUPLICATE_PRODUCT}:%"),
+        ).fetchone()
+        fact_id = self._insert_fact(
+            "card_product",
+            new_id,
+            value,
+            claim.page,
+            claim.quote,
+            status="conflict" if doubt else "staging",
+        )
+        if doubt:
+            self._open_conflict(
+                fact_id, doubt["detail"], existing_fact_id=doubt["existing_fact_id"]
+            )
+            self.counts.possible_duplicates += 1
+        self.counts.variants += 1
+        log.info(
+            "discover.variant",
+            extra={
+                "source_id": self.src["id"],
+                "card_product_id": new_id,
+                "variant_of": card["id"],
+                "network": claim.network,
+            },
+        )
+        return new_id
+
+    # -- step 6 ----------------------------------------------------------------
+
+    def _mint(self, item: CardItem, taken: set[str], lookalike: CardProductRow | None) -> str:
+        """A new candidate, its network not known yet (give_networks fills it)."""
         url = item.product_url
         if (
             url is not None
@@ -739,7 +976,7 @@ class _PageWriter:
             """
             INSERT INTO card_products (id, issuer_id, name, short_name, card_kind, network,
                                        co_brand, lifecycle, product_url)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, 'candidate', %s)
+            VALUES (%s, %s, %s, %s, %s, NULL, %s, 'candidate', %s)
             """,
             (
                 card_id,
@@ -747,7 +984,6 @@ class _PageWriter:
                 item.name,
                 short_name(item.name, self.issuer_names),
                 item.kind,
-                item.network,
                 item.co_brand,
                 url,
             ),
@@ -755,11 +991,11 @@ class _PageWriter:
         fact_id = self._insert_fact(
             "card_product",
             card_id,
-            self._identity_value(item, item.network, url),
+            self._identity_value(item, None, url),
             item.page,
             item.quote,
             status="conflict" if lookalike is not None else "staging",
-            status_reason=None if item.network else CONFLICT_DETAIL_NETWORK_UNKNOWN,
+            status_reason=CONFLICT_DETAIL_NETWORK_UNKNOWN,
         )
         self.counts.candidates += 1
         if lookalike is not None:
@@ -780,7 +1016,7 @@ class _PageWriter:
             extra={
                 "source_id": self.src["id"],
                 "card_product_id": card_id,
-                "network_known": item.network is not None,
+                "network_known": bool(item.networks),
                 "possible_duplicate_of": lookalike.id if lookalike else None,
             },
         )
@@ -922,41 +1158,15 @@ def find_issuer_name(pages: Sequence[Page], names: Sequence[str]) -> tuple[int, 
     return None
 
 
-def set_candidate_network(
-    conn: psycopg.Connection, card_id: str, issuer_id: str, name: str, network: str
-) -> bool:
-    """Give a candidate with no network one, unless the issuer already has a card
-    of that name and network. Its waiting identity facts lose the
-    ``network_unknown`` flag."""
-    cur = conn.execute(
-        """
-        UPDATE card_products SET network = %s
-         WHERE id = %s AND lifecycle = 'candidate' AND network IS NULL
-           AND NOT EXISTS (SELECT 1 FROM card_products o
-                            WHERE o.issuer_id = %s AND o.name = %s AND o.network = %s)
-        """,
-        (network, card_id, issuer_id, name, network),
-    )
-    if cur.rowcount != 1:
-        return False
-    conn.execute(
-        "UPDATE extracted_facts SET status_reason = NULL"
-        " WHERE entity_type = 'card_product' AND entity_id = %s AND field = %s"
-        "   AND status IN ('staging', 'conflict') AND status_reason = %s",
-        (card_id, IDENTITY_FIELD, CONFLICT_DETAIL_NETWORK_UNKNOWN),
-    )
-    return True
-
-
 # ---------------------------------------------------------------------------
 # Part 2: cards' own pages, without a model
 # ---------------------------------------------------------------------------
 
 
-def _follow_cards(conn: psycopg.Connection, settings: Settings, counts: _Counts) -> None:
-    for step in (_add_product_pages, _fill_networks, _harvest_links):
+def _follow_cards(conn: psycopg.Connection, run: Run, settings: Settings, counts: _Counts) -> None:
+    for step in (_add_product_pages, _read_networks, _harvest_links):
         try:
-            step(conn, settings, counts)
+            step(conn, run, settings, counts)
         except psycopg.OperationalError:
             raise
         except Exception as exc:  # the listing pages' work is committed; keep the night
@@ -969,7 +1179,9 @@ def _follow_cards(conn: psycopg.Connection, settings: Settings, counts: _Counts)
             )
 
 
-def _add_product_pages(conn: psycopg.Connection, settings: Settings, counts: _Counts) -> None:
+def _add_product_pages(
+    conn: psycopg.Connection, run: Run, settings: Settings, counts: _Counts
+) -> None:
     """A card's own page becomes a source: for a listed card, and for a candidate
     whose network is unknown (its page is where the network is read from)."""
     rows = conn.execute(
@@ -1026,11 +1238,10 @@ def _is_cited_anchor(conn: psycopg.Connection, card: dict[str, Any]) -> bool:
     return False
 
 
-def _product_pages(conn: psycopg.Connection, where: str) -> list[dict[str, Any]]:
-    """Cards' own pages that have a stored document. `where` is a fixed fragment
-    written in this module."""
+def _listed_product_pages(conn: psycopg.Connection) -> list[dict[str, Any]]:
+    """Listed cards' own pages that have a stored document."""
     rows = conn.execute(
-        f"""
+        """
         SELECT s.id AS source_id, s.url, s.format, s.last_sha256, s.discovered_text_sha256,
                p.id AS card_id, p.name, p.issuer_id, i.domains
           FROM sources s
@@ -1038,7 +1249,7 @@ def _product_pages(conn: psycopg.Connection, where: str) -> list[dict[str, Any]]
           JOIN issuers i ON i.id = p.issuer_id
           JOIN raw_documents d ON d.sha256 = s.last_sha256
          WHERE s.role = 'product' AND s.active AND s.fetch_state <> 'needs_render'
-           AND p.status = 'active' AND {where}
+           AND p.status = 'active' AND p.lifecycle = 'listed'
          ORDER BY p.id, s.id
         """
     ).fetchall()
@@ -1046,31 +1257,82 @@ def _product_pages(conn: psycopg.Connection, where: str) -> list[dict[str, Any]]
     return rows
 
 
-def _fill_networks(conn: psycopg.Connection, settings: Settings, counts: _Counts) -> None:
-    """A candidate with no network gets the one its own page names, when the page
-    names exactly one as a word."""
-    for row in _product_pages(conn, "p.lifecycle = 'candidate' AND p.network IS NULL"):
+def _read_networks(conn: psycopg.Connection, run: Run, settings: Settings, counts: _Counts) -> None:
+    """The networks the stored listing pages and cards' own pages state (networks.py),
+    for every candidate and listed card. It reads what is stored, whether or not the
+    page changed, so cards found before this rule existed are covered too; a second
+    reading of the same pages changes nothing."""
+    docs: dict[str, list[dict[str, Any]]] = {}
+    for row in conn.execute(
+        """
+        SELECT s.id, s.url, s.tier, s.format, s.issuer_id, s.role, s.card_product_id, s.last_sha256
+          FROM sources s
+          JOIN raw_documents d ON d.sha256 = s.last_sha256
+         WHERE s.role IN ('index', 'product') AND s.active AND s.fetch_state <> 'needs_render'
+           AND s.issuer_id IS NOT NULL
+         ORDER BY s.issuer_id, s.role, s.id
+        """
+    ).fetchall():
+        docs.setdefault(row["issuer_id"], []).append(row)
+    end_read(conn)
+    for issuer_id, sources in docs.items():
+        tally = _Counts()
         with transaction(conn):
-            try:
-                pages, _raw = _document_pages(conn, row["last_sha256"], row["format"])
-            except DocumentTextError:
+            _read_issuer_networks(conn, run, _issuer(conn, issuer_id), sources, tally)
+        counts.add(tally)
+
+
+def _read_issuer_networks(
+    conn: psycopg.Connection,
+    run: Run,
+    issuer: IssuerRow,
+    sources: Sequence[dict[str, Any]],
+    tally: _Counts,
+) -> None:
+    cards = select_rows(conn, CardProductRow, "card_products", "issuer_id = %s", (issuer.id,), "id")
+    issuer_names = (issuer.name, issuer.short_name)
+    printed = {c.id: printed_names(c.name, c.aliases, issuer_names) for c in cards}
+    every_name = frozenset().union(*printed.values())
+    own_names = {i: telling_names(names, issuer_names) for i, names in printed.items()}
+    unknown = {c.id for c in cards if c.network is None}
+    read = []
+    for src in sources:
+        try:
+            pages, _raw = _document_pages(conn, src["last_sha256"], src["format"])
+        except DocumentTextError:
+            continue
+        if lines := network_lines({p.number: p.text for p in pages}):
+            read.append((src, lines))
+    on_pages = Counter(text for _, lines in read for text in {line.folded for line in lines})
+    elsewhere = {text for text, n in on_pages.items() if n > 1}
+    for src, lines in read:
+        writer = _PageWriter(conn, run, src, issuer, tally)
+        for card in cards:
+            if card.lifecycle == "rejected" or card.status != "active":
                 continue
-            named = networks_named("\n".join(p.text for p in pages))
-            if len(named) != 1:
-                continue
-            if set_candidate_network(conn, row["card_id"], row["issuer_id"], row["name"], named[0]):
-                counts.networks_filled += 1
+            claims = stated_networks(
+                lines,
+                own_names[card.id],
+                every_name - printed[card.id],
+                own_page=src["role"] == "product" and src["card_product_id"] == card.id,
+                network_known=card.id not in unknown,
+                elsewhere=elsewhere,
+            )
+            filled, _minted = writer.give_networks(card.id, claims)
+            if filled:
+                unknown.discard(card.id)
+                tally.networks_filled += 1
                 log.info(
                     "discover.network_filled",
-                    extra={"card_product_id": row["card_id"], "source_id": row["source_id"]},
+                    extra={"card_product_id": card.id, "source_id": src["id"]},
                 )
 
 
-def _harvest_links(conn: psycopg.Connection, settings: Settings, counts: _Counts) -> None:
+def _harvest_links(conn: psycopg.Connection, run: Run, settings: Settings, counts: _Counts) -> None:
     """Links on a listed card's own page to its terms, fees and benefits become
     sources, up to DISCOVER_MAX_SOURCES_PER_PRODUCT discovered sources a card."""
     cap = settings.discover_max_sources_per_product
-    for row in _product_pages(conn, "p.lifecycle = 'listed'"):
+    for row in _listed_product_pages(conn):
         with transaction(conn):
             try:
                 pages, raw = _document_pages(conn, row["last_sha256"], row["format"])

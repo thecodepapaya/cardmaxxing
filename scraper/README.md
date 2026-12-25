@@ -20,10 +20,11 @@ Fetch is polite and bounded (server-interfaces.md 4.4):
 `scraper/discover` reads each issuer's listing pages (`sources.role = 'index'`, from the issuer registry seed) and proposes the cards they name. Nobody types a card, and the code holds no list of banks or cards.
 
 - An unchanged page costs no model call (`sources.discovered_text_sha256`).
-- The model returns names, kinds and quotes only. Code drops an item whose quote or name is not literally on the page, or whose network the page does not name; a product link must be one of the page's own anchors on the issuer's `domains`.
+- The model returns names, kinds and quotes only. Code drops an item whose quote or name is not literally on the page, and a network whose own quote is not on the page, does not name it, or does not stand in or under the card's own line (the card is then kept without it); a product link must be one of the page's own anchors on the issuer's `domains`.
 - Code decides whether an item is a card the issuer already has (same link, or same name or alias after folding). Only a clean miss mints an id, `<issuer>-<name>-<credit|debit>`, as a `candidate` row with a staged `identity` fact. A near match is minted too, flagged `possible_duplicate_product`.
 - Candidates reach a snapshot only after the owner confirms them on the review page (`/discovered`) and publish lists them.
-- Without a model: a card's own page becomes a source, links on it to terms, fees and benefits become sources (at most `DISCOVER_MAX_SOURCES_PER_PRODUCT` a card, never a URL that is already a source), and a candidate's missing network is read from its own page when the page names exactly one.
+- Without a model: a card's own page becomes a source, links on it to terms, fees and benefits become sources (at most `DISCOVER_MAX_SOURCES_PER_PRODUCT` a card, never a URL that is already a source), and the networks that stored listing pages and cards' own pages state in a line about the card are read (`networks.py`).
+- One row per card and network (P45): a candidate with no network takes the first one stated, each further one becomes a candidate `<id>-<network>`. A network the card, or the same name with a network in it, already has is never proposed again, so a second run changes nothing. It runs on stored pages every night, so it also covers cards found earlier.
 - `DISCOVER_MAX_CALLS`, `LLM_MAX_COST_USD` and its share of the run's time bound it; what is left is read on a later night and the run is `partial`. A page that fails goes behind the others, and after 3 failures in a row waits 7 days. A model failure never fails the run from here.
 
 ## What counts as a benefit

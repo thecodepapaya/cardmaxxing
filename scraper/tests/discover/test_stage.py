@@ -85,7 +85,7 @@ def test_message_holds_this_issuers_anchors_and_cards_only(world):
     assert "Tidewater Opal" not in call.user
     # The reply schema has no id for the model to fill.
     item = REPLY_SCHEMA["properties"]["cards"]["items"]["properties"]
-    assert sorted(item) == ["co_brand", "kind", "name", "network", "product_url", "quote"]
+    assert sorted(item) == ["co_brand", "kind", "name", "networks", "product_url", "quote"]
 
 
 # -- step 4: guards ---------------------------------------------------------------
@@ -100,18 +100,22 @@ def test_items_the_page_does_not_back_are_dropped(world):
     )
     result = world.discover(
         cards(
-            card("Northwind Platinum Credit Card", network="rupay", url=PLATINUM_URL),
+            card(
+                "Northwind Platinum Credit Card",
+                url=PLATINUM_URL,
+                quote="Northwind Platinum Credit Card with RuPay",
+                network="rupay",
+            ),
             card("Northwind Gold Debit Card", "debit", quote="Northwind  Gold\u00a0Debit Card"),
             card("Northwind Titanium Credit Card", quote="Northwind Titanium Credit Card"),
             card("Northwind Onyx Credit Card", quote="Northwind Gold Debit Card"),
-            card("Northwind Gold Debit Card", "debit", network="visa"),  # no Visa on the page
             card("Northwind Gold Debit Card", "prepaid"),
             card("northwind gold debit card", "debit", quote="northwind gold debit card"),
             {"name": 7},
             "not an object",
         )
     )
-    assert result.candidates == 2 and result.dropped_items == 7
+    assert result.candidates == 2 and result.dropped_items == 6
     products = world.products()
     assert sorted(products) == ["northwind-gold-debit", "northwind-platinum-credit"]
     assert products["northwind-platinum-credit"]["network"] == "rupay"
@@ -181,6 +185,8 @@ def test_candidate_row_and_identity_fact(world):
         "kind": "credit",
         "network": "mastercard",
         "product_url": None,
+        "network_quote": "Blue Kettle Cafe Northwind Credit Card on Mastercard",
+        "network_url": LISTING,
     }
     assert fact["status"] == "staging" and fact["status_reason"] is None
     assert fact["citation_verified"] and fact["citation_page"] == 1 and fact["tier"] == 2
@@ -251,7 +257,13 @@ def test_matched_candidate_gains_missing_network_and_url_once(world):
         links={"Platinum": "/cards/platinum"},
     )
     result = world.discover(
-        cards(card("Northwind Platinum Credit Card", network="visa", url=PLATINUM_URL))
+        cards(
+            card(
+                "Northwind Platinum Credit Card",
+                networks={"visa": "A Visa card"},
+                url=PLATINUM_URL,
+            )
+        )
     )
     assert result.matched_existing == 1 and result.candidates == 0
     row = world.products()["northwind-platinum-credit"]
@@ -262,6 +274,8 @@ def test_matched_candidate_gains_missing_network_and_url_once(world):
     )
     (fact,) = world.facts()  # the same name again stages no second fact
     assert fact["status_reason"] is None and fact["status"] == "conflict"
+    assert fact["value"]["network"] == "visa"
+    assert fact["value"]["network_quote"] == "A Visa card"
 
 
 def test_near_match_is_a_candidate_flagged_as_possible_duplicate(world):
@@ -529,7 +543,15 @@ def listed_card_with_page(world, *lines, links=None):
         "Issued on Visa",
         links={"Platinum": "/cards/platinum"},
     )
-    world.discover(cards(card("Northwind Platinum Credit Card", network="visa", url=PLATINUM_URL)))
+    world.discover(
+        cards(
+            card(
+                "Northwind Platinum Credit Card",
+                networks={"visa": "Issued on Visa"},
+                url=PLATINUM_URL,
+            )
+        )
+    )
     assert world.rows("SELECT 1 FROM sources WHERE role = 'product'") == []
     world.approve("northwind-platinum-credit")
     result = world.discover()
@@ -621,8 +643,13 @@ def test_candidate_network_is_filled_only_when_its_page_names_exactly_one(world)
         s["card_product_id"]: s["id"]
         for s in world.rows("SELECT * FROM sources WHERE role = 'product'")
     }
-    world.serve(pages["northwind-platinum-credit"], html("A RuPay credit card.", title="Platinum"))
-    world.serve(pages["northwind-gold-credit"], html("On Visa or RuPay, you choose.", title="Gold"))
+    world.serve(
+        pages["northwind-platinum-credit"], html("This card is issued on RuPay.", title="Platinum")
+    )
+    world.serve(
+        pages["northwind-gold-credit"],
+        html("Accepted at all Visa and RuPay merchants.", title="Gold"),
+    )
     world.serve(pages["northwind-jade-credit"], html("Great rewards.", title="Jade"))
     result = world.discover()
     assert result.networks_filled == 1 and result.calls == 0
