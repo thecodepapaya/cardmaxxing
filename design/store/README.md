@@ -14,4 +14,4 @@ python3 -m venv /tmp/store-venv && /tmp/store-venv/bin/pip install pillow
 /tmp/store-venv/bin/python design/store/build.py
 ```
 
-The listing texts are written by hand in `fastlane/metadata/android/en-US/` (`title.txt` 30 characters at most, `short_description.txt` 80, `full_description.txt` 4000). The release lane does not upload any of this; add it in Play Console.
+The listing texts are written by hand in `fastlane/metadata/android/en-US/` (`title.txt` 30 characters at most, `short_description.txt` 80, `full_description.txt` 4000). A release does not upload any of this; the workflow `app-play-listing.yml`, run by hand, does.

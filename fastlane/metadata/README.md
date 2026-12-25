@@ -1,11 +1,14 @@
-# Play Store release notes
+# Play Store release notes and listing
 
-This directory holds the Google Play "What's new" text for English (`en-US`). The store listing itself (description, screenshots, other languages) is managed in Play Console; nothing here uploads it.
+This directory holds the Google Play "What's new" texts and the store listing for English (`en-US`).
 
-The listing assets are in `android/en-US/`: `title.txt`, `short_description.txt`, `full_description.txt`, and `images/` (icon, feature graphic, phone screenshots).
-Add them in Play Console by hand; the images are rebuilt with [design/store/build.py](../../design/store/README.md).
+## Store listing
 
-## One file per release
+The files are in `android/en-US/`: `title.txt` (30 characters at most), `short_description.txt` (80), `full_description.txt` (4000), and `images/` (`icon.png` 512x512, `featureGraphic.png` 1024x500, 2 to 8 PNGs in `phoneScreenshots/`, shown in file name order). The images are rebuilt with [design/store/build.py](../../design/store/README.md).
+
+`.github/workflows/app-play-listing.yml`, run by hand, uploads them and overwrites the `en-US` listing in Play Console. A release never uploads them. Check them with `bundle exec fastlane android validate_listing`.
+
+## Release notes: one file per release
 
 ```text
 fastlane/metadata/android/en-US/changelogs/<Play version code>.txt
@@ -38,6 +41,7 @@ Write the file by hand, in the same commit that raises `versionCode`. A release 
 bundle config set --local path vendor/bundle   # once; keeps the gems out of the system Ruby
 bundle install
 bundle exec fastlane android validate_changelog
+bundle exec fastlane android validate_listing
 ```
 
-`bundle exec fastlane android release` uploads the file with the app bundle; `.github/workflows/app-play.yml` runs both. Setup and secrets: [.github/README.md](../../.github/README.md#google-play).
+`bundle exec fastlane android release` uploads the release notes with the app bundle; `.github/workflows/app-play.yml` checks and uploads them. Setup and secrets: [.github/README.md](../../.github/README.md#google-play).

@@ -29,7 +29,7 @@ run-name: App Play / ${{ inputs.track || 'internal' }} (${{ github.ref_name }})
 permissions:
   contents: read
 
-# Shared with app-play-promote.yml: one change to the Play tracks at a time.
+# Shared with app-play-promote.yml and app-play-listing.yml: one change on Play at a time.
 concurrency:
   group: app-play
   cancel-in-progress: false

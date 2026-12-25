@@ -8,9 +8,10 @@
 - `workflows/app-release.yml`: on a `v*` tag, or by hand with a tag name (an existing tag is built from its own commit, a new one from the chosen branch). Only commits on `main` are released, and an existing release is never changed unless a run by hand ticks `replace_files`. Versions below 1.0.0 are published as pre-releases titled "(beta)". A run by hand with `dry_run` builds and checks everything, then creates and deletes an empty draft release to test the permission, and publishes nothing. For a new tag, GitHub refuses the release (403, "Resource not accessible by integration") if the workflow files on `main` changed after the chosen commit, and `GITHUB_TOKEN` cannot be allowed to; push the tag yourself and run again, because an existing tag does not have this limit. Builds the signed release app and publishes a GitHub release with one APK per CPU type, the universal APK, the AAB and `SHA256SUMS`. Fails at the first step, naming what is missing, if a secret or variable is not set, and before publishing if the APKs or the AAB are not signed with the expected certificate. Android installs an update only if `versionCode` in `app/app/build.gradle.kts` went up, so raise it, and set `versionName` to the tag without its `v` (the workflow checks that), before tagging.
 - `workflows/app-play.yml`: uploads the signed app bundle to Google Play with fastlane (`fastlane/Fastfile`, version pinned in `Gemfile`). By hand: pick the track (`internal`, `beta`, `production`) and the release status (`completed`, `draft`). On a `v*` tag: the internal testing track, only when the variable `PLAY_AUTO_PUBLISH` is `true`; otherwise its jobs are skipped and the tag still makes the GitHub release. It tests and lints, then, before building, fails if Play already has this version code or a higher one, or if the changelog file is missing. It builds `:app:bundleRelease`, checks the bundle's certificate and uploads. See [Google Play](#google-play).
 - `workflows/app-play-promote.yml`: by hand, moves a release that is already on Play from `internal` or `beta` to `beta` or `production`. Builds nothing; asks for the Play version code as a check.
+- `workflows/app-play-listing.yml`: by hand, uploads the store listing (title, descriptions, icon, feature graphic, phone screenshots) from `fastlane/metadata/android/en-US/`. With `dry_run` Google Play checks it and nothing is saved. See [Google Play](#google-play).
 - `dependabot.yml`: weekly updates for Go, uv, Gradle, Docker (Dockerfiles and the `tag@digest` pins in `deploy/*.yml` and `dev/compose.yaml`) and Actions.
 
-All workflows default to `contents: read`; jobs raise it only where needed (`packages: write` for images, `contents: write` for the job that publishes the app release, which sees no signing secret). In `cd.yml`, `app-release.yml` and the two `app-play` workflows, whose jobs can publish packages or see signing or Play secrets, actions are pinned to commit SHAs with the version in a comment; in `ci.yml`, which has neither, to exact release tags. Dependabot bumps both, and the comment with the SHA.
+All workflows default to `contents: read`; jobs raise it only where needed (`packages: write` for images, `contents: write` for the job that publishes the app release, which sees no signing secret). In `cd.yml`, `app-release.yml` and the three `app-play` workflows, whose jobs can publish packages or see signing or Play secrets, actions are pinned to commit SHAs with the version in a comment; in `ci.yml`, which has neither, to exact release tags. Dependabot bumps both, and the comment with the SHA.
 
 Not done yet: signed build provenance for the images (`actions/attest-build-provenance`). It needs `id-token: write` and `attestations: write`, and is only useful once the VM checks it.
 
@@ -68,7 +69,7 @@ App release (`app-release.yml`), all required except the last:
 | `CC_CATALOG_KEYS` | variable | `<SNAPSHOT_KEY_ID>=<SNAPSHOT_PUBLIC_KEY>` from `deploy/.env` on the VM |
 | `CC_SIGNING_CERT_SHA256` | variable, optional | SHA-256 of the signing certificate (public). Default, in the workflow: `7A:63:15:B6:0D:6F:49:5F:BB:91:F2:A4:0B:E7:B7:01:E4:62:97:5F:58:A3:10:08:C3:74:67:CC:7F:13:21:87` |
 
-Google Play (`app-play.yml`, `app-play-promote.yml`), besides everything above:
+Google Play (`app-play.yml`, `app-play-promote.yml`, `app-play-listing.yml`), besides everything above:
 
 | Name | Kind | What it is |
 |---|---|---|
@@ -101,11 +102,14 @@ Set up the way the owner's Calorify project does it (D101): fastlane `2.237.0` t
 
 **Run it.** Actions → "App Play" → Run workflow on `main` (or `gh workflow run app-play.yml -f track=internal -f release_status=completed`). While Play Console still shows the app as a draft (nothing reviewed yet), the API accepts only `release_status=draft`, and the release is then sent from Play Console; keep `PLAY_AUTO_PUBLISH` off until `completed` works. A tag whose upload failed is repeated by hand, on that tag. To move a tested release on: "App Play promote".
 
+**Store listing.** Only "App Play listing" uploads it; releases never do. Actions → "App Play listing" → Run workflow on `main` (or `gh workflow run app-play-listing.yml -f dry_run=true` to check first). It overwrites the `en-US` listing in Play Console with the files in `fastlane/metadata/android/en-US/`, so edit those files, not Play Console. Images Play already has are not uploaded again. It needs a release on any track, so run "App Play" (or the first upload by hand) before it.
+
 **Locally** (Ruby and Bundler already installed; gems go to the gitignored `vendor/bundle`):
 
 ```sh
 bundle config set --local path vendor/bundle && bundle install
 bundle exec fastlane android validate_changelog   # needs no credentials
+bundle exec fastlane android validate_listing     # needs no credentials
 ```
 
 The other lanes call Google Play and need `SUPPLY_JSON_KEY_DATA` (the JSON key's text); run them in the workflow.

@@ -111,7 +111,7 @@ A CI secret holds text only, so store the keystore as base64 (`base64 < keystore
 
 ### Google Play
 
-`.github/workflows/app-play.yml` uploads the bundle to Google Play with fastlane: by hand to a chosen track, and on a `v*` tag to the internal testing track once the repository variable `PLAY_AUTO_PUBLISH` is `true`. `app-play-promote.yml` moves a tested release to another track.
+`.github/workflows/app-play.yml` uploads the bundle to Google Play with fastlane: by hand to a chosen track, and on a `v*` tag to the internal testing track once the repository variable `PLAY_AUTO_PUBLISH` is `true`. `app-play-promote.yml` moves a tested release to another track. `app-play-listing.yml`, by hand, uploads the store listing.
 
 - **Version code on Play:** the bundle's, base × 10 (`versionCode` 3 is 30).
 - **Release notes:** `fastlane/metadata/android/en-US/changelogs/<Play version code>.txt` must exist, 1 to 4 lines starting with `- ` ([fastlane/metadata/README.md](../fastlane/metadata/README.md)). Write it in the commit that raises `versionCode`.

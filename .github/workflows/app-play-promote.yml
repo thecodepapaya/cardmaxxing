@@ -34,7 +34,7 @@ run-name: App Play promote / ${{ inputs.source_track }} to ${{ inputs.target_tra
 permissions:
   contents: read
 
-# Shared with app-play.yml: one change to the Play tracks at a time.
+# Shared with app-play.yml and app-play-listing.yml: one change on Play at a time.
 concurrency:
   group: app-play
   cancel-in-progress: false

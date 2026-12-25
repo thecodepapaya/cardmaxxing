@@ -1,0 +1,61 @@
+name: App Play listing
+
+# Uploads the Play store listing (title, descriptions, icon, feature graphic, phone screenshots)
+# from fastlane/metadata/android/en-US/, by hand only: a release never touches it. It overwrites
+# the en-US listing in Play Console. Only commits on main are uploaded. Setup: .github/README.md,
+# "Google Play".
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check the files and let Google Play validate them, but save nothing
+        required: true
+        default: false
+        type: boolean
+
+run-name: App Play listing${{ inputs.dry_run && ' (dry run)' || '' }}
+
+permissions:
+  contents: read
+
+# Shared with app-play.yml and app-play-promote.yml: one change on Play at a time.
+concurrency:
+  group: app-play
+  cancel-in-progress: false
+
+jobs:
+  listing:
+    name: Upload the store listing
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check the secret
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::Not set in the repository settings: secret:GOOGLE_PLAY_SERVICE_ACCOUNT_JSON (see .github/README.md, Secrets and variables)"; exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # main, for the next step
+      - name: Check the commit
+        run: |
+          set -euo pipefail
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "::error::$GITHUB_SHA is not on main; only commits on main are uploaded"; exit 1
+          fi
+      - uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1
+        with:
+          ruby-version: "3.3.13"
+          bundler-cache: true
+      - name: Validate the listing files
+        run: bundle exec fastlane android validate_listing
+      # In a dry run Play checks the changes and they are never committed.
+      - name: Upload the listing
+        env:
+          PLAY_LISTING_VALIDATE_ONLY: ${{ inputs.dry_run }}
+          SUPPLY_JSON_KEY_DATA: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: bundle exec fastlane android listing

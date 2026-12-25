@@ -1,6 +1,7 @@
-# Google Play publishing for the Android app. Run by .github/workflows/app-play.yml and
-# app-play-promote.yml; see .github/README.md, "Google Play". Store listings are managed in
-# Play Console: these lanes upload only the app bundle and the English changelog.
+# Google Play publishing for the Android app. Run by .github/workflows/app-play.yml,
+# app-play-promote.yml and app-play-listing.yml; see .github/README.md, "Google Play".
+# A release uploads only the app bundle and the English changelog; the store listing is
+# uploaded by the `listing` lane alone.
 default_platform(:android)
 
 platform :android do
@@ -8,6 +9,7 @@ platform :android do
   repository_root = File.expand_path("..", __dir__)
   gradle_file = File.join(repository_root, "app/app/build.gradle.kts")
   aab_path = File.join(repository_root, "app/app/build/outputs/bundle/release/app-release.aab")
+  metadata_path = File.join(repository_root, "fastlane/metadata/android")
   phone_tracks = ["internal", "beta", "production"]
 
   # The version code Google Play sees for the app bundle. app/app/build.gradle.kts multiplies
@@ -143,11 +145,90 @@ platform :android do
       json_key_data: ENV["SUPPLY_JSON_KEY_DATA"],
       package_name: package_name,
       metadata_path: File.join(repository_root, "fastlane/metadata/android"),
-      # Store listings are managed in Play Console. This lane uploads only the
-      # English changelog, so Fastlane must not create incomplete locale listings.
+      # The store listing has its own lane, `listing`. This lane uploads only the English changelog.
       skip_upload_metadata: true,
       skip_upload_images: true,
       skip_upload_screenshots: true
+    )
+  end
+
+  # Width and height from the PNG header: 8 signature bytes, then the IHDR chunk.
+  png_size = lambda do |path|
+    header = File.binread(path, 24).to_s
+    unless header.bytesize == 24 && header.start_with?("\x89PNG\r\n\x1A\n".b) && header[12, 4] == "IHDR"
+      UI.user_error!("Not a PNG image: #{path}")
+    end
+    header[16, 8].unpack("N2")
+  end
+
+  desc "Check the store listing files (texts, icon, feature graphic, screenshots), offline"
+  lane :validate_listing do
+    listing_path = File.join(metadata_path, "en-US")
+
+    { "title" => 30, "short_description" => 80, "full_description" => 4000 }.each do |name, limit|
+      path = File.join(listing_path, "#{name}.txt")
+      UI.user_error!("Missing store listing text: #{path}") unless File.file?(path)
+
+      text = File.read(path, encoding: "UTF-8")
+      UI.user_error!("#{name}.txt is not valid UTF-8") unless text.valid_encoding?
+      length = text.chomp.length
+      UI.user_error!("#{name}.txt is empty") if text.strip.empty?
+      UI.user_error!("#{name}.txt has #{length} characters, Play allows #{limit}") if length > limit
+    end
+
+    { "icon" => [512, 512], "featureGraphic" => [1024, 500] }.each do |name, expected|
+      path = File.join(listing_path, "images/#{name}.png")
+      UI.user_error!("Missing store listing image: #{path}") unless File.file?(path)
+
+      size = png_size.call(path)
+      UI.user_error!("#{name}.png is #{size.join('x')}, expected #{expected.join('x')}") unless size == expected
+    end
+
+    # The same file types supply uploads, so a stray JPEG is caught by png_size.
+    screenshots = Dir.glob(File.join(listing_path, "images/phoneScreenshots/*.{png,jpg,jpeg}"), File::FNM_CASEFOLD)
+    unless screenshots.length.between?(2, 8)
+      UI.user_error!("Found #{screenshots.length} phone screenshots, Play needs 2 to 8")
+    end
+    screenshots.each { |path| png_size.call(path) }
+
+    UI.success("Store listing en-US is valid (#{screenshots.length} phone screenshots)")
+  end
+
+  desc "Upload the store listing to Google Play (PLAY_LISTING_VALIDATE_ONLY=true: Play checks it, nothing is saved)"
+  lane :listing do
+    validate_listing
+
+    # supply uploads a listing only through a release that is on a track (its default is
+    # production, and it fails when that has none), so name one. The release is not changed.
+    release_track = nil
+    release_code = nil
+    phone_tracks.each do |track|
+      release_code = google_play_track_version_codes(
+        track: track,
+        json_key_data: ENV["SUPPLY_JSON_KEY_DATA"],
+        package_name: package_name
+      ).compact.map(&:to_i).max
+      release_track = track if release_code
+      break if release_track
+    rescue StandardError => error
+      UI.important("Could not inspect #{track}: #{error.message}")
+    end
+    UI.user_error!("No release found on #{phone_tracks.join(', ')}: upload one first") unless release_track
+
+    upload_to_play_store(
+      track: release_track,
+      version_code: release_code,
+      json_key_data: ENV["SUPPLY_JSON_KEY_DATA"],
+      package_name: package_name,
+      metadata_path: metadata_path,
+      validate_only: ENV["PLAY_LISTING_VALIDATE_ONLY"] == "true",
+      sync_image_upload: true, # keep the images Play already has
+      skip_upload_apk: true,
+      skip_upload_aab: true,
+      skip_upload_changelogs: true,
+      skip_upload_metadata: false,
+      skip_upload_images: false,
+      skip_upload_screenshots: false
     )
   end
 
