@@ -1,6 +1,7 @@
 -- A bank nobody typed a card for, for the discovery path (P37): an issuer row as
 -- the issuer registry would give it, its listing page as an index source, and
--- one page robots.txt forbids. Applied after e2e_seed.sql (which first turns
+-- one page robots.txt forbids (read all the same unless FETCH_OBEY_ROBOTS=true,
+-- decisions.md D100). Applied after e2e_seed.sql (which first turns
 -- every other source off) by tests/e2e/e2e.py, deploy/scripts/smoke.sh and
 -- dev/compose.yaml. {{DOCS_BASE_URL}} is replaced with the document server.
 -- Every name here is invented. No card and no sender is seeded: discover

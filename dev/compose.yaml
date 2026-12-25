@@ -87,7 +87,8 @@ services:
     tmpfs: [/var/lib/postgresql]   # client only; without this the image would leave an anonymous volume
     entrypoint: ["/bin/sh", "-euc"]
     # The first seed file turns every source off, on a repeat run the synthetic ones too (and those discover added
-    # from the synthetic pages): turn those back on, except the one robots.txt disallows, which fetch switched off.
+    # from the synthetic pages): turn those back on, except any that fetch switched off ('blocked', or 'disallowed'
+    # under FETCH_OBEY_ROBOTS=true; with the default the scraper turns a 'disallowed' one on again itself).
     command:
       - |
         { sed 's#{{DOCS_BASE_URL}}#http://docs:8000#g' /e2e_seed.sql /e2e_discovery_seed.sql
@@ -119,6 +120,8 @@ services:
       # One local document server: no wait between two requests to it. The other budgets (FETCH_MAX_*, DATABASE_MAX_MB,
       # DISCOVER_*, EXTRACT_MAX_CALLS, LLM_MAX_COST_USD, RUN_TIME_LIMIT_S) keep the scraper's defaults, which a synthetic run never reaches.
       FETCH_HOST_DELAY_S: "0"
+      # As in production (decisions.md D100): robots.txt rules are not enforced, so the page under /private/ is read too.
+      FETCH_OBEY_ROBOTS: "false"
       LOG_LEVEL: info
       HOME: /tmp
     tmpfs: ["/tmp:mode=1777"]

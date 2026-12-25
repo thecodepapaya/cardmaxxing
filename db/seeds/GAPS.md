@@ -255,19 +255,19 @@ All templates for these banks rest on one source each. Statement, due-reminder, 
 
 **Merges made on judgement** are flagged `name` or `terminal` in the `inferred` column of `lounges/merged-lounges.csv`, with the reason in the note. Delhi T3 domestic "Encalm Lounge" rows from SBI, ICICI, Axis and HDFC are matched to Visa's departure lounge (`DEL03`), not the arrival lounge (`DEL05`); the scraper's matcher sends these listings to review, correctly.
 
-## Sources a bank's robots.txt keeps us from
+## Sources a bank's robots.txt used to keep us from
 
-Checked 2026-12-25 from a developer's machine with the scraper's user agent. The scraper obeys `robots.txt` and is not to work around it; what to do is the owner's decision (decisions.md Q26).
+Checked 2026-12-25 from a developer's machine with the scraper's user agent. Settled the same day by the owner (decisions.md D100, closing Q26): `robots.txt` rules are no longer enforced (`FETCH_OBEY_ROBOTS=false`, the default), so these 13 sources are fetched like any other. The list is kept because they are the ones that go off again if `FETCH_OBEY_ROBOTS=true` is ever set.
 
-- **Disallowed (8 hand-typed PDF sources).** On their first nightly run they become `disallowed` and inactive (`/runs`: `stats.fetch.disallowed` 8 that night; the query in deploy/README.md lists them). Their published facts stay in the snapshot and stop being refreshed.
+- **Disallowed by the rules (8 hand-typed PDF sources).** Fetched now; each is counted in `/runs` `stats.fetch.robots_ignored`. A night that obeyed set them `disallowed` and inactive; the next run with the default turns them on again by itself.
 
   | Host and rule | Sources (`catalog/catalog_seed.json` key) |
   |---|---|
   | `www.icici.bank.in`, `Disallow: *.pdf` | `icici-amazon-pay-tnc`, `icici-amazon-pay-mitc`, `icici-mitc-cc`, `icici-cc-tnc`, `icici-domestic-lounge-list`, `icici-railway-lounge` |
   | `www.hsbc.bank.in`, `Disallow: /*.pdf$` | `hsbc-debit-card-tnc`, `hsbc-debit-card-guide` |
 
-  The two ICICI lounge lists are also the documents behind the seeded `icici-domestic-airport` and `icici-railway` lounges: those stay as seeded (owner confirmation, D70) and get no scraped update.
-- **robots.txt unreadable (Axis).** `https://www.axis.bank.in/robots.txt` answers 301 to `/error`, which redirects to itself. The scraper leaves a host alone when it cannot read its `robots.txt`, so `axis-my-zone-page`, `axis-my-zone-tnc`, `axis-lounge-programme` and Axis's two listing pages are skipped every night (`stats.fetch.robots_unreadable`; no state on the source). The pages themselves answer 200. Not fixed.
+  The two ICICI lounge lists are also the documents behind the seeded `icici-domestic-airport` and `icici-railway` lounges, which can now get scraped updates.
+- **robots.txt unreadable (Axis).** `https://www.axis.bank.in/robots.txt` answers 301 to `/error`, which redirects to itself. That no longer holds the host: `axis-my-zone-page`, `axis-my-zone-tnc`, `axis-lounge-programme` and Axis's two listing pages are fetched (the pages answer 200). The loop is still asked once a night (6 requests of the host's budget) and the host is named in `stats.fetch.robots_unreadable`.
 - **Moved (fixed).** `info.dreamfolks.in` now answers 301 to `info.dreamfolks.com` for the page and for `robots.txt`; the scraper follows no redirect off a source's own host when the source has no issuer. `0312_moved_source_urls.sql` moves the `au-railway` list's row to the `.com` URL (same nine outlets). No other active seeded URL (hand-typed sources, lounge lists, verified listing pages) redirects off its host.
 - **Not reachable from the machine that checked** (connection refused; unknown from the VM): `media.bobcard.co.in`, `www.bobcard.co.in`, `nsdlpayments.bank.in`, `www.capital.bank.in`.
 

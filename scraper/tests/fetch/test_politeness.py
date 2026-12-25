@@ -1,11 +1,14 @@
 """Polite, bounded fetching (server-interfaces.md 4.4, fetch): robots.txt, request
-budgets, work order and back-off. Every bank here is invented and all HTTP is
+budgets, work order and back-off. robots.txt rules are enforced only with
+FETCH_OBEY_ROBOTS (decisions.md D100): the tests of the rules turn it on, the
+tests at the end of each part check the default. Every bank here is invented and all HTTP is
 faked with httpx's MockTransport; the stage tests add a throwaway Postgres."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 import httpx
 import pytest
@@ -86,10 +89,12 @@ class Web:
     def paths(self, host: str, *, robots: bool = False) -> list[str]:
         return [p for h, p in self.log if h == host and (robots or p != "/robots.txt")]
 
-    def fetcher(self, **kw) -> PoliteFetcher:
+    def fetcher(self, *, obey: bool = True, **kw) -> PoliteFetcher:
+        """A fetcher behind the robots.txt check; `obey` as FETCH_OBEY_ROBOTS."""
         kw.setdefault("delay", 0.0)
         f = PoliteFetcher(self.client, sleep=self.sleeps.append, **kw)
-        f.gate = RobotsCache(f, UA).check
+        self.robots = RobotsCache(f, UA, obey=obey)
+        f.gate = self.robots.check
         return f
 
 
@@ -322,6 +327,89 @@ def test_crawl_delay_longer_than_ours_is_honoured() -> None:
     assert f.host_delay == {NW: 9.0, MR: MAX_CRAWL_DELAY_S}
 
 
+# FETCH_OBEY_ROBOTS off, the default (decisions.md D100): the rules decide nothing.
+
+
+def test_not_obeying_a_forbidden_url_is_requested_and_crawl_delay_still_honoured() -> None:
+    web = Web(
+        {
+            (NW, "/robots.txt"): RULES + "Crawl-delay: 9\n",
+            (NW, "/private/fees"): page("Northwind fees"),
+            (NW, "/cards/secret"): page("Northwind Secret Card"),
+            (NW, "/cards/a"): page("Northwind Azure Card"),
+        },
+    )
+    budget = Budget(10, 10)
+    f = web.fetcher(obey=False, budget=budget, delay=5.0, clock=lambda: 100.0)
+    assert f.get(f"https://{NW}/private/fees").status == 200
+    # robots.txt is still read first, once, counted, and its Crawl-delay honoured.
+    assert web.log == [(NW, "/robots.txt"), (NW, "/private/fees")]
+    assert budget.requests == 2 and f.host_delay == {NW: 9.0} and web.sleeps == [9.0]
+    assert f.get(f"https://{NW}/cards/secret").status == 200
+    assert f.get(f"https://{NW}/cards/a").status == 200
+    assert web.paths(NW, robots=True).count("/robots.txt") == 1 and web.agents == {UA}
+    assert web.robots.ignored == 2  # the two the rules forbid, not the allowed one
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        500,
+        503,
+        401,
+        403,
+        httpx.ReadTimeout("slow"),
+        redirect("/error"),
+        redirect("https://x.test/"),
+    ],
+)
+def test_not_obeying_an_unreadable_robots_holds_nothing(answer) -> None:
+    web = Web(
+        {
+            (NW, "/robots.txt"): answer,
+            (NW, "/error"): redirect("/error"),  # the loop www.axis.bank.in answers with
+            (NW, "/cards/a"): page("Northwind Azure Card"),
+        }
+    )
+    f = web.fetcher(obey=False)
+    for _ in range(2):
+        assert f.get(f"https://{NW}/cards/a", hosts=[NW]).status == 200
+    # robots.txt was asked for once (not retried), then the page twice.
+    assert web.paths(NW, robots=True).count("/robots.txt") == 1
+    assert web.paths(NW)[-2:] == ["/cards/a"] * 2 and web.sleeps == []
+    assert NW not in f.held and web.robots.unreadable_hosts == (NW,)
+    assert web.robots.ignored == 0 and "x.test" not in {h for h, _ in web.log}
+
+
+def test_not_obeying_a_429_on_robots_still_holds_the_host() -> None:
+    """A refusal is a refusal: what is dropped is the rules, not the back-off."""
+    web = Web({(NW, "/robots.txt"): 429, (NW, "/cards/a"): page("Northwind Azure Card")})
+    f = web.fetcher(obey=False)
+    for _ in range(2):
+        with pytest.raises(HostHeld, match="HTTP 429"):
+            f.get(f"https://{NW}/cards/a")
+    assert web.log == [(NW, "/robots.txt")] and NW in f.held
+
+
+def test_not_obeying_keeps_the_redirect_rule_and_the_budget() -> None:
+    web = Web(
+        {
+            (NW, "/robots.txt"): "User-agent: *\nDisallow: /\n",
+            (NW, "/go"): redirect(f"https://{NW}/members/card"),
+            (NW, "/members/card"): page("Northwind Members Card"),
+            (NW, "/away"): redirect(f"https://{TW}/cards/b"),
+        }
+    )
+    f = web.fetcher(obey=False, budget=Budget(10, 4))
+    # A redirect is followed whatever the rules say about its target; each hop counts.
+    assert f.get(f"https://{NW}/go", hosts=[NW]).status == 200
+    with pytest.raises(FetchError, match="redirect to another site refused"):
+        f.get(f"https://{NW}/away", hosts=[NW])
+    with pytest.raises(BudgetReached) as cap:
+        f.get(f"https://{NW}/go", hosts=[NW])
+    assert cap.value.cap == CAP_HOST and TW not in {h for h, _ in web.log}
+
+
 def test_host_delay_applies_between_robots_and_the_page() -> None:
     web = Web({(NW, "/cards/a"): page("Northwind Azure Card")})
     f = web.fetcher(delay=5.0, clock=lambda: 100.0)
@@ -458,7 +546,7 @@ pytestmark_db = pytest.mark.db
 
 
 @pytestmark_db
-def test_stage_disallowed_source_is_not_requested_and_goes_inactive(conn):
+def test_stage_obeying_a_disallowed_source_is_not_requested_and_goes_inactive(conn):
     web = Web(
         {
             (NW, "/robots.txt"): "User-agent: *\nDisallow: /offers/\n",
@@ -468,7 +556,7 @@ def test_stage_disallowed_source_is_not_requested_and_goes_inactive(conn):
     ok = add_source(conn, f"https://{NW}/cards/a")
     no = add_source(conn, f"https://{NW}/offers/a")
     run, now = night(conn, 0)
-    r = go(conn, run, web, now)
+    r = go(conn, run, web, now, obey_robots=True)
     assert isinstance(r, FetchStageResult)
     assert ([c.source_id for c in r.changed], r.skipped, r.disallowed, r.errors) == ([ok], 1, 1, 0)
     assert r.requests == 2  # robots.txt and the allowed page
@@ -482,7 +570,7 @@ def test_stage_disallowed_source_is_not_requested_and_goes_inactive(conn):
     # Later nights leave it alone: fetch never turns a source back on.
     web.routes[(NW, "/robots.txt")] = "User-agent: *\nAllow: /\n"
     run2, now2 = night(conn, 1)
-    r2 = go(conn, run2, web, now2)
+    r2 = go(conn, run2, web, now2, obey_robots=True)
     assert (r2.skipped, r2.disallowed) == (1, 0)
     assert web.paths(NW) == ["/cards/a", "/cards/a"]
     assert source(conn, no)["fetch_state"] == "disallowed"
@@ -499,7 +587,7 @@ def test_stage_robots_404_allows_everything(conn):
 
 @pytestmark_db
 @pytest.mark.parametrize("answer", [503, httpx.ReadTimeout("slow")])
-def test_stage_unreadable_robots_holds_the_host_and_the_sources_stay_due(conn, answer):
+def test_stage_obeying_unreadable_robots_holds_the_host_and_the_sources_stay_due(conn, answer):
     web = Web(
         {
             (NW, "/robots.txt"): answer,
@@ -512,7 +600,7 @@ def test_stage_unreadable_robots_holds_the_host_and_the_sources_stay_due(conn, a
     b = add_source(conn, f"https://{NW}/cards/b")
     c = add_source(conn, f"https://{TW}/cards/c")
     run, now = night(conn, 0)
-    r = go(conn, run, web, now)
+    r = go(conn, run, web, now, obey_robots=True)
     assert ([x.source_id for x in r.changed], r.skipped, r.errors) == ([c], 2, 0)
     assert web.paths(NW, robots=True) == ["/robots.txt"]  # one request to the host, no page
     assert r.requests == 3
@@ -527,13 +615,13 @@ def test_stage_unreadable_robots_holds_the_host_and_the_sources_stay_due(conn, a
     assert r.robots_unreadable == NW  # and the run stats name the host
 
     # A second pass the same night does not ask the host again.
-    again = go(conn, run, web, now)
+    again = go(conn, run, web, now, obey_robots=True)
     assert web.paths(NW, robots=True) == ["/robots.txt"] and again.skipped == 2
 
     # The next night robots.txt answers and both are fetched.
     web.routes[(NW, "/robots.txt")] = "User-agent: *\nAllow: /\n"
     run2, now2 = night(conn, 1)
-    r2 = go(conn, run2, web, now2)
+    r2 = go(conn, run2, web, now2, obey_robots=True)
     assert sorted(x.source_id for x in r2.changed) == [a, b]
 
 
@@ -894,7 +982,7 @@ def test_stage_a_429_stops_the_host_for_the_night(conn):
 
 
 @pytestmark_db
-def test_stage_redirect_to_a_disallowed_url_sets_the_source_inactive(conn):
+def test_stage_obeying_redirect_to_a_disallowed_url_sets_the_source_inactive(conn):
     web = Web(
         {
             (NW, "/go"): redirect(f"https://{NW}/members/card"),
@@ -902,7 +990,290 @@ def test_stage_redirect_to_a_disallowed_url_sets_the_source_inactive(conn):
         }
     )
     sid = add_source(conn, f"https://{NW}/go")
-    r = go(conn, new_run(conn), web)
+    r = go(conn, new_run(conn), web, obey_robots=True)
     assert (r.disallowed, r.errors, r.requests) == (1, 0, 2)
     assert web.paths(NW) == ["/go"]
     assert source(conn, sid)["fetch_state"] == "disallowed"
+
+
+# ---------------------------------------------------------------------------
+# FETCH_OBEY_ROBOTS off, the default: every source is asked for (D100)
+# ---------------------------------------------------------------------------
+
+
+@pytestmark_db
+def test_stage_by_default_fetches_what_robots_forbids_seeded_or_found(conn):
+    web = Web(
+        {
+            (NW, "/robots.txt"): "User-agent: *\nDisallow: *.pdf\nDisallow: /offers/\n",
+            (NW, "/docs/terms.pdf"): b"%PDF-1.7 Northwind terms, all invented",
+            (NW, "/offers/a"): page("Northwind Offers"),
+            (NW, "/cards/a"): page("Northwind Azure Card"),
+        }
+    )
+    seeded = add_source(
+        conn, f"https://{NW}/docs/terms.pdf", format="pdf", tier=1, source_type="issuer_document"
+    )
+    found = add_source(conn, f"https://{NW}/offers/a", origin="discovered")
+    plain = add_source(conn, f"https://{NW}/cards/a")
+    run, now = night(conn, 0)
+    r = go(conn, run, web, now)  # no setting given: the default
+    assert sorted(c.source_id for c in r.changed) == [seeded, found, plain]
+    assert (r.disallowed, r.skipped, r.errors, r.robots_ignored) == (0, 0, 0, 2)
+    assert r.requests == 4 and web.paths(NW, robots=True)[0] == "/robots.txt"
+    for sid in (seeded, found):
+        s = source(conn, sid)
+        assert (s["fetch_state"], s["active"], s["last_fetched_at"]) == ("ok", True, now)
+        assert s["last_sha256"] is not None and fetches(conn, run)[sid]["outcome"] == "new"
+    r2 = go_night(conn, 1, web)
+    assert (r2.unchanged, r2.disallowed, r2.robots_ignored) == (3, 0, 2)
+
+
+@pytestmark_db
+def test_stage_setting_decides_and_turning_it_off_puts_disallowed_sources_back(conn):
+    web = Web(
+        {
+            (NW, "/robots.txt"): "User-agent: *\nDisallow: /offers/\n",
+            (NW, "/offers/a"): page("Northwind Offers"),
+            (NW, "/offers/b"): page("Northwind More Offers"),
+            (TW, "/cards/c"): 403,
+        }
+    )
+    a = add_source(conn, f"https://{NW}/offers/a")
+    b = add_source(conn, f"https://{NW}/offers/b", origin="discovered")
+    c = add_source(conn, f"https://{TW}/cards/c")
+    conn.execute(
+        "UPDATE sources SET fetch_state = 'blocked', active = false, consecutive_errors = 6"
+        " WHERE id = %s",
+        (c,),
+    )
+    conn.commit()
+    obey = Settings(
+        database_url="postgres://unused",
+        openrouter_api_key="",
+        fetch_host_delay_s=0,
+        fetch_obey_robots=True,
+    )
+
+    # A night that obeys (as every night before D100 did) switches both off.
+    run, now = night(conn, 0)
+    r = go(conn, run, web, now, settings=obey, delay=None)
+    assert (r.disallowed, r.robots_ignored, web.paths(NW)) == (2, 0, [])
+    for sid in (a, b):
+        s = source(conn, sid)
+        assert (s["fetch_state"], s["active"]) == ("disallowed", False)
+    # While it obeys they stay off.
+    assert go_night(conn, 1, web, settings=obey, delay=None).disallowed == 0
+    assert web.paths(NW) == []
+
+    # The default again: both are on, due and fetched that same night.
+    run, now = night(conn, 2)
+    r = go(conn, run, web, now)
+    assert sorted(x.source_id for x in r.changed) == [a, b] and r.robots_ignored == 2
+    for sid in (a, b):
+        s = source(conn, sid)
+        assert (s["fetch_state"], s["active"], s["last_fetched_at"]) == ("ok", True, now)
+    # A source blocked for refusals is not robots.txt's doing: it stays off.
+    s = source(conn, c)
+    assert (s["fetch_state"], s["active"], s["consecutive_errors"]) == ("blocked", False, 6)
+    assert web.paths(TW) == []
+
+
+@pytestmark_db
+@pytest.mark.parametrize("answer", [503, redirect("/error")], ids=["503", "redirect loop"])
+def test_stage_by_default_an_unreadable_robots_holds_no_host(conn, answer):
+    web = Web(
+        {
+            (NW, "/robots.txt"): answer,
+            (NW, "/error"): redirect("/error"),
+            (NW, "/cards/a"): page("Northwind Azure Card"),
+            (NW, "/cards/b"): page("Northwind Basalt Card"),
+        }
+    )
+    a = add_source(conn, f"https://{NW}/cards/a")
+    b = add_source(conn, f"https://{NW}/cards/b", origin="discovered")
+    run, now = night(conn, 0)
+    r = go(conn, run, web, now)
+    assert (sorted(c.source_id for c in r.changed), r.skipped, r.errors) == ([a, b], 0, 0)
+    assert (r.robots_unreadable, r.robots_ignored, r.disallowed) == (NW, 0, 0)  # still named
+    assert web.paths(NW, robots=True).count("/robots.txt") == 1
+    assert web.paths(NW)[-2:] == ["/cards/a", "/cards/b"]
+    assert r.requests == (3 if answer == 503 else 8)  # the loop's hops count as requests
+
+
+@pytestmark_db
+def test_stage_by_default_budgets_still_apply(conn):
+    web = Web(
+        {(NW, "/robots.txt"): "User-agent: *\nDisallow: /\n"}
+        | {(NW, f"/cards/{i}"): page(f"Northwind Card {i}") for i in range(4)}
+    )
+    nw = [add_source(conn, f"https://{NW}/cards/{i}") for i in range(4)]
+    run, now = night(conn, 0)
+    r = go(conn, run, web, now, max_per_host=3, max_requests=100)
+    # Three requests to the host: robots.txt and two pages. The rest stay due.
+    assert web.paths(NW, robots=True) == ["/robots.txt", "/cards/0", "/cards/1"]
+    assert sorted(c.source_id for c in r.changed) == nw[:2]
+    assert (r.budget_reached, r.requests, r.robots_ignored) == (CAP_HOST, 3, 2)
+    assert set(fetches(conn, run)) == set(nw[:2])
+    r2 = go_night(conn, 1, web, max_requests=2)
+    assert (r2.budget_reached, r2.requests, r2.robots_ignored) == (CAP_TOTAL, 2, 1)
+
+
+@pytestmark_db
+def test_stage_by_default_backoff_and_block_still_apply(conn):
+    web = Web({(NW, "/robots.txt"): "User-agent: *\nDisallow: /\n", (NW, "/cards/a"): 403})
+    bad = add_source(conn, f"https://{NW}/cards/a")
+    for n in (0, 1):
+        r = go_night(conn, n, web)
+        assert (r.errors, r.backed_off, r.robots_ignored) == (1, 0, 1)
+    run, now = night(conn, 2)
+    r = go(conn, run, web, now)
+    assert (r.errors, r.backed_off) == (1, 1) and web.sleeps == []  # a 403 is never retried
+    s = source(conn, bad)
+    assert (s["consecutive_errors"], s["next_fetch_after"]) == (3, now + timedelta(days=7))
+    r = go_night(conn, 3, web)  # on hold: not requested
+    assert (r.skipped, r.backed_off, r.robots_ignored) == (1, 1, 0)
+    for n in (9, 16):
+        go_night(conn, n, web)
+    r = go_night(conn, 23, web)
+    assert r.blocked == 1 and len(web.paths(NW)) == 6
+    s = source(conn, bad)
+    assert (s["consecutive_errors"], s["fetch_state"], s["active"]) == (6, "blocked", False)
+    # Blocked is not 'disallowed': the next night does not switch it on again.
+    assert go_night(conn, 24, web).skipped == 1 and len(web.paths(NW)) == 6
+
+
+@pytestmark_db
+def test_stage_by_default_a_429_still_stops_the_host(conn):
+    web = Web(
+        {
+            (NW, "/robots.txt"): "User-agent: *\nDisallow: /\n",
+            (NW, "/cards/a"): httpx.Response(429, headers={"Retry-After": "1"}),
+            (NW, "/cards/b"): page("Northwind Basalt Card"),
+        }
+    )
+    a = add_source(conn, f"https://{NW}/cards/a", priority=9)
+    b = add_source(conn, f"https://{NW}/cards/b")
+    run, now = night(conn, 0)
+    r = go(conn, run, web, now)
+    assert web.paths(NW) == ["/cards/a"] and web.sleeps == []
+    assert (r.errors, r.skipped) == (1, 1)
+    assert source(conn, a)["consecutive_errors"] == 1
+    assert fetches(conn, run)[b]["outcome"] == "skipped"
+
+
+@pytestmark_db
+def test_stage_by_default_follows_a_redirect_robots_forbids_but_not_off_its_hosts(conn):
+    conn.execute(
+        "INSERT INTO issuers (id, name, short_name, domains) VALUES"
+        " ('northwind', 'Northwind Bank', 'Northwind', %s)",
+        ([NW],),
+    )
+    web = Web(
+        {
+            (NW, "/robots.txt"): "User-agent: *\nDisallow: /members/\n",
+            (NW, "/go"): redirect(f"https://{NW}/members/card"),
+            (NW, "/members/card"): page("Northwind Members Card"),
+            (NW, "/away"): redirect(f"https://{TW}/cards/b"),
+        }
+    )
+    ok = add_source(conn, f"https://{NW}/go", issuer_id="northwind")
+    away = add_source(conn, f"https://{NW}/away", issuer_id="northwind")
+    run, now = night(conn, 0)
+    r = go(conn, run, web, now)
+    assert ([c.source_id for c in r.changed], r.errors, r.disallowed) == ([ok], 1, 0)
+    assert "another site refused" in fetches(conn, run)[away]["error"]
+    assert TW not in {h for h, _ in web.log}
+
+
+# ---------------------------------------------------------------------------
+# The production database as D100 found it: every seed applied, the 13 sources
+# robots.txt kept us from (db/seeds/GAPS.md), all HTTP faked
+# ---------------------------------------------------------------------------
+
+SEEDS = Path(__file__).resolve().parents[3] / "db" / "seeds"
+ICICI, HSBC, AXIS = "www.icici.bank.in", "www.hsbc.bank.in", "www.axis.bank.in"
+
+
+def production_shaped(conn) -> tuple[Web, list[int], list[int]]:
+    """Seeds applied; only the 13 sources left on. Returns the faked sites, the 8
+    PDFs the banks' robots.txt disallows and the 5 Axis sources behind a robots.txt
+    that is a redirect loop."""
+    for f in sorted(SEEDS.glob("[0-9]*.sql")):
+        conn.execute(f.read_text(encoding="utf-8"))
+    rows = conn.execute(
+        "SELECT id, url, format FROM sources WHERE active AND (url LIKE %s OR url LIKE %s"
+        " OR url LIKE %s) ORDER BY id",
+        (f"https://{ICICI}/%.pdf", f"https://{HSBC}/%.pdf", f"https://{AXIS}/%"),
+    ).fetchall()
+    conn.execute(
+        "UPDATE sources SET active = false WHERE id <> ALL(%s)", ([r["id"] for r in rows],)
+    )
+    conn.commit()
+    web = Web(
+        {
+            (ICICI, "/robots.txt"): "User-agent: *\nDisallow: *.pdf\n",
+            (HSBC, "/robots.txt"): "User-agent: *\nDisallow: /*.pdf$\n",
+            (AXIS, "/robots.txt"): redirect("/error"),
+            (AXIS, "/error"): redirect("/error"),
+        }
+    )
+    for r in rows:
+        url = httpx.URL(r["url"])
+        body = f"{r['url']} " * 20
+        web.routes[(url.host, url.path)] = (
+            f"%PDF-1.7 {body}".encode() if r["format"] == "pdf" else page(body)
+        )
+    pdfs = [r["id"] for r in rows if AXIS not in r["url"]]
+    axis = [r["id"] for r in rows if AXIS in r["url"]]
+    assert (len(pdfs), len(axis)) == (8, 5)
+    return web, pdfs, axis
+
+
+@pytestmark_db
+def test_production_upgrade_the_thirteen_sources_are_due_and_fetched(conn):
+    web, pdfs, axis = production_shaped(conn)
+
+    # Before D100 (the same as FETCH_OBEY_ROBOTS=true): 8 switched off, Axis never asked.
+    run, now = night(conn, 0)
+    r = go(conn, run, web, now, obey_robots=True)
+    assert (len(r.changed), r.disallowed, r.errors, r.robots_unreadable) == (0, 8, 0, AXIS)
+    states = conn.execute(
+        "SELECT fetch_state, active, count(*) AS n FROM sources WHERE id = ANY(%s) GROUP BY 1, 2",
+        (pdfs + axis,),
+    ).fetchall()
+    assert sorted((s["fetch_state"], s["active"], s["n"]) for s in states) == [
+        ("disallowed", False, 8),
+        ("ok", True, 5),
+    ]
+    off = conn.execute("SELECT count(*) AS n FROM sources WHERE NOT active").fetchone()["n"]
+    blocked = conn.execute(
+        "SELECT count(*) AS n FROM sources WHERE fetch_state = 'blocked'"
+    ).fetchone()["n"]
+    assert blocked > 0
+    assert {p for h, p in web.log if p not in ("/robots.txt", "/error")} == set()
+
+    # The first night of this version, nothing run by hand: all 13 are due and fetched.
+    run, now = night(conn, 1)
+    r = go(conn, run, web, now)
+    assert sorted(c.source_id for c in r.changed) == sorted(pdfs + axis)
+    assert (r.disallowed, r.errors, r.robots_ignored) == (0, 0, 8)
+    assert r.robots_unreadable == AXIS
+    rows = conn.execute(
+        "SELECT DISTINCT fetch_state, active, last_fetched_at, last_sha256 IS NOT NULL AS stored"
+        " FROM sources WHERE id = ANY(%s)",
+        (pdfs + axis,),
+    ).fetchall()
+    assert [tuple(x.values()) for x in rows] == [("ok", True, now, True)]
+    # Nothing else was switched on: the sources 0311 blocked stay blocked.
+    after = conn.execute(
+        "SELECT count(*) FILTER (WHERE NOT active) AS off,"
+        " count(*) FILTER (WHERE fetch_state = 'blocked') AS blocked,"
+        " count(*) FILTER (WHERE fetch_state = 'disallowed') AS disallowed FROM sources"
+    ).fetchone()
+    assert (after["off"], after["blocked"], after["disallowed"]) == (off - 8, blocked, 0)
+
+    # The night after changes no state: nothing is left to switch on.
+    r = go_night(conn, 2, web)
+    assert (r.disallowed, r.errors, len(r.changed)) == (0, 0, 0)
+    assert r.unchanged >= 1 and r.robots_ignored >= 1  # the sources due daily, read again

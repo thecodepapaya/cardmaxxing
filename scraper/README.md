@@ -8,7 +8,7 @@ Fetch stores every raw document, PDF or HTML, exactly as served under the sha256
 
 Fetch is polite and bounded (server-interfaces.md 4.4):
 
-- `robots.txt` is fetched once per host and night and obeyed for our user agent and `*`. A disallowed URL is not requested; its source becomes inactive with `fetch_state = 'disallowed'`. A robots.txt that cannot be fetched holds that host back for the night; a 404 means allowed.
+- `robots.txt` is fetched once per host and night, and a longer `Crawl-delay` in it is honoured. Its rules are not enforced (`FETCH_OBEY_ROBOTS=false`, the default; the owner's decision, decisions.md D100): every source is requested whatever robots.txt says or when it cannot be read, `stats.fetch.robots_ignored` counts the requests it forbids, and a source an earlier night set `disallowed` is switched on again. With `FETCH_OBEY_ROBOTS=true` it is obeyed for our user agent and `*`: a disallowed URL is not requested and its source becomes inactive with `fetch_state = 'disallowed'`; a robots.txt that cannot be fetched holds that host back for the night; a 404 means allowed.
 - Budgets: `FETCH_HOST_DELAY_S` between two requests to one host, at most `FETCH_MAX_PER_HOST` requests to a host and `FETCH_MAX_REQUESTS` in all per night, and at most `FETCH_MAX_STORE_MB` of new documents. What does not fit stays due; sources are taken by `priority`, then fewest failures, then oldest first, with every fourth place for the one due longest. At `DATABASE_MAX_MB` fetch and discover do nothing and the run is `partial`.
 - A 403, 429, time-out or connection error is not retried. After 3 failed nights in a row, whatever the failure, the source waits 7 days; after 6 it is `blocked` and inactive until the owner turns it on again (deploy/README.md). One user agent, no proxies.
 - A redirect is followed only on the source's own host or the issuer's `domains`, never to a private address or an unusual port. A page may be 5 MB and a PDF 20 MB.
@@ -83,6 +83,7 @@ The rules are in server-interfaces.md 4.4.
 | `FETCH_MAX_REQUESTS` | HTTP requests a night, robots.txt included | `800` |
 | `FETCH_MAX_PER_HOST` | HTTP requests a night to one host | `60` |
 | `FETCH_HOST_DELAY_S` | seconds between two requests to one host | `5` |
+| `FETCH_OBEY_ROBOTS` | `true` enforces the sites' robots.txt rules; `false` requests every source regardless (D100) | `false` |
 | `FETCH_MAX_STORE_MB` | MB of new documents stored a night | `100` |
 | `DATABASE_MAX_MB` | database size at which fetch and discover add nothing more | `800` |
 | `DISCOVER_MAX_CALLS` | model calls a night for listing pages | `30` |

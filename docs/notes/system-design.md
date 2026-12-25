@@ -106,7 +106,7 @@ Proposed 2026-12-25 (P37, specified, not built): how cards get into the catalog 
 
 ```mermaid
 flowchart TD
-    RG["Issuer registry seed<br/>banks, their domains and listing pages"] --> FI["Fetch listing pages<br/>robots.txt, budgets, back-off"]
+    RG["Issuer registry seed<br/>banks, their domains and listing pages"] --> FI["Fetch listing pages<br/>budgets, host delay, back-off<br/>robots.txt rules not enforced (D100)"]
     FI --> DS{"Page text changed?"}
     DS -- "no" --> DZ["Stop, no model call"]
     DS -- "yes" --> DL["Parse links in code<br/>keep the bank's own domains"]

@@ -83,7 +83,10 @@ class FetchStageResult(FetchResult):
     requests        HTTP requests made, robots.txt included
     budget_reached  which cap left due sources for a later night; None when none did
     stored_bytes    bytes of new documents stored tonight, an earlier pass included
-    robots_unreadable  hosts asked nothing because their robots.txt could not be read
+    robots_unreadable  hosts whose robots.txt could not be read; with FETCH_OBEY_ROBOTS
+                    nothing else on them was requested
+    robots_ignored  URLs requested although robots.txt forbids them (FETCH_OBEY_ROBOTS
+                    off, the default; always 0 with it on)
     partial_reason  why the night is incomplete (the database size limit); None otherwise
     """
 
@@ -96,6 +99,7 @@ class FetchStageResult(FetchResult):
     stored_bytes: int = 0
     robots_unreadable: str | None = None
     partial_reason: str | None = None
+    robots_ignored: int = 0
 
 
 @dataclass(frozen=True)

@@ -14,7 +14,8 @@
 #   - hardening: no host ports, read-only root, cap_drop ALL, no-new-privileges,
 #     non-root users, secrets as files, the signing key only in the scraper
 #   - nightly.sh (scraper run with the fake model, backup), its lock, its status file
-#   - the new path for any bank: robots.txt obeyed, discover proposes an invented
+#   - the new path for any bank: robots.txt read but not enforced (FETCH_OBEY_ROBOTS
+#     defaults to false, decisions.md D100), discover proposes an invented
 #     bank's cards from its listing page, and none of it reaches the snapshot unreviewed
 #   - restore.sh verify (restore into a scratch DB, row counts match)
 #   - the served snapshot verifies against the public key
@@ -246,11 +247,15 @@ n="$(psql_q -c "SELECT count(*) FROM card_products WHERE issuer_id = 'northwind-
 n="$(psql_q -c "SELECT count(*) FROM extracted_facts WHERE field = 'identity' AND status = 'conflict' AND review_decision IS NULL")"
 [ "$n" = 4 ] && pass "the bank and its cards wait for owner review ($n identity facts)" || fail "identity facts waiting: $n"
 d="$(psql_q -c "SELECT fetch_state || ' ' || active || ' ' || (last_sha256 IS NULL) FROM sources WHERE url = 'http://docs:8000/private/northwind-offers.html'")"
-[ "$d" = "disallowed false true" ] && pass "robots.txt obeyed: the disallowed source is off and was never fetched" || fail "disallowed source: $d"
+[ "$d" = "ok true false" ] && pass "robots.txt not enforced by default: the source it disallows is on and was fetched" || fail "source robots.txt disallows: $d"
+ob="$("${DC[@]}" --profile jobs run --rm --no-deps -T --entrypoint sh scraper -c 'echo "$FETCH_OBEY_ROBOTS"' 2>/dev/null || true)"
+[ "$ob" = false ] && pass "FETCH_OBEY_ROBOTS reaches the scraper as false" || fail "FETCH_OBEY_ROBOTS in the scraper: '$ob'"
+ri="$(psql_q -c "SELECT stats->'fetch'->>'robots_ignored' FROM pipeline_runs ORDER BY id DESC LIMIT 1")"
+[ "$ri" = 1 ] && pass "the run's stats count it (fetch.robots_ignored 1)" || fail "stats.fetch.robots_ignored: $ri"
 # Read into variables first: with pipefail, grep -q leaving a pipe early makes a match look like none.
 docs_log="$("${DC[@]}" logs docs 2>/dev/null || true)"
 grep -q 'GET /robots.txt' <<<"$docs_log" && pass "robots.txt was requested" || fail "robots.txt was not requested"
-grep -q 'GET /private/' <<<"$docs_log" && fail "a disallowed URL was requested" || pass "no request under /private/"
+grep -q 'GET /private/' <<<"$docs_log" && pass "the page under /private/ was requested" || fail "no request under /private/"
 c="$(code review -u "owner:$REVIEW_PW" "$PROXY/discovered")"; [ "$c" = 200 ] && pass "review page /discovered 200" || fail "/discovered -> $c"
 c="$(code review -u "owner:$REVIEW_PW" "$PROXY/senders")"; [ "$c" = 200 ] && pass "review page /senders 200" || fail "/senders -> $c"
 snap="$(api "$PROXY$(api "$PROXY/v1/catalog/latest" | python3 -c 'import json,sys;print(json.load(sys.stdin)["url"])' 2>/dev/null)" || true)"

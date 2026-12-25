@@ -15,6 +15,8 @@ DEFAULT_FETCH_MAX_REQUESTS = 800
 DEFAULT_FETCH_MAX_PER_HOST = 60
 DEFAULT_FETCH_HOST_DELAY_S = 5.0
 DEFAULT_FETCH_MAX_STORE_MB = 100
+# robots.txt rules are not enforced unless the owner turns this on (decisions.md D100).
+DEFAULT_FETCH_OBEY_ROBOTS = False
 DEFAULT_DATABASE_MAX_MB = 800
 DEFAULT_RUN_TIME_LIMIT_S = 3 * 60 * 60
 DEFAULT_DISCOVER_MAX_CALLS = 30
@@ -49,6 +51,7 @@ class Settings:
     fetch_max_per_host: int = DEFAULT_FETCH_MAX_PER_HOST
     fetch_host_delay_s: float = DEFAULT_FETCH_HOST_DELAY_S
     fetch_max_store_mb: int = DEFAULT_FETCH_MAX_STORE_MB
+    fetch_obey_robots: bool = DEFAULT_FETCH_OBEY_ROBOTS
     database_max_mb: int = DEFAULT_DATABASE_MAX_MB
     run_time_limit_s: int = DEFAULT_RUN_TIME_LIMIT_S
     discover_max_calls: int = DEFAULT_DISCOVER_MAX_CALLS
@@ -69,6 +72,7 @@ class Settings:
             f"fetch_max_per_host={self.fetch_max_per_host}, "
             f"fetch_host_delay_s={self.fetch_host_delay_s}, "
             f"fetch_max_store_mb={self.fetch_max_store_mb}, "
+            f"fetch_obey_robots={self.fetch_obey_robots}, "
             f"database_max_mb={self.database_max_mb}, "
             f"run_time_limit_s={self.run_time_limit_s}, "
             f"discover_max_calls={self.discover_max_calls}, "
@@ -106,6 +110,18 @@ def _float(env: Mapping[str, str], name: str, default: float) -> float:
     if not re.fullmatch(r"[0-9]{1,9}(\.[0-9]{1,6})?|\.[0-9]{1,6}", raw):
         raise ConfigError(f"{name} must be a number, 0 or more")
     return float(raw)
+
+
+def _bool(env: Mapping[str, str], name: str, default: bool) -> bool:
+    """true/false (also 1/0, yes/no, on/off; any case) from `name`, or `default`."""
+    raw = _get(env, name)
+    if raw is None:
+        return default
+    if raw.lower() in ("1", "true", "yes", "on"):
+        return True
+    if raw.lower() in ("0", "false", "no", "off"):
+        return False
+    raise ConfigError(f"{name} must be true or false")
 
 
 def _resolve_files(env: Mapping[str, str]) -> dict[str, str]:
@@ -191,6 +207,7 @@ def load_settings(env: Mapping[str, str] = os.environ, *, require_llm: bool = Tr
         fetch_max_per_host=_int(env, "FETCH_MAX_PER_HOST", DEFAULT_FETCH_MAX_PER_HOST),
         fetch_host_delay_s=_float(env, "FETCH_HOST_DELAY_S", DEFAULT_FETCH_HOST_DELAY_S),
         fetch_max_store_mb=_int(env, "FETCH_MAX_STORE_MB", DEFAULT_FETCH_MAX_STORE_MB),
+        fetch_obey_robots=_bool(env, "FETCH_OBEY_ROBOTS", DEFAULT_FETCH_OBEY_ROBOTS),
         database_max_mb=_int(env, "DATABASE_MAX_MB", DEFAULT_DATABASE_MAX_MB),
         run_time_limit_s=_int(env, "RUN_TIME_LIMIT_S", DEFAULT_RUN_TIME_LIMIT_S),
         discover_max_calls=_int(env, "DISCOVER_MAX_CALLS", DEFAULT_DISCOVER_MAX_CALLS),

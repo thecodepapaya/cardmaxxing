@@ -130,13 +130,15 @@ NORTHWIND_BREEZE_HTML = f"""<!DOCTYPE html>
 </html>
 """
 
-# Served at /robots.txt: nothing under /private/ may be requested.
+# Served at /robots.txt: it disallows everything under /private/. The scraper
+# enforces that only with FETCH_OBEY_ROBOTS=true (decisions.md D100).
 ROBOTS_TXT = """User-agent: *
 Disallow: /private/
 """
 
-# A page robots.txt forbids. The scraper must never ask for it; were it read, the
-# canned reply for its page code would show up as a fact.
+# A page robots.txt forbids. With FETCH_OBEY_ROBOTS=true the scraper must never ask
+# for it; when it is read (the default), the canned reply for its page code shows
+# up as a fact.
 NORTHWIND_PRIVATE_HTML = f"""<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Offers - {NORTHWIND_NAME}</title></head>

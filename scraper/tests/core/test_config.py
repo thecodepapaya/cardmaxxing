@@ -117,6 +117,7 @@ def test_budget_defaults_and_overrides():
     assert (s.discover_max_calls, s.discover_max_sources_per_product) == (30, 6)
     assert (s.extract_max_calls, s.llm_max_cost_usd) == (150, 2.0)
     assert (s.fetch_max_store_mb, s.database_max_mb, s.run_time_limit_s) == (100, 800, 10800)
+    assert s.fetch_obey_robots is False and Settings.fetch_obey_robots is False  # D100
     s = load_settings(
         {
             **BASE,
@@ -130,8 +131,12 @@ def test_budget_defaults_and_overrides():
             "FETCH_MAX_STORE_MB": "7",
             "DATABASE_MAX_MB": "2000",
             "RUN_TIME_LIMIT_S": "0",
+            "FETCH_OBEY_ROBOTS": " True ",
         }
     )
+    assert s.fetch_obey_robots is True and "fetch_obey_robots=True" in repr(s)
+    for off in ("false", "0", "no", "OFF", " "):
+        assert load_settings({**BASE, "FETCH_OBEY_ROBOTS": off}).fetch_obey_robots is False
     assert (s.fetch_max_requests, s.fetch_max_per_host, s.fetch_host_delay_s) == (40, 3, 0.5)
     assert (s.discover_max_calls, s.discover_max_sources_per_product) == (0, 4)
     assert (s.extract_max_calls, s.llm_max_cost_usd) == (9, 0.25)
@@ -153,6 +158,7 @@ def test_budget_defaults_and_overrides():
         ("RUN_TIME_LIMIT_S", "3h"),
         ("LLM_MAX_COST_USD", "inf"),
         ("LLM_MAX_COST_USD", "$2"),
+        ("FETCH_OBEY_ROBOTS", "sometimes"),
     ],
 )
 def test_bad_budget_is_a_config_error_naming_the_variable(name, value):

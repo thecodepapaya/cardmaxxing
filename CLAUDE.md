@@ -47,6 +47,7 @@ The UI follows [docs/specs/ui-design.md](docs/specs/ui-design.md); change the sp
 
 - Build: `make scraper-build` (`uv sync`). Run one nightly pipeline: `make scraper-run` (needs `DATABASE_URL`, `OPENROUTER_API_KEY`, `SNAPSHOT_SIGNING_KEY`, `SNAPSHOT_KEY_ID`).
 - Lint: `cd scraper && uv run ruff check . && uv run ruff format --check .`
+- Fetch does not enforce sites' `robots.txt` rules (owner's decision D100; `FETCH_OBEY_ROBOTS=false` is the default, `true` restores obeying). It still reads `robots.txt` for the Crawl-delay, and budgets, host delay and back-off are unchanged.
 - Extract chosen documents again: `uv run scraper requeue --source ID [--source ID ...] [--dry-run]` (needs only `DATABASE_URL`; the next run pays for them; scraper/README.md).
 - Test: `make scraper-test`. One test: `cd scraper && uv run pytest tests/fetch/test_stage.py -k <name>`.
 - Database tests start a throwaway Postgres through Docker, or use `SCRAPER_TEST_DATABASE_URL` (`EXTRACT_TEST_DATABASE_URL` for `tests/extract`).

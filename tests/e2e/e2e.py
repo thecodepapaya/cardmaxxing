@@ -31,9 +31,11 @@ invented names only: a listing page of "Northwind Bank" (fixtures/
 e2e_discovery_seed.sql) -> discover proposes its cards -> the owner confirms the
 bank and the cards on /discovered (in bulk, and one by one) -> publish lists
 them -> the signed snapshot carries the bank, its senders and the cards by name
-with no rules -> a card's own page is read only once the card is listed. A URL
-robots.txt disallows is never requested. A sender the server has never seen gets
-a template, waits on /senders, and is in the next snapshot once assigned.
+with no rules -> a card's own page is read only once the card is listed. With
+FETCH_OBEY_ROBOTS=true a URL robots.txt disallows is never requested; with the
+default (decisions.md D100) the same source is switched on again and read. A
+sender the server has never seen gets a template, waits on /senders, and is in
+the next snapshot once assigned.
 
 Nothing here calls a real model or a real issuer.
 
@@ -561,7 +563,7 @@ def http_client(auth: bool = True) -> httpx.Client:
                         auth=(REVIEW_USER, REVIEW_PASSWORD) if auth else None)
 
 
-def run_scraper(ctx: Ctx, label: str, want_exit: int = 0) -> dict:
+def run_scraper(ctx: Ctx, label: str, want_exit: int = 0, **more_env: str) -> dict:
     uv = shutil.which("uv")
     if uv is None:
         raise Skip("uv is not on PATH")
@@ -574,6 +576,7 @@ def run_scraper(ctx: Ctx, label: str, want_exit: int = 0) -> dict:
         LOG_LEVEL="debug",
         # One local document server: no need to wait between two requests to it.
         FETCH_HOST_DELAY_S="0",
+        **more_env,
     )
     log_path = ctx.stack.tmp / f"scraper-{label}.log"
     with open(log_path, "wb") as fh:
@@ -1496,12 +1499,14 @@ def phase_discovery(ctx: Ctx) -> None:
     def version() -> int:
         return q1(ctx.dsn, "SELECT coalesce(max(version), 0) AS v FROM catalog_snapshots")["v"]
 
-    def night(label: str) -> tuple[dict, list[str], list[dict]]:
+    def night(label: str, obey_robots: bool = True) -> tuple[dict, list[str], list[dict]]:
         """One more scraper run. Returns its pipeline_runs row, the document server
-        paths it requested and the model calls it made. It must end `succeeded`."""
+        paths it requested and the model calls it made. It must end `succeeded`.
+        These runs enforce robots.txt (FETCH_OBEY_ROBOTS=true) until the last one,
+        D15, which runs with the default."""
         hits_before = len(_DocsHandler.hits)
         calls_before = len(fake_requests(ctx.fake_scraper))
-        run_scraper(ctx, label)
+        run_scraper(ctx, label, **({"FETCH_OBEY_ROBOTS": "true"} if obey_robots else {}))
         run = latest_run()
         check(run["status"] == "succeeded",
               f"{label}: pipeline_runs {run['status']} ({run['error']})")
@@ -1573,8 +1578,9 @@ def phase_discovery(ctx: Ctx) -> None:
             page = c.get(ctx.internal + "/runs")
         check(page.status_code == 200 and "disallowed" in page.text,
               f"/runs -> {page.status_code}, does not show the disallowed source")
-    r.run("D3", "robots.txt is read first and obeyed: the disallowed URL is never requested, its "
-          "source is set disallowed and inactive, and /runs shows it", robots, needs=["D2"])
+    r.run("D3", "with FETCH_OBEY_ROBOTS=true robots.txt is read first and obeyed: the disallowed "
+          "URL is never requested, its source is set disallowed and inactive, and /runs shows it",
+          robots, needs=["D2"])
 
     def candidates() -> None:
         stats = nw["run_a"]["stats"]["discover"]
@@ -1869,8 +1875,47 @@ def phase_discovery(ctx: Ctx) -> None:
         check(not [x for x in fake_requests(ctx.fake_scraper) if x["canned"] == "northwind-private"],
               "the disallowed page reached the model")
         check(nw["hits"].count("/robots.txt") >= 1, "robots.txt was not requested")
-    r.run("D14", "in five more runs the disallowed URL was never requested and its source "
-          "stayed off", never_requested, needs=["D3", "D12"])
+    r.run("D14", "in five more runs with FETCH_OBEY_ROBOTS=true the disallowed URL was never "
+          "requested and its source stayed off", never_requested, needs=["D3", "D12"])
+
+    def default_ignores_robots() -> None:
+        # A later night (moved as the nightly phase does: the scraper has no clock override), so the source's
+        # 'skipped' row of the obeying night does not stand for this run.
+        with db(ctx.dsn) as c:
+            c.execute("UPDATE pipeline_runs SET run_date = run_date - 30, "
+                      "started_at = started_at - interval '30 days', "
+                      "finished_at = finished_at - interval '30 days'")
+        prior = q1(ctx.dsn, "SELECT max(id) AS id FROM pipeline_runs")["id"]
+        run, hits, calls = night("run-discover-default", obey_robots=False)
+        check(run["id"] > prior, "the run reused an old pipeline_runs row")
+        check("/robots.txt" in hits and "/" + NW_PRIVATE in hits,
+              f"the page robots.txt disallows was not requested (paths: {hits})")
+        check(hits.index("/robots.txt") < hits.index("/" + NW_PRIVATE),
+              f"the page was requested before robots.txt (paths: {hits})")
+        src = source(NW_PRIVATE)
+        check((src["fetch_state"], src["active"], src["last_sha256"]) ==
+              ("ok", True, ctx.doc_sha[NW_PRIVATE]),
+              f"source: fetch_state {src['fetch_state']}, active {src['active']}, "
+              f"last_sha256 {src['last_sha256']}")
+        f = q1(ctx.dsn, "SELECT * FROM source_fetches WHERE run_id = %s AND source_id = %s",
+               (run["id"], src["id"]))
+        check(f is not None and f["outcome"] == "new" and
+              f["document_sha256"] == ctx.doc_sha[NW_PRIVATE], f"source_fetches row: {f}")
+        check(q1(ctx.dsn, "SELECT 1 AS x FROM raw_documents WHERE sha256 = %s",
+                 (ctx.doc_sha[NW_PRIVATE],)) is not None, "the page was not stored")
+        check([x for x in calls if x["canned"] == "northwind-private"],
+              "the page did not reach the model")
+        stats = run["stats"]["fetch"]
+        check(stats["robots_ignored"] == 1 and stats["disallowed"] == 0, f"stats.fetch {stats}")
+        check(not q(ctx.dsn, "SELECT id FROM sources WHERE fetch_state = 'disallowed'"),
+              "a source is still disallowed")
+        with http_client() as c:
+            page = c.get(ctx.internal + "/runs")
+        check(page.status_code == 200 and "robots_ignored" in page.text,
+              f"/runs -> {page.status_code}, does not show robots_ignored")
+    r.run("D15", "with the default (FETCH_OBEY_ROBOTS unset) the same source is switched on again "
+          "and the page robots.txt disallows is requested, stored and read; /runs counts it",
+          default_ignores_robots, needs=["D14"])
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -238,6 +238,7 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
   | `FETCH_MAX_REQUESTS` | 800 | HTTP requests a night to all sites, `robots.txt` included |
   | `FETCH_MAX_PER_HOST` | 60 | requests a night to one host |
   | `FETCH_HOST_DELAY_S` | 5 | seconds between two requests to one host |
+  | `FETCH_OBEY_ROBOTS` | false | `true` enforces the sites' `robots.txt` rules; `false` requests every source regardless (below) |
   | `FETCH_MAX_STORE_MB` | 100 | MB of new documents stored a night |
   | `DATABASE_MAX_MB` | 800 | size of the whole database at which fetch and discover add nothing more |
   | `DISCOVER_MAX_CALLS` | 30 | model calls a night for listing pages |
@@ -247,10 +248,10 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
 
   - Time: whatever the budgets allow, the stages stop in time to publish inside `NIGHTLY_TIMEOUT`, so raising a budget or meeting a long backlog never costs a snapshot. A `deploy/.env` made before 2026-12-25 says `NIGHTLY_TIMEOUT=3h` with a 4-hour systemd unit; that is safe, only slower to catch up. **To set on the VM, when convenient:** first run `deploy/scripts/bootstrap-vm.sh`, which installs the 6h30 unit, then set `NIGHTLY_TIMEOUT=5h`. Never 5h with the old unit: systemd would kill the job before its backup.
   - Cost: `LLM_MAX_COST_USD` is a placeholder until real nights have been read. A reply that states no cost counts at a high estimate (`estimated_cost_usd`, log line `llm.cost_missing`), so the cap still ends the night. What a night used is in `pipeline_runs.stats` (`discover.model_usage`, `extract.model_usage`) and on the review page under Runs.
-  - Politeness: the scraper reads each site's `robots.txt` first and never requests a disallowed URL. Such a source is set `disallowed` and inactive; one that failed 6 nights in a row, whatever the reason (a dead link too), is set `blocked`. Both are listed under Runs and stay off until you turn them on (below). A site whose `robots.txt` cannot be read is left alone that night and named in `stats.fetch.robots_unreadable`. Do not lower `FETCH_HOST_DELAY_S` for real sites.
+  - Politeness: one user agent, the budgets above, no retry of a refusal. A source that failed 6 nights in a row, whatever the reason (a dead link too), is set `blocked` and stays off until you turn it on (below). The scraper reads each site's `robots.txt` first and honours a longer `Crawl-delay`, but does not enforce its rules unless `FETCH_OBEY_ROBOTS=true` ("robots.txt is not enforced", below); then a disallowed source is set `disallowed` and inactive, and a site whose `robots.txt` cannot be read is left alone that night. Do not lower `FETCH_HOST_DELAY_S` for real sites.
   - The first nights: about 70 listing pages are due at once and discover reads 30 a night, so the first nights end `partial` until every bank's page has been read. Cards found wait on the review page under **Discovered** (`/discovered`); senders phones asked a template for wait under **Senders** (`/senders`). Nothing found reaches a snapshot before you confirm it there.
 - **When the database is full.** Stored documents are never deleted, so the database only grows. At `DATABASE_MAX_MB` the run ends `partial` with that name in `pipeline_runs.error`; extract, publish and snapshot still work on what is there. Look first: `df -h /`, and `docker compose exec db psql -U app -d catalog -c "SELECT pg_size_pretty(pg_database_size(current_database()))"`. Then raise `DATABASE_MAX_MB` in `deploy/.env` (no restart needed). Leave room for the dumps: documents hardly compress, so one dump is about as large as the database, and with `BACKUP_MAX_MB` (1024) below two dumps' worth only the newest is kept. If the disk is short, turn off sources you do not need instead (`UPDATE sources SET active = false WHERE id = ...`).
-- **Turn a source on again.** An applied seed file never runs twice, so do it in the database, after opening the page yourself. The failure count starts from zero again; a source its `robots.txt` still forbids goes off again the same night.
+- **Turn a source on again.** An applied seed file never runs twice, so do it in the database, after opening the page yourself. The failure count starts from zero again. A `disallowed` source needs nothing: the scraper turns it on itself unless `FETCH_OBEY_ROBOTS=true`, and with that setting it goes off again the same night.
 
   ```sql
   -- What is off, and why:
@@ -260,13 +261,10 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
   UPDATE sources SET active = true, fetch_state = 'ok', consecutive_errors = 0, next_fetch_after = NULL WHERE id = 12;
   ```
 
-  **After the first nightly run with this version,** run the first query: any of the hand-typed sources (`origin = 'seed'`) can now be `disallowed`, because earlier versions did not read `robots.txt`.
-- **Sources a bank's robots.txt keeps us from.** Expected on that first night (checked 2026-12-25 from a developer's machine; list: [db/seeds/GAPS.md](../db/seeds/GAPS.md#sources-a-banks-robotstxt-keeps-us-from)):
-  - 8 hand-typed PDF sources go `disallowed` and inactive: 6 on `www.icici.bank.in` (its `robots.txt` says `Disallow: *.pdf`) and 2 on `www.hsbc.bank.in` (`Disallow: /*.pdf$`).
-  - On `/runs` that night's `stats.fetch` shows `disallowed: 8`; later nights show 0, because the sources are off. The query above lists them.
-  - Their published facts stay in the snapshot but are no longer refreshed: a change in those PDFs goes unseen. Turning one on switches it off again the same night.
-  - The scraper is not to work around `robots.txt`. What to do about these sources is the owner's decision (decisions.md Q26).
-  - Separately, `www.axis.bank.in/robots.txt` answers with a redirect loop (301 to `/error`, again and again), so it cannot be read: that host is left alone every night (3 hand-typed sources and 2 listing pages), named in `stats.fetch.robots_unreadable`, with no state on the sources. Not fixed.
+- **robots.txt is not enforced.** The owner's decision of 2026-12-25 (decisions.md D100): every source, typed or found, is requested whatever its site's `robots.txt` says. Before it, 13 hand-typed sources were never read (list: [db/seeds/GAPS.md](../db/seeds/GAPS.md#sources-a-banks-robotstxt-used-to-keep-us-from)): 8 PDFs on `www.icici.bank.in` and `www.hsbc.bank.in` (`Disallow: *.pdf`), and 5 Axis sources because `www.axis.bank.in/robots.txt` is a redirect loop.
+  - The first nightly run with this version turns every `disallowed` source on again by itself and fetches it; nothing to run by hand. On `/runs`, `stats.fetch.robots_ignored` counts the requests `robots.txt` forbids (expect 8 or more) and `robots_unreadable` still names `www.axis.bank.in`, which costs 6 requests a night of that host's 60.
+  - To enforce `robots.txt` again: `FETCH_OBEY_ROBOTS=true` in `deploy/.env` (no restart; the next nightly run reads it). Those sources then go `disallowed` and inactive again on that night, and a host whose `robots.txt` cannot be read is left alone. Setting it back to `false` turns them on again.
+  - Everything else about politeness is unchanged and still protects the sites: one user agent, the request budgets, `FETCH_HOST_DELAY_S` and a longer `Crawl-delay`, no retry of a 403 or 429, the 7-day hold and `blocked`.
 - **Noticing failure (no external services):** `make status` exits 1 and says why. It checks:
   - db and api health;
   - the API's `/status`, which is `stale` when the catalog has not been proven current within `STATUS_MAX_SNAPSHOT_AGE` (default 36h) and `failed` when the last run failed;

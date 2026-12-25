@@ -541,13 +541,13 @@ def test_fetch_stage_result_adds_the_politeness_counts():
     assert isinstance(result, FetchResult)
     assert [f.name for f in fields(FetchStageResult)][5:] == [
         "disallowed", "backed_off", "blocked", "needs_render", "requests", "budget_reached",
-        "stored_bytes", "robots_unreadable", "partial_reason",
+        "stored_bytes", "robots_unreadable", "partial_reason", "robots_ignored",
     ]  # fmt: skip
     assert summarise_result(result) == {
         "changed": 0, "unchanged": 1, "errors": 0, "skipped": 2, "signals": 0,
         "disallowed": 1, "backed_off": 2, "blocked": 1, "needs_render": 3, "requests": 40,
         "budget_reached": "FETCH_MAX_PER_HOST", "stored_bytes": 0, "robots_unreadable": None,
-        "partial_reason": None,
+        "partial_reason": None, "robots_ignored": 0,
     }  # fmt: skip
     plain = FetchStageResult(changed=[], unchanged=0, errors=0, skipped=0, signals=0)
     assert plain.budget_reached is None and plain.requests == 0

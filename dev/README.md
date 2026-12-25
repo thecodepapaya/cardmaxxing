@@ -40,8 +40,10 @@ stops the log terminals, not the containers.
 - A sender the server has never seen: `POST /v1/templates/generate` with any well-formed `sender_id` returns a
   template and the sender waits on `http://127.0.0.1:8081/senders`; assign it to a bank there and the next scrape
   puts it in the snapshot.
-- One synthetic page sits under `/private/`, which the document server's `robots.txt` disallows: the first scrape
-  marks that source `disallowed` and never requests it (review page, Runs).
+- One synthetic page sits under `/private/`, which the document server's `robots.txt` disallows. `robots.txt`
+  rules are not enforced (decisions.md D100), so the scrape reads it like any other page and Runs shows
+  `robots_ignored: 1`. With `FETCH_OBEY_ROBOTS: "true"` in `dev/compose.yaml` the scrape never requests it and marks
+  that source `disallowed`; back on `"false"`, the next scrape turns it on again.
 - Needs Docker; the app commands also need an emulator that is already running (`dev/android-env.sh` finds the JDK
   and SDK; `ANDROID_SERIAL` picks a device).
 - With several emulators the first ready one is used. A physical phone is used only when `ANDROID_SERIAL` is set, and

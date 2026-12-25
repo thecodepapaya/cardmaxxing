@@ -215,6 +215,7 @@ def fetch_sources(
     max_per_host: int | None = None,
     max_store_mb: int | None = None,
     database_max_mb: int | None = None,
+    obey_robots: bool | None = None,
     deadline: float | None = None,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
@@ -226,7 +227,9 @@ def fetch_sources(
 
     Order: priority, highest first; then the fewest failures in a row; then the
     longest unfetched (never fetched first); then id; but every fourth place goes to
-    the source due longest. robots.txt is read once per site and obeyed. Requests are
+    the source due longest. robots.txt is read once per site for its Crawl-delay; its
+    rules are enforced only with FETCH_OBEY_ROBOTS (`obey_robots`). Without it, the
+    default, sources an earlier night set 'disallowed' are switched on again. Requests are
     capped per host and in all (robots.txt, redirects and retries count), and so are
     the bytes of new documents stored (FETCH_MAX_STORE_MB, checked before each
     source) and the time (`deadline`, a value of `clock`); a due source the caps
@@ -255,8 +258,22 @@ def fetch_sources(
         max_store_mb = limits.fetch_max_store_mb
     if database_max_mb is None:
         database_max_mb = limits.database_max_mb
+    if obey_robots is None:
+        obey_robots = limits.fetch_obey_robots
 
     try:
+        if not obey_robots:
+            # robots.txt is the only thing that sets 'disallowed', and it no longer
+            # decides: those sources are on again and due (never fetched since).
+            again = conn.execute(
+                """UPDATE sources SET fetch_state = 'ok', active = true
+                   WHERE fetch_state = 'disallowed' RETURNING id"""
+            ).fetchall()
+            if again:
+                log.warning(
+                    "FETCH_OBEY_ROBOTS is off: %d sources robots.txt had switched off are on again",
+                    len(again),
+                )
         sources = conn.execute(
             """SELECT s.id, s.url, s.tier, s.format, s.cadence, s.active, s.last_fetched_at,
                       s.last_sha256, s.last_text_sha256, s.next_fetch_after, s.created_at,
@@ -302,7 +319,9 @@ def fetch_sources(
         max_requests, max_per_host, spent_total=sum(spent.values()), spent_per_host=spent
     )
     fetcher = PoliteFetcher(http, delay=delay, sleep=sleep, clock=clock, budget=budget)
-    robots = RobotsCache(fetcher, http.headers.get("User-Agent", "cardmaxxing-scraper/1.0"))
+    robots = RobotsCache(
+        fetcher, http.headers.get("User-Agent", "cardmaxxing-scraper/1.0"), obey=obey_robots
+    )
     fetcher.gate = robots.check
 
     changed: list[ChangedDocument] = []
@@ -536,6 +555,7 @@ def fetch_sources(
         budget_reached=budget_reached,
         stored_bytes=stored,
         robots_unreadable=", ".join(robots.unreadable_hosts) or None,
+        robots_ignored=robots.ignored,
         partial_reason=f"{storage_full}; {left_due} due sources left" if storage_full else None,
     )
 
