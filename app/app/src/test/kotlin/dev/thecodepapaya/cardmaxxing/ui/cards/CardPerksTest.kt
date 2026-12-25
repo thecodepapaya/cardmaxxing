@@ -37,11 +37,11 @@ class CardPerksTest {
     }
 
     @Test fun theRestIsNamedByWhatItGives() {
-        val cashback = base.copy(benefitType = BenefitType.CASHBACK, quota = null, title = "5% cashback on dining",
+        val cashback = base.copy(series = "cashback", benefitType = BenefitType.CASHBACK, quota = null, title = "5% cashback on dining",
             earn = Earn.Cashback(500), cap = Cap(50_000), period = PeriodType.CALENDAR_MONTH)
-        val milestone = base.copy(benefitType = BenefitType.MILESTONE_REWARD, quota = null, title = "Quarterly spend milestone", rewardDescription = "Rs 1,000 gift voucher.",
+        val milestone = base.copy(series = "milestone", benefitType = BenefitType.MILESTONE_REWARD, quota = null, title = "Quarterly spend milestone", rewardDescription = "Rs 1,000 gift voucher.",
             spendGate = SpendGate(Paise(10_000_000), GateMeasuredOver.CURRENT_PERIOD), period = PeriodType.CALENDAR_QUARTER)
-        val welcome = base.copy(benefitType = BenefitType.WELCOME_BENEFIT, quota = null, title = "Welcome points", rewardDescription = "1,000 points and Rs 500 off")
+        val welcome = base.copy(series = "welcome", benefitType = BenefitType.WELCOME_BENEFIT, quota = null, title = "Welcome points", rewardDescription = "1,000 points and Rs 500 off")
         assertEquals(
             listOf(
                 "5% cashback on dining" to "Up to ₹500 a month",

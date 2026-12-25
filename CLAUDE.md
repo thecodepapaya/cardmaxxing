@@ -14,8 +14,8 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 
 **Last verified, 2026-12-25:**
 
-- App: 2,986 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 808 screenshots.
-- Server side: scraper 1,723 tests, end-to-end 60 of 60, contract checker 732 with a database (711 without), Compose smoke 111, deploy smoke 87.
+- App: 3,042 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 808 screenshots.
+- Server side: scraper 1,770 tests, end-to-end 60 of 60, contract checker 732 with a database (711 without), Compose smoke 111, deploy smoke 87.
 - Generic SMS fixture matrix: 993 cases (`python3 tools/sms-fixture-gen/gen.py --check`).
 
 **Not verified:** anything on a physical phone; the 12 instrumented emulator tests (not re-run since the UI rewrite); TalkBack and haptics; templates and the structural extractor against a real inbox.
@@ -25,7 +25,7 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 - TLS from Cloudflare to the VM is plain HTTP ("Flexible"). It must be Full (strict) for this hostname (Q16); until then the review page's password crosses that leg unencrypted too.
 - The review page needs no hostname of its own (D103): with `REVIEW_PUBLIC_PATH=/review` in the VM's `deploy/.env` it is at https://cardmaxxing.thecodepapaya.dev/review/ (user `owner`, password in `deploy/secrets/review_password`). Confirm discovered banks and cards on `/discovered` and senders on `/senders` there; until then nothing new reaches "Add a card".
 - Back up the release key (`app/keystore/`, `app/key.properties`); GitHub secrets cannot be read back.
-- Confirm P34 to P42 (built, not confirmed).
+- Confirm P34 to P44 (built, not confirmed).
 - The 19 issuer-registry listing pages seeded inactive (`verified: false` in `db/seeds/issuers/registry.json`).
 - Open questions and unconfirmed proposals: decisions.md.
 

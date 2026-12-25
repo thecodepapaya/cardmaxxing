@@ -1,6 +1,6 @@
 # UI design system
 
-Last updated: 2026-12-25 ("Privacy policy" in Settings and on the SMS access page; cards of any bank: where a bank is asked, pinned ways out, due dates per bill, no empty expected bill; before that, 2026-12-24: wording, navigation, Home, Spend, Cards, Benefits, onboarding, Settings and Review rewritten for an ordinary cardholder, D90; interaction details, D91, and the shared press, haptic, sheet, amount and scaffold behaviour as polished later that day; brought in line with the code after the fix round that followed). Status: the rewrite, polish and fix round are built, and the unit tests, lint and screenshot renders pass. The debug app has been seen on an emulator in empty states only; nothing has been verified with data on a device, with TalkBack or haptics, or at extreme sizes (320dp width, font scale 2). Before it: dark-first redesign, sharpened to match the Slant Meter icon (D80), the slant as the app's signature (D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
+Last updated: 2026-12-25 (what is listed as a benefit, "Doesn't earn on" on Card detail; before that the same day: "Privacy policy" in Settings and on the SMS access page; cards of any bank: where a bank is asked, pinned ways out, due dates per bill, no empty expected bill; before that, 2026-12-24: wording, navigation, Home, Spend, Cards, Benefits, onboarding, Settings and Review rewritten for an ordinary cardholder, D90; interaction details, D91, and the shared press, haptic, sheet, amount and scaffold behaviour as polished later that day; brought in line with the code after the fix round that followed). Status: the rewrite, polish and fix round are built, and the unit tests, lint and screenshot renders pass. The debug app has been seen on an emulator in empty states only; nothing has been verified with data on a device, with TalkBack or haptics, or at extreme sizes (320dp width, font scale 2). Before it: dark-first redesign, sharpened to match the Slant Meter icon (D80), the slant as the app's signature (D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
 `dev.thecodepapaya.cardmaxxing.ui.design` (components). If a screen needs something this document does not cover, add it to
 the design package first, then use it; do not hand-roll a one-off.
 
@@ -610,6 +610,12 @@ is the headline; on Benefits the card is named under it. The engine's own explan
 `CardDetailPresenter.benefitRow` writes plain sentences from the same figures. Spending that had to happen in a period
 already over is never drawn as progress.
 
+**What is listed as a benefit.** Only a rule that gives something: it earns, has a count, or unlocks something at a spend; or
+a welcome benefit that says what it gives. The same benefit stated twice is one. The rule is catalog-schema.md 4.2, applied
+in one place (`CardBenefits` in `core-benefits`, used by the engine, the card reveal and every "has this card benefits"
+question), never per screen; whether a rule is a benefit is never decided by its words. A rule that only says what earns nothing is not listed; its
+categories go to "Doesn't earn on" (Card detail). A rule that only describes something is shown nowhere.
+
 **Benefit order.** `BenefitRow.stage` puts what matters first: NOW (usable), CLOSE (more spending unlocks it), EARNED
 (cashback, points, goals reached), REST (used up, out of reach for now, only worth knowing). REST is quieter: no figure,
 its state in words.
@@ -735,6 +741,10 @@ also after the app was closed in the background, a card page never ends on "This
 the limit left that the bank's messages give; the app never works one out from the other. For a card whose bank is not
 on the list, the bill date sheet has a second, optional field, "Pay by" (a day of the month, "Set by you"), so an
 expected bill can have a date; without it an expected bill shows no pay-by date, and none is ever assumed.
+
+Under the last benefit, one quiet line when it applies: "Doesn't earn on: Fuel · Rent · Taxes" (bodySmall, muted, on the
+canvas, like the senders note), the categories the card earns nothing on (catalog-schema.md 4.2, "Not earned on"), A to Z.
+There is no line for a card with no benefits listed, and none on Home or Benefits.
 
 "Who tells us about this card" (`SendersSection`, phone-data-model.md 8.7, "Own reports") follows recent activity, and only
 when some sender's messages are left out or more than one counts because the user said so. One row per sender, the counted

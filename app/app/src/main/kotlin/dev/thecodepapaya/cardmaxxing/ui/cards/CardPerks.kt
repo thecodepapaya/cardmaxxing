@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.cards
 
 import androidx.compose.runtime.Immutable
+import dev.thecodepapaya.cardmaxxing.core.benefits.CardBenefits
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.BenefitRule
@@ -29,14 +30,13 @@ data class CardPerk(
 data class CardPerks(private val catalog: CatalogSnapshot, private val today: LocalDate) {
 
     /** The benefits of [productId], the ones people look for first; empty when none is known. */
-    fun of(productId: String): List<CardPerk> = catalog.benefitRules
-        .filter { it.productId == productId && it.isEffectiveOn(today) }
+    fun of(productId: String): List<CardPerk> = CardBenefits.of(catalog.benefitRules.filter { it.productId == productId }, today)
         .sortedBy { ORDER.indexOf(it.benefitType).let { at -> if (at < 0) ORDER.size else at } }
         .map(::perk)
         .distinct()
 
-    /** The list has [productId] by name only: no benefit of it is listed at all, now or at another time. */
-    fun byNameOnly(productId: String): Boolean = catalog.benefitRules.none { it.productId == productId }
+    /** The list has [productId] by name only: no benefit of it ([CardBenefits.gives]) is listed at all, now or at another time. */
+    fun byNameOnly(productId: String): Boolean = catalog.benefitRules.none { it.productId == productId && CardBenefits.gives(it) }
 
     private fun perk(rule: BenefitRule): CardPerk {
         val quota = rule.quota

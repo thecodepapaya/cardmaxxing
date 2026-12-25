@@ -73,19 +73,12 @@ class DefaultBenefitsEngine : BenefitsEngine {
                     events = datedEvents[inst.id].orEmpty(),
                     asOf = asOf,
                 )
-                effectiveRules(rulesByProduct[product.id].orEmpty(), asOf).map { ctx.evaluate(it) }
+                CardBenefits.of(rulesByProduct[product.id].orEmpty(), asOf).map { ctx.evaluate(it) }
             }
 
         val entitlements = evaluated.map { it.entitlement }
         return EntitlementState(asOf = asOf, entitlements = entitlements, totals = totals(evaluated))
     }
-
-    /** 4.2: rules effective on as-of, one per series (latest effective_from wins), in series order. */
-    private fun effectiveRules(rules: List<BenefitRule>, asOf: LocalDate): List<BenefitRule> =
-        rules.filter { it.isEffectiveOn(asOf) }
-            .groupBy { it.series }
-            .map { (_, versions) -> versions.maxWith(compareBy<BenefitRule> { it.effectiveFrom }.thenBy { it.id }) }
-            .sortedBy { it.series }
 
     private fun totals(evaluated: List<Evaluated>): List<EntitlementTotal> {
         val quota = evaluated.filter { it.entitlement.shape == RuleShape.QUOTA }

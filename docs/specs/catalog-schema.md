@@ -197,7 +197,7 @@ The engine's behaviour follows from which primitives are present, checked in thi
 1. **earn**: `earn` is not null. Reward rates, cashback, fuel surcharge waivers. No quota, no gate.
 2. **quota**: `quota` is not null. Lounge visits. Optional gate.
 3. **threshold**: `spend_gate` is not null. Milestones and fee waivers.
-4. **info**: none of the above. Shown, not computed (welcome benefits, insurance).
+4. **info**: none of the above. Not computed, and shown only when it is a benefit (4.2): a welcome benefit that says what it gives.
 
 The schema enforces that lounge types have a quota, earn types have `earn`, and milestones and fee waivers have a gate.
 
@@ -253,6 +253,16 @@ The engine is a pure function (D24): catalog, instruments, statement days, event
 ### 4.2 Which rule version applies
 
 For each instrument, take the rules of its product with `effective_from <= as_of <= effective_to` (open end if null). If more than one version of a series qualifies (a broken catalog), take the one with the latest `effective_from`. The version effective on as-of governs everything, including a gate measured over a previous period that fell under an older version.
+
+**What counts as a benefit.** Of those rules, only the ones that give the cardholder something are evaluated: a rule with `earn`, `quota` or `spend_gate`, or a `welcome_benefit` with a `reward_description` (it has no figure to state). Any other rule is not a benefit, whatever its title: one that only lists `excluded_categories` ("No reward points on rent"), or only describes something. It gets no entitlement and counts nowhere as a benefit of the card. No text is matched to decide this.
+
+**One benefit, stated twice.** Rules of different series on one product are the same benefit when `benefit_type`, `period`, `earn`, `cap`, `spend_gate`, `quota` and scope (`eligible_categories`, `eligible_merchants`, `excluded_categories`, each as a set, and `upi_spend_counts`) are equal. Title, reward text, delivery and citations do not tell them apart, with two exceptions. Two welcome benefits with no figures are the same only when their `reward_description` is equal too, ignoring case and spacing. Two `milestone_reward` rules are different when each `reward_description` holds a number the other lacks ("₹1,000 voucher", "500 points").
+
+Two rules with `earn` are also the same benefit when one states it in paise and the other in points: equal `benefit_type`, `period`, `title` (ignoring case and spacing), `excluded_categories`, `eligible_merchants` and `upi_spend_counts`; equal rate and `cap` with a point taken as ₹1 (for this comparison only); and `eligible_categories` equal, or empty on one side with no `eligible_merchants`.
+
+Rules are taken in this order, and one is dropped when it repeats a rule already kept: no `eligible_categories` first, then with a `reward_description`, then the latest `effective_from`, then an `earn` in paise, then the greatest `series`, then the greatest `id` (plain string order).
+
+**Not earned on.** A category the card earns nothing on, on as-of. Earning rules here are the effective rules with `earn`, except `fuel_surcharge_waiver`. A category is not earned on when an earning rule excludes it and no other earning rule counts it (a rule counts it when it does not exclude it and either lists it or restricts nothing), or when a rule that is not a benefit excludes it and no earning rule lists it as eligible. It is for display only and changes no figure.
 
 ### 4.3 Periods
 
@@ -357,7 +367,7 @@ Other:
 
 ### 4.10 Output
 
-- `entitlements`: one per (instrument, effective series), ordered by instrument id, then series (plain string order).
+- `entitlements`: one per instrument and benefit (4.2: effective, a benefit, not a repeat), ordered by instrument id, then series (plain string order).
 - `totals`: one per benefit type that has at least one quota-shape entitlement, in benefit type order. `available` is the sum of `available` over those entitlements. `contributions` lists the ones with available above 0, in entitlement order. Explanation: `{N} {noun(N)} available`, then, if any contribute, `: ` and the parts `{A} on {card} {this}` joined by `, `.
 
 Example from fixture 14: `4 domestic airport lounge visits available: 1 on Northwind Aurora Credit x4401 this month, 1 on Meridian Compass Debit x5566 this month, 2 on Lakeshore Harbor Credit x7720 this quarter`.

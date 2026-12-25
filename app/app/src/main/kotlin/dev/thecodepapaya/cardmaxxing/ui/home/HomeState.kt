@@ -17,6 +17,7 @@ import dev.thecodepapaya.cardmaxxing.ui.source.NowListedOffer
 import dev.thecodepapaya.cardmaxxing.ui.source.ReviewEntry
 import dev.thecodepapaya.cardmaxxing.ui.spend.SpendPeriod
 import dev.thecodepapaya.cardmaxxing.ui.spend.SpendPresenter
+import dev.thecodepapaya.cardmaxxing.core.benefits.CardBenefits
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.BillingCycleEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
@@ -291,7 +292,7 @@ object HomePresenter {
         val active = instruments.filterNot { it.archived }
         // The one rule behind every "Which card is this?" prompt: a card the user said is not listed has answered.
         val unmapped = active.filter(names::needsAnswer)
-        val withBenefits = catalog?.benefitRules?.mapTo(HashSet()) { it.productId }.orEmpty()
+        val withBenefits = catalog?.let { CardBenefits.productsWithBenefits(it.benefitRules) }.orEmpty()
         val cardsHaveBenefits = active.any { it.isCard && it.productId in withBenefits }
         // Only what the user can supply: the bill date is set in Settings; a card's anniversary cannot be entered yet.
         val rulePeriods = catalog?.benefitRules?.associate { it.id to it.period }.orEmpty()

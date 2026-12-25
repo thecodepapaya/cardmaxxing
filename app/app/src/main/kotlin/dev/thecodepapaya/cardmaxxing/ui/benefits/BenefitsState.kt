@@ -6,6 +6,7 @@ import dev.thecodepapaya.cardmaxxing.ui.carddetail.BenefitStage
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailPresenter
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
+import dev.thecodepapaya.cardmaxxing.core.benefits.CardBenefits
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.Entitlement
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
@@ -269,7 +270,7 @@ object BenefitsPresenter {
         // Lounges reachable through a programme one of the user's mapped cards is linked to on today's date.
         val activeCards = instruments.filter { it.isCard && !it.archived }
         val cards = activeCards.filter { it.productId != null }
-        val withBenefits = catalog?.benefitRules?.mapTo(HashSet()) { it.productId }.orEmpty()
+        val withBenefits = catalog?.let { CardBenefits.productsWithBenefits(it.benefitRules) }.orEmpty()
         val programmes = catalog?.loungeProgrammes?.associateBy { it.id }.orEmpty()
         val links = catalog?.cardProgrammes.orEmpty().filter {
             !today.isBefore(it.effectiveFrom) && (it.effectiveTo == null || !today.isAfter(it.effectiveTo))

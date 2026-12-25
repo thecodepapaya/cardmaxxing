@@ -395,6 +395,16 @@ private fun LazyListScope.content(
                     )
                 }
             }
+            state.notEarnedOn?.let { line ->
+                item(key = "benefits-not-earned", contentType = "note") {
+                    Text(
+                        line,
+                        Modifier.animateItem().gutter().padding(top = Spacing.md),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 

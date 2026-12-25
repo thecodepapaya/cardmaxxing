@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.ui.design.ReadingUi
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenshotTest
+import dev.thecodepapaya.cardmaxxing.ui.preview.MessyCatalogSamples
 import android.app.Application
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
@@ -48,6 +49,10 @@ class HomeScreenshotTest : ScreenshotTest() {
     @Test fun populatedBottom() = captureVariants("home_populated_bottom") {
         HomeScreen(HomePreviewStates.populated(), listState = rememberLazyListState(initialFirstVisibleItemIndex = GATES_HEADER))
     }
+
+    /** Repeated benefits in the list of cards: counts and "Spend to unlock" are not doubled. */
+    @Config(qualifiers = "w360dp-h1600dp-xhdpi")
+    @Test fun messyCatalog() = captureVariants("home_messy_catalog", heightDp = 1600) { HomeScreen(MessyCatalogSamples.home()) }
 
     @Test fun settled() = captureVariants("home_settled") { HomeScreen(HomePreviewStates.settled()) }
 

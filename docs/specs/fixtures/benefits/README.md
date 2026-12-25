@@ -37,8 +37,9 @@ Each `NN-name.json` decodes with `CoreJson` into `BenefitsFixture` (phone-data-m
 | 15 | Reward points: per-transaction flooring, merchant accelerator with a points cap. |
 | 16 | `needs_setup` for a statement-cycle rule without a statement day and an anniversary rule without a card-since date; `info` shape. |
 | 17 | Statement cycle with a previous-cycle gate; anniversary on 29 Feb clamped to 28 Feb. |
+| 18 | Rules that are not benefits (only an exclusion, only a description) and a repeat of a benefit under another series: nothing is added to case 08. |
 
-Period types: calendar month (01, 10, 11, 14, 15), calendar quarter (02 to 05, 12 to 14), calendar year (06, 16), statement cycle (07, 08, 16, 17), card anniversary year (09, 16, 17).
+Period types: calendar month (01, 10, 11, 14, 15), calendar quarter (02 to 05, 12 to 14), calendar year (06, 16), statement cycle (07, 08, 16 to 18), card anniversary year (09, 16, 17).
 
 ## Provenance
 

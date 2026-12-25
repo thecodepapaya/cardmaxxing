@@ -14,8 +14,8 @@ class FixtureConformanceTest {
 
     @Test
     fun `all fixture files are present`() {
-        // The README lists 17 cases; more may be added, none may disappear unnoticed.
-        assertTrue(Fixtures.files().size >= 17, "found ${Fixtures.files().map { it.name }}")
+        // The README lists 18 cases; more may be added, none may disappear unnoticed.
+        assertTrue(Fixtures.files().size >= 18, "found ${Fixtures.files().map { it.name }}")
     }
 
     @TestFactory

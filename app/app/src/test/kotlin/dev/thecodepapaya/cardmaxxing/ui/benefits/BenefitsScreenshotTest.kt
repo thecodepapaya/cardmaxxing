@@ -7,6 +7,7 @@ import dev.thecodepapaya.cardmaxxing.ui.common.LocalOnline
 import dev.thecodepapaya.cardmaxxing.ui.design.SheetPreview
 import dev.thecodepapaya.cardmaxxing.ui.design.PHONE_QUALIFIERS
 import dev.thecodepapaya.cardmaxxing.ui.preview.BenefitsPreviewData
+import dev.thecodepapaya.cardmaxxing.ui.preview.MessyCatalogSamples
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -40,6 +41,10 @@ class BenefitsScreenshotTest : ScreenshotTest() {
 
     @Config(qualifiers = "w360dp-h1800dp-xhdpi")
     @Test fun basic() = captureVariants("benefits_basic", heightDp = 1800) { BenefitsScreen(BenefitsPreviewData.basic) }
+
+    /** Exclusions, a description and repeats in the list: none of them is a row. */
+    @Config(qualifiers = "w360dp-h1800dp-xhdpi")
+    @Test fun messyCatalog() = captureVariants("benefits_messy_catalog", heightDp = 1800) { BenefitsScreen(MessyCatalogSamples.benefits()) }
 
     @Config(qualifiers = "w360dp-h1400dp-xhdpi")
     @Test fun usedUp() = captureVariants("benefits_used_up", heightDp = 1400) { BenefitsScreen(BenefitsPreviewData.usedUp) }

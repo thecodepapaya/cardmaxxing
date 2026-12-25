@@ -1965,7 +1965,7 @@ Confidence is internal: it is shown only in settings or advanced settings (D23).
 
 `BenefitsEngine.evaluate` must reproduce every `expected` in [fixtures/benefits/](fixtures/benefits/) exactly, explanations included. The rules are catalog-schema.md section 4. The engine reads no clock: the caller passes `asOf` (normally today's India date).
 
-A card with no product, with a product id the catalog does not hold, or with a product that has no rule in the catalog contributes nothing and is never an error. The last case is a card the catalog knows by name only (catalog-schema.md, Product): the phone derives "no benefits listed yet" from the absence of rules, because the snapshot has no field for it (P39).
+A card with no product, with a product id the catalog does not hold, or with a product that has no benefit in the catalog (no rule, or none that is a benefit by catalog-schema.md 4.2) contributes nothing and is never an error. The last case is a card the catalog knows by name only (catalog-schema.md, Product): the phone derives "no benefits listed yet" from the absence of rules, because the snapshot has no field for it (P39).
 
 ### 8.5 Sender admission (P34)
 

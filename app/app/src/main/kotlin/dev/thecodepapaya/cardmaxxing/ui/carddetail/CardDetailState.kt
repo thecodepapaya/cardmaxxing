@@ -15,6 +15,7 @@ import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.settings.CycleRow
 import dev.thecodepapaya.cardmaxxing.ui.settings.SettingsPresenter
 import dev.thecodepapaya.cardmaxxing.ui.source.nowListedOffers
+import dev.thecodepapaya.cardmaxxing.core.benefits.CardBenefits
 import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.domain.DueStatus
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
@@ -207,6 +208,8 @@ data class CardDetailUiState(
     /** Debit cards, accounts, and credit cards without a known cycle: spend this calendar month. */
     val monthSpend: String? = null,
     val benefits: List<BenefitRow> = emptyList(),
+    /** "Doesn't earn on: Fuel · Rent", under the last benefit; null when nothing is known to be left out or no benefit is listed. */
+    val notEarnedOn: String? = null,
     val recent: List<TxnRow> = emptyList(),
     /** One-off feedback for a snackbar, such as a logged visit or a failed write. */
     val message: String? = null,
@@ -454,6 +457,14 @@ object CardDetailPresenter {
         ).joinToString(" ").ifEmpty { null }
     }
 
+    /** The quiet line under a card's benefits, A to Z; null when the card earns on everything we know of. */
+    private fun notEarnedOn(catalog: CatalogSnapshot, productId: String, today: LocalDate): String? {
+        val categoryNames = catalog.spendCategories.associate { it.id to it.name }
+        return CardBenefits.notEarnedOn(catalog.benefitRules.filter { it.productId == productId }, today)
+            .map { Format.spendCategory(it, categoryNames[it]) }.sorted()
+            .takeIf { it.isNotEmpty() }?.joinToString("\u00A0· ", prefix = "Doesn't earn on: ")
+    }
+
     /** Order on the card screen: what can be used now first, then what is close, then the rest. */
     private fun rank(row: BenefitRow): Int = row.stage.ordinal
 
@@ -620,6 +631,9 @@ object CardDetailPresenter {
         val listed = names.product(i) != null
         // What the bank's messages give, with the limit the user typed beside it: neither is worked out from the other.
         val typedLimit = i.creditLimit?.takeIf { i.kind == InstrumentKind.CREDIT_CARD }
+        val benefits = entitlements?.entitlements.orEmpty().filter { it.instrumentId == id }
+            .map { benefitRow(it, rules[it.ruleId]?.title ?: Format.benefitType(it.benefitType), today, rules[it.ruleId], issuer) }
+            .sortedBy(::rank)
         return CardDetailUiState(
             loading = false,
             id = id,
@@ -637,9 +651,8 @@ object CardDetailPresenter {
             cycleMissingHint = hint,
             monthSpend = monthSpend,
             monthWindow = if (cycle == null) Format.date(month.start, today).substringBefore('\u00A0') + " – " + Format.date(today, today) else null,
-            benefits = entitlements?.entitlements.orEmpty().filter { it.instrumentId == id }
-                .map { benefitRow(it, rules[it.ruleId]?.title ?: Format.benefitType(it.benefitType), today, rules[it.ruleId], issuer) }
-                .sortedBy(::rank),
+            benefits = benefits,
+            notEarnedOn = if (catalog != null && product != null && benefits.isNotEmpty()) notEarnedOn(catalog, product.id, today) else null,
             recent = recent,
             kind = i.kind,
             catalogMissing = catalog == null,

@@ -6,6 +6,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.ScreenshotTest
 import android.app.Application
 import dev.thecodepapaya.cardmaxxing.ui.design.SheetPreview
 import dev.thecodepapaya.cardmaxxing.ui.preview.CardDetailSamples
+import dev.thecodepapaya.cardmaxxing.ui.preview.MessyCatalogSamples
 import dev.thecodepapaya.cardmaxxing.ui.settings.StatementDaySheet
 import org.junit.Test
 import androidx.compose.ui.test.onNodeWithTag
@@ -32,6 +33,12 @@ class CardDetailScreenshotTest : ScreenshotTest() {
     @Test fun credit() = shot("credit", 2000, CardDetailSamples.credit)
     @Test fun estimated() = shot("estimated", 2000, CardDetailSamples.estimated)
     @Test fun overdue() = shot("overdue", 1000, CardDetailSamples.overdue)
+    /** Exclusions, a description and repeats in the list: each benefit once, then the "Doesn't earn on" line. */
+    @Test fun messyCatalog() = shot("messy_catalog", 2000, MessyCatalogSamples.cardDetail())
+
+    @Config(qualifiers = "w360dp-h2600dp-xhdpi")
+    @Test fun tightMessyCatalog() = captureTight("carddetail_messy_catalog", heightDp = 2600) { CardDetailScreen(MessyCatalogSamples.cardDetail(), onBack = {}) }
+
     @Test fun debit() = shot("debit", 1400, CardDetailSamples.debit)
     @Test fun account() = shot("account", 900, CardDetailSamples.account)
     @Test fun unmapped() = shot("unmapped", 1000, CardDetailSamples.unmapped)
