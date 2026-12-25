@@ -1,17 +1,21 @@
 package dev.thecodepapaya.cardmaxxing.ui.format
 
 import dev.thecodepapaya.cardmaxxing.core.domain.ForeignSum
+import dev.thecodepapaya.cardmaxxing.core.domain.estimatedNet
+import dev.thecodepapaya.cardmaxxing.core.domain.notInRupees as sumsNotInRupees
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceBasis
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceKind
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.BillingCycleMethod
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
+import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.ForeignAmount
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.RupeeEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.INDIA
@@ -57,7 +61,50 @@ object Format {
 
     private val NO_SMALLER_UNIT = setOf("JPY", "KRW", "VND", "CLP", "ISK")
 
-    /** Said of a payment in another currency whose rupee value nobody has given yet. */
+    /** Whole rupees, half up. */
+    fun wholeRupees(p: Paise): String = money(Paise((p.value + 50).floorDiv(100) * 100))
+
+    /** [p] as the phone's own estimate: to the rupee, because it is no exact figure. Below one rupee it keeps its paise. */
+    private fun rough(p: Paise): String = if (abs(p.value) < 100) money(p) else wholeRupees(p)
+
+    /** `about ₹2,105`, inside a sentence. */
+    fun about(p: Paise): String = "about " + rough(p)
+
+    /** `≈ ₹2,105`, for a figure (`MoneyText` mutes the mark and reads it as "about"). [sign] is a refund's `+`. */
+    fun estimated(p: Paise, sign: String = ""): String = "≈ " + sign + rough(p)
+
+    /**
+     * What an estimate was worked out from: `USD 25.00 at the European Central Bank's rate for 24 Dec (USD 1 was ₹92.89),
+     * plus your card's 3.5% foreign currency fee.` The rate is per 1, 100 or 10,000 units, whichever is worth a rupee.
+     */
+    fun estimateBasis(foreign: ForeignAmount, estimate: RupeeEstimate, today: LocalDate): String {
+        val units = listOf(1L, 100L, 10_000L).firstOrNull { it * estimate.rateMicros >= 1_000_000 } ?: 10_000L
+        val one = foreign.currency + "\u00A0" + indianGrouping(units) + " was " + money(estimate.copy(markupBp = 0).rupeesFor(units * 100))
+        val markup = estimate.markupBp
+        val fee = when {
+            estimate.feeApart -> ". Your bank charged its foreign currency fee\u00A0separately."
+            estimate.markupAssumed -> ", plus ${percent(markup)} because we don't know your card's foreign currency\u00A0fee."
+            markup == 0 -> ". Your card adds no foreign currency\u00A0fee."
+            else -> ", plus your card's ${percent(markup)} foreign currency\u00A0fee."
+        }
+        return "${money(foreign)} at the European Central Bank's rate for ${date(estimate.rateOn, today)} ($one)$fee"
+    }
+
+    /** 350 basis points: `3.5%`. */
+    private fun percent(bp: Int): String = java.math.BigDecimal(bp).movePointLeft(2).stripTrailingZeros().toPlainString() + "%"
+
+    /**
+     * What to know about a rupee total over [events] with payments in other currencies (ui-design.md "Other currencies"):
+     * `Includes about ₹2,105 we estimated`, and on a line of its own what is left out ([notInRupees]). Null when nothing.
+     */
+    fun foreignNote(events: List<Event>): String? {
+        val estimated = estimatedNet(events)?.let {
+            if (it.value > 0) "Includes about ${rough(it)} we\u00A0estimated" else "Includes refunds we\u00A0estimated"
+        }
+        return listOfNotNull(estimated, notInRupees(sumsNotInRupees(events))).joinToString("\n").ifEmpty { null }
+    }
+
+    /** Said of a payment in another currency that has no rupee value, not even an estimate. */
     const val NOT_IN_RUPEES = "Not\u00A0in\u00A0rupees yet"
 
     /**

@@ -45,6 +45,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendCategory
+import dev.thecodepapaya.cardmaxxing.core.model.estimated
 import dev.thecodepapaya.cardmaxxing.core.model.withRupees
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.Placeholder
@@ -299,13 +300,14 @@ class FakeUiSource(
     override suspend fun setRupeeAmount(eventId: EventId, amount: Paise?): Boolean {
         writeError?.let { throw it }
         val e = events.value.firstOrNull { it.id == eventId } as? MoneyEvent ?: return false
-        val foreign = e.foreign?.takeIf { it.rupees == null || it.rupees == RupeeSource.USER } ?: return false
+        val foreign = e.foreign?.takeIf { !it.fromBank } ?: return false
         actions += "rupees ${eventId.value} ${amount?.value}"
-        val open = when (e) {
+        val plain = when (e) {
             is Spend -> e.copy(amount = Paise.ZERO, foreign = foreign.copy(rupees = null))
             is Refund -> e.copy(amount = Paise.ZERO, foreign = foreign.copy(rupees = null))
             else -> return false
         }
+        val open = foreign.estimate?.let(plain::estimated) ?: plain
         events.update { list -> list.map { if (it.id != eventId) it else if (amount == null) open else open.withRupees(amount, RupeeSource.USER) } }
         return true
     }

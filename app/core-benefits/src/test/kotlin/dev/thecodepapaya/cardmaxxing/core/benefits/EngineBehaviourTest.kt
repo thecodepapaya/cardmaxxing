@@ -2,7 +2,9 @@ package dev.thecodepapaya.cardmaxxing.core.benefits
 
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitUsageLogged
+import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
+import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.ForeignAmount
@@ -10,9 +12,11 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
+import dev.thecodepapaya.cardmaxxing.core.model.RupeeEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.BenefitRule
+import dev.thecodepapaya.cardmaxxing.core.model.estimated
 import dev.thecodepapaya.cardmaxxing.core.model.withRupees
 import java.time.Instant
 import java.time.LocalDate
@@ -103,20 +107,35 @@ class EngineBehaviourTest {
         assertTrue(exhausted.totals.single().contributions.isEmpty())
     }
 
+    private fun EntitlementState.sureOfAll() = copy(entitlements = entitlements.map { it.copy(gate = it.gate?.copy(estimatedPaise = Paise.ZERO)) })
+
     @Test
-    fun `a spend not in rupees yet counts toward no gate or cap until its rupees are known`() {
+    fun `a spend not in rupees yet counts toward no gate or cap until it has a rupee value, and an estimate is one`() {
         val locked = Fixtures.load("04-")
         val abroad = spend("usd", "2026-11-10T06:30:00Z", 0).copy(foreign = ForeignAmount(100_000_00, "USD"), international = true)
         assertEquals(locked.expected, locked.run(events = locked.events + abroad))
-        // The bank's or the user's rupee figure then counts exactly as a spend in rupees does.
+        // The bank's figure, the user's or an estimate then counts exactly as a spend in rupees does.
         val rupees = Paise(10_000_000_00)
         for (from in RupeeSource.entries) {
             val known = locked.run(events = locked.events + abroad.withRupees(rupees, from))
-            assertEquals(locked.run(events = locked.events + spend("usd", "2026-11-10T06:30:00Z", rupees.value)), known)
+            assertEquals(locked.run(events = locked.events + spend("usd", "2026-11-10T06:30:00Z", rupees.value)), known.sureOfAll())
             assertTrue(known.entitlements.none { it.status == EntitlementStatus.LOCKED }, "$from")
         }
+        // What a gate owes to estimates is told apart, so the app can say that it may change.
+        fun part(e: Event) = locked.run(events = locked.events + e).entitlements.mapNotNull { it.gate?.estimatedPaise }.toSet()
+        assertEquals(setOf(rupees), part(abroad.withRupees(rupees, RupeeSource.ESTIMATED)))
+        assertEquals(setOf(Paise.ZERO), part(abroad.withRupees(rupees, RupeeSource.POSTED)))
         val capped = Fixtures.load("07-")
-        assertEquals(capped.expected, capped.run(events = capped.events + abroad.copy(occurredAt = capped.events.first().occurredAt)))
+        val first = capped.events.filterIsInstance<Spend>()[1] // in the cycle that is asked about
+        val open = abroad.copy(occurredAt = first.occurredAt, instrumentId = first.instrumentId, category = first.category)
+        assertEquals(capped.expected, capped.run(events = capped.events + open))
+        // An estimate fills a cap exactly as the same rupees do.
+        val estimated = open.estimated(RupeeEstimate(84_000_000, LocalDate.of(2026, 12, 1), 350)) as Spend
+        assertEquals(Paise(8_694_000_00), estimated.amount)
+        val inRupees = capped.run(events = listOf(open.copy(amount = estimated.amount, foreign = null)))
+        assertEquals(inRupees, capped.run(events = listOf<Event>(estimated)))
+        assertEquals(EntitlementStatus.CAPPED, inRupees.entitlements.single().status)
+        assertTrue(capped.run(events = listOf(open)).entitlements.single().status != EntitlementStatus.CAPPED)
     }
 
     @Test

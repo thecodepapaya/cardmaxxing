@@ -117,6 +117,15 @@ def test_file_variable_conflicts_and_empty(tmp_path):
         load_settings({**BASE, "DATABASE_URL": "not a url", "DATABASE_PASSWORD": "p"})
 
 
+def test_fx_rates_url():
+    assert load_settings(BASE).fx_rates_url.startswith("https://www.ecb.europa.eu/")
+    assert load_settings({**BASE, "FX_RATES_URL": "http://docs:8000/x.xml"}).fx_rates_url == (
+        "http://docs:8000/x.xml"
+    )
+    with pytest.raises(ConfigError, match="FX_RATES_URL"):
+        load_settings({**BASE, "FX_RATES_URL": "ftp://x"})
+
+
 def test_budget_defaults_and_overrides():
     s = load_settings(BASE)
     assert (s.fetch_max_requests, s.fetch_max_per_host, s.fetch_host_delay_s) == (800, 60, 5.0)

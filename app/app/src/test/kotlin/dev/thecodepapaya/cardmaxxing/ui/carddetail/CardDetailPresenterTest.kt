@@ -142,6 +142,10 @@ class CardDetailPresenterTest {
 
         val (airport, railway) = CardDetailSamples.estimated.benefits
         assertEquals("Unlocked because you spent ₹61,000 last quarter.", airport.explanation)
+        val open = FakeData.entitlements.entitlements.first { it.gate?.met == true }
+        val abroad = open.copy(gate = open.gate!!.copy(estimatedPaise = Paise(240_364)))
+        val said = CardDetailPresenter.benefitRow(abroad, "Lounge", FakeData.TODAY).explanation.plain()
+        assertTrue(said, said.endsWith(". We estimated about ₹2,404 of your spending from other currencies, so this may change."))
         assertEquals("Spend ₹14,000 more by 31 Dec to unlock 1 visit.", railway.explanation.plain())
         assertTrue("the number stays with its noun", railway.explanation.endsWith("1\u00A0visit."))
         assertEquals(BenefitStage.NOW, airport.stage)
@@ -431,5 +435,17 @@ class CardDetailPresenterTest {
         assertNull(before.cycle!!.foreignNote)
         val row = s.recent.first { "USD" in it.amount }
         assertTrue(row.subtitle, row.subtitle.replace('\u00A0', ' ').endsWith("Not in rupees yet"))
+    }
+
+    @Test fun anEstimatedPaymentIsInTheBillAndMarked() {
+        val before = CardDetailSamples.build(FakeData.HARBOR, events = FakeData.events).cycle!!
+        val s = CardDetailSamples.build(FakeData.HARBOR, events = FakeData.events + dev.thecodepapaya.cardmaxxing.ui.preview.SpendFakeData.estimated.first())
+        fun paise(t: String?) = t!!.filter { it.isDigit() || it == '.' }.toBigDecimal().movePointRight(2).longValueExact()
+        assertEquals(240_364L, paise(s.cycle!!.spendThisCycle) - paise(before.spendThisCycle))
+        assertEquals(240_364L, paise(s.cycle!!.predictedStatement) - paise(before.predictedStatement))
+        assertEquals("Includes about ₹2,404 we estimated", s.cycle!!.foreignNote!!.replace('\u00A0', ' '))
+        assertEquals("Your actual bill may be higher.", s.cycle!!.caveat)
+        val row = s.recent.first { it.amount == "≈ ₹2,404" }
+        assertTrue(row.subtitle, row.subtitle.replace('\u00A0', ' ').endsWith("USD 25.00"))
     }
 }

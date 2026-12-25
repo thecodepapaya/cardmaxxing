@@ -287,6 +287,8 @@ ob="$("${DC[@]}" --profile jobs run --rm --no-deps -T --entrypoint sh scraper -c
 [ "$ob" = false ] && pass "FETCH_OBEY_ROBOTS reaches the scraper as false" || fail "FETCH_OBEY_ROBOTS in the scraper: '$ob'"
 ri="$(psql_q -c "SELECT stats->'fetch'->>'robots_ignored' FROM pipeline_runs ORDER BY id DESC LIMIT 1")"
 [ "$ri" = 1 ] && pass "the run's stats count it (fetch.robots_ignored 1)" || fail "stats.fetch.robots_ignored: $ri"
+fx_day="$(psql_q -c "SELECT convert_from(content, 'UTF8') LIKE '%\"2026-12-20\"%' FROM pack_contents JOIN pack_parts USING (sha256) WHERE pack_contents.name = 'fx_rates' ORDER BY version DESC LIMIT 1")"
+[ "$fx_day" = t ] && pass "the exchange rates fetched tonight are in the data pack" || fail "tonight's exchange rates are not in the pack: '$fx_day'"
 # Read into variables first: with pipefail, grep -q leaving a pipe early makes a match look like none.
 docs_log="$("${DC[@]}" logs docs 2>/dev/null || true)"
 grep -q 'GET /robots.txt' <<<"$docs_log" && pass "robots.txt was requested" || fail "robots.txt was not requested"
@@ -316,7 +318,7 @@ manifest = json.loads(signed["manifest"])
 for part in manifest["parts"]:
     body = httpx.get("http://api:8080/v1/pack/parts/" + part["sha256"]).content
     assert (len(body), hashlib.sha256(body).hexdigest()) == (part["size"], part["sha256"]), part
-assert len(manifest["parts"]) == 7, manifest
+assert len(manifest["parts"]) == 8, manifest
 print(f"pack {manifest['version']} signature verified, key {signed['key_id']}, {len(manifest['parts'])} parts match")
 PY
 then pass "the served data pack verifies against SNAPSHOT_PUBLIC_KEY"; else fail "data pack check"; fi

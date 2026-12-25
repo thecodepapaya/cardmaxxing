@@ -66,6 +66,9 @@ func TestPackDriftIsFound(t *testing.T) {
 		{"not canonical", bundle + "templates.json", `{"active"`, `{ "active"`, "not canonical"},
 		{"a list date that is no day", bundle + "bank_senders.json", `"as_on":"2026-12-25"`, `"as_on":"2026-02-30"`, "not a day"},
 		{"a numeric header", bundle + "bank_senders.json", `{"headers":[`, `{"headers":["123456",`, "bank_senders"},
+		{"a rate day out of order", packFixtureDir + "/parts/fx_rates.json", `"2026-12-23"`, `"2026-12-25"`, "not ascending"},
+		{"a rate day that is no day", packFixtureDir + "/parts/fx_rates.json", `"2026-12-23"`, `"2026-11-31"`, "not a day"},
+		{"a day short of a rate", packFixtureDir + "/parts/fx_rates.json", `[99000000,95000000]`, `[99000000]`, "1 rates for 2 currencies"},
 		{"a header twice", bundle + "bank_senders.json", `{"headers":[`, `{"headers":["ZZZZZZ","ZZZZZZ",`, "bank_senders"},
 	}
 	for _, c := range cases {

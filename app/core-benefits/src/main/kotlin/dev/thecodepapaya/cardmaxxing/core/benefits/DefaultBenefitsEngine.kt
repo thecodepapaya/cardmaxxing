@@ -32,6 +32,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.Earn
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Product
+import dev.thecodepapaya.cardmaxxing.core.model.isEstimated
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.indiaDate
 import dev.thecodepapaya.cardmaxxing.core.ports.BenefitsEngine
 import java.time.LocalDate
@@ -188,8 +189,8 @@ class DefaultBenefitsEngine : BenefitsEngine {
         }
 
         /** Signed eligible amounts in [window]: spends positive, refunds negative. */
-        private fun eligibleAmounts(rule: BenefitRule, window: DateWindow): List<Long> =
-            events.filter { it.date in window }.mapNotNull { (e, _) ->
+        private fun eligibleAmounts(rule: BenefitRule, window: DateWindow, estimatedOnly: Boolean = false): List<Long> =
+            events.filter { it.date in window && (!estimatedOnly || it.event.isEstimated) }.mapNotNull { (e, _) ->
                 when (e) {
                     is Spend -> if (counts(rule, e.category, e.merchantKey, e.rail)) e.amount.value else null
                     is Refund -> if (counts(rule, e.category, e.merchantKey, e.rail)) -e.amount.value else null
@@ -216,6 +217,7 @@ class DefaultBenefitsEngine : BenefitsEngine {
                 eligibleSpendPaise = Paise(spent),
                 remainingPaise = Paise(maxOf(0L, threshold - spent)),
                 met = spent >= threshold,
+                estimatedPaise = Paise(eligibleAmounts(rule, window, estimatedOnly = true).sum()),
             )
         }
 

@@ -76,6 +76,7 @@ A benefit rule must say what the cardholder gets: a rate, a number of uses, or a
 | `scraper/headers/lists.py`, `entity_rules.json` | Reading the operators' list of SMS headers and what is derived from it; shared with `tools/sender-headers/gen.py`, so standard library only and nothing newer than Python 3.9 |
 | `scraper/headers/parts.py` | Which two sender parts are in force: tonight's, or the committed ones (`parts_in_force`) |
 | `scraper/pack` | The data pack ([docs/specs/data-pack.md](../docs/specs/data-pack.md)): canonical JSON, checks of its parts, manifest, signature, the bundle in `data/pack/`. `assemble.py` is the last stage: newest snapshot, templates and the files of `PACK_DIR` become one signed pack |
+| `scraper/fx` | Daily exchange rates to the rupee for the pack part `fx_rates` (data-pack.md 15): one request a night to the European Central Bank; no rates that night fails nothing (`fx.fetch_failed` in the log, and on the review page's Runs). `pack/fx_rates.py` has the part's rules |
 | `scraper/extract/mcc.py` | Merchant category codes: reads `data/pack/mcc.json` (`PACK_DIR`), checks codes against quotes, maps them to spend categories (data-pack.md 9) |
 | `scraper/core/codes.py` | Where a merchant code stands in a quote (not an amount or a phone number), and the cuts of a long quote that show every code |
 
@@ -98,6 +99,7 @@ uv run scraper pack               # a new data pack now, if anything changed (no
 uv run scraper rollback --to 3 --reason "bad lounge list"   # then packs
 uv run scraper keygen --key-id prod-2027-01
 uv run scraper pack-bundle --check   # the data pack the app ships (../data/README.md); drop --check to rewrite its manifest
+uv run scraper fx-rates           # bring ../data/pack/fx_rates.json up to date (then pack-bundle)
 uv run python -m scraper --help   # same CLI
 ```
 
@@ -118,13 +120,14 @@ The rules are in server-interfaces.md 4.4.
 
 | Variable | Needed for | Default |
 |---|---|---|
-| `DATABASE_URL` | everything except `keygen`, `pack-bundle` and `pack-refresh` | |
+| `DATABASE_URL` | everything except `keygen`, `pack-bundle`, `pack-refresh` and `fx-rates` | |
 | `OPENROUTER_API_KEY` | `run`, `discover`, `extract` | |
 | `OPENROUTER_BASE_URL` | | `https://openrouter.ai/api/v1` |
 | `OPENROUTER_MODEL` | | `openai/gpt-6-luna` |
 | `SNAPSHOT_SIGNING_KEY` | `run`, `pack`, `rollback` | base64 of the 32-byte Ed25519 seed |
 | `SNAPSHOT_KEY_ID` | `run`, `pack`, `rollback` | |
 | `PACK_DIR` | `run`, `extract`, `pack`, `rollback`: the committed parts of the data pack | `data/pack` of this repository, from any working directory; the image sets its own |
+| `FX_RATES_URL` | `run`: the exchange rates, in the ECB's XML form | the ECB's last 90 days |
 | `SCRAPER_USER_AGENT` | | `cardmaxxing-scraper/1.0` |
 | `SCRAPER_ENABLE_PLAYWRIGHT` | `1` renders HTML through Playwright, if installed | off |
 | `FETCH_MAX_REQUESTS` | HTTP requests a night, robots.txt included | `800` |

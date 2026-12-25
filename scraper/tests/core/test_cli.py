@@ -332,7 +332,8 @@ def test_rollback_then_pack(env, monkeypatch, test_signing_key):
         seen.update(to_version=to_version, reason=reason)
         return 7
 
-    def assemble_pack(conn, run, *, pack_dir, signing_key, key_id, now):
+    def assemble_pack(conn, run, *, pack_dir, signing_key, key_id, now, fx_fetched):
+        assert fx_fetched is None
         seen.update(run=run, dir=str(pack_dir), pub=public_key_b64(signing_key), key_id=key_id)
         return PackResult(version=9, key_id=key_id)
 

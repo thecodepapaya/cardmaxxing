@@ -20,7 +20,6 @@ import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
 import dev.thecodepapaya.cardmaxxing.core.benefits.CardBenefits
 import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.domain.DueStatus
-import dev.thecodepapaya.cardmaxxing.core.domain.notInRupees
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
@@ -50,6 +49,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.EarnUnit
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
+import dev.thecodepapaya.cardmaxxing.core.model.awaitsPosting
+import dev.thecodepapaya.cardmaxxing.core.model.isEstimated
 import dev.thecodepapaya.cardmaxxing.core.model.isUnconverted
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.indiaDate
 import java.time.Instant
@@ -361,7 +362,7 @@ object CardDetailPresenter {
             type = e.benefitType,
             status = e.status,
             statusLabel = Format.status(e.status, rule?.period),
-            explanation = explain(e, today, rule),
+            explanation = explain(e, today, rule) + estimatedPart(e),
             gate = gateRow(e, today)?.takeIf { !it.met && e.gate?.measuredOver == GateMeasuredOver.CURRENT_PERIOD }?.copy(window = ""),
             usage = if (e.quota != null && e.used != null) "${e.used} of ${e.quota} used" else null,
             earn = if (earnValue != null) "$earnValue $earnRest" else null,
@@ -385,6 +386,12 @@ object CardDetailPresenter {
     }
 
     private fun uses(n: Int, type: BenefitType): String = "$n " + (if (Format.isLounge(type)) "visit" else "use") + if (n == 1) "" else "s"
+
+    /** Said when the figure that decides the benefit has the phone's own estimates in it, so that a later change is no surprise. */
+    private fun estimatedPart(e: Entitlement): String {
+        val part = e.gate?.estimatedPaise?.takeIf { it.value > 0 } ?: return ""
+        return " We estimated ${Format.about(part)} of your spending from other currencies, so this may\u00A0change."
+    }
 
     /** Why the benefit stands where it does and what to do next, from the engine's figures only. */
     private fun explain(e: Entitlement, today: LocalDate, rule: BenefitRule?): String {
@@ -492,10 +499,13 @@ object CardDetailPresenter {
         val key = e.id.value
         val foreign = (e as? MoneyEvent)?.foreign
         if (foreign != null) {
-            // Its own currency until the rupees are known; then the rupees, and the foreign amount beside the date.
+            // The rupees, estimated or known, and the foreign amount beside the date; its own currency when there are none.
             val row = txnRow((e as MoneyEvent).withoutForeign(), names, today) ?: return null
-            return if (e.isUnconverted) row.copy(amount = Format.money(foreign), subtitle = row.subtitle + " · " + Format.NOT_IN_RUPEES)
-            else row.copy(subtitle = row.subtitle + " · " + Format.money(foreign))
+            return when {
+                e.isUnconverted -> row.copy(amount = Format.money(foreign), subtitle = row.subtitle + " · " + Format.NOT_IN_RUPEES)
+                e.isEstimated -> row.copy(amount = Format.estimated(e.amount), subtitle = row.subtitle + " · " + Format.money(foreign))
+                else -> row.copy(subtitle = row.subtitle + " · " + Format.money(foreign))
+            }
         }
         return when (e) {
             is Spend -> TxnRow(e.merchantRaw?.let(Format::merchant) ?: if (e.rail == Rail.ATM) "Cash withdrawal" else "Purchase", paidBy(e.rail, whenText), Format.money(e.amount), false, key)
@@ -602,15 +612,15 @@ object CardDetailPresenter {
                 val totalDays = ChronoUnit.DAYS.between(f.cycle.start, f.cycle.end) + 1
                 val elapsed = ChronoUnit.DAYS.between(f.cycle.start, today) + 1
                 val daysToDue = dueDate?.let { ChronoUnit.DAYS.between(today, it) }
-                val open = events.filter { it.isUnconverted && f.unbilledWindow?.let { w -> Ledger.inWindow(it, id, w, today) } == true }
+                val abroad = events.filter { it.awaitsPosting && f.unbilledWindow?.let { w -> Ledger.inWindow(it, id, w, today) } == true }
                 cycle = CycleSection(
                     window = Format.date(f.cycle.start, today) + " – " + Format.date(f.cycle.end, today),
                     spendThisCycle = Format.money(f.unbilledSpend),
-                    foreignNote = Format.notInRupees(notInRupees(open)),
+                    foreignNote = Format.foreignNote(abroad),
                     unbilled = Format.money(unbilled),
                     predictedStatement = expected?.let(Format::money),
                     predictedStatementDate = Format.date(f.statementDate, today),
-                    caveat = if ((f.hasBaseline && open.isEmpty()) || expected == null) null else "Your actual bill may be higher.",
+                    caveat = if ((f.hasBaseline && abroad.isEmpty()) || expected == null) null else "Your actual bill may be higher.",
                     dueDate = dueDate?.let { Format.date(it, today) },
                     dueWhen = dueDate?.let { Format.dueIn(it, today) },
                     dueAmount = stated?.let(Bills::remaining)?.let(Format::money),
@@ -640,7 +650,7 @@ object CardDetailPresenter {
         val month = Ledger.month(today)
         if (cycle == null) monthSpend = Format.money(Ledger.totals(events, id, month, today).net)
 
-        val monthNote = if (cycle == null) Format.notInRupees(notInRupees(events.filter { Ledger.inWindow(it, id, month, today) })) else null
+        val monthNote = if (cycle == null) Format.foreignNote(events.filter { Ledger.inWindow(it, id, month, today) }) else null
 
         val recent = events.asSequence()
             .filter { it.instrumentId == id && !it.occurredAt.indiaDate().isAfter(today) }

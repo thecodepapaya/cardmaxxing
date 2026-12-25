@@ -181,7 +181,7 @@ private class ShrinkToFitNode : Modifier.Node(), LayoutModifierNode {
 
 private fun spoken(text: String, tone: AmountTone): String {
     val t = text.replace("≈ ", "about ").replace("−", "minus ")
-    return if (tone == AmountTone.Credit && !t.startsWith("+")) "plus $t" else t
+    return if (tone == AmountTone.Credit && "+" !in t) "plus $t" else t
 }
 
 /**
@@ -338,7 +338,7 @@ fun MoneyHeadline(
     }
 }
 
-/** What a rupee total leaves out, in one quiet line under it: `Format.notInRupees` (ui-design.md "Other currencies"). Never an alert. */
+/** What is estimated in a rupee total and what it leaves out, quietly under it: `Format.foreignNote` (ui-design.md "Other currencies"). Never an alert. */
 @Composable
 fun ForeignNote(text: String, modifier: Modifier = Modifier) {
     Text(

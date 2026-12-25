@@ -55,8 +55,8 @@ object CardDetailSamples {
     /** A newly found card: product not chosen, statement day unknown, no activity yet. */
     val unmapped: CardDetailUiState get() = build(FakeData.NEW_CARD)
 
-    /** Payments in other currencies: one not in rupees yet, one whose rupees the user typed. */
-    val abroad: CardDetailUiState get() = build(FakeData.HARBOR, events = FakeData.events + SpendFakeData.abroad)
+    /** Payments in other currencies: one estimated, one with no rate, one whose rupees the user typed. */
+    val abroad: CardDetailUiState get() = build(FakeData.HARBOR, events = FakeData.events + SpendFakeData.estimated + SpendFakeData.abroad.drop(2))
 
     /** What the bank says the whole card earns nothing on: categories, some with the codes it names, and codes of no category. */
     val notEarned: CardDetailUiState get() = build(FakeData.HARBOR, catalog = earningNothingOn("lsb-harbor-credit"))

@@ -231,6 +231,25 @@ data class CategoryOverrideEntity(
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
 )
 
+/**
+ * What the phone estimated a payment in another currency with (8.8, D113), by event id. Kept when events are rebuilt, so
+ * that a message read again gives the same estimate: a newer table of rates would not.
+ */
+@Entity(tableName = "rupee_estimates")
+data class RupeeEstimateEntity(
+    @PrimaryKey @ColumnInfo(name = "event_id") val eventId: String,
+    /** ISO 4217 code the rate is of. An estimate for another currency than the event's does not count. */
+    val currency: String,
+    /** Millionths of a rupee for one unit. */
+    @ColumnInfo(name = "rate_micros") val rateMicros: Long,
+    /** ISO date the rate is of. */
+    @ColumnInfo(name = "rate_on") val rateOn: String,
+    /** The fee that was added, in basis points. */
+    @ColumnInfo(name = "markup_bp") val markupBp: Int,
+    /** The catalog stated no fee for the card, so the default was taken. */
+    @ColumnInfo(name = "markup_assumed") val markupAssumed: Boolean,
+)
+
 /** USER DATA. The rupee value the user typed for a payment in another currency (8.8). Survives a rebuild: event ids follow from the message. */
 @Entity(tableName = "rupee_amounts")
 data class RupeeAmountEntity(

@@ -8,7 +8,7 @@ import io
 import json
 import shutil
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import psycopg
@@ -21,10 +21,12 @@ from scraper.core.models import Run
 from scraper.core.runs import lock_pipeline
 from scraper.pack import PackError
 from scraper.pack import assemble as stage
+from scraper.pack.fx_rates import read_part
 from tests.conftest import SPECS_DIR
 
 GOLDEN = SPECS_DIR / "fixtures" / "pack"
 KEY_ID = "test-2026-01"
+NO_RATES = "http://127.0.0.1:1/none.xml"  # nothing listens: a night without rates
 NOW = datetime(2026, 12, 25, 21, 40, 5, 123456, tzinfo=UTC)  # created_at of the golden pack
 
 
@@ -93,9 +95,15 @@ def db(pg_conn) -> psycopg.Connection:
 
 @pytest.fixture
 def pack(db, pack_dir, key):
-    def run(now=NOW, *, run=None, key_id=KEY_ID):
+    def run(now=NOW, *, run=None, key_id=KEY_ID, fetched=None):
         return stage.assemble_pack(
-            db, run, pack_dir=pack_dir, signing_key=key, key_id=key_id, now=now
+            db,
+            run,
+            pack_dir=pack_dir,
+            signing_key=key,
+            key_id=key_id,
+            now=now,
+            fx_fetched=fetched,
         )
 
     return run
@@ -139,8 +147,8 @@ def test_unchanged_parts_store_nothing(db, pack) -> None:
     # A new snapshot row with new content does.
     add_snapshot(db, 129)
     assert pack(NOW + timedelta(days=2)).version == 1798234805 + 2 * 86400
-    # Six of the seven parts are shared.
-    assert counts(db) == (2, 14, 8)
+    # Every part but the catalog is shared.
+    assert counts(db) == (2, 16, 9)
 
 
 def test_changed_file_or_template_makes_a_pack(db, pack, pack_dir) -> None:
@@ -163,10 +171,41 @@ def test_changed_file_or_template_makes_a_pack(db, pack, pack_dir) -> None:
     }
 
 
+def fx_days(db) -> dict[str, dict[str, int]]:
+    [(content,)] = rows(
+        db,
+        "SELECT content FROM pack_contents JOIN pack_parts USING (sha256)"
+        " WHERE pack_contents.name = 'fx_rates' ORDER BY version DESC LIMIT 1",
+    )
+    return {d.isoformat(): r for d, r in read_part(content).items()}
+
+
+def test_fetched_rates_are_kept_by_the_packs_that_fetch_none(db, pack, pack_dir) -> None:
+    pack()
+    assert list(fx_days(db)) == ["2026-12-23", "2026-12-24"]
+    tonight = {
+        date(2026, 12, 24): {"EUR": 98_000_000, "USD": 94_000_000},
+        date(2026, 12, 25): {"USD": 93_000_000},
+        date(2026, 12, 26): {"USD": 1},
+    }
+    assert pack(fetched=tonight) is not None
+    want = {
+        "2026-12-23": {"EUR": 99_000_000, "USD": 95_000_000},
+        "2026-12-24": {"EUR": 98_000_000, "USD": 94_000_000},
+        "2026-12-25": {"USD": 93_000_000},
+    }
+    assert fx_days(db) == want, "a day fetched again is replaced, a day to come left out"
+    # The same night again, a deploy, a failed fetch: nothing new, and nothing is lost.
+    assert pack(fetched=tonight) is None and pack() is None
+    (pack_dir / "mcc.json").write_bytes((pack_dir / "mcc.json").read_bytes() + b"\n")
+    assert pack() is not None
+    assert fx_days(db) == want
+
+
 def test_new_key_id_makes_a_new_pack(db, pack) -> None:
     pack()
     assert pack(NOW + timedelta(days=1), key_id="prod-2027-01").key_id == "prod-2027-01"
-    assert counts(db) == (2, 14, 7)
+    assert counts(db) == (2, 16, 8)
     # Only the newest pack is compared: going back to the old key id is a change too.
     assert pack(NOW + timedelta(days=2)) is not None
 
@@ -195,7 +234,7 @@ def test_overlapping_runs_make_one_pack(db, pack_dir, key, settings) -> None:
         for conn in others:
             conn.close()
     assert sorted(r is not None for r in results) == [False, False, False, True]
-    assert counts(db) == (1, 7, 7)
+    assert counts(db) == (1, 8, 8)
 
 
 def test_pack_after_a_deploy_does_not_wait_for_a_run(db, pack, settings) -> None:
@@ -222,8 +261,8 @@ def test_prunes_old_packs_and_the_parts_only_they_name(db, pack, monkeypatch) ->
     for n in range(5):
         add_snapshot(db, 200 + n)
         pack(NOW + timedelta(days=n))
-    # Three packs: six shared parts and one catalog each.
-    assert counts(db) == (3, 21, 9)
+    # Three packs: seven shared parts and one catalog each.
+    assert counts(db) == (3, 24, 10)
     versions = [v for (v,) in rows(db, "SELECT version FROM packs ORDER BY version")]
     assert versions == [1798234805 + n * 86400 for n in (2, 3, 4)]
     catalogs = rows(db, "SELECT content FROM pack_parts WHERE name = 'catalog'")
@@ -269,6 +308,7 @@ def run_cli(db, pack_dir, settings, test_signing_key):
         "SNAPSHOT_SIGNING_KEY": test_signing_key["private_seed_base64"],
         "SNAPSHOT_KEY_ID": KEY_ID,
         "PACK_DIR": str(pack_dir),
+        "FX_RATES_URL": NO_RATES,
     }
 
     def run(*argv, now=NOW, **kw):
@@ -319,6 +359,30 @@ def test_run_ends_with_a_pack(db, run_cli) -> None:
     [(stats,)] = rows(db, "SELECT stats FROM pipeline_runs")
     assert stats["pack"] == {"version": 1798234805, "key_id": KEY_ID}
     assert rows(db, "SELECT p.run_id = r.id FROM packs p, pipeline_runs r") == [(True,)]
+
+
+def test_only_the_nightly_run_asks_for_rates(db, run_cli, monkeypatch) -> None:
+    asked = []
+
+    def fetch(http, url):
+        asked.append(url)
+        return {date(2026, 12, 25): {"EUR": 9, "USD": 93_000_000}}
+
+    monkeypatch.setattr("scraper.fx.ecb.fetch", fetch)
+    assert run_cli("pack")[0] == 0 and asked == []
+    stages = {name: lambda ctx: None for name in cli.PIPELINE} | {"pack": cli._run_pack}
+    assert run_cli("run", stages=stages, env={"OPENROUTER_API_KEY": "x"})[0] == 0
+    assert asked == [NO_RATES] and fx_days(db)["2026-12-25"] == {"USD": 93_000_000}
+    report = {"error": None, "newest": "2026-12-25", "refused": {"EUR": "2026-12-25"}}
+    assert rows(db, "SELECT stats->'fx_rates' FROM pipeline_runs") == [(report,)]
+
+
+def test_a_night_without_rates_is_told_and_fails_nothing(db, run_cli) -> None:
+    stages = {name: lambda ctx: None for name in cli.PIPELINE} | {"pack": cli._run_pack}
+    assert run_cli("run", stages=stages, env={"OPENROUTER_API_KEY": "x"})[0] == 0
+    [(report,)] = rows(db, "SELECT stats->'fx_rates' FROM pipeline_runs")
+    assert "ConnectError" in report["error"] and report["newest"] == "2026-12-24"
+    assert list(fx_days(db)) == ["2026-12-23", "2026-12-24"]
 
 
 def test_rollback_makes_a_pack_at_once(db, run_cli, pack_dir, capsys) -> None:

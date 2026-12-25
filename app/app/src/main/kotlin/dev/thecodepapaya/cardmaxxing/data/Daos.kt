@@ -396,6 +396,21 @@ interface RupeeAmountDao {
 }
 
 @Dao
+interface RupeeEstimateDao {
+    @Query("SELECT * FROM rupee_estimates ORDER BY event_id")
+    fun observeAll(): Flow<List<RupeeEstimateEntity>>
+
+    @Query("SELECT * FROM rupee_estimates ORDER BY event_id")
+    suspend fun getAll(): List<RupeeEstimateEntity>
+
+    @Upsert
+    suspend fun upsertAll(entities: List<RupeeEstimateEntity>)
+
+    @Query("DELETE FROM rupee_estimates WHERE event_id = :eventId")
+    suspend fun delete(eventId: String): Int
+}
+
+@Dao
 interface LearnedSenderDao {
     @Query("SELECT `key` FROM learned_senders ORDER BY `key`")
     suspend fun keys(): List<String>

@@ -1,4 +1,4 @@
-"""What each of the seven parts may hold (data-pack.md section 2), and the rules
+"""What each part may hold (data-pack.md section 2), and the rules
 across them. This is the writer's check: it refuses what must not be signed.
 
 The schemas in `schemas/` are copies of the ones in docs/specs (the scraper image has
@@ -21,12 +21,13 @@ from referencing import Registry
 from referencing.jsonschema import DRAFT202012
 
 from scraper.pack.canonical import PackError, canonical, load
+from scraper.pack.fx_rates import read_table
 from scraper.pack.manifest import FORMATS, HEADERS_MAGIC, PARTS, check_sizes, part_format
 from scraper.publish.validate import catalog_schema, crossref_problems
 
 # The parts a generator writes: their bytes are canonical JSON. The other JSON parts
 # are shipped as committed.
-CANONICAL_PARTS = frozenset({"bank_senders", "catalog", "templates"})
+CANONICAL_PARTS = frozenset({"bank_senders", "catalog", "fx_rates", "templates"})
 # The phone holds these catalog numbers in 32 bits.
 INT32_KEYS = frozenset({"page", "points", "quota"})
 # Above the packed key of twelve Z, the longest header.
@@ -163,6 +164,14 @@ def _mcc(doc: dict[str, Any]) -> list[str]:
     return problems
 
 
+def _fx_rates(doc: dict[str, Any]) -> list[str]:
+    try:
+        read_table(doc)
+    except PackError as exc:
+        return [str(exc)]
+    return []
+
+
 def _scrub_rules(doc: dict[str, Any]) -> list[str]:
     problems = []
     ids = [r["id"] for r in doc["rules"]]
@@ -225,6 +234,7 @@ def pack_key(key: str) -> int:
 _RULES = {
     "bank_senders": _bank_senders,
     "catalog": _catalog,
+    "fx_rates": _fx_rates,
     "mcc": _mcc,
     "scrub_rules": _scrub_rules,
     "templates": _templates,
@@ -276,7 +286,7 @@ def _cross_problems(docs: Mapping[str, Any]) -> list[str]:
 
 
 def check_pack(parts: Mapping[str, bytes]) -> None:
-    """Every part and the rules across them. `parts` maps the seven names to their
+    """Every part and the rules across them. `parts` maps every name to its
     bytes. Raises PackError."""
     check_sizes(parts)
     docs = {name: check_part(name, parts[name]) for name in sorted(parts)}

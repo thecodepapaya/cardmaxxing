@@ -1,12 +1,24 @@
 package dev.thecodepapaya.cardmaxxing
 
 import android.app.Application
+import dev.thecodepapaya.cardmaxxing.core.model.EventId
+import dev.thecodepapaya.cardmaxxing.core.model.EventSource
+import dev.thecodepapaya.cardmaxxing.core.model.ForeignAmount
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
+import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
+import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
+import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderStanding
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderVerdict
 import dev.thecodepapaya.cardmaxxing.data.TestDatabase
 import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
+import dev.thecodepapaya.cardmaxxing.pack.PackPart
 import dev.thecodepapaya.cardmaxxing.pack.TestPacks
+import dev.thecodepapaya.cardmaxxing.sms.card
 import dev.thecodepapaya.cardmaxxing.sms.spendTemplate
+import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -77,5 +89,28 @@ class AppContainerTest {
         sms.senders.refresh()
         assertEquals(SenderVerdict.Known("NWBALT", SenderStanding.BANK_LIST, "nwb"), sms.senders.filter.classify("AD-NWBALT-S"))
         assertEquals(SenderVerdict.Unknown("TDWTRB", 'S'), sms.senders.filter.classify("AD-TDWTRB-S"))
+    }
+
+    @Test
+    fun `a pack with new exchange rates estimates the payments that have none`() = runBlocking {
+        // As after an earlier start: everything this pack sets off is done.
+        container.data.syncState.setPackApplied(PackPart.entries.associate { it.id to packs.pack.sha256(it) })
+        container.warmUp()
+        val events = container.data.events
+        val card = card("4821")
+        container.data.instruments.insert(card)
+        val abroad = Spend(
+            EventId("sms:raw-1:0"), card.id, Instant.parse("2026-12-24T06:30:00Z"), EventSource.Sms(RawSmsId("raw-1"), ParserVersion(9, 1)),
+            Paise.ZERO, Rail.CARD, "STREAMBOX.COM", "streambox.com", "entertainment", null, null, foreign = ForeignAmount(2_500, "USD"), international = true,
+        )
+        events.replaceForRawSms(RawSmsId("raw-1"), listOf(abroad))
+        suspend fun value() = (events.getAll().single() as Spend).let { it.amount to it.foreign!!.rupees }
+        container.warmUp()
+        assertEquals("the same pack sets nothing off", Paise.ZERO to null, value())
+
+        val rates = """{"currencies":["USD"],"days":[{"date":"2026-12-24","rates":[84000000]}],"format":1,"source":"ecb"}"""
+        packs.switchTo(TestPacks.pack(4, TestPacks.parts(templates = listOf(template), parts = mapOf(PackPart.FX_RATES to rates.toByteArray()))))
+        container.warmUp()
+        assertEquals("with the default fee", Paise(217_350) to RupeeSource.ESTIMATED, value())
     }
 }

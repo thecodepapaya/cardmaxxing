@@ -162,10 +162,10 @@ class SpendViewModelTest {
     }
 
     @Test fun aTypedRupeeAmountCountsAndCanBeTakenBack() = runTest(dispatcher) {
-        source = FakeUiSource().apply { events.value = events.value + SpendFakeData.abroad }
+        source = FakeUiSource().apply { events.value = events.value + SpendFakeData.abroad + SpendFakeData.estimated }
         val vm = SpendViewModel(UiEnv(source, Clock.fixed(FakeData.NOW, ZoneOffset.UTC)), saved = SavedStateHandle())
         collect(vm.state)
-        fun row(id: String) = vm.state.value.transactions.first { it.id == SpendFakeData.abroad.first { e -> id in e.id.value }.id.value }
+        fun row(id: String) = vm.state.value.transactions.first { it.id == source.events.value.first { e -> id in e.id.value }.id.value }
         val before = vm.state.value.total
 
         vm.setRupees(row("f01"), Paise(210_000))
@@ -176,6 +176,13 @@ class SpendViewModelTest {
         vm.setRupees(row("f01"), null)
         assertEquals(before, vm.state.value.total)
         assertTrue(vm.state.value.message!!.startsWith("Removed."))
+
+        // With an estimate behind it, that is what counts again.
+        vm.setRupees(row("f05"), Paise(250_000))
+        assertEquals("₹2,500", row("f05").amount)
+        vm.setRupees(row("f05"), null)
+        assertEquals("≈ ₹2,404", row("f05").amount)
+        assertTrue(vm.state.value.message!!.endsWith("counts as our estimate again"))
 
         // The bank stated this one: nothing to type.
         val calls = source.actions.size

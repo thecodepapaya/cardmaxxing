@@ -67,7 +67,7 @@ An issuer may have no product at all (P37). Its citation is then its identity fa
 - `network` is required and must be cited or set by the owner on the review page. A card whose network is not known is not in the snapshot; there is no "unknown" value.
 - **One product per network (P45).** A card issued on several networks is one product for each, with the same `name` and `short_name` and its own `id`, `network` and rules. Two products of one issuer may therefore differ only by `id` and `network`; a reader shows the network next to the name when it offers them. Nothing in the data links them.
 - **`not_earned` (D107)**, optional: `{categories, mcc, citations}`, what the bank says the card as a whole earns nothing on. `categories` are spend category keys and `mcc` merchant category codes as on a rule (section 3); both are always there, ascending, and at least one has an item. It has its own citations, because many banks list this in a document that gives no rate. For display (4.2); it changes no figure. [data-pack.md](data-pack.md) section 9.
-- **Foreign spend is not a category.** A rule can say "international spends only" in its title and nowhere else, and a forex markup has no benefit type or field (decisions.md Q27). Target (P60): a rule's `spend_region` and a card's `forex_markup_bp`, [lounges-and-benefits.md](lounges-and-benefits.md) section 7.
+- **Foreign spend is not a category.** A rule can say "international spends only" in its title and nowhere else, and a forex markup has no benefit type or field (decisions.md Q27). Target (P60): a rule's `spend_region` and a card's `forex_markup_bp`, [lounges-and-benefits.md](lounges-and-benefits.md) section 7. The app already reads an optional `product.forex_markup_bp` (0 to 1000, without tax) for its estimate of a foreign payment, and takes 350 when it is absent (D113); nothing publishes it yet.
 
 ### Citation
 
@@ -295,7 +295,7 @@ A `spend` or `refund` event counts for a rule on an instrument when all of these
 4. Its category is not in `excluded_categories`. A null category is never excluded.
 5. If `eligible_categories` or `eligible_merchants` is non-empty: its category is in `eligible_categories` or its `merchant_key` is in `eligible_merchants`.
 
-Net eligible spend = sum of eligible spend amounts minus sum of eligible refund amounts, floored at 0. Payments, fees, EMI conversions and every other event type are never spend. Amounts are rupees: a spend or refund in another currency counts from the moment its rupee value is known (stated by the bank or typed by the user) and counts 0 until then, for gates and for earning (phone-data-model.md 8.8). No rate is ever applied.
+Net eligible spend = sum of eligible spend amounts minus sum of eligible refund amounts, floored at 0. Payments, fees, EMI conversions and every other event type are never spend. Amounts are rupees: a spend or refund in another currency counts with the rupee value the bank stated or the user typed, and until then with the phone's own estimate, for gates and for earning (D113; phone-data-model.md 8.8). It counts 0 only when there is no rate for its currency. The engine is handed rupees and applies no rate itself.
 
 ### 4.5 Gates
 

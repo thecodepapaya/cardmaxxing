@@ -89,6 +89,8 @@ class AppContainer(context: Context, val packs: CurrentPack = CurrentPack.shared
             categoryOverrides.load()
             if (changed(PackPart.CATALOG, PackPart.MERCHANT_RULES)) data.events.recategorise(merchants::recategorised)
             if (changed(PackPart.CATALOG, PackPart.BANK_SENDERS, PackPart.TEMPLATES)) sms?.directoryChanged()
+            // Payments in other currencies that waited for a rate get their estimate (phone-data-model.md 8.8).
+            if (changed(PackPart.FX_RATES)) sms?.derived?.refresh()
             if (changed(PackPart.TEMPLATES)) SmsWork.enqueueReparse(appContext, pack.templates.senders)
             data.syncState.setPackApplied(now)
         } catch (e: CancellationException) {

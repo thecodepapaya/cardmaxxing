@@ -20,6 +20,8 @@ DEFAULT_FETCH_HOST_DELAY_S = 5.0
 DEFAULT_FETCH_MAX_STORE_MB = 100
 # robots.txt rules are not enforced unless the owner turns this on (decisions.md D100).
 DEFAULT_FETCH_OBEY_ROBOTS = False
+# The last 90 days of the European Central Bank's reference rates (data-pack.md 15).
+DEFAULT_FX_RATES_URL = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml"
 DEFAULT_DATABASE_MAX_MB = 800
 DEFAULT_RUN_TIME_LIMIT_S = 3 * 60 * 60
 DEFAULT_DISCOVER_MAX_CALLS = 30
@@ -72,6 +74,7 @@ class Settings:
     pack_dir: Path = DEFAULT_PACK_DIR  # the committed parts of the data pack
     user_agent: str = DEFAULT_USER_AGENT
     log_level: str = "info"
+    fx_rates_url: str = DEFAULT_FX_RATES_URL  # asked once a night
     # Nightly budgets (section 2). Fetch reads the first four; the database size
     # limit holds for fetch and discover; the cost cap covers discover and extract
     # together; the time limit is the whole run's (scraper.core.deadline).
@@ -108,6 +111,7 @@ class Settings:
             f"snapshot_key_id={self.snapshot_key_id!r}, pack_dir={str(self.pack_dir)!r}, "
             f"user_agent={self.user_agent!r}, "
             f"log_level={self.log_level!r}, "
+            f"fx_rates_url={self.fx_rates_url!r}, "
             f"fetch_max_requests={self.fetch_max_requests}, "
             f"fetch_max_per_host={self.fetch_max_per_host}, "
             f"fetch_host_delay_s={self.fetch_host_delay_s}, "
@@ -256,6 +260,10 @@ def load_settings(env: Mapping[str, str] = os.environ, *, require_llm: bool = Tr
     if not re.match(r"^https?://", base_url):
         raise ConfigError("OPENROUTER_BASE_URL must start with http:// or https://")
 
+    fx_url = _get(env, "FX_RATES_URL") or DEFAULT_FX_RATES_URL
+    if not re.match(r"^https?://", fx_url):
+        raise ConfigError("FX_RATES_URL must start with http:// or https://")
+
     log_level = (_get(env, "LOG_LEVEL") or "info").lower()
     if log_level not in LOG_LEVELS:
         raise ConfigError(f"LOG_LEVEL must be one of {', '.join(LOG_LEVELS)}")
@@ -285,6 +293,7 @@ def load_settings(env: Mapping[str, str] = os.environ, *, require_llm: bool = Tr
         pack_dir=pack_dir(env),
         user_agent=_get(env, "SCRAPER_USER_AGENT") or DEFAULT_USER_AGENT,
         log_level=log_level,
+        fx_rates_url=fx_url,
         fetch_max_requests=_int(env, "FETCH_MAX_REQUESTS", DEFAULT_FETCH_MAX_REQUESTS),
         fetch_max_per_host=_int(env, "FETCH_MAX_PER_HOST", DEFAULT_FETCH_MAX_PER_HOST),
         fetch_host_delay_s=_float(env, "FETCH_HOST_DELAY_S", DEFAULT_FETCH_HOST_DELAY_S),

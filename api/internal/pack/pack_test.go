@@ -165,8 +165,8 @@ func TestGoldenPackIsServedByteForByte(t *testing.T) {
 	}
 	routes := []route{{manifestPath, `"` + strconv.FormatInt(manifest.Version, 10) + `"`, "no-cache", "application/json", golden}}
 	files, _ := filepath.Glob(filepath.Join(fixtures, "pack/parts/*"))
-	if len(files) != 7 || len(manifest.Parts) != 7 {
-		t.Fatalf("%d part files, %d manifest entries, want 7", len(files), len(manifest.Parts))
+	if len(files) != 8 || len(manifest.Parts) != 8 {
+		t.Fatalf("%d part files, %d manifest entries, want 8", len(files), len(manifest.Parts))
 	}
 	for _, p := range manifest.Parts {
 		ext, contentType := ".json", "application/json"

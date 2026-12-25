@@ -25,6 +25,7 @@ import androidx.room3.RoomDatabase
         CategoryOverrideEntity::class,
         LearnedSenderEntity::class,
         RupeeAmountEntity::class,
+        RupeeEstimateEntity::class,
     ],
     version = 5,
     exportSchema = false,
@@ -43,6 +44,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun categoryOverrideDao(): CategoryOverrideDao
     abstract fun learnedSenderDao(): LearnedSenderDao
     abstract fun rupeeAmountDao(): RupeeAmountDao
+    abstract fun rupeeEstimateDao(): RupeeEstimateDao
 
     companion object {
         const val FILE_NAME = "cardmaxxing.db"

@@ -4,6 +4,8 @@ package dev.thecodepapaya.cardmaxxing.core.model
 
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.InstantIso
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.LocalDateIso
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.serialization.EncodeDefault
@@ -71,6 +73,45 @@ enum class RupeeSource {
     @SerialName("posted") POSTED,
     /** The user typed it. */
     @SerialName("user") USER,
+    /** Nobody has said: the phone's own [RupeeEstimate]. */
+    @SerialName("estimated") ESTIMATED,
+}
+
+/**
+ * How the phone estimated the rupees of a [ForeignAmount]: everything the figure follows from, so it can be explained and
+ * is the same whenever it is worked out again (8.8). Made once and kept; a later rate or fee does not change it.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+data class RupeeEstimate(
+    /** Millionths of a rupee for one unit of the currency. */
+    @SerialName("rate_micros") val rateMicros: Long,
+    /** The day the rate is of: the payment's, or the last one before it that has a rate. */
+    @SerialName("rate_on") val rateOn: LocalDate,
+    /** The foreign currency fee that was added, in basis points, without tax. */
+    @SerialName("markup_bp") val markupBp: Int,
+    /** The catalog states no fee for the card, so [markupBp] is [DEFAULT_MARKUP_BP]. */
+    @SerialName("markup_assumed") @EncodeDefault(EncodeDefault.Mode.NEVER) val markupAssumed: Boolean = false,
+    /** The bank reported the fee in a message of its own, so it is not in the rupees. Never stored: ForeignSettlement works it out. */
+    @SerialName("fee_apart") @EncodeDefault(EncodeDefault.Mode.NEVER) val feeApart: Boolean = false,
+) {
+    init {
+        require(rateMicros > 0) { "a rate is above zero" }
+        require(markupBp >= 0) { "a markup is not negative" }
+    }
+
+    /** [hundredths] of the currency in paise, half up. */
+    fun rupeesFor(hundredths: Long): Paise {
+        val exact = BigDecimal(hundredths) * BigDecimal(rateMicros) * BigDecimal(WHOLE_BP + if (feeApart) 0 else markupBp)
+        return Paise(exact.divide(PER_UNIT, 0, RoundingMode.HALF_UP).longValueExact())
+    }
+
+    companion object {
+        /** The fee taken for a card whose own is not known: 3.5%, the owner's choice (D113). A fee the catalog states always wins. */
+        const val DEFAULT_MARKUP_BP = 350
+        private const val WHOLE_BP = 10_000
+        private val PER_UNIT = BigDecimal(1_000_000L * WHOLE_BP)
+    }
 }
 
 /**
@@ -84,11 +125,19 @@ data class ForeignAmount(
     @SerialName("amount") val hundredths: Long,
     val currency: String,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val rupees: RupeeSource? = null,
+    /** Kept beside a value the user typed too: it counts again when that is removed. Null when no rate was known. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val estimate: RupeeEstimate? = null,
 ) {
     init {
         require(currency.length == 3 && currency.all { it in 'A'..'Z' } && currency != "INR") { "foreign currency expected" }
         require(hundredths >= 0) { "amount must not be negative" }
     }
+
+    /** The bank has said what this is in rupees: in the same message or in a later one. */
+    val fromBank: Boolean get() = rupees == RupeeSource.STATED || rupees == RupeeSource.POSTED
+
+    /** The figure alone, for comparing two copies of one payment. */
+    val figure: Pair<Long, String> get() = hundredths to currency
 }
 
 /** Event types; values identical to template-format.md section 3. */
@@ -144,8 +193,14 @@ sealed interface MoneyEvent : Event {
     val foreign: ForeignAmount?
 }
 
-/** In another currency and no rupee value known: in no rupee total, shown apart (8.8). */
+/** In another currency and no rupee value, not even an estimate: in no rupee total, shown apart (8.8). */
 val Event.isUnconverted: Boolean get() = (this as? MoneyEvent)?.foreign?.let { it.rupees == null } == true
+
+/** In another currency, and [MoneyEvent.amount] is the phone's own estimate (8.8). */
+val Event.isEstimated: Boolean get() = (this as? MoneyEvent)?.foreign?.rupees == RupeeSource.ESTIMATED
+
+/** In another currency, and the bank has not said the rupees: an estimate, a typed value or nothing stands in for them (8.8). */
+val Event.awaitsPosting: Boolean get() = (this as? MoneyEvent)?.foreign?.fromBank == false
 
 /** This event with [amount] as the rupee value of its foreign amount; unchanged when it has none. */
 fun MoneyEvent.withRupees(amount: Paise, from: RupeeSource): MoneyEvent {
@@ -156,6 +211,18 @@ fun MoneyEvent.withRupees(amount: Paise, from: RupeeSource): MoneyEvent {
         is PaymentReceived -> copy(amount = amount, foreign = known)
         is FeeCharged -> copy(amount = amount, foreign = known)
     }
+}
+
+/** This event with [estimate] as the rupee value of its foreign amount; unchanged when it has none. */
+fun MoneyEvent.estimated(estimate: RupeeEstimate): MoneyEvent {
+    val known = foreign?.copy(estimate = estimate) ?: return this
+    val open = when (this) {
+        is Spend -> copy(foreign = known)
+        is Refund -> copy(foreign = known)
+        is PaymentReceived -> copy(foreign = known)
+        is FeeCharged -> copy(foreign = known)
+    }
+    return open.withRupees(estimate.rupeesFor(known.hundredths), RupeeSource.ESTIMATED)
 }
 
 /** Money out of the instrument for a purchase or transfer. */

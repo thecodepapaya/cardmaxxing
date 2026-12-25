@@ -129,16 +129,28 @@ class SpendScreenshotTest : ScreenshotTest() {
         ) { SpendScreen(state) }
     }
 
-    /** Payments abroad: two not in rupees yet, one the user gave the rupees of, one the bank did. */
+    private val abroad = SpendFakeData.events + SpendFakeData.estimated + SpendFakeData.abroad.drop(2)
+
+    /** Payments abroad: two and a refund estimated, one with no rate, one the user gave the rupees of, one the bank did. */
     @Config(qualifiers = "w360dp-h2400dp-xhdpi")
     @Test fun otherCurrencies() = captureVariants("spend_other_currencies", heightDp = 2400) {
-        SpendScreen(build(events = SpendFakeData.events + SpendFakeData.abroad))
+        SpendScreen(build(events = abroad))
     }
 
-    private fun abroadRow(id: String) = build(events = SpendFakeData.events + SpendFakeData.abroad).let { s -> s.transactions.first { id in it.id } to s.categoryChoices }
+    private fun abroadRow(id: String) = build(events = abroad).let { s -> s.transactions.first { id in it.id } to s.categoryChoices }
 
     @Test fun rupeesSheet() = captureVariants("spend_sheet_rupees", heightDp = 720) {
-        val (row, choices) = abroadRow("f01")
+        val (row, choices) = abroadRow("f08")
+        SheetPreview { CategorySheet(row, choices) {} }
+    }
+
+    @Test fun rupeesSheetEstimated() = captureVariants("spend_sheet_rupees_estimated", heightDp = 720) {
+        val (row, choices) = abroadRow("f05")
+        SheetPreview { CategorySheet(row, choices) {} }
+    }
+
+    @Test fun rupeesSheetEstimatedWithTheDefaultFee() = captureVariants("spend_sheet_rupees_default_fee", heightDp = 720) {
+        val (row, choices) = abroadRow("f06")
         SheetPreview { CategorySheet(row, choices) {} }
     }
 

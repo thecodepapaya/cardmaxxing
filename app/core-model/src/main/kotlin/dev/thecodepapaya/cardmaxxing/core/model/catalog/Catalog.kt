@@ -112,6 +112,8 @@ data class Product(
     val status: ProductStatus,
     val aliases: List<String>,
     val citations: List<Citation>,
+    /** What the card adds to a payment in another currency, in basis points without tax; null when no document states it. */
+    @SerialName("forex_markup_bp") @EncodeDefault(EncodeDefault.Mode.NEVER) val forexMarkupBp: Int? = null,
 )
 
 /** [mcc] holds codes and ranges as on [BenefitRule.mccInclude]. At least one of the two lists has an item. */

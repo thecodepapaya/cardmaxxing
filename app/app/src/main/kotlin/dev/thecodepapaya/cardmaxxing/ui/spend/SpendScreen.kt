@@ -709,7 +709,7 @@ internal fun CategorySheet(txn: SpendTxn, choices: List<CategoryChoice>, onRupee
         supporting = about.takeIf { txn.rupees == null },
         header = {
             CategorySheetHeader(txn)
-            txn.rupees?.let { RupeeAmountEntry(txn.id, it, txn.note, onRupees) }
+            txn.rupees?.let { RupeeAmountEntry(txn.id, it, onRupees) }
         },
     ) {
         if (!txn.canRecategorise) return@PickerSheetContent
@@ -740,15 +740,20 @@ internal fun CategorySheet(txn: SpendTxn, choices: List<CategoryChoice>, onRupee
 
 /**
  * "Amount in rupees" (ui-design.md "Other currencies"): the rupee value of a payment in another currency, typed by the
- * user, who has the bill. A value typed before starts in the field, marked "Set by you for USD 25.00", and can be removed.
+ * user, who has the bill. What the phone's estimate was worked out from stands above it. A value typed before starts in the
+ * field, marked "Set by you for USD 25.00", and can be removed.
  */
 @Composable
-private fun RupeeAmountEntry(id: String, entry: RupeeEntry, foreign: String, onRupees: (Paise?) -> Unit) {
+private fun RupeeAmountEntry(id: String, entry: RupeeEntry, onRupees: (Paise?) -> Unit) {
     var typed by rememberSaveable(id) { mutableStateOf(entry.value) }
     val amount = RupeeInput.paise(typed)
     val changed = amount != null && typed != entry.value
     val save = { if (changed) onRupees(amount) }
+    val counts = if (entry.basis == null) "It then counts in your\u00A0totals." else "It then counts instead of our\u00A0estimate."
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        if (entry.basis != null && entry.value.isEmpty()) {
+            Text(entry.basis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         OutlinedTextField(
             value = typed,
             onValueChange = { typed = RupeeInput.clean(it) },
@@ -756,7 +761,7 @@ private fun RupeeAmountEntry(id: String, entry: RupeeEntry, foreign: String, onR
             label = { Text("Amount in rupees") },
             prefix = { Text("₹") },
             supportingText = {
-                Text(if (entry.value.isNotEmpty() && !changed) "Set by you for $foreign" else "Type it from your card bill. It then counts in your\u00A0totals.")
+                Text(if (entry.value.isNotEmpty() && !changed) "Set by you for ${entry.foreign}" else "Type it from your card bill. $counts")
             },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { save() }),

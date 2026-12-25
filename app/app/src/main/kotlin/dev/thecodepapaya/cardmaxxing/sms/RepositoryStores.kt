@@ -1,7 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
 import androidx.room3.withWriteTransaction
-import dev.thecodepapaya.cardmaxxing.data.DataModule
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceAnchor
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
@@ -9,9 +8,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
-import dev.thecodepapaya.cardmaxxing.data.repository.RekeyResult
+import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
@@ -19,11 +16,15 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsStore
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.TemplateRepository
 import dev.thecodepapaya.cardmaxxing.core.ports.StoredTemplate
+import dev.thecodepapaya.cardmaxxing.data.DataModule
+import dev.thecodepapaya.cardmaxxing.data.repository.RekeyResult
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -167,6 +168,8 @@ class RepositoryDerivedStore(private val data: DataModule) : DerivedStore {
 
     override suspend fun arrivals(ids: List<RawSmsId>): Map<RawSmsId, Arrival> =
         data.rawSms.arrivals(ids).mapValues { (_, from) -> Arrival(from.first, from.second) }
+
+    override suspend fun keepEstimates(events: List<MoneyEvent>) = data.events.keepEstimates(events)
 
     override suspend fun markDuplicates(duplicateOf: Map<EventId, EventId>) {
         data.events.markDuplicates(duplicateOf)

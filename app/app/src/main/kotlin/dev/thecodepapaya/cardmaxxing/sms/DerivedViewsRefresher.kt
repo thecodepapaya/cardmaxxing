@@ -1,12 +1,14 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
 import dev.thecodepapaya.cardmaxxing.core.domain.CountedEvents
+import dev.thecodepapaya.cardmaxxing.core.domain.ForeignEstimator
 import dev.thecodepapaya.cardmaxxing.core.domain.OwnReports
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceAnchor
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
+import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.ports.BalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.ports.CrossSenderDeduplicator
@@ -29,6 +31,9 @@ interface DerivedStore {
     /** Sender key and arrival time of the stored messages [ids]; unknown ids are left out. The text is not read. */
     suspend fun arrivals(ids: List<RawSmsId>): Map<RawSmsId, Arrival> = emptyMap()
 
+    /** Keeps the estimated rupees [events] carry; [allEvents] gives them from then on. */
+    suspend fun keepEstimates(events: List<MoneyEvent>) = Unit
+
     /** Replaces the duplicate marks (removed id to kept id). */
     suspend fun markDuplicates(duplicateOf: Map<EventId, EventId>)
 
@@ -37,8 +42,9 @@ interface DerivedStore {
 }
 
 /**
- * After the ledger changes: which events count ([CountedEvents]: the card's own bank only, D35's UPI duplicates, then
- * the payments a second sender also reported), and the balance anchors (D46, D47). All are caches, recomputable from
+ * After the ledger changes: an estimate for each payment in another currency that has no rupee value and whose rate is
+ * known ([ForeignEstimator]; kept, not a cache), which events count ([CountedEvents]: the card's own bank only, D35's UPI duplicates, then
+ * the payments a second sender also reported), and the balance anchors (D46, D47). The last two are caches, recomputable from
  * events at any time, so this simply recomputes them in full. The screens apply the same steps to the same events
  * (RepositoryUiSource), so what is stored and what is shown agree. An event that is nobody's own report has no mark:
  * it is not a duplicate of anything.
@@ -51,6 +57,7 @@ class DerivedViewsRefresher(
     dedup: UpiDeduplicator,
     private val balances: BalanceTracker,
     crossSender: CrossSenderDeduplicator? = null,
+    private val estimator: ForeignEstimator? = null,
     private val listedSenders: suspend () -> Set<String> = { emptySet() },
 ) {
     private val mutex = Mutex()
@@ -58,7 +65,11 @@ class DerivedViewsRefresher(
 
     suspend fun refresh() = mutex.withLock {
         val instruments = store.instruments()
-        val events = store.allEvents()
+        val stored = store.allEvents()
+        val estimated = estimator?.estimate(stored, instruments).orEmpty()
+        if (estimated.isNotEmpty()) store.keepEstimates(estimated)
+        val byId = estimated.associateBy { it.id }
+        val events = stored.map { byId[it.id] ?: it }
         val result = counted.of(events, instruments, origins(events))
         store.markDuplicates(result.duplicateOf)
         // Readings carried by removed duplicates still count for balances (phone-data-model.md 8.2).

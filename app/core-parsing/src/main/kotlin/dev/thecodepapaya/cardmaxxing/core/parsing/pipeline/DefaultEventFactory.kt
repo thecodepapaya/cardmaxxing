@@ -46,7 +46,7 @@ import java.time.ZonedDateTime
  * - Merchant key and spend category come from [merchants] (core-merchant's categoriser in the app), so spend
  *   aggregation and benefit exclusions all see the same category.
  * - The currency of an amount is read from the message at that amount, for every parser ([StatedMoney.amount], 8.8): an event's
- *   `amount` is rupees or zero, and an amount in another currency is in `foreign`. No rate is ever applied.
+ *   `amount` is rupees or zero, and an amount in another currency is in `foreign`. No rate is applied here.
  * - Balances and dues that stand only in another currency are left out; an EMI in one yields no event.
  * - `voucher_code` is never copied out of the SMS.
  *

@@ -609,6 +609,7 @@ def run_scraper(ctx: Ctx, label: str, want_exit: int = 0, command: str = "run", 
         LOG_LEVEL="debug",
         # One local document server: no need to wait between two requests to it.
         FETCH_HOST_DELAY_S="0",
+        FX_RATES_URL=f"{ctx.docs_base}/fx-rates.xml",
         **more_env,
     )
     log_path = ctx.stack.tmp / f"scraper-{label}.log"
@@ -810,7 +811,8 @@ def phase_nightly(ctx: Ctx) -> None:
         check(ctx.run1["run"]["status"] == "succeeded",
               f"pipeline_runs status {ctx.run1['run']['status']} ({ctx.run1['run']['error']})")
         if hits_before is not None:
-            hits = _DocsHandler.hits[hits_before:]
+            # The night's rates are asked for once in every run; they are no document.
+            hits = [path for path in _DocsHandler.hits[hits_before:] if path != "/fx-rates.xml"]
             check(not hits, f"documents left by the partial run were fetched again: {hits}")
     r.run("N1", "scraper nightly run #1 extracts the leftover documents without fetching them "
           "again, and succeeds against the fake model", run1, needs=["I3", "I7"])
@@ -1155,11 +1157,18 @@ def phase_api(ctx: Ctx) -> None:
             check(ctx.run1["parts"][name] == file.read_bytes(), f"{name} is not {file.name} of data/pack")
         mcc = json.loads(ctx.run1["parts"]["mcc"])
         check(len(mcc["codes"]) > 100 and "education" in mcc["core"], "the merchant code table is a stub")
-    r.run("A5", "the five committed parts are the files of data/pack, byte for byte, the merchant code "
-          "table included", committed_parts, needs=["A3"])
+        rates = json.loads(ctx.run1["parts"]["fx_rates"])
+        file = json.loads((PACK_DIR / "fx_rates.json").read_bytes())
+        day = {d["date"]: dict(zip(rates["currencies"], d["rates"], strict=True)) for d in rates["days"]}
+        got = day.get(make_docs.FX_RATES_DAY, {})
+        check((got.get("USD"), got.get("EUR"), got.get("AED")) == (80_000_000, 100_000_000, 21_783_526),
+              f"tonight's rates: {got}")
+        check(len(day) == len(file["days"]) + 1, f"{len(day)} days, the committed table has {len(file['days'])}")
+    r.run("A5", "the committed parts are the files of data/pack, byte for byte, the merchant code table "
+          "included; fx_rates is its file and the rates fetched tonight", committed_parts, needs=["A3"])
 
     def part_shapes() -> None:
-        for name in ("bank_senders", "mcc", "merchant_rules", "templates"):
+        for name in ("bank_senders", "fx_rates", "mcc", "merchant_rules", "templates"):
             s.part(name, json.loads(ctx.run1["parts"][name]))
     r.run("A6", "the JSON parts match their schemas", part_shapes, needs=["A3"])
 

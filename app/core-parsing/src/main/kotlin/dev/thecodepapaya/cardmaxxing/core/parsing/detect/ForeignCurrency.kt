@@ -2,7 +2,7 @@ package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 
 /**
  * Currencies other than the rupee and how their figures are written (phone-data-model.md 8.8). A fixed list of codes
- * and symbols; no exchange rate is known here or anywhere else on the phone. Text is after [Lexicon.fold].
+ * and symbols; no exchange rate is known here. Text is after [Lexicon.fold].
  */
 object ForeignCurrency {
     /** ISO 4217 codes that are read as one next to a number. */

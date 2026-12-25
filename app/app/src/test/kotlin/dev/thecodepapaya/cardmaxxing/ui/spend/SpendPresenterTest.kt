@@ -279,6 +279,25 @@ class SpendPresenterTest {
         assertEquals("stated by the bank: stands", listOf("₹1,065.20", "GBP 9.99", null), row("f04"))
     }
 
+    @Test fun anEstimateCountsAndSaysThatItIsOne() {
+        val before = abroad(SpendFakeData.events)
+        val s = abroad(SpendFakeData.events + SpendFakeData.estimated)
+        fun paise(total: String) = total.filter { it.isDigit() || it == '.' }.toBigDecimal().movePointRight(2).longValueExact()
+        assertEquals(240_364L + 149_100L - 172_075L, paise(s.total) - paise(before.total))
+        assertEquals("Includes about ₹2,174 we estimated\n+ KWD 12.00 not in rupees yet", s.heroNote!!.replace('\u00A0', ' '))
+        val rows = s.transactions.associateBy { it.id.substringAfter(':').substringBefore(':') }
+        fun row(id: String) = rows.getValue(id).let { listOf(it.amount, it.note, it.rupees!!.value).map { t -> t.replace('\u00A0', ' ') } }
+        assertEquals(listOf("≈ ₹2,404", "USD 25.00", ""), row("f05"))
+        assertEquals("a refund", listOf("≈ +₹1,721", "JPY 3,000", ""), row("f07"))
+        assertEquals("no rate", listOf("KWD 12.00", "Not in rupees yet", ""), row("f08"))
+        assertEquals(listOf("+₹230"), abroad(SpendFakeData.estimated.slice(1..2)).days.map { it.total.removePrefix("≈ ") })
+        fun basis(id: String) = rows.getValue(id).rupees!!.basis?.replace('\u00A0', ' ')
+        assertEquals("USD 25.00 at the European Central Bank's rate for 22 Dec (USD 1 was ₹92.89), plus your card's 3.5% foreign currency fee.", basis("f05"))
+        assertTrue(basis("f06")!!.endsWith("for 18 Dec (EUR 1 was ₹99.35), plus 3.5% because we don't know your card's foreign currency fee."))
+        assertTrue(basis("f07")!!.endsWith("(JPY 100 was ₹57.36). Your card adds no foreign currency fee."))
+        assertEquals(null, basis("f08"))
+    }
+
     @Test fun aDayWithNothingInRupeesHasNoTotal() {
         assertEquals(listOf(""), abroad(SpendFakeData.abroad.take(1)).days.map { it.total })
     }

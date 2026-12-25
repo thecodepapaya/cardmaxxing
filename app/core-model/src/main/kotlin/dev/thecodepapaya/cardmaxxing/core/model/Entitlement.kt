@@ -9,6 +9,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.InstantIso
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.LocalDateIso
 import java.time.LocalDate
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
@@ -43,6 +45,7 @@ data class BenefitPeriod(
     val end: LocalDate,
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class GateProgress(
     @SerialName("threshold_paise") val thresholdPaise: Paise,
@@ -51,6 +54,8 @@ data class GateProgress(
     @SerialName("eligible_spend_paise") val eligibleSpendPaise: Paise,
     @SerialName("remaining_paise") val remainingPaise: Paise,
     val met: Boolean,
+    /** The part of [eligibleSpendPaise] the phone estimated from other currencies (8.8): it can still change. */
+    @SerialName("estimated_paise") @EncodeDefault(EncodeDefault.Mode.NEVER) val estimatedPaise: Paise = Paise.ZERO,
 )
 
 @Serializable

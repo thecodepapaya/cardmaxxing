@@ -2,16 +2,16 @@ package dev.thecodepapaya.cardmaxxing.sms
 
 import android.content.Context
 import android.util.Log
-import dev.thecodepapaya.cardmaxxing.data.DataModule
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultCrossSenderDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultUpiDeduplicator
+import dev.thecodepapaya.cardmaxxing.core.domain.ForeignEstimator
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.StructuralAdmissionGate
-import dev.thecodepapaya.cardmaxxing.core.parsing.structural.RuleStructuralExtractor
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultParsePipeline
+import dev.thecodepapaya.cardmaxxing.core.parsing.structural.RuleStructuralExtractor
 import dev.thecodepapaya.cardmaxxing.core.ports.EventDetector
 import dev.thecodepapaya.cardmaxxing.core.ports.EventFactory
 import dev.thecodepapaya.cardmaxxing.core.ports.ExtractionGuard
@@ -21,6 +21,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.Scrubber
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackend
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateEngine
 import dev.thecodepapaya.cardmaxxing.core.ports.UploadConsent
+import dev.thecodepapaya.cardmaxxing.data.DataModule
 import dev.thecodepapaya.cardmaxxing.pack.Pack
 import java.time.Clock
 import kotlin.coroutines.cancellation.CancellationException
@@ -47,7 +48,7 @@ class SmsModule(
     consent: UploadConsent,
     backend: TemplateBackend,
     factory: EventFactory,
-    /** The active data pack: senders, header classes and scrub rules. */
+    /** The active data pack: senders, header classes, scrub rules, exchange rates and the cards' foreign currency fees. */
     pack: () -> Pack,
     clock: Clock = Clock.systemUTC(),
     /**
@@ -126,6 +127,7 @@ class SmsModule(
         DefaultUpiDeduplicator(),
         DefaultBalanceTracker(),
         crossSender = DefaultCrossSenderDeduplicator(),
+        estimator = ForeignEstimator({ pack().fxRates }, { pack().catalog.products.mapNotNull { p -> p.forexMarkupBp?.let { p.id to it } }.toMap() }),
         listedSenders = { data.syncState.listedSenders() },
     )
 

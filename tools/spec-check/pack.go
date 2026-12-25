@@ -47,10 +47,11 @@ type packPart struct {
 	canonical bool // written by a generator, so its bytes are canonical JSON
 }
 
-// The seven parts, ascending by name.
+// The parts, ascending by name.
 var packPartList = []packPart{
 	{"bank_senders", "bank_senders.json", "format", 64 << 10, true},
 	{"catalog", "catalog.json", "schema_version", 8 << 20, true},
+	{"fx_rates", "fx_rates.json", "format", 256 << 10, true},
 	{"mcc", "mcc.json", "format", 128 << 10, false},
 	{"merchant_rules", "merchant_rules.json", "format", 256 << 10, false},
 	{"scrub_rules", "scrub_rules.json", "format_version", 64 << 10, false},
@@ -126,7 +127,7 @@ func loadPackSchemas(root string) (*packSchemas, error) {
 			"scrub_rules": compile(ids[scrubSchemaPath]),
 		},
 	}
-	for _, name := range []string{"bank_senders", "mcc", "merchant_rules", "templates"} {
+	for _, name := range []string{"bank_senders", "fx_rates", "mcc", "merchant_rules", "templates"} {
 		out.part[name] = compile(m + "#/$defs/" + name)
 	}
 	return out, firstErr
@@ -375,7 +376,7 @@ func partFormat(p packPart, raw []byte) (int, error) {
 	return n, nil
 }
 
-// checkPackParts reads the seven parts of dir, checks each against its size limit, schema
+// checkPackParts reads the parts of dir, checks each against its size limit, schema
 // and rules, checks the rules across parts, and returns their manifest entries (nil when a
 // part could not be read).
 func checkPackParts(rep *Report, root, dir string, schemas *packSchemas) []packEntry {
@@ -477,6 +478,13 @@ func checkPackRules(rep *Report, dir string, raws map[string][]byte) {
 		}
 	}
 
+	var fx fxTable
+	if json.Unmarshal(raws["fx_rates"], &fx) == nil {
+		for _, problem := range fxProblems(fx) {
+			rep.Fail("pack", dir+"/fx_rates.json", "%s", problem)
+		}
+	}
+
 	var templates struct {
 		Active []struct {
 			ID string `json:"id"`
@@ -564,6 +572,36 @@ func checkPackRules(rep *Report, dir string, raws map[string][]byte) {
 			}
 		}
 	}
+}
+
+// fxTable is the part fx_rates (data-pack.md section 15).
+type fxTable struct {
+	Currencies []string `json:"currencies"`
+	Days       []struct {
+		Date  string   `json:"date"`
+		Rates []*int64 `json:"rates"`
+	} `json:"days"`
+}
+
+func fxProblems(t fxTable) []string {
+	var out []string
+	if !slices.IsSorted(t.Currencies) {
+		out = append(out, "currencies are not ascending")
+	}
+	last := ""
+	for _, d := range t.Days {
+		if _, err := time.Parse(time.DateOnly, d.Date); err != nil {
+			out = append(out, fmt.Sprintf("%q is not a day", d.Date))
+		}
+		if d.Date <= last {
+			out = append(out, "days are not ascending and unique at "+d.Date)
+		}
+		if len(d.Rates) != len(t.Currencies) {
+			out = append(out, fmt.Sprintf("%s has %d rates for %d currencies", d.Date, len(d.Rates), len(t.Currencies)))
+		}
+		last = d.Date
+	}
+	return out
 }
 
 // CheckPack covers the golden fixture pack and the bundle.

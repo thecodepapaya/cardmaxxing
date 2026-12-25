@@ -8,10 +8,11 @@ Last updated: 2026-12-25
 cd scraper
 uv run scraper pack-bundle            # rewrite pack/manifest.json after any change below
 uv run scraper pack-bundle --check    # fail on a stale manifest or a part that breaks its rules
-uv run scraper pack-refresh --api URL --keys 'keyId=base64'   # catalog and templates from the live pack
+uv run scraper pack-refresh --api URL --keys 'keyId=base64'   # catalog, rates and templates from the live pack
+uv run scraper fx-rates               # newer exchange rates from the ECB; then pack-bundle
 ```
 
-Neither command needs a database or a signing key. `tools/spec-check` checks the same things without Python, and the signed fixture pack of `docs/specs/fixtures/pack/`.
+None of these needs a database or a signing key. `tools/spec-check` checks the same things without Python, and the signed fixture pack of `docs/specs/fixtures/pack/`.
 
 ## Files
 
@@ -22,6 +23,7 @@ Neither command needs a database or a signing key. `tools/spec-check` checks the
 | `pack/sender_headers.bin` | the same | the same |
 | `pack/catalog.json` | production, canonical | `pack-refresh` |
 | `pack/templates.json` | production, canonical | `pack-refresh` |
+| `pack/fx_rates.json` | the European Central Bank's reference rates, crossed to the rupee | `scraper fx-rates`, or `pack-refresh` |
 | `pack/mcc.json` | edited by hand: one entry a line, `codes` by `code`, `ranges` by `from`, no overlap | Edit, then `pack-bundle` |
 | `pack/merchant_rules.json` | edited by hand | Edit, then `pack-bundle` |
 | `pack/scrub_rules.json` | edited by hand | Edit, then `pack-bundle`; fixtures and the API's copy change with it ([scrub-check.md](../docs/specs/scrub-check.md)) |
@@ -37,6 +39,10 @@ Made by hand on 2026-12-25 (data-pack.md 12), before production served a pack:
 - `templates.json`: `GET /v1/templates?since_version=0` (also removed; dataset version 130): the 115 active templates, none withdrawn, sorted by id, without `description` and `scrubbed_sample`. Every one is a hand-written template of `db/seeds/` with the same pattern; none was written from a user's message.
 
 Until `production-pack.json` exists, nothing proves these two came from production, the manifest is version 1 of 2026-01-01, and a release build fails. Once production serves a pack (`GET /v1/pack/manifest` is no longer 404): `make pack-refresh KEYS='keyId=base64'`, read the diff (git keeps it for good, so look for a name or number in a new template's pattern), commit.
+
+## Exchange rates (`pack/fx_rates.json`)
+
+Source: European Central Bank, euro foreign exchange reference rates. Changed by us: crossed to the rupee, rounded to a millionth, and ten currencies with an official fixed rate added. First made on 2026-12-25 with `scraper fx-rates --history`: 281 days, 2025-11-19 to 2026-12-24. Terms, currencies and format: [data-pack.md](../docs/specs/data-pack.md) section 15.
 
 ## Merchant category codes (`pack/mcc.json`)
 

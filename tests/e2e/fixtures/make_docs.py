@@ -246,6 +246,16 @@ may request it. A request for it is a failure of the fetch stage.</p>
 """
 
 
+# Exchange rates in the European Central Bank's form (data-pack.md section 15), invented,
+# of a Sunday, a day the bank never quotes: only this file can have put it in a pack.
+FX_RATES_DAY = "2026-12-20"
+FX_RATES_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
+<gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01" xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref">
+<Cube><Cube time="{FX_RATES_DAY}"><Cube currency="USD" rate="1.25"/><Cube currency="INR" rate="100"/></Cube></Cube>
+</gesmes:Envelope>
+"""
+
+
 def _pdf_escape(s: str) -> str:
     return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
@@ -301,6 +311,7 @@ def build_all() -> dict[str, bytes]:
         "northwind-breeze.html": NORTHWIND_BREEZE_HTML.encode("utf-8"),
         "private/northwind-offers.html": NORTHWIND_PRIVATE_HTML.encode("utf-8"),
         "robots.txt": ROBOTS_TXT.encode("utf-8"),
+        "fx-rates.xml": FX_RATES_XML.encode("utf-8"),
         **MEADOWLARK_PAGES,
     }
 

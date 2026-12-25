@@ -10,11 +10,14 @@ import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
+import dev.thecodepapaya.cardmaxxing.core.model.RupeeEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendCategory
+import dev.thecodepapaya.cardmaxxing.core.model.estimated
 import java.time.Instant
+import java.time.LocalDate
 
 /**
  * A busier month for the Spend screen's previews and screenshots: [FakeData] plus about twenty more synthetic spends
@@ -73,6 +76,17 @@ object SpendFakeData {
         spend("f02", FakeData.AURORA, "2026-12-20T10:05:00Z", 0, 0, Rail.CARD, "CAFE LUMEN", "dining").copy(foreign = ForeignAmount(1_450, "EUR"), international = true),
         spend("f03", FakeData.HARBOR, "2026-12-20T09:05:00Z", 2_104, 55, Rail.CARD, "PIXEL CLOUD", "online_shopping").copy(foreign = ForeignAmount(2_500, "USD", RupeeSource.USER), international = true),
         spend("f04", FakeData.AURORA, "2026-12-18T09:05:00Z", 1_065, 20, Rail.CARD, "BOOKNOOK", "online_shopping").copy(foreign = ForeignAmount(999, "GBP", RupeeSource.STATED), international = true),
+    )
+
+    /** Payments abroad with no word on rupees from the bank: estimated with the card's own fee, with the default one, a refund, and one with no rate. */
+    val estimated: List<Event> = listOf(
+        spend("f05", FakeData.HARBOR, "2026-12-22T17:20:00Z", 0, 0, Rail.CARD, "STREAMBOX.COM", "entertainment").copy(foreign = ForeignAmount(2_500, "USD"), international = true)
+            .estimated(RupeeEstimate(92_894_343, LocalDate.of(2026, 12, 22), markupBp = 350)),
+        spend("f06", FakeData.AURORA, "2026-12-20T10:05:00Z", 0, 0, Rail.CARD, "CAFE LUMEN", "dining").copy(foreign = ForeignAmount(1_450, "EUR"), international = true)
+            .estimated(RupeeEstimate(99_350_500, LocalDate.of(2026, 12, 18), RupeeEstimate.DEFAULT_MARKUP_BP, markupAssumed = true)),
+        Refund(EventId("sms:f07:0"), FakeData.AURORA, Instant.parse("2026-12-20T09:05:00Z"), src(), Paise.ZERO, Rail.CARD, "TOKYO TOYS", "tokyo toys", "online_shopping",
+            null, null, false, null, ForeignAmount(300_000, "JPY"), international = true).estimated(RupeeEstimate(573_584, LocalDate.of(2026, 12, 18), markupBp = 0)),
+        spend("f08", FakeData.HARBOR, "2026-12-18T09:05:00Z", 0, 0, Rail.CARD, "PEARL SOUK", "online_shopping").copy(foreign = ForeignAmount(1_200, "KWD"), international = true),
     )
 
     /** One spend in every seed category, largest first, so the full breakdown shows all of them (screenshots). */

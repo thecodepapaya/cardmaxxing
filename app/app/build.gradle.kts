@@ -438,8 +438,8 @@ abstract class CheckReleasePack : DefaultTask() {
         val entries = (bundled["parts"] as List<*>).map { it as Map<*, *> }
         val files = PARTS.associateBy { it.substringBefore('.') }
         val here = dir.walk().filter { it.isFile }.map { it.relativeTo(dir).path }.toSet() - "manifest.json"
-        if (here != PARTS.toSet()) fail("data/pack holds other files than the seven parts: ${(here - PARTS.toSet()) + (PARTS.toSet() - here)}")
-        if (entries.map { it["name"] } != files.keys.toList()) fail("data/pack/manifest.json does not name the seven parts")
+        if (here != PARTS.toSet()) fail("data/pack holds other files than the eight parts: ${(here - PARTS.toSet()) + (PARTS.toSet() - here)}")
+        if (entries.map { it["name"] } != files.keys.toList()) fail("data/pack/manifest.json does not name the eight parts")
         val stale = entries.filterNot { entry ->
             val file = dir.resolve(files.getValue(entry["name"] as String))
             file.length() == (entry["size"] as Number).toLong() && sha256(file.readBytes()).toHex() == entry["sha256"]
@@ -473,7 +473,7 @@ abstract class CheckReleasePack : DefaultTask() {
 
     private companion object {
         /** The files of data-pack.md section 2, in the manifest's order. */
-        val PARTS = listOf("bank_senders.json", "catalog.json", "mcc.json", "merchant_rules.json", "scrub_rules.json", "sender_headers.bin", "templates.json")
+        val PARTS = listOf("bank_senders.json", "catalog.json", "fx_rates.json", "mcc.json", "merchant_rules.json", "scrub_rules.json", "sender_headers.bin", "templates.json")
 
         /** What stands before the 32 raw bytes in an X.509 Ed25519 public key. */
         val ED25519_PREFIX = byteArrayOf(0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00)

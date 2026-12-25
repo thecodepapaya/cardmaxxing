@@ -46,7 +46,7 @@ card product ── benefit rule (how many, how often, after what spend)
 
 ## 3. The part `lounges`
 
-The eighth part of the data pack: `lounges`, `lounges.json`, format 1, canonical JSON (data-pack.md section 3), at most 1 MiB. It replaces `lounge_programmes` and `lounges` of the catalog; there is no second copy.
+The ninth part of the data pack: `lounges`, `lounges.json`, format 1, canonical JSON (data-pack.md section 3), at most 1 MiB. It replaces `lounge_programmes` and `lounges` of the catalog; there is no second copy.
 
 ```json
 {"documents":[{"id":"22","read_on":"2026-12-24","sha256":"3619e3fb7ad54c484443f5c3b0413800e7a652705ce6579c9a6643961a9df517","tier":1,"url":"https://www.northwind.example/lounge-list.pdf"}],
@@ -165,7 +165,7 @@ The shapes below go into `catalog.schema.json` (and its copy in the scraper) in 
 6. **Described** rules have shape `info`, or `threshold` when gated.
 7. **`period` null:** the entitlement's `period` is null and it never `needs_setup`.
 8. **Quarters and months are calendar ones.** Nothing counts quarters from the card's start. A `card_anniversary_year` rule on a card with no start date stays `needs_setup` (Q9 is open; this build does not answer it).
-9. **Payments not in rupees yet** (phone-data-model.md 8.8, the foreign-currency work) count 0 here as in every gate, so a gate can only look further away than it is. `GateProgress` and `EarnProgress` say how many eligible spends in their window were left out that way: `unconverted`, left out of the JSON when 0.
+9. **Payments in another currency** count with the rupees they have, the phone's estimate included (D113, phone-data-model.md 8.8), so a gate can look met a little early or late until the bank posts them. One with no rate, "not in rupees yet", counts 0. `GateProgress` and `EarnProgress` say how many eligible spends in their window were left out that way: `unconverted`, left out of the JSON when 0.
 
 New output, each left out of the JSON when it has its default, so that fixtures 01 to 18 stay as they are: `Entitlement.unlimited` (false), `Entitlement.quota_limit` (`{quota, used, period, binds}`, null), `EntitlementTotal.unlimited_cards` (0; cards with an `unlocked` unlimited rule of the type).
 
@@ -313,10 +313,10 @@ One page in place of `/seeded`; its actions, undo, "asking first" and ledger row
 
 ## 7. Spending abroad (answers Q27, P60)
 
-- **Region.** With `spend_region` `foreign`, a spend or refund counts only when its event is `international`; with `india`, only when it is not. That property comes with the app's foreign-currency work (D107; phone-data-model.md 8.8): the amount is foreign, or the message calls the transaction international. The amount is the event's rupee amount, and one not in rupees yet counts 0 (section 4, engine 9). The app never converts by a rate, here neither.
+- **Region.** With `spend_region` `foreign`, a spend or refund counts only when its event is `international`; with `india`, only when it is not. That property comes with the app's foreign-currency work (D107; phone-data-model.md 8.8): the amount is foreign, or the message calls the transaction international. The amount is the event's rupee amount, estimated by the phone until the bank posts it, and one not in rupees yet counts 0 (section 4, engine 9).
 - An SMS that shows a foreign purchase only in rupees and does not say "international" cannot be recognised, so a foreign rule's figure is always "About".
 - Extract sets it when the cited text says so, so the reconcile rule that tells such pairs apart by the words in their title also compares the field.
-- **Markup** is a cost and not a benefit, so it is no rule: fact `card_product` / `forex_markup`, value `{rate_bp}` (0 to 1000, without tax), published as optional `product.forex_markup_bp` with its citation among the product's. It changes no figure.
+- **Markup** is a cost and not a benefit, so it is no rule: fact `card_product` / `forex_markup`, value `{rate_bp}` (0 to 1000, without tax), published as optional `product.forex_markup_bp` with its citation among the product's. The phone adds it to its estimate of a payment in another currency (D113, phone-data-model.md 8.8), and 3.5% where a card has none; it changes no other figure.
 
 ## 8. Phone
 

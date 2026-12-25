@@ -114,6 +114,8 @@ services:
       DATABASE_URL: postgres://app:dev@db:5432/catalog?sslmode=disable
       OPENROUTER_API_KEY: fake-key-for-local-dev-only
       OPENROUTER_BASE_URL: http://fake-openrouter:9000
+      # Invented exchange rates: a synthetic run asks no real site.
+      FX_RATES_URL: http://docs:8000/fx-rates.xml
       # The PUBLISHED test signing key (docs/specs/fixtures/catalog/test-signing-key.json). Release builds refuse it.
       SNAPSHOT_SIGNING_KEY: 6znYwnJCF3qOklbfqgPPRZ3tb8Lf2c1OZuTWEHaHj0c=
       SNAPSHOT_KEY_ID: test-2026-01

@@ -3,13 +3,12 @@ package dev.thecodepapaya.cardmaxxing.core.domain
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceUpdate
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
-import dev.thecodepapaya.cardmaxxing.core.model.ForeignAmount
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
-import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
+import dev.thecodepapaya.cardmaxxing.core.model.awaitsPosting
 import dev.thecodepapaya.cardmaxxing.core.ports.DedupResult
 import dev.thecodepapaya.cardmaxxing.core.ports.UpiDeduplicator
 
@@ -22,8 +21,8 @@ import dev.thecodepapaya.cardmaxxing.core.ports.UpiDeduplicator
  */
 class DefaultUpiDeduplicator : UpiDeduplicator {
 
-    /** [foreign] is set only while the payment has no rupee value: then that is its amount. */
-    private data class Key(val upiRef: String, val type: String, val amount: Paise, val foreign: ForeignAmount?)
+    /** [money] is the rupee amount, or the foreign figure while the bank has not said the rupees. */
+    private data class Key(val upiRef: String, val type: String, val money: Any)
 
     override fun dedupe(events: List<Event>, instruments: List<Instrument>): DedupResult {
         val kindById = instruments.associate { it.id to it.kind }
@@ -75,6 +74,6 @@ class DefaultUpiDeduplicator : UpiDeduplicator {
             else -> return null
         }
         val normalised = ref?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        return Key(normalised, type, amount, (e as MoneyEvent).foreign?.takeIf { it.rupees == null })
+        return Key(normalised, type, if (e.awaitsPosting) (e as MoneyEvent).foreign!!.figure else amount)
     }
 }

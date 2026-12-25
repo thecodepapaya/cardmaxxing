@@ -97,6 +97,7 @@ class SpendViewModel(
                 { saved ->
                     when {
                         !saved -> Msg("Your bank has given the rupee amount for this one", true)
+                        amount == null && txn.rupees.basis != null -> Msg("Removed. ${txn.title} counts as our estimate again", false)
                         amount == null -> Msg("Removed. ${txn.title} isn't in your totals now", false)
                         else -> Msg("${txn.title} now counts as ${Format.money(amount)}", false)
                     }

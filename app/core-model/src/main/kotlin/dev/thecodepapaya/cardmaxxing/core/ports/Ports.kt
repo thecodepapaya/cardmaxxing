@@ -564,3 +564,12 @@ fun instrumentKindOf(fundingSource: FundingSource, fields: ParsedFields): Instru
     fundingSource == FundingSource.BANK_ACCOUNT && fields.accountSuffix != null -> InstrumentKind.BANK_ACCOUNT
     else -> null
 }
+
+/** A reference rate: [micros] millionths of a rupee for one unit, of the day [on]. */
+data class FxRate(val micros: Long, val on: LocalDate)
+
+/** Daily reference rates to the rupee, from a public table held on the phone (data-pack.md section 15). */
+interface FxRates {
+    /** The rate of [currency] (ISO 4217) on that day or the last one shortly before it, or null when there is none. */
+    fun latest(currency: String, onOrBefore: LocalDate): FxRate?
+}

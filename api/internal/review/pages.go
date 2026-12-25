@@ -136,6 +136,7 @@ type runRow struct {
 	BeeNight                        int     // credits of the whole night, every pass
 	PaidLeft                        int     // pages waiting for the weekly night with ScrapingBee
 	Headers                         *headersRun
+	Rates                           *rateUse // nil when the run did not ask for exchange rates
 }
 
 // headersRun is stats.headers: what became of the operators' list of SMS headers that
@@ -202,6 +203,24 @@ func fetchBee(stats []byte) (*beeUse, int) {
 	return s.Fetch.Bee, s.Fetch.PaidLeft
 }
 
+// rateUse is stats.fx_rates: what came of the night's one request for exchange rates
+// (data-pack.md section 15).
+type rateUse struct {
+	Error   *string           `json:"error"`
+	Newest  *string           `json:"newest"`
+	Refused map[string]string `json:"refused"` // currency to the first day whose rate was not believed
+}
+
+func fetchRates(stats []byte) *rateUse {
+	var s struct {
+		Rates *rateUse `json:"fx_rates"`
+	}
+	if json.Unmarshal(stats, &s) != nil {
+		return nil
+	}
+	return s.Rates
+}
+
 type fetchFailure struct {
 	URL   string
 	Tier  int
@@ -233,6 +252,7 @@ GROUP BY p.id ORDER BY p.run_date DESC LIMIT 30`)
 		x.Stats = indentJSON([]byte(stats))
 		x.Bee, x.PaidLeft = fetchBee([]byte(stats))
 		x.Headers = headersOf([]byte(stats))
+		x.Rates = fetchRates([]byte(stats))
 		runs = append(runs, x)
 	}
 	rows.Close()

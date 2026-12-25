@@ -26,6 +26,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
+import dev.thecodepapaya.cardmaxxing.core.model.RupeeEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
@@ -193,6 +194,13 @@ fun Event.toEntity(duplicateOf: EventId? = null): EventEntity {
         payloadJson = CoreJson.encodeToString(Event.serializer(), this),
     )
 }
+
+/** What this event's estimate was made with; null when it carries none. */
+fun MoneyEvent.toEstimateEntity(): RupeeEstimateEntity? = foreign?.estimate?.let {
+    RupeeEstimateEntity(id.value, foreign!!.currency, it.rateMicros, it.rateOn.toDb(), it.markupBp, it.markupAssumed)
+}
+
+fun RupeeEstimateEntity.toModel(): RupeeEstimate = RupeeEstimate(rateMicros, LocalDate.parse(rateOn), markupBp, markupAssumed)
 
 fun EventEntity.toModel(): Event = CoreJson.decodeFromString(Event.serializer(), payloadJson)
 

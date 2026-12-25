@@ -68,3 +68,4 @@ services:
         condition: service_healthy
     environment:
       OPENROUTER_BASE_URL: http://fake-openrouter:9000
+      FX_RATES_URL: http://docs:8000/fx-rates.xml

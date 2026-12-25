@@ -4,6 +4,7 @@ import dev.thecodepapaya.cardmaxxing.core.merchant.DefaultMerchantNormaliser
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import dev.thecodepapaya.cardmaxxing.net.CatalogKeys
 import dev.thecodepapaya.cardmaxxing.net.Fixtures
+import java.time.LocalDate
 import java.util.Base64
 import kotlin.time.measureTime
 import kotlin.time.measureTimedValue
@@ -53,6 +54,12 @@ class PackConformanceTest {
         assertEquals(listOf("nwb-cc-spend-v1"), pack.templates.active.map { it.id })
         assertEquals(setOf("nwb-cc-spend-old"), pack.templates.withdrawn)
         assertEquals(128L, pack.catalog.snapshotVersion)
+
+        fun rate(currency: String, day: String) = pack.fxRates.latest(currency, LocalDate.parse(day))?.let { it.micros to it.on.toString() }
+        assertEquals(94_000_000L to "2026-12-24", rate("USD", "2026-12-24"))
+        assertEquals(94_000_000L to "2026-12-24", rate("USD", "2026-12-31"))
+        assertNull(rate("USD", "2027-01-01"))
+        assertEquals(99_000_000L to "2026-12-23", rate("EUR", "2026-12-24"))
 
         fun code(code: String) = pack.mcc.lookup(code)?.let { it.category to it.main }
         assertEquals("fuel" to true, code("5541"))
@@ -187,7 +194,7 @@ class PackConformanceTest {
     fun `reading the pack in the app takes no part until it is asked for`() {
         val (pack, made) = measureTimedValue { Pack.bundled() }
         val parts: List<Pair<PackPart, (Pack) -> Any>> = listOf(
-            PackPart.CATALOG to Pack::catalog, PackPart.TEMPLATES to Pack::templates, PackPart.MERCHANT_RULES to Pack::merchantRules, PackPart.MCC to Pack::mcc,
+            PackPart.CATALOG to Pack::catalog, PackPart.TEMPLATES to Pack::templates, PackPart.MERCHANT_RULES to Pack::merchantRules, PackPart.MCC to Pack::mcc, PackPart.FX_RATES to Pack::fxRates,
             PackPart.BANK_SENDERS to Pack::bankSenders, PackPart.SENDER_HEADERS to Pack::senderHeaders, PackPart.SCRUB_RULES to Pack::scrubRules,
         )
         val each = parts.associate { (part, read) -> part.id to measureTime { read(pack) } }

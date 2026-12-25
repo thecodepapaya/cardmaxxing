@@ -22,9 +22,9 @@ import dev.thecodepapaya.cardmaxxing.ui.source.nowListedOffers
 object HomePreviewStates {
     private val f = FakeData
 
-    /** Payments in other currencies, two of them not in rupees yet. */
+    /** Payments in other currencies, two of them and a refund estimated, one with no rate. */
     fun abroad(): HomeUiState =
-        HomePresenter.build(f.catalog, f.instruments, f.events + SpendFakeData.abroad, f.cycles, f.entitlements, 0, f.TODAY)
+        HomePresenter.build(f.catalog, f.instruments, f.events + SpendFakeData.estimated, f.cycles, f.entitlements, 0, f.TODAY)
 
     /** Everything at once: benefits by card, a new card, review items, a gate in progress and a bill. */
     fun populated(): HomeUiState =

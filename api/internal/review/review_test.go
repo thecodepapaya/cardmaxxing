@@ -688,6 +688,13 @@ func TestRunsSignalsSnapshots(t *testing.T) {
 			t.Errorf("%s: want %q on the page", stats, want)
 		}
 	}
+	if strings.Contains(e.get("/runs").Body, "Exchange rates") {
+		t.Error("exchange rates shown for a run that did not ask")
+	}
+	e.exec(`UPDATE pipeline_runs SET stats = '{"fx_rates": {"error": null, "newest": "2027-01-08", "refused": {"TRY": "2027-01-07"}}}' WHERE run_date = '2027-01-10'`)
+	contains(t, e.get("/runs"), "Exchange rates: newest of 2027-01-08.", "TRY from 2027-01-07 left out")
+	e.exec(`UPDATE pipeline_runs SET stats = '{"fx_rates": {"error": "HTTPError: <503>", "newest": "2027-01-06", "refused": {}}}' WHERE run_date = '2027-01-10'`)
+	contains(t, e.get("/runs"), "newest of 2027-01-06.", "Not fetched this night: HTTPError: &lt;503&gt;")
 
 	e.exec(`UPDATE sources SET last_changed_at = $1 WHERE tier = 4`, fixedNow.Add(-24*time.Hour))
 	sig := e.get("/signals")

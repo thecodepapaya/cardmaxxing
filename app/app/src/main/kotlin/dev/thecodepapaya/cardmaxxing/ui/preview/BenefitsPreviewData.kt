@@ -67,7 +67,7 @@ object BenefitsPreviewData {
         Entitlement(FakeData.AURORA, "nwb-aurora-credit", "nwb-aurora-credit.milestone.v1", "nwb-aurora-credit.milestone", BenefitType.MILESTONE_REWARD,
             RuleShape.THRESHOLD, EntitlementStatus.ACHIEVED, quarter, null, null, null,
             GateProgress(Paise(10_000_000), GateMeasuredOver.CURRENT_PERIOD, DateWindow(LocalDate.of(2026, 10, 1), LocalDate.of(2026, 12, 31)),
-                Paise(11_240_000), Paise.ZERO, true),
+                Paise(11_240_000), Paise.ZERO, true, estimatedPaise = Paise(1_430_000)),
             null, Delivery.SWIPE,
             "Milestone reached on Northwind Aurora Credit x4401: ₹1,00,000 spend this quarter earns 2,000 bonus points"),
     )

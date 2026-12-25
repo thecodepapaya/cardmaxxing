@@ -152,6 +152,7 @@ Three working days: 2026-12-23 to 2026-12-25. The owner's words are quoted as ty
 36. "some accounts are duplicated eg bank XXXX1301 and XX991301". P42: endings of one bank that end in each other are one account; accounts already stored twice are merged at the next app start. Not yet seen on a physical phone.
 37. "things like 'no reward point of rent' are being listed as benefits": the phone lists only rules that give something, counts a repeated one once, and names what earns nothing in one line on Card detail (P44). The server side is fixed separately.
 38. "can we bundle the json of senders as an additional asset with play store?", "yes include it". D104: the app ships 1,413 headers of 56 banks (`bank-senders.bin`, 3.7 KB), the floor of the sender directory: a bank is known and named from its first message.
+39. "unconverted spend should count towards milestones, if no bank posting after 10 days, then simply keep the converted INR value stored", then "actually save the default forex as 3.5% for cards with unknown forex charge". D113, P78: the phone estimates the rupees of a payment in another currency from a public table of daily rates the server fetches once a night.
 
 ## 7. What was checked, and what was not
 

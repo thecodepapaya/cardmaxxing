@@ -27,6 +27,8 @@ Commands (server-interfaces.md 4.3):
   pack-bundle [--check] | pack-refresh --api URL --keys SPEC
                        the data pack the app ships (scraper.pack.cli); need no
                        database and no setting
+  fx-rates [--history] bring data/pack/fx_rates.json up to date from the ECB
+                       (scraper.fx.cli); needs no database and no setting
 
 Stage packages are imported lazily inside each command, so a broken or
 missing stage only breaks the commands that need it.
@@ -104,6 +106,7 @@ class StageContext:
     settings: Settings
     now: datetime
     extras: dict[str, Any] = field(default_factory=dict)
+    stats: dict[str, Any] = field(default_factory=dict)  # the run's; a stage may add a key
     names: Sequence[str] = ()  # the stages of this command, in order
     started: float = field(default_factory=time.monotonic)
 
@@ -238,15 +241,32 @@ def _run_snapshot(ctx: StageContext) -> Any:
 
 
 def _run_pack(ctx: StageContext) -> Any:
-    return assemble_pack(ctx.conn, ctx.run, ctx.settings, ctx.now)
+    """The nightly run asks once for the day's exchange rates; a pack made after a
+    deploy or a rollback keeps the ones there are."""
+    known = _stage_module("pack.assemble").known_rates(ctx.conn, ctx.settings.pack_dir)
+    with httpx.Client(timeout=HTTP_TIMEOUT_S) as http:
+        rates, report = _stage_module("fx").nightly(http, ctx.settings.fx_rates_url, known)
+    ctx.stats["fx_rates"] = report
+    return assemble_pack(ctx.conn, ctx.run, ctx.settings, ctx.now, fx_fetched=rates)
 
 
 def assemble_pack(
-    conn: psycopg.Connection, run: Run | None, settings: Settings, now: datetime
+    conn: psycopg.Connection,
+    run: Run | None,
+    settings: Settings,
+    now: datetime,
+    *,
+    fx_fetched: Any = None,
 ) -> Any:
     key, key_id = load_signing_key(settings)
     return _stage_module("pack.assemble").assemble_pack(
-        conn, run, pack_dir=settings.pack_dir, signing_key=key, key_id=key_id, now=now
+        conn,
+        run,
+        pack_dir=settings.pack_dir,
+        signing_key=key,
+        key_id=key_id,
+        now=now,
+        fx_fetched=fx_fetched,
     )
 
 
@@ -291,7 +311,7 @@ def run_stages(
     run = start_run(conn, night_of(now))
     ctx = StageContext(conn=conn, run=run, settings=settings, now=now, names=tuple(names))
     ctx.extras.update(extras or {})
-    stats: dict[str, Any] = {}
+    stats = ctx.stats
     partial: list[str] = []
     log.info(
         "run.start",
@@ -386,10 +406,14 @@ def build_parser() -> argparse.ArgumentParser:
         "pack-bundle", help="write data/pack/manifest.json from the files beside it"
     )
     pb.add_argument("--check", action="store_true", help="fail if it is stale or a part is bad")
-    pr = sub.add_parser("pack-refresh", help="take catalog and templates from the live pack")
+    pr = sub.add_parser(
+        "pack-refresh", help="take catalog, fx_rates and templates from the live pack"
+    )
     pr.add_argument("--api", required=True, metavar="URL", help="the API's base URL")
     pr.add_argument("--keys", required=True, metavar="SPEC", help="keyId=base64, as ccCatalogKeys")
-    for p in (pb, pr):
+    fx = sub.add_parser("fx-rates", help="bring data/pack/fx_rates.json up to date from the ECB")
+    fx.add_argument("--history", action="store_true", help="read the file since 1999, not 90 days")
+    for p in (pb, pr, fx):
         p.add_argument("--dir", metavar="DIR", help="default: PACK_DIR, else data/pack")
     return parser
 
@@ -421,6 +445,8 @@ def main(
 
     if args.command in ("pack-bundle", "pack-refresh"):
         return importlib.import_module("scraper.pack.cli").run_command(args, env, out)
+    if args.command == "fx-rates":
+        return importlib.import_module("scraper.fx.cli").run_command(args, env, out)
 
     command = "run" if args.command == "nightly" else args.command
     names = PIPELINE if command == "run" else (command,) if command in PIPELINE else ()

@@ -7,6 +7,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
+import dev.thecodepapaya.cardmaxxing.core.model.awaitsPosting
+import dev.thecodepapaya.cardmaxxing.core.model.isEstimated
 import dev.thecodepapaya.cardmaxxing.core.model.isUnconverted
 import dev.thecodepapaya.cardmaxxing.core.ports.CrossSenderDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.ports.DedupResult
@@ -27,8 +29,8 @@ import java.time.Instant
  * else the earliest. Balance readings on removed events are re-emitted as BalanceUpdate events with id
  * "<removed id>#balance", as the UPI deduplicator does.
  *
- * An amount in another currency (8.8) is compared first: copies with the same foreign figure are one payment when either has
- * no rupee value. Then rupee amounts are, and a payment with no rupee value takes no part.
+ * An amount in another currency (8.8) is compared first: copies with the same foreign figure are one payment when the bank
+ * has not said the rupees of either. Then rupee amounts are, and a payment with none, or with the phone's own estimate, takes no part.
  *
  * The result does not depend on the order of the input, except that `kept` preserves it.
  */
@@ -45,7 +47,7 @@ class DefaultCrossSenderDeduplicator : CrossSenderDeduplicator {
         fun fits(s: Sourced): Boolean =
             Duration.between(latest, s.origin.receivedAt) <= WINDOW &&
                 members.none { m ->
-                    (foreign && !m.event.isUnconverted && !s.event.isUnconverted) ||
+                    (foreign && !m.event.awaitsPosting && !s.event.awaitsPosting) ||
                     m.origin.senderKey == s.origin.senderKey ||
                         (m.origin.listed && s.origin.listed) ||
                         (m.upiRef != null && s.upiRef != null && m.upiRef != s.upiRef)
@@ -58,7 +60,7 @@ class DefaultCrossSenderDeduplicator : CrossSenderDeduplicator {
     }
 
     override fun dedupe(events: List<Event>, originOf: (EventId) -> EventOrigin?): DedupResult {
-        if (events.none { it.isUnconverted }) return pass(events, originOf, foreign = false)
+        if (events.none { it.awaitsPosting }) return pass(events, originOf, foreign = false)
         val first = pass(events, originOf, foreign = true)
         val second = pass(first.kept, originOf, foreign = false)
         return DedupResult(
@@ -77,7 +79,7 @@ class DefaultCrossSenderDeduplicator : CrossSenderDeduplicator {
                 is PaymentReceived -> Triple("payment", e.amount, null)
                 else -> continue
             }
-            val money: Any = if (foreign) e.foreign?.copy(rupees = null) ?: continue else amount.takeIf { !e.isUnconverted } ?: continue
+            val money: Any = if (foreign) e.foreign?.figure ?: continue else amount.takeIf { !e.isUnconverted && !e.isEstimated } ?: continue
             val origin = originOf(e.id) ?: continue
             val upiRef = ref?.trim()?.takeIf { it.isNotEmpty() }
             buckets.getOrPut(Key(e.instrumentId, type, money)) { mutableListOf() } += Sourced(e, origin, upiRef)

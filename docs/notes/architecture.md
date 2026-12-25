@@ -103,13 +103,13 @@ The UI follows `docs/specs/ui-design.md` and was rewritten against it on 2026-12
 
 ### Data pack (D105 to D107; built in the app, the server's part is still to be merged)
 
-- Everything the phone downloads for all users is one versioned set: a signed manifest that names seven parts by hash (banks' senders, non-financial headers, merchant rules, merchant codes, scrub rules, templates, catalog). Contract: [data-pack.md](../specs/data-pack.md).
+- Everything the phone downloads for all users is one versioned set: a signed manifest that names eight parts by hash (banks' senders, non-financial headers, merchant rules, merchant codes, scrub rules, templates, catalog, exchange rates). Contract: [data-pack.md](../specs/data-pack.md).
 - The app ships a pack (`data/pack/`), so a fresh install works offline from the first minute. A newer signed one replaces it whole, daily; unchanged parts are not downloaded again.
 - The daily job checks the signature before it reads the manifest, and each part's size and SHA-256 before it reads the part. Then every part passes its own strict reader, and one database transaction switches packs. Anything that fails leaves the active pack. A stored pack that no longer holds falls back to the one before it, then to the bundled one.
 - The public keys are built into the app (Gradle property `ccCatalogKeys`). Debug builds talking to the local dev stack use the published test key; a release build fails without a real key, refuses the test key, and proves its bundled pack against a manifest production signed (`checkReleasePack`). Two keys can ship at once while the signing key rotates.
-- A new pack sets off only what its changed parts need: a re-parse of waiting messages, a rebuilt sender directory, stored spends categorised again.
+- A new pack sets off only what its changed parts need: a re-parse of waiting messages, a rebuilt sender directory, stored spends categorised again, payments in other currencies estimated.
 - The scraper assembles and signs it as its last stage; the API only serves it.
-- An eighth part is specified for later, `lounges` (D108): every reviewed lounge and the lists that name it. A card's rule links to a list, and the list to its lounges; the phone joins them without a model. The same spec carries golf, concierge, insurance and other card benefits: [lounges-and-benefits.md](../specs/lounges-and-benefits.md).
+- A ninth part is specified for later, `lounges` (D108): every reviewed lounge and the lists that name it. A card's rule links to a list, and the list to its lounges; the phone joins them without a model. The same spec carries golf, concierge, insurance and other card benefits: [lounges-and-benefits.md](../specs/lounges-and-benefits.md).
 - Merchant codes named in card terms are kept with their citation and mapped to our spend categories on the server. The phone still decides by category, because an SMS carries no code, and shows the codes on the card's screen.
 
 ### Merchants and spend categories
@@ -171,7 +171,7 @@ Spend, refund or reversal, payment received, statement generated, due reminder, 
 - The payment rail (card swipe, UPI) is modelled separately from the funding source (credit card, bank account). UPI on a RuPay credit card is credit card spend, often with different reward rules.
 - UPI events are deduplicated by UPI reference number. A copy on a hidden card is kept only when no visible card or account has one.
 - A payment reported by the bank and again by a shop or payment app is counted once (`CrossSenderDeduplicator`, P34).
-- A payment in another currency keeps its amount and currency. It counts in rupee totals and spend gates only once its rupees are known: stated in the message, posted later by the bank (`ForeignSettlement`) or typed by the user. No exchange rate is used (P62; phone-data-model.md 8.8).
+- A payment in another currency keeps its amount and currency. Its rupees are the bank's (in the message, or posted within 10 days: `ForeignSettlement`), else what the user typed, else the phone's estimate: the day's rate plus the card's foreign currency fee, 3.5% when that is not known. The estimate is made once, stored, counts in totals and spend gates, and is marked in the UI (D113, P78; phone-data-model.md 8.8). Rates come from one public table, fetched once a night by the server and downloaded whole by every phone, so no request names a payment.
 - Debit cards have no billing cycle, but they do carry spend-gated benefits such as lounge access.
 
 ### Balance tracking

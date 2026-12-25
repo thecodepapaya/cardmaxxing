@@ -383,6 +383,45 @@ enum class RupeeSource {
     @SerialName("posted") POSTED,
     /** The user typed it. */
     @SerialName("user") USER,
+    /** Nobody has said: the phone's own [RupeeEstimate]. */
+    @SerialName("estimated") ESTIMATED,
+}
+
+/**
+ * How the phone estimated the rupees of a [ForeignAmount]: everything the figure follows from, so it can be explained and
+ * is the same whenever it is worked out again (8.8). Made once and kept; a later rate or fee does not change it.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+data class RupeeEstimate(
+    /** Millionths of a rupee for one unit of the currency. */
+    @SerialName("rate_micros") val rateMicros: Long,
+    /** The day the rate is of: the payment's, or the last one before it that has a rate. */
+    @SerialName("rate_on") val rateOn: LocalDate,
+    /** The foreign currency fee that was added, in basis points, without tax. */
+    @SerialName("markup_bp") val markupBp: Int,
+    /** The catalog states no fee for the card, so [markupBp] is [DEFAULT_MARKUP_BP]. */
+    @SerialName("markup_assumed") @EncodeDefault(EncodeDefault.Mode.NEVER) val markupAssumed: Boolean = false,
+    /** The bank reported the fee in a message of its own, so it is not in the rupees. Never stored: ForeignSettlement works it out. */
+    @SerialName("fee_apart") @EncodeDefault(EncodeDefault.Mode.NEVER) val feeApart: Boolean = false,
+) {
+    init {
+        require(rateMicros > 0) { "a rate is above zero" }
+        require(markupBp >= 0) { "a markup is not negative" }
+    }
+
+    /** [hundredths] of the currency in paise, half up. */
+    fun rupeesFor(hundredths: Long): Paise {
+        val exact = BigDecimal(hundredths) * BigDecimal(rateMicros) * BigDecimal(WHOLE_BP + if (feeApart) 0 else markupBp)
+        return Paise(exact.divide(PER_UNIT, 0, RoundingMode.HALF_UP).longValueExact())
+    }
+
+    companion object {
+        /** The fee taken for a card whose own is not known: 3.5%, the owner's choice (D113). A fee the catalog states always wins. */
+        const val DEFAULT_MARKUP_BP = 350
+        private const val WHOLE_BP = 10_000
+        private val PER_UNIT = BigDecimal(1_000_000L * WHOLE_BP)
+    }
 }
 
 /**
@@ -396,11 +435,19 @@ data class ForeignAmount(
     @SerialName("amount") val hundredths: Long,
     val currency: String,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val rupees: RupeeSource? = null,
+    /** Kept beside a value the user typed too: it counts again when that is removed. Null when no rate was known. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val estimate: RupeeEstimate? = null,
 ) {
     init {
         require(currency.length == 3 && currency.all { it in 'A'..'Z' } && currency != "INR") { "foreign currency expected" }
         require(hundredths >= 0) { "amount must not be negative" }
     }
+
+    /** The bank has said what this is in rupees: in the same message or in a later one. */
+    val fromBank: Boolean get() = rupees == RupeeSource.STATED || rupees == RupeeSource.POSTED
+
+    /** The figure alone, for comparing two copies of one payment. */
+    val figure: Pair<Long, String> get() = hundredths to currency
 }
 
 /** Event types; values identical to template-format.md section 3. */
@@ -456,8 +503,14 @@ sealed interface MoneyEvent : Event {
     val foreign: ForeignAmount?
 }
 
-/** In another currency and no rupee value known: in no rupee total, shown apart (8.8). */
+/** In another currency and no rupee value, not even an estimate: in no rupee total, shown apart (8.8). */
 val Event.isUnconverted: Boolean get() = (this as? MoneyEvent)?.foreign?.let { it.rupees == null } == true
+
+/** In another currency, and [MoneyEvent.amount] is the phone's own estimate (8.8). */
+val Event.isEstimated: Boolean get() = (this as? MoneyEvent)?.foreign?.rupees == RupeeSource.ESTIMATED
+
+/** In another currency, and the bank has not said the rupees: an estimate, a typed value or nothing stands in for them (8.8). */
+val Event.awaitsPosting: Boolean get() = (this as? MoneyEvent)?.foreign?.fromBank == false
 
 /** This event with [amount] as the rupee value of its foreign amount; unchanged when it has none. */
 fun MoneyEvent.withRupees(amount: Paise, from: RupeeSource): MoneyEvent {
@@ -468,6 +521,18 @@ fun MoneyEvent.withRupees(amount: Paise, from: RupeeSource): MoneyEvent {
         is PaymentReceived -> copy(amount = amount, foreign = known)
         is FeeCharged -> copy(amount = amount, foreign = known)
     }
+}
+
+/** This event with [estimate] as the rupee value of its foreign amount; unchanged when it has none. */
+fun MoneyEvent.estimated(estimate: RupeeEstimate): MoneyEvent {
+    val known = foreign?.copy(estimate = estimate) ?: return this
+    val open = when (this) {
+        is Spend -> copy(foreign = known)
+        is Refund -> copy(foreign = known)
+        is PaymentReceived -> copy(foreign = known)
+        is FeeCharged -> copy(foreign = known)
+    }
+    return open.withRupees(estimate.rupeesFor(known.hundredths), RupeeSource.ESTIMATED)
 }
 
 /** Money out of the instrument for a purchase or transfer. */
@@ -909,6 +974,8 @@ data class GateProgress(
     @SerialName("eligible_spend_paise") val eligibleSpendPaise: Paise,
     @SerialName("remaining_paise") val remainingPaise: Paise,
     val met: Boolean,
+    /** The part of [eligibleSpendPaise] the phone estimated from other currencies (8.8): it can still change. */
+    @SerialName("estimated_paise") @EncodeDefault(EncodeDefault.Mode.NEVER) val estimatedPaise: Paise = Paise.ZERO,
 )
 
 @Serializable
@@ -1870,7 +1937,7 @@ data class EventOrigin(val senderKey: String, val listed: Boolean, val receivedA
 /**
  * P34: two senders may report one payment. Pure. Runs after OwnReports (8.7), which leaves only the bank's own
  * reports, and after UpiDeduplicator, on what it kept. Groups Spend, Refund and PaymentReceived events with an origin
- * that share (instrumentId, event type, and the amount: rupees when both know them, else the same foreign amount), come from different sender keys of which at least one is not listed,
+ * that share (instrumentId, event type, and the amount: rupees when the bank has said them for both, else the same foreign amount), come from different sender keys of which at least one is not listed,
  * and whose messages arrived within 10 minutes of each other (chained: each within 10 minutes of the one before, by
  * receivedAt). Keeps one per group: an event from a listed sender if there is one, else the earliest by
  * (receivedAt, id). Two listed senders are never grouped, so curated banks behave as before. Two events that both
@@ -1878,6 +1945,15 @@ data class EventOrigin(val senderKey: String, val listed: Boolean, val receivedA
  */
 fun interface CrossSenderDeduplicator {
     fun dedupe(events: List<Event>, originOf: (EventId) -> EventOrigin?): DedupResult
+}
+
+/** A reference rate: [micros] millionths of a rupee for one unit, of the day [on]. */
+data class FxRate(val micros: Long, val on: LocalDate)
+
+/** Daily reference rates to the rupee, from a public table held on the phone (data-pack.md section 15). */
+interface FxRates {
+    /** The rate of [currency] (ISO 4217) on that day or the last one shortly before it, or null when there is none. */
+    fun latest(currency: String, onOrBefore: LocalDate): FxRate?
 }
 
 /** D24: deterministic, no LLM, no clock, no I/O. Semantics and explanation templates: catalog-schema.md section 4. */
@@ -1990,6 +2066,7 @@ For each (instrument, kind):
 | `Refund` | + amount | + amount | − amount |
 | `PaymentReceived` | + amount | + amount | − amount |
 | `FeeCharged` | − amount | − amount | + amount |
+| any of them, its rupees estimated (8.8) | as above, with the estimate | the same | the same |
 | any of them, not in rupees yet (8.8) | unknown: 0, and the total is an estimate | the same | the same |
 | anything else | 0 | 0 | 0 |
 
@@ -2257,11 +2334,11 @@ A screen that shows a card merged away in the background moves to the card that 
 
 **Known limit.** Two different cards with the same kind and last four digits, one of them at a bank the catalog does not know, are taken for one card (about one chance in ten thousand per pair). The user cannot split them.
 
-### 8.8 Other currencies (P62)
+### 8.8 Other currencies (P62, D113)
 
-A card used abroad or on a foreign site is billed in rupees, but its alert often names only the foreign amount. No rate is ever fetched, assumed or worked out: a rupee value counts only when a message states it or the user types it.
+A card used abroad or on a foreign site is billed in rupees, but its alert often names only the foreign amount. Until the bank says what it is in rupees, the phone estimates it, once, with a public table of daily rates, and the estimate counts like any amount (D113).
 
-**Money is an amount and a currency.** An event's `amount` is what it adds to rupee totals. A figure in another currency is kept beside it in `foreign`, with where the rupee value came from. While that is unknown `amount` is zero, so nothing that sums rupees can add dollars to them.
+**Money is an amount and a currency.** An event's `amount` is what it adds to rupee totals. A figure in another currency is kept beside it in `foreign`, with where the rupee value came from. While there is none `amount` is zero, so nothing that sums rupees can add dollars to them.
 
 **Reading a figure** (`Lexicon.foreignMoney`, `ForeignCurrency`).
 
@@ -2278,31 +2355,57 @@ A card used abroad or on a foreign site is billed in rupees, but its alert often
 
 **International** is a fact about a spend or refund: its amount is foreign, or its message calls the transaction international, intl or overseas. It names no category and no benefit uses it: the catalog has no such term, and none is invented.
 
-**What a payment with no rupee value does** ("not in rupees yet"):
+**Where the rupee value comes from**, first match wins:
+
+1. *The same message* states the rupees (`stated`).
+2. *A later message of the bank* posts it within 10 days (`posted`), below.
+3. *The user* types it (`user`), from the bill for example. Stored on the phone only, in `rupee_amounts`; it can be changed or removed, and then the estimate counts again. An event whose rupees the bank stated cannot be edited.
+4. *The phone's estimate* (`estimated`). It is there from the day the message is read. When no posting comes nothing happens: the estimate simply stays.
+
+**The estimate** (`ForeignEstimator`, `RupeeEstimate`):
+
+`rupees = amount × rate × (1 + fee)`, to the paisa, half up.
+
+- *Rate:* the reference rate of the payment's date in India (`FxRates`; the part `fx_rates`, [data-pack.md](data-pack.md) section 15). A day without one (a weekend, or today before the table has it) takes the last rate before it, at most 7 days back, never a later one.
+- *Fee:* the card's `forex_markup_bp` in the catalog (0 is a fee that is known), **else 350 basis points, 3.5%** (`RupeeEstimate.DEFAULT_MARKUP_BP`, D113): a card with no catalog product, or one whose terms were not read, takes it too, and the estimate says that it was assumed (`markup_assumed`). Tax on the fee is not added.
+- *No rate* for the currency or the days: no estimate. The payment is "not in rupees yet", below, until a rate or the bank's posting arrives.
+- *Made once and kept.* Rate, its day, the fee and whether it was assumed are stored by event id in `rupee_estimates`, and the figure is worked out from them on every read. Reading the message again therefore gives the same estimate; a newer table, a corrected rate or a fee learned later does not change it. An estimate whose currency is no longer the event's is not used.
+- *When:* `DerivedViewsRefresher`, which runs after every change of events, first estimates the payments that have no rupee value. So one that waited for a rate gets it at the next refresh.
+- *Privacy:* the phone holds the whole table and looks the rate up itself. No request ever names a payment, a currency or a day.
+- Estimates never go into the stored event: `events` holds what the message said.
+
+**What an estimate does.** It counts as its rupees do in every total, bill cycle, expected bill, balance and limit, spend gate and earn cap, and the UI marks it (ui-design.md "Other currencies"). A gate says how much of its spending is estimated (`GateProgress.estimated_paise`), so that a benefit whose figure moves when the bank posts was announced as one that may. Money compared to find duplicates is the exception: an estimate is never equal to an amount a bank stated.
+
+**The bank's posting** (`ForeignSettlement`, the last step of `CountedEvents`) replaces an estimate or a typed value, so the payment is counted once, with the bank's rupees. It is on the same card, of the same event type, arrived after the alert and at most 10 days after it (later: below), and either
+
+- (a) states the same foreign figure in rupees and does not name another merchant; or
+- (b) is in rupees only, names the same merchant key by the same rail, and at least two of three signs speak for it: its message calls it international; it is of the same India date; its rupees are 95 to 105% of the value the alert has. Rupees outside that range rule it out, whatever else agrees. And the two are each other's only match; or several alerts of one foreign figure and at most as many postings all fit each other, and then it does not matter which is whose.
+
+**A late posting,** more than 10 and at most 25 days after the alert, is taken when more speaks for it, with the same rule about only matches: it names the same merchant key by the same rail and states the same foreign figure, or it passes (b) and its rupees fit. 25 days is less than a month, so a monthly payment never takes the next one's posting. After that the estimate stays for good.
+
+**A foreign currency fee in a message of its own** (`fee_charged`, kind `forex_markup`, in rupees) is taken out of the estimate it belongs to: same card, at most 10 days after the payment, 95% of the card's fee up to 124% of it (18% tax, and 5%), counted from 1% to 3.5% when the card's fee is not known, and the fee and the payment are each other's only match among all payments in other currencies. The estimate then has `fee_apart`, and its rupees are the amount at the rate alone. It is worked out on every read; `rupee_estimates` keeps what was estimated.
+
+The range allows for the network's own rate, tax on the fee, and a card that adds no fee where 3.5% was assumed. The posting is kept, with the alert's foreign figure, time and balance reading; the alert is its duplicate; a balance the posting states is read at the posting's own time. A posting of the alert's own date is taken before any other. Anything less certain is not linked.
+
+**A payment with no rupee value at all** ("not in rupees yet") is left with no rate for its currency:
 
 | Figure | Effect |
 |---|---|
 | Spend totals, the bill cycle, the expected bill | not included; shown beside them in its own currency, summed per currency, refunds taken off |
 | Balance, limit left, outstanding | no change is worked out; the figure becomes an estimate until the bank's next reading, which includes it |
 | A bill the bank stated | includes it already; nothing is added or taken off |
-| Spend gates, earn caps, any benefit | does not count until its rupee value is known. Counting it would unlock a benefit on a guess; leaving it out can only say that more is to be spent than is |
+| Spend gates, earn caps, any benefit | does not count |
 | Category, merchant, duplicate marks | as for any payment |
 
 No rupee value is derived from a bill, from two limit readings or from another payment's rate.
 
-**What settles it**, first match wins:
-
-1. *The same message* states the rupees (`stated`).
-2. *A later message of the bank* posts it (`posted`). `ForeignSettlement`, the last step of `CountedEvents`, looks for a posting on the same card and of the same event type that (a) states the same foreign figure in rupees, arrived within 10 days after the alert, and does not name another merchant; or (b) is in rupees only, is called international by its message, names the same merchant key on the same India date by the same rail, arrived after the alert and within 10 days, when that card, shop and day have exactly one alert and one rupee payment. The posting is kept, with the alert's foreign figure, time and balance reading; the alert is its duplicate; a balance the posting states is read at the posting's own time. A posting of the alert's own date is taken before any other. A rupee payment at that shop that is not called international may be another purchase, so it is never taken. Anything less certain is not linked: a payment then shows twice, once in rupees and once "not in rupees yet", and only the first is in any total.
-3. *The user* types the rupee value (`user`), from the statement for example. It is stored on the phone only, in `rupee_amounts`, applied when events are read, counts everywhere like a stated one, and can be changed or removed. The bank's own posting wins over it. An event whose rupees the bank stated cannot be edited.
-
-**Told twice.** `CrossSenderDeduplicator` compares the foreign amount and currency when either copy has no rupee value, so a shop's "USD 25.00" and the bank's are one payment. `UpiDeduplicator` does so for two copies without one.
+**Told twice.** `CrossSenderDeduplicator` compares the foreign amount and currency when the bank has not said the rupees of either copy, so a shop's "USD 25.00" and the bank's are one payment. `UpiDeduplicator` does so too.
 
 **Out of scope as before.** A forex or prepaid card is a holding (8.5): its loads and spends are not tracked. A fee for converting is a `FeeCharged` of kind `forex_markup` in the currency its message states. An EMI in another currency makes no event.
 
 **What leaves the phone.** The scrubber replaces a foreign figure like a rupee one, whatever its mark, and the shared check refuses one that is left ([scrub-check.md](scrub-check.md) 2.3).
 
-**Limits, stated plainly.** Two purchases at one shop on one day, posted in rupees only, are not linked. A posting in rupees only that does not call itself international, or prints another merchant name, is not linked: the rupees count, and the alert stays "not in rupees yet" beside them. Typing its rupees then would count the payment twice. A bare `$` from a bank that means another dollar is read as USD.
+**Limits, stated plainly.** A posting is not linked, and the payment then counts twice (the estimate and the rupees), when it arrives after more than 25 days, prints another merchant name, or is in rupees only and either of another date without calling itself international or one of more that fit than there are alerts. A forex fee in a message of its own that could be of two payments is taken off a balance beside the fee in the estimate. Tax on the fee is missing, and the card network's rate differs a little from the reference rate. The 3.5% is assumed for a payment from a bank account too. A bare `$` from a bank that means another dollar is read as USD.
 
 ## 9. Fixture JSON encoding
 
@@ -2345,6 +2448,7 @@ Storage conventions: instants as epoch milliseconds, dates as `YYYY-MM-DD` text,
 | `sync_state` | The active pack's version (`pack_version`), the part hashes whose follow-up work is done (`pack_applied`), last sync time; the parser version the review queue was offered to (`review_offered_to_pipeline`), senders a direct template is kept for (`template_asked_by:<id>`), every sender a catalog installed here or the bank-sender list has named (`listed_senders`, 8.7); for a moment, the storage check's row (8.1) | Phone state. |
 | `category_overrides` | The user's spend-category corrections (core-merchant `CategoryOverride`), by merchant key | User data. Never rebuilt. |
 | `rupee_amounts` | What the user typed as the rupee value of a payment in another currency (8.8), by event id | User data. Never rebuilt, never sent. |
+| `rupee_estimates` | What the phone estimated a payment in another currency with (8.8): currency, rate, its day and the fee, by event id | Kept when events are rebuilt, so a message read again gives the same estimate. Never sent. |
 | `learned_senders` | Senders two admitted messages confirmed (8.5): key, first and last seen, message count | Phone state. Never rebuilt, never sent. |
 
 The schema is database version 5, made as a whole. There is no migration from an earlier one: the app has no users yet, and a phone with an older build is installed afresh. `events.amount` holds rupees with `currency` `INR`; an event with no rupee value yet holds its own amount in hundredths with its own code, so a sum over `amount` must filter on `currency`. Both are null for an event that moves no money.
@@ -2587,6 +2691,25 @@ data class CategoryOverrideEntity(
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
 )
 
+/**
+ * What the phone estimated a payment in another currency with (8.8, D113), by event id. Kept when events are rebuilt, so
+ * that a message read again gives the same estimate: a newer table of rates would not.
+ */
+@Entity(tableName = "rupee_estimates")
+data class RupeeEstimateEntity(
+    @PrimaryKey @ColumnInfo(name = "event_id") val eventId: String,
+    /** ISO 4217 code the rate is of. An estimate for another currency than the event's does not count. */
+    val currency: String,
+    /** Millionths of a rupee for one unit. */
+    @ColumnInfo(name = "rate_micros") val rateMicros: Long,
+    /** ISO date the rate is of. */
+    @ColumnInfo(name = "rate_on") val rateOn: String,
+    /** The fee that was added, in basis points. */
+    @ColumnInfo(name = "markup_bp") val markupBp: Int,
+    /** The catalog stated no fee for the card, so the default was taken. */
+    @ColumnInfo(name = "markup_assumed") val markupAssumed: Boolean,
+)
+
 /** USER DATA. The rupee value the user typed for a payment in another currency (8.8). Survives a rebuild: event ids follow from the message. */
 @Entity(tableName = "rupee_amounts")
 data class RupeeAmountEntity(
@@ -2621,5 +2744,5 @@ knew when the current read began (`directory_keys`: catalog and template keys ar
 - **Q1** (where the six-month clock lives) is still open in decisions.md. This model follows the working assumption and template-format.md: on the phone, in `template_state`.
 - **Lounge voucher benefit type** is inferred from the SMS text (section 8, `EventFactory`), because templates capture no benefit type.
 - **Any bank, any card (P34 to P36, P39, P41)** is specified here and in ui-design.md, is built (app 0.1.2), and awaits the owner's confirmation (decisions.md). Sections 3, 8.1 step 1 and 5, 8.3 item 8 and 8.5 to 8.7 describe what the code does.
-- **Other currencies (P62, 8.8)** are proposed by an agent, are built (pipeline 8), and await the owner's confirmation.
+- **Other currencies (8.8):** the estimate in rupees is the owner's decision (D113); how a foreign figure is read and linked (P62) and how the estimate is made (P78) are an agent's choices, built, and await the owner's confirmation.
 - **Not covered by it** (decisions.md Q24): a spend whose message names no card or account at all, wallets and prepaid cards as their own kind, and messages not in English. Such messages go to the model, the backend or the review queue as before.

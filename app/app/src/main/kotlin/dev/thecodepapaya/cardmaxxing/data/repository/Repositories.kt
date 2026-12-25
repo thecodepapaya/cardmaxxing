@@ -7,10 +7,12 @@ import dev.thecodepapaya.cardmaxxing.data.PackPartEntity
 import dev.thecodepapaya.cardmaxxing.data.EventEntity
 import dev.thecodepapaya.cardmaxxing.data.EventSourceColumn
 import dev.thecodepapaya.cardmaxxing.data.RupeeAmountEntity
+import dev.thecodepapaya.cardmaxxing.data.RupeeEstimateEntity
 import dev.thecodepapaya.cardmaxxing.data.SyncStateEntity
 import dev.thecodepapaya.cardmaxxing.data.dbName
 import dev.thecodepapaya.cardmaxxing.data.senderEntities
 import dev.thecodepapaya.cardmaxxing.data.toEntity
+import dev.thecodepapaya.cardmaxxing.data.toEstimateEntity
 import dev.thecodepapaya.cardmaxxing.data.toModel
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceAnchor
 import dev.thecodepapaya.cardmaxxing.core.model.BillingCycleEstimate
@@ -35,6 +37,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
+import dev.thecodepapaya.cardmaxxing.core.model.estimated
 import dev.thecodepapaya.cardmaxxing.core.model.isUnconverted
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
@@ -155,27 +158,38 @@ class RawSmsRepository(private val db: AppDatabase) {
 
 /**
  * The events table (derived) plus manual entries (user data). SMS-derived events are replaced per raw SMS;
- * manual events are written to both manual_entries and events. Every read applies the rupee values the user typed for
- * payments in another currency (rupee_amounts, phone-data-model.md 8.8); the stored event stays as its message told it.
+ * manual events are written to both manual_entries and events. Every read gives a payment in another currency the rupee
+ * value it has: the user's (rupee_amounts), else the phone's estimate (rupee_estimates; phone-data-model.md 8.8). The stored
+ * event stays as its message told it.
  */
 class EventRepository(private val db: AppDatabase) {
     private val events = db.eventDao()
     private val manual = db.manualEntryDao()
     private val rupees = db.rupeeAmountDao()
+    private val estimates = db.rupeeEstimateDao()
 
     fun observeAll(): Flow<List<Event>> =
-        combine(events.observeAll(), rupees.observeAll().distinctUntilChanged()) { rows, typed -> rows.map { it.toModel() }.inRupees(typed) }
+        combine(
+            events.observeAll(), rupees.observeAll().distinctUntilChanged(), estimates.observeAll().distinctUntilChanged(),
+        ) { rows, typed, estimated -> rows.map { it.toModel() }.inRupees(typed, estimated) }
 
     suspend fun getAll(): List<Event> = events.getAll().read()
 
-    private suspend fun List<EventEntity>.read(): List<Event> = map { it.toModel() }.inRupees(rupees.getAll())
+    private suspend fun List<EventEntity>.read(): List<Event> = map { it.toModel() }.inRupees(rupees.getAll(), estimates.getAll())
 
     /** Applied only where the message gave no rupees: a value the bank stated is never replaced. */
-    private fun List<Event>.inRupees(typed: List<RupeeAmountEntity>): List<Event> {
-        if (typed.isEmpty()) return this
-        val byId = typed.associate { it.eventId to Paise(it.amount) }
-        return map { e -> if (e is MoneyEvent && e.isUnconverted) byId[e.id.value]?.let { e.withRupees(it, RupeeSource.USER) } ?: e else e }
+    private fun List<Event>.inRupees(typed: List<RupeeAmountEntity>, estimated: List<RupeeEstimateEntity>): List<Event> {
+        val byUser = typed.associate { it.eventId to Paise(it.amount) }
+        val byPhone = estimated.associateBy { it.eventId }
+        return map { e ->
+            if (e !is MoneyEvent || !e.isUnconverted) return@map e
+            val own = byPhone[e.id.value]?.takeIf { it.currency == e.foreign?.currency }?.let { e.estimated(it.toModel()) } ?: e
+            byUser[e.id.value]?.let { own.withRupees(it, RupeeSource.USER) } ?: own
+        }
     }
+
+    /** Keeps the estimates [events] carry (ForeignEstimator). */
+    suspend fun keepEstimates(events: List<MoneyEvent>) = estimates.upsertAll(events.mapNotNull { it.toEstimateEntity() })
 
     /**
      * Keeps the rupee value the user typed for event [id], or forgets it when [amount] is null. False, and nothing is
@@ -251,6 +265,7 @@ class EventRepository(private val db: AppDatabase) {
     suspend fun deleteManual(id: EventId): Boolean = db.withWriteTransaction {
         events.delete(id.value)
         rupees.delete(id.value)
+        estimates.delete(id.value)
         manual.delete(id.value) == 1
     }
 

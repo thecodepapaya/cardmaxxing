@@ -6,7 +6,6 @@ import androidx.compose.runtime.Immutable
 import dev.thecodepapaya.cardmaxxing.ui.common.Ledger
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
-import dev.thecodepapaya.cardmaxxing.core.domain.notInRupees
 import dev.thecodepapaya.cardmaxxing.core.model.DateWindow
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
@@ -26,6 +25,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import dev.thecodepapaya.cardmaxxing.core.model.isEstimated
 import dev.thecodepapaya.cardmaxxing.core.model.isUnconverted
 
 enum class SpendPeriod(val label: String, /** Hero label: "Spent this month". */ val heroLabel: String) {
@@ -101,17 +101,20 @@ data class SpendTxn(
     val detailName: String = detail,
     /** ...and the card's last four after it ("··7720"), never ellipsized. Empty when [detail] is the time. */
     val detailDigits: String = "",
-    /** A quiet line under the amount: "Not in rupees yet", or the foreign amount ("USD 25.00") when [amount] is its rupee value. */
+    /** A quiet line under the amount: the foreign amount ("USD 25.00"), or "Not in rupees yet" when [amount] is that. */
     val note: String = "",
     /** Set when the user may type the rupee value: what the sheet's "Amount in rupees" starts with. */
     val rupees: RupeeEntry? = null,
 )
 
-/** The rupee value of a payment in another currency, as typed: [value] is empty until the user has given one ("2104.55"). */
+/**
+ * The rupee value of a payment in another currency, as typed: [value] is empty until the user has given one ("2104.55").
+ * [foreign] is the payment's own amount and [basis] what the phone's estimate was worked out from, null when it has none.
+ */
 @Immutable
-data class RupeeEntry(val value: String = "")
+data class RupeeEntry(val value: String = "", val foreign: String = "", val basis: String? = null)
 
-/** The transactions of one India day, newest first, with the day's net spend ([credit] when refunds outweigh it). */
+/** The transactions of one India day, newest first, with the day's net spend ([credit] when refunds outweigh it; `≈` when some of it is estimated). */
 @Immutable
 data class SpendDay(val key: String, val label: String, val total: String, val credit: Boolean, val transactions: List<SpendTxn>)
 
@@ -150,7 +153,7 @@ data class SpendUiState(
     val heroLabel: String = filters.period.heroLabel,
     /** "1 – 23 Dec · after ₹560 in refunds". */
     val heroCaption: String = "",
-    /** "+ USD 25.00 not in rupees yet": what [total] leaves out. */
+    /** "Includes about ₹2,105 we estimated", "+ KWD 25.00 not in rupees yet": what is estimated in [total], and what it leaves out. */
     val heroNote: String? = null,
     /** [transactions] grouped by day, newest day first. */
     val days: List<SpendDay> = emptyList(),
@@ -240,7 +243,7 @@ object SpendPresenter {
      * Breakdown amounts in whole rupees (half up), so a column of them lines up on the right edge; the hero and the
      * transaction rows keep their paise. Shares and bar lengths use the exact paise.
      */
-    fun wholeRupees(paise: Long): String = Format.money(Paise((paise + 50).floorDiv(100) * 100))
+    fun wholeRupees(paise: Long): String = Format.wholeRupees(Paise(paise))
 
     /**
      * A card's series colour: the same index [dev.thecodepapaya.cardmaxxing.ui.design.CardGlyph] derives from its seed (the
@@ -343,7 +346,7 @@ object SpendPresenter {
         val spends = selected.count { it is Spend }
         val refunded = selected.filterIsInstance<Refund>().sumOf { it.amount.value }
         val windowText = windowLabel(w.start, minOf(w.end, today), today)
-        val foreignNote = Format.notInRupees(notInRupees(selected))
+        val foreignNote = Format.foreignNote(selected)
 
         fun categoryLabel(id: String?): String = Format.spendCategory(id, categories[id.orEmpty()])
 
@@ -359,7 +362,10 @@ object SpendPresenter {
             SpendTxn(
                 title = merchant?.let(Format::merchant) ?: untitled(e),
                 subtitle = cat,
-                amount = (if (e is Refund) "+" else "") + if (foreign != null && e.isUnconverted) Format.money(foreign) else Format.money(Paise(abs(signed(e)))),
+                amount = (if (e is Refund) "+" else "").let { sign ->
+                    val rupees = Paise(abs(signed(e)))
+                    if (e.isEstimated) Format.estimated(rupees, sign) else sign + if (foreign != null && e.isUnconverted) Format.money(foreign) else Format.money(rupees)
+                },
                 refund = e is Refund,
                 id = e.id.value,
                 caption = if (filters.instrumentId == null) "${cardLabel(names, e.instrumentId, medium = false)} · $rail" else "$rail · $at",
@@ -372,11 +378,17 @@ object SpendPresenter {
                 detailName = if (filters.instrumentId == null) tightParts(names, e.instrumentId).first else at,
                 detailDigits = if (filters.instrumentId == null) tightParts(names, e.instrumentId).second else "",
                 rail = rail,
-                note = if (foreign == null) "" else if (e.isUnconverted) Format.NOT_IN_RUPEES else Format.money(foreign),
-                rupees = when {
-                    e.isUnconverted -> RupeeEntry()
-                    foreign?.rupees == RupeeSource.USER -> RupeeEntry(RupeeInput.of(Paise(abs(signed(e)))))
-                    else -> null
+                note = when {
+                    foreign == null -> ""
+                    e.isUnconverted -> Format.NOT_IN_RUPEES
+                    else -> Format.money(foreign)
+                },
+                rupees = foreign?.takeUnless { it.fromBank }?.let { f ->
+                    RupeeEntry(
+                        value = if (f.rupees == RupeeSource.USER) RupeeInput.of(Paise(abs(signed(e)))) else "",
+                        foreign = Format.money(f),
+                        basis = f.estimate?.let { Format.estimateBasis(f, it, today) },
+                    )
                 },
             )
         }
@@ -391,7 +403,13 @@ object SpendPresenter {
                         else -> date.format(if (date.year == today.year) dayLabel else dayLabelYear)
                     },
                     // Nothing in rupees that day: no figure is better than a zero.
-                    total = if (pairs.all { it.first.isUnconverted }) "" else (if (dayNet < 0) "+" else "") + Format.money(Paise(abs(dayNet))),
+                    total = (if (dayNet < 0) "+" else "").let { sign ->
+                        when {
+                            pairs.all { it.first.isUnconverted } -> ""
+                            pairs.any { it.first.isEstimated } -> Format.estimated(Paise(abs(dayNet)), sign)
+                            else -> sign + Format.money(Paise(abs(dayNet)))
+                        }
+                    },
                     credit = dayNet < 0,
                     transactions = pairs.map { it.second },
                 )

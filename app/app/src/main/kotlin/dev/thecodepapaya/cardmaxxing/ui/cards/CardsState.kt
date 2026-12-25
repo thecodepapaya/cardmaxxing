@@ -14,6 +14,7 @@ import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.core.domain.DueStatus
 import dev.thecodepapaya.cardmaxxing.core.domain.SameCard
+import dev.thecodepapaya.cardmaxxing.core.domain.estimatedNet
 import dev.thecodepapaya.cardmaxxing.core.domain.notInRupees
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceBasis
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
@@ -374,9 +375,14 @@ object CardsPresenter {
         return NowListedRow(offer.card.id, offer.card.last4, Format.nowListed(offer.bank.shortName), Format.NOW_LISTED_ASK, picker)
     }
 
-    /** What was spent on card [id] in [w]: [rupees], or the one foreign amount when that is all there is ("USD 25.00"), never a "₹0" beside it. */
+    /**
+     * What was spent on card [id] in [w]: [rupees], `≈` when some of it is estimated, or the one foreign amount when that is all
+     * there is ("USD 25.00"), never a "₹0" beside it.
+     */
     private fun spentText(rupees: Paise, id: InstrumentId, events: List<Event>, w: DateWindow?, today: LocalDate): String {
-        val foreign = if (rupees.value == 0L && w != null) notInRupees(events.filter { Ledger.inWindow(it, id, w, today) }) else emptyList()
+        val spent = w?.let { events.filter { e -> Ledger.inWindow(e, id, it, today) } }.orEmpty()
+        if (estimatedNet(spent) != null) return Format.estimated(rupees)
+        val foreign = if (rupees.value == 0L) notInRupees(spent) else emptyList()
         return foreign.singleOrNull()?.takeIf { it.hundredths > 0 }?.let(Format::money) ?: Format.money(rupees)
     }
 

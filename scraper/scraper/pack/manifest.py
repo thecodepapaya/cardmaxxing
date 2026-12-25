@@ -31,6 +31,7 @@ FORMAT = 1
 PARTS: dict[str, tuple[str, str | None, int]] = {
     "bank_senders": ("bank_senders.json", "format", 64 * 1024),
     "catalog": ("catalog.json", "schema_version", 8 * 1024 * 1024),
+    "fx_rates": ("fx_rates.json", "format", 256 * 1024),
     "mcc": ("mcc.json", "format", 128 * 1024),
     "merchant_rules": ("merchant_rules.json", "format", 256 * 1024),
     "scrub_rules": ("scrub_rules.json", "format_version", 64 * 1024),
@@ -68,7 +69,7 @@ def part_format(name: str, content: bytes) -> int:
 
 
 def check_sizes(parts: Mapping[str, bytes]) -> None:
-    """Exactly the seven names, each within its limit, all within 10 MiB."""
+    """Exactly the names of PARTS, each within its limit, all within 10 MiB."""
     if set(parts) != set(PARTS):
         missing, extra = sorted(set(PARTS) - set(parts)), sorted(set(parts) - set(PARTS))
         raise PackError("missing_part" if missing else "part", f"missing {missing}, extra {extra}")

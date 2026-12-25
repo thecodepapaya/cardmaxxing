@@ -13,14 +13,18 @@ import dev.thecodepapaya.cardmaxxing.core.model.BalanceKind
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceReading
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
+import dev.thecodepapaya.cardmaxxing.core.model.FeeKind
 import dev.thecodepapaya.cardmaxxing.core.model.ForeignAmount
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.RupeeEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
+import dev.thecodepapaya.cardmaxxing.core.model.estimated
 import dev.thecodepapaya.cardmaxxing.core.ports.DedupResult
 import dev.thecodepapaya.cardmaxxing.core.ports.EventOrigin
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -101,8 +105,11 @@ class ForeignSettlementTest {
         val a = alert()
         fun posting(date: String, merchant: String? = "acme", foreign: ForeignAmount = stated) =
             spend(CARD, date, Paise(210455), merchantKey = merchant, foreign = foreign).arrived(date)
-        assertEquals(2, counted(a, posting("2026-12-16")).kept.size, "eleven days later")
-        assertEquals(1, counted(a, posting("2026-12-15")).kept.size, "ten days later")
+        assertEquals(1, counted(a, posting("2026-12-15", merchant = null)).kept.size, "ten days later")
+        assertEquals(2, counted(a, posting("2026-12-16", merchant = null)).kept.size, "eleven, and no shop named")
+        assertEquals(1, counted(a, posting("2026-12-30")).kept.size, "25 days later, from the same shop")
+        assertEquals(2, counted(a, posting("2026-12-31")).kept.size, "26")
+        assertEquals(3, counted(a, posting("2026-12-20"), posting("2026-12-21")).kept.size, "two late ones: neither is taken")
         assertEquals(2, counted(a, posting("2026-12-07", merchant = "other")).kept.size)
         assertEquals(2, counted(a, posting("2026-12-07", foreign = stated.copy(hundredths = 2600))).kept.size)
         assertEquals(2, counted(a, posting("2026-12-07", foreign = stated.copy(currency = "EUR"))).kept.size)
@@ -128,12 +135,108 @@ class ForeignSettlementTest {
         assertEquals(Paise(210455), (counted(a, p).kept.single() as Spend).amount)
     }
 
+    /** The alert with its estimate: 84 rupees a unit and the default fee, so 25 dollars are ₹2,173.50. */
+    private fun estimated(date: String = "2026-12-05", merchant: String? = "acme", on: String = date, hundredths: Long = 2500): Spend {
+        val a = alert(date, merchant, ForeignAmount(hundredths, "USD"), on)
+        return a.estimated(RupeeEstimate(84_000_000, a.date, RupeeEstimate.DEFAULT_MARKUP_BP, markupAssumed = true)) as Spend
+    }
+
+    @Test
+    fun `the bank's posting takes the place of the estimate, and without one the estimate stays`() {
+        val a = estimated()
+        assertEquals(Paise(217_350), (counted(a).kept.single() as Spend).amount)
+        fun posting(date: String, shop: String? = "acme") = spend(CARD, date, Paise(210_455), merchantKey = shop, foreign = stated).arrived(date)
+        val one = counted(a, posting("2026-12-15")).kept.single() as Spend
+        assertEquals(Paise(210_455) to ForeignAmount(2500, "USD", RupeeSource.POSTED), one.amount to one.foreign)
+        assertTrue(a in counted(a, posting("2026-12-16", shop = null)).kept, "eleven days later and no shop: the estimate is kept as it was")
+    }
+
+    @Test
+    fun `rupees alone post an estimate when they fit it and one more thing agrees`() {
+        val a = estimated()
+        fun posting(amount: Long, date: String = "2026-12-05", merchant: String = "acme", international: Boolean = false) =
+            spend(CARD, date, Paise(amount), merchantKey = merchant).copy(international = international).arrived("2026-12-08", "18:00")
+        fun joined(vararg p: Spend) = counted(a, *p).kept.size == p.size
+        assertTrue(joined(posting(210_000)), "the same day; a card that adds no fee")
+        assertTrue(joined(posting(210_000, "2026-12-08", international = true)), "another day, called international")
+        assertFalse(joined(posting(210_000, "2026-12-08")), "another day and not called so: it may be another purchase")
+        assertTrue(joined(posting(206_483)) && joined(posting(228_217)), "5% either way")
+        assertFalse(joined(posting(206_482)) || joined(posting(228_218)))
+        assertFalse(joined(posting(50_000, international = true)), "what does not fit is another payment, whatever it is called")
+        assertFalse(joined(posting(210_000, merchant = "other")))
+        assertFalse(joined(posting(210_000), posting(211_000)), "two that fit: neither is taken")
+        val twin = estimated()
+        assertEquals(mapOf(a.id to "p"), counted(a, twin, posting(210_000)).duplicateOf.mapValues { "p" }, "two equal payments, one posted: one estimate is left")
+        val both = counted(a, twin, posting(210_000), posting(211_000))
+        assertEquals(421_000L, both.kept.sumOf { (it as Spend).amount.value }, "two equal payments, two postings: counted twice, not four times")
+        assertEquals(5, counted(a, twin, posting(210_000), posting(211_000), posting(212_000)).kept.size, "one posting too many")
+        assertEquals(3, counted(a, estimated(hundredths = 2510), posting(210_000)).kept.size, "two different payments it fits")
+        // Two payments of one day, each posted in rupees: told apart by the amount.
+        val b = estimated(hundredths = 4000)
+        val (p, q) = posting(210_000) to posting(340_000)
+        assertEquals(mapOf(a.id to p.id, b.id to q.id), counted(a, b, p, q).duplicateOf)
+    }
+
+    @Test
+    fun `a late posting in rupees only must fit the estimate`() {
+        val a = estimated()
+        fun late(amount: Long, on: String = "2026-12-20", date: String = "2026-12-05", international: Boolean = false) =
+            spend(CARD, date, Paise(amount), merchantKey = "acme").copy(international = international).arrived(on)
+        assertEquals(1, counted(a, late(210_000)).kept.size, "the date of the payment")
+        assertEquals(1, counted(a, late(210_000, date = "2026-12-20", international = true)).kept.size)
+        assertEquals(2, counted(a, late(210_000, date = "2026-12-20")).kept.size, "neither its date nor called international")
+        assertEquals(2, counted(a, late(210_000, on = "2026-12-31")).kept.size, "26 days")
+        assertEquals(2, counted(alert(), late(210_000, international = true)).kept.size, "no value to compare with")
+        // A monthly payment: last month's stays an estimate, this month's takes its own posting.
+        val next = estimated("2027-01-05")
+        val p = spend(CARD, "2027-01-06", Paise(211_000), merchantKey = "acme").copy(international = true).arrived("2027-01-06")
+        assertEquals(mapOf(next.id to p.id), counted(a, next, p).duplicateOf)
+    }
+
+    @Test
+    fun `a fee the bank reports by itself is not in the estimate too`() {
+        val a = estimated()
+        fun fee(amount: Long, on: String = "2026-12-06", kind: FeeKind = FeeKind.FOREX_MARKUP) = TestData.fee(CARD, on, Paise(amount), kind).arrived(on)
+        fun value(vararg e: Event) = (counted(a, *e).kept.first { it.id == a.id } as Spend).amount
+        assertEquals(rupees(2100), value(fee(7_350)), "3.5%")
+        assertEquals(rupees(2100), value(fee(8_673)), "3.5% and the tax on it")
+        assertEquals(rupees(2100), value(fee(4_200)), "the card's own fee, not known, is 2%")
+        assertTrue((counted(a, fee(7_350)).kept.first { it.id == a.id } as Spend).foreign!!.estimate!!.feeApart)
+        for (other in listOf(fee(50_000), fee(1_000), fee(7_350, on = "2026-12-16"), fee(7_350, on = "2026-12-04"), fee(7_350, kind = FeeKind.OTHER))) {
+            assertEquals(a.amount, value(other))
+        }
+        assertEquals(a.amount, value(fee(7_350), fee(7_400)), "two that could be it")
+        assertEquals(a.amount, value(estimated(), fee(7_350)), "two payments it could be of")
+        val posted = spend(CARD, "2026-12-05", rupees(2_100), merchantKey = "other", foreign = stated).arrived("2026-12-05")
+        assertEquals(a.amount, value(posted, fee(7_350)), "one of them told in rupees")
+        // A fee the catalog states is known: another figure is another fee.
+        val known = alert().let { it.estimated(RupeeEstimate(84_000_000, it.date, 200)) } as Spend
+        fun own(amount: Long) = (counted(known, fee(amount)).kept.first { it.id == known.id } as Spend).amount
+        assertEquals(rupees(2100), own(4_956))
+        assertEquals(known.amount, own(7_350))
+    }
+
+    @Test
+    fun `an estimate is told apart from rupees when one payment is told twice`() {
+        val bank = estimated()
+        val shop = estimated(merchant = null).arrived("2026-12-05", "12:03", "SHOPPE", listed = false)
+        val cross = DefaultCrossSenderDeduplicator()
+        assertEquals(listOf(bank.id), cross.dedupe(listOf(bank, shop)) { origins[it] }.kept.map { it.id })
+        val same = spend(CARD, "2026-12-05", bank.amount, merchantKey = null).arrived("2026-12-05", "12:03", "SHOPPE", listed = false)
+        assertEquals(2, cross.dedupe(listOf(bank, same)) { origins[it] }.kept.size, "equal to a guess is not equal")
+        // One UPI payment, estimated with one fee on one card's copy and another on the other's.
+        val upi = bank.copy(upiRef = "600112345678")
+        val other = upi.copy(id = EventId("copy"), amount = rupees(2100), instrumentId = CARD2)
+        assertEquals(1, DefaultUpiDeduplicator().dedupe(listOf(upi, other), listOf(instrument(CARD), instrument(CARD2))).kept.size)
+    }
+
     @Test
     fun `the limit is an estimate until the bank states it, and a settled payment is taken off once`() {
         val before = balance(CARD, "2026-12-04", limit, rupees(50_000))
         val a = alert()
         fun left(r: DedupResult) = DefaultBalanceTracker().estimate(CARD, limit, r.kept + r.readingsFromRemoved)!!
         assertEquals(rupees(50_000) to BalanceBasis.ESTIMATED, left(counted(before, a)).let { it.amount to it.basis })
+        assertEquals(Paise(4_782_650) to BalanceBasis.ESTIMATED, left(counted(before, estimated())).let { it.amount to it.basis })
         // The bank's next reading includes the payment; the posting that follows must not take it off again.
         val reading = balance(CARD, "2026-12-06", limit, rupees(47_900))
         val p = spend(CARD, "2026-12-07", rupees(2_100), merchantKey = "acme", foreign = stated).arrived("2026-12-07")

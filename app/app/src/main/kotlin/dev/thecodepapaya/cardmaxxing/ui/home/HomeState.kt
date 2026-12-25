@@ -18,7 +18,6 @@ import dev.thecodepapaya.cardmaxxing.ui.source.ReviewEntry
 import dev.thecodepapaya.cardmaxxing.ui.spend.SpendPeriod
 import dev.thecodepapaya.cardmaxxing.ui.spend.SpendPresenter
 import dev.thecodepapaya.cardmaxxing.core.benefits.CardBenefits
-import dev.thecodepapaya.cardmaxxing.core.domain.notInRupees
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.BillingCycleEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
@@ -359,7 +358,7 @@ object HomePresenter {
                 net.value == 0L && totals.refunds.value > 0 -> noWidow("After ${Format.money(totals.refunds)} in refunds")
                 else -> againstLastMonth(events, net.value, today) ?: SpendPresenter.windowLabel(month.start, today, today)
             },
-            foreignNote = Format.notInRupees(notInRupees(events.filter { Ledger.inWindow(it, null, month, today) })),
+            foreignNote = Format.foreignNote(events.filter { Ledger.inWindow(it, null, month, today) }),
             note = when {
                 notCounted <= 0 -> null
                 notCounted == 1 -> "1 message not counted"
@@ -375,7 +374,7 @@ object HomePresenter {
         val sameDays = DateWindow(start, last.atDay(minOf(today.dayOfMonth, last.lengthOfMonth())))
         val before = Ledger.totals(events, null, sameDays, today).net.value
         if (before == 0L) return null
-        // Payments not in rupees yet are in neither figure, so "less" or "more" could be wrong.
+        // Payments with no rupee value are in neither figure, so "less" or "more" could be wrong.
         if (events.any { it.isUnconverted && it is Spend && (Ledger.inWindow(it, null, sameDays, today) || Ledger.inWindow(it, null, Ledger.month(today), today)) }) return null
         val by = SpendPresenter.wholeRupees(kotlin.math.abs(net - before))
         return when {
