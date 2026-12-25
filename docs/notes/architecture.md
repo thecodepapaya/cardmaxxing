@@ -18,7 +18,7 @@ See [system-design.md](system-design.md) for the diagrams.
 
 ## Stack
 
-- **Monorepo.** Layout: `app/` (Kotlin), `api/` (Go), `scraper/` (Python), `db/` (migrations and seeds), `deploy/` (Compose), `docs/`. Also `tools/` (contract checker, fake OpenRouter), `tests/e2e/` and `.github/` (CI/CD). Binding contracts between components are in `docs/specs/`; change them first.
+- **Monorepo.** Layout: `app/` (Kotlin), `api/` (Go), `scraper/` (Python), `db/` (migrations and seeds), `deploy/` (Compose), `docs/`. Also `tools/` (contract checker, fake OpenRouter, the generator of the synthetic SMS fixture matrix), `tests/e2e/` and `.github/` (CI/CD). Binding contracts between components are in `docs/specs/`; change them first.
 - **Go API:** a single service.
 - **Python scraper:** a microservice run nightly (a systemd timer on the VM, D76).
 - **Postgres** for the catalog, raw document index, staging and ledger.
@@ -30,36 +30,39 @@ See [system-design.md](system-design.md) for the diagrams.
 
 - Serves the catalog snapshot and changelog to the phone. It checks each snapshot's signature with the public key, then serves the stored bytes unchanged; it never signs.
 - Serves SMS templates to the phone, as a delta by version.
-- Generates an SMS template from a scrubbed message, through OpenRouter. The endpoint needs the app token and is rate limited per client plus a daily cap on model calls.
-- Backs the internal review page and the change ledger. The page has its own listener. In production Nginx Proxy Manager serves it on its own hostname, and the API then requires HTTP Basic auth (it refuses to start without a password off loopback). Owner decision, 2026-12-23 (D74). `init-secrets.sh` generates a random password (user `owner`), and `deploy.sh` refuses the old committed default, which is public in the repo's history (P27, refines D82).
+- Generates an SMS template from a scrubbed message, through OpenRouter. The endpoint needs the app token and is rate limited per client plus a daily cap on model calls. A sender the server has not listed is not refused: its header is recorded as unverified and the template stays a candidate (P38).
+- Backs the internal review page and the change ledger: conflicts, templates, seeded lounges (`/seeded`), discovered banks and cards (`/discovered`), unverified senders (`/senders`), nightly runs. The page has its own listener. In production Nginx Proxy Manager serves it on its own hostname, and the API then requires HTTP Basic auth (it refuses to start without a password off loopback). Owner decision, 2026-12-23 (D74). `init-secrets.sh` generates a random password (user `owner`), and `deploy.sh` refuses the old committed default, which is public in the repo's history (P27, refines D82).
 - Owns and applies database migrations and then the seed files at start-up, since two services share one database.
-- Sits behind the VM's existing Nginx Proxy Manager, which sits behind Cloudflare. By design TLS ends at Cloudflare and again at NPM (D74); today the second leg is not set up (Hosting notes).
+- Sits behind the VM's existing Nginx Proxy Manager, which sits behind Cloudflare. By design TLS ends at Cloudflare and again at NPM (D74); today the leg from Cloudflare to the VM is plain HTTP (Hosting notes).
 
 ## Catalog pipeline
 
+0. **Issuer registry.** A seeded list of banks with their domains and listing pages, checked against the regulator's published table (`db/seeds/issuers/`). It holds issuers, never cards (P37).
 1. **Source registry.** Each source has an authority tier. A higher tier wins a conflict. A lower tier that disagrees raises a flag and does not overwrite.
    1. Issuer PDFs: terms and conditions, key-terms documents, lounge lists
    2. Issuer product web pages
    3. Card network and lounge programme pages
    4. Community sites, as a "something changed" signal only, never as data
-2. **Fetch.** Store each raw document under the sha256 of its exact bytes, so citations point at exact bytes. Whether a document is new is decided by the byte hash for PDFs, and for HTML by a hash of the normalised main text (`sources.last_text_sha256`), because pages change bytes nightly without changing content. Not new means stop.
-3. **Extract.** PDF or HTML to text and tables, then an LLM fills the catalog schema. Calls go through OpenRouter to OpenAI's latest Luna tier, `gpt-6-luna` as of 2026-12-23. Every fact carries a citation: document, page, quoted text. Each document is committed on its own and its outcome recorded, so a failure costs one document and the next run resumes from there; a night that leaves documents over ends `partial`, with the later stages run (P31).
+2. **Fetch.** Store each raw document under the sha256 of its exact bytes, so citations point at exact bytes. Whether a document is new is decided by the byte hash for PDFs, and for HTML by a hash of the normalised main text (`sources.last_text_sha256`), because pages change bytes nightly without changing content. Not new means stop. Fetching is budgeted: requests per night and per host, a gap between requests to one host, back-off after refusals, megabytes stored per night, and a database size at which it stops. `robots.txt` is read for its `Crawl-delay`; its rules are not enforced unless `FETCH_OBEY_ROBOTS=true` (D100).
+   - **Discover** (between fetch and extract). For each bank's listing page whose text changed: links are parsed in code and kept only on the bank's own domains, the model lists the cards on the page, and each new one becomes a candidate with an id minted by code and a cited `identity` fact. The owner confirms per bank on `/discovered`. A confirmed card's own page and documents become sources.
+3. **Extract.** PDF or HTML to text and tables, then an LLM fills the catalog schema. Calls go through OpenRouter to OpenAI's latest Luna tier, `gpt-6-luna` as of 2026-12-23. Every fact carries a citation: document, page, quoted text. Each document is committed on its own and its outcome recorded, so a failure costs one document and the next run resumes from there; a night that leaves documents over ends `partial`, with the later stages run (P31). Prompts are scoped to the source's issuer, work is ordered by priority with every fourth place going to what has waited longest, and model calls and cost are capped per night over discover and extract together (P37, P40).
 4. **Reconcile.** Each fact is stored with source, tier and effective dates. Devaluations are announced before they apply, so rules must be dated. Differences in wording alone are not a conflict. The model names each rule's series, so it is shown the ids that exist, and a second series that looks like a known benefit waits for review (P32).
 5. **Publish.** Tier-1 changes publish automatically. Conflicts wait on the internal review page, which runs on the VM only for now.
 6. **Ledger.** Every change is recorded: what changed, on which night, and why (source, citation, tier). A published rule found to repeat another is withdrawn to review, with a ledger row, never deleted.
-7. **Snapshot.** Versioned and signed, with a changelog. The scraper builds it from the database and signs it with Ed25519 (the private key is given to the scraper only). Anything without a citation is left out, and so is a card programme whose rule series has no published rule (catalog rule 9). A change to seed-owned tables also triggers a build.
+7. **Snapshot.** Versioned and signed, with a changelog. The scraper builds it from the database and signs it with Ed25519 (the private key is given to the scraper only). Anything without a citation is left out, and so is a card programme whose rule series has no published rule (catalog rule 9). A confirmed card with no rules yet is in it by name alone, and a confirmed bank with its senders even with no card. Every document is checked against what the released app accepts before it is stored (`scraper/scraper/publish/released.py`, P39). A change to seed-owned tables also triggers a build.
 
-The scraper's stages run in this order: fetch, extract, reconcile, publish, lounges, snapshot. A `discover` stage between fetch and extract is specified and proposed (P37, below).
+The scraper's stages run in this order: fetch, discover, extract, reconcile, publish, lounges, snapshot. The run is told its time limit and always keeps 30 minutes to publish; a night that leaves work over ends `partial` (P40).
 
-### Any bank, any card (proposed 2026-12-25, P34 to P39)
+### Any bank, any card (built 2026-12-25, P34 to P41, not confirmed by the owner)
 
-Written into the specs after the owner asked why "Add a card" showed three banks; being built, awaiting the owner's confirmation. The audit found the product was tied to the owner's nine cards in three places: the picker, the phone's sender filter (only banks with a published card were read at all), and a pipeline that could not create a card. The answer is mechanisms, not a longer list.
+Written into the specs after the owner asked why "Add a card" showed three banks, then built; on `main` and in production, awaiting the owner's confirmation. The audit found the product was tied to the owner's nine cards in three places: the picker, the phone's sender filter (only banks with a published card were read at all), and a pipeline that could not create a card. The answer is mechanisms, not a longer list.
 
 - **Server: curate issuers, never cards.** A registry of banks is seeded and checked against the regulator's published list. `discover` reads each bank's own listing pages and proposes its cards as cited `identity` facts; ids are minted by code and every URL is a link found on the bank's own domain. The owner confirms per bank on `/discovered`. A confirmed card is in the snapshot by name alone until its benefits are read; a confirmed bank is in it with its senders even with no card. Fetching has budgets, keeps a gap between requests to a host and backs off; it reads robots.txt for the Crawl-delay but does not enforce its rules unless `FETCH_OBEY_ROBOTS=true` (the owner's decision, D100); model calls and cost are capped per night.
 - **Server: a template for any sender.** The templating endpoint no longer refuses a sender it has not listed; it records the header as unverified and the template stays a candidate (P38).
 - **Phone: any bank's messages.** The sender directory is the catalog's registry, senders named by held templates, and senders learned on the phone. An unknown business header is admitted on the shape of its message alone, in memory; personal numbers are never read and a message that fails is never stored (P34). The first message to pass is held; a second, different one confirms the sender, and without one the held message is deleted after 45 days (P41). On each card only its own bank's reports count (listed senders, else the sender it was found from and those the user counts), so a shop or insurer that writes about the card adds nothing to it (P41). A deterministic structural extractor then reads the fields any bank's alert has, through the same literal-presence guard as the model (P35).
 - **Phone: any card.** A card the list lacks can be added and tracked in full, and "My card isn't listed" is an answer, not a dead end (P36).
-- **What does not wait for the owner:** reading, parsing and tracking a card from any bank. **What does:** a bank's name and cards appearing in the pickers, benefits, and a template reaching other phones.
+- **What does not wait for the owner:** reading, parsing and tracking a card from any bank. **What does:** a bank's name and cards appearing in the pickers, benefits, and a template reaching other phones. All three are decided on the review page, which has no hostname yet (Q19).
+- **Proof:** a generated matrix of synthetic messages from invented banks (`docs/specs/fixtures/generic/`, written by `tools/sms-fixture-gen`), run by the contract checker and the phone's conformance test.
 - **Compatibility:** snapshots keep schema 1 exactly, because the released app rejects anything else (P39).
 
 Specs: phone-data-model.md 3, 8.5 to 8.7; ui-design.md "Cards layout", "Add a card"; server-interfaces.md 3.4, 3.5, 4.4; catalog-schema.md section 5. Not built: decisions.md Q20 to Q25.
@@ -68,28 +71,30 @@ Safety for auto-publish: a fact publishes only if its quoted citation appears li
 
 ### Seed data
 
-Issuers, card products, lounge programmes, the source registry, spend categories, the sender registry, curated SMS templates and a starting lounge list come from `db/seeds/`, not from the scraper. The SQL that is loaded is generated into the top level of `db/seeds/`; hand-edited inputs live in its subdirectories. The API applies each file once at start-up; the standalone loader `db/seeds/load.sh` is idempotent. Seeded lounges reach the phone once the owner confirms them on the internal review page (`/seeded`, D70), cited from the seed list they were transcribed from (`seed_documents`), or once the scraper publishes a cited listing for them. Unconfirmed seeded rows never reach the phone. The owner can also set and confirm which lounge programme a card's lounge rule series is spent at, which no document read so far states. Each owner decision is a change-ledger row (`reason = owner_review`) that makes the next nightly snapshot a new version; a later fact that disagrees opens an `owner_review_disagrees` conflict instead of overriding it.
+Issuers and the issuer registry (their domains and listing pages), the nine hand-typed card products, lounge programmes, the source registry, spend categories, the sender registry, curated SMS templates and a starting lounge list come from `db/seeds/`, not from the scraper. No more cards are typed: `discover` finds them (P37). The SQL that is loaded is generated into the top level of `db/seeds/`; hand-edited inputs live in its subdirectories. The API applies each file once at start-up; the standalone loader `db/seeds/load.sh` is idempotent. Seeded lounges reach the phone once the owner confirms them on the internal review page (`/seeded`, D70), cited from the seed list they were transcribed from (`seed_documents`), or once the scraper publishes a cited listing for them. Unconfirmed seeded rows never reach the phone. The owner can also set and confirm which lounge programme a card's lounge rule series is spent at, which no document read so far states. Each owner decision is a change-ledger row (`reason = owner_review`) that makes the next nightly snapshot a new version; a later fact that disagrees opens an `owner_review_disagrees` conflict instead of overriding it.
 
 ### What the catalog contains
 
 - **Card rules:** benefits, quotas, spend gates, caps, exclusions, period types, how an entitlement is delivered (swipe, voucher, app). Covers credit and debit cards.
 - **Lounge database:** lounge lists from all card providers merged into one. Merging means matching the same lounge across lists, by airport code, terminal, zone and normalised name. Each lounge links to the programmes and cards that admit it.
-- **Sender registry:** the bank sender IDs the server knows, each with its issuer. Today the phone accepts only these; under P34 it is one of three sources.
+- **Sender registry:** the bank sender IDs the server knows, each with its issuer. On the phone it is one of three sources of senders (P34). A sender recorded from a template request is `unverified`, has no issuer and is in no snapshot until the owner assigns it (P38).
+- **Cards and banks known by name:** a confirmed discovered card with no rules yet, and a confirmed bank with no card.
 - **SMS parsing templates,** stored in Postgres, so a new bank format does not need an app release.
 - **Issuer facts** the app needs, such as typical grace period.
 
 ## Phone app
 
-1. **Sender filter first.** Only messages from senders in the registry are processed or stored. (Proposed, P34: the registry stops being the limit; see "Any bank, any card".)
+1. **Sender admission first.** A message is processed when its sender is in the phone's directory (the catalog's registry, senders named by held templates, senders learned on the phone), or when an unknown business header's message passes the structural gate; see "Any bank, any card" (P34, P41). Personal numbers are never read, and a message that fails is never stored.
 2. **Parsing order,** local first.
    1. Deterministic templates per sender
-   2. On-device LLM, where the phone has one
-   3. Backend templating: send the scrubbed SMS, get a template back, parse locally
-   4. Manual review queue
-3. **LLM guard.** An extracted amount or card number is accepted only if it appears literally in the SMS text.
-4. **Rebuildable store.** Raw SMS is kept encrypted along with the parser version. Everything else is derived, so history can be re-parsed when templates improve.
+   2. Structural extractor: rules with no bank names, answering only when the message is unambiguous (P35)
+   3. On-device LLM, where the phone has one
+   4. Backend templating: send the scrubbed SMS, get a template back, parse locally
+   5. Manual review queue
+3. **Literal-presence guard.** An amount or card number extracted by the model or the structural extractor is accepted only if it appears literally in the SMS text.
+4. **Rebuildable store.** Raw SMS is kept encrypted along with the parser version. Everything else is derived, so history can be re-parsed when templates improve. Not kept: a held first message no second one confirmed (deleted after 45 days), and an unreadable message from a sender that counts on no card.
 
-In the code the order is: sender admission, templates, event detector (not an event: dropped, nothing stored), store the raw SMS, structural extractor, on-device LLM, backend templating, review queue (`DefaultParsePipeline` in `app/core-parsing`, phone-data-model.md 8.1). A message that fails while the inbox is imported waits on a short list and is tried again by later runs, because raw SMS is what everything is rebuilt from. A failed try counts only when storing works (the run stored something, or a test row could be written and deleted), and at most once a day; after three counted tries the message is given up and Settings says how many were. So an outage gives up nothing and stops the run early, and bad messages cannot block the ones behind them.
+In the code the order is: sender admission, templates, event detector (not an event: dropped, nothing stored), store the raw SMS, structural extractor, on-device LLM, backend templating, review queue (`DefaultParsePipeline` in `app/core-parsing`, phone-data-model.md 8.1). The first import of past messages is one WorkManager job run as a foreground service with a silent progress notification, so it carries on when the app is closed (D99, P33). A message that fails while the inbox is imported waits on a short list and is tried again by later runs, because raw SMS is what everything is rebuilt from. A failed try counts only when storing works (the run stored something, or a test row could be written and deleted), and at most once a day; after three counted tries the message is given up and Settings says how many were. So an outage gives up nothing and stops the run early, and bad messages cannot block the ones behind them.
 
 The UI follows `docs/specs/ui-design.md` and was rewritten against it on 2026-12-24, with a fix round after. It builds and its unit tests, lint and screenshots pass; it is not device-verified with data. Four tabs: Home, Spend, Benefits, Cards. Settings opens from Home, and the review queue, shown as "Messages we couldn't read", opens from Settings. This note does not describe screens further.
 
@@ -161,6 +166,7 @@ Spend, refund or reversal, payment received, statement generated, due reminder, 
 - UPI spend comes through the same pipeline and templates.
 - The payment rail (card swipe, UPI) is modelled separately from the funding source (credit card, bank account). UPI on a RuPay credit card is credit card spend, often with different reward rules.
 - UPI events are deduplicated by UPI reference number. A copy on a hidden card is kept only when no visible card or account has one.
+- A payment reported by the bank and again by a shop or payment app is counted once (`CrossSenderDeduplicator`, P34).
 - Debit cards have no billing cycle, but they do carry spend-gated benefits such as lounge access.
 
 ### Balance tracking
@@ -190,7 +196,7 @@ Spend, refund or reversal, payment received, statement generated, due reminder, 
 
 Full runbook and checklist: [deploy/README.md](../../deploy/README.md). One deployment, production, at `cardmaxxing.thecodepapaya.dev` (D93, D95); no staging.
 
-State on 2026-12-24: db and api run healthy on the VM, deployed by hand from GHCR. The NPM proxy host, the real OpenRouter key, the two timers, the first catalog snapshot and the review hostname are still to come.
+State on 2026-12-25: the VM runs `main` through the auto-deploy timer, healthy, and the API is public at https://cardmaxxing.thecodepapaya.dev through its NPM proxy host. The real OpenRouter key is installed and the nightly and deploy timers are on. Still to come: Full (strict) TLS (Q16) and the review page's hostname and proxy host (Q19).
 
 - **Request chain:** client → Cloudflare → Nginx Proxy Manager (already on the VM, in Docker) → api. There is no Caddy (D74). The target is Full (strict) TLS; today Cloudflare reaches the VM over plain HTTP ("Flexible"), which must change for this hostname before phones use the API (Q16). On NPM this project may only add its own proxy-host entry (D96).
 - **Compose:** `compose.yaml` at the repo root includes `deploy/docker-compose.yml`. It runs:
@@ -200,7 +206,7 @@ State on 2026-12-24: db and api run healthy on the VM, deployed by hand from GHC
 - **Local development** is a separate Compose project, `cardmaxxing-dev` (`dev/compose.yaml`, run by `dev/dev.sh` and the VS Code tasks, D88): the same two images built locally, a fake model and synthetic documents, ports on loopback. It shares no volume, network, image tag or secret with production. The app's `debugApiTarget` switch picks it or production.
 - **Containers:** non-root, read-only root filesystems, all capabilities dropped, `no-new-privileges`. CPU and memory limits are sized for the smallest Ampere shape, and logs rotate.
 - **Secrets** are files read through `<NAME>_FILE` (Compose secrets); the signing key is mounted only into the scraper (D75).
-- **Nightly:** a systemd timer (`Persistent=true`) runs `deploy/scripts/nightly.sh`: a locked scraper run with a timeout, then the backup, which runs even if the scraper failed (D76).
+- **Nightly:** a systemd timer (`Persistent=true`) runs `deploy/scripts/nightly.sh`: a locked scraper run with a timeout (`NIGHTLY_TIMEOUT`, 5h, inside the unit's 6h30min; the scraper is told the limit), then the backup, which runs even if the scraper failed (D76).
 - **Backups:** dumps go to `deploy/backups`, nightly and before each deploy, with rotation and a tested restore (`restore.sh verify`), (D77, reverses D26). They stay on the VM: an off-VM copy is not set up, the owner skipped it on 2026-12-23 (D83). A reclaimed free-tier VM loses them.
 - **Watching it:** `make status` and the API's `/status` show catalog freshness, the last nightly run and backup age, with no external service.
 - **Images** are built for arm64 only (P26): `cardmaxxing-api`, `cardmaxxing-scraper` and `cardmaxxing-deploy` on GHCR. The `-deploy` image carries the Compose files and scripts, so the VM needs no git checkout.

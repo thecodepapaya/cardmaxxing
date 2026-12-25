@@ -13,17 +13,18 @@ flowchart LR
         T2["Tier 2: issuer web pages"]
         T3["Tier 3: network and<br/>lounge programme pages"]
         T4["Tier 4: community sites<br/>change signal only"]
+        LP["Banks' card listing pages<br/>(from the issuer registry)"]
     end
 
     OR["OpenRouter<br/>gpt-6-luna"]
 
     subgraph VM["Oracle free-tier VM, Docker Compose"]
         SCR["Python scraper<br/>nightly systemd timer"]
-        SEED["db/seeds<br/>catalog, lounges, senders, templates"]
-        PG[("Postgres<br/>raw docs, facts, staging,<br/>ledger, snapshots, SMS templates")]
+        SEED["db/seeds<br/>catalog, issuer registry, lounges,<br/>senders, templates"]
+        PG[("Postgres<br/>raw docs, facts, staging, ledger,<br/>snapshots, senders, SMS templates")]
         API["Go API"]
         NPM["Nginx Proxy Manager<br/>(existing, not part of this repo)<br/>TLS"]
-        REV["Internal review page<br/>own hostname, Basic auth"]
+        REV["Internal review page<br/>Basic auth; hostname: not yet"]
         BAK[("Local dumps<br/>deploy/backups, on the VM only")]
     end
 
@@ -31,6 +32,7 @@ flowchart LR
 
     subgraph PHONE["Android app, Kotlin and Jetpack Compose"]
         CAT["Catalog store<br/>rules, lounges, senders, templates"]
+        LRN["Learned senders<br/>this phone only"]
         ING["SMS ingestion and parsing"]
         DB[("Encrypted event store<br/>SQLCipher")]
         ENG["Derived views<br/>merchant categories, spend, balances,<br/>billing cycles, benefits engine"]
@@ -41,12 +43,13 @@ flowchart LR
     T2 --> SCR
     T3 --> SCR
     T4 --> SCR
-    SCR -- "extract facts with citations" --> OR
+    LP -- "discover: candidate cards" --> SCR
+    SCR -- "list cards on a page,<br/>extract facts with citations" --> OR
     SCR -- "facts, ledger,<br/>Ed25519-signed snapshot" --> PG
     SEED -- "applied by the API at start-up" --> PG
     PG --> API
     API --> REV
-    REV -- "owner confirms seeded lounges<br/>and card programmes (ledger rows)" --> PG
+    REV -- "owner confirms seeded lounges, card programmes,<br/>discovered banks and cards, senders (ledger rows)" --> PG
     API --- NPM
     NPM --- REV
     NPM --- CF
@@ -54,10 +57,12 @@ flowchart LR
 
     CF -- "signed catalog snapshot, SMS templates<br/>first launch, then daily check" --> CAT
     ING -- "scrubbed unmatched SMS,<br/>after user consent" --> CF
-    API -- "write template" --> OR
+    API -- "write template; record an<br/>unlisted sender as unverified" --> OR
     CF -- "new template" --> ING
 
     CAT --> ING
+    ING -- "sender confirmed by<br/>its second message" --> LRN
+    LRN --> ING
     ING --> DB
     DB --> ENG
     CAT --> ENG
@@ -67,7 +72,7 @@ flowchart LR
 What crosses the phone boundary:
 
 - **Down:** the signed catalog snapshot and the SMS templates, fetched on first launch and checked once a day by a WorkManager job. A template written for an unmatched message also comes back directly. The scraper signs the snapshot; the API checks the signature and serves the bytes unchanged; the app verifies them against public keys built into it (`ccCatalogKeys`) before installing.
-- **Up:** scrubbed text of messages no template matched. Nothing else.
+- **Up:** scrubbed text of messages no template matched, with the sender's header. Nothing else. A sender the phone learned stays on the phone; the server learns a header only from such a request, and records it as unverified.
 
 ## Build and release
 
@@ -84,11 +89,12 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    A["Source registry<br/>with authority tiers"] --> B["Fetch document"]
+    A["Source registry<br/>with authority tiers"] --> B["Fetch document<br/>budgets, host delay, back-off"]
     B --> D["Store raw document<br/>under sha256 of its bytes"]
     D --> C{"Changed?<br/>PDF: byte hash<br/>HTML: normalised-text hash"}
     C -- "no" --> Z["Stop"]
-    C -- "yes" --> E["Extract facts with citations<br/>via OpenRouter"]
+    C -- "yes" --> DV["Discover: listing pages only<br/>(next diagram)"]
+    DV --> E["Extract facts with citations<br/>via OpenRouter, one issuer per prompt,<br/>calls and cost capped per night"]
     E --> F{"Quoted citation appears<br/>literally in the document?"}
     F -- "no" --> R["Internal review page"]
     F -- "yes" --> G["Reconcile against existing facts<br/>by tier and effective date"]
@@ -99,10 +105,15 @@ flowchart TD
     I --> J["Write change ledger<br/>what, which night, why"]
     J --> W["Withdraw a published rule that repeats<br/>another, to review, with a ledger row"]
     W --> L["Lounges stage<br/>merge listings into one lounge database"]
-    L --> K["Build versioned snapshot, leave out<br/>uncited items and rule-9 failures,<br/>sign with Ed25519"]
+    L --> K["Build versioned snapshot, leave out<br/>uncited items and rule-9 failures"]
+    K --> RC{"Would the released app<br/>accept it? (schema 1, P39)"}
+    RC -- "no" --> KF["Not stored, the run fails"]
+    RC -- "yes" --> KS["Sign with Ed25519, store"]
 ```
 
-Proposed 2026-12-25 (P37, specified, not built): how cards get into the catalog without anyone typing them.
+Stage order: fetch, discover, extract, reconcile, publish, lounges, snapshot. A stage that runs out of budget or time leaves the rest for the next night, the later stages still run, and the run ends `partial`.
+
+The discover stage (P37, built 2026-12-25, not confirmed by the owner): how cards get into the catalog without anyone typing them.
 
 ```mermaid
 flowchart TD
@@ -126,13 +137,15 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A["SMS arrives, or inbox backfill"] --> B{"Sender in<br/>registry? (today)"}
+    A["SMS arrives, or inbox backfill"] --> B{"Sender admitted?<br/>(next diagram)"}
     B -- "no" --> X["Ignore, never stored"]
     B -- "yes" --> C{"Template<br/>matches?"}
     C -- "yes" --> P["Parsed event"]
     C -- "no" --> D{"Keyword rules say<br/>likely event?"}
     D -- "no" --> X2["Ignore"]
-    D -- "yes" --> E{"On-device LLM<br/>available?"}
+    D -- "yes" --> SX{"Structural extractor:<br/>unambiguous, values literal?"}
+    SX -- "yes" --> P
+    SX -- "no" --> E{"On-device LLM<br/>available?"}
     E -- "yes" --> F["On-device LLM extracts fields"]
     F --> G{"Values appear literally<br/>in the SMS?"}
     G -- "yes" --> P
@@ -153,7 +166,7 @@ flowchart TD
     S --> V["Spend, balances, billing cycles, benefits"]
 ```
 
-Added 2026-12-25 (P34, P35, P41, built, not confirmed by the owner): the first steps for any bank. The rest of the diagram above is unchanged.
+The first steps for any bank in detail (P34, P35, P41; built 2026-12-25, not confirmed by the owner).
 
 ```mermaid
 flowchart TD

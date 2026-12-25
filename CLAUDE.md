@@ -4,28 +4,29 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-As of 2026-12-24. History is in [handoff.md](handoff.md); decisions in [docs/notes/decisions.md](docs/notes/decisions.md).
+As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/notes/decisions.md](docs/notes/decisions.md).
 
-**Built:** Go API, Python scraper, Postgres migrations and seeds, Android app, Compose deploy, CI/CD and app release workflows, contract checker, end-to-end harness. The repo is public at github.com/thecodepapaya/cardmaxxing, with linear history on `main`.
+**Built:** Go API, Python scraper, Postgres migrations and seeds, Android app, Compose deploy, CI/CD and app release workflows, contract checker, end-to-end harness. Since 2026-12-24: "any bank, any card" on the phone and the server (P34 to P41, D100) and the foreground SMS import (D99, P33). The repo is public at github.com/thecodepapaya/cardmaxxing, with linear history on `main`.
 
-**In production:** db and api run on the owner's VM (`/opt/cardmaxxing`) for `cardmaxxing.thecodepapaya.dev`, deployed by hand from GHCR, healthy, migrations and seeds applied.
+**In production:** the VM (`/opt/cardmaxxing`) runs `main` through the auto-deploy timer, healthy, and the API is public at https://cardmaxxing.thecodepapaya.dev through its Nginx Proxy Manager proxy host. Migrations 0006 and 0007 and seeds 0310 to 0312 are applied. The nightly and deploy timers are on, the real OpenRouter key is installed, and `NIGHTLY_TIMEOUT=5h` sits inside the nightly unit's 6h30min.
 
-**Last verified, 2026-12-24:**
+**App releases:** `v0.1.1` is published as a beta pre-release, built and published by `app-release.yml` (its publish step has now run for a real tag). `v0.1.2` (`versionCode` 3) is in final review.
 
-- App (2026-12-25, any bank and any card, P34 to P36 and P41, version 0.1.1): 2,952 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 808 screenshots, debug build (minified release build last checked at `737cc5b`).
-- Server side (2026-12-25, after the duplicate-benefit and lounge-id fixes, P32): scraper 1,450 tests, end-to-end 43 of 43, contract checker 688 (with a database), Go tests, Compose smoke. One production run has succeeded (snapshot v1), before these fixes; they have run against the fake model only.
-- GitHub Actions: CI and CD passed at `a38dbfc`, after the dependency bumps, and the three images were published.
+**Last verified, 2026-12-25:**
 
-**Not verified:** the 12 instrumented emulator tests (not re-run since the UI rewrite); screens with data, haptics, TalkBack, 320dp width and font scale 2; anything on a physical phone; templates against a real inbox; the release app on a phone. `v0.1.0` is published as a beta pre-release (built by `app-release.yml`; its publish step was done by hand once and has since been fixed, not yet re-run for a real tag).
+- App: 2,969 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 808 screenshots.
+- Server side: scraper 1,723 tests, end-to-end 59 of 59, contract checker 726 with a database (706 without), Compose smoke 101, deploy smoke 87.
+- Generic SMS fixture matrix: 993 cases (`python3 tools/sms-fixture-gen/gen.py --check`).
 
-**Not working yet, waits on the owner:**
+**Not verified:** anything on a physical phone; the 12 instrumented emulator tests (not re-run since the UI rewrite); TalkBack and haptics; templates and the structural extractor against a real inbox.
 
-- The Nginx Proxy Manager proxy host for the API hostname (needs the owner's NPM login).
-- TLS from Cloudflare to the VM is plain HTTP ("Flexible"). It must be Full (strict) for this hostname before phones use the API.
-- The real OpenRouter key (a placeholder is in place), so template generation and the nightly scraper do not work, and no catalog snapshot is published.
-- The nightly and auto-deploy timers are installed but disabled.
-- The review page has no hostname yet.
+**Waits on the owner:**
+
+- TLS from Cloudflare to the VM is plain HTTP ("Flexible"). It must be Full (strict) for this hostname (Q16).
+- The review page has no hostname or proxy host yet (Q19). Discovered banks and cards are confirmed on `/discovered` and senders on `/senders`, so until it exists nothing new reaches "Add a card".
 - Back up the release key (`app/keystore/`, `app/key.properties`); GitHub secrets cannot be read back.
+- Confirm P34 to P41 (built, not confirmed).
+- The 19 issuer-registry listing pages seeded inactive (`verified: false` in `db/seeds/issuers/registry.json`).
 - Open questions and unconfirmed proposals: decisions.md.
 
 The UI follows [docs/specs/ui-design.md](docs/specs/ui-design.md); change the spec first. The launcher icon is Slant Meter (D79): vector layers in `app/app/src/main/res/drawable/ic_launcher_*.xml`, adaptive icons in `res/mipmap-anydpi/`; `ic_brand_mark.xml` is the bars alone as an asset (in the app, `BrandMark` draws the same bars from theme tokens; the slant motif is the UI signature, D84). Sources and the other concepts are in `design/icon-options/`.
@@ -46,6 +47,10 @@ The UI follows [docs/specs/ui-design.md](docs/specs/ui-design.md); change the sp
 ### Python scraper (`scraper/`)
 
 - Build: `make scraper-build` (`uv sync`). Run one nightly pipeline: `make scraper-run` (needs `DATABASE_URL`, `OPENROUTER_API_KEY`, `SNAPSHOT_SIGNING_KEY`, `SNAPSHOT_KEY_ID`).
+- Stage order: fetch → discover → extract → reconcile → publish → lounges → snapshot. Each is also a subcommand (`uv run scraper discover`); `discover` and `extract` need the OpenRouter key.
+- Nightly budgets are settings (server-interfaces.md section 2): `FETCH_MAX_REQUESTS`, `FETCH_MAX_PER_HOST`, `FETCH_HOST_DELAY_S`, `FETCH_MAX_STORE_MB`, `DATABASE_MAX_MB`, `DISCOVER_MAX_CALLS`, `DISCOVER_MAX_SOURCES_PER_PRODUCT`, `EXTRACT_MAX_CALLS`, `LLM_MAX_COST_USD` (one cap over discover and extract), `RUN_TIME_LIMIT_S` (`nightly.sh` sets it from `NIGHTLY_TIMEOUT`). A run that leaves work over is `partial` and exits 3.
+- `FETCH_OBEY_ROBOTS` is `false` by default (D100): `robots.txt` rules are not enforced, only its `Crawl-delay`; `true` restores them.
+- `scraper/scraper/publish/released.py` states what the released app accepts as a snapshot (P39). Never edit it to make a build pass: installed phones do not change.
 - Lint: `cd scraper && uv run ruff check . && uv run ruff format --check .`
 - Fetch does not enforce sites' `robots.txt` rules (owner's decision D100; `FETCH_OBEY_ROBOTS=false` is the default, `true` restores obeying). It still reads `robots.txt` for the Crawl-delay, and budgets, host delay and back-off are unchanged.
 - Extract chosen documents again: `uv run scraper requeue --source ID [--source ID ...] [--dry-run]` (needs only `DATABASE_URL`; the next run pays for them; scraper/README.md).
@@ -81,12 +86,15 @@ Gradle uses the tools installed on the machine (D89); the versions are an agent'
 - Unit tests: `python3 -m unittest discover -s db/seeds/tests`.
 - Load twice into a throwaway Postgres and prove the second load changes nothing: `db/seeds/verify.sh` (Docker).
 - Load into a database: `DATABASE_URL=... db/seeds/load.sh` (add `--migrate` for an empty database).
+- The issuer registry (`db/seeds/issuers/registry.json`, checked against the regulator's table by `build.py --check`) holds banks and their listing pages, never cards: [db/seeds/issuers/README.md](db/seeds/issuers/README.md).
+- Next free numbers: migration `0008`, seed `0313`.
 
 ### Cross-component checks
 
 - A migration with `DROP` or `RENAME` needs a `-- destructive-ok: <why>` comment (`.github/check-migrations.sh`, run in CI).
 - Contract checker: `cd tools/spec-check && go run .`. With `SPEC_CHECK_DATABASE_URL` (or `-db URL`) it also applies migrations and seeds to a scratch schema.
 - Tool tests: `go test ./...` in `tools/spec-check` and `tools/fake-openrouter`.
+- Generic SMS fixtures (`docs/specs/fixtures/generic/`, invented banks, never edited by hand): write with `python3 tools/sms-fixture-gen/gen.py`, check with `--check` (spec-check runs it too), test the generator with `python3 -m unittest discover -s tools/sms-fixture-gen`. The phone's conformance test is `GenericFixturesTest`.
 - End-to-end (scraper → Postgres → API, fake model, synthetic documents): `tests/e2e/run.sh` (needs Docker, Go, uv; `--keep` leaves it running).
 - Compose smoke test of the production stack (NPM stand-in, test secrets, hardening, nightly lock, backup and restore), removed afterwards: `make smoke`.
 - Workflows: `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest`; deploy scripts: the same image with `--entrypoint shellcheck ... -x -S warning deploy/scripts/*.sh .github/*.sh`.
@@ -106,16 +114,27 @@ Design and reasons are in [docs/notes/architecture.md](docs/notes/architecture.m
 
 **Components.**
 
-- `api/`: one Go module. `cmd/server` wires feature packages in `internal/` (`catalog`, `templates`, `templating`, `review`, `ratelimit`, `openrouter`), each with a `Register` function; `internal/platform` holds config, the database pool, the migrations runner and HTTP helpers. Public API on `:8080`; the review page on its own listener (`127.0.0.1:8081` by default; in Compose `:8081`, served by Nginx Proxy Manager on its own hostname and then HTTP Basic auth is mandatory; `init-secrets.sh` generates the password, and `deploy.sh` refuses the old committed default). `cmd/server` also has `healthcheck` and `status` subcommands for the distroless image.
-- `scraper/`: one uv project. `scraper run` runs the stages in order: `fetch`, `extract`, `reconcile`, `publish`, `lounges`, `snapshot` (the last is in `scraper/publish`). `scraper/core` holds config, db, the OpenRouter client, keys and the CLI.
-- `app/`: one Gradle build. Plain JVM modules `core-model` (types, ports, JSON), `core-parsing`, `core-domain` (balances, billing cycles, UPI dedup, spend), `core-benefits`, `core-merchant`; the Android module `app` has packages `data`, `sms`, `llm`, `net`, `ui`.
+- `api/`: one Go module. `cmd/server` wires feature packages in `internal/` (`catalog`, `templates`, `templating`, `review`, `ratelimit`, `openrouter`), each with a `Register` function; `internal/platform` holds config, the database pool, the migrations runner and HTTP helpers. Public API on `:8080`; the review page (conflicts, templates, `/seeded`, `/discovered`, `/senders`, `/runs`) on its own listener (`127.0.0.1:8081` by default; in Compose `:8081`, served by Nginx Proxy Manager on its own hostname and then HTTP Basic auth is mandatory; `init-secrets.sh` generates the password, and `deploy.sh` refuses the old committed default). `cmd/server` also has `healthcheck` and `status` subcommands for the distroless image.
+- `scraper/`: one uv project. `scraper run` runs the stages in order: `fetch`, `discover`, `extract`, `reconcile`, `publish`, `lounges`, `snapshot` (the last is in `scraper/publish`). `scraper/core` holds config, db, the OpenRouter client, keys and the CLI.
+- `app/`: one Gradle build. Plain JVM modules `core-model` (types, ports, JSON), `core-parsing`, `core-domain` (balances, billing cycles, UPI and cross-sender dedup, spend, which senders count on a card), `core-benefits`, `core-merchant`; the Android module `app` has packages `data`, `sms`, `llm`, `net`, `ui`.
 - `deploy/`: Compose (db on an internal network, api on NPM's network, scraper under profile `jobs`), secrets as files, hardened containers, Dockerfiles, scripts (init-secrets, deploy with rollback, nightly with lock, backup, restore, status, smoke, keygen), systemd timer. `.github/` builds images to GHCR (the VM pulls them) and publishes app releases.
 
 **Catalog snapshot flow.** The scraper turns cited facts into a snapshot, signs it with Ed25519 (`SNAPSHOT_SIGNING_KEY`, scraper only) and stores bytes plus signature envelope in `catalog_snapshots`. The API checks the signature against `SNAPSHOT_PUBLIC_KEY` and serves the bytes unchanged (`GET /v1/catalog/*`). The app's daily `DailySyncWorker` downloads it, `SignedSnapshotVerifier` checks key id, size, SHA-256 and signature against the keys built in through `ccCatalogKeys`, then the schema and cross-reference rules, and only then installs it.
 
-**SMS flow on the phone.** `SmsReceiver` and `InboxBackfillWorker` feed `DefaultParsePipeline` (`core-parsing`): sender admission (any bank: `StructuralAdmissionGate`, `PaymentSide`; a new sender needs two messages, P41), templates, event detector, store the raw SMS, structural extractor, on-device LLM (ML Kit GenAI) with the literal-presence guard, then scrub, the shared scrubbed-text check (`scrub/ScrubRules` over `docs/specs/scrub-check/scrub-check.json`, also run by `net/ScrubbedPayloadGuard` and the API), user consent and `POST /v1/templates/generate`, testing the returned template against the original; anything left goes to the review queue. Parsed fields become events through the event factory, which uses `core-merchant` for spend categories; per card only its own bank's reports count (`CountedEvents` in `core-domain`, used by the stored views and the screens). Templates sync daily (delta by version); new templates, synced or fetched directly, trigger a re-parse of waiting messages.
+**Cards without typing them (P37, P39).** The server curates issuers, never cards. The issuer registry seed lists banks, their domains and listing pages; `discover` reads those pages and stages each card as a cited `identity` fact (name copied from the page, id minted by code, links only on the bank's own domains). The owner confirms per bank on `/discovered`; a confirmed card is in the snapshot by name alone until extract reads its terms. Snapshots stay schema 1, and `released.py` refuses any the released app would reject.
 
-**Seeds.** `db/seeds/*.sql` at the top level is generated by `db/seeds/build.py` and is the only SQL anything loads; the subdirectories (`catalog/`, `lounges/`, `templates/`, `templates-more/`) hold the hand-edited inputs. The API applies migrations and then these files once each at start-up (`seed:<name>` in `schema_migrations`); `db/seeds/load.sh` is the standalone loader and is idempotent. See [db/seeds/README.md](db/seeds/README.md). Seeded lounges reach phones only after the owner confirms them on the review page (`/seeded`, D70): the decision sits on the row, each action writes an `owner_review` ledger row, and the snapshot cites the row from `seed_documents`.
+**SMS flow on the phone.** `SmsReceiver` and `InboxBackfillWorker` (the first import runs as a foreground job with a progress notification, D99) feed `DefaultParsePipeline` (`core-parsing`): sender admission (any bank: `StructuralAdmissionGate`, `PaymentSide`; a new sender needs two messages, P41), templates, event detector, store the raw SMS, structural extractor (`RuleStructuralExtractor`, rules with no bank names, P35), on-device LLM (ML Kit GenAI), both behind the literal-presence guard, then scrub, the shared scrubbed-text check (`scrub/ScrubRules` over `docs/specs/scrub-check/scrub-check.json`, also run by `net/ScrubbedPayloadGuard` and the API), user consent and `POST /v1/templates/generate`, testing the returned template against the original; anything left goes to the review queue. Parsed fields become events through the event factory, which uses `core-merchant` for spend categories; per card only its own bank's reports count (`CountedEvents` in `core-domain`, used by the stored views and the screens). Templates sync daily (delta by version); new templates, synced or fetched directly, trigger a re-parse of waiting messages.
+
+**Any bank's messages (P34, P41; phone-data-model.md 8.5 to 8.7).**
+
+- The sender directory (`DirectorySenderFilter`) is the catalog's registry ∪ senders named by held templates ∪ senders learned on this phone (`learned_senders`).
+- An unknown business header is admitted on structure alone, in memory: a money figure, a completed-transaction verb and a masked ending; not an OTP, an offer, a failed or future payment, or one told from the other side. Personal numbers are never read.
+- Two-message rule: the first message to pass is held (no card, no event, no upload); a second, different one confirms the sender. Without one the held message is deleted after 45 days.
+- Own reports only (`OwnReports`): on each card only its bank's senders count (listed ones; else the sender it was found from and those the user counts). A payment told by a bank and by a shop is counted once (`CrossSenderDeduplicator`).
+- A card the catalog lacks is a full card ("My card isn't listed", P36): added by hand or found in messages, tracked without benefits, merged when the list gains it.
+- The server writes a template for a sender it has not listed and records the header as `unverified` (P38); the owner assigns or retires it on `/senders`, and its templates stay candidates.
+
+**Seeds.** `db/seeds/*.sql` at the top level is generated by `db/seeds/build.py` and is the only SQL anything loads; the subdirectories (`catalog/`, `issuers/`, `lounges/`, `templates/`, `templates-more/`) hold the hand-edited inputs. The API applies migrations and then these files once each at start-up (`seed:<name>` in `schema_migrations`); `db/seeds/load.sh` is the standalone loader and is idempotent. See [db/seeds/README.md](db/seeds/README.md). Seeded lounges reach phones only after the owner confirms them on the review page (`/seeded`, D70): the decision sits on the row, each action writes an `owner_review` ledger row, and the snapshot cites the row from `seed_documents`.
 
 ## Android build tools
 
@@ -155,7 +174,11 @@ The Android app is called CardMaxxing (package `dev.thecodepapaya.cardmaxxing`),
 - **Nothing unscrubbed goes to our server,** and the server stores no personal data.
 - **An LLM-extracted amount or card number counts only if it appears literally in the SMS.**
 - **The benefits engine is deterministic and uses no LLM.**
-- **Raw SMS is kept encrypted with the parser version;** everything else must be rebuildable from it.
+- **Raw SMS is kept encrypted with the parser version;** everything else must be rebuildable from it. Two kinds are not kept: a held first message of an unconfirmed sender is deleted after 45 days, and an unreadable message from a sender that counts on no card is deleted, never queued or offered for sending.
+- **An unknown sender is judged in memory.** A message that fails admission is never stored, a personal number's message is never read, and a learned sender stays on the phone.
+- **Money on a card comes from its own bank's senders,** never by message volume or a stated limit.
+- **The server never mints a card from a model's words.** Ids come from code, names and links from the bank's own page, and nothing discovered reaches phones before the owner confirms it.
+- **Snapshots stay readable by the released app** (schema 1, no new property or enum value, P39).
 - **No personal data in the repo.** Test fixtures use anonymised SMS.
 
 ## Notes

@@ -1,6 +1,6 @@
 # Catalog seed
 
-Seed data for the nine cards in `docs/notes/user-cards.md`: issuers, card products, spend categories, lounge programmes, the source registry, and candidate benefit rules with citations.
+Seed data for the nine cards in `docs/notes/user-cards.md`: issuers, card products, spend categories, lounge programmes, the source registry, and candidate benefit rules with citations. These nine are the only hand-typed cards: every other bank comes from the issuer registry ([../issuers/README.md](../issuers/README.md)) and its cards from the scraper's `discover` stage (decisions.md P37).
 
 | File | What |
 |---|---|
@@ -27,4 +27,4 @@ Validation covers the following:
 
 Every quote in the seed was checked against the text of the document it cites, downloaded on 2026-12-23. Tier 4 (`community`) sources are the co-brand partners' own sites (ixigo, Uni). They are registered as change signals only.
 
-**Loading.** The SQL files sit at the top level of `db/seeds` (`0100`–`0140`, including `0101`), so the API's migration runner applies them as `seed:<name>` before the lounge (`0200`) and SMS (`0300`) seeds, which depend on them. `python3 db/seeds/build.py` regenerates every seed file, these included.
+**Loading.** The SQL files sit at the top level of `db/seeds` (`0100`–`0140`, including `0101` and `0102`), so the API's migration runner applies them as `seed:<name>` before the lounge (`0200`, `0210`), SMS (`0300`) and issuer-registry (`0310`, `0311`) seeds, which depend on them. `0311` switches off the sources `catalog_seed.json` records as `blocked`. `python3 db/seeds/build.py` regenerates every seed file, these included.

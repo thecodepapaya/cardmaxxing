@@ -5,8 +5,8 @@ Kotlin and Jetpack Compose. Gradle modules:
 | Module | What it is |
 |---|---|
 | `core-model` | Model types, ports and `CoreJson` (binding: `docs/specs/phone-data-model.md`) |
-| `core-parsing` | SMS detection, templates, scrubbing, the parse pipeline |
-| `core-domain` | UPI deduplication, balances, billing cycles |
+| `core-parsing` | Sender admission, SMS detection, templates, the structural extractor, scrubbing, the parse pipeline |
+| `core-domain` | UPI and cross-sender deduplication, balances, billing cycles, which senders count on a card |
 | `core-benefits` | The benefits engine |
 | `core-merchant` | Merchant keys, spend categories, user corrections |
 | `app` | The Android app: `data` (encrypted Room database), `sms`, `llm`, `net`, `ui` |
@@ -38,7 +38,7 @@ The launcher icon is the Slant Meter adaptive icon (D79): vector layers in `app/
 ./gradlew :app:connectedDebugAndroidTest  # instrumented tests, on a running emulator or device
 ```
 
-Contract fixtures in `docs/specs/fixtures` are on the core modules' test classpath. The app's unit tests that touch
+Contract fixtures in `docs/specs/fixtures` are on the core modules' test classpath. `fixtures/generic/` is generated (`python3 tools/sms-fixture-gen/gen.py`, never edited by hand) and run by `GenericFixturesTest` in `core-parsing`. The app's unit tests that touch
 the database run the real Room schema on an in-memory SQLite (`sqlite-bundled-jvm`); the app itself always uses
 SQLCipher.
 
@@ -61,7 +61,7 @@ A release build (`./gradlew :app:assembleRelease` or `:app:bundleRelease`) needs
 
 ### Build and check a release
 
-With the signing files in place, run the `assembleRelease` command under [`ccCatalogKeys`](#cccatalogkeys), and `bundleRelease` with the same properties for the app bundle. Outputs, for `versionName` 0.1.0:
+With the signing files in place, run the `assembleRelease` command under [`ccCatalogKeys`](#cccatalogkeys), and `bundleRelease` with the same properties for the app bundle. Outputs, shown for `versionName` 0.1.0:
 
 | File in `app/build/outputs/` | For | `versionCode` |
 |---|---|---|

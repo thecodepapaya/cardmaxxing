@@ -167,7 +167,7 @@ P23 was chosen by an agent on 2026-12-24 while carrying out D92. In place, but t
 
 P25–P29 were chosen by agents on 2026-12-24 while carrying out D93 and D94. In the repo, but the user has not reviewed them.
 
-P32 was chosen by an agent on 2026-12-25. Built and tested against the fake model; not yet run in production and not reviewed by the user.
+P32 was chosen by an agent on 2026-12-25. Built, tested against the fake model and deployed to the VM with `main`; its effect on a real nightly run has not been checked, and the user has not reviewed it.
 
 P33 was chosen by an agent on 2026-12-25 while carrying out D99. Built, unit-tested and tried on an emulator; not yet run on a physical phone and not reviewed by the user.
 
@@ -175,7 +175,7 @@ P30 was chosen by agents on 2026-12-24 in the review rounds of the SMS pipeline.
 
 P24 was proposed by an agent on 2026-12-24 while applying the version bumps the user asked for. The bumps are the user's request; the change to P7 has not been reviewed.
 
-P34–P39 were chosen by agents on 2026-12-25, while the owner was away, to act on the owner's words that day: "why does add a card only show 3 banks? did we overfit to my card list?" and "get this product flow right … don't overfit to specific scenarios. assume any bank and any card". They are written into the specs and are being built; each can be undone on its own (the row says how). They await the owner's confirmation. Every choice is a mechanism; none is a longer list of banks or cards. What was deliberately not built is Q20 to Q25.
+P34–P39 were chosen by agents on 2026-12-25, while the owner was away, to act on the owner's words that day: "why does add a card only show 3 banks? did we overfit to my card list?" and "get this product flow right … don't overfit to specific scenarios. assume any bank and any card". They are written into the specs, built, on `main` and running in production; each can be undone on its own (the row says how). P40 and P41 came from the reviews that followed. All await the owner's confirmation; until the review page has a hostname (Q19), nothing `discover` finds can be confirmed. Every choice is a mechanism; none is a longer list of banks or cards. What was deliberately not built is Q20 to Q25.
 
 | # | Proposal | Reason |
 |---|---|---|

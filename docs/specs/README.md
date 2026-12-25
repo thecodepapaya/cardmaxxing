@@ -1,6 +1,6 @@
 # Specs
 
-Last updated: 2026-12-23
+Last updated: 2026-12-25
 
 Binding contracts between components. The design and its reasons live in [docs/notes/](../notes/); these files turn it into exact interfaces. Code against the spec, not against another component's code. If a spec is wrong or missing something, report it; do not work around it silently.
 
@@ -15,7 +15,7 @@ Binding contracts between components. The design and its reasons live in [docs/n
 | [template-format.md](template-format.md), [template.schema.json](template.schema.json) | SMS template object, regex dialect, event types, sender normalisation, field conversion, scrubbing placeholders, template lifetime and delta-sync semantics, validator rules T01 to T11 |
 | [scrub-check.md](scrub-check.md), [scrub-check/scrub-check.json](scrub-check/scrub-check.json), [scrub-check.schema.json](scrub-check.schema.json) | The one "is this text really scrubbed?" rule set, loaded by both the phone's last check before upload and the server's check on `POST /v1/templates/generate` (D68) |
 | [phone-data-model.md](phone-data-model.md) | Kotlin core model types (mirrors of both JSON schemas), interfaces between phone modules, parse order, balance and billing-cycle rules, Room entities |
-| [fixtures/](fixtures/) | Shared test fixtures: `benefits/` (benefits engine vectors), `catalog/` (signed sample snapshot, tampered copy, test key), `templates/` (conformance cases, `invalid/` validator cases), `scrub/` (scrubbed-text check cases, run by the Go and Kotlin tests), `generic/` (about 660 generated messages from invented banks for sender admission and the structural extractor; written by `tools/sms-fixture-gen`, never edited by hand). All synthetic |
+| [fixtures/](fixtures/) | Shared test fixtures: `benefits/` (benefits engine vectors), `catalog/` (signed sample snapshot, tampered copy, test key), `templates/` (conformance cases, `invalid/` validator cases), `scrub/` (scrubbed-text check cases, run by the Go and Kotlin tests), `generic/` (about 990 generated messages from invented banks for sender admission and the structural extractor; written by `tools/sms-fixture-gen`, never edited by hand). All synthetic |
 
 Precedence: a spec owns the shapes listed against it. Where two specs disagree, the owner of that shape wins and the other is fixed.
 
@@ -39,10 +39,10 @@ Authoritative. Each directory has one owning component; nobody else writes in it
 |---|---|
 | `db/migrations/`, `db/seeds/` | Postgres schema and seed data. The Go API applies both at start-up (server-interfaces.md 3.2). |
 | `api/` | One Go module. `cmd/server` (main, wiring), `internal/platform` (config, db pool, migrations runner, http helpers), `internal/catalog`, `internal/templates`, `internal/templating`, `internal/openrouter`, `internal/ratelimit`, `internal/review`. Each feature package exposes a `Register` function that the server wiring calls. `api/openapi.yaml` belongs to the contracts. |
-| `scraper/` | One uv Python project, package name `scraper`: `scraper/core` (config, db, models, llm client, cli), `scraper/fetch`, `scraper/extract`, `scraper/reconcile`, `scraper/publish`, `scraper/lounges`. Tests under `scraper/tests/<area>/`. |
-| `app/` | One Gradle build, Kotlin and Jetpack Compose. JVM-only modules: `core-model`, `core-parsing`, `core-domain`, `core-benefits`. Android module `app` with packages `data`, `sms`, `llm`, `net`, `ui`. |
+| `scraper/` | One uv Python project, package name `scraper`: `scraper/core` (config, db, models, llm client, cli), `scraper/fetch`, `scraper/discover`, `scraper/extract`, `scraper/reconcile`, `scraper/publish`, `scraper/lounges`. Tests under `scraper/tests/<area>/`. |
+| `app/` | One Gradle build, Kotlin and Jetpack Compose. JVM-only modules: `core-model`, `core-parsing`, `core-domain`, `core-benefits`, `core-merchant`. Android module `app` with packages `data`, `sms`, `llm`, `net`, `ui`. |
 | `deploy/` | Docker Compose (entry: root `compose.yaml`), Dockerfiles, systemd timer, nightly, backup, restore and deploy scripts; runbook in `deploy/README.md`. |
-| `tools/` | Cross-component test tools, each its own Go module (`spec-check`, `fake-openrouter`). |
+| `tools/` | Cross-component test tools: the Go modules `spec-check` and `fake-openrouter`, and the Python script `sms-fixture-gen`, which writes `fixtures/generic/`. |
 | `tests/` | End-to-end tests across components (`tests/e2e`). |
 | `docs/specs/` | Contracts and shared fixtures. |
 

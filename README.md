@@ -41,7 +41,7 @@
 
 ## Privacy
 
-**Your SMS is processed on your phone.** Only messages from known bank senders are read further and stored, in an encrypted database. There are no accounts.
+**Your SMS is processed on your phone.** Messages from personal numbers are never read. A message from a business sender is kept, in an encrypted database, only when the sender is a known bank or the message has the shape of a bank's payment alert. There are no accounts.
 
 **Message text leaves the phone in one case, and only if you approve it.** When the app cannot read a bank message, even with the on-device model where your phone has one, it can ask the server for a template that can:
 

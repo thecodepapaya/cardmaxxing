@@ -1,17 +1,17 @@
 # CardMaxxing handoff
 
-State of the project as of 2026-12-24, written so a new person or agent can pick it up without the chat history. It covers what the project is, what exists, how it got here (the owner's requests in order, with what was done about each), what was checked, and what is still open.
+State of the project as of 2026-12-25, written so a new person or agent can pick it up without the chat history. It covers what the project is, what exists, how it got here (the owner's requests in order, with what was done about each), what was checked, and what is still open.
 
-For day-to-day rules and commands read [CLAUDE.md](CLAUDE.md). For the design read [docs/notes/architecture.md](docs/notes/architecture.md). For what is decided, proposed or open read [docs/notes/decisions.md](docs/notes/decisions.md) (D1 to D98, Q1, Q4 to Q19, P1 to P32). This file summarises them; where they disagree, they win.
+For day-to-day rules and commands read [CLAUDE.md](CLAUDE.md). For the design read [docs/notes/architecture.md](docs/notes/architecture.md). For what is decided, proposed or open read [docs/notes/decisions.md](docs/notes/decisions.md) (D1 to D100, Q1, Q4 to Q26, P1 to P41). This file summarises them; where they disagree, they win.
 
 ## 1. What it is
 
 A personal spend and card-benefits tracker for India, Android only, for one user (the owner, on a Pixel 10). The repo is public: github.com/thecodepapaya/cardmaxxing.
 
-- The user picks the card products they hold from a catalog.
-- The app reads bank SMS on the phone to detect cards and transactions, and tracks spend, balances and billing cycles. It covers credit cards, debit cards and UPI.
+- The user picks the card products they hold from a catalog, or adds a card the catalog lacks by hand.
+- The app reads bank SMS on the phone, from any bank, to detect cards and transactions, and tracks spend, balances and billing cycles. It covers credit cards, debit cards and UPI.
 - It works out benefits across cards (for example lounge visits left this month, by card and by the spend criteria that unlocked them).
-- A server keeps card rules current by scraping issuer documents nightly.
+- A server keeps card rules current by scraping issuer documents nightly, and finds each bank's cards on the bank's own listing pages.
 
 The app is called CardMaxxing, package `dev.thecodepapaya.cardmaxxing`. The server side uses the same name, and so does the repo folder.
 
@@ -23,11 +23,14 @@ These came from the owner and shape most of the design.
 2. Nothing unscrubbed goes to the server, and the server stores no personal data.
 3. An LLM-extracted amount or card number counts only if it appears literally in the SMS.
 4. The benefits engine is deterministic and uses no LLM.
-5. Raw SMS is kept encrypted on the phone with the parser version; everything else must be rebuildable from it.
+5. Raw SMS is kept encrypted on the phone with the parser version; everything else must be rebuildable from it. Not kept: a message that fails sender admission (never stored), a held first message of a sender no second message confirmed (deleted after 45 days), and an unreadable message from a sender that counts on no card.
 6. No personal data in the repo. Fixtures use synthetic SMS.
 7. Specs come first: [docs/specs/](docs/specs/) is binding, and `tools/spec-check` fails on drift.
 8. Card issuers' own documents are the authority for spend categories and rule terms (D86). No invented facts; a rule lists a category only when its source names or defines it.
 9. Documentation and notes are updated in the same piece of work as the code.
+10. The server curates issuers, never cards: a card's id comes from code, its name and links from the bank's own page, and nothing discovered reaches phones before the owner confirms it (P37, awaiting confirmation).
+11. On each card only its own bank's senders count, never by message volume (P41, awaiting confirmation).
+12. A catalog snapshot must stay readable by the released app: schema 1, nothing added (P39). `scraper/scraper/publish/released.py` states those rules and is never edited to make a build pass.
 
 ## 3. How the owner wants work done
 
@@ -42,12 +45,12 @@ These came from the owner and shape most of the design.
 | Part | What | Where |
 |---|---|---|
 | API | One Go service (Go 1.27, pgx v5). Public API on `:8080`, owner review page on its own listener with HTTP Basic auth. | `api/` |
-| Scraper | Python 3.15, uv. Nightly stages: fetch, extract, reconcile, publish, lounges, snapshot. | `scraper/` |
+| Scraper | Python 3.15, uv. Nightly stages: fetch, discover, extract, reconcile, publish, lounges, snapshot. | `scraper/` |
 | Database | Postgres 19. Migrations plus generated seed SQL. | `db/` |
 | App | Kotlin, Jetpack Compose, Room, SQLCipher, WorkManager, ML Kit GenAI. JVM modules `core-model`, `core-parsing`, `core-domain`, `core-benefits`, `core-merchant`; Android module `app`. | `app/` |
 | Deploy | Docker Compose for an Oracle Cloud free-tier ARM VM, behind the VM's existing Nginx Proxy Manager and Cloudflare. No Caddy. | `compose.yaml`, `deploy/` |
 | CI/CD | GitHub Actions: checks, arm64 images to GHCR that the VM pulls, signed app releases. | `.github/` |
-| Checks | Contract checker, fake OpenRouter, end-to-end harness. | `tools/`, `tests/e2e/` |
+| Checks | Contract checker, fake OpenRouter, generator of the synthetic SMS fixture matrix, end-to-end harness. | `tools/`, `tests/e2e/` |
 | Specs | Binding contracts and shared fixtures. | `docs/specs/` |
 | Notes | The project's memory. | `docs/notes/` |
 | Icon sources | The four icon concepts; concept 4 (Slant Meter) is in use. | `design/icon-options/` |
@@ -56,9 +59,11 @@ Server LLM calls go through OpenRouter. The scraper signs each catalog snapshot 
 
 ## 5. How the main flows work
 
-**Catalog.** Scraper fetches issuer pages and PDFs, a model extracts cited facts, reconcile compares them with what is published (tier 1 sources auto-publish, conflicts go to the owner's review page, every change is kept in a ledger), and a signed snapshot is stored. The app's daily worker downloads and verifies it. Seeded lounges reach phones only after the owner confirms them on the review page (D70).
+**Catalog.** Scraper fetches issuer pages and PDFs, a model extracts cited facts, reconcile compares them with what is published (tier 1 sources auto-publish, conflicts go to the owner's review page, every change is kept in a ledger), and a signed snapshot is stored. Before extract, `discover` reads each seeded bank's listing pages and proposes its cards as cited identity facts; the owner confirms them per bank on the review page (`/discovered`), and a confirmed card is listed by name until its terms are read. The app's daily worker downloads and verifies the snapshot. Seeded lounges reach phones only after the owner confirms them on the review page (D70).
 
-**SMS on the phone.** Receiver and inbox backfill feed one pipeline: sender filter, templates, event detector, store the raw SMS encrypted, on-device model with the literal-presence guard, then scrub, a shared scrubbed-text check (the same rule file is loaded by the phone and the API, D68), one tap of consent, and a request to the API for a template, which is tested against the original before use. Anything left goes to the review queue. Templates sync daily; several can be live for one card, and one is retired only after six months unused.
+**SMS on the phone.** Receiver and inbox backfill feed one pipeline: sender admission, templates, event detector, store the raw SMS encrypted, a rule-based structural extractor and then the on-device model, both behind the literal-presence guard, then scrub, a shared scrubbed-text check (the same rule file is loaded by the phone and the API, D68), one tap of consent, and a request to the API for a template, which is tested against the original before use. Anything left goes to the review queue. Templates sync daily; several can be live for one card, and one is retired only after six months unused. The first import of past messages runs as a foreground job with a progress notification (D99).
+
+**Any bank's messages.** The phone's sender directory is the catalog's registry, senders named by templates it holds, and senders it learned. An unknown business header is admitted on the shape of its message, in memory; its first passing message is held and a second, different one confirms the sender. On each card only its own bank's reports count. The server writes a template for a sender it has not listed and records it as unverified, for the owner to assign on `/senders`.
 
 **Spend categories.** SMS carries no merchant category code, so `core-merchant` infers a category from the merchant name using a bundled rules file, with user corrections that stick. The catalog holds the closed list of 25 category keys; benefit rules name them as eligible or excluded.
 
@@ -66,7 +71,7 @@ Server LLM calls go through OpenRouter. The scraper signs each catalog snapshot 
 
 ## 6. History: what the owner asked and what was done
 
-Two working days: 2026-12-23 and 2026-12-24. The owner's words are quoted as typed.
+Three working days: 2026-12-23 to 2026-12-25. The owner's words are quoted as typed.
 
 ### Brainstorm and architecture
 
@@ -122,43 +127,61 @@ Two working days: 2026-12-23 and 2026-12-24. The owner's words are quoted as typ
 
 24. The owner asked for a short README, then for no licence or release-status sections in it.
 25. The repo was published on GitHub. Automatic build and deploy followed: CD publishes `-api`, `-scraper` and `-deploy` images, the VM pulls them, and one production target exists (D93, P25 to P27). `gh` was used to set the app signing secrets.
-26. Signed app releases: per-ABI APKs, a universal APK and the bundle as a GitHub release on a `v*` tag (D94, P28, P29). No release tagged yet.
+26. Signed app releases: per-ABI APKs, a universal APK and the bundle as a GitHub release on a `v*` tag (D94, P28, P29). `v0.1.0` and `v0.1.1` have been published since (section 7).
 27. The owner created the DNS record for `cardmaxxing.thecodepapaya.dev` and limited Nginx Proxy Manager changes to one new proxy host (D95, D96). db and api were started on the VM from GHCR by hand.
 28. Dependabot's bumps were applied (D97): Postgres 19.0, Python 3.15, uiautomator 2.4.1, psycopg floor 3.3.10.
-29. Inbox import now retries failed rows, and two related SMS and crash fixes landed (commit `cf86de4`); its review was in progress when this was written.
+29. Inbox import now retries failed rows, and two related SMS and crash fixes landed (commit `cf86de4`).
+
+### Any bank, any card (2026-12-25)
+
+30. After the first import stopped on a real phone: "finding your cards/parsing sms should be a workmanager task so that it can continue even if app is closed else stops. would require a notification too i assume automatically", and "also show progress while processing sms".
+    - D99, P33: the import is one WorkManager job run as a `dataSync` foreground service with a silent notification; app and notification show "Read 1,240 of 3,800 messages".
+31. "why does add a card only show 3 banks? did we overfit to my card list?" and "get this product flow right … don't overfit to specific scenarios. assume any bank and any card". An audit found the product tied to the owner's nine cards in three places: the picker, the phone's sender filter and a pipeline that could not create a card. The answer was mechanisms, not a longer list (P34 to P39), specified first (`f1a8cee`) and then built by parallel agents:
+    - Phone: the sender directory and structural admission (P34), the structural extractor (P35), unlisted cards on every screen, with merging (P36, Room database version 3), cross-sender duplicates removed.
+    - Server: migrations `0006` and `0007`; an issuer registry of 58 issuers checked against the regulator's table (seeds `0310`, `0311`); the `discover` stage; polite fetching with budgets; model call and cost caps; review pages `/discovered` and `/senders`; templates for unverified senders (P38); snapshots held to what the released app reads (P39).
+    - Proof: a generated, bank-agnostic SMS fixture matrix with invented banks (`tools/sms-fixture-gen`, 662 cases at first, 993 now), checked by spec-check and the phone's conformance test; discovery and unverified senders in the end-to-end harness.
+32. Review rounds, each fixed by agents and reviewed again:
+    - Server (P40, `6072cd0`): storage and time limits for a small VM, redirects kept on the bank's hosts, review before a new sender widens a template, safer retire and bulk confirm.
+    - Phone (P41, `737cc5b`, `7928b3f`, `b671358`): the two-message rule, own reports only, payments told from the other side, greetings, footers and shop names that decide nothing, a hidden card refusing its sender. Versions 0.1.1 and 0.1.2.
+33. Q26: 13 hand-typed sources were never read because of `robots.txt`. "do it for all regardless", and for pages the scraper finds itself, "yes widen it".
+    - D100: `robots.txt` rules are not enforced (`FETCH_OBEY_ROBOTS`, default `false`); its `Crawl-delay` and every other limit stay. One source moved to the host it redirects to (seed `0312`).
+34. "i expect the the new and latest version of backend to be deployed on the docker vm and latest client app to be in the releases on gihub."
+    - The VM runs `main` through the auto-deploy timer, with the real OpenRouter key and both timers on. `v0.1.1` was published by `app-release.yml`; `v0.1.2` was in final review when this was written.
 
 ## 7. What was checked, and what was not
 
-Last results, all on 2026-12-24. The Go, contract, seed, scraper, end-to-end and smoke rows are local runs made before the Postgres 19 and Python 3.15 bumps; CI re-ran the server checks after them, but not `make smoke`.
+Last results, 2026-12-25, after the any-bank work, unless a row says otherwise.
 
 | Check | Result |
 |---|---|
-| Go: vet, `REQUIRE_DB=1 go test ./...` | pass, 9 packages |
-| Contract checker | 688 checks pass (2026-12-25, with a database) |
-| Seeds: build check, unit tests, double-load verify | pass, 25 categories |
-| Scraper: ruff, pytest | clean, 1,450 passed (2026-12-25, after P32; the Go, contract, end-to-end and smoke checks were re-run then too) |
-| End-to-end (scraper → Postgres → API, fake model) | 43 of 43 |
-| Compose smoke test of the production stack | pass (re-run 2026-12-25, after P32) |
-| Kotlin unit tests, lint, debug build, screenshots | 2026-12-25, after the foreground import (D99, P33): 2,317 tests, 0 failed, 1 skipped (PRODUCTION build only); lint 0 errors, 13 warnings; 558 screenshots; instrumented tests compile |
-| GitHub Actions | CI and CD passed at `a38dbfc`, after the dependency bumps (three images published) |
-| Release build | pass after the UI rewrite, signed with the release key (v2 signature, `apksigner verify`), with a throwaway catalog key and placeholder API URL; not installed anywhere |
-| Emulator tests (API 37) | 12 of 12, before the toolchain migration and the UI rewrite; since then compiled, not re-run |
-| Debug app on an emulator (Android 17, local dev stack) | installs and cold-starts, no crash; only empty states seen (SMS-off empty Home) |
+| Go vet and tests, seed checks, linters | pass in CI at `9e5e799` (not counted here) |
+| Contract checker | 726 checks pass with a database, 706 without |
+| Generic SMS fixture matrix | 993 cases, `python3 tools/sms-fixture-gen/gen.py --check` |
+| Scraper: pytest | 1,723 passed |
+| End-to-end (scraper → Postgres → API, fake model) | 59 of 59 |
+| Compose smoke test of the production stack | 101 checks pass |
+| Deploy smoke test (`make smoke-deploy`) | 87 checks pass |
+| Kotlin unit tests, lint, screenshots | 2,969 tests, 0 failed, 1 skipped (PRODUCTION build only); lint 0 errors, 13 warnings; 808 screenshots |
+| GitHub Actions | CI and CD passed at `9e5e799`; the app release workflow built and published `v0.1.1` (tag at `7928b3f`) |
+| Release build | `v0.1.1` built and signed by CI; not installed anywhere |
+| Emulator tests (API 37) | 12 of 12 on 2026-12-24, before the toolchain migration and the UI rewrite; since then compiled, not re-run |
+| Debug app on an emulator (Android 17, local dev stack) | 2026-12-24: installs and cold-starts, no crash; only empty states seen |
 
 Not verified:
 
-0. The UI rewrite of 2026-12-24 (screens, navigation, onboarding, adding a card, polish pass) has not been seen with data on a device, and haptics, TalkBack, 320dp width and font scale 2 are unchecked. The release build has not been installed or run.
-1. Nothing has run on a physical phone: motion and haptics, Gemini Nano, real SMS, themed and round icon.
-2. `v0.1.0` is published as a beta pre-release. `app-release.yml` built and signed it; its publish step failed (GitHub refuses `--target` for a commit whose workflow files differ from main) and was done by hand; the fix is in, not yet exercised by a real tag.
-3. Production: only db and api have run on the VM. No request through Nginx Proxy Manager, no timer-driven deploy. The first nightly run (2026-12-24 18:48 UTC) failed at extract on an unsupported model parameter; after the fix (P31) one run succeeded: 36 documents, 212 facts, 39 published, 173 conflicts, snapshot v1. The fixes for what it got wrong (P32) are tested against the fake model only.
-4. Templates have not been checked against a real inbox.
+1. Nothing has been verified on a physical phone: motion and haptics, TalkBack, Gemini Nano, real SMS, themed and round icon, the release app.
+2. The 12 instrumented emulator tests have not been re-run since the UI rewrite.
+3. Templates, sender admission and the structural extractor have not been checked against a real inbox; their proof is the synthetic fixture matrix.
+4. `discover`, the fetch budgets and D100 are in production, but no discovered bank or card has been confirmed: the review page has no hostname (section 9).
 5. The Card switch in the Spend breakdown has unit tests but no screenshot.
 6. Two sources returned 403 during the D86 audit (the AU ixigo page and the YES Uni document), so AU rules rest on a partner page and YES Uni was not checked.
 
 ## 8. Current state of the machine and repo
 
 - Branch `main`, pushed to github.com/thecodepapaya/cardmaxxing, linear.
-- Production: db and api in `/opt/cardmaxxing` on the VM. The OpenRouter key there is a placeholder, the nightly and auto-deploy timers are installed but disabled, and no catalog snapshot is published.
+- Production: `/opt/cardmaxxing` on the VM runs `main` through the auto-deploy timer, healthy; the API is public at https://cardmaxxing.thecodepapaya.dev through its Nginx Proxy Manager proxy host. Migrations `0006` and `0007` and seeds `0310` to `0312` are applied, the real OpenRouter key is installed, the nightly and deploy timers are on, and `NIGHTLY_TIMEOUT=5h` sits inside the nightly unit's 6h30min.
+- App: `v0.1.1` is a beta pre-release on GitHub; `main` is at 0.1.2 (`versionCode` 3), in final review.
+- Next free numbers: migration `0008`, seed `0313`.
 - A local dev database made on Postgres 18 needs `dev/dev.sh down` once, then `app-reset`.
 - The Android build uses the tools installed on the machine: Android Studio's JDK 25, SDK platform 37.2, build-tools 36.1.0 (D89). The old project-local `.tools/` was deleted on 2026-12-24 at the owner's request. Gradle's cache is `~/.gradle`.
 - `dev/dev.sh` and `.vscode/` start the API, the scraper and the app on an emulator together (D88).
@@ -172,13 +195,13 @@ From [docs/notes/decisions.md](docs/notes/decisions.md) and the last sessions. T
 
 1. **Q1:** where the six-month clock for retiring unused templates lives. Working assumption: on the phone.
 2. **Q4:** whether Google's ML Kit GenAI library sends its own usage data. Not verified.
-3. **P1 to P32:** done without being asked, awaiting confirmation. Additions built (P1 to P4): the merchant categoriser, templates for more banks, lounge seed data, the end-to-end harness and contract checker. Choices made during a dependency update (P5 to P7): the Go toolchain pin, the uv version pin, and the Dependabot limits on Postgres and Python. Choices behind the local dev setup and toolchain move (P8 to P10): how the local/production switch works, the dev stack's published credentials, and build-tools 36.1.0 with JDK 25. Choices behind the UI rewrite (P11 to P17): four tabs, Home's new order, onboarding, adding a card by hand, diagnostics in debug builds only, the level-meter rule, the consent wording. Unasked-for choices (P18 to P22): the card reveal, the lounge finder sheet, the category filter, three lines per card, the 21-day expected bill. Release signing (P23): the key's algorithm, location, alias and CI variable names. The Postgres and Python limits (P24). Delivery and release (P25 to P29): pull-based deploy, arm64 only, generated review password, version codes, tag-triggered release. Messages the phone's own model has not tried yet wait and are not offered for sending (P30). The extract fixes (P31). Duplicate benefits withdrawn to review, and terminal and zone in lounge ids (P32).
+3. **P1 to P41:** done without being asked, awaiting confirmation. Additions built (P1 to P4): the merchant categoriser, templates for more banks, lounge seed data, the end-to-end harness and contract checker. Choices made during a dependency update (P5 to P7): the Go toolchain pin, the uv version pin, and the Dependabot limits on Postgres and Python. Choices behind the local dev setup and toolchain move (P8 to P10): how the local/production switch works, the dev stack's published credentials, and build-tools 36.1.0 with JDK 25. Choices behind the UI rewrite (P11 to P17): four tabs, Home's new order, onboarding, adding a card by hand, diagnostics in debug builds only, the level-meter rule, the consent wording. Unasked-for choices (P18 to P22): the card reveal, the lounge finder sheet, the category filter, three lines per card, the 21-day expected bill. Release signing (P23): the key's algorithm, location, alias and CI variable names. The Postgres and Python limits (P24). Delivery and release (P25 to P29): pull-based deploy, arm64 only, generated review password, version codes, tag-triggered release. Messages the phone's own model has not tried yet wait and are not offered for sending (P30). The extract fixes (P31). Duplicate benefits withdrawn to review, and terminal and zone in lounge ids (P32). How the foreground import runs (P33). Any bank, any card (P34 to P41): structural sender admission, the structural extractor, unlisted cards, the issuer registry and `discover`, templates for unverified senders, snapshots frozen at what the released app reads, the nightly limits, and what an unknown sender may do to the user's money.
 4. **Three readings from the D86 audit:**
    - HDFC "Govt related" and Axis "Government Institutions" are read as covering tax.
    - HDFC Millennia's 1% rule keeps gift cards eligible, because its terms contradict themselves and the newer page was followed.
    - ICICI Amazon Pay now excludes only tax, not other government payments.
-5. **Production, to make it work** (runbook: [deploy/README.md](deploy/README.md)): the Nginx Proxy Manager proxy host (needs the owner's login, and nothing else there may change), TLS Full (strict) (Q16), the real OpenRouter key, then the two timers and a first catalog snapshot.
-6. **Also open:** NPM admin port 81 (Q17), a licence (Q18), the review-page hostname (Q19), and the first `v*` tag.
+5. **Production** (runbook: [deploy/README.md](deploy/README.md)): TLS from Cloudflare to the VM set to Full (strict) (Q16); the review page's hostname and proxy host (Q19). Discovered banks and cards are confirmed on `/discovered` and senders on `/senders`, so without it nothing new reaches "Add a card". The 19 issuer-registry listing pages seeded inactive (`verified: false` in `db/seeds/issuers/registry.json`) need a working address each.
+6. **Also open:** NPM admin port 81 (Q17), a licence (Q18), and Q20 to Q25 from the any-bank work (a benefit typed by the user, a "cover this card" signal, automatic template activation, identities published without review, what admission leaves out, a tolerant catalog reader).
 7. **Pixel 10 install** and a check of templates against the real inbox.
 8. **Go module path** `thecodepapaya.dev/cardmaxxing/...` was chosen without asking; change it if wanted.
 9. **Q5 to Q13 and Q15:** questions from the UI rewrite (scan order, notifications, undo, card year, catalog size, reminders, last-month comparison, sending rules, segmented control contrast). Listed in [docs/notes/decisions.md](docs/notes/decisions.md) under "Open questions".
@@ -195,6 +218,8 @@ From [docs/notes/decisions.md](docs/notes/decisions.md) and the last sessions. T
 6. Some issuer terms cannot be expressed yet and are logged in [db/seeds/GAPS.md](db/seeds/GAPS.md): per-cycle caps by category, exclusions that cover only part of a key (parking, postal, court fees), education paid through third-party apps, and the Axis base earn rule.
 7. `db/seeds/lounges/test_build_seed.py` still points at an old path for the catalog sources file.
 8. The signed sample snapshot in `docs/specs/fixtures/catalog/` has its own 11 categories, not the seed's 25, by design.
+9. Left out of the any-bank work (Q24): a payment whose message names no card or account, foreign-currency amounts, wallets and prepaid cards as their own kind, messages not in English, a two-digit card ending.
+10. Where the screens do not follow the UI spec yet is listed in ui-design.md, "Where the code does not follow this yet".
 
 ## 11. Where to start
 
