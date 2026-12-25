@@ -88,7 +88,14 @@ class AppContainerTest {
     fun `the sms graph reads messages with no catalog installed`() = kotlinx.coroutines.runBlocking {
         val sms = container.sms!!
         assertEquals(false, sms.hasCardList())
-        assertEquals(emptySet<String>(), sms.senders.knownKeys())
+        // Only the banks' headers the app ships (D104), wired from the packaged file.
+        val shipped = dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList.bundled.issuers
+        assertEquals(shipped.keys, sms.senders.knownKeys())
+        val (key, bank) = shipped.entries.first()
+        assertEquals(
+            dev.thecodepapaya.cardmaxxing.core.ports.SenderVerdict.Known(key, dev.thecodepapaya.cardmaxxing.core.ports.SenderStanding.BANK_LIST, bank),
+            sms.senders.filter.classify("AD-$key-S"),
+        )
         assertEquals(
             dev.thecodepapaya.cardmaxxing.core.ports.SenderVerdict.Unknown("TDWTRB", 'S'),
             sms.senders.filter.classify("AD-TDWTRB-S"),

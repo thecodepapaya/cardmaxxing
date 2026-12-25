@@ -184,15 +184,27 @@ class RepositoryDerivedStore(private val data: DataModule) : DerivedStore {
  * exactly one issuer have reached: it is that bank's card, and does not wait for the next message to say so.
  * It also remembers which senders were ever listed, so that a later catalog without one does not take what it reported out
  * of the totals ("Own reports"). True when any card changed, or that set did.
+ *
+ * [banks] is what the bank-sender list adds to the catalog (header to issuer id, `BankSenderList.under`, D104): its
+ * headers count as listed ones in all of this. [bankList] is that whole list, the headers the catalog decides
+ * included: where the catalog gives a header to another issuer than the list, a card the phone had made under the
+ * list's issuer moves to the catalog's.
  */
-suspend fun rekeyForCatalog(data: DataModule, senders: List<Sender>): Boolean {
-    val issuers = senders.filter { it.kind != SenderKind.PROMOTIONAL }.associate { it.key to it.issuerId }
+suspend fun rekeyForCatalog(
+    data: DataModule,
+    senders: List<Sender>,
+    banks: Map<String, String> = emptyMap(),
+    bankList: Map<String, String> = emptyMap(),
+): Boolean {
+    val catalog = senders.filter { it.kind != SenderKind.PROMOTIONAL }.associate { it.key to it.issuerId }
+    val issuers = banks + catalog
     val promotional = senders.filter { it.kind == SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key }
     return data.database.withWriteTransaction {
         val before = data.syncState.listedSenders()
         val everListed = before - promotional + issuers.keys
         if (everListed != before) data.syncState.setListedSenders(everListed)
         var changed = everListed != before
+        if (correctBanks(data, catalog, bankList)) changed = true
         // Longest endings first: an ending that could be two accounts' must find both there, not join the first (8.7).
         val local = data.instruments.getAll().filter { IssuerKeys.isLocal(it.issuerId) }.sortedByDescending { it.last4.length }
         if (local.isEmpty()) return@withWriteTransaction changed
@@ -207,4 +219,25 @@ suspend fun rekeyForCatalog(data: DataModule, senders: List<Sender>): Boolean {
         }
         changed
     }
+}
+
+/**
+ * Cards the phone made under the issuer the bank-sender list gives a header, when the catalog gives that header to
+ * another: the catalog wins. Only a card found in messages, all of them from such headers of one catalog issuer, and
+ * with no product chosen: what the user said about a card is never overruled.
+ */
+private suspend fun correctBanks(data: DataModule, catalog: Map<String, String>, bankList: Map<String, String>): Boolean {
+    val corrected = catalog.filter { (key, issuer) -> bankList[key].let { it != null && it != issuer } }
+    if (corrected.isEmpty()) return false
+    val wrong = corrected.keys.mapTo(HashSet(), bankList::getValue)
+    var changed = false
+    for (card in data.instruments.getAll().sortedByDescending { it.last4.length }) {
+        if (card.issuerId !in wrong || card.discoveredFrom == null || card.productId != null) continue
+        val reporters = data.events.sendersOf(card.id)
+        if (reporters.isEmpty() || reporters.any { bankList[it] != card.issuerId }) continue
+        val issuer = reporters.map { corrected[it] }.distinct().singleOrNull() ?: continue
+        val result = data.instrumentMerger.rekey(card.id, issuer)
+        if (result is RekeyResult.Rekeyed || result is RekeyResult.Merged) changed = true
+    }
+    return changed
 }

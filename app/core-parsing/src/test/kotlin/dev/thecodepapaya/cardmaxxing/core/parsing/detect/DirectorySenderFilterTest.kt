@@ -274,4 +274,23 @@ class DirectorySenderFilterTest {
             if (parsed == null) assertEquals(unregistered, filter.classify(h), "'$h'")
         }
     }
+
+    @Test
+    fun `the bank-sender list comes last of the known, and names the bank of a template or learned key`() {
+        val keys = listOf("NWBANK", "NWOFFR", "MRDNBK", "LKSHOR", "TDWTRB", "ACMEST")
+        val f = DirectorySenderFilter(
+            listed = mapOf("NWBANK" to "northwind-bank"), promotionalKeys = setOf("NWOFFR"), templateKeys = setOf("MRDNBK"), learnedKeys = setOf("LKSHOR"),
+            headerClasses = { if (it == "TDWTRB" || it == "ACMEST") HeaderClass.OTHER else null },
+            bankIssuers = keys.dropLast(1).associateWith { "bank-of-${it.lowercase()}" },
+        )
+        assertEquals(Known("NWBANK", SenderStanding.LISTED, "northwind-bank"), f.classify("AD-NWBANK-S"))
+        assertEquals(promotional, f.classify("AD-NWOFFR-S"))
+        assertEquals(Known("MRDNBK", SenderStanding.TEMPLATE, "bank-of-mrdnbk"), f.classify("AD-MRDNBK-S"))
+        assertEquals(Known("LKSHOR", SenderStanding.LEARNED, "bank-of-lkshor"), f.classify("AD-LKSHOR-S"))
+        for (h in listOf("TDWTRB", "AD-TDWTRB-S", "AD-TDWTRB-T", "AD-TDWTRB-G")) assertEquals(Known("TDWTRB", SenderStanding.BANK_LIST, "bank-of-tdwtrb"), f.classify(h), h)
+        assertEquals(promotional, f.classify("AD-TDWTRB-P"), "a promotional message of a bank is one")
+        assertEquals(unregistered, f.classify("AD-ACMEST-S"))
+        assertEquals(setOf("NWBANK", "MRDNBK", "LKSHOR", "TDWTRB"), f.knownKeys)
+        assertEquals(unregistered, DirectorySenderFilter(bankIssuers = mapOf("9000000001" to "x")).classify("9000000001"))
+    }
 }

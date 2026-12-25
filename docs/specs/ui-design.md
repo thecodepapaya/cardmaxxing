@@ -523,7 +523,8 @@ unlock. A trailing slot holds "Show again" for hidden cards.
 catalog product name ("Northwind Aurora Credit"); the bank and the card name the user typed ("Tidewater Summit"; the bank
 is not repeated when the typed card name already starts with it); the bank and the kind ("Northwind credit card"); the
 kind alone ("Credit card"). The bank is the catalog issuer's short name when the catalog has the card's issuer, else the
-bank name the user typed, else nothing: a bank is never guessed from a sender. A product id the installed catalog does
+bank name the user typed, else the name the app ships for the bank whose registered sender wrote about the card (D104),
+else nothing: a bank is never guessed from a sender. A product id the installed catalog does
 not hold counts as no product here (the stored id is kept). A card whose bank is not known yet carries one caption where
 its issuer line would be, "Found in your messages", until the user says which bank it is; where "First seen in an SMS on
 21 Dec" already stands (a new card, the "Which card is this?" sheet) that line is enough and the caption is left out. No screen ever prints "Unknown". Used on Card detail, Cards, sheets,

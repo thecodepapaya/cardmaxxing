@@ -22,7 +22,7 @@ class HeldMessages(
     private val delete: suspend (RawSmsId) -> Boolean,
     private val clock: Clock,
     /**
-     * A learned sender that counts on no card (8.7). What it wrote and only the phone's model could still read waits here
+     * A learned sender, or one only the bank-sender list names, that counts on no card (8.7). What it wrote and only the phone's model could still read waits here
      * too, under the same limit.
      */
     private val countsNowhere: suspend (senderKey: String) -> Boolean = { false },

@@ -132,6 +132,22 @@ class NamesTest {
         assertFalse(needs(card(kind = InstrumentKind.BANK_ACCOUNT, last4 = "778")))
     }
 
+    @Test fun aBankOnlyTheAppsOwnListKnowsIsNamedByIt() {
+        fun named(i: Instrument, catalog: CatalogSnapshot? = f.catalog) = Names(catalog, listOf(i)) { id -> mapOf("tidewater" to "Tidewater", "nwb" to "Not this")[id] }
+        val found = card(issuer = "tidewater")
+        for (list in listOf(f.catalog, null)) {
+            assertEquals("Tidewater", named(found, list).issuerLine(found))
+            assertEquals("Tidewater credit card", named(found, list).full(found))
+            assertNull(named(found, list).senderCaption(found))
+        }
+        assertTrue("the list of cards still does not have the bank", named(found).bankNotListed(found))
+        // The catalog's name and the user's own word come first.
+        assertEquals("Northwind", named(card()).bankName(card()))
+        val typedOver = found.copy(bankName = "My bank")
+        assertEquals("My bank", named(typedOver).bankName(typedOver))
+        assertNull(named(card(issuer = sender)).bankName(card(issuer = sender)))
+    }
+
     @Test fun aCardWithNoBankYetCarriesTheSenderCaption() {
         val found = card(issuer = sender)
         assertEquals("Found in your messages", names(found).senderCaption(found))

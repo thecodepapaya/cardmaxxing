@@ -499,7 +499,7 @@ class AnySenderPipelineTest {
 
     @Test
     fun `the parser code version went up with the rules for greetings and dispute lines`() {
-        assertEquals(6, DefaultParsePipeline.PIPELINE_VERSION)
+        assertEquals(7, DefaultParsePipeline.PIPELINE_VERSION)
     }
 
     @Test
@@ -765,5 +765,39 @@ class AnySenderPipelineTest {
         pipeline().process(sms, ParseMode.ON_ARRIVAL)
         assertEquals(asked + 1, consent.previews.size)
         assertEquals(1, backend.requests.size)
+    }
+
+    @Test
+    fun `a sender of the bank-sender list is read from its first message, under its bank, and asks before sending`() = runTest {
+        structural.result = structuralClaims
+        gate.admits = { false }
+        val p = pipeline(filter = DirectorySenderFilter(bankIssuers = mapOf("TDWTRB" to "tidewater-bank")))
+        val out = p.process(sms, ParseMode.ON_ARRIVAL) as ParseOutcome.Parsed
+        assertEquals("inst-tidewater-bank-4401", out.events.single().instrumentId.value)
+        assertTrue(gate.seen.isEmpty(), "the gate for unknown senders is not asked")
+        assertEquals(1, gate.seenFromLearned.size, "a bank writes about more than cards, so each message is tested")
+        assertTrue(learned.calls.isEmpty())
+        assertNothingSent()
+
+        // What the detector says is no event is not kept: a bank's code or offer founds nothing.
+        likelyEvent = false
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT), p.process(sms.copy(body = "$body again"), ParseMode.ON_ARRIVAL))
+        assertEquals(1, store.raws.size)
+
+        // Nor is what the test refuses, whatever the detector makes of it.
+        likelyEvent = true
+        structural.result = null
+        gate.fromLearned = { false }
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT), p.process(sms.copy(body = "$body your loan"), ParseMode.ON_ARRIVAL))
+        assertEquals(1, store.raws.size)
+        gate.fromLearned = { true }
+
+        // What nothing can read waits for the user's yes, exactly as a listed sender's does.
+        for (header in listOf("AD-TDWTRB-S", "AD-NWBANK-S")) {
+            val q = pipeline(filter = DirectorySenderFilter(listed = mapOf("NWBANK" to "northwind-bank"), bankIssuers = mapOf("TDWTRB" to "tidewater-bank")))
+            val queued = q.process(sms.copy(senderHeader = header, body = "$body unread"), ParseMode.BACKFILL) as ParseOutcome.Queued
+            assertEquals(ReviewReason.AWAITING_UPLOAD_CONSENT, queued.item.reason, header)
+        }
+        assertTrue(backend.requests.isEmpty())
     }
 }

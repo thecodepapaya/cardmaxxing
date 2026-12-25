@@ -2,21 +2,22 @@
 
 Last updated: 2026-12-25
 
-Derives what the project takes from the access providers' list of SMS headers ([source/README.md](source/README.md)). Decision: decisions.md D102. Rules and the file format: phone-data-model.md 8.5.
+Derives what the project takes from the access providers' list of SMS headers ([source/README.md](source/README.md)). Decisions: decisions.md D102, D104. Rules and the file format: phone-data-model.md 8.5.
 
 ```sh
 python3 tools/sender-headers/gen.py --download           # fetch the list (76 MB) and rewrite the derived files
 python3 tools/sender-headers/gen.py                      # rewrite them from the list already here
 python3 tools/sender-headers/gen.py --as-on 2027-01-01   # a list fetched by hand: say its date once
 python3 tools/sender-headers/gen.py --source PATH        # a list somewhere else
+python3 tools/sender-headers/gen.py --banks              # rewrite bank-senders.bin alone; needs no list
 python3 tools/sender-headers/gen.py --check              # fail when a derived file is stale
 python3 tools/sender-headers/gen.py --stats              # the counts, nothing written
 python3 -m unittest discover -s tools/sender-headers     # the script's tests
 ```
 
-**The list is never committed.** It is 76 MB and names every registered business, sole traders under their own names among them. Its place is `source/header-list.pdf`, which git ignores. Only the two derived files are checked in, and neither holds a name that is not an issuer's.
+**The list is never committed.** It is 76 MB and names every registered business, sole traders under their own names among them. Its place is `source/header-list.pdf`, which git ignores. Only the three derived files are checked in, and none holds a name that is not an issuer's.
 
-Python standard library only (`re` and `zlib` read the PDF), and importable: `read_rows`, `by_key`, `Rules`, `other_keys`, `issuer_headers`, `render_phone_asset`, `read_phone_asset`, `check_derived`. A scheduled job can use the module as it is (D102; not built). `tools/spec-check` runs `--check`, and so does the Seeds job in CI. Without the list `--check` checks the two derived files against each other (one list date, no issuer's header in the phone's file), says so and passes.
+Python standard library only (`re` and `zlib` read the PDF), and importable: `read_rows`, `by_key`, `Rules`, `other_keys`, `issuer_headers`, `render_phone_asset`, `read_phone_asset`, `bank_senders`, `render_bank_asset`, `read_bank_asset`, `check_derived`. A scheduled job can use the module as it is (D102; not built). `tools/spec-check` runs `--check`, and so does the Seeds job in CI. Without the list `--check` checks the derived files against each other (one list date, no issuer's header in the header-class file, `bank-senders.bin` byte for byte what `issuer_headers.json` gives), says so and passes.
 
 ## What it writes
 
@@ -24,6 +25,7 @@ Python standard library only (`re` and `zlib` read the PDF), and importable: `re
 |---|---|---|
 | `db/seeds/senders/issuer_headers.json` | the server's sender registry (`db/seeds/build.py` turns it into `0313_header_list_senders.sql`) | The headers of the entities that [db/seeds/senders/aliases.json](../../db/seeds/senders/aliases.json) names as issuers: 1,415 headers of 56 issuers, without the 9 its `not_the_issuers` table names. |
 | `app/core-parsing/src/main/resources/sender-headers.bin` | the phone's sender admission | The headers of businesses whose name says that they are no bank, card issuer or payment-account provider. Keys only: 168,409 of them, 287,528 bytes (260,329 deflated). Self-describing: `CMSH`, format version, list date, count, then the packed keys as differences. |
+| `app/core-parsing/src/main/resources/bank-senders.bin` | the phone's sender directory (D104) | The headers of `issuer_headers.json` under their issuer ids, with each issuer's short name from `db/seeds/issuers/registry.json`: 1,413 headers of 56 issuers, 3,677 bytes. Left out: the two the seed libraries call promotional. The script fails when a header is in both phone files, when the seeds give one to another issuer, or when an issuer is not in the registry. |
 
 A header is used only when it is a business sender key: letters and digits, at least one letter, no run of 7 or more digits. The list as on 2026-12-25 has 968,169 rows and 861,144 such keys. All 93,181 rows registered as `Promotional` are numeric headers; the script fails if a business key is ever registered as promotional only, because the phone has no rule for that.
 
@@ -46,7 +48,7 @@ By its name alone, through [entity_rules.json](entity_rules.json): lists of word
 1. `gen.py --download` (the date comes from the download's file name), or put the file in place and pass `--as-on`.
 2. If it fails on `aliases.json`, an issuer's registered name changed: correct it there ([its README](../../db/seeds/senders/README.md)).
 3. `gen.py --stats`, and look at a sample of what moved before trusting it.
-4. Run the tests here, `python3 db/seeds/build.py`, the seed tests and the Kotlin tests (`HeaderClassesTest`).
+4. Run the tests here, `python3 db/seeds/build.py`, the seed tests and the Kotlin tests (`HeaderClassesTest`, `BankSendersTest`).
 5. Commit the inputs and the derived files together. Never the list.
 
 A wrong class: prefer a word in `entity_rules.json`; use an override only for one entity. Add a case to `test_gen.py`.

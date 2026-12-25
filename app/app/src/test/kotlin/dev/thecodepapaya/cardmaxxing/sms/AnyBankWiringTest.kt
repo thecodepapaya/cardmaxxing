@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
 import android.app.Application
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
 import dev.thecodepapaya.cardmaxxing.core.domain.CountedEvents
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultCrossSenderDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultUpiDeduplicator
@@ -77,6 +78,8 @@ class AnyBankWiringTest {
     private val live = ImportLive(intervalMs = 0, now = { 0L })
     /** Keys the header list registers to a business that is no bank (8.5). */
     private val listedShops = mutableSetOf<String>()
+    /** The bank-sender list the app ships (D104): empty, as on a phone that knows no bank, until a test fills it. */
+    private var bankList = BankSenderList.EMPTY
     private val sms = SmsModule(
         context = app,
         data = data,
@@ -94,6 +97,7 @@ class AnyBankWiringTest {
         live = live,
         // Not the packaged header list: the headers here are invented, and some are a real business's.
         headerClasses = { key -> if (key in listedShops) HeaderClass.OTHER else null },
+        bankSenders = { bankList },
     )
 
     @After
@@ -580,5 +584,211 @@ class AnyBankWiringTest {
         sms.directoryChanged()
         assertEquals(listOf(true, false), grew)
         assertNull(cards().singleOrNull { it.issuerId == "sender:MRDNBK" })
+    }
+
+    // ------------------------------------------------------------------ the banks' headers the app ships (D104)
+
+    private fun ships(vararg senders: Pair<String, String>) {
+        bankList = BankSenderList.read(
+            BankSenderList.write(senders.groupBy({ it.second }, { it.first }).mapValues { (bank, keys) -> bank.uppercase() to keys }, 2026_12_25),
+        )
+    }
+
+    @Test
+    fun `a bank on the list the app ships shows up with its first message, under its bank`() = runBlocking {
+        ships("TDWTRB" to "tidewater")
+        assertTrue(arrive(spend) is ParseOutcome.Parsed)
+        assertEquals("tidewater", cards().single().issuerId)
+        assertTrue(data.learnedSenders.keys().isEmpty())
+        // The catalog names the same bank later: nothing moves and nothing is counted anew.
+        val before = cards() to counted()
+        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
+        catalogVersion = 1
+        sms.directoryChanged()
+        assertEquals(before, cards() to counted())
+        assertTrue(uploads.isEmpty())
+    }
+
+    @Test
+    fun `its codes, offers and failed payments found nothing`() = runBlocking {
+        ships("TDWTRB" to "tidewater")
+        for (body in listOf(
+            "482913 is your OTP for Rs 640.50 at ACME STORE on Tidewater Bank Credit Card XX4321. Do not share it.",
+            "Get a loan of Rs 5,00,000 credited to your A/c XX1234 instantly. Apply now.",
+            "Your Tidewater Bank Credit Card XX4321 payment of Rs 640.50 at ACME STORE was declined.",
+            "Your cheque book is on its way.",
+        )) assertEquals(body, ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT), arrive(body))
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.PROMOTIONAL_SENDER), arrive(spend, "AD-TDWTRB-P"))
+        assertTrue(cards().isEmpty() && data.rawSms.getAll().isEmpty() && data.reviewQueue.open().isEmpty() && uploads.isEmpty())
+    }
+
+    @Test
+    fun `what the bank writes about other things than cards is not kept, and what nothing can read waits only once a card is its`() = runBlocking {
+        ships("TDWTRB" to "tidewater")
+        // The detector takes each of these for a reminder, a statement or changed terms.
+        for (body in listOf(
+            "EMI of Rs 12,500 for your home loan a/c XX5678 is due on 05-01-27. Keep funds ready.",
+            "Rs 12,500 received towards your loan a/c XX5678 on 05-12-26. Thank you.",
+            "Your KYC is due on 31-12-26. Visit the branch with your PAN to update it.",
+            "Reminder: update KYC for A/c XX1234 to avoid restrictions.",
+            "Premium of Rs 8,400 for policy XX9911 is due on 12-01-27. Pay now.",
+            "SIP of Rs 5,000 in folio 12345678 is due on 05-01-27. Keep balance in A/c XX1234.",
+            "Your FD XX7788 for Rs 1,00,000 is due for maturity on 12-12-26. Renew in the app.",
+            "Locker rent of Rs 2,500 is due on 01-01-27 for locker 114.",
+            "Charges for locker rent will be revised w.e.f. 01-01-2027. See website.",
+            "Your annual statement is ready. Download it from NetBanking.",
+        )) assertEquals(body, ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT), arrive(body))
+        // A card's own kind of message that no rule reads: nobody is asked about it while the sender counts on no card.
+        val fee = "Annual fee of Rs 590 charged to your Credit Card XX4321."
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT), arrive(fee))
+        assertTrue(cards().isEmpty() && data.rawSms.getAll().isEmpty() && data.reviewQueue.open().isEmpty())
+        assertTrue(arrive(spend, at = at(1)) is ParseOutcome.Parsed)
+        assertTrue(arrive(fee, at = at(2)) is ParseOutcome.Queued)
+        assertEquals(1, data.reviewQueue.open().size)
+        assertTrue(uploads.isEmpty())
+    }
+
+    @Test
+    fun `an update keeps what the user said about a card, and one that was cut short is finished by the next`() = runBlocking {
+        arriveBoth()
+        arrive(shopCopy, shop, at(1))
+        arrive(shopCopy.replace("640.50", "75.00"), shop, at(90))
+        val card = cards().single()
+        data.instruments.update(card.id) { it.copy(nickname = "Travel card", cardName = "Summit", bankName = "Tidewater", unlisted = true, countedSenders = listOf("TDWTRB")) }
+        val said = data.instruments.get(card.id)!!
+        val before = counted().toSet()
+        ships("TDWTRB" to "tidewater")
+        // The process dies after the cards moved and before the inbox was read again: a new one does the step once more.
+        rekeyForCatalog(data, emptyList(), bankList.issuers, bankList.issuers)
+        sms.senders.refresh()
+        sms.runBacklog(reparse = false, canReadInbox = false, shouldStop = { true })
+        sms.runBacklog(reparse = false, canReadInbox = false, shouldStop = { false })
+        assertEquals(said.copy(issuerId = "tidewater"), cards().single())
+        assertEquals(before, counted().toSet())
+        assertFalse(rekeyForCatalog(data, emptyList(), bankList.issuers, bankList.issuers))
+    }
+
+    @Test
+    fun `an extra sender the user counted leaves the totals as it does when a catalog lists the bank`() = runBlocking {
+        suspend fun totalsAfter(list: suspend () -> Unit): Set<String> {
+            list()
+            sms.senders.refresh()
+            return counted().map { senderOf(it) }.toSet()
+        }
+        arriveBoth()
+        arrive(secondSpend.replace("1,250.00", "75.00"), "AD-TDWXTR-S", at(300))
+        arrive(secondSpend.replace("1,250.00", "85.00"), "AD-TDWXTR-S", at(400))
+        data.instruments.update(cards().single().id) { it.copy(countedSenders = listOf("TDWTRB", "TDWXTR")) }
+        assertEquals(setOf("TDWTRB", "TDWXTR"), counted().map { senderOf(it) }.toSet())
+        assertEquals(setOf("TDWTRB"), totalsAfter { ships("TDWTRB" to "tidewater") })
+        // The catalog alone, on a phone that never had the list.
+        data.syncState.setListedSenders(emptySet())
+        assertEquals(setOf("TDWTRB", "TDWXTR"), counted().map { senderOf(it) }.toSet())
+        assertEquals(
+            setOf("TDWTRB"),
+            totalsAfter {
+                bankList = BankSenderList.EMPTY
+                catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
+                catalogVersion = 1
+            },
+        )
+        assertEquals("the choice itself is kept", listOf("TDWTRB", "TDWXTR"), cards().single().countedSenders)
+    }
+
+    @Test
+    fun `every sender of the bank counts on its card, and a shop beside them does not`() = runBlocking {
+        ships("TDWTRB" to "tidewater", "TDWALT" to "tidewater")
+        // The shop is confirmed first, so the card is found from it.
+        arrive(shopCopy, shop, at(0))
+        arrive(shopCopy.replace("640.50", "75.00"), shop, at(60))
+        assertEquals("sender:ACMEST", cards().single().issuerId)
+        assertEquals(2, counted().size)
+        arrive(secondSpend, bank, at(3_000))
+        arrive(spend.replace("640.50", "99.00"), "VM-TDWALT-S", at(6_000))
+        assertEquals("tidewater", cards().single().issuerId)
+        assertEquals(setOf("TDWTRB", "TDWALT"), counted().map { senderOf(it) }.toSet())
+    }
+
+    @Test
+    fun `after an update the cards, held messages and passed-over messages of a listed header get their bank`() = runBlocking {
+        val lake = "Rs 300.00 debited from A/c XX8842 towards LAKESHORE POWER on 21-12-26. Avl bal Rs 12,000.00"
+        val inbox = FakeInbox(
+            listOf(
+                InboxMessage(1, incoming(spend, bank, at(0))),
+                InboxMessage(2, incoming(secondSpend, bank, at(60))),
+                InboxMessage(3, incoming(lake, "JD-LKSHOR-S", at(61))),
+                InboxMessage(4, incoming(reminder.replace("Tidewater", "Meridian"), "AD-MRDNBK-S", at(62))),
+            ),
+        )
+        val cursor = MemoryCursor()
+        fun backfill() = InboxBackfill(inbox, sms.senders.filter, sms.pipeline, cursor, sms.derived, sms.senders::knownKeys, { true }, live = live, isLearned = sms.senders::isLearned)
+        // The version before: one bank learned, one message held, a bill of an unknown sender passed over.
+        sms.senders.refresh()
+        assertTrue(backfill().run().finished)
+        val found = cards().single()
+        assertEquals("sender:TDWTRB", found.issuerId)
+        assertEquals(ParseStatus.PENDING, data.rawSms.getAll().single { it.senderKey == "LKSHOR" }.status)
+        assertTrue(data.rawSms.getAll().none { it.senderKey == "MRDNBK" })
+        val totals = counted().toSet()
+        sms.cursor.setSenderKeys(cursor.keys!!)
+
+        ships("TDWTRB" to "tidewater", "LKSHOR" to "lakeshore", "MRDNBK" to "meridian")
+        sms.senders.refresh()
+
+        assertEquals("the inbox is read again, at the next batch and not six hours later", listOf(false), grew)
+        val moved = cards().single()
+        assertEquals(found.id to "tidewater", moved.id to moved.issuerId)
+        assertEquals("the same payments count", totals, counted().toSet())
+        sms.runBacklog(reparse = false, canReadInbox = false, shouldStop = { false })
+        assertEquals("the held message is read", ParseStatus.PARSED, data.rawSms.getAll().single { it.senderKey == "LKSHOR" }.status)
+        assertTrue(backfill().run().finished)
+        assertEquals(setOf("tidewater", "lakeshore", "meridian"), cards().map { it.issuerId }.toSet())
+        assertEquals(DefaultParsePipeline.PIPELINE_VERSION, data.syncState.reviewOfferedTo())
+        val after = Triple(cards(), counted(), data.rawSms.getAll())
+        sms.senders.refresh()
+        sms.runBacklog(reparse = true, canReadInbox = false, shouldStop = { false })
+        assertTrue(backfill().run().finished)
+        assertEquals("doing it all again changes nothing", after, Triple(cards(), counted(), data.rawSms.getAll()))
+        assertTrue(uploads.isEmpty())
+    }
+
+    @Test
+    fun `a sender refused by hiding its card before the update is still refused after it`() = runBlocking {
+        arriveBoth()
+        data.instruments.setArchived(cards().single().id, true)
+        sms.senders.refresh()
+        ships("TDWTRB" to "tidewater")
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), arrive(spend.replace("4321", "8765"), at = at(120)))
+        val hidden = cards().single()
+        assertEquals("sender:TDWTRB", hidden.issuerId)
+        data.instruments.setArchived(hidden.id, false)
+        assertTrue(arrive(spend.replace("4321", "8765"), at = at(121)) is ParseOutcome.Parsed)
+        assertEquals(setOf("tidewater"), cards().map { it.issuerId }.toSet())
+    }
+
+    @Test
+    fun `where the catalog gives a header to another bank the card made meanwhile moves to it`() = runBlocking {
+        ships("TDWTRB" to "wrong-bank")
+        arrive(spend)
+        val made = cards().single()
+        assertEquals("wrong-bank", made.issuerId)
+        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
+        catalogVersion = 1
+        sms.directoryChanged()
+        arrive(secondSpend, at = at(60))
+        val card = cards().single()
+        assertEquals(made.id to "tidewater", card.id to card.issuerId)
+        assertEquals(2, counted().size)
+    }
+
+    @Test
+    fun `a card the user gave a product stays where it is when the catalog moves its header`() = runBlocking {
+        ships("TDWTRB" to "wrong-bank")
+        arrive(spend)
+        data.instruments.update(cards().single().id) { it.copy(productId = "wrong-card") }
+        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
+        catalogVersion = 1
+        sms.directoryChanged()
+        assertEquals("wrong-bank", cards().single().issuerId)
     }
 }

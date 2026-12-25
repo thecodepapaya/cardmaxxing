@@ -196,6 +196,9 @@ class EventRepository(private val db: AppDatabase) {
         changed.size
     }
 
+    /** The keys of the senders whose messages gave card [id] an event. */
+    suspend fun sendersOf(id: InstrumentId): Set<String> = events.sendersOf(id.value).toSet()
+
     /** For each card with a local issuer key that messages reached: the keys of the senders they came from. */
     suspend fun localCardSenders(): Map<InstrumentId, Set<String>> =
         events.localCardSenders().groupBy({ InstrumentId(it.instrumentId) }, { it.senderKey }).mapValues { it.value.toSet() }
@@ -452,7 +455,7 @@ class SyncStateRepository(private val db: AppDatabase) {
 
     suspend fun setCategoriesOfCatalog(version: Long) = dao.put(SyncStateEntity(KEY_CATEGORIES, version.toString()))
 
-    /** Sender keys a catalog installed here lists or once listed, less those it now calls promotional (8.7, "Own reports"). */
+    /** Sender keys a catalog installed here or the bank-sender list (D104) names or once named, less those it now calls promotional (8.7, "Own reports"). */
     suspend fun listedSenders(): Set<String> = keysOf(dao.get(KEY_LISTED_SENDERS))
 
     fun observeListedSenders(): Flow<Set<String>> = dao.observe(KEY_LISTED_SENDERS).map(::keysOf)

@@ -7,6 +7,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Issuer
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Product
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.CurrentBankSenders
 
 /**
  * Catalog lookups the screens need for display. Tolerates a missing catalog (first launch before sync).
@@ -16,7 +17,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.Product
  *   and the card name the user typed ("Tidewater Summit"); the bank and the kind ("Northwind credit card"); the kind
  *   alone ("Credit card"). Card detail, the Cards list, sheets, Settings, Benefits.
  * - The bank ([bankName]) is the list's short name for the card's issuer, else the bank name the user typed, else
- *   nothing: it is never guessed from a sender. A card with no bank yet has one caption where the bank would be,
+ *   the name the app ships for a bank whose registered sender wrote about the card (D104), else nothing: it is never
+ *   guessed from a sender. A card with no bank yet has one caption where the bank would be,
  *   "Found in your messages" ([senderCaption], [issuerLine]).
  * - A product id the installed list does not hold counts as no product ([product], [needsAnswer]).
  * - [short]: [full] without the bank in front ("Aurora Credit", "Summit"), for rows that share their width with an
@@ -29,7 +31,12 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.Product
  *   the payments list and Spend's filter chip. TalkBack hears the "ending 4401" form there too.
  * - No name is ever "Unknown": a card that is no longer on the phone is "Card" ([MISSING]).
  */
-class Names(private val catalog: CatalogSnapshot?, instruments: List<Instrument>) {
+class Names(
+    private val catalog: CatalogSnapshot?,
+    instruments: List<Instrument>,
+    /** The name of a bank the installed list does not have, by issuer id: the bank-sender list the app ships (D104). */
+    private val bundledBankName: (issuerId: String) -> String? = CurrentBankSenders.shared::nameOf,
+) {
     private val products: Map<String, Product> = catalog?.products?.associateBy { it.id }.orEmpty()
     private val issuers: Map<String, Issuer> = catalog?.issuers?.associateBy { it.id }.orEmpty()
     private val byId: Map<InstrumentId, Instrument> = instruments.associateBy { it.id }
@@ -60,8 +67,12 @@ class Names(private val catalog: CatalogSnapshot?, instruments: List<Instrument>
     fun needsAnswer(i: Instrument): Boolean =
         i.isCard && !i.archived && !i.unlisted && (i.productId == null || (catalog != null && product(i.productId) == null))
 
-    /** The bank's name: the list's short name for the card's issuer, else the name the user typed, else null. */
-    fun bankName(i: Instrument): String? = issuer(i.issuerId)?.shortName ?: i.bankName?.trim()?.takeIf { it.isNotEmpty() }
+    /**
+     * The bank's name: the list's short name for the card's issuer, else the name the user typed, else the name the app
+     * ships for that issuer (a bank known by its sender alone), else null.
+     */
+    fun bankName(i: Instrument): String? =
+        issuer(i.issuerId)?.shortName ?: i.bankName?.trim()?.takeIf { it.isNotEmpty() } ?: i.issuerId?.let(bundledBankName)
 
     /** [bankName], under the name the screens have always asked for it by. */
     fun issuerName(i: Instrument): String? = bankName(i)

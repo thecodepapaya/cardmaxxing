@@ -51,10 +51,16 @@ enum class SenderStanding {
 
     /** Two of its messages passed the admission gate; remembered on this phone. */
     LEARNED,
+
+    /** In none of these, but the operators' header list registers the header to a bank (the bank-sender list, D104). Read from its first message; each is tested as a learned sender's is. */
+    BANK_LIST,
 }
 
 sealed interface SenderVerdict {
-    /** In the phone's directory. [issuerKey] is the catalog issuer id for LISTED, else IssuerKeys.forSender(key). */
+    /**
+     * In the phone's directory. [issuerKey] is the catalog issuer id for LISTED; for any other standing the issuer id the
+     * bank-sender list gives the header, else IssuerKeys.forSender(key).
+     */
     data class Known(val key: String, val standing: SenderStanding, val issuerKey: String) : SenderVerdict
 
     /** A business header in no directory. The body decides (AdmissionGate); nothing is stored unless it passes. */
@@ -65,7 +71,7 @@ sealed interface SenderVerdict {
 }
 
 /**
- * The phone's sender directory (D18 as revised by P34): catalog registry, template senders and learned senders.
+ * The phone's sender directory (D18 as revised by P34): catalog registry, template senders, learned senders and the bank-sender list.
  * Decides from the header alone; it never sees a message body. Rules: 8.5.
  */
 interface SenderFilter {
@@ -109,8 +115,9 @@ fun interface AdmissionGate {
     fun admits(canonicalText: String): Boolean
 
     /**
-     * The test every message of a LEARNED sender passes, or it is not kept: what [admits] asks for, or a bill or
-     * balance of a card or account. A learned sender may be a shop, so being known opens nothing by itself.
+     * The test every message of a LEARNED or BANK_LIST sender passes, or it is not kept: what [admits] asks for, or a
+     * bill or balance of a card or account. A learned sender may be a shop, and a bank also writes about loans and
+     * deposits, so being known opens nothing by itself.
      */
     fun admitsFromLearned(canonicalText: String): Boolean = admits(canonicalText)
 }

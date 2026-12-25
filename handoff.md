@@ -63,7 +63,7 @@ Server LLM calls go through OpenRouter. The scraper signs each catalog snapshot 
 
 **SMS on the phone.** Receiver and inbox backfill feed one pipeline: sender admission, templates, event detector, store the raw SMS encrypted, a rule-based structural extractor and then the on-device model, both behind the literal-presence guard, then scrub, a shared scrubbed-text check (the same rule file is loaded by the phone and the API, D68), one tap of consent, and a request to the API for a template, which is tested against the original before use. Anything left goes to the review queue. Templates sync daily; several can be live for one card, and one is retired only after six months unused. The first import of past messages runs as a foreground job with a progress notification (D99).
 
-**Any bank's messages.** The phone's sender directory is the catalog's registry, senders named by templates it holds, and senders it learned. An unknown business header is admitted on the shape of its message, in memory; its first passing message is held and a second, different one confirms the sender. On each card only its own bank's reports count. The server writes a template for a sender it has not listed and records it as unverified, for the owner to assign on `/senders`.
+**Any bank's messages.** The phone's sender directory is the catalog's registry, senders named by templates it holds, senders it learned, and under them the banks' registered headers the app ships (D104). An unknown business header is admitted on the shape of its message, in memory; its first passing message is held and a second, different one confirms the sender. On each card only its own bank's reports count. The server writes a template for a sender it has not listed and records it as unverified, for the owner to assign on `/senders`.
 
 **Spend categories.** SMS carries no merchant category code, so `core-merchant` infers a category from the merchant name using a bundled rules file, with user corrections that stick. The catalog holds the closed list of 25 category keys; benefit rules name them as eligible or excluded.
 
@@ -151,6 +151,7 @@ Three working days: 2026-12-23 to 2026-12-25. The owner's words are quoted as ty
     - The VM runs `main` through the auto-deploy timer, with the real OpenRouter key and both timers on. `v0.1.1` was published by `app-release.yml`; `v0.1.2` was in final review when this was written.
 36. "some accounts are duplicated eg bank XXXX1301 and XX991301". P42: endings of one bank that end in each other are one account; accounts already stored twice are merged at the next app start. Not yet seen on a physical phone.
 37. "things like 'no reward point of rent' are being listed as benefits": the phone lists only rules that give something, counts a repeated one once, and names what earns nothing in one line on Card detail (P44). The server side is fixed separately.
+38. "can we bundle the json of senders as an additional asset with play store?", "yes include it". D104: the app ships 1,413 headers of 56 banks (`bank-senders.bin`, 3.7 KB), the floor of the sender directory: a bank is known and named from its first message.
 
 ## 7. What was checked, and what was not
 

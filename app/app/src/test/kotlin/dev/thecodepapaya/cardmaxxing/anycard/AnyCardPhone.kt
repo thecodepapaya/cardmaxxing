@@ -2,6 +2,7 @@ package dev.thecodepapaya.cardmaxxing.anycard
 
 import android.app.Application
 import dev.thecodepapaya.cardmaxxing.DirectoryCatalogStore
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
 import dev.thecodepapaya.cardmaxxing.core.benefits.DefaultBenefitsEngine
 import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBalanceTracker
@@ -261,6 +262,7 @@ class AnyCardPhone(app: Application) : AutoCloseable {
         live = live,
         // Not the packaged header list: the headers of these tests are invented, and some are a real business's.
         headerClasses = { null },
+        bankSenders = { BankSenderList.EMPTY },
     )
 
     private val verifier = SignedSnapshotVerifier(Fixtures.testKeys)

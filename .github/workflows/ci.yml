@@ -101,7 +101,7 @@ jobs:
           out scraper '^scraper/'
           out contracts '^tools/'
           # The seeds job also checks the files derived from the operators' header list, one of them the app's.
-          out seeds '^(db/seeds/|tools/sender-headers/|app/core-parsing/src/main/resources/sender-headers\.bin$)'
+          out seeds '^(db/seeds/|tools/sender-headers/|app/core-parsing/src/main/resources/(sender-headers|bank-senders)\.bin$)'
           out e2e '^(tests|tools)/'
           out deploy '^(deploy/|compose\.yaml$|Makefile$|\.dockerignore$)'
 

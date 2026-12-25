@@ -10,6 +10,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.CurrentBankSenders
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.CurrentHeaderClasses
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.HeaderClasses
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.StructuralAdmissionGate
@@ -70,12 +72,15 @@ class SmsModule(
     live: ImportLive = ImportLive.shared,
     /** The header list's classes (8.5): the packaged copy, or a newer one handed to [CurrentHeaderClasses.shared]. */
     headerClasses: HeaderClasses = CurrentHeaderClasses.shared,
+    /** The banks' headers (8.5, D104): the packaged copy, or a newer one handed to [CurrentBankSenders.shared]. */
+    bankSenders: () -> BankSenderList = { CurrentBankSenders.shared.list },
 ) : ImportSource {
     private val appContext: Context = context.applicationContext
 
     /**
-     * The phone's sender directory: catalog, template senders and learned senders (8.5). A newly loaded catalog also
-     * moves cards found under `sender:<KEY>` to the issuer it names for KEY (8.7), and the stored views follow.
+     * The phone's sender directory: catalog, template senders, learned senders and the banks' headers the app ships
+     * (8.5). A newly loaded catalog, or list of headers, also moves cards found under `sender:<KEY>` to the issuer it
+     * names for KEY (8.7), and the stored views follow.
      */
     val senders: SenderRegistry = SenderRegistry(
         installedVersion = installedCatalogVersion,
@@ -86,10 +91,11 @@ class SmsModule(
         },
         learnedStore = data.learnedSenders,
         loadRefused = { derived.refusedSenders() },
-        onCatalog = { listed -> if (rekeyForCatalog(data, listed)) derived.refresh() },
+        onListed = { listed, banks -> if (rekeyForCatalog(data, listed, banks, bankSenders().issuers)) derived.refresh() },
         // Only when the inbox was read under fewer keys: every process start loads the directory from nothing.
         onGrew = { learned -> if (cursor.senderKeys()?.containsAll(senders.knownKeys()) == false) onDirectoryGrew(learned) },
         headerClasses = headerClasses,
+        bankSenders = bankSenders,
     )
     val gatedConsent = GatedConsent(consent)
     val instruments: InstrumentStore = RepositoryInstrumentStore(data)
@@ -164,7 +170,7 @@ class SmsModule(
     )
     private val held = HeldMessages(
         queries, senders.filter, inFlight, delete = data.rawSms::deleteUnread, clock,
-        countsNowhere = { key -> senders.isLearned(key) && derived.reportsNoCard(key) },
+        countsNowhere = { key -> senders.isTested(key) && derived.reportsNoCard(key) },
     )
     private val reviewAgain = ReviewAgain(
         pipeline, queries, derived, inFlight,

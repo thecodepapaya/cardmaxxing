@@ -33,6 +33,7 @@ flowchart LR
     subgraph PHONE["Android app, Kotlin and Jetpack Compose"]
         CAT["Catalog store<br/>rules, lounges, senders, templates"]
         LRN["Learned senders<br/>this phone only"]
+        BNK["Header lists shipped in the app<br/>banks' senders, other businesses"]
         ING["SMS ingestion and parsing"]
         DB[("Encrypted event store<br/>SQLCipher")]
         ENG["Derived views<br/>merchant categories, spend, balances,<br/>billing cycles, benefits engine"]
@@ -62,6 +63,7 @@ flowchart LR
     CAT --> ING
     ING -- "sender confirmed by<br/>its second message" --> LRN
     LRN --> ING
+    BNK --> ING
     ING --> DB
     DB --> ENG
     CAT --> ENG
@@ -177,9 +179,9 @@ flowchart TD
     H -- "no: a personal number" --> X["Ignore, body never read"]
     H -- "yes" --> PR{"Promotional?<br/>(suffix P, or listed as such)"}
     PR -- "yes" --> X
-    PR -- "no" --> K{"In the phone's directory?<br/>catalog, template senders, learned"}
+    PR -- "no" --> K{"In the phone's directory?<br/>catalog, template senders, learned,<br/>else the banks' headers the app ships"}
     K -- "listed or named by a template" --> C{"Template<br/>matches?"}
-    K -- "learned" --> GL{"Body test: a payment told from<br/>the card's side, a bill or a balance"}
+    K -- "learned, or a bank's header" --> GL{"Body test: a payment told from<br/>the card's side, a bill or a balance"}
     GL -- "fails" --> X2
     GL -- "passes" --> C
     K -- "no" --> HL{"Header given to a non-financial<br/>business by the operators' header list?"}

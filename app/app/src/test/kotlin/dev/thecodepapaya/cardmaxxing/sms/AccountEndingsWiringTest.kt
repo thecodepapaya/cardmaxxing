@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
 import android.app.Application
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
@@ -59,6 +60,7 @@ class AccountEndingsWiringTest {
         loadSenders = { listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL)) },
         live = ImportLive(intervalMs = 0, now = { 0L }),
         headerClasses = { null },
+        bankSenders = { BankSenderList.EMPTY },
     )
 
     private fun onPhone(block: suspend (Phone) -> Unit) {

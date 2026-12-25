@@ -57,7 +57,7 @@ import kotlinx.coroutines.withContext
  * The parse order of phone-data-model.md 8.1 (D19), local first:
  *
  * 1. Sender admission (8.5, P34), from [SenderFilter.classify]. Rejected (a personal number, a promotional sender) ->
- *    Ignored, nothing stored, body never read. Known -> on, under the verdict's issuer key; a LEARNED sender's message
+ *    Ignored, nothing stored, body never read. Known -> on, under the verdict's issuer key; a LEARNED or BANK_LIST sender's message
  *    first has to pass [AdmissionGate.admitsFromLearned], else Ignored(NOT_AN_EVENT), nothing stored. Unknown (a
  *    business header in no directory) -> [AdmissionGate.admits] on the canonical text, in memory: fail ->
  *    Ignored(UNREGISTERED_SENDER), nothing stored, logged or counted. Pass, and no other stored message of the sender
@@ -81,7 +81,7 @@ import kotlinx.coroutines.withContext
  * ParserVersion and parsedBy on the RawSms; template matches update the template's local state.
  *
  * Only [ScrubResult.scrubbedText] ever leaves the phone, and only through [TemplateBackend.requestTemplate], after
- * [UploadConsent] allowed it. Steps 1 to 6 send nothing. A learned sender is treated like any other from step 2 on,
+ * [UploadConsent] allowed it. Steps 1 to 6 send nothing. A LEARNED or BANK_LIST sender is treated like any other from step 2 on,
  * except that before step 7 a message no step could read is dropped when the sender's word counts on no card, also when
  * nothing was ever read of it ([InstrumentResolver.reportsNoCard]); nothing of its that fails the body test gets that far.
  * A sender whose card the user hid is refused in step 1 ([LearnedSenders.isRefused]).
@@ -104,7 +104,7 @@ import kotlinx.coroutines.withContext
  * @param senderLookup transitional, for a [SenderFilter] that has not moved to [SenderFilter.classify] and so reports
  *   every rejected sender as UNREGISTERED_SENDER: tells a promotional key from an unregistered one. Defaults to
  *   [senderFilter] when it implements [SenderLookup]. Goes with [SenderFilter.accept].
- * @param admissionGate the body test for an Unknown sender and, more widely, for a LEARNED one. Admission needs both
+ * @param admissionGate the body test for an Unknown sender and, more widely, for a LEARNED or BANK_LIST one. Admission needs both
  *   this and [learnedSenders]; with either null an Unknown sender is ignored, as every unlisted sender was before P34.
  * @param learnedSenders where a confirmed sender is remembered. A failure to remember is thrown, not swallowed: the
  *   message is not stored yet, and the caller tries it again.
@@ -210,9 +210,9 @@ class DefaultParsePipeline(
         for (raw in unread) attempt { if (!countsNowhere(sender, raw)) run(raw, sender, ParseMode.BACKFILL, stored = false, openItem = null) }
     }
 
-    /** True for a sender this phone learned whose word counts on no card (8.7, "Own reports"). */
+    /** True for a sender this phone learned, or only the bank-sender list names, whose word counts on no card (8.7, "Own reports"). */
     private suspend fun countsNowhere(sender: Admission.Admitted, raw: RawSms): Boolean =
-        sender.learned && attempt { instrumentResolver.reportsNoCard(raw.senderKey) } == true
+        sender.tested && attempt { instrumentResolver.reportsNoCard(raw.senderKey) } == true
 
     /**
      * D54: re-runs stored messages in mode REPARSE. Retired templates are tried too and the backend is never called.
@@ -285,19 +285,20 @@ class DefaultParsePipeline(
 
     /**
      * What step 1 decided from the header and, for a sender no catalog or template names, the text.
-     * [Admitted.issuerKey]: a catalog issuer id, or `sender:<KEY>`. [Admitted.confirmed] is false for a sender in no
+     * [Admitted.issuerKey]: the issuer id the catalog or the bank-sender list gives, or `sender:<KEY>`. [Admitted.confirmed] is false for a sender in no
      * directory: the message passed the gate, and [confirm] still has to say whether the sender has shown enough.
-     * [Admitted.learned] is true for a sender only this phone knows.
+     * [Admitted.tested] is true for a sender only this phone learned or only the bank-sender list names: the list says who
+     * registered the header, not that it writes about cards, and a bank writes about loans, deposits and KYC from the same ones.
      */
     private sealed interface Admission {
-        class Admitted(val key: String, val issuerKey: String, val confirmed: Boolean, val learned: Boolean) : Admission
+        class Admitted(val key: String, val issuerKey: String, val confirmed: Boolean, val tested: Boolean) : Admission
 
         class Refused(val reason: IgnoreReason) : Admission
     }
 
     /**
      * Step 1 (8.5). The header alone decides for a Rejected sender and for one the catalog or a template names; [body] is
-     * read, in memory, for an Unknown one and for a LEARNED one. [stored] is the message's status when it is a stored one. Nothing about a message that is refused is kept: not
+     * read, in memory, for an Unknown one, for a LEARNED one and for a BANK_LIST one. [stored] is the message's status when it is a stored one. Nothing about a message that is refused is kept: not
      * stored, not logged, not counted.
      */
     private suspend fun admit(header: String, body: String, stored: ParseStatus?): Admission {
@@ -306,11 +307,11 @@ class DefaultParsePipeline(
         return when (val verdict = senderFilter.classify(header)) {
             is SenderVerdict.Rejected -> Admission.Refused(rejectionReason(normalised, verdict.reason))
             is SenderVerdict.Known -> {
-                val tested = verdict.standing == SenderStanding.LEARNED && admissionGate != null
-                if (tested && !admissionGate.admitsFromLearned(templateEngine.canonicalText(body))) {
+                val tested = verdict.standing == SenderStanding.LEARNED || verdict.standing == SenderStanding.BANK_LIST
+                if (tested && admissionGate != null && !admissionGate.admitsFromLearned(templateEngine.canonicalText(body))) {
                     Admission.Refused(IgnoreReason.NOT_AN_EVENT)
                 } else {
-                    Admission.Admitted(verdict.key, verdict.issuerKey, confirmed = true, learned = verdict.standing == SenderStanding.LEARNED)
+                    Admission.Admitted(verdict.key, verdict.issuerKey, confirmed = true, tested = tested)
                 }
             }
             is SenderVerdict.Unknown -> {
@@ -322,7 +323,7 @@ class DefaultParsePipeline(
                 if (gate == null || learnedSenders == null || !gate.admits(templateEngine.canonicalText(body))) {
                     Admission.Refused(IgnoreReason.UNREGISTERED_SENDER)
                 } else {
-                    Admission.Admitted(verdict.key, IssuerKeys.forSender(verdict.key), confirmed = false, learned = true)
+                    Admission.Admitted(verdict.key, IssuerKeys.forSender(verdict.key), confirmed = false, tested = true)
                 }
             }
         }
@@ -367,7 +368,7 @@ class DefaultParsePipeline(
             }
         }
         val open = openItem?.takeIf { it.resolvedAt == null }
-        // A sender this phone learned whose word counts on no card (a shop, a bill-payment app, or one nothing was ever read
+        // A sender this phone learned, or only the bank-sender list names, whose word counts on no card (a shop, a bank's loan desk, a bill-payment app, or one nothing was ever read
         // of): what cannot be read of its messages is nobody's to ask about. It is not kept, not queued and never offered (8.5).
         if (countsNowhere(sender, raw)) {
             // Nothing was ever read of this sender, and the phone's model has yet to try: it may be a bank only the model
@@ -594,9 +595,10 @@ class DefaultParsePipeline(
          * footers beside a payment, a bare "card" (P41). 4: greetings, dispute lines and run-together sentences (P41).
          * 5: names are not the message's own words, payments told without a plain verb, offers, amounts due (P41).
          * 6: one account under several endings is one, so a message that names none can find the bank's only account (P42).
+         * 7: senders of the bank-sender list are known under their bank, so a message that names no card can find the bank's only one (D104).
          * Parsed messages are not re-parsed for that alone; what waits in review is offered to the new version once (SmsBacklogProcessor).
          */
-        const val PIPELINE_VERSION: Int = 6
+        const val PIPELINE_VERSION: Int = 7
 
         /** Runs in which the phone's model was there but gave no answer, after which the message is offered for sending. */
         const val MAX_NO_ANSWERS: Int = 3

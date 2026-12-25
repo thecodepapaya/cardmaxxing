@@ -8,10 +8,10 @@ import (
 )
 
 // The files derived from the operators' list of SMS headers (decisions.md D102):
-// the phone's header-class file and the issuers' headers the seeds load. They are
-// what tools/sender-headers/gen.py writes from the list, so nobody edits one by
-// hand. The list is not in the repository; without it the generator checks the two
-// files against each other, says so and passes.
+// the phone's header-class file and bank-sender file (D104), and the issuers'
+// headers the seeds load. They are what tools/sender-headers/gen.py writes from the
+// list, so nobody edits one by hand. The list is not in the repository; without it
+// the generator checks the files against each other, says so and passes.
 
 const (
 	senderHeadersGenerator = "tools/sender-headers/gen.py"

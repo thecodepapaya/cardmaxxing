@@ -186,6 +186,10 @@ interface EventDao {
     )
     suspend fun localCardSenders(): List<CardSender>
 
+    /** The senders whose messages gave one card an event. */
+    @Query("SELECT DISTINCT r.sender_key FROM events e JOIN raw_sms r ON r.id = e.raw_sms_id WHERE e.instrument_id = :instrumentId")
+    suspend fun sendersOf(instrumentId: String): List<String>
+
     @Upsert
     suspend fun upsertAll(entities: List<EventEntity>)
 

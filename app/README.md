@@ -5,7 +5,7 @@ Kotlin and Jetpack Compose. Gradle modules:
 | Module | What it is |
 |---|---|
 | `core-model` | Model types, ports and `CoreJson` (binding: `docs/specs/phone-data-model.md`) |
-| `core-parsing` | Sender admission, SMS detection, templates, the structural extractor, scrubbing, the parse pipeline |
+| `core-parsing` | Sender admission (with the two header files `tools/sender-headers` writes into its resources: banks' senders and other businesses'), SMS detection, templates, the structural extractor, scrubbing, the parse pipeline |
 | `core-domain` | UPI and cross-sender deduplication, balances, billing cycles, which senders count on a card |
 | `core-benefits` | The benefits engine |
 | `core-merchant` | Merchant keys, spend categories, user corrections |
