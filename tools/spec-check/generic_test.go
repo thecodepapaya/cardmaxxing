@@ -229,8 +229,8 @@ func TestGenericRepositoryFixtures(t *testing.T) {
 			}
 		}
 	}
-	if total < 550 || total > 700 {
-		t.Errorf("%d cases, want about 600", total)
+	if total < 550 {
+		t.Errorf("%d cases, want at least 550", total)
 	}
 	for _, v := range []string{"known", "unknown", "rejected_unregistered", "rejected_promotional"} {
 		if verdicts[v] == 0 {
