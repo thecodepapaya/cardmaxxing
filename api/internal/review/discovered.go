@@ -26,6 +26,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -88,11 +89,19 @@ const (
 	showReady   = "ready"   // nothing is missing: can be confirmed as it is
 	showNetwork = "network" // needs its network first
 	showCheck   = "check"   // a possible duplicate, off its listing page, with an unsettled name, only in the sitemap, or with no reading
+
+	// Decided already, listed to be taken back.
+	showConfirmed = "confirmed" // not published yet
+	showRejected  = "rejected"
 )
 
-// Needs is the filter a card that waits for a decision belongs to, "" for any other.
+// Needs is the filter a card belongs to, "" for one with nothing to decide or undo.
 func (c *discCard) Needs() string {
 	switch {
+	case !c.NeedsOwner() && c.State == "approved" && c.Lifecycle != "rejected":
+		return showConfirmed
+	case !c.NeedsOwner() && (c.Lifecycle == "rejected" || c.Refused):
+		return showRejected
 	case !c.NeedsOwner():
 		return ""
 	case len(c.Flags.DupConflicts) > 0 || len(c.Flags.NotListedConflicts) > 0 ||
@@ -141,6 +150,12 @@ type identityState struct {
 	// listing page has shown; NameCheck as in cardFlags. Both of the shown fact.
 	SitemapURL, NameCheck string
 	shown                 int // rank of the fact whose quote is shown
+
+	// The owner's latest refusal, when there is one.
+	Refused     bool
+	RefusedAt   *time.Time
+	RefusedNote *string
+	RefusedName string
 }
 
 var stateRank = map[string]int{"rejected": 1, "published": 2, "approved": 3, "waiting": 4}
@@ -196,6 +211,7 @@ type discCard struct {
 	// Before are the ids of cards that stood before this one and are not shown:
 	// their anchors, so a decided card leaves the page where it was.
 	Before []string
+	Tick   bool // can be chosen for a bulk action in this view
 }
 
 // NetworkFrom says where the card's network comes from: "owner" (set on this
@@ -241,19 +257,71 @@ type discIssuer struct {
 	After        []string // as Before, after the last card
 	Next         string   // the id of the next bank on the page
 	Above        []string // anchors of the banks before this one that are not shown, and of their cards
+	Ticks        int      // cards that can be ticked
+	Result       *bulkResult
 }
 
 // NeedsOwner reports whether anything of the issuer waits for a decision.
 func (i *discIssuer) NeedsOwner() bool { return i.State == "waiting" || i.Waiting > 0 }
 
-func (s *server) discovered(r *http.Request) (string, any, error) {
-	ctx := r.Context()
-	q := r.URL.Query()
-	open, show := q.Get("open"), q.Get("show")
-	if show != "" && !slices.Contains([]string{showReady, showNetwork, showCheck}, show) {
-		return "", nil, badRequest("show must be ready, network or check")
-	}
+// cardsPage is /discovered in one view.
+type cardsPage struct {
+	Issuers, Settled []*discIssuer
+	Waiting          int            // cards and banks, whatever the view
+	Need             map[string]int // cards per filter, of those the search finds
+	Below            []string
+	Seen             int64 // the highest identity fact id read
+	cards            map[string]*discCard
+	byID             map[string]*discIssuer
+}
 
+func (s *server) discovered(r *http.Request) (string, any, error) {
+	q := r.URL.Query()
+	if show := q.Get("show"); show != "" && !slices.Contains(cardFilters, show) {
+		return "", nil, badRequest("show must be ready, network, check, confirmed or rejected")
+	}
+	view := cardsViewOf(q)
+	p, err := s.loadCards(r.Context(), view, q.Get("open"))
+	if err != nil {
+		return "", nil, err
+	}
+	data := map[string]any{
+		"Nav": "discovered", "Issuers": p.Issuers, "Settled": p.Settled, "Waiting": p.Waiting,
+		"Networks": cardNetworks, "Show": view.Show, "Need": p.Need, "Below": p.Below, "Seen": p.Seen,
+		"View": view, "Back": view.Query(), "Q": view.Q,
+	}
+	switch msg := q.Get("msg"); msg {
+	case "bulk_discovered": // the page says how many
+		data["Bulk"] = true
+		data["BulkConfirmed"], _ = strconv.Atoi(q.Get("confirmed"))
+		data["BulkSkipped"], _ = strconv.Atoi(q.Get("skipped"))
+	case "bulk_cards":
+		res := bulkResultOf(q, p.cards)
+		data["Result"] = res
+		i := p.byID[q.Get("open")]
+		if i != nil && slices.Contains(p.Issuers, i) {
+			i.Result = res // beside its cards
+		} else {
+			data["ResultHere"] = true
+		}
+	default:
+		data["Msg"] = msg
+		// A decision just made can be taken back where it was made.
+		if text := messageText(msg); text != "" {
+			if c := p.cards[q.Get("did")]; c != nil && (c.Needs() == showConfirmed || c.Needs() == showRejected) {
+				data["Msg"], data["Undo"] = "", map[string]string{"Name": c.Name, "Text": text, "Action": "products/" + c.ID}
+			} else if i := p.byID[q.Get("did")]; i != nil && (i.State == "approved" || i.State == "rejected") {
+				data["Msg"], data["Undo"] = "", map[string]string{"Name": i.Name, "Text": text, "Action": "issuers/" + i.ID}
+			}
+		}
+	}
+	return "discovered", data, nil
+}
+
+// loadCards reads what one view of the page shows; open is the bank to unfold.
+func (s *server) loadCards(ctx context.Context, view cardsView, open string) (*cardsPage, error) {
+	show := view.Show
+	var seen int64
 	rows, err := s.db.Query(ctx, `
 SELECT p.id, p.issuer_id, p.name, p.short_name, p.card_kind, p.network, p.co_brand, p.lifecycle, p.status, p.product_url,
        EXISTS (SELECT 1 FROM change_ledger l WHERE l.reason = 'owner_review' AND l.entity_type = 'card_product'
@@ -268,7 +336,7 @@ WHERE p.lifecycle <> 'listed'
                 AND c.detail LIKE 'not_listed%')
 ORDER BY p.name, p.id`)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	cards := map[string]*discCard{}
 	cardIssuer := map[string]string{}
@@ -279,7 +347,7 @@ ORDER BY p.name, p.id`)
 		var issuer string
 		if err := rows.Scan(&c.ID, &issuer, &c.Name, &c.ShortName, &c.Kind, &c.Network, &c.CoBrand, &c.Lifecycle, &c.Status, &c.ProductURL, &c.OwnerSet); err != nil {
 			rows.Close()
-			return "", nil, err
+			return nil, err
 		}
 		cards[c.ID] = &c
 		cardIssuer[c.ID] = issuer
@@ -288,7 +356,7 @@ ORDER BY p.name, p.id`)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return "", nil, err
+		return nil, err
 	}
 
 	// Identity facts of issuers and cards, oldest first.
@@ -301,7 +369,7 @@ FROM extracted_facts f JOIN sources s ON s.id = f.source_id
 WHERE f.field = 'identity' AND f.entity_type IN ('issuer', 'card_product') AND f.status <> 'superseded'
 ORDER BY f.id`)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	for rows.Next() {
 		var fid int64
@@ -311,8 +379,9 @@ ORDER BY f.id`)
 		if err := rows.Scan(&fid, &typ, &id, &status, &decision, &f.Name, &f.Quote, &f.SourceURL,
 			&f.Network, &f.NetworkQuote, &f.NetworkURL, &f.SitemapURL, &f.NameCheck); err != nil {
 			rows.Close()
-			return "", nil, err
+			return nil, err
 		}
+		seen = max(seen, fid)
 		state := factState(status, decision)
 		if typ == "issuer" {
 			st := issuerState[id]
@@ -328,7 +397,38 @@ ORDER BY f.id`)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return "", nil, err
+		return nil, err
+	}
+
+	// What the owner refused, to be found and taken back.
+	rows, err = s.db.Query(ctx, `
+SELECT entity_type, entity_id, reviewed_at, review_note, coalesce(value->>'name', '') FROM extracted_facts
+WHERE field = 'identity' AND entity_type IN ('issuer', 'card_product') AND review_decision = 'rejected'
+  AND status IN ('staging', 'conflict', 'rejected') ORDER BY reviewed_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var typ, id string
+		x := identityState{Refused: true}
+		if err := rows.Scan(&typ, &id, &x.RefusedAt, &x.RefusedNote, &x.RefusedName); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		st := issuerState[id]
+		if typ == "card_product" {
+			st = nil
+			if c := cards[id]; c != nil {
+				st = &c.identityState
+			}
+		}
+		if st != nil {
+			st.Refused, st.RefusedAt, st.RefusedNote, st.RefusedName = true, x.RefusedAt, x.RefusedNote, x.RefusedName
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 
 	// Open flags.
@@ -337,7 +437,7 @@ SELECT c.id, f.entity_id, coalesce(c.detail, '')
 FROM conflicts c JOIN extracted_facts f ON f.id = c.fact_id
 WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConflictSQL+` ORDER BY c.id`)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	var dupIDs []string
 	for rows.Next() {
@@ -345,7 +445,7 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 		var product, detail string
 		if err := rows.Scan(&cid, &product, &detail); err != nil {
 			rows.Close()
-			return "", nil, err
+			return nil, err
 		}
 		if c := cards[product]; c != nil {
 			c.Flags.add(cid, detail)
@@ -356,25 +456,25 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	dupNames := map[string]string{}
 	if len(dupIDs) > 0 {
 		rows, err = s.db.Query(ctx, `SELECT id, name FROM card_products WHERE id = ANY($1)`, dupIDs)
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		for rows.Next() {
 			var id, name string
 			if err := rows.Scan(&id, &name); err != nil {
 				rows.Close()
-				return "", nil, err
+				return nil, err
 			}
 			dupNames[id] = name
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			return "", nil, err
+			return nil, err
 		}
 	}
 
@@ -386,30 +486,30 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 	var waiting, settled []*discIssuer
 	listed, err := s.listedCards(ctx, ids)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	rows, err = s.db.Query(ctx, `SELECT id, name, short_name FROM issuers WHERE id = ANY($1) ORDER BY name, id`, ids)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	var issuerOrder []*discIssuer
 	for rows.Next() {
 		var i discIssuer
 		if err := rows.Scan(&i.ID, &i.Name, &i.ShortName); err != nil {
 			rows.Close()
-			return "", nil, err
+			return nil, err
 		}
 		if st := issuerState[i.ID]; st != nil {
 			i.identityState = *st
 			i.ConfirmFacts = slices.Clone(st.Facts)
 		}
-		i.Open = i.ID == open || show == showNetwork || show == showCheck
+		i.Open = i.ID == open || (show != "" && show != showReady) || view.Q != ""
 		issuers[i.ID] = &i
 		issuerOrder = append(issuerOrder, &i)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	need := map[string]int{}
 	for _, id := range cardOrder {
@@ -427,22 +527,28 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 			c.Flags.NameCheck, c.Flags.SitemapOnly = c.NameCheck, c.SitemapURL != ""
 		}
 		c.Blocked = blockReason(c.Network, c.Flags)
+		found := matches(view.words, c.Name, c.ShortName, c.PrintedName, c.ID, i.Name, i.ShortName, i.ID)
 		switch {
 		case c.Lifecycle == "rejected":
 			i.Rejected++
 		case c.NeedsOwner():
 			i.Waiting++
-			if c.State == "waiting" && inBulk(c.Network, c.Flags) {
+			if found && c.State == "waiting" && inBulk(c.Network, c.Flags) {
 				i.Confirmable++
 				i.ConfirmFacts = append(i.ConfirmFacts, c.Facts...)
 			}
 		case c.State == "approved" || c.State == "published":
 			i.Confirmed++
 		}
-		need[c.Needs()]++
+		if found {
+			need[c.Needs()]++
+		}
 		switch {
-		case c.Shown() && (show == "" || c.Needs() == show):
+		case found && (c.Needs() == show || (show == "" && c.Shown())):
 			c.Before, i.After = i.After, nil
+			if c.Tick = c.Pick(show); c.Tick {
+				i.Ticks++
+			}
 			i.Cards = append(i.Cards, c)
 		case i.Open:
 			i.After = append(i.After, c.ID)
@@ -457,7 +563,19 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 				total++
 			}
 		}
-		if !i.NeedsOwner() || (show != "" && len(i.Cards) == 0) {
+		found := matches(view.words, i.Name, i.ShortName, i.ID)
+		decided := map[string]string{"approved": showConfirmed, "rejected": showRejected}[i.State]
+		if decided != "" && found {
+			need[decided]++
+		}
+		visible := len(i.Cards) > 0 || (found && decided != "" && decided == show)
+		if show == "" {
+			visible = i.NeedsOwner()
+			if view.Q != "" {
+				visible = len(i.Cards) > 0 || (found && i.State == "waiting")
+			}
+		}
+		if !visible {
 			gone = append(gone, "i-"+i.ID)
 			if i.Open {
 				for _, c := range i.Cards {
@@ -468,11 +586,11 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 				}
 			}
 		}
-		if show != "" && len(i.Cards) == 0 {
+		if !visible && (show != "" || !found || i.NeedsOwner()) {
 			continue
 		}
 		i.Cards = groupVariants([]string{i.Name, i.ShortName}, i.Cards, listed[i.ID])
-		if i.NeedsOwner() {
+		if visible {
 			i.Above, gone = gone, nil
 			waiting = append(waiting, i)
 		} else {
@@ -482,18 +600,8 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 	for n := range len(waiting) - 1 {
 		waiting[n].Next = waiting[n+1].ID
 	}
-	msg := q.Get("msg")
-	bulk := msg == "bulk_discovered"
-	if bulk {
-		msg = "" // the page says how many
-	}
-	confirmed, _ := strconv.Atoi(q.Get("confirmed"))
-	skipped, _ := strconv.Atoi(q.Get("skipped"))
-	return "discovered", map[string]any{
-		"Nav": "discovered", "Msg": msg, "Issuers": waiting, "Settled": settled, "Waiting": total,
-		"Networks": cardNetworks, "BulkConfirmed": confirmed, "BulkSkipped": skipped,
-		"Bulk": bulk, "Show": show, "Need": need, "Below": gone,
-	}, nil
+	return &cardsPage{Issuers: waiting, Settled: settled, Waiting: total, Need: need, Below: gone, Seen: seen,
+		cards: cards, byID: issuers}, nil
 }
 
 // listedCards are the cards of the given issuers that are in the catalog.
@@ -530,7 +638,7 @@ func discoveredRedirect(msg, issuer string, extra ...string) string {
 }
 
 // keepPlace sends the owner back to where a form on /discovered was: with the
-// filter the form's address carried, and, when anchor is set, to the row of the
+// filter and the search the form's address carried, and, when anchor is set, to the row of the
 // {id} it was about instead of the top of its bank.
 func keepPlace(anchor string, f postFunc) postFunc {
 	return func(r *http.Request) (string, error) {
@@ -542,9 +650,9 @@ func keepPlace(anchor string, f postFunc) postFunc {
 		if err != nil {
 			return "", err
 		}
-		if show := r.URL.Query().Get("show"); show == showReady || show == showNetwork || show == showCheck {
+		if v := cardsViewOf(r.URL.Query()); v.Query() != "" {
 			q := u.Query()
-			q.Set("show", show)
+			v.addTo(q)
 			u.RawQuery = q.Encode()
 		}
 		if anchor != "" {
@@ -557,6 +665,21 @@ func keepPlace(anchor string, f postFunc) postFunc {
 // ---------------------------------------------------------------------------
 // Shared steps
 // ---------------------------------------------------------------------------
+
+// begin opens the transaction of an action on /discovered. The nightly run locks
+// the same rows, publish the facts before the card, so a wait gives up well before
+// Postgres looks for a deadlock (1 s) and could stop the nightly run instead.
+func (s *server) begin(ctx context.Context) (pgx.Tx, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '500ms'`); err != nil {
+		_ = tx.Rollback(ctx)
+		return nil, err
+	}
+	return tx, nil
+}
 
 // pendingIdentityFacts locks and returns the identity facts of an entity that
 // publish has not settled yet, with their review decisions.
@@ -682,7 +805,7 @@ func (s *server) saveCard(ctx context.Context, tx pgx.Tx, c *cardRow) error {
 	if errors.As(err, &pe) {
 		switch pe.Code {
 		case "23505":
-			return conflictErr("this issuer already has a card with that name and network")
+			return skipped("taken", conflictErr("this issuer already has a card with that name and network"))
 		case "23514":
 			return badRequest("the card row does not accept that value (%s)", pe.ConstraintName)
 		}
@@ -756,12 +879,12 @@ func (s *server) cardLedger(ctx context.Context, tx pgx.Tx, kind, id string, old
 
 func (s *server) discoveredIssuerAction(r *http.Request) (string, error) {
 	id, action := r.PathValue("id"), r.PathValue("action")
-	if action != "confirm" && action != "reject" && action != "confirm-all" {
+	if !slices.Contains([]string{"confirm", "reject", "confirm-all", "undo"}, action) {
 		return "", notFound("action")
 	}
 	note := trimNote(r.PostFormValue("note"))
 	ctx := r.Context()
-	tx, err := s.db.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -773,6 +896,13 @@ func (s *server) discoveredIssuerAction(r *http.Request) (string, error) {
 	if !exists {
 		return "", notFound("issuer")
 	}
+	if action == "undo" {
+		msg, err := s.undoIssuer(ctx, tx, id)
+		if err != nil {
+			return "", err
+		}
+		return discoveredRedirect(msg, id), tx.Commit(ctx)
+	}
 	ids, decisions, err := pendingIdentityFacts(ctx, tx, "issuer", id)
 	if err != nil {
 		return "", err
@@ -782,7 +912,7 @@ func (s *server) discoveredIssuerAction(r *http.Request) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return s.confirmAll(ctx, tx, id, intersect(without(ids, decisions, "approved", true), shown), shown, note)
+		return s.confirmAll(ctx, tx, r, id, intersect(without(ids, decisions, "approved", true), shown), shown, note)
 	}
 	decision := map[string]string{"confirm": "approved", "reject": "rejected"}[action]
 	todo := without(ids, decisions, decision, false)
@@ -804,7 +934,7 @@ func (s *server) discoveredIssuerAction(r *http.Request) (string, error) {
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
-	return discoveredRedirect("disc_issuer_"+action, id), nil
+	return discoveredRedirect("disc_issuer_"+action, id, "did", id), nil
 }
 
 // formIDs reads the record ids a form lists under name; none is a bad request.
@@ -837,25 +967,25 @@ func intersect(ids []int64, keep map[int64]bool) []int64 {
 // undecided: the issuer's facts, and those of every card of it that has a
 // network, no open flag and a settled name, and that a listing page shows. A fact staged after the page was loaded is never
 // confirmed unseen. The cards it skips stay on the page.
-func (s *server) confirmAll(ctx context.Context, tx pgx.Tx, issuer string, issuerFacts []int64, shown map[int64]bool, note *string) (string, error) {
+func (s *server) confirmAll(ctx context.Context, tx pgx.Tx, r *http.Request, issuer string, issuerFacts []int64, shown map[int64]bool, note *string) (string, error) {
 	if err := s.decideFacts(ctx, tx, issuerFacts, "approved", note); err != nil {
 		return "", err
 	}
-	rows, err := tx.Query(ctx, `SELECT id, network FROM card_products
+	rows, err := tx.Query(ctx, `SELECT id, network, name FROM card_products
 WHERE issuer_id = $1 AND lifecycle <> 'rejected' ORDER BY id FOR UPDATE`, issuer)
 	if err != nil {
 		return "", err
 	}
-	networks := map[string]*string{}
+	networks, names := map[string]*string{}, map[string]string{}
 	var products []string
 	for rows.Next() {
-		var id string
+		var id, name string
 		var network *string
-		if err := rows.Scan(&id, &network); err != nil {
+		if err := rows.Scan(&id, &network, &name); err != nil {
 			rows.Close()
 			return "", err
 		}
-		networks[id] = network
+		networks[id], names[id] = network, name
 		products = append(products, id)
 	}
 	rows.Close()
@@ -887,6 +1017,8 @@ WHERE entity_type = 'card_product' AND field = 'identity' AND status IN ('stagin
 		return "", err
 	}
 	var approve []int64
+	var done, changed []string
+	var left []skippedCard
 	confirmed, skipped := 0, 0
 	for _, p := range products {
 		if len(waiting[p]) == 0 {
@@ -895,13 +1027,31 @@ WHERE entity_type = 'card_product' AND field = 'identity' AND status IN ('stagin
 		seen := intersect(waiting[p], shown)
 		if len(seen) == 0 || !inBulk(networks[p], *flags[p]) {
 			skipped++
+			why := blockKey(networks[p], *flags[p])
+			if why == "" {
+				why = "late"
+			}
+			left = append(left, skippedCard{why, p, names[p]})
 			continue
 		}
 		confirmed++
+		done = append(done, cardLine(names[p], networks[p]))
+		changed = append(changed, p+"\t"+cardLine(names[p], networks[p]))
 		approve = append(approve, seen...)
 	}
 	if err := s.decideFacts(ctx, tx, approve, "approved", note); err != nil {
 		return "", err
+	}
+	if sure := sureOf(changed, "confirm-all", strconv.Itoa(len(issuerFacts))); confirmed > askAbove && !agreed(r, sure) {
+		var bank string
+		if err := tx.QueryRow(ctx, `SELECT name FROM issuers WHERE id = $1`, issuer).Scan(&bank); err != nil {
+			return "", err
+		}
+		a := askCards("confirm", bank, "", confirmed, sure)
+		if len(issuerFacts) > 0 {
+			a.Text += " The bank itself is confirmed too."
+		}
+		return "", a.at(cardsViewOf(r.URL.Query()), issuer, "/confirm-all").list(done, left).repeat(r, "fact", "note")
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
@@ -929,11 +1079,15 @@ func (s *server) discoveredProductAction(r *http.Request) (string, error) {
 		do = s.editCard
 	case "discontinue", "keep":
 		do = s.notListedCard
+	case "undo":
+		do = func(ctx context.Context, tx pgx.Tx, _ *http.Request, c *cardRow) (string, error) {
+			return s.undoCard(ctx, tx, c)
+		}
 	default:
 		return "", notFound("action")
 	}
 	ctx := r.Context()
-	tx, err := s.db.Begin(ctx)
+	tx, err := s.begin(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -949,12 +1103,15 @@ func (s *server) discoveredProductAction(r *http.Request) (string, error) {
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
+	if slices.Contains([]string{"disc_confirmed", "disc_name_seen", "disc_rejected", "disc_same"}, msg) {
+		return discoveredRedirect(msg, c.IssuerID, "did", c.ID), nil // with an Undo button
+	}
 	return discoveredRedirect(msg, c.IssuerID), nil
 }
 
 func (s *server) confirmCard(ctx context.Context, tx pgx.Tx, r *http.Request, c *cardRow) (string, error) {
 	if c.Lifecycle == "rejected" {
-		return "", conflictErr("card %s was rejected and cannot be confirmed", c.ID)
+		return "", skipped("rejected", conflictErr("card %s was rejected; undo that first, then confirm it", c.ID))
 	}
 	ids, decisions, err := pendingIdentityFacts(ctx, tx, "card_product", c.ID)
 	if err != nil {
@@ -969,7 +1126,7 @@ func (s *server) confirmCard(ctx context.Context, tx pgx.Tx, r *http.Request, c 
 		if published || hasDecision(decisions, "approved") {
 			return "unchanged", nil
 		}
-		return "", conflictErr("card %s has no staged identity fact; it returns when its listing page is read again", c.ID)
+		return "", skipped("nofact", conflictErr("card %s has no staged identity fact; it returns when its listing page is read again", c.ID))
 	}
 	// The form may carry the network, so that a card whose page states none is
 	// decided in one step.
@@ -988,17 +1145,17 @@ func (s *server) confirmCard(ctx context.Context, tx pgx.Tx, r *http.Request, c 
 		}
 	}
 	if c.Network == nil {
-		return "", conflictErr("card %s has no network yet; set it before confirming", c.ID)
+		return "", skipped("network", conflictErr("card %s has no network yet; set it before confirming", c.ID))
 	}
 	flags, err := cardOpenFlags(ctx, tx, []string{c.ID})
 	if err != nil {
 		return "", err
 	}
 	if f := flags[c.ID]; len(f.DupConflicts) > 0 {
-		return "", conflictErr("card %s may be the same card as %s; say it is the same or that it is not, then confirm", c.ID, f.DupOf)
+		return "", skipped("dup", conflictErr("card %s may be the same card as %s; say it is the same or that it is not, then confirm", c.ID, f.DupOf))
 	}
 	if len(flags[c.ID].NotListedConflicts) > 0 {
-		return "", conflictErr("card %s is no longer on the listing page; keep it or mark it discontinued, then confirm", c.ID)
+		return "", skipped("gone", conflictErr("card %s is no longer on the listing page; keep it or mark it discontinued, then confirm", c.ID))
 	}
 	if flags[c.ID].NameCheck != "" {
 		return "", conflictErr("the name of card %s is not settled; correct it or say it is right, then confirm", c.ID)
@@ -1025,7 +1182,7 @@ func (s *server) rejectCard(ctx context.Context, tx pgx.Tx, r *http.Request, c *
 		if hasDecision(decisions, "rejected") {
 			return "unchanged", nil
 		}
-		return "", conflictErr("card %s is listed and has no staged identity fact to reject", c.ID)
+		return "", skipped("listed", conflictErr("card %s is listed and has no staged identity fact to reject", c.ID))
 	}
 	if err := s.decideFacts(ctx, tx, todo, "rejected", trimNote(r.PostFormValue("note"))); err != nil {
 		return "", err
@@ -1050,7 +1207,7 @@ func addAlias(aliases []string, name string) []string {
 
 func (s *server) editCard(ctx context.Context, tx pgx.Tx, r *http.Request, c *cardRow) (string, error) {
 	if c.Lifecycle == "rejected" {
-		return "", conflictErr("card %s was rejected and cannot be edited", c.ID)
+		return "", skipped("rejected", conflictErr("card %s was rejected; undo that first, then edit it", c.ID))
 	}
 	note := ownerNote(r, "card edited on the review page")
 	if sameAs := strings.TrimSpace(r.PostFormValue("same_as")); sameAs != "" {
@@ -1210,6 +1367,14 @@ func (s *server) notListedCard(ctx context.Context, tx pgx.Tx, r *http.Request, 
 			return "", err
 		}
 		return "disc_kept", nil
+	}
+	if sure := sureOf([]string{c.ID}, "discontinue"); !agreed(r, sure) {
+		view := cardsViewOf(r.URL.Query())
+		a := &askFirst{Nav: "discovered", Title: "Mark " + c.Name + " discontinued?", Danger: true, Sure: sure,
+			Text:   "Phones show it as discontinued after the next nightly run. This cannot be undone on this page.",
+			Yes:    "Yes, discontinued",
+			Action: "/discovered/products/" + c.ID + "/discontinue" + view.Query(), Back: view.at(c.IssuerID)}
+		return "", a.repeat(r, "note")
 	}
 	if err := s.resolveConflicts(ctx, tx, open, "accept_new", note); err != nil {
 		return "", err

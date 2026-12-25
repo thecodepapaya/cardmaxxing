@@ -1,6 +1,22 @@
 {{define "error"}}{{template "head" .}}<h1>That did not work</h1>
 <div class="card"><p>{{.Text}}</p><p class="muted">Error {{.Status}}. Nothing was changed. Use your browser's Back button to return to where you were.</p><p><a class="btn" href="{{base}}/">Overview</a></p></div>{{template "foot"}}{{end}}
 
+{{define "ask"}}{{template "head" .}}{{with .A}}
+<h1>{{.Title}}</h1>
+{{if .Again}}<p class="note">The list changed since you were asked, so nothing was done. This is the new one.</p>{{end}}
+<p class="lead">{{.Text}} Nothing has changed yet.</p>
+<div class="card">
+<form class="do" method="post" action="{{base}}{{.Action}}">{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<input type="hidden" name="sure" value="{{.Sure}}">
+<button class="{{if .Danger}}reject{{else}}approve{{end}}" type="submit">{{.Yes}}</button> <a class="btn" href="{{base}}{{.Back}}">Cancel</a></form>
+{{if .Names}}<ul class="names">{{range .Names}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{with .Skips}}<p>Left as they are:</p>{{template "skips" .}}{{end}}
+</div>
+{{end}}{{template "foot"}}{{end}}
+
+{{define "skips"}}<ul class="skips">{{range .}}<li>{{if gt (len .Names) 3}}<details><summary><b>{{len .Names}} cards</b>: {{.Reason}}</summary><ul class="names">{{range .Names}}<li>{{.}}</li>{{end}}</ul></details>{{else}}<b>{{range $i, $n := .Names}}{{if $i}}; {{end}}{{$n}}{{end}}</b>: {{.Reason}}{{end}}</li>{{end}}</ul>{{end}}
+
+{{define "result"}}<div class="note"><p>{{.Done}} {{if eq .Done 1}}card{{else}}cards{{end}} {{.Verb}}{{if .Left}}, {{.Left}} left as {{if eq .Left 1}}it was{{else}}they were{{end}}{{if .Skips}}:{{else}}.{{end}}{{else}}.{{end}}</p>{{with .Skips}}{{template "skips" .}}{{end}}{{if and .More .Skips}}<p>and {{.More}} more.</p>{{end}}</div>{{end}}
+
 {{define "index"}}{{template "head" .}}
 <h1>Overview</h1>
 <h2>Waiting for you</h2>
@@ -23,7 +39,7 @@
 {{define "banks"}}{{template "head" .}}
 <h1>Banks</h1>
 <p class="lead">Every bank we know, whether its site answers, and the cards found there. This page only shows; decisions are made on the other pages.</p>
-{{with .T}}
+{{if not .Q}}{{with .T}}
 <div class="tiles">
 <div class="tile"><b>{{.Banks}}</b>Banks known<span class="muted">{{.BanksInSnapshot}} with a card on phones{{with .BanksWaiting}}, {{.}} waiting for you{{end}}</span></div>
 <div class="tile"><b>{{.SnapshotCards}}</b>Cards on phones<span class="muted">{{.Listed}} listed in the catalog</span></div>
@@ -36,9 +52,11 @@
 <a class="tile" href="{{base}}/snapshots"><b>{{with .SnapshotVersion}}v{{.}}{{else}}none{{end}}</b>Snapshot on phones{{with .SnapshotAt}}<span class="muted">{{tsp .}}</span>{{end}}</a>
 <a class="tile" href="{{base}}/runs"><b{{if eq (deref .RunStatus) "failed"}} class="bad"{{end}}>{{with .RunStatus}}{{.}}{{else}}none{{end}}</b>Last nightly run{{with .RunStarted}}<span class="muted">{{tsp .}}</span>{{end}}</a>
 </div>
-{{end}}
-{{if not .Banks}}<p class="empty">No banks yet.</p>{{else}}
-<div class="tabs" aria-label="Order">{{range .Sorts}}<a href="{{base}}/banks?sort={{.ID}}"{{if eq .ID $.Sort}} class="on" aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>
+{{end}}{{end}}
+<form class="do find" method="get" action="{{base}}/banks" role="search"><input type="hidden" name="sort" value="{{.Sort}}"><input class="grow" type="search" name="q" value="{{.Q}}" maxlength="80" placeholder="Bank or card" aria-label="Search banks and cards"><button type="submit">Search</button>{{if .Q}}<a class="btn" href="{{base}}/banks?sort={{.Sort}}">Clear</a>{{end}}</form>
+{{if not .Banks}}<p class="empty">{{if .Q}}No bank or card matches “{{.Q}}”.{{else}}No banks yet.{{end}}</p>{{else}}
+{{if .Q}}<p class="muted">{{len .Banks}} {{if eq (len .Banks) 1}}bank matches{{else}}banks match{{end}} “{{.Q}}”.</p>{{end}}
+<div class="tabs" aria-label="Order">{{range .Sorts}}<a href="{{base}}/banks?sort={{.ID}}{{with $.Q}}&amp;q={{.}}{{end}}"{{if eq .ID $.Sort}} class="on" aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>
 <div class="panel"><table class="stack">
 <thead><tr><th style="width:26%">Bank</th><th>Listing pages</th><th class="n">Listed</th><th class="n">Waiting</th><th class="n">Rejected</th><th class="n">Network known</th><th class="n">Senders</th><th class="n">Templates</th><th class="n">Rules</th><th>On phones</th></tr></thead><tbody>
 {{range .Banks}}
@@ -46,7 +64,7 @@
 <td data-l="Listing pages">{{range .PageCounts}}<span class="tag{{if eq .State "read"}} ok{{else if or (eq .State "refused") (eq .State "failing")}} bad{{else if eq .State "render"}} warn{{end}}">{{.N}} {{.Label}}</span>{{else}}<span class="muted">none known</span>{{end}}{{with .Sitemap.Label}}<span class="row muted">{{.}}</span>{{end}}</td>
 <td class="n" data-l="Listed">{{.Listed}}</td>
 <td class="n" data-l="Waiting">{{if or .Waiting .BankWaits}}<a href="{{base}}/discovered?open={{.ID}}#i-{{.ID}}">{{if .Waiting}}{{.Waiting}}{{else}}the bank{{end}}</a>{{else}}0{{end}}{{with .ListedWaiting}}<span class="row muted">{{.}} already listed</span>{{end}}{{with .Confirmed}}<span class="row muted">{{.}} confirmed</span>{{end}}</td>
-<td class="n" data-l="Rejected">{{.Rejected}}</td>
+<td class="n" data-l="Rejected">{{if .Rejected}}<a href="{{base}}/discovered?open={{.ID}}&amp;show=rejected#i-{{.ID}}">{{.Rejected}}</a>{{else}}0{{end}}</td>
 <td class="n" data-l="Network known">{{.WithNetwork}}{{with .NoNetwork}}<span class="row id warn">{{.}} not stated</span>{{end}}</td>
 <td class="n" data-l="Senders">{{if .Senders}}<a href="{{base}}/senders?open={{.ID}}#s-{{.ID}}">{{.Senders}}</a>{{else}}0{{end}}</td>
 <td class="n" data-l="Templates">{{.ActiveTemplates}}{{with .CandidateTemplates}}<span class="row muted">{{.}} to check</span>{{end}}</td>
@@ -153,6 +171,7 @@
 <form class="do" method="post" style="margin-top:8px">
 <input class="grow" type="text" name="note" placeholder="Note (optional)" aria-label="Note">
 {{if ne .Status "active"}}<button class="approve" type="submit" formaction="{{base}}/templates/{{.ID}}/activate">Approve (activate)</button>{{end}}
+{{if eq .Status "active"}}<label class="muted"><input type="checkbox" name="confirm" value="1" required> phones stop using it</label>{{end}}
 {{if ne .Status "withdrawn"}}<button class="reject" type="submit" formaction="{{base}}/templates/{{.ID}}/withdraw">Reject (withdraw)</button>{{end}}
 </form>
 </div>
@@ -267,33 +286,46 @@
 {{define "discovered"}}{{template "head" .}}
 <h1>Found on banks' sites</h1>
 <p class="lead">Cards the nightly run read on the banks' own pages. Confirm the real ones; nothing here reaches phones until you do. <b>{{.Waiting}}</b> cards and banks wait for a decision.</p>
-<details class="help"><summary>How this works</summary><p>A confirmed bank or card is published by the next nightly run and is in the snapshot after it. A card needs its network before it can be confirmed: choose it next to the card when the bank does not state it. A card the bank issues on several networks is one row per network, shown together under one heading; confirm the ones that exist and reject the others. A card found only in a bank's sitemap may be an old one the bank no longer sells, so each is confirmed on its own row, never with the bank's button. A rejected card keeps its row, so it is not proposed again.</p></details>
+<details class="help"><summary>How this works</summary><p>A confirmed bank or card is published by the next nightly run and is in the snapshot after it. A card needs its network before it can be confirmed: choose it next to the card when the bank does not state it. A card the bank issues on several networks is one row per network, shown together under one heading; confirm the ones that exist and reject the others. A card found only in a bank's sitemap may be an old one the bank no longer sells, so each is confirmed on its own row, never together with others. A rejected card is not proposed again. A decision can be taken back: a rejected card or bank under Rejected, a confirmed one under Confirmed until the next nightly run has published it. Tick several cards of a bank to decide them together.</p></details>
+{{with .Undo}}<div class="flash" role="status"><b>{{.Name}}</b>: {{.Text}} <form method="post" action="{{base}}/discovered/{{.Action}}/undo{{$.Back}}"><button type="submit">Undo</button></form></div>{{end}}
+{{with .Result}}<p class="flash" role="status">{{.Done}} {{.Verb}}{{with .Left}}, {{.}} left as {{if eq . 1}}it was{{else}}they were{{end}}{{end}}.</p>{{if $.ResultHere}}{{template "result" .}}{{end}}{{end}}
 {{if .Bulk}}<p class="flash" role="status">{{.BulkConfirmed}} confirmed, {{.BulkSkipped}} skipped.{{if .BulkSkipped}} Each skipped card is still listed, with the reason or as found after the page was loaded.{{end}}</p>{{end}}
+<form class="do find" method="get" action="{{base}}/discovered" role="search">{{with .Show}}<input type="hidden" name="show" value="{{.}}">{{end}}<input class="grow" type="search" name="q" value="{{.Q}}" maxlength="80" placeholder="Card, bank or id" aria-label="Search cards"><button type="submit">Search</button>{{if .Q}}<a class="btn" href="{{base}}/discovered{{with .Show}}?show={{.}}{{end}}">Clear</a>{{end}}</form>
 <div class="tabs">
-<a href="{{base}}/discovered"{{if not .Show}} class="on" aria-current="true"{{end}}>All banks</a>
-<a href="{{base}}/discovered?show=ready"{{if eq .Show "ready"}} class="on" aria-current="true"{{end}}>Ready to confirm ({{index .Need "ready"}})</a>
-<a href="{{base}}/discovered?show=network"{{if eq .Show "network"}} class="on" aria-current="true"{{end}}>Needs a network ({{index .Need "network"}})</a>
-<a href="{{base}}/discovered?show=check"{{if eq .Show "check"}} class="on" aria-current="true"{{end}}>Needs a closer look ({{index .Need "check"}})</a>
+<a href="{{base}}/discovered{{.View.With ""}}"{{if not .Show}} class="on" aria-current="true"{{end}}>All banks</a>
+<a href="{{base}}/discovered{{.View.With "ready"}}"{{if eq .Show "ready"}} class="on" aria-current="true"{{end}}>Ready to confirm ({{index .Need "ready"}})</a>
+<a href="{{base}}/discovered{{.View.With "network"}}"{{if eq .Show "network"}} class="on" aria-current="true"{{end}}>Needs a network ({{index .Need "network"}})</a>
+<a href="{{base}}/discovered{{.View.With "check"}}"{{if eq .Show "check"}} class="on" aria-current="true"{{end}}>Needs a closer look ({{index .Need "check"}})</a>
+<a href="{{base}}/discovered{{.View.With "confirmed"}}"{{if eq .Show "confirmed"}} class="on" aria-current="true"{{end}}>Confirmed, not published yet ({{index .Need "confirmed"}})</a>
+<a href="{{base}}/discovered{{.View.With "rejected"}}"{{if eq .Show "rejected"}} class="on" aria-current="true"{{end}}>Rejected ({{index .Need "rejected"}})</a>
 </div>
-{{if not .Issuers}}<p class="empty">Nothing waiting{{if .Show}} here. <a href="{{base}}/discovered">Show all banks</a>{{else}}.{{end}}</p>{{end}}
+{{if .Q}}<p class="muted">Showing what matches “{{.Q}}”; the numbers on the filters count matches only.</p>{{end}}
+{{if not .Issuers}}<p class="empty">{{if .Q}}Nothing here matches “{{.Q}}”. {{if .Show}}<a href="{{base}}/discovered{{.View.With ""}}">Search all banks</a>, {{end}}<a href="{{base}}/discovered{{with .Show}}?show={{.}}{{end}}">clear the search</a>, or look for a card in the catalog on <a href="{{base}}/banks?q={{.Q}}">Banks</a>.
+{{else if eq .Show "rejected"}}Nothing is rejected.{{else if eq .Show "confirmed"}}No confirmation waits for the next nightly run.
+{{else}}Nothing waiting{{if .Show}} here. <a href="{{base}}/discovered">Show all banks</a>{{else}}.{{end}}{{end}}</p>{{end}}
 {{range .Issuers}}{{range .Above}}<span class="at" id="{{.}}"></span>{{end}}
 <details id="i-{{.ID}}"{{if .Open}} open{{end}} class="fold"><summary><b>{{.Name}}</b> <span class="muted">{{.Waiting}} waiting, {{.Confirmed}} confirmed, {{.Rejected}} rejected</span>{{if eq .State "waiting"}} <span class="tag warn">new bank</span>{{end}}</summary>
-<div class="body">
-<div class="do">{{if and .ConfirmFacts (or (not $.Show) (eq $.Show "ready"))}}<form method="post" action="{{base}}/discovered/issuers/{{.ID}}/confirm-all{{with $.Show}}?show={{.}}{{end}}">{{range .ConfirmFacts}}<input type="hidden" name="fact" value="{{.}}">{{end}}<button class="approve" type="submit">Confirm {{if eq .State "waiting"}}the bank{{if .Confirmable}} and {{end}}{{end}}{{if .Confirmable}}{{.Confirmable}} {{if eq .Confirmable 1}}card{{else}}cards{{end}}{{end}}</button></form>{{end}}
+<div class="body">{{with .Result}}{{template "result" .}}{{end}}
+<div class="do">{{if and .ConfirmFacts (or (not $.Show) (eq $.Show "ready"))}}<form method="post" action="{{base}}/discovered/issuers/{{.ID}}/confirm-all{{$.Back}}">{{range .ConfirmFacts}}<input type="hidden" name="fact" value="{{.}}">{{end}}<button class="approve" type="submit">Confirm {{if eq .State "waiting"}}the bank{{if .Confirmable}} and {{end}}{{end}}{{if .Confirmable}}{{.Confirmable}} {{if eq .Confirmable 1}}card{{else}}cards{{end}}{{end}}</button></form>{{end}}
 {{if eq .State "waiting"}}
-{{if or .Confirmable (not .ConfirmFacts) (and $.Show (ne $.Show "ready"))}}<form method="post" action="{{base}}/discovered/issuers/{{.ID}}/confirm{{with $.Show}}?show={{.}}{{end}}"><button type="submit">Confirm bank only</button></form>{{end}}
-<form method="post" action="{{base}}/discovered/issuers/{{.ID}}/reject{{with $.Show}}?show={{.}}{{end}}"><button class="reject" type="submit">Reject bank</button></form>
-{{end}}</div>
+{{if or .Confirmable (not .ConfirmFacts) (and $.Show (ne $.Show "ready"))}}<form method="post" action="{{base}}/discovered/issuers/{{.ID}}/confirm{{$.Back}}"><button type="submit">Confirm bank only</button></form>{{end}}
+<form method="post" action="{{base}}/discovered/issuers/{{.ID}}/reject{{$.Back}}"><button class="reject" type="submit">Reject bank</button></form>
+{{else if or (eq .State "rejected") (eq .State "approved")}}<form method="post" action="{{base}}/discovered/issuers/{{.ID}}/undo{{$.Back}}"><button type="submit">Undo: the bank waits again</button></form>
+{{end}}
+{{if gt .Ticks 1}}<label class="all"><input type="checkbox" name="all" value="1" form="t-{{.ID}}"> All {{.Ticks}} cards listed here</label>{{end}}
+{{if and .Rejected (ne $.Show "rejected")}}<a href="{{base}}/discovered?open={{.ID}}&amp;show=rejected#i-{{.ID}}">{{.Rejected}} rejected</a>{{end}}</div>
 <p>The bank itself: {{template "identity-state" .State}}{{if .Quote}} <span class="muted">found on</span> {{template "link" .SourceURL}}{{end}}</p>
 {{if .Quote}}{{template "quote" .Quote}}{{end}}
-{{if not .Cards}}<p class="muted">No card of this bank waits.</p>{{end}}
+{{if not .Cards}}<p class="muted">{{if eq $.Show "rejected"}}No card of this bank is rejected.{{else}}No card of this bank waits.{{end}}</p>{{end}}
 </div>
 {{if .Cards}}
-<table class="stack fixed">
-<thead><tr><th style="width:23%">Card</th><th style="width:19%">Network</th><th style="width:23%">The bank's page says</th><th style="width:14%">Status</th><th>Decision</th></tr></thead><tbody>
+{{$bank := .ID}}<table class="stack fixed">
+<thead><tr><th class="pick" style="width:23%">Card</th><th style="width:19%">Network</th><th style="width:23%">The bank's page says</th><th style="width:14%">Status</th><th>Decision</th></tr></thead><tbody>
 {{range .Cards}}
 {{with .Group}}<tr class="group"><th colspan="5">One card, several networks: {{.Name}} <span class="muted">{{.Rows}} below{{range .Listed}}; already in the catalog: {{.Name}}{{with .Network}}, {{network .}}{{end}}{{end}}</span></th></tr>{{end}}
-<tr id="c-{{.ID}}"><td>{{range .Before}}<span class="at" id="c-{{.}}"></span>{{end}}<b>{{.Name}}</b><span class="row">{{.Kind}}, co-brand: {{with .CoBrand}}{{.}}{{else}}<span class="muted">none stated</span>{{end}}</span>
+<tr id="c-{{.ID}}"><td class="pick">{{range .Before}}<span class="at" id="c-{{.}}"></span>{{end}}
+{{if .Tick}}<label class="tick"><input type="checkbox" name="card" value="{{.ID}}" form="t-{{$bank}}" aria-label="Tick {{.Name}}"></label>{{end}}
+<b>{{.Name}}</b><span class="row">{{.Kind}}, co-brand: {{with .CoBrand}}{{.}}{{else}}<span class="muted">none stated</span>{{end}}</span>
 <span class="row id"><code>{{.ID}}</code></span>{{with .ProductURL}}<a class="row muted" href="{{.}}" rel="noreferrer noopener">Card's own page</a>{{end}}</td>
 <td data-l="Network">{{with .Network}}<b>{{network .}}</b>{{else}}<span class="warn">not stated</span>{{end}}
 {{if eq .NetworkFrom "quote"}}{{template "quote" .NetworkQuote}}{{if ne .NetworkURL .SourceURL}}<span class="row">{{template "link" .NetworkURL}}</span>{{end}}
@@ -302,7 +334,7 @@
 {{else if eq .NetworkFrom "unrecorded"}}<span class="row muted">stating line not recorded: check the bank's page</span>{{end}}</td>
 <td data-l="The bank's page says">{{if .Quote}}{{template "quote" .Quote}}<span class="row">{{template "link" .SourceURL}}</span>{{else}}<span class="bad">no staged fact</span>{{end}}
 {{if .SitemapURL}}<span class="tag warn">found in the bank's sitemap</span><span class="row muted">No listing page read so far shows it, so the bank may no longer sell it. Sitemap: {{template "link" .SitemapURL}}</span>{{end}}</td>
-<td data-l="Status">{{if eq .Lifecycle "listed"}}<span class="tag ok">in the catalog</span>{{end}}{{template "identity-state" .State}}
+<td data-l="Status">{{if eq .Lifecycle "listed"}}<span class="tag ok">in the catalog</span>{{end}}{{if eq .Needs "rejected"}}<span class="tag bad">{{if eq .Lifecycle "listed"}}new name rejected{{else}}rejected{{end}}</span>{{if and .RefusedName (eq .Lifecycle "listed")}}<span class="row">The page prints it as <b>{{.RefusedName}}</b>.</span>{{end}}{{with .RefusedAt}}<span class="row muted">{{tsp .}}</span>{{end}}{{with .RefusedNote}}<span class="row muted">Note: {{.}}</span>{{end}}{{else}}{{template "identity-state" .State}}{{end}}
 {{if .Flags.DupConflicts}}<span class="tag bad">possible duplicate</span><span class="row">Resembles {{with .DupName}}{{.}} {{end}}<code>{{.Flags.DupOf}}</code>. Say whether it is the same card first.</span>{{end}}
 {{if .Flags.NotListedConflicts}}<span class="tag bad">gone from the page</span><span class="row">The listing page no longer shows this card. Keep it, or mark it discontinued.</span>{{end}}
 {{if .Flags.NameCheck}}<span class="tag bad">check the name</span><span class="row">{{if eq .Flags.NameCheck "category"}}This may be a kind of card and not one card. Reject it if so.{{else}}The page's heading and its address do not say the same name. Correct it under Edit, or say it is right.{{end}}</span>
@@ -310,22 +342,24 @@
 {{if and .Blocked (eq .State "waiting") (not (or .Flags.DupConflicts .Flags.NotListedConflicts .Flags.NameCheck))}}<span class="row muted">Cannot confirm yet: {{.Blocked}}.</span>{{end}}
 {{if .PrintedName}}<span class="row">The page prints this card as <b>{{.PrintedName}}</b>. Confirming does not rename it; use the printed name first if you want that.</span>{{end}}</td>
 <td><div class="do">
+{{if or (eq .Needs "rejected") (eq .Needs "confirmed")}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/undo{{$.Back}}"><button type="submit">Undo</button></form>{{end}}
+{{if ne .Needs "rejected"}}
 {{if .Flags.DupConflicts}}
-<form method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{with $.Show}}?show={{.}}{{end}}"><input type="hidden" name="same_as" value="{{.Flags.DupOf}}"><button type="submit">The same card</button></form>
-<form method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{with $.Show}}?show={{.}}{{end}}"><input type="hidden" name="not_duplicate" value="1"><button type="submit">A different card</button></form>
+<form method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{$.Back}}"><input type="hidden" name="same_as" value="{{.Flags.DupOf}}"><button type="submit">The same card</button></form>
+<form method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{$.Back}}"><input type="hidden" name="not_duplicate" value="1"><button type="submit">A different card</button></form>
 {{end}}
-{{if .Flags.NameCheck}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{with $.Show}}?show={{.}}{{end}}"><input type="hidden" name="name_ok" value="1"><button type="submit">One card, the name is right</button></form>{{end}}
+{{if .Flags.NameCheck}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{$.Back}}"><input type="hidden" name="name_ok" value="1"><button type="submit">One card, the name is right</button></form>{{end}}
 {{if .Flags.NotListedConflicts}}
-<form method="post" action="{{base}}/discovered/products/{{.ID}}/keep{{with $.Show}}?show={{.}}{{end}}"><button type="submit">Keep</button></form>
-<form method="post" action="{{base}}/discovered/products/{{.ID}}/discontinue{{with $.Show}}?show={{.}}{{end}}"><button class="reject" type="submit">Discontinued</button></form>
+<form method="post" action="{{base}}/discovered/products/{{.ID}}/keep{{$.Back}}"><button type="submit">Keep</button></form>
+<form method="post" action="{{base}}/discovered/products/{{.ID}}/discontinue{{$.Back}}"><button class="reject" type="submit">Discontinued</button></form>
 {{end}}
 {{if eq .State "waiting"}}
-{{if not (or .Flags.DupConflicts .Flags.NotListedConflicts .Flags.NameCheck)}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/confirm{{with $.Show}}?show={{.}}{{end}}">{{if not .Network}}<select name="network" required aria-label="Network of {{.Name}}"><option value="">Network...</option>{{range $.Networks}}<option value="{{.}}">{{network .}}</option>{{end}}</select>{{end}}<button class="approve" type="submit">{{if .PrintedName}}Confirm, keep the name{{else if not .Network}}Set network and confirm{{else}}Confirm{{end}}</button></form>{{end}}
-{{if .PrintedName}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{with $.Show}}?show={{.}}{{end}}"><input type="hidden" name="name" value="{{.PrintedName}}"><button type="submit">Use the printed name</button></form>{{end}}
+{{if not (or .Flags.DupConflicts .Flags.NotListedConflicts .Flags.NameCheck)}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/confirm{{$.Back}}">{{if not .Network}}<select name="network" required aria-label="Network of {{.Name}}"><option value="">Network...</option>{{range $.Networks}}<option value="{{.}}">{{network .}}</option>{{end}}</select>{{end}}<button class="approve" type="submit">{{if .PrintedName}}Confirm, keep the name{{else if not .Network}}Set network and confirm{{else}}Confirm{{end}}</button></form>{{end}}
+{{if .PrintedName}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{$.Back}}"><input type="hidden" name="name" value="{{.PrintedName}}"><button type="submit">Use the printed name</button></form>{{end}}
 {{end}}
-<form method="post" action="{{base}}/discovered/products/{{.ID}}/reject{{with $.Show}}?show={{.}}{{end}}"><button class="reject" type="submit">Reject</button></form>
+{{if or (ne .Lifecycle "listed") (eq .State "waiting") (eq .State "approved")}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/reject{{$.Back}}"><button class="reject" type="submit">Reject</button></form>{{end}}
 <details><summary class="btn">Edit</summary>
-<form class="fields" method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{with $.Show}}?show={{.}}{{end}}">
+<form class="fields" method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{$.Back}}">
 <label>Name <input type="text" name="name" value="{{.Name}}"></label>
 <label>Short name <input type="text" name="short_name" value="{{.ShortName}}" maxlength="40"></label>
 <label>Network <select name="network"><option value="">{{if .Network}}(unchanged){{else}}Choose{{end}}</option>{{$n := deref .Network}}{{range $.Networks}}<option value="{{.}}"{{if eq . $n}} selected{{end}}>{{network .}}</option>{{end}}</select></label>
@@ -333,15 +367,20 @@
 <label>Note <input type="text" name="note" placeholder="optional"></label>
 <button type="submit">Save</button>
 </form></details>
+{{end}}
 </div></td></tr>
 {{end}}
 </tbody></table>
+{{if .Ticks}}<form id="t-{{.ID}}" class="bar do picked" method="post" action="{{base}}/discovered/issuers/{{.ID}}/selected{{$.Back}}"><button type="submit" disabled hidden></button><input type="hidden" name="seen" value="{{$.Seen}}"><b>Ticked cards</b>
+{{if or (eq $.Show "rejected") (eq $.Show "confirmed")}}<button type="submit" name="do" value="undo">Undo: they wait again</button>
+{{else}}<button class="approve" type="submit" name="do" value="confirm">Confirm</button><button class="reject" type="submit" name="do" value="reject">Reject</button>
+<span class="set"><select name="set_network" aria-label="Network for the ticked cards"><option value="">Network...</option>{{range $.Networks}}<option value="{{.}}">{{network .}}</option>{{end}}</select><button type="submit" name="do" value="network">Set network</button></span>{{end}}</form>{{end}}
 {{end}}
-<div class="body">{{range .After}}<span class="at" id="c-{{.}}"></span>{{end}}{{with .Next}}<a href="{{base}}/discovered?open={{.}}{{with $.Show}}&amp;show={{.}}{{end}}#i-{{.}}">Next bank</a>{{else}}<span class="muted">Last bank.</span>{{end}}</div>
+<div class="body">{{range .After}}<span class="at" id="c-{{.}}"></span>{{end}}{{with .Next}}<a href="{{base}}/discovered?open={{.}}{{with $.Show}}&amp;show={{.}}{{end}}{{with $.Q}}&amp;q={{.}}{{end}}#i-{{.}}">Next bank</a>{{else}}<span class="muted">Last bank.</span>{{end}}</div>
 </details>
 {{end}}
 {{range .Below}}<span class="at" id="{{.}}"></span>{{end}}
-{{if .Settled}}<p class="muted">Nothing waiting: {{range $i, $x := .Settled}}{{if $i}}; {{end}}{{$x.Name}} ({{$x.Confirmed}} confirmed, {{$x.Rejected}} rejected{{if eq $x.State "rejected"}}, bank rejected{{end}}){{end}}.</p>{{end}}
+{{if .Settled}}<p class="muted">Nothing waiting: {{range $i, $x := .Settled}}{{if $i}}; {{end}}{{$x.Name}} ({{$x.Confirmed}} confirmed, {{if $x.Rejected}}<a href="{{base}}/discovered?open={{$x.ID}}&amp;show=rejected#i-{{$x.ID}}">{{$x.Rejected}} rejected</a>{{else}}0 rejected{{end}}{{if eq $x.State "rejected"}}, bank rejected{{end}}){{end}}.</p>{{end}}
 {{template "foot"}}{{end}}
 
 {{define "identity-state"}}{{if eq . "waiting"}}<span class="tag warn">waiting</span>{{else if eq . "approved"}}<span class="tag ok">confirmed</span><span class="row muted">published by the next nightly run</span>{{else if eq . "published"}}<span class="tag ok">confirmed</span>{{else if eq . "rejected"}}<span class="tag bad">rejected</span>{{else}}<span class="tag">not found on a page yet</span>{{end}}{{end}}
@@ -350,8 +389,12 @@
 <h1>Senders</h1>
 <p class="lead">The names bank messages come from. Assign a new one to its bank, or retire it if it is not a bank's.</p>
 <details class="help"><summary>How this works</summary><p>A phone that meets a sender the registry does not know may still ask for a template; the sender is recorded here as unverified, with nothing about who asked. Assigned to its bank it becomes active: the next nightly snapshot carries it when that bank is in the catalog, and phones then show the bank's name on its messages. No template request for a retired sender is accepted any more. A retired sender can be restored below.</p></details>
-<h2>Unverified ({{len .Waiting}})</h2>
-{{if not .Waiting}}<p class="empty">No unverified senders.</p>{{else}}
+<form class="do find" method="get" action="{{base}}/senders" role="search"><input class="grow" type="search" name="q" value="{{.Q}}" maxlength="80" placeholder="Sender or bank" aria-label="Search senders"><button type="submit">Search</button>{{if .Q}}<a class="btn" href="{{base}}/senders">Clear</a>{{end}}</form>
+{{if and .Q (not .Waiting) (not .Active) (not .Retired)}}<p class="empty">No sender matches “{{.Q}}”.</p>{{else}}
+{{if .Q}}<p class="muted">Showing only what matches “{{.Q}}”.</p>{{end}}
+<h2>Unverified ({{.Total}})</h2>
+{{if not .Waiting}}<p class="empty">No unverified {{if .Q}}sender matches “{{.Q}}”{{else}}senders{{end}}.</p>{{else}}
+{{if gt .Pages 1}}{{template "sender-pages" .}}{{end}}
 <div class="panel">
 <table class="stack fixed">
 <thead><tr><th style="width:19%">Sender</th><th style="width:15%">Requests</th><th style="width:19%">Templates</th><th>Assign to a bank</th><th style="width:102px">Not a bank</th></tr></thead><tbody>
@@ -360,36 +403,40 @@
 <td data-l="Template requests">{{.Requests}}{{with .LastRequest}}<span class="row muted">last {{tsp .}}</span>{{end}}</td>
 <td data-l="Templates">{{range .Templates}}<code>{{.}}</code> {{else}}<span class="muted">none</span>{{end}}{{if .Templates}}<span class="row"><a href="{{base}}/templates?status=candidate">Review templates</a></span>{{end}}
 {{if .Others}}<span class="row muted">Its messages also match active templates that do not name it:</span> {{range .Others}}<code>{{.}}</code> {{end}}<span class="row"><a href="{{base}}/templates?status=active">Add it there</a> once you know the bank.</span>{{end}}</td>
-<td><form class="do" method="post" action="{{base}}/senders/{{.ID}}/assign">
+<td><form class="do" method="post" action="{{base}}/senders/{{.ID}}/assign{{$.Back}}">
 <select class="grow" name="issuer_id" required aria-label="Bank of {{.ID}}"><option value="">Bank</option>{{range $.Issuers}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select>
 {{$k := .Kind}}<select name="kind" aria-label="Kind of message">{{range $.Kinds}}<option value="{{.}}"{{if eq . $k}} selected{{end}}>{{.}}</option>{{end}}</select>
 <input class="grow" type="text" name="display_name" placeholder="Name shown (default: the bank's)" aria-label="Name shown" maxlength="80">
 <button class="approve" type="submit">Assign</button></form></td>
-<td><form method="post" action="{{base}}/senders/{{.ID}}/retire"><button class="reject" type="submit">Retire</button></form></td></tr>
+<td><form method="post" action="{{base}}/senders/{{.ID}}/retire{{$.Back}}"><button class="reject" type="submit">Retire</button></form></td></tr>
 {{end}}
 </tbody></table>
 </div>
-<form id="retire-many" class="bar do" method="post" action="{{base}}/senders/retire"><button class="reject" type="submit">Retire the ticked senders</button><span class="muted">Tick several to retire them together.</span></form>
+<form id="retire-many" class="bar do" method="post" action="{{base}}/senders/retire{{.Back}}"><button class="reject" type="submit">Retire the ticked senders</button><span class="muted">Tick several to retire them together.</span></form>
+{{if gt .Pages 1}}{{template "sender-pages" .}}{{end}}
 {{end}}
 <h2>Active registry ({{.ActiveCount}})</h2>
-{{if not .Active}}<p class="empty">No active senders.</p>{{end}}
+{{if not .Active}}<p class="empty">No active {{if .Q}}sender matches “{{.Q}}”{{else}}senders{{end}}.</p>{{end}}
 {{range .Active}}
 <details class="fold" id="s-{{.ID}}"{{if .Open}} open{{end}}><summary><b>{{.Issuer}}</b> <span class="muted">{{len .Senders}} {{if eq (len .Senders) 1}}sender{{else}}senders{{end}}</span></summary>
 <table class="stack">
 <thead><tr><th>Sender</th><th>Name shown</th><th>Kind</th><th>Retire</th></tr></thead><tbody>
 {{range .Senders}}<tr><td><code>{{.ID}}</code></td><td data-l="Name shown">{{.DisplayName}}</td><td data-l="Kind">{{.Kind}}</td>
-<td><form class="do" method="post" action="{{base}}/senders/{{.ID}}/retire"><label class="muted"><input type="checkbox" name="confirm" value="1" required> phones stop knowing it</label> <button class="reject" type="submit">Retire</button></form></td></tr>{{end}}
+<td><form class="do" method="post" action="{{base}}/senders/{{.ID}}/retire{{$.Back}}"><label class="muted"><input type="checkbox" name="confirm" value="1" required> phones stop knowing it</label> <button class="reject" type="submit">Retire</button></form></td></tr>{{end}}
 </tbody></table>
 </details>
 {{end}}
 {{if .Retired}}
 <h2>Retired ({{len .Retired}})</h2>
-<details class="fold"><summary><b>Retired</b> <span class="muted">{{len .Retired}} {{if eq (len .Retired) 1}}sender{{else}}senders{{end}}</span></summary>
+<details class="fold"{{if .Q}} open{{end}}><summary><b>Retired</b> <span class="muted">{{len .Retired}} {{if eq (len .Retired) 1}}sender{{else}}senders{{end}}</span></summary>
 <table class="stack">
 <thead><tr><th>Sender</th><th>Bank</th><th>Restore</th></tr></thead><tbody>
 {{range .Retired}}<tr><td><code>{{.ID}}</code></td><td data-l="Bank">{{with .Issuer}}{{.}}{{else}}<span class="muted">none</span>{{end}}</td>
-<td><form method="post" action="{{base}}/senders/{{.ID}}/restore"><button type="submit">Restore</button></form></td></tr>{{end}}
+<td><form method="post" action="{{base}}/senders/{{.ID}}/restore{{$.Back}}"><button type="submit">Restore</button></form></td></tr>{{end}}
 </tbody></table>
 </details>
 {{end}}
+{{end}}
 {{template "foot"}}{{end}}
+
+{{define "sender-pages"}}<p class="do pages">{{with .Newer}}<a class="btn" href="{{base}}{{.}}">Previous</a>{{end}}<span class="muted">{{.First}} to {{.Last}} of {{.Total}}, page {{.Page}} of {{.Pages}}</span>{{with .Older}}<a class="btn" href="{{base}}{{.}}">Next</a>{{end}}</p>{{end}}

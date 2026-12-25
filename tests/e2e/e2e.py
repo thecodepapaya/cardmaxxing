@@ -1502,8 +1502,16 @@ def phase_owner_review(ctx: Ctx) -> None:
             forged = c.post(ctx.internal + f"/seeded/programmes/{pick['programme']}/confirm",
                             headers={"Origin": "http://evil.example"})
             check(forged.status_code == 403, f"cross-origin bulk confirm -> {forged.status_code}")
+            form = {"note": "e2e owner review"}
+            if pick["n"] > 5:  # the page asks before it decides more than a handful
+                ask = c.post(ctx.internal + f"/seeded/programmes/{pick['programme']}/confirm",
+                             data=form)
+                sure = re.search(rf'name="sure" value="({pick["n"]}-[0-9a-f]+)"', ask.text)
+                check(ask.status_code == 200 and sure,
+                      f"bulk confirm of {pick['n']} did not ask first: {ask.status_code}")
+                form["sure"] = sure[1]
             resp = c.post(ctx.internal + f"/seeded/programmes/{pick['programme']}/confirm",
-                          data={"note": "e2e owner review"})
+                          data=form)
         check(resp.status_code == 303, f"bulk confirm -> {resp.status_code} {resp.text[:200]}")
         rows = q(ctx.dsn, "SELECT change_kind, entity_id, snapshot_version FROM change_ledger "
                  "WHERE reason = 'owner_review' ORDER BY id")

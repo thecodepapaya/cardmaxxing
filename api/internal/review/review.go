@@ -30,6 +30,7 @@ import (
 	_ "time/tzdata" // Asia/Kolkata must resolve on minimal images
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
@@ -171,13 +172,14 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.Handle("POST /seeded/card-programmes", s.post(s.setCardProgramme))
 	mux.Handle("POST /seeded/card-programmes/{id}/{action}", s.post(s.cardRowAction))
 	mux.Handle("GET /discovered", s.page(s.discovered))
+	mux.Handle("POST /discovered/issuers/{id}/selected", s.post(keepPlace("", s.selectedCards)))
 	mux.Handle("POST /discovered/issuers/{id}/{action}", s.post(keepPlace("", s.discoveredIssuerAction)))
 	mux.Handle("POST /discovered/products/{id}/{action}", s.post(keepPlace("c-", s.discoveredProductAction)))
 	mux.Handle("GET /senders", s.page(s.senders))
-	mux.Handle("POST /senders/{id}/assign", s.post(s.assignSender))
-	mux.Handle("POST /senders/retire", s.post(s.retireSenders))
-	mux.Handle("POST /senders/{id}/retire", s.post(s.retireSender))
-	mux.Handle("POST /senders/{id}/restore", s.post(s.restoreSender))
+	mux.Handle("POST /senders/{id}/assign", s.post(keepSearch(s.assignSender)))
+	mux.Handle("POST /senders/retire", s.post(keepSearch(s.retireSenders)))
+	mux.Handle("POST /senders/{id}/retire", s.post(keepSearch(s.retireSender)))
+	mux.Handle("POST /senders/{id}/restore", s.post(keepSearch(s.restoreSender)))
 	mux.Handle("GET /ledger", s.page(s.ledger))
 	mux.Handle("GET /runs", s.page(s.runs))
 	mux.Handle("GET /signals", s.page(s.signals))
@@ -269,7 +271,9 @@ func (s *server) post(f postFunc) http.Handler {
 		}
 		to, err := f(r)
 		if err != nil {
-			s.fail(w, r, err)
+			if !s.ask(w, r, err) {
+				s.fail(w, r, err)
+			}
 			return
 		}
 		http.Redirect(w, r, s.base+to, http.StatusSeeOther)
@@ -329,10 +333,14 @@ func (s *server) sameOrigin(r *http.Request) bool {
 
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var he *httpError
+	var pe *pgconn.PgError
 	status, text := http.StatusInternalServerError, "internal error"
-	if errors.As(err, &he) {
+	switch {
+	case errors.As(err, &he):
 		status, text = he.status, he.text
-	} else {
+	case errors.As(err, &pe) && (pe.Code == "55P03" || pe.Code == "40P01"): // lock_timeout, deadlock
+		status, text = http.StatusConflict, "the nightly run is working on this right now; try again in a minute"
+	default:
 		s.log.Error("review handler failed", "route", r.Pattern, "err", err)
 	}
 	s.render(w, r, status, "error", map[string]any{"Nav": "", "Status": status, "Text": text})
@@ -369,9 +377,11 @@ var messages = map[string]string{
 
 	"disc_issuer_confirm": "Bank confirmed. It is published by the next nightly run.",
 	"disc_issuer_reject":  "Bank rejected. It stays out of the catalog.",
+	"disc_issuer_undone":  "Decision taken back. The bank waits again.",
+	"disc_undone":         "Decision taken back. The card waits again.",
 	"disc_confirmed":      "Card confirmed. The next nightly run lists it and puts it in the snapshot.",
 	"disc_name_seen":      "Reading confirmed. The card keeps its name.",
-	"disc_rejected":       "Card rejected. Its row is kept so it is not found again.",
+	"disc_rejected":       "Card rejected. It is kept under Rejected, so it is not proposed again.",
 	"disc_edited":         "Card updated.",
 	"disc_same":           "Recorded as the same card: the candidate is rejected and its name is now an alias.",
 	"disc_name_ok":        "The name is settled. It can be confirmed now.",

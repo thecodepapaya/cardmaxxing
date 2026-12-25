@@ -185,6 +185,40 @@ class World:
         )
         self.conn.commit()
 
+    def reject(self, card_id: str) -> None:
+        """What review and publish do when the owner rejects a candidate."""
+        self.conn.execute(
+            "UPDATE extracted_facts SET status = 'rejected', review_decision = 'rejected',"
+            " reviewed_at = now(), status_reason = 'review_rejected'"
+            " WHERE entity_type = 'card_product' AND entity_id = %s AND field = 'identity'",
+            (card_id,),
+        )
+        self.conn.execute(
+            "UPDATE card_products SET lifecycle = 'rejected' WHERE id = %s", (card_id,)
+        )
+        self.conn.commit()
+
+    def undo_reject(self, card_id: str) -> None:
+        """What the review page's Undo does (api/internal/review/undo.go)."""
+        self.conn.execute(
+            "UPDATE extracted_facts f SET status = 'staging', review_decision = NULL,"
+            " reviewed_at = NULL, status_reason ="
+            " CASE WHEN p.network IS NULL THEN 'network_unknown' END FROM card_products p"
+            " WHERE p.id = f.entity_id AND f.entity_type = 'card_product'"
+            " AND f.entity_id = %s AND f.field = 'identity'",
+            (card_id,),
+        )
+        self.conn.execute(
+            "UPDATE card_products SET lifecycle = 'candidate' WHERE id = %s", (card_id,)
+        )
+        self.conn.execute(
+            "UPDATE sources s SET active = true FROM card_products p WHERE p.id = %s"
+            " AND p.id = s.card_product_id AND s.url = p.product_url AND s.role = 'product'"
+            " AND s.sitemap_url IS NOT NULL",
+            (card_id,),
+        )
+        self.conn.commit()
+
 
 @pytest.fixture
 def world(pg_conn: psycopg.Connection) -> World:

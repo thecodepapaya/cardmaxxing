@@ -209,6 +209,26 @@ def test_a_rejected_card_stays_rejected(world):
     assert not source(world, again)["active"] and not source(world, other)["active"]
 
 
+def test_a_rejection_taken_back_has_the_page_read_again_and_mints_nothing(world):
+    world.issuer()
+    sid = aurora(world)
+    world.discover()
+    world.reject("northwind-aurora-credit")
+    world.next_night()
+    world.discover()
+    assert not source(world, sid)["active"]
+    world.undo_reject("northwind-aurora-credit")
+    world.next_night()
+    # The same card under a second address, and its own page changed.
+    sitemap_page(world, "/cards/aurora-credit-card", "New.", title="Northwind Aurora Credit Card")
+    world.serve(sid, html("Now better", title="Northwind Aurora Credit Card"))
+    assert world.discover().candidates == 0
+    assert source(world, sid)["active"]
+    assert [p["lifecycle"] for p in world.products().values()] == ["candidate"]
+    (fact,) = world.facts()
+    assert (fact["status"], fact["review_decision"]) == ("staging", None)
+
+
 def test_pages_that_are_no_card_are_looked_at_twice_at_most(world):
     world.issuer()
     sid = sitemap_page(world, "/credit-cards/aurora-credit-card", title="Our new site is coming")

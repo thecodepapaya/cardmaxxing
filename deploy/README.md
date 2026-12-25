@@ -84,6 +84,13 @@ Then open the [review page](#review-page): confirm the seeded lounges on **Loung
 
 `https://$API_HOST/review/`, on the API's own hostname: no DNS record, proxy host or certificate of its own (D103).
 
+Using it (P48; rules in docs/specs/server-interfaces.md 3.5):
+
+- **Search** on Cards, Banks and Senders works together with the filters.
+- **Several cards at once:** tick cards of one bank, or "All ... listed here" under a filter or search, then Confirm, Reject or Set network. What cannot be decided is left and named with the reason.
+- **Taking a decision back:** a rejected card or bank is under **Rejected** on Cards, a confirmed one under **Confirmed, not published yet** until the next nightly run. A published card cannot be taken back.
+- More than 5 rows at once, "Undo all decisions" and "Discontinued" ask first, with the list of what would change.
+
 - **Turn it on:** add `REVIEW_PUBLIC_PATH=/review` to `deploy/.env`, check that `API_HOST` there is the real hostname, then `docker compose up -d api`. Empty turns it off.
 - **Check:** `curl -s -o /dev/null -w '%{http_code}\n' https://$API_HOST/review/` says `401`, and a browser asks for the login. `404` means it is off. "unexpected host name" (403) means `API_HOST` is wrong.
 - **TLS first, if you can.** Until [TLS to the VM](#tls-to-the-vm) is done, the password crosses the internet from Cloudflare to the VM unencrypted. If you used the page before that, change the password afterwards.

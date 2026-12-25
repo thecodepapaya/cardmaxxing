@@ -277,7 +277,29 @@ SELECT (SELECT count(*) FROM senders WHERE status = 'active'),
 	case "cards":
 		slices.SortStableFunc(banks, func(a, b *bankRow) int { return len(b.Cards) - len(a.Cards) })
 	}
-	return "banks", map[string]any{"Nav": "banks", "T": t, "Banks": banks, "Sort": sort, "Sorts": bankSorts}, nil
+	text, words := searchText(q.Get("q"))
+	if text != "" {
+		banks = slices.DeleteFunc(banks, func(b *bankRow) bool { return !b.find(words) })
+	}
+	return "banks", map[string]any{"Nav": "banks", "T": t, "Banks": banks, "Sort": sort, "Sorts": bankSorts,
+		"Q": text}, nil
+}
+
+// find reports whether the search is about the bank or one of its cards; when
+// it takes a card to say so, the bank is opened to show it.
+func (b *bankRow) find(words []string) bool {
+	site := ""
+	if b.Website != nil {
+		site = *b.Website
+	}
+	if matches(words, b.Name, b.ID, site) {
+		return true
+	}
+	if slices.ContainsFunc(b.Cards, func(c bankCard) bool { return matches(words, c.Name, c.ID, b.Name, b.ID) }) {
+		b.Open = true
+		return true
+	}
+	return false
 }
 
 // bankRows loads every issuer with the counts one join each can give.

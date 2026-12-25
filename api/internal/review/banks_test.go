@@ -52,7 +52,7 @@ func TestBanksPageCounts(t *testing.T) {
 
 	nw := e.bankRowHTML("northwind", "/banks")
 	for _, want := range []string{
-		`data-l="Listed">1</td>`, `<a href="/discovered?open=northwind#i-northwind">3</a><span class="row muted">1 already listed</span>`, `data-l="Rejected">1</td>`,
+		`data-l="Listed">1</td>`, `<a href="/discovered?open=northwind#i-northwind">3</a><span class="row muted">1 already listed</span>`, `data-l="Rejected"><a href="/discovered?open=northwind&amp;show=rejected#i-northwind">1</a></td>`,
 		`data-l="Network known">2<span class="row id warn">1 not stated</span>`, "1 read", "1 not fetched yet",
 		"4 cards, 2 listing pages", `<span class="tag ok">listed</span><span class="tag warn">needs a look</span>`,
 		`<a href="https://northwind.example/cards/gold" rel="noreferrer noopener">Northwind Gold</a>`,
@@ -221,7 +221,7 @@ func TestBanksFiguresAgreeWithTheOtherPages(t *testing.T) {
 	nw := e.bankRowHTML("northwind", "/banks")
 	for _, want := range []string{
 		`data-l="Listed">1</td>`, `#i-northwind">5</a><span class="row muted">1 already listed</span><span class="row muted">1 confirmed</span>`,
-		`data-l="Rejected">1</td>`, `data-l="Network known">5<span class="row id warn">1 not stated</span>`,
+		`data-l="Rejected"><a href="/discovered?open=northwind&amp;show=rejected#i-northwind">1</a></td>`, `data-l="Network known">5<span class="row id warn">1 not stated</span>`,
 		`#s-northwind">2</a>`, "7 cards, 3 listing pages", "1 refuses us", "1 last fetch failed", "1 fetched, not read yet",
 		`<span class="tag ok">1 card</span>`,
 	} {

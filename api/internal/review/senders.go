@@ -13,7 +13,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -45,8 +47,56 @@ type issuerSenders struct {
 	Senders    []registrySender
 }
 
+// sendersPerPage is how many unverified senders one page lists.
+const sendersPerPage = 100
+
+// unverifiedSQL is every unverified sender that holds all the words $1.
+const unverifiedSQL = `s.status = 'unverified' AND NOT EXISTS (
+  SELECT 1 FROM unnest($1::text[]) w WHERE strpos(lower(s.id || ' ' || s.display_name), w) = 0)`
+
+// sendersView is the search and the page number of an address.
+func sendersView(q url.Values) (text string, words []string, page int) {
+	text, words = searchText(q.Get("q"))
+	page, _ = strconv.Atoi(q.Get("page"))
+	return text, words, max(1, page)
+}
+
+// sendersQuery is the end of an address of /senders.
+func sendersQuery(text string, page int) string {
+	q := url.Values{}
+	if text != "" {
+		q.Set("q", text)
+	}
+	if page > 1 {
+		q.Set("page", strconv.Itoa(page))
+	}
+	return queryPart(q)
+}
+
+// keepSearch returns to the search and page the form's address carried.
+func keepSearch(f postFunc) postFunc {
+	return func(r *http.Request) (string, error) {
+		to, err := f(r)
+		if err != nil {
+			return "", err
+		}
+		text, _, page := sendersView(r.URL.Query())
+		return to + strings.Replace(sendersQuery(text, page), "?", "&", 1), nil
+	}
+}
+
 func (s *server) senders(r *http.Request) (string, any, error) {
 	ctx := r.Context()
+	text, words, page := sendersView(r.URL.Query())
+	if words == nil {
+		words = []string{}
+	}
+	var total int
+	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM senders s WHERE `+unverifiedSQL, words).Scan(&total); err != nil {
+		return "", nil, err
+	}
+	pages := max(1, (total+sendersPerPage-1)/sendersPerPage)
+	page = min(page, pages) // the last one may have been emptied
 	rows, err := s.db.Query(ctx, `
 SELECT s.id, s.display_name, s.kind, s.created_at,
        (SELECT count(*) FROM template_generation_requests g WHERE g.sender_id = s.id),
@@ -54,8 +104,8 @@ SELECT s.id, s.display_name, s.kind, s.created_at,
        ARRAY(SELECT t.id FROM sms_templates t WHERE s.id = ANY(t.senders) AND t.status = 'candidate' ORDER BY t.id),
        ARRAY(SELECT DISTINCT t.id FROM template_generation_requests g JOIN sms_templates t ON t.id = g.template_id
              WHERE g.sender_id = s.id AND t.status = 'active' AND NOT s.id = ANY(t.senders) ORDER BY t.id)
-FROM senders s WHERE s.status = 'unverified'
-ORDER BY 5 DESC, s.created_at, s.id LIMIT 500`)
+FROM senders s WHERE `+unverifiedSQL+`
+ORDER BY 5 DESC, s.created_at, s.id LIMIT $2 OFFSET $3`, words, sendersPerPage, (page-1)*sendersPerPage)
 	if err != nil {
 		return "", nil, err
 	}
@@ -92,6 +142,13 @@ WHERE s.status IN ('active', 'retired') ORDER BY i.name NULLS LAST, s.id`)
 			rows.Close()
 			return "", nil, err
 		}
+		bank := ""
+		if x.Issuer != nil {
+			bank = *x.Issuer + " " + *x.IssuerID
+		}
+		if !matches(words, x.ID, x.DisplayName, bank) {
+			continue
+		}
 		if status == "retired" {
 			retired = append(retired, x)
 			continue
@@ -101,7 +158,7 @@ WHERE s.status IN ('active', 'retired') ORDER BY i.name NULLS LAST, s.id`)
 			name, issuer = *x.Issuer, *x.IssuerID
 		}
 		if n := len(active); n == 0 || active[n-1].Issuer != name {
-			active = append(active, &issuerSenders{ID: issuer, Issuer: name, Open: issuer != "" && issuer == r.URL.Query().Get("open")})
+			active = append(active, &issuerSenders{ID: issuer, Issuer: name, Open: text != "" || (issuer != "" && issuer == r.URL.Query().Get("open"))})
 		}
 		g := active[len(active)-1]
 		g.Senders = append(g.Senders, x)
@@ -118,7 +175,18 @@ WHERE s.status IN ('active', 'retired') ORDER BY i.name NULLS LAST, s.id`)
 	return "senders", map[string]any{
 		"Nav": "senders", "Msg": r.URL.Query().Get("msg"), "Waiting": waiting, "Active": active,
 		"ActiveCount": activeCount, "Retired": retired, "Issuers": issuers, "Kinds": senderKinds,
+		"Q": text, "Back": sendersQuery(text, page), "Total": total, "Pages": pages, "Page": page,
+		"First": min(total, (page-1)*sendersPerPage+1), "Last": (page-1)*sendersPerPage + len(waiting),
+		"Newer": pageLink(text, page-1, pages), "Older": pageLink(text, page+1, pages),
 	}, nil
+}
+
+// pageLink is the address of a page of unverified senders, "" when there is none.
+func pageLink(text string, page, pages int) string {
+	if page < 1 || page > pages {
+		return ""
+	}
+	return "/senders" + sendersQuery(text, page)
 }
 
 func (s *server) issuerOptions(ctx context.Context) ([]option, error) {
@@ -230,6 +298,7 @@ func (s *server) retireSenders(r *http.Request) (string, error) {
 	defer func() { _ = tx.Rollback(ctx) }()
 	slices.Sort(ids) // one lock order
 	retired := 0
+	var names []string
 	for _, id := range slices.Compact(ids) {
 		cur, err := lockSender(ctx, tx, id)
 		var he *httpError
@@ -248,9 +317,18 @@ func (s *server) retireSenders(r *http.Request) (string, error) {
 			return "", err
 		}
 		retired++
+		names = append(names, id)
 	}
 	if retired == 0 {
 		return "/senders?msg=unchanged", nil
+	}
+	if sure := sureOf(names, "retire"); retired > askAbove && !agreed(r, sure) {
+		text, _, page := sendersView(r.URL.Query())
+		n, back := strconv.Itoa(retired)+" senders", sendersQuery(text, page)
+		a := &askFirst{Nav: "senders", Title: "Retire " + n + "?", Yes: "Yes, retire " + n, Danger: true, Sure: sure, Names: names,
+			Text:   "No template request for them is accepted any more. Each can be restored under Retired.",
+			Action: "/senders/retire" + back, Back: "/senders" + back}
+		return "", a.repeat(r, "id", "note")
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", err

@@ -203,6 +203,37 @@ def test_a_card_stated_on_two_networks_is_one_candidate_per_network(world):
     assert len(world.products()) == len(world.facts()) == 2 and world.conflicts() == []
 
 
+@pytest.mark.parametrize("undone", [BASE, f"{BASE}-rupay"])
+def test_a_rejection_taken_back_leaves_one_card_and_one_fact(world, undone):
+    """The owner rejects both networks, then undoes one: the next runs mint nothing
+    and stage nothing again, whether the page changed or not."""
+    quote = "Comes on Visa or on RuPay"
+    item = card(NAME, url=URL, co_brand=None, networks={"rupay": quote, "visa": quote})
+    listing(world, NAME, quote, links={"Platinum": "/cards/platinum"})
+    world.discover(cards(item))
+    for card_id in (BASE, f"{BASE}-rupay"):
+        world.reject(card_id)
+    world.next_night()
+    listing(world, NAME, quote, "While rejected", links={"Platinum": "/cards/platinum"})
+    world.discover(cards(item))
+    world.undo_reject(undone)
+    before = networks(world), [(f["id"], f["entity_id"], f["status"]) for f in world.facts()]
+    assert [i for i, (_, state) in before[0].items() if state == "candidate"] == [undone]
+    assert len(before[0]) == len(before[1]) == 2
+    for line in ("New this month", "New next month"):
+        world.next_night()
+        listing(world, NAME, quote, line, links={"Platinum": "/cards/platinum"})
+        result = world.discover(cards(item))
+        assert (result.candidates, result.variants) == (0, 0)
+    world.next_night()
+    assert world.discover().calls == 0
+    assert before == (
+        networks(world),
+        [(f["id"], f["entity_id"], f["status"]) for f in world.facts()],
+    )
+    assert world.conflicts() == []
+
+
 def test_a_network_its_quote_does_not_back_is_dropped_and_the_card_kept(world):
     listing(world, NAME, "We take Visa")
     result = world.discover(

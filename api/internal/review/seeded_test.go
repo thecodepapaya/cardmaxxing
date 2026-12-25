@@ -133,7 +133,18 @@ func TestSeededBulkConfirmAndUndo(t *testing.T) {
 	if n != 2 {
 		t.Fatalf("one ledger row per confirmed row, got %d", n)
 	}
-	e.post("/seeded/programmes/seed-pass/undo", url.Values{})
+	// Undoing everything asks first, whatever the number, and shows what goes.
+	ask := e.post("/seeded/programmes/seed-pass/undo", url.Values{})
+	if ask.Code != 200 {
+		t.Fatalf("undo all: %d", ask.Code)
+	}
+	contains(t, ask, "Undo 3 decisions?", "Alpha Lounge, BOM: confirmed now", "Gamma Lounge, MAA: rejected now")
+	e.post("/seeded/programmes/seed-pass/undo", url.Values{"sure": {"3-0123456789abcdef"}}) // a yes to other rows is no yes
+	e.queryOne(&n, `SELECT count(*) FROM programme_lounges WHERE owner_decision IS NOT NULL`)
+	if n != 3 {
+		t.Fatalf("undo without a yes left %d decisions of 3", n)
+	}
+	e.post("/seeded/programmes/seed-pass/undo", url.Values{"sure": {sure(t, ask)}})
 	e.queryOne(&n, `SELECT count(*) FROM programme_lounges WHERE owner_decision IS NOT NULL`)
 	if n != 0 {
 		t.Fatalf("undo left %d decisions", n)

@@ -101,6 +101,9 @@ func (s *server) setTemplateStatus(target string) postFunc {
 		if !slices.Contains(allowedFrom, cur) {
 			return "", conflictErr("template %s is %s and cannot become %s", id, cur, target)
 		}
+		if cur == "active" && r.PostFormValue("confirm") == "" {
+			return "", badRequest("this template is active: tick the box to confirm that phones should stop using it")
+		}
 		text := ""
 		if note != nil {
 			text = *note

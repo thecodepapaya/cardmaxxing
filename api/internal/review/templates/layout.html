@@ -57,8 +57,10 @@ dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;mar
 .tag.ok{background:var(--go-soft);color:var(--go)}.tag.bad{background:var(--bad-soft);color:var(--bad)}.tag.warn{background:var(--warn-soft);color:var(--warn)}
 .flash{position:fixed;z-index:5;left:50%;bottom:20px;transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100vw - 32px));margin:0;pointer-events:none;
 background:var(--ink);color:var(--bg);border-radius:8px;padding:10px 16px;box-shadow:0 4px 16px #0005;animation:leave .4s 15s forwards}
+.flash form{display:inline-block;margin-left:8px}.flash button{pointer-events:auto;background:transparent;color:inherit;border-color:currentColor}.flash button:hover{background:#8884}
 @keyframes leave{to{opacity:0;visibility:hidden}}
-.note{background:var(--go-soft);border-radius:8px;padding:8px 12px}
+.note{background:var(--go-soft);border-radius:8px;padding:8px 12px}div.note{margin:0 0 12px}.note p{margin:0}
+.names,.skips{margin:14px 0 16px;padding-left:20px}.names{columns:3 260px;column-gap:32px}.names li{break-inside:avoid}.note .skips{margin:4px 0 0}.skips .names{margin:4px 0 8px}.skips b{font-weight:600}
 .bar{position:sticky;bottom:0;z-index:2;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 16px;margin:12px 0}
 .empty{background:var(--card);border:1px dashed var(--line);border-radius:8px;padding:24px;text-align:center;color:var(--mute)}
 
@@ -69,17 +71,25 @@ details.quote summary span{display:-webkit-box;-webkit-box-orient:vertical;-webk
 details.quote summary::after{content:"Show all";color:var(--go);font-size:var(--s)}
 details.quote[open] summary span{display:block}details.quote[open] summary::after{content:"Show less"}
 
+[hidden]{display:none!important}
 button,.btn,summary.btn{font:inherit;font-size:14px;font-weight:500;line-height:20px;padding:5px 12px;min-height:32px;border:1px solid var(--edge);border-radius:6px;background:var(--card);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-block;text-align:center}
 button:hover,.btn:hover{background:var(--soft)}
 button.approve,.btn.approve{background:var(--go);border-color:var(--go);color:var(--on-go)}button.approve:hover,.btn.approve:hover{filter:brightness(1.12)}
 button.reject{color:var(--bad);border-color:var(--bad);background:transparent}button.reject:hover{background:var(--bad-soft)}
-input[type=text],select{font:inherit;font-size:14px;line-height:20px;min-height:32px;padding:5px 8px;border:1px solid var(--edge);border-radius:6px;background:var(--card);color:var(--ink);max-width:100%;min-width:0}
+input[type=text],input[type=search],select{font:inherit;font-size:14px;line-height:20px;min-height:32px;padding:5px 8px;border:1px solid var(--edge);border-radius:6px;background:var(--card);color:var(--ink);max-width:100%;min-width:0}
 ::placeholder{color:var(--mute);opacity:1}
 input[type=checkbox]{width:18px;height:18px;margin:0;vertical-align:middle;accent-color:var(--go)}
 form{margin:0}.do{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.do form{display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:100%}
 .do details{margin-right:8px}.do .grow{flex:1 1 220px}
 .do details[open]{flex-basis:100%}summary.btn{list-style:none}summary.btn::-webkit-details-marker{display:none}
 .do form.fields{display:grid;align-items:stretch;justify-items:stretch;margin-top:8px}.fields label,.field{display:grid;gap:4px;font-size:var(--s);color:var(--mute)}.fields input,.fields select{width:100%}
+
+.find{max-width:560px;margin:12px 0}.do.find .grow{flex:1 1 180px}.pages{margin:12px 0}
+.do label.all{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:0 4px 0 0;font-size:14px}
+.set{display:inline-flex;gap:8px;max-width:100%}.picked{position:static;margin:0;border-width:1px 0 0;border-radius:0}
+.fold:has(.pick input:checked,.all input:checked) .picked{position:sticky;box-shadow:0 -4px 12px #0002}
+tr:has(>.pick input:checked),.fold:has(.all input:checked) tr:has(>.pick input){background:var(--go-soft)}
+.pick{position:relative}.tick{position:absolute;left:0;top:0;padding:12px 10px 12px 14px;line-height:0;cursor:pointer}
 
 .tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 .tabs a{font-size:14px;color:var(--ink);text-decoration:none;border:1px solid var(--line);background:var(--card);border-radius:16px;padding:5px 12px}
@@ -100,6 +110,7 @@ thead th{font-size:var(--s);font-weight:600;color:var(--mute);border-top:0;white
 .panel{background:var(--card);border:1px solid var(--line);border-radius:8px;margin:12px 0}
 .fold table,.panel table{margin:0}
 .fold td:first-child,.fold th:first-child,.panel td:first-child,.panel th:first-child{padding-left:16px}
+.fold td.pick:first-child,.fold th.pick:first-child{padding-left:44px}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.nw{white-space:nowrap}
 tr.group th{background:var(--soft);font-weight:600}tr.sub td{border-top:0;padding-top:0}
 tr[id],.at{scroll-margin-top:calc(var(--nav) + 60px)}tr:target{box-shadow:inset 3px 0 var(--go)}
@@ -108,7 +119,9 @@ table.fixed{table-layout:fixed}
 @media(min-width:1000px) and (max-width:1180px){nav{gap:0}nav a{padding:6px}}
 @media(max-width:760px){
 .cols{grid-template-columns:minmax(0,1fr)}
-button,.btn,summary.btn,input[type=text],select{min-height:40px;padding-top:9px;padding-bottom:9px}input[type=text],select{font-size:16px}
+button,.btn,summary.btn,input[type=text],input[type=search],select{min-height:40px;padding-top:9px;padding-bottom:9px}input[type=text],input[type=search],select{font-size:16px}
+.do label.all{min-height:40px}.bar{padding:8px 12px}
+tr[id],.at{scroll-margin-top:84px}
 nav a{padding:9px}
 main{padding-left:12px;padding-right:12px}.body,.card{padding:12px}dl{grid-template-columns:minmax(0,1fr);gap:0}dd{margin-bottom:8px}
 .tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.tile{padding:10px 12px}
@@ -116,6 +129,7 @@ table.stack,table.stack tbody,table.stack tr,table.stack td,table.stack th{displ
 table.stack thead{display:none}table.stack tr{border-top:1px solid var(--line);padding:10px 12px}table.stack tbody:first-child>tr:first-child,table.stack thead+tbody>tr:first-child{border-top:0}
 table.stack td,table.stack th{border:0;padding:3px 0;text-align:left;white-space:normal}
 .fold table.stack td:first-child,.panel table.stack td:first-child,.fold table.stack th:first-child{padding-left:0}
+.fold table.stack td.pick:first-child{padding-left:32px}.tick{left:-12px;top:-9px}
 table.stack tr.group{background:var(--soft)}table.stack tr.sub{border-top:0;padding-top:0}
 table.stack td[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:var(--mute)}
 table.stack td.n{display:inline-block;margin-right:20px;vertical-align:top}table.stack td.n .row{margin-top:0}

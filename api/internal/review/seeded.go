@@ -300,6 +300,10 @@ func seededRedirect(msg, programme string) string {
 	return "/seeded?" + v.Encode() + frag
 }
 
+func seededBack(programme string) string {
+	return "/seeded?" + url.Values{"open": {programme}}.Encode() + "#p-" + programme
+}
+
 func decisionSQL(decision *string) (any, any) {
 	if decision == nil {
 		return nil, nil
@@ -399,10 +403,12 @@ func (s *server) programmeBulk(r *http.Request) (string, error) {
 	}
 	type changed struct {
 		lounge   string
+		name     string
 		old      *string
 		from, to *time.Time
 	}
-	rows, err := tx.Query(ctx, `SELECT lounge_id, owner_decision, effective_from, effective_to FROM programme_lounges
+	rows, err := tx.Query(ctx, `SELECT lounge_id, (SELECT l.name || ', ' || l.location_code FROM lounges l WHERE l.id = lounge_id),
+  owner_decision, effective_from, effective_to FROM programme_lounges
 WHERE programme_id = $1 AND fact_id IS NULL AND `+where+` ORDER BY id FOR UPDATE`, programme)
 	if err != nil {
 		return "", err
@@ -410,7 +416,7 @@ WHERE programme_id = $1 AND fact_id IS NULL AND `+where+` ORDER BY id FOR UPDATE
 	var todo []changed
 	for rows.Next() {
 		var c changed
-		if err := rows.Scan(&c.lounge, &c.old, &c.from, &c.to); err != nil {
+		if err := rows.Scan(&c.lounge, &c.name, &c.old, &c.from, &c.to); err != nil {
 			rows.Close()
 			return "", err
 		}
@@ -422,6 +428,31 @@ WHERE programme_id = $1 AND fact_id IS NULL AND `+where+` ORDER BY id FOR UPDATE
 	}
 	if len(todo) == 0 {
 		return seededRedirect("unchanged", programme), nil
+	}
+	listed := make([]string, len(todo))
+	for i, c := range todo {
+		if listed[i] = c.lounge; c.old != nil {
+			listed[i] += "\t" + *c.old
+		}
+	}
+	if sure := sureOf(listed, action); (action == "undo" || len(todo) > askAbove) && !agreed(r, sure) {
+		n := strconv.Itoa(len(todo))
+		a := &askFirst{Nav: "seeded", Sure: sure, Title: "Confirm " + n + " lounges?",
+			Text: "The next nightly snapshot gives them to phones. Each can be undone on its own.", Yes: "Yes, confirm " + n + " lounges",
+			Action: "/seeded/programmes/" + programme + "/" + action, Back: seededBack(programme)}
+		if action == "undo" {
+			a.Title, a.Yes, a.Danger = "Undo "+n+" decisions?", "Yes, undo "+n, true
+			a.Text = "These lounges wait again, and the confirmed ones leave phones with the next nightly snapshot. " +
+				"This cannot be taken back: each lounge would have to be decided again."
+		}
+		for _, c := range todo {
+			line := c.name
+			if c.old != nil {
+				line += ": " + *c.old + " now"
+			}
+			a.Names = append(a.Names, line)
+		}
+		return "", a.repeat(r, "note")
 	}
 	d, by := decisionSQL(decision)
 	if _, err := tx.Exec(ctx, `UPDATE programme_lounges SET owner_decision = $2::text,

@@ -517,7 +517,14 @@ func TestDiscoveredDiscontinueAndKeep(t *testing.T) {
 	var f int64
 	e.queryOne(&f, `SELECT id FROM extracted_facts WHERE entity_id = 'nw-classic'`)
 	e.addFlag(f, "not_listed")
-	if r := e.post("/discovered/products/nw-classic/discontinue", nil); r.Code != 303 || !strings.Contains(r.Loc, "msg=disc_discontinued") {
+	// It cannot be undone, so it asks first.
+	ask := e.post("/discovered/products/nw-classic/discontinue?show=check", url.Values{"note": {"gone"}})
+	if ask.Code != 200 || e.openFlags("nw-classic") != "1" || e.ledgerKinds() != "" {
+		t.Fatalf("discontinue did not ask first: %d", ask.Code)
+	}
+	contains(t, ask, "Mark Northwind Classic discontinued?", `action="/discovered/products/nw-classic/discontinue?show=check"`,
+		`name="note" value="gone"`, `href="/discovered?open=northwind&amp;show=check#i-northwind"`)
+	if r := e.post("/discovered/products/nw-classic/discontinue", url.Values{"sure": {sure(t, ask)}}); r.Code != 303 || !strings.Contains(r.Loc, "msg=disc_discontinued") {
 		t.Fatalf("discontinue: %d %s", r.Code, r.Body)
 	}
 	if e.openFlags("nw-classic") != "0" || e.str(`SELECT status FROM card_products WHERE id = 'nw-classic'`) != "discontinued" {
@@ -706,10 +713,11 @@ func TestDiscoveredAndSendersRoutesAreProtected(t *testing.T) {
 		"/discovered/issuers/northwind/confirm", "/discovered/issuers/northwind/reject", "/discovered/issuers/northwind/confirm-all",
 		"/discovered/products/nw-gold/confirm", "/discovered/products/nw-gold/reject", "/discovered/products/nw-gold/edit",
 		"/discovered/products/nw-classic/discontinue", "/discovered/products/nw-classic/keep",
+		"/discovered/products/nw-gold/undo", "/discovered/issuers/northwind/undo", "/discovered/issuers/northwind/selected",
 		"/senders/ZZTEST/assign", "/senders/ZZTEST/retire", "/senders/ZZTEST/restore",
 	}
 	gets := []string{"/discovered", "/senders"}
-	form := url.Values{"issuer_id": {"northwind"}, "name": {"Renamed"}}
+	form := url.Values{"issuer_id": {"northwind"}, "name": {"Renamed"}, "do": {"confirm"}, "card": {"nw-gold"}, "seen": {"999999"}, "sure": {"1"}}
 
 	for _, path := range posts {
 		for name, hdr := range map[string]map[string]string{
@@ -813,11 +821,11 @@ func TestDiscoveredFilterAndReturn(t *testing.T) {
 		t.Errorf("unknown filter: %d", r.Code)
 	}
 	r := e.post("/discovered/products/nw-plain/confirm?show=network", url.Values{"network": {"rupay"}})
-	if r.Loc != "/discovered?msg=disc_confirmed&open=northwind&show=network#c-nw-plain" {
+	if r.Loc != "/discovered?did=nw-plain&msg=disc_confirmed&open=northwind&show=network#c-nw-plain" {
 		t.Errorf("returned to %s", r.Loc)
 	}
 	// A value that is no filter is not copied into the address.
-	if r := e.post("/discovered/products/nw-gold/reject?show=//evil.example", nil); r.Loc != "/discovered?msg=disc_rejected&open=northwind#c-nw-gold" {
+	if r := e.post("/discovered/products/nw-gold/reject?show=//evil.example", nil); r.Loc != "/discovered?did=nw-gold&msg=disc_rejected&open=northwind#c-nw-gold" {
 		t.Errorf("returned to %s", r.Loc)
 	}
 	// The rejected card is gone from the list; its anchor stays where it was.

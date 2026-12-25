@@ -517,7 +517,12 @@ func TestTemplatesListActivateWithdraw(t *testing.T) {
 	if r := e.post("/templates/gen-0000000000000001/activate", nil); r.Code != 409 {
 		t.Errorf("double activate: %d", r.Code)
 	}
-	if r := e.post("/templates/gen-0000000000000001/withdraw", url.Values{"note": {"regression"}}); r.Code != 303 {
+	// One click must not take a template off every phone.
+	contains(t, e.get("/templates?status=active"), `name="confirm" value="1" required`)
+	if r := e.post("/templates/gen-0000000000000001/withdraw", url.Values{"note": {"regression"}}); r.Code != 400 {
+		t.Errorf("withdraw an active template without the tick: %d", r.Code)
+	}
+	if r := e.post("/templates/gen-0000000000000001/withdraw", url.Values{"note": {"regression"}, "confirm": {"1"}}); r.Code != 303 {
 		t.Fatalf("withdraw: %d", r.Code)
 	}
 	var v2 int64
