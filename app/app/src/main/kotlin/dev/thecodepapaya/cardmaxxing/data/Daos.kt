@@ -368,15 +368,7 @@ interface CategoryOverrideDao {
 
 @Dao
 interface LearnedSenderDao {
-    /**
-     * The learned senders in force: those with an event on a card that is not hidden, and those with no event yet. One
-     * whose events are all on hidden cards is forgotten for as long as they are hidden (8.5).
-     */
-    @Query(
-        "SELECT `key` FROM learned_senders WHERE `key` NOT IN (" +
-            "SELECT r.sender_key FROM events e JOIN raw_sms r ON r.id = e.raw_sms_id JOIN instruments i ON i.id = e.instrument_id " +
-            "GROUP BY r.sender_key HAVING MIN(i.archived) = 1) ORDER BY `key`",
-    )
+    @Query("SELECT `key` FROM learned_senders ORDER BY `key`")
     suspend fun keys(): List<String>
 
     @Query("SELECT * FROM learned_senders ORDER BY `key`")

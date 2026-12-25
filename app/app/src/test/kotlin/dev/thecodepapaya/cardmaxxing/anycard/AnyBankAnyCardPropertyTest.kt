@@ -454,12 +454,18 @@ class AnyBankAnyCardPropertyTest {
         assertEquals(Format.money(spentThisMonth(counted, screens.instruments)), screens.home.spent?.amount)
         ok(namingProblems(screens, world.keys), "names")
         assertEquals(hidden.size, screens.cards.archived.size)
-        // Its messages are still read, onto the hidden card: no second card appears.
+        // Its sender is refused, unless a card that is still shown counts what it says (a bank with two cards here); then the
+        // message goes to the hidden card. Either way no second card appears.
         val g = generator(120)
-        hidden.forEach { card ->
+        val visible = screens.instruments.filterNot { it.archived }.map { it.id }.toSet()
+        val answers = hidden.map { card ->
             val key = IssuerKeys.senderOf(screens.instruments.of(card).single().issuerId)!!
-            assertTrue(phone.arrive(g.laterSpend(card, WORLD_TODAY.minusDays(1), from = key)) is ParseOutcome.Parsed)
+            val stillCounts = screens.reporters.filterKeys { it in visible }.values.flatten().any { it.senderKey == key && it.counts }
+            val outcome = phone.arrive(g.laterSpend(card, WORLD_TODAY.minusDays(1), from = key))
+            assertEquals("$card from $key: $outcome", stillCounts, outcome is ParseOutcome.Parsed)
+            stillCounts
         }
+        assertTrue("the world has only one of the two cases", answers.toSet().size == 2)
         assertEquals(screens.instruments.toSet(), phone.data.instruments.getAll().toSet())
         assertEquals(Format.money(spentThisMonth(counted, screens.instruments)), phone.screens().home.spent?.amount)
     }
@@ -474,14 +480,18 @@ class AnyBankAnyCardPropertyTest {
         suspend fun twoFrom(key: String, minute: Int) {
             // The first message of a sender waits for a second (8.5).
             phone.arrive(g.laterSpend(card, WORLD_TODAY.minusDays(3), minute, from = key))
-            assertTrue(phone.arrive(g.laterSpend(card, WORLD_TODAY.minusDays(3), minute + 1, from = key)) is ParseOutcome.Parsed)
+            phone.arrive(g.laterSpend(card, WORLD_TODAY.minusDays(3), minute + 1, from = key))
         }
         twoFrom(bank.keys[0], 0)
         val one = phone.data.instruments.getAll().single()
         phone.ui.archiveInstrument(one.id, true)
+        val before = phone.data.rawSms.getAll().size
 
         twoFrom(bank.keys[1], 2)
-        twoFrom(bank.keys[0], 4)
+        assertEquals("the other sender's two are on the hidden card", before + 2, phone.data.rawSms.getAll().size)
+        twoFrom(bank.keys[1], 4)
+        twoFrom(bank.keys[0], 6)
+        assertEquals("from then on both are refused", before + 2, phone.data.rawSms.getAll().size)
 
         val after = phone.data.instruments.getAll()
         assertEquals("the hidden card came back as a second card: ${after.map { "${it.id.value} archived=${it.archived}" }}", listOf(one.id), after.map { it.id })

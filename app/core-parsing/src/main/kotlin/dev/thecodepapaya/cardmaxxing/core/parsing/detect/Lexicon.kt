@@ -87,13 +87,52 @@ object Lexicon {
         Triple(Regex("""\b(?:refund|reversal)\b"""), Direction.REFUND, false),
     )
 
+    private const val FIGURE_NEXT = """(?=(?:rs|inr|₹|[0-9]))"""
+    private const val FIGURE_AHEAD = """(?=[^.!?]{0,120}?(?:\brs|\binr|₹))"""
+
+    /** The card or account was used: "has been used for Rs 500", "was used at … for Rs 500". Not "can be used". */
+    private val USED = Regex("""(?<!\bbe )(?<!\bnot )\b(?:used|swiped) (?:for|at|to|in|on)\b$FIGURE_AHEAD""")
+
+    /** "Thank you for using your … Card ending 4321 for Rs 500": the thanks are for a payment already made. */
+    private val THANKED = Regex(
+        """\bthank(?:s| you) for using (?:[a-z&.'’\-]+ ){0,8}?(?:cards?|cc|a/c|ac|acct|account)(?![a-z0-9])$FIGURE_AHEAD""",
+    )
+
+    /** The payment named as a thing that happened: "cash withdrawal of Rs 500 from A/c …". */
+    private val WITHDRAWAL = Regex("""\b(?:withdrawal|wdl) of $FIGURE_NEXT""")
+    private val NOT_A_WITHDRAWAL = Regex("""\b(?:requests?|requested|pending|under process|in process|limit|up ?to|free|charges?|fees?)\b""")
+
+    /** "Auto-debit of Rs 500 … was successful": only the outcome says it happened. */
+    private val DEBIT_OF = Regex("""\b(?:auto[- ]?)?debit of $FIGURE_NEXT""")
+    private val SUCCEEDED = Regex("""\b(?:(?:was|is|has been|been) )(?:successful|completed|done|processed|successfully [a-z]+)\b""")
+
     /** Every transaction word, in text order. */
     fun verbs(folded: String): List<Verb> =
-        VERBS.flatMap { (re, direction, completed) -> re.findAll(folded).map { Verb(it.range, direction, completed) } }
-            .sortedBy { it.range.first }
+        (
+            VERBS.flatMap { (re, direction, completed) -> re.findAll(folded).map { Verb(it.range, direction, completed) } } +
+                spentByForm(folded).map { Verb(it, Direction.OUT, true) }
+            ).sortedBy { it.range.first }
+
+    /** Payments told without a verb of [VERBS]: the passive, the thanking and the noun forms. */
+    private fun spentByForm(t: String): List<IntRange> {
+        val out = ArrayList<IntRange>()
+        for (m in USED.findAll(t)) {
+            val before = t.substring(sentenceStart(t, m.range.first), m.range.first)
+            if (CARD_WORD.containsMatchIn(before) || ACCOUNT_WORD.containsMatchIn(before)) out += m.range
+        }
+        THANKED.findAll(t).mapTo(out) { it.range }
+        for (m in WITHDRAWAL.findAll(t)) if (!NOT_A_WITHDRAWAL.containsMatchIn(sentenceAround(t, m.range.first))) out += m.range
+        for (m in DEBIT_OF.findAll(t)) if (SUCCEEDED.containsMatchIn(sentenceAround(t, m.range.first))) out += m.range
+        return out
+    }
+
+    private fun sentenceAround(t: String, at: Int): String = sentenceAt(sentences(t), at)?.let { t.substring(it) } ?: t
+
+    private fun sentenceStart(t: String, at: Int): Int = sentenceAt(sentences(t), at)?.first ?: 0
 
     /** True when the text has a completed-transaction verb (8.5 item 2). */
-    fun hasCompletedVerb(folded: String): Boolean = VERBS.any { (re, _, completed) -> completed && re.containsMatchIn(folded) }
+    fun hasCompletedVerb(folded: String): Boolean =
+        VERBS.any { (re, _, completed) -> completed && re.containsMatchIn(folded) } || spentByForm(folded).isNotEmpty()
 
     // ------------------------------------------------------------------------------------------------ instruments
 
@@ -180,6 +219,12 @@ object Lexicon {
         return out
     }
 
+    /** What comes right before the day a bill is due (8.6, "Bills"). */
+    const val DUE_CUE: String = """(?:(?:due|payable) (?:on|by|before)|pay (?:by|before)|due date|last date)"""
+
+    /** "statement", "e-statement", "stmt". */
+    const val STATEMENT_WORD: String = """(?:e-?)?(?:statement|stmt)"""
+
     // ------------------------------------------------------------------------------------------------ sentences
 
     private val NOT_A_STOP = setOf("rs", "inr", "no", "a/c", "ac", "acct", "ref", "txn", "avl", "bal")
@@ -244,6 +289,65 @@ object Lexicon {
             """\bupto [0-9]+% off|loan of up to|eligible for a\b|upgrade now|avail now|shop now|book now|\buse code\b|""" +
             """\bwin\b|congratulations! you are eligible|instant loan""",
     )
+
+    private val GREETING = Regex("""^(?:(?:dear|hello|hi|greetings)\b[^,:!.]{0,40}[,:!] ?|(?:alert|update|reminder|hey)[:!] ?)+""")
+
+    /** A sentence that begins by telling the reader to do something: "Get a loan …", "Win Rs 5,000 …", "Claim your …". */
+    private val INVITES = Regex(
+        """^(?:(?:now|just|simply|hurry),? )?(?:get|win|earn|avail|enjoy|grab|unlock|upgrade|redeem|activate|save|refer|apply|borrow|convert|""" +
+            """looking for|need|want|claim (?:your|now|rs|inr|a|an|up)|you can|you could|you may)\b(?!:)""",
+    )
+
+    /** What a reader would get, not what happened: "gets you an entry", "to win", "pre-approved", "you are eligible". */
+    private val PROMISES = Regex(
+        """\bgets? you\b|\b(?:can|could|may|to|and|or) (?:get|win|earn|avail)\b|\bpre-?approved\b|\bpre-?qualified\b|""" +
+            """\byou(?: are|'re|’re) (?:eligible|entitled)\b|\bon (?:spends?|spending)\b|\bget up ?to\b""",
+    )
+
+    /** Words of offers that a real credit may also have. They decide only where nothing shows that the credit happened. */
+    private val SELLS = Regex(
+        """\b(?:instantly|instant|up ?to|eligible|offers?|in (?:just )?[0-9]+ (?:min|sec|hour|hr)[a-z]*|within (?:minutes|[0-9]+ (?:min|sec|hour|hr)[a-z]*)|in minutes|on approval|when you|once you|after you|on your next)\b|""" +
+            """\bavail\b(?!\.? ?(?:bal|balance|lmt|limit|amt|amount|cr|credit)\b)""",
+    )
+    private val HAPPENED = Regex(
+        """\b(?:has|have|had) been\b|\b(?:is|was|were) (?:[a-z]+ )?(?:credited|deposited|received|refunded|reversed)\b|""" +
+            """\b(?:ref|refno|utr|rrn|upi|neft|imps|rtgs)\b|(?<![0-9])[0-9]{1,2}[-/. ]?(?:[0-9]{2}|[a-z]{3})[-/. ]?[0-9]{2,4}(?![0-9])|[0-9]{4}-[0-9]{2}-[0-9]{2}""",
+    )
+    private val PART_END = Regex("""[,;|]| [-–] """)
+
+    /**
+     * [sentence] without its greeting, up to where the payment it states is complete: what follows after a comma or a dash
+     * is a footer that lost its full stop ("… at ACME STORE, get up to 10% off next time").
+     */
+    fun paymentPart(sentence: String): String {
+        val from = GREETING.find(sentence)?.range?.last?.plus(1) ?: 0
+        val s = sentence.substring(from)
+        val end = PART_END.findAll(s).map { it.range.first }.firstOrNull { i ->
+            val part = s.substring(0, i)
+            money(part).isNotEmpty() && hasCompletedVerb(part) && maskedTails(part).isNotEmpty()
+        } ?: s.length
+        return s.substring(0, end).trim()
+    }
+
+    /** [sentence] without an offer that follows its payment after a comma or a dash ("…, get up to 10% off next time"). */
+    fun beforeOffer(sentence: String): String {
+        val part = paymentPart(sentence)
+        val end = sentence.indexOf(part) + part.length
+        val rest = sentence.substring(end).trimStart(',', ';', '|', '-', '–', ' ')
+        return if (hasPromotionalWording(rest) || INVITES.containsMatchIn(rest)) sentence.substring(0, end) else sentence
+    }
+
+    /**
+     * True when [sentence] states money as an offer does (8.5, "Offers"): it invites, it promises, or it sells a credit that
+     * nothing shows to have happened. Then its verb is no completed payment ("Get a loan of Rs 5,00,000 credited to your
+     * A/c XX1234 instantly"). Only the part that states the payment counts ([paymentPart]).
+     */
+    fun isOffer(sentence: String): Boolean {
+        val part = paymentPart(sentence)
+        if (INVITES.containsMatchIn(part) || PROMISES.containsMatchIn(part)) return true
+        val moved = verbs(part).filter { it.completed }
+        return moved.isNotEmpty() && moved.all { it.direction == Direction.IN } && SELLS.containsMatchIn(part) && !HAPPENED.containsMatchIn(part)
+    }
 
     /** True when the text hands over a one-time code. */
     fun deliversOtp(folded: String): Boolean = OTP_DELIVERY.any { it.containsMatchIn(folded) }

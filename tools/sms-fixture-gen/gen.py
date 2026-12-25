@@ -621,6 +621,8 @@ DECLINED_TYPES = (
 UNANSWERABLE = (
     ("two-amounts", "Rs.1,234.56 and Rs.50 spent on credit card XX4321 at ACME STORE.", True),
     ("two-tails", "Rs.2,400 sent from A/c XX5566 to A/c XX778.", True),
+    ("two-endings-no-owner", "Rs.500 debited from a/c XX5566 and credited to a/c XX778. UPI Ref 600112345678", True),
+    ("two-endings-both-yours", "Your a/c XX5566 is debited for Rs.500 and your a/c XX778 is credited.", True),
     ("two-directions", "Rs.125 debited from A/c XX5566 and credited to TEST USER.", True),
     ("credit-card-with-account-balance", "Rs.50 spent on credit card XX4321 at ACME STORE. Avl bal Rs.98,765.43.", True),
     ("foreign-currency", "USD 50 spent on credit card XX4321 at ACME STORE.", False),  # no INR figure
@@ -670,12 +672,19 @@ OTHER_SIDE = (
     ("wallet-loaded-from-card", "Rs.500 credited to your wallet from credit card XX4321.", False, True, None),
     ("loan-instalment", "Rs.2,400 credited to your loan account no. XX5566.", False, True, None),
     ("shop-gift-card", "Rs.500 credited to your gift card XX4321.", False, True, None),
+    ("fund-withdrawal-to-account", "Withdrawal of Rs.2,400 from your folio to a/c XX5566 is processed.", False, True, None),
+    ("app-thanks-gift-card", "Thank you for using your gift card XX4321 for Rs.500 at ACME STORE.", False, True, None),
+    ("utility-due-on-card", "Your ACME PLUS subscription of Rs.500 is due on 05-11-26 on your credit card XX4321.", False, True, None),
     ("shop-order-paid", "Rs.500 paid using credit card XX4321 at ACME STORE.", True, True, _spend("500")),
     ("cab-ride-charged", "Rs.125 charged on your credit card XX4321.", True, True, _spend("125", merchant=None)),
     ("app-bill-received", "Payment of Rs.2,400 received for your credit card XX4321.", True, True,
      (structural("payment_received", "card", "credit_card", {"amount": 240000, "card_last4": "4321"}), {"amount": "2,400", "card_last4": "4321"})),
 )  # fmt: skip
 
+
+
+# Worded as a bill is, so a learned sender's passes the body test; what is due is not the card's, so it is never answered.
+BILLED_ELSEWHERE = {"utility-due-on-card"}
 
 
 def _read(event_type: str, rail: str | None, funding: str, *, date: str | None = None, time: str | None = None,
@@ -796,6 +805,38 @@ ALERTS = (
      _acc(rail="bank_transfer", acct="5566", amount="500", date=D, ref="600112345678")),
     ("cash-deposited", "Dear Member, Rs.2,400 deposited in A/c XX5566 on 05-11-26. Avl Bal Rs.7,00,000.00", _acc("payment_received", acct="5566", amount="2,400", date=D, available_balance="7,00,000.00")),
     ("cheque-credited", "Your a/c no. XXXXXXXX5566 is credited by Rs.2,400 on 05-11-26 by cheque.", _acc("payment_received", acct="5566", amount="2,400", date=D)),
+    # Payments told without "spent" or "debited": the passive, the thanks, the noun.
+    ("cc-used-for", f"Dear Customer, your Northwind Bank Credit Card ending 4321 has been used for Rs 500 at {SHOP} on 05/11/26 09:05:07. If not done by you, call 9000000001.",
+     _card(amount="500", date=D, time="09:05:07", merchant=SHOP)),
+    ("cc-used-at", f"Your Credit Card XX4321 was used at {SHOP} for Rs.500 on 05-Nov-26", _card(amount="500", date=D, merchant=SHOP)),
+    ("cc-thank-you-for-using", f"Thank you for using your Tidewater Bank Credit Card ending 4321 for Rs.500 at {SHOP} on 05-11-2026.", _card(amount="500", date=D, merchant=SHOP)),
+    ("dc-thank-you-for-using", f"Dear Customer, Thank you for using Debit Card ending 9087 for Rs.500 at {SHOP} on 05-11-2026. Avl Bal Rs.2,400",
+     _acc(rail="card", card="9087", amount="500", date=D, merchant=SHOP, available_balance="2,400")),
+    ("acct-cash-withdrawal", "Cash withdrawal of Rs.500 from A/c no. XXXXXXXX5566 at ATM on 05/11/2026. Available balance Rs.2,400.",
+     _acc(rail="atm", acct="5566", amount="500", date=D, available_balance="2,400")),
+    ("cc-auto-debit", "Auto-debit of Rs.500 from your Credit Card XX4321 towards ACME PLUS subscription was successful on 05-Nov-26.",
+     _card(amount="500", date=D, merchant="ACME PLUS subscription")),
+    ("ac-interest-credited", "Interest of Rs.125 credited to your A/c XX5566 on 05-Nov-26. Avl Bal Rs.2,400", _acc("payment_received", acct="5566", amount="125", date=D, available_balance="2,400")),
+    # Two endings: the user's is the one the message calls "your".
+    ("upi-two-endings-payer", "Your a/c no. XXXXXXXX5566 is debited for Rs.500 on 05-11-26 and credited to a/c no. XXXXXXXX9087 (UPI Ref no 600112345678)",
+     _acc(rail="upi", acct="5566", amount="500", date=D, ref="600112345678")),
+    ("upi-two-endings-payee", "Rs.500 debited from a/c XX5566 and credited to your a/c XX778. UPI Ref 600112345678", _acc("payment_received", "upi", acct="778", amount="500", ref="600112345678")),
+    # A shop named with a word that decides elsewhere: it is a name there.
+    ("name-points", "INR 500 spent on Card XX4321 at ACME POINTS on 05-Nov-26", _card(amount="500", date=D, merchant="ACME POINTS")),
+    ("name-point", "INR 500 spent on Card XX4321 on 05-Nov-26 at ACME POINT. Avl Lmt: INR 2,400", _card(amount="500", date=D, merchant="ACME POINT", available_limit="2,400")),
+    ("name-fee", "Rs.500 debited from A/c XX5566 towards FEE BAZAAR on 05-Nov-26", _acc(acct="5566", amount="500", date=D, merchant="FEE BAZAAR")),
+    ("name-emi", "Rs.500 spent on Credit Card XX4321 at EMI STORE on 05-Nov-26", _card(amount="500", date=D, merchant="EMI STORE")),
+    ("name-interest", "Rs.500 spent on Credit Card XX4321 at INTEREST BOOKS. Avl Lmt Rs.2,400", _card(amount="500", merchant="INTEREST BOOKS", available_limit="2,400")),
+    ("name-voucher", "Rs.500 spent on Credit Card XX4321 at VOUCHER WORLD on 05-Nov-26", _card(amount="500", date=D, merchant="VOUCHER WORLD")),
+    ("name-declined", "Rs.500 spent on Credit Card XX4321 at DECLINED CAFE on 05-Nov-26", _card(amount="500", date=D, merchant="DECLINED CAFE")),
+    ("name-failed", "Rs.500 spent on Credit Card XX4321 at FAILED STATE BOOKS on 05-Nov-26", _card(amount="500", date=D, merchant="FAILED STATE BOOKS")),
+    ("name-win", "Rs.500 spent on Credit Card XX4321 at WIN BIG GAMES on 05-Nov-26", _card(amount="500", date=D, merchant="WIN BIG GAMES")),
+    ("name-apply-now", "Rs.500 spent on Credit Card XX4321 at APPLY NOW STORE on 05-Nov-26", _card(amount="500", date=D, merchant="APPLY NOW STORE")),
+    # An offer after the payment takes nothing from it.
+    ("cc-offer-after-comma", f"Rs.500 spent on Credit Card XX4321 at {SHOP} on 05-Nov-26, get up to 10% off next time", _card(amount="500", date=D, merchant=SHOP)),
+    ("cc-offer-link", f"Rs.500 spent on Credit Card XX4321 at {SHOP}. Get a loan of up to Rs.7,00,000 instantly. Click https://example.com/l", _card(amount="500", merchant=SHOP)),
+    ("ac-credited-instantly", "Rs.500 credited to your A/c XX5566 instantly via IMPS from TEST USER on 05-Nov-26",
+     _acc("payment_received", "bank_transfer", acct="5566", amount="500", date=D, merchant="TEST USER")),
 )  # fmt: skip
 
 
@@ -808,7 +849,7 @@ def _bill(event_type: str, **kw):
 DUE, SAID = "2026-11-05", "2026-10-16"
 # Bills and balances of the same style: a learned sender's are read. They open no sender, except by a word such as
 # "sent to your email" or "ignore if paid", which passes for a payment's verb and does no harm.
-MOVES_WORDS = {"statement-email", "reminder-greeting"}
+MOVES_WORDS = {"statement-email", "reminder-greeting", "statement-stmt"}
 BILL_ALERTS = (
     ("statement-greeting", "Dear Customer, Credit Card XX4321 statement is generated. Total due Rs.2,400. Min due Rs.125. Pay by 05-Nov-26.",
      _bill("statement_generated", total_due="2,400", minimum_due="125", due_date=DUE)),
@@ -826,6 +867,16 @@ BILL_ALERTS = (
     ("limit-colon", "Available limit on Credit Card XX4321: Rs.2,400", _bill("balance_update", available_limit="2,400")),
     ("balance-in", "Avl bal in A/c XX5566 is Rs.2,400 as on 05-11-26.", _read("balance_update", None, "bank_account", acct="5566", available_balance="2,400")),
     ("balance-greeting", "Dear Customer, A/c XX5566 balance is Rs.2,400.", _read("balance_update", None, "bank_account", acct="5566", available_balance="2,400")),
+    ("statement-stmt", "Stmt for Credit Card XX4321: Total due Rs.2,400. Min due Rs.125. Payment due date 05-Nov-26. Ignore if paid.",
+     _bill("statement_generated", total_due="2,400", minimum_due="125", due_date=DUE)),
+    ("due-is-due", "Reminder: Rs.2,400 is due on 05-Nov-26 for your Credit Card XX4321. Minimum due Rs.125. Please pay to avoid charges.",
+     _bill("due_reminder", total_due="2,400", minimum_due="125", due_date=DUE)),
+    ("due-payment-of", "Dear Cardmember, payment of Rs.2,400 for Credit Card ending 4321 is due on 05-Nov-26.", _bill("due_reminder", total_due="2,400", due_date=DUE)),
+    ("due-bill-of", "Your Credit Card XX4321 bill of Rs.2,400 is due by 05-Nov-26. Min due Rs.125. Pay now to avoid late fee.",
+     _bill("due_reminder", total_due="2,400", minimum_due="125", due_date=DUE)),
+    ("due-payable", "Total amount due of INR 2,400 on Credit Card XX4321 is payable by 05-Nov-26. Minimum amount due INR 125.00.",
+     _bill("due_reminder", total_due="2,400", minimum_due="125.00", due_date=DUE)),
+    ("balance-as-on", "Dear Customer, Avl Bal in A/c XX5566 as on 05-Nov-26 is Rs.2,400.", _read("balance_update", None, "bank_account", acct="5566", available_balance="2,400")),
 )  # fmt: skip
 
 # Not events for any sender (8.5): codes, payments that failed, payments that have not happened, offers.
@@ -838,6 +889,8 @@ NEGATIVES_EVERY_DIRECTORY = (
     ("will-be-debited", "Rs.1,234.56 will be debited from A/c XX5566 on 05-11-26."),
     ("mandate-created", "Mandate created for Rs.1,234.56 on credit card XX4321 towards ACME STORE."),
     ("pre-approved-offer", "You have a pre-approved loan of up to Rs.7,00,000.00 on credit card XX4321. Apply now."),
+    ("offer-beside-money-event", "Pre-approved offer on credit card XX4321: Rs.125 cashback credited on your next purchase. Apply now."),
+    ("offer-loan-link", "Get a loan of Rs.7,00,000 credited to your A/c XX5566 instantly. Click https://example.com/l"),
 )
 NEGATIVES_TWO_DIRECTORIES = (
     ("failed-unsuccessful", "UPI txn of Rs.125 from A/c XX5566 was unsuccessful."),
@@ -867,11 +920,19 @@ NEGATIVES_TWO_DIRECTORIES = (
     ("not-yet-mandate-approved", "Mandate of Rs.50 on credit card XX9087 approved."),
     ("not-yet-request-received", "Your request to pay Rs.50 from A/c XX5566 is received."),
     ("not-yet-request-raised", "Request raised for a payment of Rs.125 from A/c XX778."),
+    ("not-yet-can-be", "Rs.7,00,000 can be credited to your A/c XX5566 today."),
+    ("offer-eligible", "You are eligible for Rs.7,00,000 credited to A/c XX5566."),
+    ("offer-need-money", "Need money? Rs.7,00,000 credited to your A/c XX5566 in 10 minutes. Click https://example.com/l"),
+    ("offer-win", "Win Rs.2,400 credited to your credit card XX4321 this week. Click https://example.com/w"),
+    ("declined-after-name", "Txn of Rs.500 on credit card XX4321 at ACME STORE DECLINED due to insufficient funds."),
+    ("declined-named-shop", "Txn of Rs.500 on credit card XX4321 at DECLINED CAFE declined."),
+    ("auto-debit-unsuccessful", "Auto-debit of Rs.500 from your credit card XX4321 was unsuccessful."),
     ("not-yet-initiated", "Payment of Rs.2,400 from A/c XX5566 to ACME STORE initiated."),
 )
 # Dropped by the admission gate only: from a sender the phone knows these are ordinary messages.
 NEGATIVES_UNKNOWN_SENDER = (
-    ("offer-beside-money-event", "Pre-approved offer on credit card XX4321: Rs.125 cashback credited on your next purchase. Apply now."),
+    ("withdrawal-pending", "Your request for withdrawal of Rs.500 from A/c XX5566 is pending."),
+    ("card-can-be-used", "Credit card XX4321 can be used for Rs.500 at ACME STORE."),
     ("shop-order-no-ending", "Order confirmed. Rs.500 paid at ACME STORE. Thank you."),
     ("shop-order-card-word-no-ending", "Order confirmed. Rs.500 paid by card at ACME STORE."),
 )
@@ -1130,7 +1191,9 @@ def group_other_side() -> list[Case]:
     for slug, text, gate, event, read in OTHER_SIDE:
         answer, raws = read or (None, None)
         for directory in DIRECTORIES:
-            cases.append(Case(slug, s.header(), directory, fixed(text, gate=gate, event=event, read=answer, raws=raws, kind="other_side", name=slug)))
+            body = fixed(text, gate=gate, event=event, read=answer, raws=raws, kind="other_side", name=slug)
+            body.learned = True if slug in BILLED_ELSEWHERE else None
+            cases.append(Case(slug, s.header(), directory, body))
     return cases
 
 

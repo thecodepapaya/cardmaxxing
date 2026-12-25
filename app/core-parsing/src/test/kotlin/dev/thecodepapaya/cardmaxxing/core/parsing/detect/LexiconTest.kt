@@ -203,6 +203,45 @@ class LexiconTest {
     }
 
     @Test
+    fun `payments told without a plain verb`() {
+        fun completed(text: String) = Lexicon.verbs(Lexicon.fold(text)).filter { it.completed }.map { it.direction }
+        for (text in listOf(
+            "Your Credit Card XX4321 has been used for Rs.500 at ACME STORE", "Card ending 4321 was used at ACME STORE for Rs.500",
+            "Your card XX4321 was swiped for Rs.500 at ACME STORE", "Thank you for using your Tidewater Bank Credit Card ending 4321 for Rs.500", "Thanks for using Debit Card XX9087 for Rs.500",
+            "Cash withdrawal of Rs.500 from A/c XX5566 at ATM", "ATM WDL of Rs.500 from A/c XX5566",
+            "Auto-debit of Rs.500 from your Credit Card XX4321 was successful", "Debit of Rs.500 from A/c XX5566 has been processed",
+        )) {
+            assertEquals(listOf(Direction.OUT), completed(text), text)
+            assertTrue(Lexicon.hasCompletedVerb(Lexicon.fold(text)), text)
+        }
+        for (text in listOf(
+            "Credit Card XX4321 can be used for Rs.500 at ACME STORE", "Your coupon has been used for Rs.500", "Credit Card XX4321 not used for Rs.500",
+            "Thank you for using Credit Card XX4321.", "Thank you for using our app. Rs.500", "Your request for withdrawal of Rs.500 from A/c XX5566",
+            "Free limit for withdrawal of Rs.500 a day on A/c XX5566", "Auto-debit of Rs.500 from your Credit Card XX4321", "Auto-debit of Rs.500 was unsuccessful",
+        )) {
+            assertEquals(emptyList<Direction>(), completed(text), text)
+            assertFalse(Lexicon.hasCompletedVerb(Lexicon.fold(text)), text)
+        }
+    }
+
+    @Test
+    fun `an offer states no payment, and a payment is no offer for what follows it`() {
+        for (text in listOf(
+            "Get a loan of Rs.5,00,000 credited to your A/c XX1234 instantly", "Dear Customer, get Rs.5,00,000 credited to A/c XX1234",
+            "Avail Rs.5,00,000 credited to A/c XX1234", "Win Rs.500 credited to your card XX4321", "You are eligible for Rs.500 credited to A/c XX1234",
+            "Pre-approved: Rs.5,00,000 credited to A/c XX1234", "Up to Rs.5,00,000 credited to A/c XX1234", "Rs.5,00,000 credited to your A/c XX1234 instantly",
+            "Rs.5,00,000 credited to your A/c XX1234 in 10 minutes", "Rs.5,00,000 loan credited to your A/c XX1234 on approval", "Spend Rs.500 on Credit Card XX4321 to get Rs.50 credited to it",
+        )) assertTrue(Lexicon.isOffer(Lexicon.fold(text)), text)
+        for (text in listOf(
+            "Rs.500 credited to your A/c XX1234", "Rs.500 credited to your A/c XX1234 instantly via IMPS", "Rs.500 has been instantly credited to your A/c XX1234",
+            "Rs.500 credited to A/c XX1234 on 05-11-26, get a loan instantly", "Rs.500 spent on Credit Card XX4321 at ACME STORE, avail EMI",
+            "Rs.500 credited to A/c XX1234. Avail Bal Rs.900", "Dear Customer, Rs.500 debited from A/c XX1234", "Rs.500 instantly debited from A/c XX1234",
+        )) assertFalse(Lexicon.isOffer(Lexicon.fold(text)), text)
+        assertEquals("rs.500 spent on card xx4321 at acme store", Lexicon.beforeOffer("rs.500 spent on card xx4321 at acme store, get up to 10% off"))
+        assertEquals("rs.500 spent on card xx4321, at acme store", Lexicon.beforeOffer("rs.500 spent on card xx4321, at acme store"))
+    }
+
+    @Test
     fun `nothing throws on arbitrary text, and every range is inside it`() {
         val r = Random(20261226)
         val alphabet = "aAxX*•. ₹$,0123456789/-rsinRSINcardending bal min due\u0130\uD83D\uDE00"
@@ -225,6 +264,8 @@ class LexiconTest {
             Lexicon.deliversOtp(t)
             Lexicon.hasPromotionalWording(t)
             Lexicon.mentionsMoney(t)
+            Lexicon.isOffer(t)
+            assertTrue(t.startsWith(Lexicon.beforeOffer(t)), "'$raw'")
         }
     }
 }

@@ -14,7 +14,7 @@ import java.time.Instant
 class LearnedSenderRepository(private val db: AppDatabase) : LearnedSenders {
     private val dao = db.learnedSenderDao()
 
-    /** Those in force: a sender whose cards the user has all hidden is not one of them ([LearnedSenderDao.keys]). */
+    /** Every one ever learned. The sender directory leaves out those the user refused by hiding their cards (8.5). */
     override suspend fun keys(): Set<String> = dao.keys().toSet()
 
     override suspend fun learn(key: String, seenAt: Instant): Boolean = db.withWriteTransaction {

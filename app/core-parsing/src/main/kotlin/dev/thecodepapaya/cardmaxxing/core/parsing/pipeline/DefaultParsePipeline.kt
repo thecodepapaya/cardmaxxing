@@ -82,8 +82,9 @@ import kotlinx.coroutines.withContext
  *
  * Only [ScrubResult.scrubbedText] ever leaves the phone, and only through [TemplateBackend.requestTemplate], after
  * [UploadConsent] allowed it. Steps 1 to 6 send nothing. A learned sender is treated like any other from step 2 on,
- * except that before step 7 a message no step could read is dropped when the sender's reports count on no card
- * ([InstrumentResolver.reportsNoCard]); nothing of its that fails the body test gets that far.
+ * except that before step 7 a message no step could read is dropped when the sender's word counts on no card, also when
+ * nothing was ever read of it ([InstrumentResolver.reportsNoCard]); nothing of its that fails the body test gets that far.
+ * A sender whose card the user hid is refused in step 1 ([LearnedSenders.isRefused]).
  *
  * Step 1 is the same for a new message, a re-parse and a retry. A stored message whose sender is now Rejected, or
  * Unknown and not admitted by the gate, is reported as Ignored and left untouched.
@@ -132,7 +133,7 @@ class DefaultParsePipeline(
 
     override suspend fun process(sms: IncomingSms, mode: ParseMode): ParseOutcome {
         // 1. Sender admission. Nothing is read from the store, and nothing written, for a sender that is not admitted.
-        val sender = when (val admission = admit(sms.senderHeader, sms.body)) {
+        val sender = when (val admission = admit(sms.senderHeader, sms.body, stored = null)) {
             is Admission.Refused -> return ParseOutcome.Ignored(admission.reason)
             is Admission.Admitted -> admission
         }
@@ -163,9 +164,7 @@ class DefaultParsePipeline(
                 return ParseOutcome.Ignored(IgnoreReason.SENDER_NOT_CONFIRMED)
             }
         }
-        val outcome = run(raw, sender, mode, stored = existing != null, openItem = if (existing != null) store.reviewItem(id) else null)
-        release(held, sender)
-        return outcome
+        return runWithHeld(raw, held, sender, mode, stored = existing != null, openItem = if (existing != null) store.reviewItem(id) else null)
     }
 
     /**
@@ -188,10 +187,32 @@ class DefaultParsePipeline(
         return store.fromSender(raw.senderKey).any { templateEngine.canonicalText(it.body) == text }
     }
 
+    /** Runs [raw], and the messages [held] until it confirmed their sender. */
+    private suspend fun runWithHeld(
+        raw: RawSms, held: List<RawSms>, sender: Admission.Admitted, mode: ParseMode, stored: Boolean, openItem: ReviewItem?,
+    ): ParseOutcome {
+        val outcome = run(raw, sender, mode, stored, openItem)
+        release(held, sender)
+        // Read alone, [raw] said nothing about whose sender this is and was not kept; a held one has shown since that it is
+        // a card's own. Then it is kept like any other of that card's messages.
+        if (held.isEmpty() || outcome !is ParseOutcome.Ignored || store.find(raw.id) != null || countsNowhere(sender, raw)) return outcome
+        return run(raw, sender, mode, stored = false, openItem = null)
+    }
+
     /** Messages held until their sender was confirmed, now read like an import's. One that fails stays PENDING for the batch. */
     private suspend fun release(held: List<RawSms>, sender: Admission.Admitted) {
-        for (raw in held) attempt { run(raw, sender, ParseMode.BACKFILL, stored = true, openItem = store.reviewItem(raw.id)) }
+        val unread = ArrayList<RawSms>()
+        for (raw in held) attempt {
+            val outcome = run(raw, sender, ParseMode.BACKFILL, stored = true, openItem = store.reviewItem(raw.id))
+            if (outcome is ParseOutcome.Ignored && store.find(raw.id) == null) unread += raw
+        }
+        // The same for one read before another of them showed whose sender it is.
+        for (raw in unread) attempt { if (!countsNowhere(sender, raw)) run(raw, sender, ParseMode.BACKFILL, stored = false, openItem = null) }
     }
+
+    /** True for a sender this phone learned whose word counts on no card (8.7, "Own reports"). */
+    private suspend fun countsNowhere(sender: Admission.Admitted, raw: RawSms): Boolean =
+        sender.learned && attempt { instrumentResolver.reportsNoCard(raw.senderKey) } == true
 
     /**
      * D54: re-runs stored messages in mode REPARSE. Retired templates are tried too and the backend is never called.
@@ -210,7 +231,7 @@ class DefaultParsePipeline(
             val raw = store.find(id) ?: continue
             val item = store.reviewItem(id)
             if (raw.status == ParseStatus.DISMISSED || raw.parsedBy == ParsedBy.MANUAL) continue
-            val sender = when (val admission = admit(raw.senderHeader, raw.body)) {
+            val sender = when (val admission = admit(raw.senderHeader, raw.body, stored = raw.status)) {
                 is Admission.Refused -> {
                     out += ParseOutcome.Ignored(admission.reason)
                     continue
@@ -252,14 +273,12 @@ class DefaultParsePipeline(
         // Read once: a "Not now" after this is seen by the save, which compares with the item this run started from.
         val item = store.reviewItem(id)
         if (mode == ParseMode.BACKFILL && RawSmsStore.declinedSince(item, readItem = null)) return null
-        val sender = when (val admission = admit(raw.senderHeader, raw.body)) {
+        val sender = when (val admission = admit(raw.senderHeader, raw.body, stored = raw.status)) {
             is Admission.Refused -> return ParseOutcome.Ignored(admission.reason)
             is Admission.Admitted -> admission
         }
         val held = if (sender.confirmed) emptyList() else confirm(raw) ?: return ParseOutcome.Ignored(IgnoreReason.SENDER_NOT_CONFIRMED)
-        val outcome = run(raw, sender, mode, stored = true, openItem = item)
-        release(held, sender)
-        return outcome
+        return runWithHeld(raw, held, sender, mode, stored = true, openItem = item)
     }
 
     // ---------------------------------------------------------------------------------------------- step 1
@@ -278,10 +297,10 @@ class DefaultParsePipeline(
 
     /**
      * Step 1 (8.5). The header alone decides for a Rejected sender and for one the catalog or a template names; [body] is
-     * read, in memory, for an Unknown one and for a LEARNED one. Nothing about a message that is refused is kept: not
+     * read, in memory, for an Unknown one and for a LEARNED one. [stored] is the message's status when it is a stored one. Nothing about a message that is refused is kept: not
      * stored, not logged, not counted.
      */
-    private fun admit(header: String, body: String): Admission {
+    private suspend fun admit(header: String, body: String, stored: ParseStatus?): Admission {
         // A header that does not normalise is a personal number or a short code; classify is not asked.
         val normalised = senderFilter.normalise(header) ?: return Admission.Refused(IgnoreReason.UNREGISTERED_SENDER)
         return when (val verdict = senderFilter.classify(header)) {
@@ -295,6 +314,10 @@ class DefaultParsePipeline(
                 }
             }
             is SenderVerdict.Unknown -> {
+                // The user hid its card: nothing new of its is read, and nobody is asked about what waits in review. The
+                // messages behind the hidden card stay readable, for a rebuild.
+                val refusable = stored == null || stored == ParseStatus.IN_REVIEW
+                if (refusable && learnedSenders?.isRefused(verdict.key) == true) return Admission.Refused(IgnoreReason.UNREGISTERED_SENDER)
                 val gate = admissionGate
                 if (gate == null || learnedSenders == null || !gate.admits(templateEngine.canonicalText(body))) {
                     Admission.Refused(IgnoreReason.UNREGISTERED_SENDER)
@@ -343,14 +366,19 @@ class DefaultParsePipeline(
                 is GuardVerdict.Rejected, null -> llmRejected = true
             }
         }
-        // A sender this phone learned that only ever wrote about cards other senders report (a shop, a bill-payment app):
-        // what cannot be read of its messages is nobody's to ask about. It is not kept, not queued and never offered (8.5).
-        if (sender.learned && attempt { instrumentResolver.reportsNoCard(raw.senderKey) } == true) {
+        val open = openItem?.takeIf { it.resolvedAt == null }
+        // A sender this phone learned whose word counts on no card (a shop, a bill-payment app, or one nothing was ever read
+        // of): what cannot be read of its messages is nobody's to ask about. It is not kept, not queued and never offered (8.5).
+        if (countsNowhere(sender, raw)) {
+            // Nothing was ever read of this sender, and the phone's model has yet to try: it may be a bank only the model
+            // can read. The message waits unread and unasked, no longer than a held one does (HeldMessages).
+            if (open == null && model.missed && store.fromSender(raw.senderKey).none { it.status == ParseStatus.PARSED }) {
+                return ParseOutcome.Ignored(IgnoreReason.SENDER_NOT_CONFIRMED)
+            }
             store.discard(raw.id)
             return ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT)
         }
         val fallbackReason = if (llmRejected) ReviewReason.LLM_GUARD_REJECTED else ReviewReason.BACKEND_UNAVAILABLE
-        val open = openItem?.takeIf { it.resolvedAt == null }
 
         // 8 (REPARSE): never calls the backend; the message keeps its place in the queue.
         if (mode == ParseMode.REPARSE) {
@@ -564,9 +592,10 @@ class DefaultParsePipeline(
          * Bump when the behaviour of this pipeline or the template engine changes (ParserVersion.pipeline).
          * 2: the structural extractor and the negative rules (P34, P35). 3: payments told from the other party's side,
          * footers beside a payment, a bare "card" (P41). 4: greetings, dispute lines and run-together sentences (P41).
+         * 5: names are not the message's own words, payments told without a plain verb, offers, amounts due (P41).
          * Parsed messages are not re-parsed for that alone; what waits in review is offered to the new version once (SmsBacklogProcessor).
          */
-        const val PIPELINE_VERSION: Int = 4
+        const val PIPELINE_VERSION: Int = 5
 
         /** Runs in which the phone's model was there but gave no answer, after which the message is offered for sending. */
         const val MAX_NO_ANSWERS: Int = 3

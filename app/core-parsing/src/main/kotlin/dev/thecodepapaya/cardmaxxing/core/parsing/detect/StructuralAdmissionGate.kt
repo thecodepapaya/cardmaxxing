@@ -22,16 +22,19 @@ import dev.thecodepapaya.cardmaxxing.core.ports.AdmissionGate
  * statement, a due date or a labelled balance, with a figure or a date and the masked tail, or "credit card" where a
  * bill names no number. A learned sender may be a shop, so every one of its messages is tested.
  *
+ * The words of a party's name are not the message's own and decide nothing ([OwnWording]). An offer that names a sum as if
+ * it had been paid states no payment ([Lexicon.isOffer]).
+ *
  * The text is tested in memory and nothing about it is kept; the caller drops a message that fails. Pure.
  */
 class StructuralAdmissionGate : AdmissionGate {
     override fun admits(canonicalText: String): Boolean {
-        val t = Lexicon.fold(canonicalText)
+        val t = OwnWording.of(canonicalText)
         return isTransaction(t)
     }
 
     override fun admitsFromLearned(canonicalText: String): Boolean {
-        val t = Lexicon.fold(canonicalText)
+        val t = OwnWording.of(canonicalText)
         return isTransaction(t) || isBill(t)
     }
 
@@ -42,6 +45,8 @@ class StructuralAdmissionGate : AdmissionGate {
         if (!Lexicon.hasCompletedVerb(t)) return false
         if (!hasBankTail(t)) return false
         if (Lexicon.deliversOtp(t) || isOffer(t, money)) return false
+        // "Get a loan of Rs 5,00,000 credited to your A/c XX1234 instantly": the verb states no payment that happened.
+        if (Lexicon.sentences(t).map { t.substring(it) }.filter { Lexicon.hasCompletedVerb(it) }.let { all -> all.isNotEmpty() && all.all(::statesOffer) }) return false
         if (NegativeRules.check(t) != NegativeRules.Verdict.NONE) return false
         return Lexicon.sentences(t).none { s ->
             // "Recharge of Rs 125 done. Payment received using credit card XX4321." has its figure in the other sentence.
@@ -59,9 +64,11 @@ class StructuralAdmissionGate : AdmissionGate {
             val text = t.substring(s)
             val verbs = Lexicon.verbs(text).filter { it.completed }
             verbs.isNotEmpty() && verbs.all { it.direction == Lexicon.Direction.OUT } && money.any { it.range.first in s } &&
-                Lexicon.maskedTails(t).any { it.range.first in s } && !Lexicon.hasPromotionalWording(text)
+                Lexicon.maskedTails(t).any { it.range.first in s } && !Lexicon.hasPromotionalWording(Lexicon.paymentPart(text))
         }
     }
+
+    private fun statesOffer(sentence: String): Boolean = Lexicon.mentionsMoney(sentence) && Lexicon.isOffer(sentence)
 
     private fun isBill(t: String): Boolean {
         if (t.isBlank()) return false
@@ -81,7 +88,7 @@ class StructuralAdmissionGate : AdmissionGate {
     private fun hasBankTail(t: String): Boolean = Lexicon.maskedTails(t).any { !PaymentSide.isOfHolding(t, it) }
 
     private companion object {
-        val DUE = Regex("""\b(?:due on|due by|pay by|due date)\b""")
+        val DUE = Regex("""\b${Lexicon.DUE_CUE}\b""")
         val CREDIT_CARD = Regex("""\bcredit ?cards?\b""")
     }
 }

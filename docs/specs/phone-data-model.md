@@ -1390,8 +1390,14 @@ fun interface AdmissionGate {
 
 /** Remembers senders two admitted messages have confirmed (table learned_senders). Phone-only; never synced or sent. */
 interface LearnedSenders {
-    /** The senders the phone reads. One whose every card the user has hidden is not among them (8.5). */
+    /** The senders the phone reads. One that is refused ([isRefused]) is not among them. */
     suspend fun keys(): Set<String>
+
+    /**
+     * True for a sender whose card the user has hidden (8.5, "Refused senders"): nothing new it sends is read or kept, for
+     * as long as the card is hidden.
+     */
+    suspend fun isRefused(key: String): Boolean = false
 
     /** Adds [key] or counts one more message for it. Returns true when the key is new. */
     suspend fun learn(key: String, seenAt: Instant): Boolean
@@ -1639,7 +1645,10 @@ interface InstrumentResolver {
     /** The parse that [resolve] gave [instrument] for was refused at the save: a card created for it alone goes again. */
     suspend fun onRefused(instrument: Instrument) = Unit
 
-    /** True when messages of [senderKey] reached cards and count on none of them (8.7, "Own reports"). */
+    /**
+     * True when nothing [senderKey] wrote counts on a card here (8.7, "Own reports"): it is not the bank of any of them, as
+     * far as the phone can tell. True for a sender with no event, unless a card is known by it.
+     */
     suspend fun reportsNoCard(senderKey: String): Boolean = false
 }
 
@@ -1697,8 +1706,9 @@ sealed interface ParseOutcome {
  * 5. StructuralExtractor, then ExtractionGuard -> Parsed(STRUCTURAL). Null or rejected: go on.
  * 6. OnDeviceLlm when AVAILABLE, then ExtractionGuard -> Parsed(ON_DEVICE_LLM). A model that has not tried the message
  *    yet -> Queued(WAITING_FOR_PHONE_MODEL), and step 7 is not reached.
- *    From here on, a message of a LEARNED sender whose reports count on no card (InstrumentResolver.reportsNoCard) is
- *    deleted again -> Ignored(NOT_AN_EVENT): it is not queued and never offered for sending.
+ *    From here on, a message of a LEARNED sender whose word counts on no card (InstrumentResolver.reportsNoCard) is
+ *    deleted again -> Ignored(NOT_AN_EVENT): it is not queued and never offered for sending. One of a sender nothing was
+ *    ever read of, which the model has yet to try, waits PENDING -> Ignored(SENDER_NOT_CONFIRMED) (8.5, "Third parties").
  * 7. Not in REPARSE mode: Scrubber, UploadConsent, TemplateBackend.requestTemplate, then TemplateEngine.test on the
  *    original -> Parsed(BACKEND_TEMPLATE), and the template is stored as returned, normally status candidate (D55).
  *    A failed test -> Queued(TEMPLATE_TEST_FAILED).
@@ -1846,7 +1856,7 @@ fun instrumentKindOf(fundingSource: FundingSource, fields: ParsedFields): Instru
 
 `ParsePipeline` follows D19 and the diagram in system-design.md:
 
-1. **Sender admission** (8.5). A personal number or a promotional message: ignored, nothing stored, body never read. A sender in the phone's directory goes on. A learned sender's message goes on only if it passes the body test for learned senders. A business header in no directory goes on only if its message passes the admission gate and another message of the sender did too; the first to pass is stored (`PENDING`) and held. Anything else: ignored, nothing stored.
+1. **Sender admission** (8.5). A personal number or a promotional message: ignored, nothing stored, body never read. A sender in the phone's directory goes on. A learned sender's message goes on only if it passes the body test for learned senders. A business header in no directory goes on only if its message passes the admission gate and another message of the sender did too; the first to pass is stored (`PENDING`) and held. A new message of a sender the user refused by hiding its card, and anything else: ignored, nothing stored.
 2. **Templates.** `TemplateEngine.match`, mode `NEW` for `ON_ARRIVAL` and `BACKFILL`, `REPARSE` for `REPARSE`.
 3. **Likely event?** `EventDetector`. Not an event (OTPs, offers, payments that failed or have not happened yet, 8.5): ignored, nothing stored.
 4. **Store** the `RawSms` (status `PENDING`).
@@ -1913,7 +1923,7 @@ After a parse: `InstrumentResolver` (null result queues with `INSTRUMENT_UNKNOWN
 
 When a template sync adds or changes templates (D54), the daily job calls `reparse` on every `RawSms` that is `PENDING` or `IN_REVIEW`, on messages parsed by a template that became `withdrawn`, and on messages with `parsedBy = STRUCTURAL` from a sender one of the added or changed templates names: a template, where one matches, replaces the structural parse. A re-parse of a `STRUCTURAL` message that matches no template keeps its parse and its events.
 
-The app's parser code version (`ParserVersion.pipeline`) goes up by one whenever the rules here change: 2 with the structural extractor and the negative rules, 3 with confirming, the side of a payment and footers (P41), 4 with greetings, dispute lines and run-together sentences (P41). `PARSED` messages are not re-parsed for that alone; those left in review are offered to the new rules once (above).
+The app's parser code version (`ParserVersion.pipeline`) goes up by one whenever the rules here change: 2 with the structural extractor and the negative rules, 3 with confirming, the side of a payment and footers (P41), 4 with greetings, dispute lines and run-together sentences (P41), 5 with names, offers, payments told without a plain verb and amounts due (P41). `PARSED` messages are not re-parsed for that alone; those left in review are offered to the new rules once (above).
 
 ### 8.2 BalanceTracker rules
 
@@ -1978,14 +1988,20 @@ Any other suffix letter, or none, is treated as a service or transactional heade
 **Admission gate** (`AdmissionGate`, for `Unknown` only). The canonical text is tested in memory, lower-cased. It passes when all of these hold:
 
 1. a money figure (a currency mark `rs`, `rs.`, `inr` or `₹` next to a number, either order);
-2. a completed-transaction verb: spent, debited, credited, withdrawn, paid, sent, received, deposited, refunded, reversed, charged, purchase, "txn of", "transaction of";
+2. a completed-transaction verb: spent, debited, credited, withdrawn, paid, sent, received, deposited, refunded, reversed, charged, purchase, "txn of", "transaction of"; or one of the forms without such a verb ("Payments without a plain verb", below);
 3. a masked instrument tail: digits that follow a mask (`x`, `X`, `*`, `•` or `.` repeated, as in `XX4401`, `*4401`, `A/c ...4401`) or the words "ending", "ending with" or "ending in", with a card or account word (card, cc, a/c, ac, acct, account) in the message; the digit run is digit-isolated and 3 to 18 digits long;
 4. none of the detector's OTP-delivery shapes and none of its promotional wording (for an unknown sender promotional wording always fails, even beside a strong money event);
 5. the negative rules below do not apply;
 6. the masked tail is a card's or a bank account's: not the number of a wallet, policy, loan, folio, trading or provident-fund account, membership, order and so on;
 7. it is not told from the other side of the payment (below).
 
-Offer wording does not fail a message in which another sentence, free of it, says that money left the masked card or account ("… debited from A/c XX1234. Click here to dispute"). What a footer says decides nothing: a phone number to call, a link, "SMS BLOCK 4321 to …" are in real alerts as often as in made-up ones. What holds a made-up alert back is that one message never opens a sender (below).
+Offer wording does not fail a message in which another sentence, free of it, says that money left the masked card or account ("… debited from A/c XX1234. Click here to dispute"), or that says so before the comma or dash the offer follows ("…, get up to 10% off next time"). What a footer says decides nothing: a phone number to call, a link, "SMS BLOCK 4321 to …" are in real alerts as often as in made-up ones. What holds a made-up alert back is that one message never opens a sender (below).
+
+**Names** (`OwnWording`, in the gate, the detector and the extractor). A shop may be called ACME POINTS, FEE BAZAAR, DECLINED CAFE or APPLY NOW STORE. The words that decide (points, fee, emi, interest, voucher, win, apply, statement; declined, failed, paid …) decide only in the message's own wording, so the other party's phrase is found first and such words in it are set aside. The phrase follows "at", "to" or "from", "towards" or "for", or the time in an alert written as a list; it counts as a name when it is written as one (capitals) and has another name word. An outcome word is part of a name only as its first word after "at" or "to" with a name word after it: "at ACME STORE DECLINED" is a payment that failed. In a message all in capitals, or all in small letters, only that first word can be a name's. A phrase that names a card or account, or says "your", is no name.
+
+**Payments without a plain verb** (`Lexicon`). Four forms state a payment too: the card or account "has been used" or "was used" or swiped for a figure (not "can be used", and only after a card or account word); "Thank you for using your … Card" with a figure; "withdrawal of" a figure (not a request, a limit, a fee or one that is pending); "(auto-)debit of" a figure, only with "was successful", "completed" or "processed".
+
+**Offers** (`Lexicon.isOffer`, in the gate, the detector and the extractor). "Get a loan of Rs 5,00,000 credited to your A/c XX1234 instantly" has a payment's verb and states no payment. A sentence is an offer when it opens by telling the reader to do something (get, avail, win, claim, convert, apply …), when it promises ("you are eligible", "pre-approved", "to get"), or when it says money came in with an offer's word (instantly, up to, in 10 minutes, on approval) and nothing shows that it happened: "has been", a date, a reference, UPI, NEFT or IMPS. Only the part up to the payment counts, so a line after it takes nothing from it. When every sentence with a completed verb is an offer, the message is no event for any sender.
 
 **The side of a payment** (`PaymentSide`, in the gate and in the structural extractor). A bank tells a payment from the card's or account's side: spent on, debited from, credited to. Whoever was paid tells it from the other side, and read as a bank's alert that books the money the wrong way round. In the sentence with the verb, the nearest cue before the card or account word says what it is: from, via, using, by, through, with → where the money came from; to, into → where it went; towards, for, against → what it was paid for. A comma, semicolon or colon ends what a cue is about, and in "credit card bill" or "a/c payment" the word names what was paid. The message is the other party's when:
 
@@ -1998,20 +2014,20 @@ A masked number or an account is a holding's only when the word that touches it 
 
 **Confirming a new sender** (P41, was: one message was enough). The first message of an unknown sender to pass is stored `PENDING` and held: no card, no event, no model, no upload, no prompt (`SENDER_NOT_CONFIRMED`). When a second message with another text passes, the key becomes a learned sender (`LearnedSenders.learn`) and both are read. The same text repeated confirms nothing. So one made-up or stray message never creates a card or a payment, and a bank shows up with its second payment. The first inbox import reads old messages the same way, so a bank with two payments in the inbox is there at once.
 
-**What is held is not kept (privacy rule).** A held message is deleted 45 days after it was received if its sender has not been confirmed (`HeldMessages`, after each finished import and in every charging batch). A repeat of a held text is not stored again, and the batches do not try held messages again: only another message of the sender can change anything. If the sender is confirmed later, the inbox is read once more (8.1) and brings back what is still in it.
+**What is held is not kept (privacy rule).** A held message is deleted 45 days after it was received if its sender has not been confirmed (`HeldMessages`, after each finished import and in every charging batch, also when the batch failed). A repeat of a held text is not stored again, and the batches do not try held messages again: only another message of the sender can change anything. If the sender is confirmed later, the inbox is read once more (8.1) and brings back what is still in it.
 
 **Learned senders** (`admitsFromLearned`). Being learned opens nothing by itself: every message is tested, and one that fails is not stored. It passes when it passes the gate, or when it is a bill or a balance: a statement, a due date or a labelled balance or limit, with the masked tail (a bill that names no number may say "credit card" instead), no money moved in any sentence, no holding named, no code and no offer. So nothing else a learned shop or payment app writes is kept, queued for review or offered for sending.
 
-**Third parties.** When a learned sender's reports count on none of the cards it wrote about (8.7), a message of its that no rule and no phone model could read is deleted again at once: nobody is asked about it, and it is never offered for sending.
+**Third parties.** When nothing a learned sender wrote counts on a card (8.7), a message of its that no rule and no phone model could read is deleted again at once: nobody is asked about it, and it is never offered for sending. A sender of which nothing was ever read counts on no card either, unless a card is known by it (found from it, or the user counts it). One exception, because such a sender may be a bank only the phone's model can read: while nothing of it was ever read and the model has yet to try, its message waits unread (`PENDING`), is in no queue and is offered to nobody, and it is deleted after the same 45 days as a held one.
 
-**Forgetting.** A learned sender whose events are all on hidden cards is not in the directory for as long as they are hidden: hiding the only card a shop produced stops the phone reading that shop's bills and balances. A payment it reports still goes to the hidden card, so the card does not come back. Showing the card again brings the sender back. Nothing is deleted.
+**Refused senders.** Hiding a card refuses the learned sender it came from. While the card is hidden nothing new that sender writes is read or kept, about this card or another, however many messages come: so its next alert cannot make a new card. A learned sender that wrote only about hidden cards is refused with it. One whose word still counts on a card that is shown is not (a bank with two cards here), and a sender of the catalog or a template never is. Nothing is stored for this and nothing leaves the phone: who is refused follows from what is hidden now (`OwnReports.refused`). **Undo: "Show again" on the card.** The sender is read again from then on, and the inbox is read once more for what it wrote meanwhile. What was stored before stays, readable for a rebuild; its messages waiting in review are asked about no more.
 
 A message that fails is dropped: not stored, not logged, not counted per sender. When a sender is learned the inbox is read once more for its earlier bills (8.1). Learned senders stay on the phone: they are never uploaded, and a sender key leaves the phone only with a scrubbed message the user agreed to send.
 
 **Negative rules** (in `EventDetector`, for every sender, and in the gate). A payment that failed or has not happened is not an event:
 
 - *Failed:* declined, failed, unsuccessful, not successful, not processed, could not be, couldn't be, unable to, was blocked, is blocked, cancelled, canceled, rejected, not completed, insufficient.
-- *Not yet:* "will be" or "to be" before debited, credited, charged, deducted, processed or auto-debited; "is scheduled", "scheduled for"; "mandate" with created, registered, set up or approved; "request" with received or raised; "initiated" without a completed verb.
+- *Not yet:* "will be", "to be" or "can", "may", "could", "would", "might", "should be" before debited, credited, charged, deducted, processed or auto-debited; "is scheduled", "scheduled for"; "mandate" with created, registered, set up or approved; "request" with received or raised; "initiated" without a completed verb.
 
 A marker counts only in the sentence that holds the money figure the verb refers to, and there only before a footer that runs on from it ("…, if not done by you", "in case", "not you"), so a footer ("Not you? Call us to block your card", "never share your OTP") changes nothing. Sentences end at `.`, `!` or `?` followed by a space or the end, or at a dot between a digit and a letter ("on 24-12-26.Not you?"); a dot inside a number or after `rs`, `inr`, `no`, `a/c`, `ac`, `acct`, `ref`, `txn`, `avl`, `bal` or a single letter does not end one. A failed-marker is overridden when the same message has a completed credit in the past tense (credited, refunded, reversed, not after "will be"): "Refund for your failed payment has been credited" is a refund. A not-yet message that states a due date and an amount may still be a `due_reminder` by the existing rule; it is never a spend, refund or payment received.
 
@@ -2020,11 +2036,13 @@ A message dropped by these rules is never stored, so they lean towards keeping: 
 **Limits, stated plainly.**
 
 - English only. The tests of 8.5 are wordings; one nobody thought of can still pass. What then limits the damage is 8.7: a sender that is not the card's bank adds nothing to a card whose bank is known.
-- Real alerts it still refuses: an amount with no currency mark ("debited by 500.0"), "Dr" and "Cr" for the verb, a number with no mask, "transferred" as the only verb, a credit in a message that also carries an offer. From a listed bank these go on to the templates and the model as before; from an unlisted one they are not kept.
+- Real alerts it still refuses: an amount with no currency mark ("debited by 500.0"), "Dr" and "Cr" for the verb, a number with no mask, "transferred" as the only verb, a payment told as a noun with another verb ("Payment of Rs 750 made at …", "You have made a payment of …", "Standing instruction … executed"), a credit in a message that also carries an offer. From a listed bank these go on to the templates and the model as before; from an unlisted one they are not kept.
 - A shop, a cab app or a subscription that words a card payment as a bank does ("Rs 640 paid using Credit Card XX4321") passes, and after its second message is learned. Its messages are stored and its events are on the card, but they do not count beside the bank's (8.7). Where the bank sends nothing at all, the shop's reports are all there is, and they count.
 - A made-up alert that comes twice, in two wordings, from a business header is read like a bank's. Nothing in its text tells it apart.
 - A bank that has sent one payment message so far is not shown yet, and no screen says that a message is waiting. A bank that sends less than one in 45 days is confirmed only by an import that finds two in the inbox.
-- There is no per-sender ignore list. Hiding the card does it.
+- An offer that uses none of the words above, or that gives a date or a reference, still reads as money received. As one message it creates nothing.
+- A shop whose name is one deciding word alone ("at DECLINED"), or stands in small letters among other small letters, is not known to be a name: such a payment is left unread.
+- Hiding a card refuses every new message of the sender it came from, also about a card the user does hold. "Show again" undoes it.
 
 ### 8.6 Structural extractor (P35)
 
@@ -2034,16 +2052,16 @@ It returns claims with their raw substrings (`LlmExtraction`); `ExtractionGuard`
 
 | Part | Rule |
 |---|---|
-| Type and direction | From the verb of the main clause (the sentence holding the transaction amount), never from rule order. Out: spent, debited, paid, sent, withdrawn, purchase, "txn of", "transaction of", charged → `spend`. In: credited, received, deposited → `payment_received`; refunded, reversed, refund, reversal → `refund`. "statement" with a total or amount due and no out or in verb → `statement_generated`. A due date with "due" and no out or in verb → `due_reminder`. A balance, limit or outstanding figure and no other amount → `balance_update`. A payment named only as a noun ("txn of", "transaction of", "purchase of") beside refunded or reversed is the payment being undone → `refund` ("Txn of Rs 500 on card XX4321 reversed"). Any other verbs of two directions in the main clause → null, except that a semicolon parts the two sides of one payment ("Acct XX123 debited for Rs 500; ACME STORE credited"): the part with the amount and the masked ending decides. A main clause told from the other side of the payment (8.5) → null. Fee, EMI, points and voucher words count only in the main clause: the detector's type for the whole message rules out a bill, not a payment with such a line after it. |
-| `amount` | Exactly one money figure tied to the verb, after balance, limit, outstanding, due and minimum figures are set aside by their labels (bal, balance, avl, available, limit, outstanding, total due, amount due, min, minimum). A figure in another sentence that only offers or promises something ("Convert into EMIs of Rs 750", "Rs 20 cashback will be credited") is a footer's and set aside: that sentence has no completed verb and an offer word, or says it has not happened yet. Two candidates left → null: two payments are never told apart by guessing. A currency other than INR beside it → null. |
-| Instrument | At most one masked tail (8.5, item 3). A card word before it → `card_last4`; an account word → `account_suffix`; the run converts by template-format.md 7.1 (a longer run gives its last 4 digits). Two different tails → null. A tail that is a wallet's, a policy's, a loan's and so on (8.5) → null. None → allowed only for `statement_generated` and `due_reminder`. |
+| Type and direction | From the verb of the main clause (the sentence holding the transaction amount), never from rule order. Out: spent, debited, paid, sent, withdrawn, purchase, "txn of", "transaction of", charged, and the forms without a plain verb of 8.5 → `spend`. In: credited, received, deposited → `payment_received`; refunded, reversed, refund, reversal → `refund`. "statement" or "stmt" with a total or amount due and no out or in verb → `statement_generated`. A due date with "due" and no out or in verb → `due_reminder`. A balance, limit or outstanding figure and no other amount → `balance_update`. A payment named only as a noun ("txn of", "transaction of", "purchase of") beside refunded or reversed is the payment being undone → `refund` ("Txn of Rs 500 on card XX4321 reversed"). Any other verbs of two directions in the main clause → null, except that a semicolon parts the two sides of one payment ("Acct XX123 debited for Rs 500; ACME STORE credited"): the part with the amount and the masked ending decides. A main clause told from the other side of the payment (8.5) → null. A main clause that is an offer (8.5) → null. Fee, EMI, points and voucher words count only in the main clause, outside a name (8.5), and "interest" that was credited is money received: the detector's type for the whole message rules out a bill, not a payment with such a line after it. |
+| `amount` | Exactly one money figure tied to the verb, after balance, limit, outstanding, due and minimum figures are set aside by their labels (bal, balance, avl, available, limit, outstanding, total due, amount due, min, minimum). A figure in another sentence that only offers or promises something ("Convert into EMIs of Rs 750", "Rs 20 cashback will be credited") is a footer's and set aside: that sentence is an offer (8.5), has an offer word and no completed verb, or says it has not happened yet. Two candidates left → null: two payments are never told apart by guessing. A currency other than INR beside it → null. |
+| Instrument | At most one masked tail (8.5, item 3). A card word before it → `card_last4`; an account word → `account_suffix`; the run converts by template-format.md 7.1 (a longer run gives its last 4 digits). Two different tails → null, except in a transfer between them that calls exactly one of them "your": that one is the user's, read with the verb that is about it ("Your a/c XX5566 is debited for Rs 500 and credited to a/c XX778" is a spend from 5566). When neither or both are called so → null: which end is the user's is never guessed. A tail that is a wallet's, a policy's, a loan's and so on (8.5) → null. None → allowed only for `statement_generated` and `due_reminder`. |
 | `funding_source` | "credit card" wording, or a limit, outstanding, statement or due figure → `credit_card`. An account word, "debit card", "savings", "current", or an available balance → `bank_account`. Both → null. Neither, with a bare card tail ("card XX4321") → `credit_card`, or `bank_account` when the main clause is a cash withdrawal at an ATM; the resolver files it under the same bank's card of the other kind when there is one (8.7, step 2). A bare card tail with nothing but a balance → null. |
 | `rail` | For spend, refund and payment received: "upi", a VPA or a UPI reference → `upi`; neft, imps or rtgs → `bank_transfer`; atm, "cash withdrawal" → `atm` (spend from a bank account only); a card tail → `card`; else `other`. Null for the other types. |
-| `merchant` | Spend and refund: the text after "at", "to", "towards" or "for" (payment received: after "from" or "by") up to the next of " on ", " ref", " upi", " avl", " bal", " not you", a sentence end, or the end; trimmed; left out when empty, over 120 code points or all digits. Optional. |
+| `merchant` | Spend and refund: the text after "at", "to", "towards" or "for" (payment received: after "from" or "by") up to an offer after the payment, or the next of " on ", " ref", " upi", " avl", " bal", " not you", a sentence end, or the end; trimmed; left out when empty, over 120 code points or all digits. Optional. |
 | `vpa`, `upi_ref`, `txn_ref` | A VPA by the 7.1 shape. A reference after "ref", "ref no", "rrn", "utr" or "txn id": `upi_ref` when the rail is `upi`, else `txn_ref`. Optional. |
 | `txn_date`, `txn_time` | The one date and time in the main clause, tried against the formats of template-format.md 7.2 and 7.3 in a fixed list (`dd-MM-yy`, `dd-MM-yyyy`, `dd/MM/yy`, `dd/MM/yyyy`, `dd-MMM-yy`, `dd-MMM-yyyy`, `dd MMM yyyy`, `dd MMM yy`, `ddMMMyy`, `ddMMMyyyy`, `yyyy-MM-dd`, `dd.MM.yy`, `dd.MM.yyyy`, `dd MMM`, `dd-MMM`; `HH:mm:ss`, `HH:mm`, `hh:mm a`, `hh:mm:ss a`). More than one candidate date → both left out. Optional. |
-| Balances | `available_balance`, `available_limit`, `total_outstanding` by their labels, each at most once; the card or account may stand between label and figure ("Available credit limit on Credit Card XX4321 is Rs 50,000"). None is read when the message names a holding ("Wallet bal Rs 200"). Optional; a `balance_update` needs one. |
-| Bills | `total_due`, `minimum_due` by their labels; `due_date` after "due on", "due by", "pay by" or "due date"; `statement_date` after "statement dated" or "statement date". `statement_generated` needs `total_due`; `due_reminder` needs `due_date`. |
+| Balances | `available_balance`, `available_limit`, `total_outstanding` by their labels, each at most once; the card or account and an "as on" date may stand between label and figure ("Avl Bal in A/c XX5566 as on 05-Nov-26 is Rs 2,400"). None is read when the message names a holding ("Wallet bal Rs 200"). Optional; a `balance_update` needs one. |
+| Bills | `total_due`, `minimum_due` by their labels. A figure with no label is `total_due` when its sentence gives the due date and says it is what is due on the credit card ("Rs 2,400 is due on … for your Credit Card XX4321", "payment of", "bill of"); not when it is due for something else (a subscription, a premium), when the card is what to pay it with, or beside a labelled total. `due_date` after "due", "payable" or "pay" with "on", "by" or "before", or after "due date" or "last date"; `statement_date` after "statement dated" or "statement date". `statement_generated` needs `total_due`; `due_reminder` needs `due_date`. |
 
 The result must also satisfy template-format.md sections 3 and 4 for its type (required fields, rail and funding rules), or it is null. The negative rules of 8.5 run first: a failed or not-yet message gives null. The extractor never guesses a value, never fills a field from another message, and uses no clock but `receivedAt` (for year inference, 7.2).
 
@@ -2069,7 +2087,7 @@ Identity is still (issuer key, kind, last digits), and an instrument's id never 
 2. where none has: the senders in the card's `countedSenders`; when that is empty, the sender the card was found from (`sender:<KEY>`);
 3. else, on a card added by hand, the sender of the earliest message about it.
 
-How many messages a sender sends, and whether they state a balance or a limit, changes nothing. So a total never moves from one sender to another because a message arrived, with one exception: the first message of a listed sender, which decides for good.
+A sender with no event counts nowhere, unless a card is known by it (rule 2). How many messages a sender sends, and whether they state a balance or a limit, changes nothing. So a total never moves from one sender to another because a message arrived, with one exception: the first message of a listed sender, which decides for good.
 
 **A second sender of the same bank** counts when the user says so: Card detail lists who reports on the card as soon as somebody is left out (ui-design.md, "Card detail"), with "Count" and "Stop counting". That sets `countedSenders` to the senders that count from then on; at least one stays. Where a listed sender reports there is nothing to choose.
 

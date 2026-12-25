@@ -121,7 +121,28 @@ class OwnReportsTest {
         )
         assertTrue(OwnReports.countsNowhere("LKSHOR", events, cards) { origins[it] })
         assertFalse(OwnReports.countsNowhere("TDWTRB", events, cards) { origins[it] })
-        assertFalse(OwnReports.countsNowhere("NOBODY", events, cards) { origins[it] }, "a sender with no card yet may be a bank")
+        assertTrue(OwnReports.countsNowhere("NOBODY", events, cards) { origins[it] }, "no payment read and no card known by it: it speaks for no card")
+        assertFalse(OwnReports.countsNowhere("LKSHOR", emptyList(), cards) { origins[it] }, "a card is known by it")
+        assertFalse(OwnReports.countsNowhere("NOBODY", emptyList(), listOf(found.copy(countedSenders = listOf("NOBODY")))) { origins[it] }, "the user counts it")
+    }
+
+    @Test
+    fun `hiding a card refuses who it came from, not who still counts on a card that is shown`() {
+        fun refused(vararg cards: Instrument, events: List<Event>) = OwnReports.refused(events, cards.toList()) { origins[it] }
+        val bank = spend(CARD, day, rupees(1)).from("TDWTRB")
+        val shop = spend(CARD, day, rupees(1)).from("LKSHOR", 1)
+        val hidden = found.copy(archived = true)
+        assertEquals(emptySet<String>(), refused(found, events = listOf(bank, shop)))
+        assertEquals(setOf("TDWTRB", "LKSHOR"), refused(hidden, events = listOf(bank, shop)), "both wrote only about the hidden card")
+        assertEquals(setOf("TDWTRB"), refused(hidden, events = emptyList()), "known by it, with no message left")
+
+        // The bank's other card is still shown: its messages go on being read.
+        val second = instrument(CARD2).copy(issuerId = IssuerKeys.forSender("TDWTRB"))
+        val onSecond = spend(CARD2, day, rupees(1)).from("TDWTRB", 2)
+        assertEquals(setOf("LKSHOR"), refused(hidden, second, events = listOf(bank, shop, onSecond)))
+        // A shop that also wrote about a shown card, where it does not count: it made no hidden card, so it stays.
+        val shopOnSecond = spend(CARD2, day, rupees(1)).from("LKSHOR", 3)
+        assertEquals(emptySet<String>(), refused(hidden, second, events = listOf(bank, shop, onSecond, shopOnSecond)))
     }
 
     @Test

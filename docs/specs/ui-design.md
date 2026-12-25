@@ -705,7 +705,8 @@ first field. So the sheet has an answer with no cards to pick from and with no l
 more and closes the sheet, unless the bank was only now given; cards offered by a "Now listed" row come first, without
 asking the bank. "Not my card, hide it" is on the first step, whichever that is; later steps have "Back". The
 buttons stay "This is my card" and "Not my card, hide it"; hiding is for a card that is not the user's, never
-the way out for one that is not listed. The old footnote ("Can't find your card? Close this for now.") is gone.
+the way out for one that is not listed. Hiding also stops the phone reading the sender the card came from; "Show
+again" on the hidden card takes that back (phone-data-model.md 8.5, "Refused senders"). The old footnote ("Can't find your card? Close this for now.") is gone.
 
 **Card reveal** (`CardReveal`, P18). Adding a card and identifying one both end on it: the card face large, a check, its
 name, up to 5 of its benefits rising in one by one (then "And N more in Benefits"; with none, "We don't have benefits

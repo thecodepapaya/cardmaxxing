@@ -150,12 +150,38 @@ object PaymentSide {
             return received && !arrived &&
                 roles.all { (w, r) -> r == Role.SOURCE || (w.kind == InstrumentWordKind.ACCOUNT && r == Role.BENEFIT) }
         }
-        return verbs.all { it.direction == Direction.OUT && s.substring(it.range) in PAYER_VERBS } &&
+        return verbs.all { it.direction == Direction.OUT && PAYER_VERBS.matches(s.substring(it.range)) } &&
             roles.all { it.second == Role.DESTINATION || it.second == Role.BENEFIT }
     }
 
-    /** "to" after one of these is where the money went; "charged to" and "debited to" name the card that paid. */
-    private val PAYER_VERBS = setOf("paid", "sent")
+    /**
+     * True when the card or account [tail] is named as what to pay with ("pay using Credit Card XX4321", "from your a/c"): a
+     * bill in the same message is somebody else's.
+     */
+    fun isPaidFrom(t: String, tail: Lexicon.MaskedTail): Boolean {
+        val word = Lexicon.instrumentWords(t).lastOrNull { it.range.last < tail.digits.first } ?: return false
+        val sentence = Lexicon.sentenceAt(Lexicon.sentences(t), word.range.first) ?: return false
+        return role(t, sentence, word) == Role.SOURCE
+    }
+
+    /** How the card or account of [tail] stands to the money: out of it, into it, or what the sentence is about. */
+    enum class Flow { FROM, TO, ABOUT, OTHER }
+
+    fun flowOf(t: String, sentence: IntRange, tail: Lexicon.MaskedTail): Flow {
+        val word = Lexicon.instrumentWords(t).lastOrNull { it.range.last < tail.digits.first && it.range.first in sentence } ?: return Flow.OTHER
+        return when (role(t, sentence, word)) {
+            Role.SOURCE -> Flow.FROM
+            Role.DESTINATION -> Flow.TO
+            Role.SUBJECT -> Flow.ABOUT
+            else -> Flow.OTHER
+        }
+    }
+
+    /**
+     * "to" after one of these is where the money went; "charged to" and "debited to" name the card that paid. A withdrawal to
+     * an account left something that is not the account (a fund, a wallet).
+     */
+    private val PAYER_VERBS = Regex("""paid|sent|(?:withdrawal|wdl) of ?""")
     private val TOWARDS = Regex("""\btowards?\b""")
 
     /**

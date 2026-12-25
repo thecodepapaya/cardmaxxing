@@ -369,6 +369,78 @@ class AnyBankWiringTest {
     }
 
     @Test
+    fun `old held messages are deleted also when the batch before it throws, and what it threw is not swallowed`() = runBlocking {
+        arrive(spend)
+        var now = T0.plus(HeldMessages.KEPT_FOR).plusSeconds(1)
+        val clock = object : java.time.Clock() {
+            override fun getZone() = java.time.ZoneOffset.UTC
+            override fun withZone(zone: java.time.ZoneId?) = this
+            override fun instant(): Instant = now
+        }
+        val held = HeldMessages(sms.queries, sms.senders.filter, sms.inFlight, data.rawSms::deleteUnread, clock)
+
+        val thrown = runCatching { held.expiringAfter { error("the batch broke") } }.exceptionOrNull()
+        assertEquals("the batch broke", thrown?.message)
+        assertTrue(data.rawSms.getAll().isEmpty())
+
+        // A batch that was stopped is over at once; the next one deletes.
+        now = T0
+        arrive(spend)
+        now = T0.plus(HeldMessages.KEPT_FOR).plusSeconds(1)
+        assertTrue(runCatching { held.expiringAfter { throw kotlinx.coroutines.CancellationException("stopped") } }.isFailure)
+        assertEquals(1, data.rawSms.getAll().size)
+        assertEquals("done", held.expiringAfter { "done" })
+        assertTrue(data.rawSms.getAll().isEmpty())
+    }
+
+    @Test
+    fun `what a third party wrote and only the phone's model could read is deleted after 45 days too`() = runBlocking {
+        data.learnedSenders.learn("ACMEST", T0)
+        sms.senders.refresh()
+        data.rawSms.insertIfAbsent(rawSms("shop", ParseStatus.PENDING).copy(senderHeader = shop, senderKey = "ACMEST", receivedAt = T0))
+        fun held(countsNowhere: Boolean) = HeldMessages(
+            sms.queries, sms.senders.filter, sms.inFlight, data.rawSms::deleteUnread,
+            java.time.Clock.fixed(T0.plus(HeldMessages.KEPT_FOR).plusSeconds(1), java.time.ZoneOffset.UTC), countsNowhere = { countsNowhere },
+        )
+        assertEquals("a card's own sender: work left over", 0, held(countsNowhere = false).expire())
+        assertEquals(1, held(countsNowhere = true).expire())
+        assertTrue(data.rawSms.getAll().isEmpty())
+    }
+
+    @Test
+    fun `hiding a card refuses the sender it came from, and showing it again takes the sender back`() = runBlocking {
+        arriveBoth()
+        val card = cards().single()
+        data.instruments.setArchived(card.id, true)
+        val before = data.rawSms.getAll().map { it.id }.toSet()
+
+        // Another ending, twice: no new card. The hidden one's own ending: nothing new on it either.
+        val other = secondSpend.replace("XX4321", "XX8765")
+        for ((n, body) in listOf(other, other.replace("ACME STORE", "BLUE KETTLE CAFE"), spend.replace("640.50", "75.00"), reminder).withIndex()) {
+            assertEquals(body, ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), arrive(body, at = at(100L + n)))
+        }
+        assertEquals(listOf(card.id), cards().map { it.id })
+        assertEquals(before, data.rawSms.getAll().map { it.id }.toSet())
+        assertTrue(data.reviewQueue.open().isEmpty() && uploads.isEmpty())
+
+        data.instruments.setArchived(card.id, false)
+        assertTrue(arrive(spend.replace("640.50", "85.00"), at = at(200)) is ParseOutcome.Parsed)
+        assertEquals(3, data.events.getAll().size)
+    }
+
+    @Test
+    fun `a learned sender with nothing readable is not queued, not offered and not kept`() = runBlocking {
+        arriveBoth()
+        data.learnedSenders.learn("ACMEST", T0)
+        sms.senders.refresh()
+        val before = data.rawSms.getAll()
+        val unreadable = "Late payment fee of Rs 99.00 charged on Credit Card XX4321."
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT), arrive(unreadable, shop, at(90)))
+        assertEquals(before, data.rawSms.getAll())
+        assertTrue(data.reviewQueue.open().isEmpty() && uploads.isEmpty())
+    }
+
+    @Test
     fun `the daily batch leaves a held message alone and deletes an old one`() = runBlocking {
         arrive(spend, at = Instant.now().minusSeconds(3_600))
         arrive(spend.replace("4321", "8765"), "AD-MRDNBK-S", Instant.now().minus(java.time.Duration.ofDays(46)))
@@ -454,7 +526,7 @@ class AnyBankWiringTest {
         assertEquals("one message does not make a bank of its sender", setOf("TDWTRB"), cursor.keys)
         assertEquals("the second read starts at the bank's first row", listOf(0L, 4L, 7L, 1L, 5L, 7L), inbox.calls.map { it.first })
         assertEquals(
-            listOf("LKSHOR" to ParseStatus.PENDING, "TDWTRB" to ParseStatus.IN_REVIEW, "TDWTRB" to ParseStatus.PARSED, "TDWTRB" to ParseStatus.PARSED),
+            listOf("LKSHOR" to ParseStatus.PENDING, "TDWTRB" to ParseStatus.PARSED, "TDWTRB" to ParseStatus.PARSED, "TDWTRB" to ParseStatus.PARSED),
             data.rawSms.getAll().map { it.senderKey to it.status }.sortedBy { it.first },
         )
         assertEquals(7, cursor.saved.read)

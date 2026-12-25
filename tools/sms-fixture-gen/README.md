@@ -1,6 +1,6 @@
 # sms-fixture-gen
 
-Writes [docs/specs/fixtures/generic/](../../docs/specs/fixtures/generic/): about 660 synthetic bank messages with the outcome the phone must reach for each (header verdict, admission, detector, structural extraction). The format and the meaning of every expected value are in that directory's README; the rules are phone-data-model.md 8.5 and 8.6.
+Writes [docs/specs/fixtures/generic/](../../docs/specs/fixtures/generic/): about 990 synthetic bank messages with the outcome the phone must reach for each (header verdict, admission, detector, structural extraction). The format and the meaning of every expected value are in that directory's README; the rules are phone-data-model.md 8.5 and 8.6.
 
 ```sh
 python3 tools/sms-fixture-gen/gen.py                       # write the files

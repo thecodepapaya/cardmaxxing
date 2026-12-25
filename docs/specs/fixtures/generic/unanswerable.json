@@ -79,11 +79,11 @@
       }
     },
     {
-      "id": "unanswerable-005-two-directions",
+      "id": "unanswerable-005-two-endings-no-owner",
       "header": "AD-LKSHOR",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.125 debited from A/c XX5566 and credited to TEST USER.",
+      "body": "Rs.500 debited from a/c XX5566 and credited to a/c XX778. UPI Ref 600112345678",
       "expected": {
         "header": {
           "key": "LKSHOR",
@@ -97,11 +97,11 @@
       }
     },
     {
-      "id": "unanswerable-006-two-directions",
+      "id": "unanswerable-006-two-endings-no-owner",
       "header": "VM-ZZTEST-T",
       "directory": "learned",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.125 debited from A/c XX5566 and credited to TEST USER.",
+      "body": "Rs.500 debited from a/c XX5566 and credited to a/c XX778. UPI Ref 600112345678",
       "expected": {
         "header": {
           "key": "ZZTEST",
@@ -115,11 +115,11 @@
       }
     },
     {
-      "id": "unanswerable-007-credit-card-with-account-balance",
+      "id": "unanswerable-007-two-endings-both-yours",
       "header": "TDWTRB-X",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.50 spent on credit card XX4321 at ACME STORE. Avl bal Rs.98,765.43.",
+      "body": "Your a/c XX5566 is debited for Rs.500 and your a/c XX778 is credited.",
       "expected": {
         "header": {
           "key": "TDWTRB",
@@ -133,11 +133,11 @@
       }
     },
     {
-      "id": "unanswerable-008-credit-card-with-account-balance",
+      "id": "unanswerable-008-two-endings-both-yours",
       "header": "AD-TDW-TRB-S",
       "directory": "template",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.50 spent on credit card XX4321 at ACME STORE. Avl bal Rs.98,765.43.",
+      "body": "Your a/c XX5566 is debited for Rs.500 and your a/c XX778 is credited.",
       "expected": {
         "header": {
           "key": "TDWTRB",
@@ -151,29 +151,29 @@
       }
     },
     {
-      "id": "unanswerable-009-foreign-currency",
+      "id": "unanswerable-009-two-directions",
       "header": "BX-MRDNBK-X",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "USD 50 spent on credit card XX4321 at ACME STORE.",
+      "body": "Rs.125 debited from A/c XX5566 and credited to TEST USER.",
       "expected": {
         "header": {
           "key": "MRDNBK",
           "category": "X"
         },
         "verdict": "unknown",
-        "admitted": false,
-        "likely_event": false,
-        "stored": false,
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
         "structural": null
       }
     },
     {
-      "id": "unanswerable-010-foreign-currency",
+      "id": "unanswerable-010-two-directions",
       "header": "TM-NWBANK-S",
       "directory": "listed",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "USD 50 spent on credit card XX4321 at ACME STORE.",
+      "body": "Rs.125 debited from A/c XX5566 and credited to TEST USER.",
       "expected": {
         "header": {
           "key": "NWBANK",
@@ -187,11 +187,11 @@
       }
     },
     {
-      "id": "unanswerable-011-foreign-currency-inr-limit",
+      "id": "unanswerable-011-credit-card-with-account-balance",
       "header": "vm-lkshor",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "USD 50 spent on credit card XX4321 at ACME STORE. Avl limit Rs.98,765.43.",
+      "body": "Rs.50 spent on credit card XX4321 at ACME STORE. Avl bal Rs.98,765.43.",
       "expected": {
         "header": {
           "key": "LKSHOR",
@@ -205,11 +205,11 @@
       }
     },
     {
-      "id": "unanswerable-012-foreign-currency-inr-limit",
+      "id": "unanswerable-012-credit-card-with-account-balance",
       "header": "JD-ZZTEST-T",
       "directory": "learned",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "USD 50 spent on credit card XX4321 at ACME STORE. Avl limit Rs.98,765.43.",
+      "body": "Rs.50 spent on credit card XX4321 at ACME STORE. Avl bal Rs.98,765.43.",
       "expected": {
         "header": {
           "key": "ZZTEST",
@@ -223,11 +223,11 @@
       }
     },
     {
-      "id": "unanswerable-013-no-tail-card",
+      "id": "unanswerable-013-foreign-currency",
       "header": "NWBANK-T",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on your credit card at ACME STORE.",
+      "body": "USD 50 spent on credit card XX4321 at ACME STORE.",
       "expected": {
         "header": {
           "key": "NWBANK",
@@ -241,11 +241,11 @@
       }
     },
     {
-      "id": "unanswerable-014-no-tail-card",
+      "id": "unanswerable-014-foreign-currency",
       "header": "BX-TDWTRB-X",
       "directory": "template",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on your credit card at ACME STORE.",
+      "body": "USD 50 spent on credit card XX4321 at ACME STORE.",
       "expected": {
         "header": {
           "key": "TDWTRB",
@@ -259,15 +259,51 @@
       }
     },
     {
-      "id": "unanswerable-015-no-tail-account",
+      "id": "unanswerable-015-foreign-currency-inr-limit",
       "header": "AD-TDW-TRB",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 credited to your A/c from TEST USER.",
+      "body": "USD 50 spent on credit card XX4321 at ACME STORE. Avl limit Rs.98,765.43.",
       "expected": {
         "header": {
           "key": "TDWTRB",
           "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-016-foreign-currency-inr-limit",
+      "header": "jd-mrdnbk-s",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "USD 50 spent on credit card XX4321 at ACME STORE. Avl limit Rs.98,765.43.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-017-no-tail-card",
+      "header": "vm-lkshor-x",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on your credit card at ACME STORE.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "X"
         },
         "verdict": "unknown",
         "admitted": false,
@@ -277,8 +313,44 @@
       }
     },
     {
-      "id": "unanswerable-016-no-tail-account",
-      "header": "jd-mrdnbk-s",
+      "id": "unanswerable-018-no-tail-card",
+      "header": "TM-ZZTEST",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on your credit card at ACME STORE.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-019-no-tail-account",
+      "header": "JD-TDW-TRB-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 credited to your A/c from TEST USER.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-020-no-tail-account",
+      "header": "BX-MRDNBK-S",
       "directory": "learned",
       "received_at": "2026-11-05T09:06:00+05:30",
       "body": "Rs.500 credited to your A/c from TEST USER.",

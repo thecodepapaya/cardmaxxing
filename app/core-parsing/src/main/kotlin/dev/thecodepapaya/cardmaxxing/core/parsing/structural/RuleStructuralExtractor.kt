@@ -8,6 +8,7 @@ import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon.Direction
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon.InstrumentWordKind
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon.Label
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.NegativeRules
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.OwnWording
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.PaymentSide
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.Conversion
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.DateTimeFormats
@@ -64,7 +65,8 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
 
     /** One message being read. Ranges index both the folded and the canonical text ([Lexicon.fold] keeps length). */
     private class Reading(private val text: String, private val receivedAt: Instant) {
-        private val t = Lexicon.fold(text)
+        /** Folded, with the deciding words inside a party's name blanked ([OwnWording]). Values are cut from [text]. */
+        private val t = OwnWording.of(text)
         private val sentences = Lexicon.sentences(t)
         private val money = Lexicon.money(t)
         private val tails = Lexicon.maskedTails(t)
@@ -98,14 +100,17 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
             val free = money.indices.filter { it !in labelled }.filterNot { isFooterFigure(money[it]) }
             return when (free.size) {
                 0 -> if (hint != null && hint !in HANDLED || Lexicon.hasPromotionalWording(t)) null else bill()
-                1 -> transaction(money[free[0]])
+                1 -> money[free[0]].let { figure ->
+                    if (!isAmountDue(figure)) transaction(figure)
+                    else if (hint != null && hint !in HANDLED || Lexicon.hasPromotionalWording(t)) null else bill(figure)
+                }
                 else -> null
             }
         }
 
         /**
          * A figure of an offer or a promise beside the payment ("Rs 20 cashback will be credited", "Convert into EMIs of
-         * Rs 750"): its sentence states no completed movement of money, and says it is one or has not happened yet. The
+         * Rs 750"): its sentence says it is one or has not happened yet. The
          * message must have another free figure, or this one is what it is about.
          */
         private fun isFooterFigure(figure: Lexicon.Money): Boolean {
@@ -113,7 +118,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
             if (money.indices.none { it !in labelled && money[it].number.first !in range }) return false
             val s = t.substring(range)
             if (NegativeRules.check(s) == NegativeRules.Verdict.NOT_YET) return true
-            return OFFER_WORDS.containsMatchIn(s) && !Lexicon.hasCompletedVerb(s)
+            return Lexicon.isOffer(s) || (OFFER_WORDS.containsMatchIn(s) && !Lexicon.hasCompletedVerb(s))
         }
 
         // ------------------------------------------------------------------------------------- transactions
@@ -121,14 +126,15 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
         private fun transaction(amount: Lexicon.Money): LlmExtraction? {
             val main = Lexicon.sentenceAt(sentences, amount.number.first) ?: return null
             val sentence = t.substring(main)
-            if (DECLINED_WORDS.containsMatchIn(sentence) || Lexicon.hasPromotionalWording(sentence)) return null
+            if (isOfDeclinedType(sentence) || Lexicon.hasPromotionalWording(Lexicon.paymentPart(sentence)) || Lexicon.isOffer(sentence)) return null
             // A shop's or a payment app's side of the payment: the direction would be read the wrong way round.
             if (PaymentSide.isOtherParty(t, main)) return null
             // A bill figure or a due date beside a payment: two messages in one, not ours to split.
             if (labelled.values.any { it.label == Label.TOTAL_DUE || it.label == Label.MINIMUM_DUE }) return null
             if (dueDates.isNotEmpty()) return null
 
-            val verbs = clauseVerbs(main, amount.number.first)
+            val own = if (distinctTails() == 2) userSide(main) ?: return null else null
+            val verbs = own?.let { listOf(it.verb) } ?: clauseVerbs(main, amount.number.first)
             if (verbs.none { it.completed }) return null
             val directions = verbs.map { it.direction }.toSet()
             val type = when {
@@ -143,8 +149,8 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
                 else -> return null
             }
 
-            if (distinctTails() != 1) return null
-            val instrument = instrument() ?: return null
+            if (own == null && distinctTails() != 1) return null
+            val instrument = instrument(own?.tail) ?: return null
             val funding = funding(bareCard = if (ATM.containsMatchIn(sentence)) FundingSource.BANK_ACCOUNT else FundingSource.CREDIT_CARD, instrument) ?: return null
 
             val vpas = VPA.findAll(text.substring(main)).map { it.value }.toList()
@@ -199,11 +205,52 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
             return if (whole) here else Lexicon.verbs(t.substring(main))
         }
 
+        /** Fee, EMI and points messages; "interest" that came in is money received, not a charge. */
+        private fun isOfDeclinedType(sentence: String): Boolean {
+            val words = DECLINED_WORDS.findAll(sentence).map { it.value }.toSet()
+            if (words.isEmpty()) return false
+            val moved = Lexicon.verbs(sentence).filter { it.completed }
+            val interestPaid = words == setOf("interest") && moved.isNotEmpty() && moved.all { it.direction == Direction.IN } &&
+                !INTEREST_TERMS.containsMatchIn(sentence)
+            return !interestPaid
+        }
+
+        private class Side(val tail: Lexicon.MaskedTail, val verb: Lexicon.Verb)
+
+        /**
+         * A transfer that names both ends ("Your a/c XX5566 is debited for Rs 500 and credited to a/c XX778"): the end the
+         * message calls "your", with the verb that is about it, when the two agree on where the money went. Null when neither
+         * or both are called so, or when anything else is in the way: which one is the user's is never guessed.
+         */
+        private fun userSide(main: IntRange): Side? {
+            if (tails.any { it.range.first !in main }) return null
+            val yours = tails.filter { tail ->
+                val word = words.lastOrNull { it.range.last < tail.digits.first && it.range.first in main } ?: return null
+                val from = maxOf(main.first, tails.filter { it.range.last < word.range.first }.maxOfOrNull { it.range.last + 1 } ?: 0)
+                YOURS.containsMatchIn(t.substring(from, word.range.first))
+            }
+            val tail = yours.distinctBy { t.substring(it.digits) }.singleOrNull() ?: return null
+            val offset = main.first
+            val verbs = Lexicon.verbs(t.substring(main)).filter { it.completed }
+            fun direction(want: Direction, verb: Lexicon.Verb?) = verb?.takeIf { it.direction == want }?.let { Side(tail, it) }
+            val before = verbs.lastOrNull { it.range.last + offset < tail.range.first }
+            return when (PaymentSide.flowOf(t, main, tail)) {
+                PaymentSide.Flow.FROM -> direction(Direction.OUT, before)
+                PaymentSide.Flow.TO -> direction(Direction.IN, before)
+                PaymentSide.Flow.ABOUT -> {
+                    val after = verbs.firstOrNull { it.range.first + offset > tail.range.last } ?: return null
+                    val between = tail.range.last + 1..after.range.first + offset
+                    if (tails.any { it.range.first in between }) null else Side(tail, after).takeIf { after.direction != Direction.REFUND }
+                }
+                PaymentSide.Flow.OTHER -> null
+            }
+        }
+
         /** The other party: the one phrase after a cue word that is nothing else (8.6, `merchant`). */
         private fun merchant(main: IntRange, type: EventType): LlmField? {
             val cue = if (type == EventType.PAYMENT_RECEIVED) PAYER_CUE else PAYEE_CUE
             val stops = if (type == EventType.PAYMENT_RECEIVED) PAYER_STOPS else PAYEE_STOPS
-            val end = main.first + NegativeRules.beforeFooter(t.substring(main)).length
+            val end = main.first + Lexicon.beforeOffer(NegativeRules.beforeFooter(t.substring(main))).length
             val cues = cue.findAll(t, main.first).takeWhile { it.range.first < end }.toList()
             val found = ArrayList<IntRange>()
             for ((i, c) in cues.withIndex()) {
@@ -236,14 +283,32 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
 
         // ------------------------------------------------------------------------------------- bills, balances
 
-        private fun bill(): LlmExtraction? {
+        /**
+         * "Rs 500 is due on 14-Jan-27 for your Credit Card XX4321", "bill of Rs 500 is due by …": a figure with no label that the
+         * sentence itself says is what is due on the card. Not when it is due for something else ("subscription of Rs 500",
+         * "Rs 500 for your policy"), or when the card is what to pay it with.
+         */
+        private fun isAmountDue(figure: Lexicon.Money): Boolean {
+            val range = Lexicon.sentenceAt(sentences, figure.number.first) ?: return false
+            val sentence = t.substring(range)
+            if (Lexicon.hasCompletedVerb(sentence) || dueDates.none { it.range.first in range }) return false
+            if (PaymentSide.mentionsHolding(t) || tails.any { PaymentSide.isPaidFrom(t, it) }) return false
+            return WHAT_IS_DUE.containsMatchIn(t.substring(range.first, figure.range.first)) &&
+                !DUE_FOR_ELSE.containsMatchIn(t.substring(figure.range.last + 1, range.last + 1).substringBefore(TO_AVOID))
+        }
+
+        /** [due]: the figure with no label that [isAmountDue] found. */
+        private fun bill(due: Lexicon.Money? = null): LlmExtraction? {
             for (s in scope) {
-                val sentence = t.substring(s)
+                val sentence = t.substring(s).substringBefore(TO_AVOID)
                 if (DECLINED_WORDS.containsMatchIn(sentence)) return null
                 // A statement or a reminder has no out or in verb beside its figures.
                 if (money.any { it.range.first in s } && Lexicon.verbs(sentence).isNotEmpty()) return null
             }
-            val totalDue = figure { it.label == Label.TOTAL_DUE }
+            val labelledDue = figure { it.label == Label.TOTAL_DUE }
+            // Two totals: not ours to choose between.
+            if (due != null && labelled.values.any { it.label == Label.TOTAL_DUE }) return null
+            val totalDue = due?.number ?: labelledDue
             val dueDate = dueDates.distinctBy { it.date }.singleOrNull()
             val type = when {
                 STATEMENT.containsMatchIn(t) && totalDue != null -> EventType.STATEMENT_GENERATED
@@ -257,6 +322,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
             val isBill = type != EventType.BALANCE_UPDATE
             if (!isBill && instrument == null) return null
             val funding = funding(FundingSource.CREDIT_CARD.takeIf { isBill }, instrument) ?: return null
+            if (due != null && (instrument == null || funding != FundingSource.CREDIT_CARD)) return null
 
             val fields = ArrayList<LlmField>()
             if (instrument != null) fields += instrumentField(instrument) ?: return null
@@ -330,8 +396,8 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
         private fun distinctTails(): Int = tails.map { t.substring(it.digits) }.distinct().size
 
         /** The one masked ending and its kind, by the card or account word before it. Null when the kind is unclear. */
-        private fun instrument(): Instrument? {
-            val tail = tails.firstOrNull() ?: return null
+        private fun instrument(of: Lexicon.MaskedTail? = null): Instrument? {
+            val tail = of ?: tails.firstOrNull() ?: return null
             val before = words.lastOrNull { it.range.last < tail.digits.first }
             val kind = before?.kind ?: words.map { it.kind }.distinct().singleOrNull() ?: return null
             return Instrument(kind == InstrumentWordKind.CARD, tail.digits)
@@ -427,7 +493,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
 
         /** Fee, EMI, reward-point, voucher and terms messages are left to the model (8.6). */
         private val DECLINED_WORDS = Regex(
-            """\b(?:fees?|charges|penalty|surcharge|markup|emis?|instal?lments?|points?|miles|vouchers?|terms|interest|gst|charge)\b""",
+            """\b(?:fees?|charges|penalty|surcharge|markup|emis?|instal?lments?|points|[0-9] (?:reward )?point|reward point|miles|vouchers?|terms|interest|gst|charge)\b""",
         )
 
         /** What a line about something other than the payment is about (8.6, "Amount"). */
@@ -437,19 +503,39 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
         private val SAVINGS = Regex(
             """\bsavings?\b|\bcurrent\b(?! (?:bal|balance|outstanding|o/s|dues?|limit|lmt|statement|bill|month|cycle)\b)""",
         )
-        private val PAYMENT_NOUN = Regex("""(?:txn|transaction|purchase) of\b""")
+        private val PAYMENT_NOUN = Regex("""(?:txn|transaction|purchase|withdrawal|debit) of\b""")
         private val UPI = Regex("""\bupi\b""")
         private val TRANSFER = Regex("""\b(?:neft|imps|rtgs)\b""")
         private val ATM = Regex("""\batm\b|\bcash withdrawal\b""")
-        private val STATEMENT = Regex("""\bstatement\b""")
+        private val STATEMENT = Regex("""\b${Lexicon.STATEMENT_WORD}\b""")
         private val DUE = Regex("""\bdue\b""")
-        private val DUE_PHRASE = Regex("""\b(?:due on|due by|pay by|due date)(?: is| of)?:? """)
-        private val STATEMENT_DATE_PHRASE = Regex("""\bstatement dated?(?: is| of)?:? """)
-        private val BILL_PHRASE = Regex("""\b(?:due on|due by|pay by|due date|statement)\b""")
-        private val LABEL_GAP = Regex("""[ .:=\-]*(?:(?:is|of|as|now)[ .:=\-]+)?""")
+        private val DUE_PHRASE = Regex("""\b${Lexicon.DUE_CUE}(?: is| of)?:? """)
+        private val STATEMENT_DATE_PHRASE = Regex("""\b${Lexicon.STATEMENT_WORD} dated?(?: is| of)?:? """)
+        private val BILL_PHRASE = Regex("""\b(?:${Lexicon.DUE_CUE}|${Lexicon.STATEMENT_WORD})\b""")
+
+        /** "Interest-free", "at 12% interest": the terms of a loan, not interest that was paid. */
+        private val INTEREST_TERMS = Regex("""\binterest[- ](?:free|rate)|(?:%|\blow|\bno|\bzero) interest\b""")
+
+        /** "your", with only a bank's name between it and the account word. */
+        private val YOURS = Regex("""\byour (?:(?!(?:and|or|to|from|for|by|on|is|was|has)\b)[a-z&.'’\-]+ ){0,8}$""")
+
+        /** What may stand right before a figure that is due: nothing, or a word for the bill itself. */
+        private val WHAT_IS_DUE = Regex(
+            """(?:^|[:,!] ?|\b(?:payment|bill|dues|due|amount|amt|total|outstanding)(?: (?:amount|amt))?(?: (?:of|is|for))?[ :\-]*)$""",
+        )
+
+        /** "for", "to" or "at" something that is no card or account. */
+        private val DUE_FOR_ELSE = Regex(
+            """\b(?:for|to|towards|at) (?!(?:(?!(?:on|using|via|by|from|with|through|in|is)\b)[a-z&.'’\-]+ ){0,8}?(?:cards?|cc|a/c|ac|acct|account)\b)""",
+        )
+
+        /** "Pay now to avoid late fee": what would happen, not what the message is about. */
+        private const val TO_AVOID = " to avoid "
+        private const val AS_ON = """as (?:on|of|at) [0-9][0-9a-z:/.\-]*(?: [0-9a-z:]{2,8}){0,3}?"""
+        private val LABEL_GAP = Regex("""[ .:=\-]*(?:$AS_ON[ .:=\-]+)?(?:(?:is|of|as|now)[ .:=\-]+)?""")
 
         private val LABEL_OF = Regex(""" (?:on|in|of|for)(?: [a-z/&.\-]+){1,8} ?""")
-        private val LABEL_IS = Regex(""" (?:is|now)[ .:=\-]+| ?[:=\-] ?""")
+        private val LABEL_IS = Regex("""(?: $AS_ON)?(?: (?:is|now)[ .:=\-]+| ?[:=\-] ?)""")
 
         private val PAYEE_CUE = Regex("""(?<![a-z0-9])(?:at|to|towards|for) """)
         private val PAYER_CUE = Regex("""(?<![a-z0-9])(?:from|by) """)

@@ -101,12 +101,16 @@ class DerivedViewsRefresherTest {
     }
 
     @Test
-    fun `a sender that counts on no card is told apart from one with no card yet`() = runTest {
+    fun `a sender that counts on no card, or was never read, is nobody's bank unless a card is known by it`() = runTest {
         val creditCard = card("4821")
         val store = MemoryDerivedStore(listOf(creditCard), listOf(cardSpend("shop", creditCard), cardSpend("bank", creditCard)))
         store.arrivals = mapOf(RawSmsId("shop") to Arrival("ACMEST", T0), RawSmsId("bank") to Arrival(SENDER_KEY, T0.plusSeconds(120)))
         val r = refresher(store, listed = setOf(SENDER_KEY))
-        assertEquals(listOf(true, false, false), listOf("ACMEST", SENDER_KEY, "NEWBNK").map { r.reportsNoCard(it) })
+        assertEquals(listOf(true, false, true), listOf("ACMEST", SENDER_KEY, "NEWBNK").map { r.reportsNoCard(it) })
+
+        // A rebuild starts with no events: the card still says whose it is.
+        val found = MemoryDerivedStore(listOf(card("4821", issuer = "sender:NEWBNK").copy(countedSenders = listOf("NEWTWO"))), emptyList())
+        assertEquals(listOf(false, false, true), listOf("NEWBNK", "NEWTWO", "ACMEST").map { refresher(found, listed = emptySet()).reportsNoCard(it) })
     }
 
     @Test

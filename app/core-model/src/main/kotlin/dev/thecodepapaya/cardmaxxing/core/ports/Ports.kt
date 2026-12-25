@@ -117,8 +117,14 @@ fun interface AdmissionGate {
 
 /** Remembers senders two admitted messages have confirmed (table learned_senders). Phone-only; never synced or sent. */
 interface LearnedSenders {
-    /** The senders the phone reads. One whose every card the user has hidden is not among them (8.5). */
+    /** The senders the phone reads. One that is refused ([isRefused]) is not among them. */
     suspend fun keys(): Set<String>
+
+    /**
+     * True for a sender whose card the user has hidden (8.5, "Refused senders"): nothing new it sends is read or kept, for
+     * as long as the card is hidden.
+     */
+    suspend fun isRefused(key: String): Boolean = false
 
     /** Adds [key] or counts one more message for it. Returns true when the key is new. */
     suspend fun learn(key: String, seenAt: Instant): Boolean
@@ -367,8 +373,8 @@ interface InstrumentResolver {
     suspend fun onRefused(instrument: Instrument) = Unit
 
     /**
-     * True when every event of [senderKey] is on a card where only other senders' reports count (8.7, "Own reports"): it is
-     * not the bank of any card here. False for a sender with no event yet.
+     * True when nothing [senderKey] wrote counts on a card here (8.7, "Own reports"): it is not the bank of any of them, as
+     * far as the phone can tell. True for a sender with no event, unless a card is known by it.
      */
     suspend fun reportsNoCard(senderKey: String): Boolean = false
 }

@@ -57,6 +57,41 @@ class RuleStructuralExtractorTest {
     }
 
     @Test
+    fun `of two endings the one called yours is read, with the verb that is about it`() {
+        val payer = answered("Your a/c XX5566 is debited for Rs.500 on 05-11-26 and credited to a/c XX778. UPI Ref 600112345678")
+        assertEquals(EventType.SPEND to "5566", payer.eventType to payer.value("account_suffix"))
+        val from = answered("Rs.500 debited from your a/c XX5566 and credited to a/c XX778.")
+        assertEquals(EventType.SPEND to "5566", from.eventType to from.value("account_suffix"))
+        val payee = answered("Rs.500 debited from a/c XX5566 and credited to your a/c XX778.")
+        assertEquals(EventType.PAYMENT_RECEIVED to "778", payee.eventType to payee.value("account_suffix"))
+        for (text in listOf(
+            "Rs.500 debited from a/c XX5566 and credited to a/c XX778.",
+            "Your a/c XX5566 is debited for Rs.500 and your a/c XX778 is credited.",
+            "Rs.500 debited from a/c XX5566. Your a/c XX778 is safe.",
+        )) assertNull(read(text), text)
+    }
+
+    @Test
+    fun `an amount due is read without a label only when it is the card's`() {
+        for ((text, minimum) in listOf(
+            "Reminder: Rs.2,400 is due on 05-11-26 for your Credit Card XX4321. Minimum due Rs.125. Please pay to avoid charges." to "12500",
+            "Payment of Rs.2,400 for Credit Card ending 4321 is due on 05-11-26." to null,
+            "Your Credit Card XX4321 bill of Rs.2,400 is due by 05-11-26. Min due Rs.125. Pay now to avoid late fee." to "12500",
+        )) {
+            val x = answered(text)
+            assertEquals(EventType.DUE_REMINDER, x.eventType, text)
+            assertEquals(listOf("240000", minimum, "2026-11-05", "4321"), listOf(x.value("total_due"), x.value("minimum_due"), x.value("due_date"), x.value("card_last4")), text)
+        }
+        for (text in listOf(
+            "Your ACME PLUS subscription of Rs.500 is due on 05-11-26 on Credit Card XX4321.",
+            "Rs.500 for ACME PLUS is due on 05-11-26 on your Credit Card XX4321.",
+            "Rs.500 is due on 05-11-26. Pay using Credit Card XX4321.",
+            "Your policy premium of Rs.500 is due on 05-11-26 for Credit Card XX4321.",
+            "Auto-debit of Rs.500 from your Credit Card XX4321 is due on 05-11-26.",
+        )) assertNull(read(text), text)
+    }
+
+    @Test
     fun `refund, also when it is said as a refund that was credited`() {
         val a = answered("Credit card x9087: Rs.125 refunded at Blue Kettle Cafe. Total outstanding Rs.7,00,000.00.")
         assertEquals(EventType.REFUND, a.eventType)

@@ -65,7 +65,15 @@ class DerivedViewsRefresher(
         store.replaceAnchors(balances.estimateAll(instruments, result.kept + result.readingsFromRemoved).map { it.anchor })
     }
 
-    /** InstrumentResolver.reportsNoCard: [senderKey] has reported on cards, and none of it counts (8.7, "Own reports"). */
+    /** LearnedSenders.isRefused: the senders whose cards the user has hidden (8.5). Reads no event while no card is hidden. */
+    suspend fun refusedSenders(): Set<String> {
+        val instruments = store.instruments()
+        if (instruments.none { it.archived }) return emptySet()
+        val events = store.allEvents()
+        return OwnReports.refused(events, instruments, origins(events))
+    }
+
+    /** InstrumentResolver.reportsNoCard: nothing [senderKey] wrote counts on a card (8.7, "Own reports"). */
     suspend fun reportsNoCard(senderKey: String): Boolean {
         val events = store.allEvents()
         return OwnReports.countsNowhere(senderKey, events, store.instruments(), origins(events))

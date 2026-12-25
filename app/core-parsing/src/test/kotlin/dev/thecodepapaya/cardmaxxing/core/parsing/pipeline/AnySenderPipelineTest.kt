@@ -24,6 +24,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.ScrubResult
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
 import dev.thecodepapaya.cardmaxxing.core.ports.StoredTemplate
+import dev.thecodepapaya.cardmaxxing.core.ports.StructuralExtractor
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackendResult
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateMode
 import java.time.Clock
@@ -90,6 +91,7 @@ class AnySenderPipelineTest {
         withGate: Boolean = true,
         withLearned: Boolean = true,
         at: Instant = now,
+        extractor: StructuralExtractor = structural,
     ) = DefaultParsePipeline(
         senderFilter = filter,
         templateEngine = engine,
@@ -106,7 +108,7 @@ class AnySenderPipelineTest {
         clock = Clock.fixed(at, ZoneOffset.UTC),
         admissionGate = gate.takeIf { withGate },
         learnedSenders = learned.takeIf { withLearned },
-        structural = structural,
+        structural = extractor,
     )
 
     private fun idOf(key: String, text: String = body): RawSmsId = RawSmsIds.of(key, receivedAt, text)
@@ -244,6 +246,77 @@ class AnySenderPipelineTest {
         resolver.thirdParties += "NWBANK"
         structural.result = null
         assertTrue(pipeline().process(sms.copy(senderHeader = "AD-NWBANK-S"), ParseMode.ON_ARRIVAL) is ParseOutcome.Queued)
+    }
+
+    @Test
+    fun `a refused sender's new message is not read or kept, however many come, until it is taken back`() = runTest {
+        structural.result = structuralClaims
+        learned.refused += "TDWTRB"
+        for (n in 0..3) for (mode in listOf(ParseMode.ON_ARRIVAL, ParseMode.BACKFILL)) {
+            assertEquals(ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), pipeline().process(sms.copy(body = "$body Ref 700$n"), mode))
+        }
+        assertTrue(gate.seen.isEmpty(), "the body is never read")
+        assertTrue(learned.calls.isEmpty())
+        assertNothingKept()
+
+        learned.refused.clear()
+        senderIsLearned()
+        assertTrue(pipeline().process(sms, ParseMode.ON_ARRIVAL) is ParseOutcome.Parsed)
+    }
+
+    @Test
+    fun `what waits in review from a sender refused since is left alone, and what was read stays readable`() = runTest {
+        senderIsLearned()
+        pipeline().process(sms, ParseMode.BACKFILL)
+        val waiting = store.reviews.getValue(id)
+        structural.result = structuralClaims
+        val read = sms.copy(body = "$body Ref 7001")
+        pipeline().process(read, ParseMode.ON_ARRIVAL)
+        val previews = consent.previews.size
+        learned.known.clear()
+        learned.refused += "TDWTRB"
+        consent.decision = ConsentDecision.ALLOW
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), pipeline().retry(id, ParseMode.ON_ARRIVAL))
+        assertEquals(waiting, store.reviews.getValue(id))
+        assertEquals(previews, consent.previews.size)
+        assertTrue(backend.requests.isEmpty())
+        assertTrue(pipeline().reparse(listOf(idOf("TDWTRB", read.body))).none { it == ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER) })
+    }
+
+    @Test
+    fun `a sender nothing was ever read of waits for the phone's model, then its message is deleted, never asked about`() = runTest {
+        senderIsLearned()
+        resolver.thirdParties += "TDWTRB"
+        llm.availability = LlmAvailability.DOWNLOADABLE
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.SENDER_NOT_CONFIRMED), pipeline().process(sms, ParseMode.BACKFILL))
+        assertEquals(ParseStatus.PENDING, store.raws.getValue(id).status)
+        assertTrue(store.reviews.isEmpty())
+        assertNothingSent()
+
+        // The model is there and cannot read it either.
+        llm.availability = LlmAvailability.AVAILABLE
+        guard.verdict = { GuardVerdict.Rejected("amount") }
+        llm.result = modelClaims
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT), pipeline().retry(id, ParseMode.BACKFILL))
+        assertTrue(store.raws.isEmpty() && store.reviews.isEmpty())
+        assertNothingSent()
+    }
+
+    @Test
+    fun `a message dropped before another showed that the card is its sender's own is kept after all`() = runTest {
+        // The held payment is read after the message that confirmed the sender, which no rule can read.
+        val extractor = structural
+        resolver.noCard = { store.events.isEmpty() }
+        val unread = sms.copy(body = "Late fee on Card XX4401 Rs.99 charged.")
+        val byText = StructuralExtractor { text, at, hint ->
+            extractor.result = structuralClaims.takeIf { text == body }
+            extractor.extract(text, at, hint)
+        }
+        val p = pipeline(extractor = byText)
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.SENDER_NOT_CONFIRMED), p.process(sms, ParseMode.ON_ARRIVAL))
+        val out = p.process(unread, ParseMode.ON_ARRIVAL)
+        assertTrue(out is ParseOutcome.Queued, "$out")
+        assertEquals(setOf(ParseStatus.PARSED, ParseStatus.IN_REVIEW), store.raws.values.map { it.status }.toSet())
     }
 
     @Test
@@ -400,7 +473,7 @@ class AnySenderPipelineTest {
 
     @Test
     fun `the parser code version went up with the rules for greetings and dispute lines`() {
-        assertEquals(4, DefaultParsePipeline.PIPELINE_VERSION)
+        assertEquals(5, DefaultParsePipeline.PIPELINE_VERSION)
     }
 
     @Test

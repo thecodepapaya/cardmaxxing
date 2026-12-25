@@ -22,6 +22,8 @@ import dev.thecodepapaya.cardmaxxing.core.ports.EventDetector
  *    reward points, fee, refund, due reminder, spend, payment received, balance update. Money events
  *    (spend, refund, payment received, fee, EMI, balance) also need a money figure in the text.
  *
+ * The words of a party's name decide nothing ([OwnWording]), and money that is only offered ([Lexicon.isOffer]) is no event.
+ *
  * Pure. Rules return score 1.0 or 0.0. A bundled classifier can replace this class behind [EventDetector].
  */
 class KeywordEventDetector(private val knownSenderKeys: Set<String>? = null) : EventDetector {
@@ -29,11 +31,14 @@ class KeywordEventDetector(private val knownSenderKeys: Set<String>? = null) : E
     override fun detect(senderKey: String, canonicalText: String): Detection {
         if (senderKey.isBlank()) return NOT_EVENT
         if (knownSenderKeys != null && senderKey !in knownSenderKeys) return NOT_EVENT
-        val t = Lexicon.fold(canonicalText)
+        val t = OwnWording.of(canonicalText)
         if (t.isBlank()) return NOT_EVENT
         if (Lexicon.deliversOtp(t)) return NOT_EVENT
         val hasMoney = Lexicon.mentionsMoney(t)
-        val strongMoneyEvent = hasMoney && Lexicon.hasCompletedVerb(t) && INSTRUMENT_WORD.containsMatchIn(t)
+        val moved = Lexicon.sentences(t).map { t.substring(it) }.filter { Lexicon.hasCompletedVerb(it) }
+        // Every payment it states is one it offers: nothing happened.
+        if (moved.isNotEmpty() && moved.all { Lexicon.mentionsMoney(it) && Lexicon.isOffer(it) }) return NOT_EVENT
+        val strongMoneyEvent = hasMoney && moved.isNotEmpty() && INSTRUMENT_WORD.containsMatchIn(t)
         if (!strongMoneyEvent && Lexicon.hasPromotionalWording(t)) return NOT_EVENT
         val negative = NegativeRules.check(t)
         if (negative == NegativeRules.Verdict.FAILED) return NOT_EVENT
@@ -62,7 +67,7 @@ class KeywordEventDetector(private val knownSenderKeys: Set<String>? = null) : E
                     """will be (?:capped|revised|changed|discontinued|updated|levied)|terms and conditions (?:are|have been|will be)|effective from""",
             ),
             Rule(
-                EventType.STATEMENT_GENERATED, false, """\bstatement\b""",
+                EventType.STATEMENT_GENERATED, false, """\b(?:statement|stmt)\b""",
                 """generated|is ready|ready|available|has been sent|e-?mailed|dispatched|total (?:amount |amt )?due|min(?:imum)?\.? (?:amt |amount )?due""",
             ),
             Rule(EventType.EMI_CONVERSION, true, """\bemis?\b""", """convert|booked|conversion"""),
@@ -72,17 +77,17 @@ class KeywordEventDetector(private val knownSenderKeys: Set<String>? = null) : E
                 """charged|levied|debited|applied|billed|imposed""",
             ),
             Rule(EventType.REFUND, true, """\brefund|\brevers(?:ed|al)\b"""),
-            Rule(EventType.DUE_REMINDER, false, """due (?:on|by|date)|is due|payment due|\breminder\b|overdue|pay by|payable by|last date"""),
+            Rule(EventType.DUE_REMINDER, false, """due (?:on|by|before|date)|is due|payment due|\breminder\b|overdue|pay (?:by|before)|payable (?:on|by|before)|last date"""),
             Rule(
                 EventType.SPEND, true,
-                """\bspent\b|\bdebited\b|\bwithdrawn\b|\bwithdrawal\b|\bsent\b|\bpaid\b|\bpurchase\b|\btxn of\b|\btransaction of\b|""" +
-                    """\bused (?:for|at)\b|\bcharged\b|\bdebit of\b|\bdr\b""",
+                """\bspent\b|\bdebited\b|\bwithdrawn\b|\bwithdrawal\b|\bwdl\b|\bsent\b|\bpaid\b|\bpurchase\b|\btxn of\b|\btransaction of\b|""" +
+                    """\b(?:used|swiped) (?:for|at)\b|\bthank(?:s| you) for using\b|\bcharged\b|\bdebit of\b|\bdr\b""",
             ),
             Rule(EventType.PAYMENT_RECEIVED, true, """\bcredited\b|\breceived\b|\bdeposited\b|\bcredit of\b|\bcr\b"""),
             Rule(
                 EventType.BALANCE_UPDATE, true,
                 """(?:avl|avbl|available|closing|current|ledger)\.? (?:bal|balance|limit|lmt|credit limit)\b|""" +
-                    """\bbalance (?:is|in|of|as)\b|\boutstanding\b|\bcredit limit\b""",
+                    """\bbal(?:ance)? (?:is|in|of|as)\b|\boutstanding\b|\bcredit limit\b""",
             ),
         )
     }

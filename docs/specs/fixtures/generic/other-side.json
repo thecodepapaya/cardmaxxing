@@ -1015,11 +1015,11 @@
       }
     },
     {
-      "id": "other-side-057-shop-order-paid",
+      "id": "other-side-057-fund-withdrawal-to-account",
       "header": "VM-MRDNBK",
       "directory": "listed",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 paid using credit card XX4321 at ACME STORE.",
+      "body": "Withdrawal of Rs.2,400 from your folio to a/c XX5566 is processed.",
       "expected": {
         "header": {
           "key": "MRDNBK",
@@ -1029,24 +1029,15 @@
         "admitted": null,
         "likely_event": true,
         "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 50000,
-            "card_last4": "4321",
-            "merchant": "ACME STORE"
-          }
-        }
+        "structural": null
       }
     },
     {
-      "id": "other-side-058-shop-order-paid",
+      "id": "other-side-058-fund-withdrawal-to-account",
       "header": "JD-NWBANK-T",
       "directory": "template",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 paid using credit card XX4321 at ACME STORE.",
+      "body": "Withdrawal of Rs.2,400 from your folio to a/c XX5566 is processed.",
       "expected": {
         "header": {
           "key": "NWBANK",
@@ -1056,24 +1047,15 @@
         "admitted": null,
         "likely_event": true,
         "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 50000,
-            "card_last4": "4321",
-            "merchant": "ACME STORE"
-          }
-        }
+        "structural": null
       }
     },
     {
-      "id": "other-side-059-shop-order-paid",
+      "id": "other-side-059-fund-withdrawal-to-account",
       "header": "BX-ZZTEST-X",
       "directory": "learned",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 paid using credit card XX4321 at ACME STORE.",
+      "body": "Withdrawal of Rs.2,400 from your folio to a/c XX5566 is processed.",
       "expected": {
         "header": {
           "key": "ZZTEST",
@@ -1081,53 +1063,35 @@
         },
         "verdict": "known",
         "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 50000,
-            "card_last4": "4321",
-            "merchant": "ACME STORE"
-          }
-        }
+        "likely_event": false,
+        "stored": false,
+        "structural": null
       }
     },
     {
-      "id": "other-side-060-shop-order-paid",
+      "id": "other-side-060-fund-withdrawal-to-account",
       "header": "TDWTRB-S",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 paid using credit card XX4321 at ACME STORE.",
+      "body": "Withdrawal of Rs.2,400 from your folio to a/c XX5566 is processed.",
       "expected": {
         "header": {
           "key": "TDWTRB",
           "category": "S"
         },
         "verdict": "unknown",
-        "admitted": true,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 50000,
-            "card_last4": "4321",
-            "merchant": "ACME STORE"
-          }
-        }
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
       }
     },
     {
-      "id": "other-side-061-cab-ride-charged",
+      "id": "other-side-061-app-thanks-gift-card",
       "header": "TDWTRB-X",
       "directory": "listed",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.125 charged on your credit card XX4321.",
+      "body": "Thank you for using your gift card XX4321 for Rs.500 at ACME STORE.",
       "expected": {
         "header": {
           "key": "TDWTRB",
@@ -1137,23 +1101,15 @@
         "admitted": null,
         "likely_event": true,
         "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 12500,
-            "card_last4": "4321"
-          }
-        }
+        "structural": null
       }
     },
     {
-      "id": "other-side-062-cab-ride-charged",
+      "id": "other-side-062-app-thanks-gift-card",
       "header": "AD-TDW-TRB",
       "directory": "template",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.125 charged on your credit card XX4321.",
+      "body": "Thank you for using your gift card XX4321 for Rs.500 at ACME STORE.",
       "expected": {
         "header": {
           "key": "TDWTRB",
@@ -1163,23 +1119,15 @@
         "admitted": null,
         "likely_event": true,
         "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 12500,
-            "card_last4": "4321"
-          }
-        }
+        "structural": null
       }
     },
     {
-      "id": "other-side-063-cab-ride-charged",
+      "id": "other-side-063-app-thanks-gift-card",
       "header": "vm-zztest-s",
       "directory": "learned",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.125 charged on your credit card XX4321.",
+      "body": "Thank you for using your gift card XX4321 for Rs.500 at ACME STORE.",
       "expected": {
         "header": {
           "key": "ZZTEST",
@@ -1187,51 +1135,35 @@
         },
         "verdict": "known",
         "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 12500,
-            "card_last4": "4321"
-          }
-        }
+        "likely_event": false,
+        "stored": false,
+        "structural": null
       }
     },
     {
-      "id": "other-side-064-cab-ride-charged",
+      "id": "other-side-064-app-thanks-gift-card",
       "header": "JD-NWBANK-T",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.125 charged on your credit card XX4321.",
+      "body": "Thank you for using your gift card XX4321 for Rs.500 at ACME STORE.",
       "expected": {
         "header": {
           "key": "NWBANK",
           "category": "T"
         },
         "verdict": "unknown",
-        "admitted": true,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 12500,
-            "card_last4": "4321"
-          }
-        }
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
       }
     },
     {
-      "id": "other-side-065-app-bill-received",
+      "id": "other-side-065-utility-due-on-card",
       "header": "BX-LKSHOR-X",
       "directory": "listed",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Payment of Rs.2,400 received for your credit card XX4321.",
+      "body": "Your ACME PLUS subscription of Rs.500 is due on 05-11-26 on your credit card XX4321.",
       "expected": {
         "header": {
           "key": "LKSHOR",
@@ -1241,23 +1173,15 @@
         "admitted": null,
         "likely_event": true,
         "stored": true,
-        "structural": {
-          "event_type": "payment_received",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 240000,
-            "card_last4": "4321"
-          }
-        }
+        "structural": null
       }
     },
     {
-      "id": "other-side-066-app-bill-received",
+      "id": "other-side-066-utility-due-on-card",
       "header": "TM-MRDNBK",
       "directory": "template",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Payment of Rs.2,400 received for your credit card XX4321.",
+      "body": "Your ACME PLUS subscription of Rs.500 is due on 05-11-26 on your credit card XX4321.",
       "expected": {
         "header": {
           "key": "MRDNBK",
@@ -1267,6 +1191,272 @@
         "admitted": null,
         "likely_event": true,
         "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "other-side-067-utility-due-on-card",
+      "header": "vm-tdwtrb-t",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your ACME PLUS subscription of Rs.500 is due on 05-11-26 on your credit card XX4321.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "other-side-068-utility-due-on-card",
+      "header": "lkshor-s",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your ACME PLUS subscription of Rs.500 is due on 05-11-26 on your credit card XX4321.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "other-side-069-shop-order-paid",
+      "header": "AD-MRDNBK-S",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 paid using credit card XX4321 at ACME STORE.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-side-070-shop-order-paid",
+      "header": "TM-ZZTEST-T",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 paid using credit card XX4321 at ACME STORE.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-side-071-shop-order-paid",
+      "header": "BX-NWBANK-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 paid using credit card XX4321 at ACME STORE.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-side-072-shop-order-paid",
+      "header": "JD-TDW-TRB",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 paid using credit card XX4321 at ACME STORE.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-side-073-cab-ride-charged",
+      "header": "VM-LKSHOR",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.125 charged on your credit card XX4321.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12500,
+            "card_last4": "4321"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-side-074-cab-ride-charged",
+      "header": "AD-TDW-TRB-T",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.125 charged on your credit card XX4321.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12500,
+            "card_last4": "4321"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-side-075-cab-ride-charged",
+      "header": "JD-MRDNBK-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.125 charged on your credit card XX4321.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12500,
+            "card_last4": "4321"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-side-076-cab-ride-charged",
+      "header": "bx-zztest-s",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.125 charged on your credit card XX4321.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12500,
+            "card_last4": "4321"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-side-077-app-bill-received",
+      "header": "NWBANK-X",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Payment of Rs.2,400 received for your credit card XX4321.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
         "structural": {
           "event_type": "payment_received",
           "rail": "card",
@@ -1279,14 +1469,40 @@
       }
     },
     {
-      "id": "other-side-067-app-bill-received",
-      "header": "vm-tdwtrb-t",
-      "directory": "learned",
+      "id": "other-side-078-app-bill-received",
+      "header": "TM-TDWTRB",
+      "directory": "template",
       "received_at": "2026-11-05T09:06:00+05:30",
       "body": "Payment of Rs.2,400 received for your credit card XX4321.",
       "expected": {
         "header": {
           "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "4321"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-side-079-app-bill-received",
+      "header": "TM-MRDNBK-T",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Payment of Rs.2,400 received for your credit card XX4321.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
           "category": "T"
         },
         "verdict": "known",
@@ -1305,14 +1521,14 @@
       }
     },
     {
-      "id": "other-side-068-app-bill-received",
-      "header": "lkshor-s",
+      "id": "other-side-080-app-bill-received",
+      "header": "vm-nwbank-s",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
       "body": "Payment of Rs.2,400 received for your credit card XX4321.",
       "expected": {
         "header": {
-          "key": "LKSHOR",
+          "key": "NWBANK",
           "category": "S"
         },
         "verdict": "unknown",

@@ -75,8 +75,6 @@ data class GenMessage(
     val effect: Effect?,
     val admitsAlone: Boolean,
     val what: String,
-    /** Promotional wording: kept, for review, only from a sender a list of cards names. */
-    val promotional: Boolean = false,
 ) {
     val key: String? get() = card?.bank?.keys?.firstOrNull { k -> card.bank.headers.getValue(k).contains(header) }
 }
@@ -114,9 +112,6 @@ class GenWorld(val seed: Int, val banks: List<GenBank>, val messages: List<GenMe
     /** Messages nothing of which may be stored, whoever knows their sender. */
     val dropped: List<GenMessage> get() = messages.filter { it.effect == null }
 
-    /** Kept from [key], once the phone knows it: promotional wording beside a payment only from a sender in [listed]. */
-    private fun GenMessage.keptOnceKnown(listed: Set<String>) = effect != null && (key in listed || !promotional)
-
     /**
      * What an inbox import leaves, which reads the inbox once more for the senders it learned (8.1): all that have an
      * effect, from a key a list of cards names ([listed]) or one that two transactions in the inbox confirm (8.5).
@@ -125,7 +120,7 @@ class GenWorld(val seed: Int, val banks: List<GenBank>, val messages: List<GenMe
         val alone = messages.filter { it.effect != null && it.admitsAlone && it.key != null && it.key !in listed }.groupBy { it.key!! }
         val confirmed = alone.filterValues { ms -> ms.distinctBy { it.body }.size > 1 }.keys
         return Kept(
-            read = messages.filter { it.key != null && (it.key in listed || it.key in confirmed) && it.keptOnceKnown(listed) },
+            read = messages.filter { it.key != null && (it.key in listed || it.key in confirmed) && it.effect != null },
             held = alone.filterKeys { it !in confirmed }.values.flatten(),
         )
     }
@@ -153,7 +148,7 @@ class GenWorld(val seed: Int, val banks: List<GenBank>, val messages: List<GenMe
                 waited += first
                 confirmed += key
             }
-            if (m.keptOnceKnown(listed)) read += m
+            read += m
         }
         return Kept(messages.filter { it in read }, held.values.toList(), waited)
     }
@@ -287,7 +282,7 @@ class WorldGenerator(private val seed: Int, private val reservedKeys: Set<String
 
     // ------------------------------------------------------------------------------------------ messages
 
-    private class Draft(val body: String, val effect: Effect?, val admitsAlone: Boolean, val what: String, val promotional: Boolean = false)
+    private class Draft(val body: String, val effect: Effect?, val admitsAlone: Boolean, val what: String)
 
     private fun spend(c: GenCard, on: LocalDate): Draft {
         val a = amount()
@@ -401,9 +396,6 @@ class WorldGenerator(private val seed: Int, private val reservedKeys: Set<String
         val it = if (c.kind == InstrumentKind.BANK_ACCOUNT) account else card
         val from = if (c.kind == InstrumentKind.BANK_ACCOUNT) "from $account" else "on $card"
         val roll = rnd.nextInt(16)
-        // 8.5: offer wording always fails for a sender nobody listed, learned or not, but beside a completed money event
-        // from a listed one it is kept for review (never an event): the rules lean towards keeping.
-        if (roll == 15) return Draft("Pre-approved offer on $it: $m cashback credited on your next purchase. Apply now.", Effect.KeptUnread, false, "offer beside a money event", promotional = true)
         val body = when (roll) {
             0 -> "OTP for txn of $m $from is 482913. Never share it with anyone."
             1 -> "482913 is your OTP for transaction of $m $from at $shop."
@@ -420,7 +412,8 @@ class WorldGenerator(private val seed: Int, private val reservedKeys: Set<String
             12 -> "$m will be auto-debited from $it on ${date(on.plusDays(5))}."
             13 -> "Payment of $m $from to $shop is scheduled."
             14 -> "Your request to pay $m $from is received."
-            else -> "Your request to pay $m $from is received."
+            // The money is only offered: no payment, whoever sent it.
+            else -> "Pre-approved offer on $it: $m cashback credited on your next purchase. Apply now."
         }
         return Draft(body, null, false, "negative")
     }
@@ -437,7 +430,7 @@ class WorldGenerator(private val seed: Int, private val reservedKeys: Set<String
         var minute = 0
         fun add(c: GenCard, day: LocalDate, draft: Draft, header: String? = null) {
             val key = pick(c.bank.keys)
-            out += GenMessage(header ?: pick(c.bank.headers.getValue(key)), draft.body, at(day, minute++ % 480), c, draft.effect, draft.admitsAlone, draft.what, draft.promotional)
+            out += GenMessage(header ?: pick(c.bank.headers.getValue(key)), draft.body, at(day, minute++ % 480), c, draft.effect, draft.admitsAlone, draft.what)
         }
         for (bank in banks) {
             for (c in bank.cards) {

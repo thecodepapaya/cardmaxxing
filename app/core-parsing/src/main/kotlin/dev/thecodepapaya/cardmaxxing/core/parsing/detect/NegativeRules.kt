@@ -19,7 +19,7 @@ object NegativeRules {
         FAILED,
 
         /**
-         * The payment has not happened: "will be debited", scheduled, a mandate set up, a request received,
+         * The payment has not happened: "will be debited", "can be credited", scheduled, a mandate set up, a request received,
          * initiated. Never a spend, refund or payment received; it may still be a due reminder.
          */
         NOT_YET,
@@ -30,7 +30,7 @@ object NegativeRules {
             """was blocked|is blocked|cancelled|canceled|rejected|not completed|insufficient)\b""",
     )
     private val WILL_BE = Regex(
-        """\b(?:will|to|shall) be (?:[a-z]+ ){0,2}?(?:auto[- ]?)?(?:debited|credited|charged|deducted|processed|refunded|reversed)\b""",
+        """\b(?:will|to|shall|can|may|could|would|might|should) be (?:[a-z]+ ){0,2}?(?:auto[- ]?)?(?:debited|credited|charged|deducted|processed|refunded|reversed)\b""",
     )
     private val SCHEDULED = Regex("""\bis scheduled\b|\bscheduled for\b""")
     private val MANDATE = Regex("""\bmandate\b""")

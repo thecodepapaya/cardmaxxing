@@ -49,24 +49,16 @@ class AnySenderStorageTest {
     // ------------------------------------------------------------------ learned senders
 
     @Test
-    fun aSenderWhoseOnlyCardsAreHiddenIsForgottenUntilOneIsShown() = runBlocking {
-        val one = card("one", "sender:TDWTRB")
-        val two = card("two", "sender:TDWTRB", last4 = "0042")
-        data.learnedSenders.learn("TDWTRB", T0)
+    fun aLearnedSenderIsKeptWhateverIsHiddenSoThatShowingTheCardBringsItBack() = runBlocking {
+        val card = card("one", "sender:TDWTRB")
+        assertTrue(data.learnedSenders.learn("TDWTRB", T0))
         data.learnedSenders.learn("LKSHOR", T0)
-        assertEquals("no event yet: in force", setOf("TDWTRB", "LKSHOR"), data.learnedSenders.keys())
-        spend("m1", "TDWTRB", one)
-        spend("m2", "TDWTRB", two)
+        spend("m1", "TDWTRB", card)
 
-        data.instruments.setArchived(one.id, true)
-        assertEquals("it still has a card the user keeps", setOf("TDWTRB", "LKSHOR"), data.learnedSenders.keys())
-        data.instruments.setArchived(two.id, true)
-        assertEquals(setOf("LKSHOR"), data.learnedSenders.keys())
-        assertFalse(data.learnedSenders.learn("TDWTRB", T0.plusSeconds(60)))
-        assertEquals("writing again does not undo the user's answer", setOf("LKSHOR"), data.learnedSenders.keys())
-
-        data.instruments.setArchived(two.id, false)
+        // Who is refused follows from the hidden cards (OwnReports.refused); the table does not change for it.
+        data.instruments.setArchived(card.id, true)
         assertEquals(setOf("TDWTRB", "LKSHOR"), data.learnedSenders.keys())
+        assertFalse(data.learnedSenders.learn("TDWTRB", T0.plusSeconds(60)))
     }
 
     // ------------------------------------------------------------------ directly fetched templates

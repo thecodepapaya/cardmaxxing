@@ -77,6 +77,7 @@ class SmsModule(
             data.templates.all().filter { it.template.status != TemplateStatus.WITHDRAWN }.flatMapTo(HashSet()) { it.template.senders }
         },
         learnedStore = data.learnedSenders,
+        loadRefused = { derived.refusedSenders() },
         onCatalog = { listed -> if (rekeyForCatalog(data, listed)) derived.refresh() },
         // Only when the inbox was read under fewer keys: every process start loads the directory from nothing.
         onGrew = { learned -> if (cursor.senderKeys()?.containsAll(senders.knownKeys()) == false) onDirectoryGrew(learned) },
@@ -152,7 +153,10 @@ class SmsModule(
         live = live,
         isLearned = senders::isLearned,
     )
-    private val held = HeldMessages(queries, senders.filter, inFlight, delete = data.rawSms::deleteUnread, clock)
+    private val held = HeldMessages(
+        queries, senders.filter, inFlight, delete = data.rawSms::deleteUnread, clock,
+        countsNowhere = { key -> senders.isLearned(key) && derived.reportsNoCard(key) },
+    )
     private val reviewAgain = ReviewAgain(
         pipeline, queries, derived, inFlight,
         offeredTo = { data.syncState.reviewOfferedTo() },
@@ -195,7 +199,8 @@ class SmsModule(
     ): BackfillStats {
         prepare()
         withContext(DeferSlowStages) { reviewAgain.run(shouldStop) }
-        // After the read, not before: an old message may be what confirms the sender of the next one.
+        // After the read, not before: an old message may be what confirms the sender of the next one. A read that did not
+        // finish may still find it, so then nothing is deleted.
         return backfill.run(shouldStop, onProgress, onBatch).also { if (it.finished) held.expire() }
     }
 
@@ -210,8 +215,10 @@ class SmsModule(
         reparseSenders: Set<String>? = null,
     ): BacklogReport {
         prepare()
-        reviewAgain.run(shouldStop)
-        return backlog.run(reparse, canReadInbox, shouldStop, reparseSenders).also { held.expire() }
+        return held.expiringAfter {
+            reviewAgain.run(shouldStop)
+            backlog.run(reparse, canReadInbox, shouldStop, reparseSenders)
+        }
     }
 
     /** The user approved the scrubbed preview of a stored message (UiHooks.retryWithConsent). */

@@ -37,6 +37,8 @@ class SenderRegistry(
     /** Keys named in `senders` of the stored templates that are not withdrawn. */
     private val loadTemplateKeys: suspend () -> Set<String> = { emptySet() },
     private val learnedStore: LearnedSenders? = null,
+    /** The senders the user refused by hiding their cards (8.5): read at every [refresh], so it follows what is hidden. */
+    private val loadRefused: suspend () -> Set<String> = { emptySet() },
     /**
      * A catalog was loaded that the directory did not have: cards found under `sender:<KEY>` take the issuer the
      * catalog now names for KEY (8.7, "Merge"). When it throws, the catalog counts as not loaded and the next
@@ -57,6 +59,7 @@ class SenderRegistry(
         val templateVersion: Long?,
         val templateKeys: Set<String>,
         val learnedKeys: Set<String>,
+        val refusedKeys: Set<String> = emptySet(),
     ) {
         val filter = DirectorySenderFilter.of(senders, templateKeys, learnedKeys)
         val listedKeys: Set<String> = senders.filter { it.kind != SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key }
@@ -92,18 +95,20 @@ class SenderRegistry(
 
     /**
      * What the pipeline remembers admitted senders through. A key that could not be stored is not in the directory, and
-     * neither is one the store has but holds as forgotten, because the user hid its cards (8.5).
+     * neither is one the user refused by hiding its cards (8.5).
      */
     val learned: LearnedSenders = object : LearnedSenders {
         override suspend fun keys(): Set<String> = checkNotNull(learnedStore) { "no learned-sender store" }.keys()
+
+        override suspend fun isRefused(key: String): Boolean = key in loaded.refusedKeys
 
         override suspend fun learn(key: String, seenAt: Instant): Boolean {
             val store = checkNotNull(learnedStore) { "no learned-sender store" }
             val new = store.learn(key, seenAt)
             val grew = mutex.withLock {
                 val now = loaded
-                if (key in now.learnedKeys || key !in store.keys()) return@withLock false
-                val next = Loaded(now.catalogVersion, now.senders, now.templateVersion, now.templateKeys, now.learnedKeys + key)
+                if (key in now.learnedKeys || key in now.refusedKeys || key !in store.keys()) return@withLock false
+                val next = Loaded(now.catalogVersion, now.senders, now.templateVersion, now.templateKeys, now.learnedKeys + key, now.refusedKeys)
                 loaded = next
                 !now.filter.knownKeys.containsAll(next.filter.knownKeys)
             }
@@ -151,14 +156,15 @@ class SenderRegistry(
                 }
             }
 
-            // Read every time: hiding a card can forget a sender, and showing it again brings the sender back (8.5).
-            val learnedKeys = learnedStore?.let { store -> guarded { store.keys() } } ?: before.learnedKeys
+            // Read every time: hiding a card refuses its sender, and showing it again takes the sender back (8.5).
+            val refusedKeys = guarded { loadRefused() } ?: before.refusedKeys
+            val learnedKeys = learnedStore?.let { store -> guarded { store.keys() - refusedKeys } } ?: before.learnedKeys
 
             val unchanged = catalogVersion == before.catalogVersion && senders === before.senders &&
                 templateVersion == before.templateVersion && templateKeys == before.templateKeys &&
-                learnedKeys == before.learnedKeys
+                learnedKeys == before.learnedKeys && refusedKeys == before.refusedKeys
             if (unchanged) return@withLock false
-            val next = Loaded(catalogVersion, senders, templateVersion, templateKeys, learnedKeys)
+            val next = Loaded(catalogVersion, senders, templateVersion, templateKeys, learnedKeys, refusedKeys)
             loaded = next
             learnedOnly = senders === before.senders && templateKeys == before.templateKeys
             !before.filter.knownKeys.containsAll(next.filter.knownKeys)

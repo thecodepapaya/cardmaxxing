@@ -7,6 +7,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderVerdict
 import java.time.Clock
 import java.time.Duration
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * The first messages of senders the phone does not know (yet): stored PENDING, nothing read from them, waiting for a
@@ -20,6 +21,11 @@ class HeldMessages(
     private val inFlight: InFlightIds,
     private val delete: suspend (RawSmsId) -> Boolean,
     private val clock: Clock,
+    /**
+     * A learned sender that counts on no card (8.7). What it wrote and only the phone's model could still read waits here
+     * too, under the same limit.
+     */
+    private val countsNowhere: suspend (senderKey: String) -> Boolean = { false },
 ) {
     /** True for a stored message whose sender is in no directory: only another message of that sender can change that. */
     fun isHeld(sms: RawSms): Boolean =
@@ -30,7 +36,7 @@ class HeldMessages(
         val before = clock.instant().minus(KEPT_FOR)
         var deleted = 0
         for (sms in queries.rawWithStatus(ParseStatus.PENDING)) {
-            if (!sms.receivedAt.isBefore(before) || !isHeld(sms) || !inFlight.tryAcquire(sms.id)) continue
+            if (!sms.receivedAt.isBefore(before) || !(isHeld(sms) || countsNowhere(sms.senderKey)) || !inFlight.tryAcquire(sms.id)) continue
             try {
                 if (delete(sms.id)) deleted++
             } finally {
@@ -38,6 +44,29 @@ class HeldMessages(
             }
         }
         return deleted
+    }
+
+    /**
+     * Runs [block], then [expire], also when [block] failed: a batch that keeps failing must not keep strangers' messages.
+     * What [block] threw is thrown on. A cancelled run is over at once, and the next one deletes.
+     */
+    suspend fun <T> expiringAfter(block: suspend () -> T): T {
+        val result = try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            try {
+                expire()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (also: Exception) {
+                e.addSuppressed(also)
+            }
+            throw e
+        }
+        expire()
+        return result
     }
 
     companion object {

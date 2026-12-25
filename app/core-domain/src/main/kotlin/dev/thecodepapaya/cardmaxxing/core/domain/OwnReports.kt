@@ -69,10 +69,34 @@ object OwnReports {
         return events.filter { e -> originOf(e.id)?.senderKey.let { it != null && it in left.getValue(e.instrumentId) } }.mapTo(HashSet()) { it.id }
     }
 
-    /** True when [senderKey] has reported on cards and counts on none of them: a third party, as far as the phone can tell. */
+    /**
+     * True when [senderKey] counts on no card: a third party, as far as the phone can tell. A sender with no event counts
+     * on none, unless a card is known by it: found from it, or counting it because the user said so.
+     */
     fun countsNowhere(senderKey: String, events: List<Event>, instruments: List<Instrument>, originOf: (EventId) -> EventOrigin?): Boolean {
         val own = reporters(events, instruments, originOf).values.flatten().filter { it.senderKey == senderKey }
-        return own.isNotEmpty() && own.none { it.counts }
+        if (own.isEmpty()) return instruments.none { IssuerKeys.senderOf(it.issuerId) == senderKey || senderKey in it.countedSenders }
+        return own.none { it.counts }
+    }
+
+    /**
+     * The senders the user refused by hiding a card (8.5, "Refused senders"): those that count on no visible card, and
+     * whose events are all on hidden cards or one of whose hidden cards was found from it. Derived from what is hidden now,
+     * so showing the card again takes the sender back.
+     */
+    fun refused(events: List<Event>, instruments: List<Instrument>, originOf: (EventId) -> EventOrigin?): Set<String> {
+        val hidden = instruments.filter { it.archived }
+        if (hidden.isEmpty()) return emptySet()
+        val hiddenIds = hidden.mapTo(HashSet()) { it.id }
+        val foundFrom = hidden.mapNotNullTo(HashSet()) { card -> card.issuerId?.let(IssuerKeys::senderOf) }
+        val onHidden = HashSet<String>()
+        val onVisible = HashSet<String>()
+        val countsOnVisible = HashSet<String>()
+        for ((id, all) in reporters(events, instruments, originOf)) for (r in all) {
+            if (id in hiddenIds) onHidden += r.senderKey else onVisible += r.senderKey
+            if (id !in hiddenIds && r.counts) countsOnVisible += r.senderKey
+        }
+        return (onHidden + foundFrom).filterTo(HashSet()) { it !in countsOnVisible && (it !in onVisible || it in foundFrom) }
     }
 }
 

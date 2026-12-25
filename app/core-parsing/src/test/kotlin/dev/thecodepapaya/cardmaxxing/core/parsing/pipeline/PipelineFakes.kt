@@ -206,7 +206,10 @@ class FakeResolver(var known: Boolean = true) : InstrumentResolver {
     /** Senders whose reports count on no card. */
     val thirdParties = HashSet<String>()
 
-    override suspend fun reportsNoCard(senderKey: String): Boolean = senderKey in thirdParties
+    /** Asked at each call when set: a sender can turn out to be a card's own while its messages are read. */
+    var noCard: ((String) -> Boolean)? = null
+
+    override suspend fun reportsNoCard(senderKey: String): Boolean = noCard?.invoke(senderKey) ?: (senderKey in thirdParties)
 
     override suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument? {
         calls++
@@ -303,7 +306,11 @@ class FakeLearnedSenders : LearnedSenders {
     val calls = mutableListOf<Pair<String, Instant>>()
     var fail = false
 
+    /** Senders whose card the user hid. */
+    val refused = HashSet<String>()
+
     override suspend fun keys(): Set<String> = known
+    override suspend fun isRefused(key: String): Boolean = key in refused
     override suspend fun learn(key: String, seenAt: Instant): Boolean {
         if (fail) error("database closed")
         calls += key to seenAt

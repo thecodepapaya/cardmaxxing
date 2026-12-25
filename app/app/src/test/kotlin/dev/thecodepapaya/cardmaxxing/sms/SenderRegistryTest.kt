@@ -22,13 +22,13 @@ class SenderRegistryTest {
     private var templateLoads = 0
     private val stored = object : LearnedSenders {
         val keys = LinkedHashSet<String>()
-        val forgotten = LinkedHashSet<String>()
         var fail = false
-        override suspend fun keys(): Set<String> = if (fail) error("database closed") else keys - forgotten
+        override suspend fun keys(): Set<String> = if (fail) error("database closed") else keys
         override suspend fun learn(key: String, seenAt: Instant): Boolean = if (fail) error("database closed") else keys.add(key)
     }
     private val catalogs = mutableListOf<List<Sender>>()
     private var failCatalogHook = false
+    private val refused = LinkedHashSet<String>()
     private var grew = 0
     private val registry = SenderRegistry(
         installedVersion = { version },
@@ -43,6 +43,7 @@ class SenderRegistryTest {
             templateKeys
         },
         learnedStore = stored,
+        loadRefused = { refused.toSet() },
         onCatalog = {
             if (failCatalogHook) error("database busy")
             catalogs += it
@@ -165,21 +166,23 @@ class SenderRegistryTest {
     }
 
     @Test
-    fun `a sender whose cards the user hid is unknown again until one is shown`() = runTest {
+    fun `a sender whose card the user hid is refused until the card is shown again`() = runTest {
         registry.refresh()
         registry.learned.learn("LKSHOR", T0)
         assertTrue(registry.isLearned("LKSHOR"))
 
-        stored.forgotten += "LKSHOR"
+        refused += "LKSHOR"
         registry.refresh()
+        assertTrue(registry.learned.isRefused("LKSHOR"))
         assertTrue(registry.filter.classify("JD-LKSHOR-S") is SenderVerdict.Unknown)
         assertFalse(registry.isLearned("LKSHOR"))
         // It writes again, twice even: the user's answer stands.
         registry.learned.learn("LKSHOR", T0)
         assertTrue(registry.filter.classify("JD-LKSHOR-S") is SenderVerdict.Unknown)
 
-        stored.forgotten.clear()
+        refused.clear()
         registry.refresh()
+        assertFalse(registry.learned.isRefused("LKSHOR"))
         assertEquals(SenderStanding.LEARNED, known("JD-LKSHOR-S")?.standing)
     }
 
