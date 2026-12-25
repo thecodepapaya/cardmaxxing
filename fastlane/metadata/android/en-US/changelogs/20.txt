@@ -1,0 +1,3 @@
+- Reads transaction messages from any bank, not only the listed ones
+- Add any card by hand, even when your bank or card is not listed
+- Reading past messages keeps going after you close the app

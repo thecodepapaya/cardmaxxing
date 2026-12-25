@@ -45,3 +45,9 @@ __pycache__/
 /deploy/secrets/
 /deploy/backups/
 /deploy/state/
+
+# Ruby gems for fastlane, installed locally (fastlane/metadata/README.md)
+/vendor/bundle/
+/.bundle/
+/fastlane/report.xml
+/fastlane/README.md

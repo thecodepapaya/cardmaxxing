@@ -83,6 +83,8 @@ flowchart LR
     GHCR -- "VM pulls, timer every 5 minutes" --> VM["deploy.sh on the VM<br/>health check, else roll back"]
     TAG["v* tag"] --> REL["App release workflow<br/>sign, checksum"]
     REL --> GHR["GitHub release<br/>per-ABI APKs, universal APK,<br/>AAB, SHA256SUMS"]
+    TAG -. "if PLAY_AUTO_PUBLISH, or by hand" .-> PLAY["App Play workflow<br/>fastlane, AAB"]
+    PLAY --> GP["Google Play<br/>internal testing track"]
 ```
 
 ## Nightly pipeline

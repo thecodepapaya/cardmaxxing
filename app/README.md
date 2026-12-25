@@ -109,7 +109,14 @@ Do not generate a new keystore for an app that is already installed: its updates
 
 A CI secret holds text only, so store the keystore as base64 (`base64 < keystore/cardmaxxing-release.jks`), decode it to a temporary file in the job and point `CC_KEYSTORE_FILE` at that file.
 
-Play App Signing, where Google holds the app signing key and this one becomes a replaceable upload key, is an option later if the app goes on the Play Store.
+### Google Play
+
+`.github/workflows/app-play.yml` uploads the bundle to Google Play with fastlane: by hand to a chosen track, and on a `v*` tag to the internal testing track once the repository variable `PLAY_AUTO_PUBLISH` is `true`. `app-play-promote.yml` moves a tested release to another track.
+
+- **Version code on Play:** the bundle's, base × 10 (`versionCode` 3 is 30).
+- **Release notes:** `fastlane/metadata/android/en-US/changelogs/<Play version code>.txt` must exist, 1 to 4 lines starting with `- ` ([fastlane/metadata/README.md](../fastlane/metadata/README.md)). Write it in the commit that raises `versionCode`.
+- **Signing:** the bundle is signed with the release key above, which Play must know as the upload key. With Play App Signing, Google signs what phones install; unless this same key was uploaded as the app signing key at the first release, a Play install and a GitHub release APK are signed differently and cannot update each other.
+- **Before the first run** (Play Console app, first upload by hand, the SMS permissions declaration, service account, secret): [.github/README.md](../.github/README.md#google-play).
 
 ## Local or production
 

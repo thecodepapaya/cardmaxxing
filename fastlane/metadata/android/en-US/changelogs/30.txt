@@ -1,0 +1,3 @@
+- Reads more bank alert wordings
+- Promotional offers are no longer counted as transactions
+- Hiding a card now also stops messages from its sender
