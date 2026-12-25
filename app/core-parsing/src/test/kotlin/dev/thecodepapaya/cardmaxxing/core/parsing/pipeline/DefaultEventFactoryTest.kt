@@ -73,7 +73,7 @@ class DefaultEventFactoryTest {
     }
 
     @Test
-    fun `a foreign currency gives no event`() {
+    fun `a claimed currency that the message does not have gives no event`() {
         assertTrue(factory.build(sms(), ext(EventType.SPEND, ParsedFields(amount = Paise(1000), currency = "USD")), card, version).isEmpty())
     }
 

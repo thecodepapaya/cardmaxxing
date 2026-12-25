@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -101,11 +102,18 @@ type genericTypeSpec struct {
 
 var genericMoneyOptional = []string{
 	"card_last4", "account_suffix", "merchant", "vpa", "upi_ref", "txn_ref", "txn_date", "txn_time",
-	"available_balance", "available_limit", "total_outstanding",
+	"available_balance", "available_limit", "total_outstanding", "currency",
 }
 
+// A figure in another currency (phone-data-model.md 8.8) and the marks the fixtures write beside one.
+var (
+	genericForeignRe    = regexp.MustCompile(`(US\$|\$|€|£|[A-Z]{3}) ?([0-9]+(?:[.,][0-9]+)*)|([0-9]+(?:[.,][0-9]+)*) ?([A-Z]{3})\b`)
+	genericForeignParts = regexp.MustCompile(`^([0-9]{1,3}(?:[.,][0-9]{3})*)(?:[.,]([0-9]{2}))?$`)
+	genericSymbols      = map[string]string{"US$": "USD", "$": "USD", "€": "EUR", "£": "GBP"}
+)
+
 // Fields the structural extractor may return for each of its six event types:
-// template-format.md section 3, less `currency`, which 8.6 never reads.
+// template-format.md section 3. `currency` only for an amount that is not in rupees (8.8).
 var genericTypes = map[string]genericTypeSpec{
 	"spend":            {required: []string{"amount"}, optional: genericMoneyOptional, oneTail: true, rail: true},
 	"refund":           {required: []string{"amount"}, optional: genericMoneyOptional, oneTail: true, rail: true},
@@ -466,11 +474,41 @@ func checkGenericStructural(fail func(string, ...any), c *genericCase, st *gener
 	}
 
 	// Literal presence (template-format.md 8.4): each value is the conversion of text that is in the message.
+	currency, foreign := st.Fields["currency"]
+	if foreign && !genericForeign(c.Body, st.Fields["amount"], currency) {
+		fail("fields amount = %v and currency = %v are not one figure in another currency in the body (8.8)", st.Fields["amount"], currency)
+	}
 	for _, name := range names {
+		if foreign && (name == "amount" || name == "currency") {
+			continue
+		}
 		if !genericLiteral(c.Body, name, st.Fields[name], recv) {
 			fail("field %s = %v is not the conversion (template-format.md 7.1) of any literal, digit-isolated text in the body", name, st.Fields[name])
 		}
 	}
+}
+
+// genericForeign reports whether the body has the amount, in hundredths, written beside a mark of the currency.
+func genericForeign(body string, amount, currency any) bool {
+	for _, m := range genericForeignRe.FindAllStringSubmatch(body, -1) {
+		mark, number := m[1]+m[4], m[2]+m[3]
+		if iso, ok := genericSymbols[mark]; ok {
+			mark = iso
+		}
+		parts := genericForeignParts.FindStringSubmatch(number)
+		if parts == nil || mark == "INR" || mark != currency {
+			continue
+		}
+		minor := parts[2]
+		if minor == "" {
+			minor = "00"
+		}
+		value, err := strconv.ParseInt(strings.NewReplacer(".", "", ",", "").Replace(parts[1])+minor, 10, 64)
+		if err == nil && fmt.Sprint(value) == fmt.Sprint(amount) {
+			return true
+		}
+	}
+	return false
 }
 
 // genericLiteral reports whether some span of the body converts to want as field name.

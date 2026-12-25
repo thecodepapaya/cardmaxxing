@@ -194,4 +194,7 @@ class HomeScreenshotTest : ScreenshotTest() {
         /** With every listed card answered: title, hero, bills header, one bill, benefits header, headline, then "Finish setting up". */
         const val ATTENTION_HEADER_SETTLED = 6
     }
+
+    /** Payments in other currencies beside the month's rupee total. */
+    @Test fun otherCurrencies() = captureVariants("home_other_currencies") { HomeScreen(HomePreviewStates.abroad()) }
 }

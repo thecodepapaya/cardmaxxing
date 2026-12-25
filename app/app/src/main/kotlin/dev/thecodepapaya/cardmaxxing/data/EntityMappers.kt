@@ -14,6 +14,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.ManualEntry
+import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
@@ -172,6 +173,7 @@ fun Event.eventTypeOrNull(): EventType? = runCatching { EventType.serializer().f
 fun Event.toEntity(duplicateOf: EventId? = null): EventEntity {
     val payload = CoreJson.encodeToJsonElement(Event.serializer(), this)
     val src = source
+    val unconverted = (this as? MoneyEvent)?.foreign?.takeIf { it.rupees == null }
     return EventEntity(
         id = id.value,
         instrumentId = instrumentId.value,
@@ -180,7 +182,8 @@ fun Event.toEntity(duplicateOf: EventId? = null): EventEntity {
         localDate = occurredAt.indiaDate().toDb(),
         source = if (src is EventSource.Sms) EventSourceColumn.SMS else EventSourceColumn.MANUAL,
         rawSmsId = (src as? EventSource.Sms)?.rawSmsId?.value,
-        amount = amountOrNull()?.value,
+        amount = unconverted?.hundredths ?: amountOrNull()?.value,
+        currency = unconverted?.currency ?: amountOrNull()?.let { "INR" },
         rail = railNameOrNull(),
         upiRef = when (this) {
             is Spend -> upiRef

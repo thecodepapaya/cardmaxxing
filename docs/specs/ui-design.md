@@ -1,6 +1,6 @@
 # UI design system
 
-Last updated: 2026-12-25 (what is listed as a benefit, "Doesn't earn on" on Card detail; before that the same day: "Privacy policy" in Settings and on the SMS access page; cards of any bank: where a bank is asked, pinned ways out, due dates per bill, no empty expected bill; before that, 2026-12-24: wording, navigation, Home, Spend, Cards, Benefits, onboarding, Settings and Review rewritten for an ordinary cardholder, D90; interaction details, D91, and the shared press, haptic, sheet, amount and scaffold behaviour as polished later that day; brought in line with the code after the fix round that followed). Status: the rewrite, polish and fix round are built, and the unit tests, lint and screenshot renders pass. The debug app has been seen on an emulator in empty states only; nothing has been verified with data on a device, with TalkBack or haptics, or at extreme sizes (320dp width, font scale 2). Before it: dark-first redesign, sharpened to match the Slant Meter icon (D80), the slant as the app's signature (D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
+Last updated: 2026-12-25 (amounts in other currencies, P62; before that the same day: what is listed as a benefit, "Doesn't earn on" on Card detail; before that the same day: "Privacy policy" in Settings and on the SMS access page; cards of any bank: where a bank is asked, pinned ways out, due dates per bill, no empty expected bill; before that, 2026-12-24: wording, navigation, Home, Spend, Cards, Benefits, onboarding, Settings and Review rewritten for an ordinary cardholder, D90; interaction details, D91, and the shared press, haptic, sheet, amount and scaffold behaviour as polished later that day; brought in line with the code after the fix round that followed). Status: the rewrite, polish and fix round are built, and the unit tests, lint and screenshot renders pass. The debug app has been seen on an emulator in empty states only; nothing has been verified with data on a device, with TalkBack or haptics, or at extreme sizes (320dp width, font scale 2). Before it: dark-first redesign, sharpened to match the Slant Meter icon (D80), the slant as the app's signature (D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
 `dev.thecodepapaya.cardmaxxing.ui.design` (components). If a screen needs something this document does not cover, add it to
 the design package first, then use it; do not hand-roll a one-off.
 
@@ -49,6 +49,8 @@ or can get, it does not belong on a main screen.
 | information-only benefit | no status label |
 | no catalog yet | One of two lines, never both (`Format.noCardList(online)`). Offline: "Connect to the internet to see your cards' benefits." Online: "We don't have benefits for your cards yet.", because connecting is not what is missing. The phone's own connection decides (`LocalOnline`), and the line changes with it. It never blocks adding a card, naming one or reading messages: only benefits wait. Said at most once per screen, and not on Card detail while that screen asks which card it is, nor for a card the user said is not listed |
 | bill forecast without a baseline | "Your actual bill may be higher." |
+| a foreign payment with no rupee value | "Not in rupees yet"; beside a total "+ USD 25.00 not in rupees yet". Never "unconverted", "forex" or "pending" (the bank has not said that) |
+| rupee value the user typed | "Amount in rupees", "Set by you" |
 | rail | "How you paid", "Any payment" |
 | no category | "Other" |
 | catalog | never named ("the list" means nothing to someone who has not seen one); in Settings "Update card info" |
@@ -210,7 +212,7 @@ while counting.
 | `Overline` (theme-internal) | Inter | 11/14 | SemiBold | 0.14em, capitals | Section headers only |
 
 Amount anatomy (`MoneyText`): the `₹` and the paise are drawn at 85% of the figure (60% at 22sp and up) so the
-whole rupees read first; `≈` is muted; minus is a true minus sign `−`. Amount strings always come from
+whole rupees read first (a currency code is drawn the same way); `≈` is muted; minus is a true minus sign `−`. Amount strings always come from
 `Format.money` (rupee sign, Indian grouping, paise only when non-zero). `Format.moneyCompact` (`₹12.5K`, `₹1.02L`,
 `₹3.4Cr`) is for axis labels and chips only, never for a headline. Font scale 1.3 is rendered for every screen in both
 themes (section 10).
@@ -495,6 +497,19 @@ amount: label, hero figure that counts up on entrance, caption. Count heroes (Be
 over `AnimatedMoneyText`. Card detail's bill (below) has its label without the tick, inside a card. Rows use
 `MoneyText` with `CcTheme.numbers.row`, right-aligned. An amount too long for its place is drawn smaller (`shrinkToFitWidth()`); it is never cut, wrapped or ellipsized. Credits: `AmountTone.Credit` (green, `+`). Estimates:
 `estimated = true` (muted `≈`) plus "Estimated"/"Expected" in words nearby.
+
+A web name too long for its row ("Streambox.com" at font scale 1.3) goes on at its dot, not inside a word (`RowTitle`).
+
+**Other currencies** (P62, phone-data-model.md 8.8). `Format.money(ForeignAmount)`: the ISO code, a no-break space, the
+figure with western grouping and always two decimals ("USD 1,250.00"; "JPY 5,000" when the currency has no smaller
+unit). Never a `$`, which says no country, and never `≈ ₹`, because the app knows no rate. A total is rupees only. What
+it leaves out stands under it as one quiet line, `ForeignNote` (bodySmall, muted, never amber): "+ USD 25.00 not in
+rupees yet", per currency, net of refunds ("−" when more came back); from the third currency on "and 2 more currencies".
+It is on Spend's hero, on Home's spending figure, and on Card detail under what was spent since the last bill or this
+month. An expected bill then says "Your actual bill may be higher.", and Home does not compare with last month. There is
+no badge, notice or notification. In a list the payment shows its own currency with "Not in rupees yet" in quiet small
+text (under the amount on Spend, after the date on Card detail); once its rupees are known it shows rupees, with
+"USD 25.00" in that place. A day with nothing in rupees has no day total.
 
 **Balance** (`BalanceLine`, D46/D47), the balance row on Card detail (Cards uses its object form, `CardBalanceRow`, below; Home shows no balances). Label, amount, and a
 provenance caption ("Updated 2 hours ago" or "Last bank update yesterday"). Estimated adds `≈` and an
@@ -837,7 +852,11 @@ cards found. Filmstrips: `motion_home_breakdown_expand`, `motion_home_loading_to
 **Spend layout** (`ui/spend/SpendScreen.kt`). The total for the period and its dates; filter chips in the order clear,
 period, category, payment, card (category and payment only once picked); "Where it went", one breakdown with a Category /
 Card / Payment switch, five rows then "See all"; "All payments" by day; a footnote on what is left out (card bill
-payments, bank fees). Every breakdown row is tappable, ends in a chevron and narrows the screen to that one; a picked
+payments, bank fees). A payment not in rupees yet stands in the list in its own currency with "Not in rupees yet" under it
+(muted), and is in no total or breakdown bar. Tapping it opens the same sheet as any payment, which then starts with
+"Amount in rupees": one number field with `₹`, "Save", and "Type it from your card bill. It then counts in your totals." A value typed
+earlier is there to change, marked "Set by you for USD 25.00", with "Remove". A payment whose rupees the bank stated has no such field.
+Every breakdown row is tappable, ends in a chevron and narrows the screen to that one; a picked
 category adds a chip that opens the category sheet ("What you spent on"). A transaction's tile takes its category's
 colour. Hidden cards are left out of every total, list and choice; a UPI payment reported by both a hidden card and a visible account still counts once, on the visible one.
 

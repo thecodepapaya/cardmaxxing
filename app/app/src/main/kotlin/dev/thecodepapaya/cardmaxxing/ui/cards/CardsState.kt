@@ -10,11 +10,13 @@ import dev.thecodepapaya.cardmaxxing.ui.common.Ledger
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.core.domain.DueStatus
+import dev.thecodepapaya.cardmaxxing.core.domain.notInRupees
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceBasis
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceKind
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.BillingCycleEstimate
+import dev.thecodepapaya.cardmaxxing.core.model.DateWindow
 import dev.thecodepapaya.cardmaxxing.core.model.Entitlement
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
 import dev.thecodepapaya.cardmaxxing.core.model.Event
@@ -323,6 +325,12 @@ object CardsPresenter {
         return NowListedRow(offer.card.id, offer.card.last4, Format.nowListed(offer.bank?.shortName), Format.NOW_LISTED_ASK, picker)
     }
 
+    /** What was spent on card [id] in [w]: [rupees], or the one foreign amount when that is all there is ("USD 25.00"), never a "₹0" beside it. */
+    private fun spentText(rupees: Paise, id: InstrumentId, events: List<Event>, w: DateWindow?, today: LocalDate): String {
+        val foreign = if (rupees.value == 0L && w != null) notInRupees(events.filter { Ledger.inWindow(it, id, w, today) }) else emptyList()
+        return foreign.singleOrNull()?.takeIf { it.hundredths > 0 }?.let(Format::money) ?: Format.money(rupees)
+    }
+
     private fun foundCaption(i: Instrument, today: LocalDate): String =
         "First seen in an SMS on " + Format.date(i.discoveredAt.atZone(INDIA).toLocalDate(), today)
 
@@ -366,10 +374,10 @@ object CardsPresenter {
             Bills.forecast(i, events, estimate, today)?.let {
                 // Often the expected bill is exactly what was spent since the last one: one line says it.
                 if (bill != null && it.unbilledSpend == billed) spendInBill = true
-                else spend = Format.money(it.unbilledSpend) + " spent since last bill"
+                else spend = spentText(it.unbilledSpend, i.id, events, it.unbilledWindow, today) + " spent since last bill"
             }
         }
-        if (spend == null && !spendInBill) spend = Format.money(Ledger.totals(events, i.id, Ledger.month(today), today).net) + " spent this month"
+        if (spend == null && !spendInBill) spend = Ledger.month(today).let { spentText(Ledger.totals(events, i.id, it, today).net, i.id, events, it, today) } + " spent this month"
 
         val rules = catalog?.benefitRules?.associateBy { it.id }.orEmpty()
         val rows = entitlements.filter { it.instrumentId == i.id }

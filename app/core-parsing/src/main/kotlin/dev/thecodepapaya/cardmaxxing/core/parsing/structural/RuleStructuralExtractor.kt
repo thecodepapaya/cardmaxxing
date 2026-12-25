@@ -10,6 +10,7 @@ import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon.Label
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.NegativeRules
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.OwnWording
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.PaymentSide
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.StatedMoney
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.Conversion
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.DateTimeFormats
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.FieldConversion
@@ -41,6 +42,9 @@ import java.time.LocalDate
  * - "current" is a bank-account sign only when it is not a label word ("current balance", "current outstanding");
  * - a merchant is returned only when exactly one phrase can be it.
  *
+ * An amount in another currency is claimed with its mark (8.8); when the message states the same sum in rupees too, the
+ * rupee figure is the amount. Balances and dues are read in rupees only.
+ *
  * Pure and stateless; the only clock is `receivedAt`. English only.
  */
 class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtractionGuard()) : StructuralExtractor {
@@ -68,7 +72,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
         /** Folded, with the deciding words inside a party's name blanked ([OwnWording]). Values are cut from [text]. */
         private val t = OwnWording.of(text)
         private val sentences = Lexicon.sentences(t)
-        private val money = Lexicon.money(t)
+        private val money = Lexicon.figures(t)
         private val tails = Lexicon.maskedTails(t)
         private val words = Lexicon.instrumentWords(t)
 
@@ -94,10 +98,19 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
             if (t.isBlank()) return null
             if (NegativeRules.check(t) != NegativeRules.Verdict.NONE) return null
             if (Lexicon.deliversOtp(t)) return null
-            if (Lexicon.foreignMoney(t).isNotEmpty()) return null
             // A masked number that is a wallet's or a policy's: what the message says of the money is about that.
             if (tails.any { PaymentSide.isOfHolding(t, it) }) return null
+            val abroad = money.any { !it.isRupees }
             val free = money.indices.filter { it !in labelled }.filterNot { isFooterFigure(money[it]) }
+                .filterNot { abroad && StatedMoney.isRate(t, money[it]) }
+            // A figure that can be read two ways is not guessed at (8.8).
+            if (free.any { money[it].let { m -> !m.isRupees && m.hundredths == null } }) return null
+            if (free.size == 2 && StatedMoney.isSameSum(t, money[free[0]], money[free[1]])) {
+                val (rupees, foreign) = money[free[0]].let { if (it.isRupees) it to money[free[1]] else money[free[1]] to it }
+                // "Txn of GBP 9.99 … . Equivalent INR 1,065.20": the payment is told where its verb is.
+                fun told(m: Lexicon.Money) = Lexicon.sentenceAt(sentences, m.number.first)?.let { Lexicon.hasCompletedVerb(t.substring(it)) } == true
+                return transaction(rupees, at = if (!told(rupees) && told(foreign)) foreign else rupees)
+            }
             return when (free.size) {
                 0 -> if (hint != null && hint !in HANDLED || Lexicon.hasPromotionalWording(t)) null else bill()
                 1 -> money[free[0]].let { figure ->
@@ -123,8 +136,9 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
 
         // ------------------------------------------------------------------------------------- transactions
 
-        private fun transaction(amount: Lexicon.Money): LlmExtraction? {
-            val main = Lexicon.sentenceAt(sentences, amount.number.first) ?: return null
+        /** [at]: the figure that stands in the sentence that tells the payment, when that is not [amount] itself. */
+        private fun transaction(amount: Lexicon.Money, at: Lexicon.Money = amount): LlmExtraction? {
+            val main = Lexicon.sentenceAt(sentences, at.number.first) ?: return null
             val sentence = t.substring(main)
             if (isOfDeclinedType(sentence) || Lexicon.hasPromotionalWording(Lexicon.paymentPart(sentence)) || Lexicon.isOffer(sentence)) return null
             // A shop's or a payment app's side of the payment: the direction would be read the wrong way round.
@@ -134,7 +148,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
             if (dueDates.isNotEmpty()) return null
 
             val own = if (distinctTails() == 2) userSide(main) ?: return null else null
-            val verbs = own?.let { listOf(it.verb) } ?: clauseVerbs(main, amount.number.first)
+            val verbs = own?.let { listOf(it.verb) } ?: clauseVerbs(main, at.number.first)
             if (verbs.none { it.completed }) return null
             val directions = verbs.map { it.direction }.toSet()
             val type = when {
@@ -168,12 +182,12 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
             }
 
             val fields = ArrayList<LlmField>()
-            fields += claim("amount", amount.number) ?: return null
+            fields += amountFields(amount) ?: return null
             fields += instrumentField(instrument) ?: return null
             merchant(main, type)?.let { fields += it }
             if (vpas.distinctBy { it.lowercase() }.size == 1) {
-                val at = text.indexOf(vpas[0], main.first)
-                claim("vpa", at until at + vpas[0].length)?.let { fields += it }
+                val from = text.indexOf(vpas[0], main.first)
+                claim("vpa", from until from + vpas[0].length)?.let { fields += it }
             }
             val refRanges = refs.map { it.groups[2]!!.range }
             if (refRanges.map { t.substring(it) }.distinct().size == 1) {
@@ -289,6 +303,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
          * "Rs 500 for your policy"), or when the card is what to pay it with.
          */
         private fun isAmountDue(figure: Lexicon.Money): Boolean {
+            if (!figure.isRupees) return false
             val range = Lexicon.sentenceAt(sentences, figure.number.first) ?: return false
             val sentence = t.substring(range)
             if (Lexicon.hasCompletedVerb(sentence) || dueDates.none { it.range.first in range }) return false
@@ -372,7 +387,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
 
         /** The number of the one figure whose label passes [wanted]; null when there is none or two that differ. */
         private fun figure(wanted: (Lexicon.LabelHit) -> Boolean): IntRange? {
-            val numbers = labelled.filter { wanted(it.value) }.keys.sorted().map { money[it].number }
+            val numbers = labelled.filter { money[it.key].isRupees && wanted(it.value) }.keys.sorted().map { money[it].number }
             return if (numbers.map { t.substring(it) }.distinct().size == 1) numbers[0] else null
         }
 
@@ -424,6 +439,17 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
                 instrument != null && instrument.card -> bareCard
                 else -> null
             }
+        }
+
+        /** The amount; in another currency its value is read by 8.8 and its mark is claimed as `currency`. */
+        private fun amountFields(amount: Lexicon.Money): List<LlmField>? {
+            if (amount.isRupees) return claim("amount", amount.number)?.let(::listOf)
+            val value = amount.hundredths ?: return null
+            val code = amount.currency ?: return null
+            return listOf(
+                LlmField("amount", text.substring(amount.number), value.toString()),
+                LlmField("currency", text.substring(amount.mark).trim(' ', '.', ':', '-'), code),
+            )
         }
 
         private fun claim(name: String, range: IntRange, format: String? = null): LlmField? {
@@ -542,7 +568,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
         private val COMMON_STOPS = listOf(
             " on ", " ref", " upi", " avl", " bal", " not you", " via ", " using ", " through ", " thru ", " vide ",
             " rrn", " utr", " txn", "(", ",", ";", ":", " - ",
-            " reversed", " refunded", " has ", " is ", " was ",
+            " reversed", " refunded", " has ", " is ", " was ", " converted ", " equivalent ", " approx", " billed ",
         )
         private val PAYEE_STOPS = COMMON_STOPS + listOf(" from ", " by ")
         private val PAYER_STOPS = COMMON_STOPS + listOf(" to ", " in ", " at ", " for ")

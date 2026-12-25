@@ -302,7 +302,7 @@ private fun SpentHero(
 ) {
     Column(modifier.fillMaxWidth().gutter().padding(top = Spacing.xs)) {
         Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() }) {
-            MoneyHeadline(label = "Spent this month", amount = spent.amount, caption = spent.caption)
+            MoneyHeadline(label = "Spent this month", amount = spent.amount, caption = spent.caption, note = spent.foreignNote)
         }
         if (readingMessages) ReadingProgress(reading, Modifier.padding(top = Spacing.md, bottom = Spacing.xs))
         // Pulled back by the button's own padding, so its label lines up with the figure.

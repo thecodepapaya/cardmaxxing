@@ -4,10 +4,10 @@ import dev.thecodepapaya.cardmaxxing.core.model.BalanceUpdate
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
-import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
+import dev.thecodepapaya.cardmaxxing.core.model.isUnconverted
 import dev.thecodepapaya.cardmaxxing.core.ports.CrossSenderDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.ports.DedupResult
 import dev.thecodepapaya.cardmaxxing.core.ports.EventOrigin
@@ -27,21 +27,25 @@ import java.time.Instant
  * else the earliest. Balance readings on removed events are re-emitted as BalanceUpdate events with id
  * "<removed id>#balance", as the UPI deduplicator does.
  *
+ * An amount in another currency (8.8) is compared first: copies with the same foreign figure are one payment when either has
+ * no rupee value. Then rupee amounts are, and a payment with no rupee value takes no part.
+ *
  * The result does not depend on the order of the input, except that `kept` preserves it.
  */
 class DefaultCrossSenderDeduplicator : CrossSenderDeduplicator {
 
-    private data class Key(val instrumentId: InstrumentId, val type: String, val amount: Paise)
+    private data class Key(val instrumentId: InstrumentId, val type: String, val amount: Any)
 
     private class Sourced(val event: Event, val origin: EventOrigin, val upiRef: String?)
 
-    private class Group(first: Sourced) {
+    private class Group(first: Sourced, private val foreign: Boolean) {
         val members = mutableListOf(first)
         var latest: Instant = first.origin.receivedAt
 
         fun fits(s: Sourced): Boolean =
             Duration.between(latest, s.origin.receivedAt) <= WINDOW &&
                 members.none { m ->
+                    (foreign && !m.event.isUnconverted && !s.event.isUnconverted) ||
                     m.origin.senderKey == s.origin.senderKey ||
                         (m.origin.listed && s.origin.listed) ||
                         (m.upiRef != null && s.upiRef != null && m.upiRef != s.upiRef)
@@ -54,6 +58,17 @@ class DefaultCrossSenderDeduplicator : CrossSenderDeduplicator {
     }
 
     override fun dedupe(events: List<Event>, originOf: (EventId) -> EventOrigin?): DedupResult {
+        if (events.none { it.isUnconverted }) return pass(events, originOf, foreign = false)
+        val first = pass(events, originOf, foreign = true)
+        val second = pass(first.kept, originOf, foreign = false)
+        return DedupResult(
+            kept = second.kept,
+            duplicateOf = first.duplicateOf.mapValues { (_, kept) -> second.duplicateOf[kept] ?: kept } + second.duplicateOf,
+            readingsFromRemoved = first.readingsFromRemoved + second.readingsFromRemoved,
+        )
+    }
+
+    private fun pass(events: List<Event>, originOf: (EventId) -> EventOrigin?, foreign: Boolean): DedupResult {
         val buckets = HashMap<Key, MutableList<Sourced>>()
         for (e in events) {
             val (type, amount, ref) = when (e) {
@@ -62,9 +77,10 @@ class DefaultCrossSenderDeduplicator : CrossSenderDeduplicator {
                 is PaymentReceived -> Triple("payment", e.amount, null)
                 else -> continue
             }
+            val money: Any = if (foreign) e.foreign?.copy(rupees = null) ?: continue else amount.takeIf { !e.isUnconverted } ?: continue
             val origin = originOf(e.id) ?: continue
             val upiRef = ref?.trim()?.takeIf { it.isNotEmpty() }
-            buckets.getOrPut(Key(e.instrumentId, type, amount)) { mutableListOf() } += Sourced(e, origin, upiRef)
+            buckets.getOrPut(Key(e.instrumentId, type, money)) { mutableListOf() } += Sourced(e, origin, upiRef)
         }
 
         val duplicateOf = HashMap<EventId, EventId>()
@@ -74,7 +90,7 @@ class DefaultCrossSenderDeduplicator : CrossSenderDeduplicator {
             // Sorted, so each group's members are in (receivedAt, id) order and `latest` only moves forward.
             for (s in bucket.sortedWith(ARRIVAL_ORDER)) {
                 val group = groups.firstOrNull { it.fits(s) }
-                if (group != null) group.add(s) else groups += Group(s)
+                if (group != null) group.add(s) else groups += Group(s, foreign)
             }
             for (g in groups) {
                 if (g.members.size < 2) continue

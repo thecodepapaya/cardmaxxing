@@ -16,6 +16,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.ManualEntry
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
@@ -242,6 +243,11 @@ class RepositoryUiSource(
         return true
     }
 
+    override suspend fun setRupeeAmount(eventId: EventId, amount: Paise?): Boolean {
+        require(amount == null || amount.value > 0) { "a rupee value is above zero" }
+        return store.setRupees(eventId, amount, clock.instant()).also { if (it) refreshStoredViews() }
+    }
+
     override val setupProgress: Flow<SetupProgress> = hooks.setupProgress
     override val onboardingDone: Flow<Boolean> = hooks.onboardingDone
 
@@ -268,7 +274,7 @@ class RepositoryUiSource(
     }
 
     /**
-     * After two cards became one, or a sender was counted or left out. The change is stored and stands whatever happens here: what this recomputes are
+     * After two cards became one, a rupee value was typed, or a sender was counted or left out. The change is stored and stands whatever happens here: what this recomputes are
      * caches, which the next parse recomputes anyway, so a failure is not the user's failed save.
      */
     private suspend fun refreshStoredViews() {

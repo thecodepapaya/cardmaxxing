@@ -251,7 +251,7 @@ The fixtures were checked on the JVM (OpenJDK 21 and 25) and in Go. Android's IC
 | Field | Type | Notes |
 |---|---|---|
 | `amount` | amount | Transaction amount, fee, refund, payment or EMI principal. |
-| `currency` | currency | Only when the SMS names a currency next to `amount`. Absent means INR. |
+| `currency` | currency | Only when the SMS names a currency next to `amount`. The phone reads the currency from the message at the amount, whether or not it is captured (phone-data-model.md 8.8). |
 | `card_last4` | last4 | Last 4 card digits. From a longer printed ending (some cards print 5), its last 4 (7.1). |
 | `account_suffix` | account_suffix | Last 3 to 6 digits of a bank account. From a longer printed run, its last 4 (7.1). |
 | `upi_ref` | ref | UPI reference (RRN). |
@@ -410,7 +410,7 @@ The on-device LLM path, and the phone's deterministic structural extractor (phon
 2. for types amount, integer, last4 and account_suffix, at least one occurrence is digit-isolated;
 3. converting the raw substring with the field's type (and, for dates and times, a format) gives exactly the value the LLM claimed.
 
-An `amount` or `card_last4` that fails these checks makes the whole extraction fail; other fields that fail are dropped.
+An `amount`, `card_last4` or `currency` that fails these checks makes the whole extraction fail; other fields that fail are dropped. For `currency` on this path the raw substring is the mark at the amount, which may also be a symbol or a name (`$`, `US$`, `€`, "US dollars"), read by phone-data-model.md 8.8. An amount claimed with no currency, or as INR, fails when another currency's mark is beside it, or when no mark is and the message has a figure in another currency. Template matches are not checked for this; the phone's `EventFactory` reads the currency from the message.
 
 For `card_last4` and `account_suffix` the raw substring is the whole printed run and the claimed value is its conversion (7.1): `raw` `91234`, value `1234`. A claim whose raw substring is only part of a longer digit run fails rule 2.
 

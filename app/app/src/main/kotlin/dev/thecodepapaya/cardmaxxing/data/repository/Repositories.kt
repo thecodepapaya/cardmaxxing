@@ -3,7 +3,9 @@ package dev.thecodepapaya.cardmaxxing.data.repository
 import androidx.room3.withWriteTransaction
 import dev.thecodepapaya.cardmaxxing.data.AppDatabase
 import dev.thecodepapaya.cardmaxxing.data.CatalogSnapshotEntity
+import dev.thecodepapaya.cardmaxxing.data.EventEntity
 import dev.thecodepapaya.cardmaxxing.data.EventSourceColumn
+import dev.thecodepapaya.cardmaxxing.data.RupeeAmountEntity
 import dev.thecodepapaya.cardmaxxing.data.SyncStateEntity
 import dev.thecodepapaya.cardmaxxing.data.dbName
 import dev.thecodepapaya.cardmaxxing.data.senderEntities
@@ -21,6 +23,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.ManualEntry
+import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
@@ -29,15 +33,20 @@ import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
+import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope
+import dev.thecodepapaya.cardmaxxing.core.model.isUnconverted
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
+import dev.thecodepapaya.cardmaxxing.core.model.withRupees
 import dev.thecodepapaya.cardmaxxing.core.ports.StoredTemplate
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Cards and bank accounts (user data, never rebuilt). */
 class InstrumentRepository(private val db: AppDatabase) {
@@ -147,24 +156,49 @@ class RawSmsRepository(private val db: AppDatabase) {
 
 /**
  * The events table (derived) plus manual entries (user data). SMS-derived events are replaced per raw SMS;
- * manual events are written to both manual_entries and events.
+ * manual events are written to both manual_entries and events. Every read applies the rupee values the user typed for
+ * payments in another currency (rupee_amounts, phone-data-model.md 8.8); the stored event stays as its message told it.
  */
 class EventRepository(private val db: AppDatabase) {
     private val events = db.eventDao()
     private val manual = db.manualEntryDao()
+    private val rupees = db.rupeeAmountDao()
 
-    fun observeAll(): Flow<List<Event>> = events.observeAll().map { rows -> rows.map { it.toModel() } }
+    fun observeAll(): Flow<List<Event>> =
+        combine(events.observeAll(), rupees.observeAll().distinctUntilChanged()) { rows, typed -> rows.map { it.toModel() }.inRupees(typed) }
 
-    suspend fun getAll(): List<Event> = events.getAll().map { it.toModel() }
+    suspend fun getAll(): List<Event> = events.getAll().read()
+
+    private suspend fun List<EventEntity>.read(): List<Event> = map { it.toModel() }.inRupees(rupees.getAll())
+
+    /** Applied only where the message gave no rupees: a value the bank stated is never replaced. */
+    private fun List<Event>.inRupees(typed: List<RupeeAmountEntity>): List<Event> {
+        if (typed.isEmpty()) return this
+        val byId = typed.associate { it.eventId to Paise(it.amount) }
+        return map { e -> if (e is MoneyEvent && e.isUnconverted) byId[e.id.value]?.let { e.withRupees(it, RupeeSource.USER) } ?: e else e }
+    }
+
+    /**
+     * Keeps the rupee value the user typed for event [id], or forgets it when [amount] is null. False, and nothing is
+     * kept, when there is no such event or its message states the rupees itself.
+     */
+    suspend fun setRupees(id: EventId, amount: Paise?, now: Instant): Boolean {
+        require(amount == null || amount.value > 0) { "a rupee value is above zero" }
+        return db.withWriteTransaction {
+            if (events.get(id.value)?.toModel()?.isUnconverted != true) return@withWriteTransaction false
+            if (amount == null) rupees.delete(id.value) else rupees.upsert(RupeeAmountEntity(id.value, amount.value, now.toEpochMilli()))
+            true
+        }
+    }
 
     /** Events not marked as UPI duplicates. Only tests use it: the screens deduplicate [observeAll] themselves. */
-    suspend fun getCounted(): List<Event> = events.getAllNotDuplicate().map { it.toModel() }
+    suspend fun getCounted(): List<Event> = events.getAllNotDuplicate().read()
 
     /** Events on one instrument whose India date is inside [window]. */
     suspend fun forInstrument(id: InstrumentId, window: DateWindow): List<Event> =
-        events.forInstrumentBetween(id.value, window.start.toString(), window.end.toString()).map { it.toModel() }
+        events.forInstrumentBetween(id.value, window.start.toString(), window.end.toString()).read()
 
-    suspend fun forRawSms(id: RawSmsId): List<Event> = events.forRawSms(id.value).map { it.toModel() }
+    suspend fun forRawSms(id: RawSmsId): List<Event> = events.forRawSms(id.value).read()
 
     /** Replaces every event derived from [rawSmsId] with [derived] in one transaction (parse or re-parse). */
     suspend fun replaceForRawSms(rawSmsId: RawSmsId, derived: List<Event>) {
@@ -217,6 +251,7 @@ class EventRepository(private val db: AppDatabase) {
 
     suspend fun deleteManual(id: EventId): Boolean = db.withWriteTransaction {
         events.delete(id.value)
+        rupees.delete(id.value)
         manual.delete(id.value) == 1
     }
 

@@ -8,7 +8,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.AdmissionGate
  *
  * [admits], for a sender in no directory: the message has all of
  *
- * 1. a rupee figure;
+ * 1. a money figure, in rupees or in another currency;
  * 2. a completed-transaction verb;
  * 3. the masked tail of a card or account, with a card or account word in the message, that is not a wallet's, a
  *    policy's, a loan's and so on ([PaymentSide.isOfHolding]);
@@ -40,7 +40,7 @@ class StructuralAdmissionGate : AdmissionGate {
 
     private fun isTransaction(t: String): Boolean {
         if (t.isBlank()) return false
-        val money = Lexicon.money(t)
+        val money = Lexicon.figures(t)
         if (money.isEmpty()) return false
         if (!Lexicon.hasCompletedVerb(t)) return false
         if (!hasBankTail(t)) return false
@@ -77,7 +77,8 @@ class StructuralAdmissionGate : AdmissionGate {
         if (PaymentSide.mentionsHolding(t)) return false
         val money = Lexicon.money(t)
         // A sentence that moves money makes it a transaction, which has its own test.
-        if (Lexicon.sentences(t).any { s -> money.any { it.range.first in s } && Lexicon.hasCompletedVerb(t.substring(s)) }) return false
+        val figures = Lexicon.figures(t)
+        if (Lexicon.sentences(t).any { s -> figures.any { it.range.first in s } && Lexicon.hasCompletedVerb(t.substring(s)) }) return false
         val labels = Lexicon.labels(t)
         val names = hasBankTail(t)
         val bill = DUE.containsMatchIn(t) || labels.any { it.label == Lexicon.Label.TOTAL_DUE || it.label == Lexicon.Label.MINIMUM_DUE }

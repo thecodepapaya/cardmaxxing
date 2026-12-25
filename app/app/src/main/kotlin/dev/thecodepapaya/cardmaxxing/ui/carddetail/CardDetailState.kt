@@ -18,6 +18,7 @@ import dev.thecodepapaya.cardmaxxing.ui.source.nowListedOffers
 import dev.thecodepapaya.cardmaxxing.core.benefits.CardBenefits
 import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.domain.DueStatus
+import dev.thecodepapaya.cardmaxxing.core.domain.notInRupees
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.BillingCycleEstimate
@@ -31,6 +32,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.FeeKind
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
@@ -43,6 +45,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.EarnUnit
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
+import dev.thecodepapaya.cardmaxxing.core.model.isUnconverted
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.indiaDate
 import java.time.Instant
 import java.time.LocalDate
@@ -74,6 +77,8 @@ data class CycleSection(
     val window: String,
     /** Purchases since the last bill, less refunds: the same net figure as every other "spent" in the app. */
     val spendThisCycle: String,
+    /** "+ USD 25.00 not in rupees yet": what [spendThisCycle] leaves out. */
+    val foreignNote: String? = null,
     val unbilled: String,
     /** What the next bill is expected to come to; null when there is nothing to bill, which is never shown as ₹0. */
     val predictedStatement: String?,
@@ -207,6 +212,8 @@ data class CardDetailUiState(
     val cycleMissingHint: String? = null,
     /** Debit cards, accounts, and credit cards without a known cycle: spend this calendar month. */
     val monthSpend: String? = null,
+    /** What [monthSpend] leaves out, as [CycleSection.foreignNote]. */
+    val monthForeignNote: String? = null,
     val benefits: List<BenefitRow> = emptyList(),
     /** "Doesn't earn on: Fuel · Rent", under the last benefit; null when nothing is known to be left out or no benefit is listed. */
     val notEarnedOn: String? = null,
@@ -486,6 +493,13 @@ object CardDetailPresenter {
         // The day is enough here, and stays on the line; non-breaking, so "16 Dec" is never split.
         val whenText = Format.date(e.occurredAt.indiaDate(), today).replace(' ', '\u00A0')
         val key = e.id.value
+        val foreign = (e as? MoneyEvent)?.foreign
+        if (foreign != null) {
+            // Its own currency until the rupees are known; then the rupees, and the foreign amount beside the date.
+            val row = txnRow((e as MoneyEvent).withoutForeign(), names, today) ?: return null
+            return if (e.isUnconverted) row.copy(amount = Format.money(foreign), subtitle = row.subtitle + " · " + Format.NOT_IN_RUPEES)
+            else row.copy(subtitle = row.subtitle + " · " + Format.money(foreign))
+        }
         return when (e) {
             is Spend -> TxnRow(e.merchantRaw?.let(Format::merchant) ?: if (e.rail == Rail.ATM) "Cash withdrawal" else "Purchase", paidBy(e.rail, whenText), Format.money(e.amount), false, key)
             is Refund -> TxnRow(e.merchantRaw?.let(Format::merchant) ?: if (e.isReversal) "Cancelled payment" else "Refund", paidBy(e.rail, whenText), Format.money(e.amount), true, key)
@@ -494,6 +508,13 @@ object CardDetailPresenter {
             is EmiConversion -> TxnRow("Changed to EMI" + (e.tenureMonths?.let { " ($it months)" } ?: ""), whenText, Format.money(e.amount), false, key)
             else -> null
         }
+    }
+
+    private fun MoneyEvent.withoutForeign(): Event = when (this) {
+        is Spend -> copy(foreign = null)
+        is Refund -> copy(foreign = null)
+        is PaymentReceived -> copy(foreign = null)
+        is FeeCharged -> copy(foreign = null)
     }
 
     /** What "Card details" starts with for card [i], named [label] in the sheet. */
@@ -581,13 +602,15 @@ object CardDetailPresenter {
                 val totalDays = ChronoUnit.DAYS.between(f.cycle.start, f.cycle.end) + 1
                 val elapsed = ChronoUnit.DAYS.between(f.cycle.start, today) + 1
                 val daysToDue = dueDate?.let { ChronoUnit.DAYS.between(today, it) }
+                val open = events.filter { it.isUnconverted && f.unbilledWindow?.let { w -> Ledger.inWindow(it, id, w, today) } == true }
                 cycle = CycleSection(
                     window = Format.date(f.cycle.start, today) + " – " + Format.date(f.cycle.end, today),
                     spendThisCycle = Format.money(f.unbilledSpend),
+                    foreignNote = Format.notInRupees(notInRupees(open)),
                     unbilled = Format.money(unbilled),
                     predictedStatement = expected?.let(Format::money),
                     predictedStatementDate = Format.date(f.statementDate, today),
-                    caveat = if (f.hasBaseline || expected == null) null else "Your actual bill may be higher.",
+                    caveat = if ((f.hasBaseline && open.isEmpty()) || expected == null) null else "Your actual bill may be higher.",
                     dueDate = dueDate?.let { Format.date(it, today) },
                     dueWhen = dueDate?.let { Format.dueIn(it, today) },
                     dueAmount = stated?.let(Bills::remaining)?.let(Format::money),
@@ -616,6 +639,8 @@ object CardDetailPresenter {
         }
         val month = Ledger.month(today)
         if (cycle == null) monthSpend = Format.money(Ledger.totals(events, id, month, today).net)
+
+        val monthNote = if (cycle == null) Format.notInRupees(notInRupees(events.filter { Ledger.inWindow(it, id, month, today) })) else null
 
         val recent = events.asSequence()
             .filter { it.instrumentId == id && !it.occurredAt.indiaDate().isAfter(today) }
@@ -650,6 +675,7 @@ object CardDetailPresenter {
             cycle = cycle,
             cycleMissingHint = hint,
             monthSpend = monthSpend,
+            monthForeignNote = monthNote,
             monthWindow = if (cycle == null) Format.date(month.start, today).substringBefore('\u00A0') + " – " + Format.date(today, today) else null,
             benefits = benefits,
             notEarnedOn = if (catalog != null && product != null && benefits.isNotEmpty()) notEarnedOn(catalog, product.id, today) else null,

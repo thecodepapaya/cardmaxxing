@@ -41,6 +41,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Constraints
@@ -93,7 +95,7 @@ fun ListRow(
             Spacer(Modifier.width(Spacing.md))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(headline, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = headlineMaxLines, overflow = TextOverflow.Ellipsis)
+            RowTitle(headline, maxLines = headlineMaxLines)
             supporting?.let {
                 Text(
                     it,
@@ -118,6 +120,19 @@ fun ListRow(
         }
     }
 }
+
+/** A row's first line. A web name too long for it ("Streambox.com") goes on at its dot, not in the middle of a word; it is read out as written. */
+@Composable
+internal fun RowTitle(text: String, maxLines: Int = 2) {
+    val drawn = remember(text) { text.replace(DOT_IN_NAME, "\u200B.") }
+    Text(
+        drawn,
+        if (drawn == text) Modifier else Modifier.clearAndSetSemantics { this.text = AnnotatedString(text) },
+        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+    )
+}
+
+private val DOT_IN_NAME = Regex("""(?<=\p{L})\.(?=\p{L}{2})""")
 
 /** Label on the left, value on the right, inside a card (ui-design.md "Key-value row"). Money values align right. */
 @Composable

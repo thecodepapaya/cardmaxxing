@@ -133,4 +133,22 @@ class SpendScreenshotTest : ScreenshotTest() {
             action = { state = build() },
         ) { SpendScreen(state) }
     }
+
+    /** Payments abroad: two not in rupees yet, one the user gave the rupees of, one the bank did. */
+    @Config(qualifiers = "w360dp-h2400dp-xhdpi")
+    @Test fun otherCurrencies() = captureVariants("spend_other_currencies", heightDp = 2400) {
+        SpendScreen(build(events = SpendFakeData.events + SpendFakeData.abroad))
+    }
+
+    private fun abroadRow(id: String) = build(events = SpendFakeData.events + SpendFakeData.abroad).let { s -> s.transactions.first { id in it.id } to s.categoryChoices }
+
+    @Test fun rupeesSheet() = captureVariants("spend_sheet_rupees", heightDp = 720) {
+        val (row, choices) = abroadRow("f01")
+        SheetPreview { CategorySheet(row, choices) {} }
+    }
+
+    @Test fun rupeesSheetSetByTheUser() = captureVariants("spend_sheet_rupees_set", heightDp = 720) {
+        val (row, choices) = abroadRow("f03")
+        SheetPreview { CategorySheet(row, choices) {} }
+    }
 }

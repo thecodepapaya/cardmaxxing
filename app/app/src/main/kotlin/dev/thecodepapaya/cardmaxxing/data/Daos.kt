@@ -196,6 +196,9 @@ interface EventDao {
     @Query("DELETE FROM events WHERE raw_sms_id = :rawSmsId")
     suspend fun deleteForRawSms(rawSmsId: String): Int
 
+    @Query("SELECT * FROM events WHERE id = :id")
+    suspend fun get(id: String): EventEntity?
+
     @Query("DELETE FROM events WHERE id = :id")
     suspend fun delete(id: String): Int
 
@@ -364,6 +367,21 @@ interface CategoryOverrideDao {
 
     @Query("DELETE FROM category_overrides WHERE merchant_key = :merchantKey")
     suspend fun delete(merchantKey: String): Int
+}
+
+@Dao
+interface RupeeAmountDao {
+    @Query("SELECT * FROM rupee_amounts ORDER BY event_id")
+    fun observeAll(): Flow<List<RupeeAmountEntity>>
+
+    @Query("SELECT * FROM rupee_amounts ORDER BY event_id")
+    suspend fun getAll(): List<RupeeAmountEntity>
+
+    @Upsert
+    suspend fun upsert(entity: RupeeAmountEntity)
+
+    @Query("DELETE FROM rupee_amounts WHERE event_id = :eventId")
+    suspend fun delete(eventId: String): Int
 }
 
 @Dao

@@ -4,9 +4,11 @@ import androidx.room3.withWriteTransaction
 import dev.thecodepapaya.cardmaxxing.data.DataModule
 import dev.thecodepapaya.cardmaxxing.data.repository.RekeyResult
 import dev.thecodepapaya.cardmaxxing.core.model.Event
+import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.ManualEntry
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
@@ -62,6 +64,9 @@ interface UiStore {
     /** The same events as stored now, for a decision made inside a [transaction]. */
     suspend fun events(): List<Event> = observeEvents().first()
     suspend fun saveManual(entry: ManualEntry)
+
+    /** Keeps or, with null, forgets the user's rupee value for an event in another currency. False when it has none to give (8.8). */
+    suspend fun setRupees(id: EventId, amount: Paise?, at: Instant): Boolean = false
 
     fun observeOpenReview(): Flow<List<ReviewItem>>
     suspend fun reviewItem(id: RawSmsId): ReviewItem?
@@ -124,6 +129,7 @@ class RepositoryUiStore(private val data: suspend () -> DataModule) : UiStore {
     override fun observeEvents(): Flow<List<Event>> = observe { it.events.observeAll() }
     override suspend fun events(): List<Event> = data().events.getAll()
     override suspend fun saveManual(entry: ManualEntry) = data().events.saveManual(entry)
+    override suspend fun setRupees(id: EventId, amount: Paise?, at: Instant): Boolean = data().events.setRupees(id, amount, at)
 
     override fun observeOpenReview(): Flow<List<ReviewItem>> = observe { it.reviewQueue.observeOpen() }
     override suspend fun reviewItem(id: RawSmsId): ReviewItem? = data().reviewQueue.get(id)

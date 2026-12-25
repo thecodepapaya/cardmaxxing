@@ -304,7 +304,7 @@ Events are a sealed hierarchy. The rail (how money moved) is a property of the e
 | Card bill paid | `PaymentReceived` | as the SMS says, else `OTHER` | `CREDIT_CARD` |
 | Salary or transfer in | `PaymentReceived` | `BANK_TRANSFER` or `UPI` | `BANK_ACCOUNT` |
 
-Template field to event property, for the `EventFactory`: `amount` → `amount`; `merchant` → `merchantRaw` (and `merchantKey`, `category` through `MerchantNormaliser`); `upi_ref` → `upiRef`; `available_balance` → `balanceAfter` of kind `AVAILABLE_BALANCE`, `available_limit` → `AVAILABLE_CREDIT_LIMIT`, `total_outstanding` → `OUTSTANDING` (on a `balance_update` message, the first present of those three, in that order, becomes `BalanceUpdate.reading`); `total_due`, `minimum_due`, `due_date`, `statement_date` → the same-named properties; `emi_tenure_months` → `tenureMonths`; `points`, `points_balance` → `points`, `balanceAfter`; `voucher_count` → `count`; `effective_date` → `effectiveFrom`. `fee_description` maps to `FeeKind` by case-insensitive keyword: `annual` or `renewal` → `ANNUAL`, `joining` → `JOINING`, `late` → `LATE_PAYMENT`, `interest` or `finance charge` → `INTEREST`, `markup` or `cross currency` → `FOREX_MARKUP`, `gst` or `tax` → `TAX`, else `OTHER`. When `currency` is not INR the amount is in that currency, which an INR ledger cannot use: the factory produces no event, the message stays `PARSED`, and statement reconciliation shows the gap. `voucher_code` is never copied out of the raw SMS.
+Template field to event property, for the `EventFactory`: `amount` → `amount`; `merchant` → `merchantRaw` (and `merchantKey`, `category` through `MerchantNormaliser`); `upi_ref` → `upiRef`; `available_balance` → `balanceAfter` of kind `AVAILABLE_BALANCE`, `available_limit` → `AVAILABLE_CREDIT_LIMIT`, `total_outstanding` → `OUTSTANDING` (on a `balance_update` message, the first present of those three, in that order, becomes `BalanceUpdate.reading`); `total_due`, `minimum_due`, `due_date`, `statement_date` → the same-named properties; `emi_tenure_months` → `tenureMonths`; `points`, `points_balance` → `points`, `balanceAfter`; `voucher_count` → `count`; `effective_date` → `effectiveFrom`. `fee_description` maps to `FeeKind` by case-insensitive keyword: `annual` or `renewal` → `ANNUAL`, `joining` → `JOINING`, `late` → `LATE_PAYMENT`, `interest` or `finance charge` → `INTEREST`, `markup`, `cross currency`, `forex` or `foreign currency` → `FOREX_MARKUP`, `gst` or `tax` → `TAX`, else `OTHER`. What an amount in another currency becomes is section 8.8: the event keeps its own currency in `foreign`, and `amount` holds rupees or zero. `voucher_code` is never copied out of the raw SMS.
 
 `Event.kt`:
 
@@ -317,6 +317,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.serialization.InstantIso
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.LocalDateIso
 import java.time.Instant
 import java.time.LocalDate
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
@@ -371,6 +373,35 @@ enum class FeeKind {
     @SerialName("other") OTHER,
 }
 
+/** Where the rupee value of a [ForeignAmount] came from (8.8). */
+@Serializable
+enum class RupeeSource {
+    /** The same message states it. */
+    @SerialName("stated") STATED,
+    /** A later message of the bank posted the payment in rupees; the two are linked. */
+    @SerialName("posted") POSTED,
+    /** The user typed it. */
+    @SerialName("user") USER,
+}
+
+/**
+ * An amount in a currency other than the rupee (8.8). [hundredths] counts hundredths of the unit for every currency,
+ * also for those that print no decimals (JPY 500 is 50000). [currency] is ISO 4217 and never INR. [rupees] says where
+ * the event's rupee `amount` came from; null while it is unknown, and then `amount` is zero.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+data class ForeignAmount(
+    @SerialName("amount") val hundredths: Long,
+    val currency: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val rupees: RupeeSource? = null,
+) {
+    init {
+        require(currency.length == 3 && currency.all { it in 'A'..'Z' } && currency != "INR") { "foreign currency expected" }
+        require(hundredths >= 0) { "amount must not be negative" }
+    }
+}
+
 /** Event types; values identical to template-format.md section 3. */
 @Serializable
 enum class EventType {
@@ -418,7 +449,28 @@ sealed interface Event {
     val source: EventSource
 }
 
+/** An event that moves money. [amount] is always rupees: what it adds to a rupee total, zero while that is unknown (8.8). */
+sealed interface MoneyEvent : Event {
+    val amount: Paise
+    val foreign: ForeignAmount?
+}
+
+/** In another currency and no rupee value known: in no rupee total, shown apart (8.8). */
+val Event.isUnconverted: Boolean get() = (this as? MoneyEvent)?.foreign?.let { it.rupees == null } == true
+
+/** This event with [amount] as the rupee value of its foreign amount; unchanged when it has none. */
+fun MoneyEvent.withRupees(amount: Paise, from: RupeeSource): MoneyEvent {
+    val known = foreign?.copy(rupees = from) ?: return this
+    return when (this) {
+        is Spend -> copy(amount = amount, foreign = known)
+        is Refund -> copy(amount = amount, foreign = known)
+        is PaymentReceived -> copy(amount = amount, foreign = known)
+        is FeeCharged -> copy(amount = amount, foreign = known)
+    }
+}
+
 /** Money out of the instrument for a purchase or transfer. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @SerialName("spend")
 data class Spend(
@@ -426,7 +478,7 @@ data class Spend(
     @SerialName("instrument_id") override val instrumentId: InstrumentId,
     @SerialName("occurred_at") override val occurredAt: Instant,
     override val source: EventSource,
-    val amount: Paise,
+    override val amount: Paise,
     val rail: Rail,
     /** As written in the SMS. Stays on the phone. */
     @SerialName("merchant_raw") val merchantRaw: String?,
@@ -437,9 +489,14 @@ data class Spend(
     @SerialName("upi_ref") val upiRef: String?,
     /** Balance the same SMS reported after the spend, if any. */
     @SerialName("balance_after") val balanceAfter: BalanceReading?,
-) : Event
+    /** Set when the message states the amount in another currency; [amount] is then its rupee value, or zero (8.8). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) override val foreign: ForeignAmount? = null,
+    /** The amount is foreign, or the message says the transaction is international (8.8). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val international: Boolean = false,
+) : MoneyEvent
 
 /** Money back: a refund, or a reversal of a failed transaction. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @SerialName("refund")
 data class Refund(
@@ -447,7 +504,7 @@ data class Refund(
     @SerialName("instrument_id") override val instrumentId: InstrumentId,
     @SerialName("occurred_at") override val occurredAt: Instant,
     override val source: EventSource,
-    val amount: Paise,
+    override val amount: Paise,
     val rail: Rail,
     @SerialName("merchant_raw") val merchantRaw: String?,
     @SerialName("merchant_key") val merchantKey: String?,
@@ -457,9 +514,12 @@ data class Refund(
     @SerialName("original_event_id") val originalEventId: EventId?,
     @SerialName("is_reversal") val isReversal: Boolean,
     @SerialName("balance_after") val balanceAfter: BalanceReading?,
-) : Event
+    @EncodeDefault(EncodeDefault.Mode.NEVER) override val foreign: ForeignAmount? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val international: Boolean = false,
+) : MoneyEvent
 
 /** A card bill payment received, or money credited to a bank account. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @SerialName("payment_received")
 data class PaymentReceived(
@@ -467,10 +527,11 @@ data class PaymentReceived(
     @SerialName("instrument_id") override val instrumentId: InstrumentId,
     @SerialName("occurred_at") override val occurredAt: Instant,
     override val source: EventSource,
-    val amount: Paise,
+    override val amount: Paise,
     val rail: Rail,
     @SerialName("balance_after") val balanceAfter: BalanceReading?,
-) : Event
+    @EncodeDefault(EncodeDefault.Mode.NEVER) override val foreign: ForeignAmount? = null,
+) : MoneyEvent
 
 @Serializable
 @SerialName("statement_generated")
@@ -509,6 +570,7 @@ data class BalanceUpdate(
     val reading: BalanceReading,
 ) : Event
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @SerialName("fee_charged")
 data class FeeCharged(
@@ -516,9 +578,10 @@ data class FeeCharged(
     @SerialName("instrument_id") override val instrumentId: InstrumentId,
     @SerialName("occurred_at") override val occurredAt: Instant,
     override val source: EventSource,
-    val amount: Paise,
+    override val amount: Paise,
     @SerialName("fee_kind") val feeKind: FeeKind,
-) : Event
+    @EncodeDefault(EncodeDefault.Mode.NEVER) override val foreign: ForeignAmount? = null,
+) : MoneyEvent
 
 @Serializable
 @SerialName("emi_conversion")
@@ -1798,7 +1861,7 @@ data class DedupResult(
 
 /**
  * D35: one UPI payment can produce several SMS. Pure. Groups Spend, Refund and PaymentReceived events that share
- * (upiRef, event type, amount), upiRef non-null. Keeps one per group: an event on a CREDIT_CARD instrument if there is
+ * (upiRef, event type, amount and foreign amount), upiRef non-null. Keeps one per group: an event on a CREDIT_CARD instrument if there is
  * one (UPI on a RuPay credit card is card spend), else the earliest by (occurredAt, id). Events on archived (hidden)
  * instruments are kept only when the whole group is on archived ones: hidden instruments are left out of every total,
  * so keeping the hidden copy would lose a payment that a visible account also reported.
@@ -1814,7 +1877,7 @@ data class EventOrigin(val senderKey: String, val listed: Boolean, val receivedA
 /**
  * P34: two senders may report one payment. Pure. Runs after OwnReports (8.7), which leaves only the bank's own
  * reports, and after UpiDeduplicator, on what it kept. Groups Spend, Refund and PaymentReceived events with an origin
- * that share (instrumentId, event type, amount), come from different sender keys of which at least one is not listed,
+ * that share (instrumentId, event type, and the amount: rupees when both know them, else the same foreign amount), come from different sender keys of which at least one is not listed,
  * and whose messages arrived within 10 minutes of each other (chained: each within 10 minutes of the one before, by
  * receivedAt). Keeps one per group: an event from a listed sender if there is one, else the earliest by
  * (receivedAt, id). Two listed senders are never grouped, so curated banks behave as before. Two events that both
@@ -1931,7 +1994,7 @@ After a parse: `InstrumentResolver` (null result queues with `INSTRUMENT_UNKNOWN
 
 When a template sync adds or changes templates (D54), the daily job calls `reparse` on every `RawSms` that is `PENDING` or `IN_REVIEW`, on messages parsed by a template that became `withdrawn`, and on messages with `parsedBy = STRUCTURAL` from a sender one of the added or changed templates names: a template, where one matches, replaces the structural parse. A re-parse of a `STRUCTURAL` message that matches no template keeps its parse and its events.
 
-The app's parser code version (`ParserVersion.pipeline`) goes up by one whenever the rules here change: 2 with the structural extractor and the negative rules, 3 with confirming, the side of a payment and footers (P41), 4 with greetings, dispute lines and run-together sentences (P41), 5 with names, offers, payments told without a plain verb and amounts due (P41), 6 with accounts known by several endings (P42; a message that names no account can now find the issuer's only one), 7 with the bank-sender list (D104; a message that names no card can now find the bank's only one). `PARSED` messages are not re-parsed for that alone; those left in review are offered to the new rules once (above).
+The app's parser code version (`ParserVersion.pipeline`) goes up by one whenever the rules here change: 2 with the structural extractor and the negative rules, 3 with confirming, the side of a payment and footers (P41), 4 with greetings, dispute lines and run-together sentences (P41), 5 with names, offers, payments told without a plain verb and amounts due (P41), 6 with accounts known by several endings (P42; a message that names no account can now find the issuer's only one), 7 with the bank-sender list (D104; a message that names no card can now find the bank's only one), 8 with other currencies (P62, 8.8). `PARSED` messages are not re-parsed for that alone; those left in review are offered to the new rules once (above).
 
 ### 8.2 BalanceTracker rules
 
@@ -1947,9 +2010,10 @@ For each (instrument, kind):
 | `Refund` | + amount | + amount | − amount |
 | `PaymentReceived` | + amount | + amount | − amount |
 | `FeeCharged` | − amount | − amount | + amount |
+| any of them, not in rupees yet (8.8) | unknown: 0, and the total is an estimate | the same | the same |
 | anything else | 0 | 0 | 0 |
 
-- `basis` is `OBSERVED` when no delta was applied, else `ESTIMATED`. The UI shows `anchor.observedAt` either way (D46).
+- `basis` is `OBSERVED` when no delta was applied, else `ESTIMATED`. An event with no rupee value yet makes it `ESTIMATED` too. The UI shows `anchor.observedAt` either way (D46).
 - A new reading that disagrees with the running total just becomes the anchor. Nothing is surfaced to the user (D47).
 - No floor at zero: an estimate can go negative if SMS were missed; the next reading corrects it.
 - A debit card SMS that states the account balance gives an `AVAILABLE_BALANCE` reading on the debit card instrument. The app does not guess which account a debit card is linked to.
@@ -2059,7 +2123,7 @@ The packaged file has 1,413 headers of 56 issuers in 3,677 bytes. It is read whe
 
 **Admission gate** (`AdmissionGate`, for `Unknown` only). The canonical text is tested in memory, lower-cased. It passes when all of these hold:
 
-1. a money figure (a currency mark `rs`, `rs.`, `inr` or `₹` next to a number, either order);
+1. a money figure (a currency mark `rs`, `rs.`, `inr` or `₹` next to a number, either order), or a figure in another currency (8.8);
 2. a completed-transaction verb: spent, debited, credited, withdrawn, paid, sent, received, deposited, refunded, reversed, charged, purchase, "txn of", "transaction of"; or one of the forms without such a verb ("Payments without a plain verb", below);
 3. a masked instrument tail: digits that follow a mask (`x`, `X`, `*`, `•` or `.` repeated, as in `XX4401`, `*4401`, `A/c ...4401`) or the words "ending", "ending with" or "ending in", with a card or account word (card, cc, a/c, ac, acct, account) in the message; the digit run is digit-isolated and 3 to 18 digits long;
 4. none of the detector's OTP-delivery shapes and none of its promotional wording (for an unknown sender promotional wording always fails, even beside a strong money event);
@@ -2101,7 +2165,7 @@ A message that fails is dropped: not stored, not logged, not counted per sender.
 - *Failed:* declined, failed, unsuccessful, not successful, not processed, could not be, couldn't be, unable to, was blocked, is blocked, cancelled, canceled, rejected, not completed, insufficient.
 - *Not yet:* "will be", "to be" or "can", "may", "could", "would", "might", "should be" before debited, credited, charged, deducted, processed or auto-debited; "is scheduled", "scheduled for"; "mandate" with created, registered, set up or approved; "request" with received or raised; "initiated" without a completed verb.
 
-A marker counts only in the sentence that holds the money figure the verb refers to, and there only before a footer that runs on from it ("…, if not done by you", "in case", "not you"), so a footer ("Not you? Call us to block your card", "never share your OTP") changes nothing. Sentences end at `.`, `!` or `?` followed by a space or the end, or at a dot between a digit and a letter ("on 24-12-26.Not you?"); a dot inside a number or after `rs`, `inr`, `no`, `a/c`, `ac`, `acct`, `ref`, `txn`, `avl`, `bal` or a single letter does not end one. A failed-marker is overridden when the same message has a completed credit in the past tense (credited, refunded, reversed, not after "will be"): "Refund for your failed payment has been credited" is a refund. A not-yet message that states a due date and an amount may still be a `due_reminder` by the existing rule; it is never a spend, refund or payment received.
+A marker counts only in the sentence that holds the money figure the verb refers to, and there only before a footer that runs on from it ("…, if not done by you", "in case", "not you"), so a footer ("Not you? Call us to block your card", "never share your OTP") changes nothing. Sentences end at `.`, `!` or `?` followed by a space or the end, or at a dot between a digit and a letter ("on 24-12-26.Not you?"); a dot inside a number or after `rs`, `inr`, `usd`, `eur`, `gbp`, `aed`, `sgd`, `no`, `a/c`, `ac`, `acct`, `ref`, `txn`, `avl`, `bal` or a single letter does not end one. A failed-marker is overridden when the same message has a completed credit in the past tense (credited, refunded, reversed, not after "will be"): "Refund for your failed payment has been credited" is a refund. A not-yet message that states a due date and an amount may still be a `due_reminder` by the existing rule; it is never a spend, refund or payment received.
 
 A message dropped by these rules is never stored, so they lean towards keeping: when in doubt about which sentence a marker belongs to, the message is kept.
 
@@ -2131,7 +2195,7 @@ It returns claims with their raw substrings (`LlmExtraction`); `ExtractionGuard`
 | Part | Rule |
 |---|---|
 | Type and direction | From the verb of the main clause (the sentence holding the transaction amount), never from rule order. Out: spent, debited, paid, sent, withdrawn, purchase, "txn of", "transaction of", charged, and the forms without a plain verb of 8.5 → `spend`. In: credited, received, deposited → `payment_received`; refunded, reversed, refund, reversal → `refund`. "statement" or "stmt" with a total or amount due and no out or in verb → `statement_generated`. A due date with "due" and no out or in verb → `due_reminder`. A balance, limit or outstanding figure and no other amount → `balance_update`. A payment named only as a noun ("txn of", "transaction of", "purchase of") beside refunded or reversed is the payment being undone → `refund` ("Txn of Rs 500 on card XX4321 reversed"). Any other verbs of two directions in the main clause → null, except that a semicolon parts the two sides of one payment ("Acct XX123 debited for Rs 500; ACME STORE credited"): the part with the amount and the masked ending decides. A main clause told from the other side of the payment (8.5) → null. A main clause that is an offer (8.5) → null. Fee, EMI, points and voucher words count only in the main clause, outside a name (8.5), and "interest" that was credited is money received: the detector's type for the whole message rules out a bill, not a payment with such a line after it. |
-| `amount` | Exactly one money figure tied to the verb, after balance, limit, outstanding, due and minimum figures are set aside by their labels (bal, balance, avl, available, limit, outstanding, total due, amount due, min, minimum). A figure in another sentence that only offers or promises something ("Convert into EMIs of Rs 750", "Rs 20 cashback will be credited") is a footer's and set aside: that sentence is an offer (8.5), has an offer word and no completed verb, or says it has not happened yet. Two candidates left → null: two payments are never told apart by guessing. A currency other than INR beside it → null. |
+| `amount` | Exactly one money figure tied to the verb, after balance, limit, outstanding, due and minimum figures are set aside by their labels (bal, balance, avl, available, limit, outstanding, total due, amount due, min, minimum). A figure in another sentence that only offers or promises something ("Convert into EMIs of Rs 750", "Rs 20 cashback will be credited") is a footer's and set aside: that sentence is an offer (8.5), has an offer word and no completed verb, or says it has not happened yet. Two candidates left → null: two payments are never told apart by guessing. The figure may be in another currency: then `currency` is claimed with it, and when the message states both, the rupee figure is the amount (8.8). Balances, limits and dues are read in rupees only. |
 | Instrument | At most one masked tail (8.5, item 3). A card word before it → `card_last4`; an account word → `account_suffix`; the run converts by template-format.md 7.1 (a longer run gives its last 4 digits). Two different tails → null, except in a transfer between them that calls exactly one of them "your": that one is the user's, read with the verb that is about it ("Your a/c XX5566 is debited for Rs 500 and credited to a/c XX778" is a spend from 5566). When neither or both are called so → null: which end is the user's is never guessed. A tail that is a wallet's, a policy's, a loan's and so on (8.5) → null. None → allowed only for `statement_generated` and `due_reminder`. |
 | `funding_source` | "credit card" wording, or a limit, outstanding, statement or due figure → `credit_card`. An account word, "debit card", "savings", "current", or an available balance → `bank_account`. Both → null. Neither, with a bare card tail ("card XX4321") → `credit_card`, or `bank_account` when the main clause is a cash withdrawal at an ATM; the resolver files it under the same bank's card of the other kind when there is one (8.7, step 2). A bare card tail with nothing but a balance → null. |
 | `rail` | For spend, refund and payment received: "upi", a VPA or a UPI reference → `upi`; neft, imps or rtgs → `bank_transfer`; atm, "cash withdrawal" → `atm` (spend from a bank account only); a card tail → `card`; else `other`. Null for the other types. |
@@ -2214,6 +2278,53 @@ A screen that shows a card merged away in the background moves to the card that 
 
 **Known limit.** Two different cards with the same kind and last four digits, one of them at a bank the catalog does not know, are taken for one card (about one chance in ten thousand per pair). The user cannot split them.
 
+### 8.8 Other currencies (P62)
+
+A card used abroad or on a foreign site is billed in rupees, but its alert often names only the foreign amount. No rate is ever fetched, assumed or worked out: a rupee value counts only when a message states it or the user types it.
+
+**Money is an amount and a currency.** An event's `amount` is what it adds to rupee totals. A figure in another currency is kept beside it in `foreign`, with where the rupee value came from. While that is unknown `amount` is zero, so nothing that sums rupees can add dollars to them.
+
+**Reading a figure** (`Lexicon.foreignMoney`, `ForeignCurrency`).
+
+- *Mark:* an ISO 4217 code of a fixed list, before or after the number; `$`, `€`, `£`, `¥` before it, and `US$`, `U.S.$`, `S$`, `A$`, `C$`, `HK$`, `NZ$`, `CN¥`; "US dollars", "euros" after it. A symbol or code may also follow the number ("25.00 US$", "25.00 (USD)"). A bare `$` is read as USD and `¥` as JPY, which is what Indian banks mean by them. "Dollars", "dirhams", "Dhs", "riyals", "ringgit", "baht" and "RM" alone say that a sum is not rupees but not which currency for certain: such a figure has no value and is never an amount. Codes that are also words (`TRY`, `MAD`, `PEN`, …) and "RM" count only with two decimals. A number between two marks belongs to the one before it, unless a number stands before that mark too ("25.00 USD 2,104.55 INR"): then it is unclear.
+- *Number:* a mark of one kind followed by one or two digits is the decimal mark (`14.50`, `14,50`); groups of three with commas are thousands (`1,234`), and with both marks the last one is the decimal mark (`1,234.56`, `1.234,56`). `1.234` could be either and is not read. KWD, BHD, OMR, JOD and TND print three decimals: `12.340` is read, `12.345` has no hundredths and is not, nor is `1,234`. **A figure that is not read is never guessed at:** the extractor answers null and the message goes on.
+- The rupee reader is unchanged.
+- A figure that gives a rate ("1 USD = INR 84.18", "@ 84.18", "rate Rs 84.18") is not an amount.
+
+**One sum in two currencies.** A rupee figure and a foreign one are the same sum when nothing but punctuation and joining words stands between them ("INR 2,104.55 (USD 25.00)"), or when a word of conversion stands right before the second ("GBP 9.99 at ACME converted to INR 1,065.20"; also equivalent, approx, i.e., billed as, amounting to, equals). Then `amount` is the rupee figure and `foreign.rupees = stated`. Two figures without that are two amounts, and null as before. A merchant name ends before such a word.
+
+**Literal presence.** The digits and the currency mark must both stand in the message, beside each other. For claims of the rules or the model, a currency that is not literally at the amount, or an amount claimed as rupees that has only a foreign mark, makes the extraction fail. So does an amount claimed as rupees with no mark beside it, in a message that has another currency's figure.
+
+**One place decides** (`StatedMoney.amount`, called by `EventFactory` for every parser). The message says what the amount is, by the mark at it; a template or the model never does. A currency they name only chooses between two figures with the same digits. An amount with no mark is rupees unless the message has a figure in another currency. When it cannot be told, there is no event. Balances on such an event are kept only when the figure stands in rupees.
+
+**International** is a fact about a spend or refund: its amount is foreign, or its message calls the transaction international, intl or overseas. It names no category and no benefit uses it: the catalog has no such term, and none is invented.
+
+**What a payment with no rupee value does** ("not in rupees yet"):
+
+| Figure | Effect |
+|---|---|
+| Spend totals, the bill cycle, the expected bill | not included; shown beside them in its own currency, summed per currency, refunds taken off |
+| Balance, limit left, outstanding | no change is worked out; the figure becomes an estimate until the bank's next reading, which includes it |
+| A bill the bank stated | includes it already; nothing is added or taken off |
+| Spend gates, earn caps, any benefit | does not count until its rupee value is known. Counting it would unlock a benefit on a guess; leaving it out can only say that more is to be spent than is |
+| Category, merchant, duplicate marks | as for any payment |
+
+No rupee value is derived from a bill, from two limit readings or from another payment's rate.
+
+**What settles it**, first match wins:
+
+1. *The same message* states the rupees (`stated`).
+2. *A later message of the bank* posts it (`posted`). `ForeignSettlement`, the last step of `CountedEvents`, looks for a posting on the same card and of the same event type that (a) states the same foreign figure in rupees, arrived within 10 days after the alert, and does not name another merchant; or (b) is in rupees only, is called international by its message, names the same merchant key on the same India date by the same rail, arrived after the alert and within 10 days, when that card, shop and day have exactly one alert and one rupee payment. The posting is kept, with the alert's foreign figure, time and balance reading; the alert is its duplicate; a balance the posting states is read at the posting's own time. A posting of the alert's own date is taken before any other. A rupee payment at that shop that is not called international may be another purchase, so it is never taken. Anything less certain is not linked: a payment then shows twice, once in rupees and once "not in rupees yet", and only the first is in any total.
+3. *The user* types the rupee value (`user`), from the statement for example. It is stored on the phone only, in `rupee_amounts`, applied when events are read, counts everywhere like a stated one, and can be changed or removed. The bank's own posting wins over it. An event whose rupees the bank stated cannot be edited.
+
+**Told twice.** `CrossSenderDeduplicator` compares the foreign amount and currency when either copy has no rupee value, so a shop's "USD 25.00" and the bank's are one payment. `UpiDeduplicator` does so for two copies without one.
+
+**Out of scope as before.** A forex or prepaid card is a holding (8.5): its loads and spends are not tracked. A fee for converting is a `FeeCharged` of kind `forex_markup` in the currency its message states. An EMI in another currency makes no event.
+
+**What leaves the phone.** The scrubber replaces a foreign figure like a rupee one, whatever its mark, and the shared check refuses one that is left ([scrub-check.md](scrub-check.md) 2.3).
+
+**Limits, stated plainly.** Two purchases at one shop on one day, posted in rupees only, are not linked. A posting in rupees only that does not call itself international, or prints another merchant name, is not linked: the rupees count, and the alert stays "not in rupees yet" beside them. Typing its rupees then would count the payment twice. A bare `$` from a bank that means another dollar is read as USD.
+
 ## 9. Fixture JSON encoding
 
 [fixtures/benefits/](fixtures/benefits/) files decode with `CoreJson` into this test-side class (declare it in the test source set, not in `:core-model`):
@@ -2255,10 +2366,11 @@ Storage conventions: instants as epoch milliseconds, dates as `YYYY-MM-DD` text,
 | `billing_cycle_estimates` | `BillingCycleEstimate` | Cache; recomputable from `events`. |
 | `catalog_snapshots` | Verified snapshot bytes and envelope | The active snapshot and the one before it. |
 | `sync_state` | Template dataset version, catalog version, last sync time; the parser version the review queue was offered to (`review_offered_to_pipeline`), senders a direct template is kept for (`template_asked_by:<id>`), the catalog version the stored categories follow (`categories_of_catalog`), every sender a catalog installed here or the bank-sender list has named (`listed_senders`, 8.7); for a moment, the storage check's row (8.1) | Phone state. |
-| `category_overrides` | The user's spend-category corrections (core-merchant `CategoryOverride`), by merchant key | User data. Never rebuilt. Added in database version 2 (migration 1 to 2 creates the table). |
-| `learned_senders` | Senders two admitted messages confirmed (8.5): key, first and last seen, message count | Phone state. Never rebuilt, never sent. Added in database version 3. |
+| `category_overrides` | The user's spend-category corrections (core-merchant `CategoryOverride`), by merchant key | User data. Never rebuilt. |
+| `rupee_amounts` | What the user typed as the rupee value of a payment in another currency (8.8), by event id | User data. Never rebuilt, never sent. |
+| `learned_senders` | Senders two admitted messages confirmed (8.5): key, first and last seen, message count | Phone state. Never rebuilt, never sent. |
 
-Database version 3 (P34, P36; migration 2 to 3): adds the `instruments` columns `bank_name`, `card_name`, `network`, `unlisted` (NOT NULL DEFAULT 0), `credit_limit`, `due_day_override`, `declined_product_ids` and `counted_senders` (both NOT NULL DEFAULT `'[]'`), and creates `learned_senders`. No row is rewritten: existing instruments keep their issuer ids and a null issuer stays null.
+The schema is database version 4, made as a whole. There is no migration from an earlier one: the app has no users yet, and a phone with an older build is installed afresh. `events.amount` holds rupees with `currency` `INR`; an event with no rupee value yet holds its own amount in hundredths with its own code, so a sum over `amount` must filter on `currency`. Both are null for an event that moves no money.
 
 Entitlement state is not stored: it is cheap to compute and depends on today's date.
 
@@ -2369,7 +2481,10 @@ data class EventEntity(
     /** 'sms' or 'manual'. */
     val source: String,
     @ColumnInfo(name = "raw_sms_id") val rawSmsId: String?,
+    /** Hundredths of [currency]: paise for INR. */
     val amount: Long?,
+    /** ISO 4217 code of [amount], null with it; not INR only while no rupee value is known (8.8). */
+    val currency: String?,
     val rail: String?,
     @ColumnInfo(name = "upi_ref") val upiRef: String?,
     /** Set when UpiDeduplicator removed this event in favour of another. */
@@ -2489,6 +2604,15 @@ data class CategoryOverrideEntity(
     val category: String?,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
 )
+
+/** USER DATA. The rupee value the user typed for a payment in another currency (8.8). Survives a rebuild: event ids follow from the message. */
+@Entity(tableName = "rupee_amounts")
+data class RupeeAmountEntity(
+    @PrimaryKey @ColumnInfo(name = "event_id") val eventId: String,
+    /** Paise, above zero. */
+    val amount: Long,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
 ```
 
 A correction applies to the merchant from then on: the categoriser consults it for every later event, and saving it
@@ -2514,5 +2638,6 @@ knew when the current read began (`directory_keys`: catalog and template keys ar
 - **Template types not redefined.** `SmsTemplate` mirrors template.schema.json; `ParsedFields` uses the field names and conversions of template-format.md section 7; `TemplateLocalState` uses its section 10 (183-day retirement, `first_seen_at`). If template-format.md changes, these follow.
 - **Q1** (where the six-month clock lives) is still open in decisions.md. This model follows the working assumption and template-format.md: on the phone, in `template_state`.
 - **Lounge voucher benefit type** is inferred from the SMS text (section 8, `EventFactory`), because templates capture no benefit type.
-- **Any bank, any card (P34 to P36, P39, P41)** is specified here and in ui-design.md, is built (app 0.1.2), and awaits the owner's confirmation (decisions.md). Sections 3, 8.1 step 1 and 5, 8.3 item 8, 8.5 to 8.7 and database version 3 describe what the code does.
-- **Not covered by it** (decisions.md Q24): a spend whose message names no card or account at all, amounts in a foreign currency, wallets and prepaid cards as their own kind, and messages not in English. Such messages go to the model, the backend or the review queue as before.
+- **Any bank, any card (P34 to P36, P39, P41)** is specified here and in ui-design.md, is built (app 0.1.2), and awaits the owner's confirmation (decisions.md). Sections 3, 8.1 step 1 and 5, 8.3 item 8 and 8.5 to 8.7 describe what the code does.
+- **Other currencies (P62, 8.8)** are proposed by an agent, are built (pipeline 8), and await the owner's confirmation.
+- **Not covered by it** (decisions.md Q24): a spend whose message names no card or account at all, wallets and prepaid cards as their own kind, and messages not in English. Such messages go to the model, the backend or the review queue as before.

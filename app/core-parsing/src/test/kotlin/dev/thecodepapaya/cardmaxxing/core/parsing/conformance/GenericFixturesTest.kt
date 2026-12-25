@@ -6,6 +6,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
@@ -23,6 +24,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.DirectorySenderFilter
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.HeaderClasses
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.SenderKeys
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.StructuralAdmissionGate
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultEventFactory
@@ -288,7 +290,7 @@ class GenericFixturesTest {
     fun `the matrix is the one G1 generated`() {
         assertTrue(cases.size >= 880, "${cases.size} cases")
         assertEquals(
-            setOf("amounts", "bank-alerts", "bills", "declined-types", "endings", "footers", "headers", "negatives", "other-side", "transactions", "unanswerable"),
+            setOf("amounts", "bank-alerts", "bills", "declined-types", "endings", "footers", "headers", "negatives", "other-currencies", "other-side", "transactions", "unanswerable"),
             cases.map { it.group }.toSet(),
         )
         assertEquals(cases.size, cases.map { it.id }.toSet().size, "ids are unique")
@@ -411,7 +413,12 @@ class GenericFixturesTest {
                         is PaymentReceived -> event.amount
                         else -> null
                     }
-                    if (amount != null && amount.value.toString() != fields["amount"]?.jsonPrimitive?.content) add("event amount $amount")
+                    // 8.8: an amount in another currency adds no rupees; the event keeps it in `foreign`.
+                    val foreign = (event as? MoneyEvent)?.foreign?.takeIf { it.rupees == null }
+                    val figure = foreign?.hundredths ?: amount?.value
+                    if (amount != null && figure.toString() != fields["amount"]?.jsonPrimitive?.content) add("event amount $amount, $foreign")
+                    if (foreign?.currency != fields["currency"]?.jsonPrimitive?.content) add("event currency ${foreign?.currency}")
+                    if (foreign != null && amount?.value != 0L) add("rupees $amount for an amount in ${foreign.currency}")
                 }
             }
             if (problems.isEmpty()) null else "${c.id}: $problems\n  body: ${c.body}"
@@ -435,13 +442,15 @@ class GenericFixturesTest {
             val text = engine.canonicalText(c.body)
             val printed = numbers(text)
             val paise = printed.mapNotNull { FieldConversion.amount(it) }.toSet()
+            val abroad = Lexicon.foreignMoney(Lexicon.fold(text)).map { it.currency to it.hundredths }
             phone.resolver.asked.flatMap { (_, x) ->
                 checked++
                 val f = x.fields
                 buildList {
                     for ((name, v) in listOf("amount" to f.amount, "available_balance" to f.availableBalance, "available_limit" to f.availableLimit,
                         "total_outstanding" to f.totalOutstanding, "total_due" to f.totalDue, "minimum_due" to f.minimumDue)) {
-                        if (v != null && v.value !in paise) add("${c.id}: $name ${v.value} is not a number printed in: ${c.body}")
+                        val literal = if (name == "amount" && f.currency != null && f.currency != "INR") (f.currency to v?.value) in abroad else v?.value in paise
+                        if (v != null && !literal) add("${c.id}: $name ${v.value} is not a number printed in: ${c.body}")
                     }
                     for ((name, v) in listOf("card_last4" to f.cardLast4, "account_suffix" to f.accountSuffix)) {
                         if (v != null && printed.none { it.all(Char::isDigit) && it.endsWith(v) }) add("${c.id}: $name $v is not the end of a digit run in: ${c.body}")
@@ -476,7 +485,7 @@ class GenericFixturesTest {
     @Test
     fun `property 3 - a negative never yields an event, in any mode and wherever its key is known`() {
         val negatives = cases.filter { it.group == "negatives" }
-        assertEquals(112, negatives.size)
+        assertEquals(116, negatives.size)
         val wrong = negatives.flatMap { c ->
             // "Not you? Call 90000 00001" refuses a sender nobody knows; a bank already known may write it.
             val standings = if (c.callsToAction()) listOf("none") else listOf("listed", "template", "learned", "none")

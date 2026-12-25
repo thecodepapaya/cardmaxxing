@@ -55,6 +55,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +68,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.shell.LocalShellNavigator
 import dev.thecodepapaya.cardmaxxing.shell.TopLevelDestination
@@ -92,8 +95,10 @@ import dev.thecodepapaya.cardmaxxing.ui.design.MoneyText
 import dev.thecodepapaya.cardmaxxing.ui.design.Monogram
 import dev.thecodepapaya.cardmaxxing.ui.design.PickerChip
 import dev.thecodepapaya.cardmaxxing.ui.design.PickerSheetContent
+import dev.thecodepapaya.cardmaxxing.ui.design.PrimaryButton
 import dev.thecodepapaya.cardmaxxing.ui.design.pickerGroupLabel
 import dev.thecodepapaya.cardmaxxing.ui.design.PreviewSurface
+import dev.thecodepapaya.cardmaxxing.ui.design.RowTitle
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenScaffold
 import dev.thecodepapaya.cardmaxxing.ui.design.SegmentedControl
 import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonLine
@@ -114,6 +119,10 @@ import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.platform.testTag
 
 @Composable
 fun SpendRoute(onAddCard: (() -> Unit)? = null) {
@@ -143,6 +152,7 @@ fun SpendRoute(onAddCard: (() -> Unit)? = null) {
         onClearFilters = vm::clearFilters,
         onRetry = vm::retry,
         onSetCategory = vm::setCategory,
+        onSetRupees = vm::setRupees,
         snackbarHostState = snackbar,
         smsOff = sms.off,
         onTurnOnSms = sms.turnOn,
@@ -184,6 +194,7 @@ fun SpendScreen(
     smsOff: Boolean = false,
     onTurnOnSms: () -> Unit = {},
     onAddCard: () -> Unit = {},
+    onSetRupees: (SpendTxn, Paise?) -> Unit = { _, _ -> },
 ) {
     var sheet by rememberSaveable { mutableStateOf<SpendSheet?>(null) }
     var categoryTxnId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -256,7 +267,7 @@ fun SpendScreen(
                 CcBottomSheet(dismiss) {
                     val close = LocalSheetClose.current ?: dismiss
                     LaunchedEffect(gone) { if (gone) close() }
-                    CategorySheet(txn, state.categoryChoices) { picked ->
+                    CategorySheet(txn, state.categoryChoices, onRupees = { onSetRupees(txn, it); close() }) { picked ->
                         if (picked != txn.categoryId) onSetCategory(txn, picked)
                         close()
                     }
@@ -285,6 +296,7 @@ private fun LazyListScope.populated(
             label = state.heroLabel,
             amount = state.total,
             caption = state.heroCaption,
+            note = state.heroNote,
             modifier = reflowItem().gutter().padding(top = Spacing.xs, bottom = Spacing.md),
         )
     }
@@ -374,7 +386,7 @@ private fun LazyListScope.populated(
         // One lazy item per transaction, keyed by id: a filter change slides the survivors into place and fades the
         // rest out; a category correction keeps the row and swaps only its label.
         items(day.transactions, key = { "txn-" + it.id }, contentType = { "txn" }) { t ->
-            TxnRow(t, onClick = if (t.canRecategorise) ({ openCategory(t) }) else null, modifier = reflowItem())
+            TxnRow(t, onClick = if (t.canRecategorise || t.rupees != null) ({ openCategory(t) }) else null, modifier = reflowItem())
         }
     }
     if (state.hiddenCount > 0) {
@@ -589,7 +601,7 @@ private fun TxnRow(t: SpendTxn, onClick: (() -> Unit)?, modifier: Modifier = Mod
             .fillMaxWidth()
             .padding(horizontal = Spacing.gutter - Spacing.sm)
             .clip(RoundedCornerShape(Radii.md))
-            .rowClick(onClick, "Change category")
+            .rowClick(onClick, if (t.rupees != null) "Enter the rupee amount" else "Change category")
             .semantics(mergeDescendants = true) {}
             .heightIn(min = Sizes.rowTwoLine)
             .padding(horizontal = Spacing.sm, vertical = Spacing.md),
@@ -598,7 +610,7 @@ private fun TxnRow(t: SpendTxn, onClick: (() -> Unit)?, modifier: Modifier = Mod
         Monogram(t.title, seriesIndex = t.categorySeries)
         Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-            Text(t.title, style = MaterialTheme.typography.bodyLarge, color = s.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            RowTitle(t.title)
             // The whole line cross-fades when the category changes; the card half is identical, so only the
             // category visibly swaps. One line while it fits; else the card moves whole to a second line, and its last
             // four never ellipsize.
@@ -614,7 +626,12 @@ private fun TxnRow(t: SpendTxn, onClick: (() -> Unit)?, modifier: Modifier = Mod
             }
         }
         Spacer(Modifier.width(Spacing.md))
-        MoneyText(t.amount, tone = if (t.refund) AmountTone.Credit else AmountTone.Default)
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+            MoneyText(t.amount, tone = if (t.refund) AmountTone.Credit else AmountTone.Default)
+            if (t.note.isNotEmpty()) {
+                Text(t.note, style = MaterialTheme.typography.bodySmall, color = s.onSurfaceVariant, textAlign = TextAlign.End)
+            }
+        }
     }
 }
 
@@ -678,10 +695,11 @@ private fun railHint(r: Rail): String = when (r) {
  * The category correction (P1). A fixed header recalls the transaction (monogram, amount, card or time, rail); the
  * current category is selected. A pick moves the selection first, holds it for [PICK_HOLD_MS] so the change reads,
  * then hands it on and the sheet closes; the row's label then cross-fades and a snackbar (with a confirm haptic)
- * says it stuck. Picking the current category just closes.
+ * says it stuck. Picking the current category just closes. For a payment in another currency "Amount in rupees" comes first
+ * ([onRupees]); one with no merchant to correct has only that.
  */
 @Composable
-internal fun CategorySheet(txn: SpendTxn, choices: List<CategoryChoice>, onPick: (String?) -> Unit) {
+internal fun CategorySheet(txn: SpendTxn, choices: List<CategoryChoice>, onRupees: (Paise?) -> Unit = {}, onPick: (String?) -> Unit) {
     // Saved, so a rotation during the hold still hands the pick on.
     var picked by rememberSaveable(txn.id) { mutableStateOf(txn.categoryId) }
     var done by rememberSaveable(txn.id) { mutableStateOf(false) }
@@ -698,11 +716,24 @@ internal fun CategorySheet(txn: SpendTxn, choices: List<CategoryChoice>, onPick:
             done = true
         }
     }
+    val about = "Pick a category for all your ${txn.title} spends, past and\u00A0future."
     PickerSheetContent(
         title = txn.title,
-        supporting = "Pick a category for all your ${txn.title} spends, past and\u00A0future.",
-        header = { CategorySheetHeader(txn) },
+        supporting = about.takeIf { txn.rupees == null },
+        header = {
+            CategorySheetHeader(txn)
+            txn.rupees?.let { RupeeAmountEntry(txn.id, it, txn.note, onRupees) }
+        },
     ) {
+        if (!txn.canRecategorise) return@PickerSheetContent
+        if (txn.rupees != null) {
+            item(key = "about-category", contentType = "note") {
+                Text(
+                    about, Modifier.padding(horizontal = Spacing.sm).padding(top = Spacing.sm, bottom = Spacing.xs),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         // Categories the user's spends already carry first, then the rest A to Z; labels only when both groups exist.
         val (used, rest) = choices.partition { it.used }
         val grouped = used.isNotEmpty() && rest.isNotEmpty()
@@ -719,6 +750,42 @@ internal fun CategorySheet(txn: SpendTxn, choices: List<CategoryChoice>, onPick:
         }
     }
 }
+
+/**
+ * "Amount in rupees" (ui-design.md "Other currencies"): the rupee value of a payment in another currency, typed by the
+ * user, who has the bill. A value typed before starts in the field, marked "Set by you for USD 25.00", and can be removed.
+ */
+@Composable
+private fun RupeeAmountEntry(id: String, entry: RupeeEntry, foreign: String, onRupees: (Paise?) -> Unit) {
+    var typed by rememberSaveable(id) { mutableStateOf(entry.value) }
+    val amount = RupeeInput.paise(typed)
+    val changed = amount != null && typed != entry.value
+    val save = { if (changed) onRupees(amount) }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        OutlinedTextField(
+            value = typed,
+            onValueChange = { typed = RupeeInput.clean(it) },
+            singleLine = true,
+            label = { Text("Amount in rupees") },
+            prefix = { Text("₹") },
+            supportingText = {
+                Text(if (entry.value.isNotEmpty() && !changed) "Set by you for $foreign" else "Type it from your card bill. It then counts in your\u00A0totals.")
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { save() }),
+            shape = MaterialTheme.shapes.medium,
+            textStyle = CcTheme.numbers.row,
+            modifier = Modifier.fillMaxWidth().testTag(RUPEES_TAG),
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+            PrimaryButton("Save", save, Modifier.weight(1f), enabled = changed)
+            if (entry.value.isNotEmpty()) TextAction("Remove", { onRupees(null) }, tone = Tone.Neutral)
+        }
+    }
+}
+
+/** Test tag of the "Amount in rupees" field. */
+internal const val RUPEES_TAG = "rupee-amount"
 
 /** The transaction being corrected, on a surface-2 tile: monogram, amount, and where and how it was paid. */
 @Composable

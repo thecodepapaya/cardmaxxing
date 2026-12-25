@@ -446,4 +446,20 @@ class HomePresenterTest {
             for (t in shown(s)) assertFalse(t, Regex("unknown|unsupported|unmapped", RegexOption.IGNORE_CASE).containsMatchIn(t))
         }
     }
+
+    @Test fun aPaymentNotInRupeesYetIsBesideTheTotalAndStopsTheComparison() {
+        val usd = dev.thecodepapaya.cardmaxxing.ui.preview.SpendFakeData.abroad.first()
+        val any = f.events.filterIsInstance<Spend>().first()
+        fun spend(id: String, at: String) = any.copy(id = EventId(id), occurredAt = Instant.parse(at), amount = Paise(1_000_000))
+        val events = f.events + spend("nov", "2026-11-10T06:00:00Z") + spend("oct", "2026-10-10T06:00:00Z")
+        fun spent(e: List<Event>) = HomePresenter.spentThisMonth(e, f.TODAY, readingMessages = false)
+        assertTrue("last month" in spent(events).caption.replace(nbsp, ' '))
+        val with = spent(events + usd)
+        assertEquals("₹9,898", with.amount)
+        assertEquals("+ USD 25.00 not in rupees yet", with.foreignNote!!.replace(nbsp, ' '))
+        assertEquals("1 – 23 Dec", with.caption.replace(nbsp, ' '))
+        assertNull(spent(events).foreignNote)
+        // Nothing else this month: a zero that never claims a refund or that nothing was spent.
+        assertEquals("1 – 23 Dec", spent(listOf(usd)).caption.replace(nbsp, ' '))
+    }
 }

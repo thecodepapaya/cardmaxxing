@@ -8,6 +8,7 @@ import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,6 +85,23 @@ class SpendViewModel(
             message.value = attempt { s.setMerchantCategory(EventId(txn.id), categoryId) }.fold(
                 { changed -> if (changed) Msg("All ${txn.title} spends now count as $label", false) else Msg("This one can't be moved to another category", true) },
                 { Msg("Couldn't change the category. Try again", true) },
+            )
+        }
+    }
+
+    /** Keeps the rupee value the user typed for [txn] (null takes it back), so it counts in every total (phone-data-model.md 8.8). */
+    fun setRupees(txn: SpendTxn, amount: Paise?) {
+        if (txn.rupees == null) return
+        viewModelScope.launch {
+            message.value = attempt { s.setRupeeAmount(EventId(txn.id), amount) }.fold(
+                { saved ->
+                    when {
+                        !saved -> Msg("Your bank has given the rupee amount for this one", true)
+                        amount == null -> Msg("Removed. ${txn.title} isn't in your totals now", false)
+                        else -> Msg("${txn.title} now counts as ${Format.money(amount)}", false)
+                    }
+                },
+                { Msg("Couldn't save the amount. Try again", true) },
             )
         }
     }

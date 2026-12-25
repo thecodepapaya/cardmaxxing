@@ -21,11 +21,12 @@ python3 tools/sms-fixture-gen/gen.py --check    # fail when the files differ fro
 | `transactions.json` | 212 | spent, debited, paid, sent, withdrawn, purchase, credited, received, refunded, reversed × credit card, debit card, account, UPI with a reference, UPI on a credit card, NEFT, IMPS, ATM × amount first, ending first, merchant first; with and without date, time, balance or limit, reference, UPI id, footer, bank sign-off |
 | `bills.json` | 60 | statement generated, due on, minimum due, pay by; balance, limit and outstanding messages |
 | `declined-types.json` | 24 | fee, EMI and reward points: stored, never answered by the structural extractor |
-| `unanswerable.json` | 20 | two amounts, two tails (also a transfer that calls neither end or both ends "your"), two directions, a credit card beside an account balance, a foreign currency, no tail: stored when the sender is known, extractor answers null |
+| `unanswerable.json` | 20 | two amounts, two tails (also a transfer that calls neither end or both ends "your"), two directions, a credit card beside an account balance, a figure in another currency that can be read two ways, two sums in two currencies, no tail: stored when the sender is known, extractor answers null |
 | `footers.json` | 14 | a payment with a line after it about an EMI offer, points or cashback to come; a card of no stated kind: answered from the payment's own sentence |
 | `bank-alerts.json` | 212 | the common shapes of Indian bank alerts, from banks nobody listed: card spend, POS, ATM, UPI, NEFT and IMPS, card payment received, statement, reminder; with greetings, dispute lines ("Not you? Call …", "SMS BLOCK …", a link), balance lines and run-together sentences; the passive, thanking and noun forms ("has been used for", "Thank you for using", "Cash withdrawal of"); a transfer naming two endings; shops named with a word that decides elsewhere (POINTS, FEE, DECLINED, APPLY NOW); an offer after the payment. Every payment is admitted and read |
+| `other-currencies.json` | 40 | payments, refunds and cash in other currencies (8.8): code or symbol, before or after, `14,50` and `1.234,56`, a rupee limit or an exchange rate beside; with the rupees stated they are the amount |
 | `other-side.json` | 80 | what senders that are no bank (telecom, insurer, fund, bill-payment app, utility, wallet, lender, shop, cab) write about the user's card or account, in every directory: told from the other side, dropped by the body test and never answered; worded like a bank, answered, and left to the rule for whose card it is (8.7) |
-| `negatives.json` | 112 | codes with an amount, every failed and not-yet marker of 8.5, mandates, offers (also one that says "credited to your A/c"), shop order confirmations, a personal number: nothing stored |
+| `negatives.json` | 116 | codes with an amount, every failed and not-yet marker of 8.5, mandates, offers (also one that says "credited to your A/c"), shop order confirmations, a personal number: nothing stored |
 
 ## Format
 
@@ -51,11 +52,11 @@ python3 tools/sms-fixture-gen/gen.py --check    # fail when the files differ fro
 | `stored` | The raw SMS is stored (step 4 of 8.1). Always equal to `likely_event` here, because no case has a template. |
 | `structural` | The structural extractor's answer for a stored message: `{"event_type", "rail", "funding_source", "fields"}`, or null when it must decline. Null when the message is not stored. |
 
-`fields` holds converted values as in template-format.md 8.3: amounts in paise, `card_last4` and `account_suffix` by 7.1 (a longer printed run gives its last four digits), dates `YYYY-MM-DD`, times `HH:MM:SS`. There is no `currency`: 8.6 has no rule that reads one. The fields are exact: an extractor that returns one more or one fewer fails the case.
+`fields` holds converted values as in template-format.md 8.3: amounts in paise, `card_last4` and `account_suffix` by 7.1 (a longer printed run gives its last four digits), dates `YYYY-MM-DD`, times `HH:MM:SS`. `currency` is there only when the amount is in another currency and the message does not state the rupees (8.8); `amount` is then in hundredths of that currency. The fields are exact: an extractor that returns one more or one fewer fails the case.
 
 ## How the messages are kept unambiguous
 
-The expected values are known from how each message was put together, so the wording avoids anything 8.6 could read two ways (`bank-alerts.json` apart: its wordings are the point, and each expected value is written out by hand):
+The expected values are known from how each message was put together, so the wording avoids anything 8.6 could read two ways (`bank-alerts.json` and `other-currencies.json` apart: their wordings are the point, and each expected value is written out by hand):
 
 - In a spend or refund only one of "at", "to", "towards", "for" appears in the sentence with the amount, and only before the merchant; in a payment received only one of "from", "by". A message with no merchant has none of them there. The merchant is followed by " on ", " Ref", " UPI", " Avl", " Bal" or the end of the sentence.
 - A date written with a space or without a year (`05 Nov 2026`, `05-Nov`) ends its sentence and has no time after it.

@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.spend
 
+import dev.thecodepapaya.cardmaxxing.ui.preview.SpendFakeData
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import androidx.lifecycle.SavedStateHandle
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
@@ -157,5 +159,32 @@ class SpendViewModelTest {
         vm.retry()
         assertFalse(vm.state.value.error)
         assertEquals("₹9,898", vm.state.value.total)
+    }
+
+    @Test fun aTypedRupeeAmountCountsAndCanBeTakenBack() = runTest(dispatcher) {
+        source = FakeUiSource().apply { events.value = events.value + SpendFakeData.abroad }
+        val vm = SpendViewModel(UiEnv(source, Clock.fixed(FakeData.NOW, ZoneOffset.UTC)), saved = SavedStateHandle())
+        collect(vm.state)
+        fun row(id: String) = vm.state.value.transactions.first { it.id == SpendFakeData.abroad.first { e -> id in e.id.value }.id.value }
+        val before = vm.state.value.total
+
+        vm.setRupees(row("f01"), Paise(210_000))
+        assertEquals("₹2,100", row("f01").amount)
+        assertTrue(vm.state.value.message!!.endsWith("now counts as ₹2,100"))
+        assertTrue(before != vm.state.value.total)
+
+        vm.setRupees(row("f01"), null)
+        assertEquals(before, vm.state.value.total)
+        assertTrue(vm.state.value.message!!.startsWith("Removed."))
+
+        // The bank stated this one: nothing to type.
+        val calls = source.actions.size
+        vm.setRupees(row("f04"), Paise(1))
+        assertEquals(calls, source.actions.size)
+
+        source.writeError = IllegalStateException("disk full")
+        vm.setRupees(row("f01"), Paise(210_000))
+        assertEquals("Couldn't save the amount. Try again", vm.state.value.message)
+        assertTrue(vm.state.value.messageIsError)
     }
 }

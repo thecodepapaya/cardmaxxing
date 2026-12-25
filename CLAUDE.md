@@ -16,9 +16,9 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 
 **Last verified, 2026-12-25:**
 
-- App: 3,070 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 808 screenshots.
+- App: 3,116 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 853 screenshots.
 - Server side: scraper 2,035 tests, end-to-end 64 of 64, contract checker 739 with a database (715 without), Compose smoke 115, deploy smoke 87.
-- Generic SMS fixture matrix: 993 cases (`python3 tools/sms-fixture-gen/gen.py --check`).
+- Generic SMS fixture matrix: 1,037 cases (`python3 tools/sms-fixture-gen/gen.py --check`).
 
 **Not verified:** anything on a physical phone; the 12 instrumented emulator tests (not re-run since the UI rewrite); TalkBack and haptics; templates and the structural extractor against a real inbox.
 
@@ -142,6 +142,7 @@ Design and reasons are in [docs/notes/architecture.md](docs/notes/architecture.m
 - Two-message rule: the first message to pass is held (no card, no event, no upload); a second, different one confirms the sender. Without one the held message is deleted after 45 days.
 - Own reports only (`OwnReports`): on each card only its bank's senders count (listed ones; else the sender it was found from and those the user counts). A payment told by a bank and by a shop is counted once (`CrossSenderDeduplicator`).
 - One account may be printed with 3 to 6 digits (`XXXX1301`, `XX991301`): endings of one bank and kind that end in each other are one account, the longest is kept, the last 4 are shown; a short one that could be several is an account of its own (`MaskedEndings`, P42).
+- A payment in another currency (P62, phone-data-model.md 8.8): `amount` is rupees only, and `foreign` holds the amount and its ISO code. The rupee value comes from the same message, the bank's later posting (`ForeignSettlement`, last step of `CountedEvents`) or the user (`rupee_amounts`), never from a rate; until then it is in no rupee total, limit or spend gate and shows as "not in rupees yet". `StatedMoney.amount` alone decides rupees or not, from the mark in the message. The phone's database has no migrations (no users yet): after a schema change, reinstall.
 - A card the catalog lacks is a full card ("My card isn't listed", P36): added by hand or found in messages, tracked without benefits, merged when the list gains it.
 - The server writes a template for a sender it has not listed and records the header as `unverified` (P38); the owner assigns or retires it on `/senders`, and its templates stay candidates.
 
@@ -184,6 +185,7 @@ The Android app is called CardMaxxing (package `dev.thecodepapaya.cardmaxxing`),
 - **SMS processing is local first.** SMS text leaves the phone in one case only: a message no template matched is scrubbed on the phone and sent to the Go API, which returns a template.
 - **Nothing unscrubbed goes to our server,** and the server stores no personal data.
 - **An LLM-extracted amount or card number counts only if it appears literally in the SMS.**
+- **Totals never mix currencies, and no exchange rate is guessed or fetched** (P62). An amount whose currency or decimal mark is unclear is not extracted.
 - **The benefits engine is deterministic and uses no LLM.**
 - **Raw SMS is kept encrypted with the parser version;** everything else must be rebuildable from it. Two kinds are not kept: a held first message of an unconfirmed sender is deleted after 45 days, and an unreadable message from a sender that counts on no card is deleted, never queued or offered for sending.
 - **An unknown sender is judged in memory.** A message that fails admission is never stored, a personal number's message is never read, and a learned sender stays on the phone.

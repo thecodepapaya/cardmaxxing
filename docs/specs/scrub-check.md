@@ -67,7 +67,7 @@ Patterns use the regex dialect of [template-format.md](template-format.md) secti
 | `too_long` | more than 2000 code points | `text_too_long` |
 | `digit_run` | four digits in a row, in any script | `unscrubbed_text` |
 | `non_canonical_space` | the canonical-text set W of template-format.md 5.2 other than U+0020, plus U+001C–U+001F (Java whitespace) | `not_canonical` |
-| `currency_amount` | `Rs`, `Rs.`, `INR` (after a non-letter) or `₹`, then an optional space, then a digit | `unscrubbed_text` |
+| `currency_amount` | `Rs`, `Rs.`, `INR` or a common foreign code (USD, EUR, GBP, AED, SGD, JPY, AUD, CAD, CHF, HKD, THB, SAR, QAR, KWD; after a non-letter), or `₹`, `$`, `€`, `£`, `¥`, then an optional space, then a digit | `unscrubbed_text` |
 | `at_address` | an e-mail address or UPI id (`x@y`) | `unscrubbed_text` |
 | `link` | `http://`, `https://` or `www.` after a non-letter | `unscrubbed_text` |
 | `link_domain_path` | a bare domain followed by a path (`sample.example/t`), which the phone scrubber turns into `{URL}` | `unscrubbed_text` |

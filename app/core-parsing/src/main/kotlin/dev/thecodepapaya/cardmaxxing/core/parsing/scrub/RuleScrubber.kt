@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.scrub
 
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.ForeignCurrency
 import dev.thecodepapaya.cardmaxxing.core.ports.Placeholder
 import dev.thecodepapaya.cardmaxxing.core.ports.ScrubResult
 import dev.thecodepapaya.cardmaxxing.core.ports.ScrubSpan
@@ -202,7 +203,7 @@ class RuleScrubber : Scrubber {
         }
 
         fun currencyAmounts() {
-            for (re in listOf(CURRENCY_THEN_NUMBER, NUMBER_THEN_CURRENCY)) {
+            for (re in listOf(FOREIGN_THEN_NUMBER, CURRENCY_THEN_NUMBER, NUMBER_THEN_CURRENCY, NUMBER_THEN_FOREIGN)) {
                 for (m in re.findAll(text)) {
                     val g = m.groups["num"] ?: continue
                     if (followedByNumberContinuation(g.range.last + 1)) continue
@@ -455,7 +456,11 @@ class RuleScrubber : Scrubber {
             "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
         const val NUMBER = "[0-9]{1,3}(?:,[0-9]{2,3})+(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?"
         const val CURRENCY =
-            "rs\\.?|inr|₹|usd|eur|gbp|aed|sgd|jpy|aud|cad|chf|cny|hkd|thb|myr|sar|qar|kwd|omr|bhd|nzd|lkr|npr"
+            "rs\\.?|inr|₹"
+        const val SYMBOL = "[\$€£¥]"
+
+        /** A foreign figure, also written the European way (`1.234,56`). */
+        const val ANY_AMOUNT = "[0-9]+(?:[.,][0-9]+)*"
 
         val AT_TOKEN = Regex("""(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]*[A-Za-z0-9]""")
         val EMAIL_DOMAIN = Regex("""[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}""")
@@ -484,6 +489,8 @@ class RuleScrubber : Scrubber {
             """(?<![0-9])([0-9]{1,2}):([0-9]{2})(?::([0-9]{2}))?(?:( ?)([AaPp][Mm])(?![A-Za-z]))?(?![0-9])(?!:[0-9])""",
         )
 
+        val FOREIGN_THEN_NUMBER = Regex("""(?i)(?:(?<![A-Za-z])(?:${ForeignCurrency.CODE_PATTERN}|try)[.:]?|$SYMBOL) ?(?<num>$ANY_AMOUNT)""")
+        val NUMBER_THEN_FOREIGN = Regex("""(?i)(?<![0-9.,A-Za-z])(?<num>$ANY_AMOUNT) ?(?:(?:${ForeignCurrency.CODE_PATTERN})(?![A-Za-z])|$SYMBOL)""")
         val CURRENCY_THEN_NUMBER = Regex("""(?i)(?<![A-Za-z])(?:$CURRENCY) ?(?<num>$NUMBER)""")
         val NUMBER_THEN_CURRENCY = Regex("""(?i)(?<![0-9.,A-Za-z])(?<num>$NUMBER) ?(?:inr|rs\b\.?|rupees)(?![A-Za-z])""")
 

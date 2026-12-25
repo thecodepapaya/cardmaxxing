@@ -100,7 +100,8 @@ func TestGenericMutations(t *testing.T) {
 		{"wrong time", `"txn_time": "09:05:00"`, `"txn_time": "21:05:00"`, "field txn_time", true},
 		{"wrong inferred year", `"due_date": "2027-01-28"`, `"due_date": "2026-01-28"`, "field due_date", false},
 		{"field of another type", spend, strings.Replace(spend, `"merchant": "ACME STORE"`, `"total_due": 123456`, 1), "does not take field total_due", true},
-		{"currency is never read", spend, strings.Replace(spend, `"merchant": "ACME STORE"`, `"currency": "INR"`, 1), "does not take field currency", true},
+		{"currency of a rupee amount", spend, strings.Replace(spend, `"merchant": "ACME STORE"`, `"currency": "INR"`, 1), "not one figure in another currency", true},
+		{"currency that is not in the text", spend, strings.Replace(spend, `"merchant": "ACME STORE"`, `"currency": "USD"`, 1), "not one figure in another currency", true},
 		{"credit card with a bank balance", `"available_limit": 9876543`, `"available_balance": 9876543`, "credit_card must not carry available_balance", true},
 		{"spend without a tail", `"card_last4": "5431", `, ``, "exactly one of card_last4", true},
 		{"rail on a bill", `"statement_generated", "rail": null`, `"statement_generated", "rail": "card"`, "rail must be null", false},
@@ -280,4 +281,20 @@ func TestGenericStaleFileFails(t *testing.T) {
 	rep = &Report{}
 	checkGenericCurrent(rep, root)
 	expectFail(t, rep, "generic-current", "differs from a fresh run")
+}
+
+func TestGenericForeign(t *testing.T) {
+	for _, c := range []struct {
+		body, currency string
+		amount         int
+		want           bool
+	}{
+		{"USD 25.00 spent", "USD", 2500, true}, {"25 USD spent", "USD", 2500, true}, {"US$ 25 spent", "USD", 2500, true},
+		{"spent $12.99 at", "USD", 1299, true}, {"EUR 14,50 at", "EUR", 1450, true}, {"EUR 1.234,56 at", "EUR", 123456, true},
+		{"USD 25.00 spent", "EUR", 2500, false}, {"USD 25.00 spent", "USD", 500, false}, {"INR 25.00 spent", "INR", 2500, false},
+	} {
+		if got := genericForeign(c.body, float64(c.amount), c.currency); got != c.want {
+			t.Errorf("%q %s %d: got %v", c.body, c.currency, c.amount, got)
+		}
+	}
 }

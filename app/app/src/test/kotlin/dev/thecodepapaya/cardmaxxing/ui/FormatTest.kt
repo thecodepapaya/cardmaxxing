@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui
 
+import dev.thecodepapaya.cardmaxxing.ui.format.MoneyParts
+import dev.thecodepapaya.cardmaxxing.core.domain.ForeignSum
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
@@ -94,5 +96,30 @@ class FormatTest {
         assertEquals("0%", Format.percent(-1.0))
         assertEquals(listOf("1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "31st"),
             listOf(1, 2, 3, 4, 11, 12, 13, 21, 22, 31).map(Format::ordinalDay))
+    }
+
+    @Test fun anotherCurrencyIsItsCodeAndWesternGrouping() {
+        fun money(code: String, hundredths: Long) = Format.money(ForeignSum(code, hundredths))
+        assertEquals("USD\u00A025.00", money("USD", 2_500))
+        assertEquals("USD\u00A01,234,567.05", money("USD", 123_456_705))
+        assertEquals("-EUR\u00A03.50", money("EUR", -350))
+        assertEquals("JPY\u00A05,000", money("JPY", 500_000))
+    }
+
+    @Test fun whatARupeeTotalLeavesOutIsListedPerCurrency() {
+        fun note(vararg sums: ForeignSum) = Format.notInRupees(sums.toList())?.replace('\u00A0', ' ')
+        val usd = ForeignSum("USD", 2_500)
+        val eur = ForeignSum("EUR", 1_450)
+        val aed = ForeignSum("AED", 30_000)
+        assertEquals(null, note())
+        assertEquals("+ USD 25.00 not in rupees yet", note(usd))
+        assertEquals("+ USD 25.00 + EUR 14.50 not in rupees yet", note(usd, eur))
+        assertEquals("+ USD 25.00 + EUR 14.50 and 1 more currency not in rupees yet", note(usd, eur, aed))
+        assertEquals("− USD 25.00 not in rupees yet", note(usd.copy(hundredths = -2_500)))
+    }
+
+    @Test fun anotherCurrencySplitsForTypography() {
+        val parts = MoneyParts.parse("+" + Format.money(ForeignSum("USD", 125_050)))!!
+        assertEquals(listOf("+", "USD\u00A0", "1,250", ".50"), listOf(parts.sign, parts.symbol, parts.whole, parts.fraction))
     }
 }

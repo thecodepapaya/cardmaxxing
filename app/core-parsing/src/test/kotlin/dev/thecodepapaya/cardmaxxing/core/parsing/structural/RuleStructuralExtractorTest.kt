@@ -350,10 +350,13 @@ class RuleStructuralExtractorTest {
     }
 
     @Test
-    fun `a foreign currency is null, also beside a rupee figure`() {
-        assertNull(read("USD 50 spent on credit card XX4321 at ACME STORE."))
-        assertNull(read("USD 50 spent on credit card XX4321 at ACME STORE. Avl limit Rs.98,765.43."))
-        assertNull(read("Rs.4,150 (USD 50) spent on credit card XX4321 at ACME STORE."))
+    fun `a foreign amount is claimed with its currency, and the rupee figure of the same sum wins`() {
+        val x = answered("USD 50 spent on credit card XX4321 at ACME STORE. Avl limit Rs.98,765.43.")
+        assertEquals("5000" to "USD", x.value("amount") to x.value("currency"))
+        assertEquals("9876543", x.value("available_limit"))
+        val both = answered("Rs.4,150 (USD 50) spent on credit card XX4321 at ACME STORE.")
+        assertEquals("415000" to null, both.value("amount") to both.value("currency"))
+        assertNull(read("Rs.4,150 and USD 50 spent on credit card XX4321 at ACME STORE."))
     }
 
     // ------------------------------------------------------------------------------------- instrument

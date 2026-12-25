@@ -138,6 +138,11 @@ private class FakeUiStore(
     }
     override fun observeEvents(): Flow<List<Event>> = events
     override suspend fun saveManual(entry: ManualEntry) { writes += "manual ${entry.id.value}"; events.update { it + entry.event } }
+    var takesRupees = true
+    override suspend fun setRupees(id: EventId, amount: Paise?, at: Instant): Boolean {
+        writes += "rupees ${id.value} ${amount?.value} $at"
+        return takesRupees
+    }
     override fun observeOpenReview(): Flow<List<ReviewItem>> = review
     override suspend fun reviewItem(id: RawSmsId) = review.value.firstOrNull { it.rawSmsId == id }
     override suspend fun rawSms(id: RawSmsId) = sms.firstOrNull { it.id == id }
@@ -225,6 +230,20 @@ class RepositoryUiSourceTest {
         assertNotNull(s.entitlements.first())
         assertEquals(5, lastStatementDays!![FakeData.AURORA])
         assertNull(lastStatementDays!![FakeData.COMPASS])
+    }
+
+    @Test fun aTypedRupeeAmountIsStoredAndTheStoredViewsFollow() = runTest(UnconfinedTestDispatcher()) {
+        val store = FakeUiStore(FakeData.instruments, FakeData.events)
+        val hooks = FakeHooks()
+        val s = source(store, hooks, backgroundScope)
+        assertTrue(s.setRupeeAmount(EventId("sms:x:0"), Paise(210_455)))
+        assertEquals(listOf("rupees sms:x:0 210455 ${FakeData.NOW}"), store.writes)
+        assertEquals(1, hooks.refreshes)
+        store.takesRupees = false
+        assertEquals("the bank has said it", false, s.setRupeeAmount(EventId("sms:x:0"), null))
+        assertEquals(1, hooks.refreshes)
+        assertTrue(runCatching { s.setRupeeAmount(EventId("sms:x:0"), Paise(0)) }.isFailure)
+        assertEquals(2, store.writes.size)
     }
 
     /** The encrypted database may fail to open: every screen must see that, and "Try again" must read again. */

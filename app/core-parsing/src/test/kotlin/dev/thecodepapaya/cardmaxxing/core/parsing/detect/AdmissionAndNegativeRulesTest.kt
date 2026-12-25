@@ -48,7 +48,6 @@ class AdmissionAndNegativeRulesTest {
             // No money figure.
             "Your Northwind Credit Card XX4321 was debited at ACME STORE.",
             "500 spent on card XX4321 at ACME STORE.",
-            "USD 20.00 spent on card XX4321 at ACME STORE.",
             // No completed verb.
             "Rs 500 on your card XX4321 at ACME STORE.",
             "Total due on card XX4321 is Rs 34,567.80, pay by 05-Jan.",

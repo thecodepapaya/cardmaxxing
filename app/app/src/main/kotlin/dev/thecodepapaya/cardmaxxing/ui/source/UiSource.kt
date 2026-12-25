@@ -333,4 +333,12 @@ interface UiSource {
      */
     suspend fun setMerchantCategory(eventId: EventId, categoryId: String?): Boolean =
         throw UnsupportedOperationException("merchant category corrections are not available from this source")
+
+    /**
+     * Keeps [amount] as the rupee value of transaction [eventId], which is in another currency, or forgets it when null
+     * (phone-data-model.md 8.8). Stored on the phone only; [events] and every derived view then use it. Returns false,
+     * changing nothing, when the event is not found or its rupees are known from the bank.
+     */
+    suspend fun setRupeeAmount(eventId: EventId, amount: Paise?): Boolean =
+        throw UnsupportedOperationException("rupee amounts are not available from this source")
 }

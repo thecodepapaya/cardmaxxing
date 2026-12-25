@@ -5,12 +5,15 @@ import dev.thecodepapaya.cardmaxxing.core.model.BenefitUsageLogged
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
+import dev.thecodepapaya.cardmaxxing.core.model.ForeignAmount
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
+import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.BenefitRule
+import dev.thecodepapaya.cardmaxxing.core.model.withRupees
 import java.time.Instant
 import java.time.LocalDate
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -98,6 +101,22 @@ class EngineBehaviourTest {
         assertEquals("0 domestic airport lounge visits left this month on Northwind Aurora Credit x4401: all 3 used", e.explanation)
         assertEquals("0 domestic airport lounge visits available", exhausted.totals.single().explanation)
         assertTrue(exhausted.totals.single().contributions.isEmpty())
+    }
+
+    @Test
+    fun `a spend not in rupees yet counts toward no gate or cap until its rupees are known`() {
+        val locked = Fixtures.load("04-")
+        val abroad = spend("usd", "2026-11-10T06:30:00Z", 0).copy(foreign = ForeignAmount(100_000_00, "USD"), international = true)
+        assertEquals(locked.expected, locked.run(events = locked.events + abroad))
+        // The bank's or the user's rupee figure then counts exactly as a spend in rupees does.
+        val rupees = Paise(10_000_000_00)
+        for (from in RupeeSource.entries) {
+            val known = locked.run(events = locked.events + abroad.withRupees(rupees, from))
+            assertEquals(locked.run(events = locked.events + spend("usd", "2026-11-10T06:30:00Z", rupees.value)), known)
+            assertTrue(known.entitlements.none { it.status == EntitlementStatus.LOCKED }, "$from")
+        }
+        val capped = Fixtures.load("07-")
+        assertEquals(capped.expected, capped.run(events = capped.events + abroad.copy(occurredAt = capped.events.first().occurredAt)))
     }
 
     @Test

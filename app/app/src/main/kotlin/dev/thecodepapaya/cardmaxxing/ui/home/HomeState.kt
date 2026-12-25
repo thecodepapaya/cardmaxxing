@@ -18,6 +18,7 @@ import dev.thecodepapaya.cardmaxxing.ui.source.ReviewEntry
 import dev.thecodepapaya.cardmaxxing.ui.spend.SpendPeriod
 import dev.thecodepapaya.cardmaxxing.ui.spend.SpendPresenter
 import dev.thecodepapaya.cardmaxxing.core.benefits.CardBenefits
+import dev.thecodepapaya.cardmaxxing.core.domain.notInRupees
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.BillingCycleEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
@@ -34,6 +35,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
+import dev.thecodepapaya.cardmaxxing.core.model.isUnconverted
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.indiaDate
 import java.time.LocalDate
 import java.time.YearMonth
@@ -118,6 +120,8 @@ data class SpentThisMonth(
     val caption: String,
     /** Set when some of this month's bank messages could not be read, so the figure may be short: `2 messages not counted`. */
     val note: String? = null,
+    /** `+ USD 25.00 not in rupees yet`: what [amount] leaves out. */
+    val foreignNote: String? = null,
 )
 
 /** A benefit a little more spending would unlock: what to spend, by when, and what it gives. */
@@ -357,9 +361,10 @@ object HomePresenter {
                 readingMessages -> noWidow("So far. We're still reading your bank messages")
                 totals.spendCount == 0 -> noWidow("No spends found yet this month")
                 // Refunds took everything off: there were spends, so the zero says why.
-                net.value == 0L -> noWidow("After ${Format.money(totals.refunds)} in refunds")
+                net.value == 0L && totals.refunds.value > 0 -> noWidow("After ${Format.money(totals.refunds)} in refunds")
                 else -> againstLastMonth(events, net.value, today) ?: SpendPresenter.windowLabel(month.start, today, today)
             },
+            foreignNote = Format.notInRupees(notInRupees(events.filter { Ledger.inWindow(it, null, month, today) })),
             note = when {
                 notCounted <= 0 -> null
                 notCounted == 1 -> "1 message not counted"
@@ -375,6 +380,8 @@ object HomePresenter {
         val sameDays = DateWindow(start, last.atDay(minOf(today.dayOfMonth, last.lengthOfMonth())))
         val before = Ledger.totals(events, null, sameDays, today).net.value
         if (before == 0L) return null
+        // Payments not in rupees yet are in neither figure, so "less" or "more" could be wrong.
+        if (events.any { it.isUnconverted && it is Spend && (Ledger.inWindow(it, null, sameDays, today) || Ledger.inWindow(it, null, Ledger.month(today), today)) }) return null
         val by = SpendPresenter.wholeRupees(kotlin.math.abs(net - before))
         return when {
             by == SpendPresenter.wholeRupees(0) -> noWidow("About the same as this time last month")

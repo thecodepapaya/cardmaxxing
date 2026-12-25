@@ -20,10 +20,14 @@ internal object LlmPrompt {
           statement_date, fee_description, emi_tenure_months, emi_amount, points, points_balance, voucher_code,
           voucher_count, valid_until, effective_date, product_name.
         S is the exact substring of the SMS the value was read from, copied character for character.
-          For amounts copy only the number, without Rs, INR or the rupee sign.
+          For amounts copy only the number, without Rs, INR or the rupee sign. For currency copy only the mark
+          beside the amount, such as USD, US$, $ or EUR.
         V is the value as a string: amounts in paise as an integer ("Rs.1,234.50" gives "123450"),
-          dates as YYYY-MM-DD, times as HH:MM:SS in 24-hour form, currency as a 3-letter code (Rs means INR),
+          dates as YYYY-MM-DD, times as HH:MM:SS in 24-hour form, currency as a 3-letter code (Rs means INR, $ means USD),
+          amounts in another currency in hundredths ("USD 25.00" gives "2500", "EUR 14,50" gives "1450"),
           card_last4 as 4 digits, account_suffix as the digits shown, vpa in lower case, text as printed.
+        When the amount is not in rupees always include currency. When the SMS also states it in rupees, the rupee
+        figure is the amount. Never convert an amount yourself.
         Include only fields that appear in the SMS. Never guess a value that is not written in the SMS.
     """.trimIndent()
 

@@ -1,11 +1,13 @@
 package dev.thecodepapaya.cardmaxxing.ui.format
 
+import dev.thecodepapaya.cardmaxxing.core.domain.ForeignSum
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceBasis
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceKind
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.BillingCycleMethod
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
+import dev.thecodepapaya.cardmaxxing.core.model.ForeignAmount
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
@@ -37,6 +39,40 @@ object Format {
         val grouped = indianGrouping(rupees)
         val body = if (paise == 0L) "₹$grouped" else "₹$grouped.${paise.toString().padStart(2, '0')}"
         return if (negative) "-$body" else body
+    }
+
+    /**
+     * An amount in another currency (ui-design.md "Other currencies"): `USD 1,250.00`, `JPY 5,000`, `-USD 3.00`. The code,
+     * never a `$`, which says no country; no-break space, western grouping, and always the decimals the currency has.
+     */
+    fun money(a: ForeignSum): String {
+        val absValue = abs(a.hundredths)
+        val whole = "%,d".format(Locale.ENGLISH, absValue / 100)
+        val part = absValue % 100
+        val figure = if (part == 0L && a.currency in NO_SMALLER_UNIT) whole else "$whole.${part.toString().padStart(2, '0')}"
+        return (if (a.hundredths < 0) "-" else "") + "${a.currency}\u00A0$figure"
+    }
+
+    fun money(a: ForeignAmount): String = money(ForeignSum(a.currency, a.hundredths))
+
+    private val NO_SMALLER_UNIT = setOf("JPY", "KRW", "VND", "CLP", "ISK")
+
+    /** Said of a payment in another currency whose rupee value nobody has given yet. */
+    const val NOT_IN_RUPEES = "Not\u00A0in\u00A0rupees yet"
+
+    /**
+     * What a rupee total leaves out: `+ USD 25.00 not in rupees yet`. Null when nothing. Two currencies at most, then
+     * how many more there are. Each keeps its sign: `−` when more came back than was spent.
+     */
+    fun notInRupees(sums: List<ForeignSum>): String? {
+        if (sums.isEmpty()) return null
+        val shown = sums.take(2).joinToString(" ") { (if (it.hundredths < 0) "−" else "+") + "\u00A0" + money(it.copy(hundredths = abs(it.hundredths))) }
+        val more = when (val n = sums.size - 2) {
+            in Int.MIN_VALUE..0 -> ""
+            1 -> " and 1 more currency"
+            else -> " and $n more currencies"
+        }
+        return "$shown$more not in\u00A0rupees\u00A0yet"
     }
 
     /** `Read 1,240 of 3,800 messages`: how far reading past messages is, in the app and in the notification. */

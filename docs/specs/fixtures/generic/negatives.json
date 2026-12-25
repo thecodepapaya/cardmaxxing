@@ -1915,11 +1915,11 @@
       }
     },
     {
-      "id": "negatives-107-withdrawal-pending",
+      "id": "negatives-107-declined-foreign",
       "header": "VM-ZZTEST-S",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Your request for withdrawal of Rs.500 from A/c XX5566 is pending.",
+      "body": "Your transaction of USD 25.00 on credit card XX4321 at ACME STORE was declined.",
       "expected": {
         "header": {
           "key": "ZZTEST",
@@ -1933,15 +1933,33 @@
       }
     },
     {
-      "id": "negatives-108-card-can-be-used",
+      "id": "negatives-108-declined-foreign",
       "header": "JD-TDWTRB-T",
-      "directory": "none",
+      "directory": "learned",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Credit card XX4321 can be used for Rs.500 at ACME STORE.",
+      "body": "Your transaction of USD 25.00 on credit card XX4321 at ACME STORE was declined.",
       "expected": {
         "header": {
           "key": "TDWTRB",
           "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-109-forex-card-loaded",
+      "header": "tdw-trb",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your Forex Card XX4321 has been loaded with USD 500.00.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
         },
         "verdict": "unknown",
         "admitted": false,
@@ -1951,14 +1969,32 @@
       }
     },
     {
-      "id": "negatives-109-shop-order-no-ending",
-      "header": "JD-MRDNBK-X",
-      "directory": "none",
+      "id": "negatives-110-forex-card-loaded",
+      "header": "TM-TDWTRB-S",
+      "directory": "template",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Order confirmed. Rs.500 paid at ACME STORE. Thank you.",
+      "body": "Your Forex Card XX4321 has been loaded with USD 500.00.",
       "expected": {
         "header": {
-          "key": "MRDNBK",
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-111-withdrawal-pending",
+      "header": "JD-ZZTEST-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your request for withdrawal of Rs.500 from A/c XX5566 is pending.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
           "category": "X"
         },
         "verdict": "unknown",
@@ -1969,14 +2005,14 @@
       }
     },
     {
-      "id": "negatives-110-shop-order-card-word-no-ending",
-      "header": "VM-ZZTEST-T",
+      "id": "negatives-112-card-can-be-used",
+      "header": "AD-MRDNBK-T",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Order confirmed. Rs.500 paid by card at ACME STORE.",
+      "body": "Credit card XX4321 can be used for Rs.500 at ACME STORE.",
       "expected": {
         "header": {
-          "key": "ZZTEST",
+          "key": "MRDNBK",
           "category": "T"
         },
         "verdict": "unknown",
@@ -1987,7 +2023,43 @@
       }
     },
     {
-      "id": "negatives-111-personal-ten-digit-number",
+      "id": "negatives-113-shop-order-no-ending",
+      "header": "BX-NWBANK-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Order confirmed. Rs.500 paid at ACME STORE. Thank you.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-114-shop-order-card-word-no-ending",
+      "header": "VM-LKSHOR-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Order confirmed. Rs.500 paid by card at ACME STORE.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-115-personal-ten-digit-number",
       "header": "9000000001",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
@@ -2005,7 +2077,7 @@
       }
     },
     {
-      "id": "negatives-112-personal-plus-91-number",
+      "id": "negatives-116-personal-plus-91-number",
       "header": "+919000000002",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",

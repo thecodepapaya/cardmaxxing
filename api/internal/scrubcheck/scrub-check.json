@@ -34,7 +34,7 @@
     {
       "id": "currency_amount",
       "kind": "reject_match",
-      "pattern": "(?:[^A-Za-z_](?:[Rr][Ssſ]\\.?|[Iiİı][Nn][Rr])|₹) ?[0-9]",
+      "pattern": "(?:[^A-Za-z_](?:[Rr][Ssſ]\\.?|[Iiİı][Nn][Rr]|[Uu][Ssſ][Dd]|[Ee][Uu][Rr]|[Gg][Bb][Pp]|[Aa][Ee][Dd]|[Ssſ][Gg][Dd]|[Jj][Pp][Yy]|[Aa][Uu][Dd]|[Cc][Aa][Dd]|[Cc][Hh][Ff]|[Hh][KkK][Dd]|[Tt][Hh][Bb]|[Ssſ][Aa][Rr]|[Qq][Aa][Rr]|[KkK][Ww][Dd])|[₹$€£¥]) ?[0-9]",
       "reason": "unscrubbed_text",
       "message": "text contains an unscrubbed amount"
     },

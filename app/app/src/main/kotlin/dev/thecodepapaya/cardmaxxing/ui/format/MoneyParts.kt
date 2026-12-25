@@ -6,13 +6,13 @@ import kotlin.math.abs
 /**
  * A formatted amount split for typography: `≈ -₹1,02,000.50` becomes prefix `≈ `, sign `-`, symbol `₹`,
  * whole `1,02,000`, fraction `.50`. The design system draws the symbol and fraction smaller than the whole part.
- * Pure Kotlin so it is unit-testable.
+ * For another currency the symbol is its code and the space after it (`USD `). Pure Kotlin so it is unit-testable.
  */
 data class MoneyParts(val prefix: String, val sign: String, val symbol: String, val whole: String, val fraction: String) {
     val text: String get() = prefix + sign + symbol + whole + fraction
 
     companion object {
-        private val pattern = Regex("""^(≈\s?)?([+\-−]?)(₹)(\d[\d,]*)(\.\d{1,2})?$""")
+        private val pattern = Regex("""^(≈\s?)?([+\-−]?)(₹|[A-Z]{3} )(\d[\d,]*)(\.\d{1,2})?$""")
 
         /** Splits [text] as produced by [Format.money] (optionally with `≈ ` or `+`), or null if it is not an amount. */
         fun parse(text: String): MoneyParts? {

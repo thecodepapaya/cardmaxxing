@@ -272,4 +272,40 @@ class SpendPresenterTest {
     }
 
     private companion object { const val MIN_FROM_EXTREME = 80.0; const val MIN_APART = 30.0 }
+
+    // ----- Other currencies (phone-data-model.md 8.8) -----
+
+    private fun abroad(events: List<dev.thecodepapaya.cardmaxxing.core.model.Event> = SpendFakeData.events + SpendFakeData.abroad) =
+        SpendPresenter.build(SpendFakeData.catalog, f.instruments, events, SpendFilters(), f.TODAY)
+
+    @Test fun totalsHoldOnlyRupeesAndTheNoteSaysWhatIsLeftOut() {
+        val open = SpendFakeData.abroad.take(2)
+        val without = abroad(SpendFakeData.events)
+        val with = abroad(SpendFakeData.events + open)
+        assertEquals(without.total, with.total)
+        assertEquals(null, without.heroNote)
+        val note = with.heroNote!!.replace('\u00A0', ' ')
+        assertTrue(note, "USD 25.00" in note && "EUR 14.50" in note && note.endsWith("not in rupees yet"))
+    }
+
+    @Test fun aForeignPaymentShowsItsOwnCurrencyUntilItsRupeesAreKnown() {
+        val rows = abroad().transactions.associateBy { it.id.substringAfter(':').substringBefore(':') }
+        fun row(id: String) = rows.getValue(id).let { listOf(it.amount, it.note, it.rupees?.value).map { t -> t?.replace('\u00A0', ' ') } }
+        assertEquals(listOf("USD 25.00", "Not in rupees yet", ""), row("f01"))
+        assertEquals("typed by the user: can be changed", listOf("₹2,104.55", "USD 25.00", "2104.55"), row("f03"))
+        assertEquals("stated by the bank: stands", listOf("₹1,065.20", "GBP 9.99", null), row("f04"))
+    }
+
+    @Test fun aDayWithNothingInRupeesHasNoTotal() {
+        assertEquals(listOf(""), abroad(SpendFakeData.abroad.take(1)).days.map { it.total })
+    }
+
+    @Test fun theRupeeFieldTakesAFigureAndNothingElse() {
+        assertEquals("2104.55", RupeeInput.clean("₹2,104.559"))
+        assertEquals("0.5", RupeeInput.clean(".5"))
+        assertEquals("7", RupeeInput.clean("007"))
+        assertEquals("999999999", RupeeInput.clean("99999999999"))
+        assertEquals(listOf(210_455L, 210_450L, 210_400L, null, null), listOf("2104.55", "2104.5", "2104.", "", "0.00").map { RupeeInput.paise(it)?.value })
+        assertEquals(listOf("2104.05", "2104"), listOf(210_405L, 210_400L).map { RupeeInput.of(dev.thecodepapaya.cardmaxxing.core.model.Paise(it)) })
+    }
 }

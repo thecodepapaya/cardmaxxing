@@ -3,6 +3,8 @@
   "name": "accept",
   "description": "Correctly scrubbed texts the check must accept, including every placeholder of template-format.md 9.1 and texts that only resemble a refused shape. All values are synthetic.",
   "cases": [
+    { "text": "USD {AMT} spent on card XX{CARD4} at {MERCHANT}. $ {AMT} is about ₹{AMT}", "expect": "accept", "note": "foreign marks with placeholders" },
+    { "text": "AMUSD 5 is no currency", "expect": "accept", "note": "the code must follow a non-letter" },
     { "text": "Rs.{AMT} spent on card XX{CARD4} at {MERCHANT} on {DATE:dd-MMM-yy}. Avl Lmt Rs.{BAL}", "expect": "accept" },
     { "text": "INR {AMT} debited from A/c XX{ACCT} on {DATE:dd/MM/yyyy} {TIME:hh:mm a}. UPI Ref {REF}", "expect": "accept" },
     { "text": "₹{AMT} sent to {VPA} ({NAME}). Not you? Call {PHONE} or mail {EMAIL} or see {URL}", "expect": "accept" },

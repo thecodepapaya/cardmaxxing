@@ -596,9 +596,10 @@ class DefaultParsePipeline(
          * 5: names are not the message's own words, payments told without a plain verb, offers, amounts due (P41).
          * 6: one account under several endings is one, so a message that names none can find the bank's only account (P42).
          * 7: senders of the bank-sender list are known under their bank, so a message that names no card can find the bank's only one (D104).
+         * 8: amounts in other currencies (P62).
          * Parsed messages are not re-parsed for that alone; what waits in review is offered to the new version once (SmsBacklogProcessor).
          */
-        const val PIPELINE_VERSION: Int = 7
+        const val PIPELINE_VERSION: Int = 8
 
         /** Runs in which the phone's model was there but gave no answer, after which the message is offered for sending. */
         const val MAX_NO_ANSWERS: Int = 3

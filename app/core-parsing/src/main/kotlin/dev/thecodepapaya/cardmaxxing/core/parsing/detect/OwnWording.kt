@@ -24,7 +24,7 @@ object OwnWording {
     fun of(canonical: String): String {
         val t = Lexicon.fold(canonical)
         if (!DECIDES.containsMatchIn(t)) return t
-        val money = Lexicon.money(t)
+        val money = Lexicon.figures(t)
         if (money.isEmpty()) return t
         val tails = Lexicon.maskedTails(t)
         var out: CharArray? = null

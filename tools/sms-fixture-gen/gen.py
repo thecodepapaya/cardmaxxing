@@ -203,6 +203,14 @@ def paise(number: str) -> int:
     return int(whole) * 100 + (int(frac) * (10 if len(frac) == 1 else 1) if frac else 0)
 
 
+def hundredths(number: str) -> int:
+    """A figure in another currency (phone-data-model.md 8.8), for the unambiguous ways the fixtures write one."""
+    m = re.fullmatch(r"([0-9]{1,3}(?:[.,][0-9]{3})*)(?:[.,]([0-9]{2}))?", number)
+    if not m:
+        raise ValueError(f"not a figure: {number}")
+    return int(re.sub(r"[.,]", "", m.group(1))) * 100 + int(m.group(2) or 0)
+
+
 # ---------------------------------------------------------------- instrument tails
 
 
@@ -625,8 +633,8 @@ UNANSWERABLE = (
     ("two-endings-both-yours", "Your a/c XX5566 is debited for Rs.500 and your a/c XX778 is credited.", True),
     ("two-directions", "Rs.125 debited from A/c XX5566 and credited to TEST USER.", True),
     ("credit-card-with-account-balance", "Rs.50 spent on credit card XX4321 at ACME STORE. Avl bal Rs.98,765.43.", True),
-    ("foreign-currency", "USD 50 spent on credit card XX4321 at ACME STORE.", False),  # no INR figure
-    ("foreign-currency-inr-limit", "USD 50 spent on credit card XX4321 at ACME STORE. Avl limit Rs.98,765.43.", True),
+    ("foreign-figure-unclear", "EUR 1.234 spent on credit card XX4321 at ACME STORE.", True),  # 1.234 or 1234
+    ("foreign-and-rupee-amounts", "USD 50 and Rs.125 spent on credit card XX4321 at ACME STORE.", True),
     ("no-tail-card", "Rs.500 spent on your credit card at ACME STORE.", False),
     ("no-tail-account", "Rs.500 credited to your A/c from TEST USER.", False),
 )
@@ -715,6 +723,42 @@ def _acc(event_type: str = "spend", rail: str = "other", **kw):
 D = "2026-11-05"
 SHOP = "ACME STORE"
 TO_BLOCK = f"Call {HELPLINE}"
+
+
+
+def _abroad(event_type: str = "spend", rail: str = "card", funding: str = "credit_card", *, amount: str, currency: str, **kw):
+    """An answer in another currency: [amount] as printed, the value in hundredths of [currency] (8.8)."""
+    read, raws = _read(event_type, rail, funding, **{"card": "4321", **kw})
+    read["fields"] = {"amount": hundredths(amount), "currency": currency, **read["fields"]}
+    return read, {"amount": amount, **raws}
+
+
+# Payments in other currencies (8.8). Where the message states the rupees they are the amount and there is no currency.
+OTHER_CURRENCIES = (
+    ("code-first", f"USD 25.00 spent on credit card XX4321 at {SHOP} on 05-Nov-26.", _abroad(amount="25.00", currency="USD", date=D, merchant=SHOP)),
+    ("code-touching", f"USD25 spent on credit card XX4321 at {SHOP}.", _abroad(amount="25", currency="USD", merchant=SHOP)),
+    ("code-last", f"25.00 USD spent on credit card XX4321 at {SHOP}.", _abroad(amount="25.00", currency="USD", merchant=SHOP)),
+    ("dollar-sign", f"You have spent $12.99 on your credit card XX4321 at {SHOP} on 05-Nov-26.", _abroad(amount="12.99", currency="USD", date=D, merchant=SHOP)),
+    ("us-dollar-sign", f"US$ 25 spent on credit card XX4321 at {SHOP}.", _abroad(amount="25", currency="USD", merchant=SHOP)),
+    ("euro-comma", f"Your credit card ending 4321 was used for EUR 14,50 at {SHOP}.", _abroad(amount="14,50", currency="EUR", merchant=SHOP)),
+    ("euro-sign", f"€14.50 spent on credit card XX4321 at {SHOP}.", _abroad(amount="14.50", currency="EUR", merchant=SHOP)),
+    ("euro-grouping", f"EUR 1.234,56 spent on credit card XX4321 at {SHOP}.", _abroad(amount="1.234,56", currency="EUR", merchant=SHOP)),
+    ("pound-sign", f"£9.99 spent on credit card XX4321 at {SHOP}.", _abroad(amount="9.99", currency="GBP", merchant=SHOP)),
+    ("yen", f"JPY 5,000 spent on credit card XX4321 at {SHOP}.", _abroad(amount="5,000", currency="JPY", merchant=SHOP)),
+    ("rupee-limit", f"AED 300.00 spent on credit card XX4321 at {SHOP}. Avl limit INR 98,765.43.",
+     _abroad(amount="300.00", currency="AED", merchant=SHOP, available_limit="98,765.43")),
+    ("exchange-rate", f"USD 25.00 spent on credit card XX4321 at {SHOP}. 1 USD = INR 84.18.", _abroad(amount="25.00", currency="USD", merchant=SHOP)),
+    ("debit-card", f"SGD 50.00 spent on debit card XX9087 at {SHOP}. Avl bal INR 2,400.",
+     _abroad(funding="bank_account", amount="50.00", currency="SGD", card="9087", merchant=SHOP, available_balance="2,400")),
+    ("cash-machine", "USD 100.00 withdrawn at ATM using debit card XX9087. Avl bal INR 2,400.",
+     _abroad(rail="atm", funding="bank_account", amount="100.00", currency="USD", card="9087", available_balance="2,400")),
+    ("refund", "Refund of USD 25.00 credited to your credit card XX4321 on 05-11-26.", _abroad("refund", amount="25.00", currency="USD", date=D)),
+    ("reversed", "Transaction of USD 25.00 on credit card XX4321 has been reversed.", _abroad("refund", amount="25.00", currency="USD")),
+    ("rupees-first", f"INR 2,104.55 (USD 25.00) spent on credit card XX4321 at {SHOP}.", _card(amount="2,104.55", merchant=SHOP)),
+    ("rupees-beside", f"USD 25.00 (INR 2,104.55) spent on credit card XX4321 at {SHOP}.", _card(amount="2,104.55", merchant=SHOP)),
+    ("converted-to", f"Txn of GBP 9.99 on credit card XX4321 at {SHOP} converted to INR 1,065.20.", _card(amount="1,065.20", merchant=SHOP)),
+    ("rupees-international", f"Rs.2,104.55 spent on credit card XX4321 at {SHOP}. Intl txn.", _card(amount="2,104.55", merchant=SHOP)),
+)  # fmt: skip
 
 # The shapes Indian banks' alerts commonly have, written out one by one with invented names: greetings, run-together
 # sentences, dispute lines with a phone number, an SMS keyword or a link, balance lines (8.5: no such word is a veto on
@@ -928,6 +972,8 @@ NEGATIVES_TWO_DIRECTORIES = (
     ("declined-named-shop", "Txn of Rs.500 on credit card XX4321 at DECLINED CAFE declined."),
     ("auto-debit-unsuccessful", "Auto-debit of Rs.500 from your credit card XX4321 was unsuccessful."),
     ("not-yet-initiated", "Payment of Rs.2,400 from A/c XX5566 to ACME STORE initiated."),
+    ("declined-foreign", "Your transaction of USD 25.00 on credit card XX4321 at ACME STORE was declined."),
+    ("forex-card-loaded", "Your Forex Card XX4321 has been loaded with USD 500.00."),
 )
 # Dropped by the admission gate only: from a sender the phone knows these are ordinary messages.
 NEGATIVES_UNKNOWN_SENDER = (
@@ -1171,6 +1217,12 @@ def group_footers() -> list[Case]:
             for slug, text, (read, raws) in FOOTED for directory in ("none", s.known())]  # fmt: skip
 
 
+def group_other_currencies() -> list[Case]:
+    s = Sampler("other-currencies")
+    return [Case(slug, s.header(), directory, fixed(text, gate=True, event=True, read=read, raws=raws, kind="other_currency", name=slug))
+            for slug, text, (read, raws) in OTHER_CURRENCIES for directory in ("none", s.known())]  # fmt: skip
+
+
 def group_bank_alerts() -> list[Case]:
     s = Sampler("bank-alerts")
     cases = []
@@ -1220,6 +1272,7 @@ GROUPS = {
     "unanswerable": ("Stored messages the structural extractor must not answer: one ambiguity each.", group_unanswerable),
     "footers": ("Payments with a line about something else after them, and cards of no stated kind.", group_footers),
     "bank-alerts": ("Alerts in the shapes Indian banks use: greetings, dispute lines, balance lines, run-together sentences.", group_bank_alerts),
+    "other-currencies": ("Payments in other currencies, with and without the rupees they came to.", group_other_currencies),
     "other-side": ("Messages of senders that are no bank about the user's card or account.", group_other_side),
     "negatives": ("Messages that must store nothing: codes, failed and not-yet payments, offers, shop and personal messages.", group_negatives),
 }  # fmt: skip
@@ -1290,7 +1343,9 @@ def self_check(group: str, case: Case) -> None:
         if not literal_and_isolated(body.text, raw):
             raise AssertionError(f"{where}: {name} raw {raw!r} is not a digit-isolated substring")
         value = fields[name]
-        want = _last4(raw) if name == "card_last4" else _acct(raw) if name == "account_suffix" else paise(raw)
+        want = _last4(raw) if name == "card_last4" else _acct(raw) if name == "account_suffix" else (
+            hundredths(raw) if name == "amount" and "currency" in fields else paise(raw)
+        )
         if value != want:
             raise AssertionError(f"{where}: {name} is {value!r}, its raw {raw!r} converts to {want!r}")
     for name in ("merchant", "vpa", "upi_ref", "txn_ref"):

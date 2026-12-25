@@ -21,7 +21,8 @@ import gen  # noqa: E402
 
 # --- reference rules, from the spec text ---------------------------------------------------------------
 
-MONEY = re.compile(r"(?:\brs[.:]?|\binr|₹) ?[0-9]|[0-9] ?(?:inr|rs)\b")
+FOREIGN = r"usd|eur|gbp|aed|sgd|jpy"
+MONEY = re.compile(rf"(?:\b(?:rs[.:]?|inr|{FOREIGN})|[₹$€£]) ?[0-9]|[0-9] ?(?:inr|rs|{FOREIGN})\b")
 VERB = re.compile(
     r"\b(?:spent|debited|credited|withdrawn|paid|sent|received|deposited|refunded|reversed|charged|purchase|"
     r"txn of|transaction of|thank you for using|withdrawal of|(?<!can be )used (?:for|at)|(?:auto-)?debit of(?=.*\bwas successful))\b"
@@ -310,7 +311,10 @@ class Bodies(unittest.TestCase):
                     & set(f),
                     js["id"],
                 )
-            self.assertNotIn("currency", f)
+            if "currency" in f:  # 8.8: only where the message has no rupees for the same sum
+                self.assertEqual(js["id"].split("-")[:2], ["other", "currencies"])
+                self.assertRegex(f["currency"], r"^[A-Z]{3}$")
+                self.assertNotEqual(f["currency"], "INR")
         self.assertEqual(set(seen_types), set(required))
 
     def test_tails_are_the_only_masked_runs_and_convert_by_7_1(self):
@@ -339,7 +343,7 @@ class Bodies(unittest.TestCase):
         for group, case, js in all_cases():
             st = case.body.structural
             # The alerts are written as banks write them, not composed to be easy; their answers are by hand.
-            if group == "bank-alerts" or st is None or st["event_type"] not in ("spend", "refund", "payment_received"):
+            if group in ("bank-alerts", "other-currencies") or st is None or st["event_type"] not in ("spend", "refund", "payment_received"):
                 continue
             amount = case.body.raws["amount"]
             main = [s for s in sentences(case.body.text) if gen.literal_and_isolated(s, amount)][0]
@@ -368,6 +372,10 @@ class Bodies(unittest.TestCase):
         self.assertEqual(gen.paise("500.5"), 50050)
         with self.assertRaises(ValueError):
             gen.paise("1,2")
+        for number, value in (("25", 2500), ("14,50", 1450), ("14.50", 1450), ("1.234,56", 123456), ("5,000", 500000)):
+            self.assertEqual(gen.hundredths(number), value)
+        with self.assertRaises(ValueError):
+            gen.hundredths("1.2")
 
     def test_dates_and_times_render(self):
         self.assertEqual(gen.render_date("dd-MMM-yy", (2026, 11, 5)), "05-Nov-26")

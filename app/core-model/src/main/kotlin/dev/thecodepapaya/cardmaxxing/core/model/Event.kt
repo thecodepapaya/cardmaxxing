@@ -6,6 +6,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.serialization.InstantIso
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.LocalDateIso
 import java.time.Instant
 import java.time.LocalDate
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
@@ -60,6 +62,35 @@ enum class FeeKind {
     @SerialName("other") OTHER,
 }
 
+/** Where the rupee value of a [ForeignAmount] came from (8.8). */
+@Serializable
+enum class RupeeSource {
+    /** The same message states it. */
+    @SerialName("stated") STATED,
+    /** A later message of the bank posted the payment in rupees; the two are linked. */
+    @SerialName("posted") POSTED,
+    /** The user typed it. */
+    @SerialName("user") USER,
+}
+
+/**
+ * An amount in a currency other than the rupee (8.8). [hundredths] counts hundredths of the unit for every currency,
+ * also for those that print no decimals (JPY 500 is 50000). [currency] is ISO 4217 and never INR. [rupees] says where
+ * the event's rupee `amount` came from; null while it is unknown, and then `amount` is zero.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+data class ForeignAmount(
+    @SerialName("amount") val hundredths: Long,
+    val currency: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val rupees: RupeeSource? = null,
+) {
+    init {
+        require(currency.length == 3 && currency.all { it in 'A'..'Z' } && currency != "INR") { "foreign currency expected" }
+        require(hundredths >= 0) { "amount must not be negative" }
+    }
+}
+
 /** Event types; values identical to template-format.md section 3. */
 @Serializable
 enum class EventType {
@@ -107,7 +138,28 @@ sealed interface Event {
     val source: EventSource
 }
 
+/** An event that moves money. [amount] is always rupees: what it adds to a rupee total, zero while that is unknown (8.8). */
+sealed interface MoneyEvent : Event {
+    val amount: Paise
+    val foreign: ForeignAmount?
+}
+
+/** In another currency and no rupee value known: in no rupee total, shown apart (8.8). */
+val Event.isUnconverted: Boolean get() = (this as? MoneyEvent)?.foreign?.let { it.rupees == null } == true
+
+/** This event with [amount] as the rupee value of its foreign amount; unchanged when it has none. */
+fun MoneyEvent.withRupees(amount: Paise, from: RupeeSource): MoneyEvent {
+    val known = foreign?.copy(rupees = from) ?: return this
+    return when (this) {
+        is Spend -> copy(amount = amount, foreign = known)
+        is Refund -> copy(amount = amount, foreign = known)
+        is PaymentReceived -> copy(amount = amount, foreign = known)
+        is FeeCharged -> copy(amount = amount, foreign = known)
+    }
+}
+
 /** Money out of the instrument for a purchase or transfer. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @SerialName("spend")
 data class Spend(
@@ -115,7 +167,7 @@ data class Spend(
     @SerialName("instrument_id") override val instrumentId: InstrumentId,
     @SerialName("occurred_at") override val occurredAt: Instant,
     override val source: EventSource,
-    val amount: Paise,
+    override val amount: Paise,
     val rail: Rail,
     /** As written in the SMS. Stays on the phone. */
     @SerialName("merchant_raw") val merchantRaw: String?,
@@ -126,9 +178,14 @@ data class Spend(
     @SerialName("upi_ref") val upiRef: String?,
     /** Balance the same SMS reported after the spend, if any. */
     @SerialName("balance_after") val balanceAfter: BalanceReading?,
-) : Event
+    /** Set when the message states the amount in another currency; [amount] is then its rupee value, or zero (8.8). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) override val foreign: ForeignAmount? = null,
+    /** The amount is foreign, or the message says the transaction is international (8.8). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val international: Boolean = false,
+) : MoneyEvent
 
 /** Money back: a refund, or a reversal of a failed transaction. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @SerialName("refund")
 data class Refund(
@@ -136,7 +193,7 @@ data class Refund(
     @SerialName("instrument_id") override val instrumentId: InstrumentId,
     @SerialName("occurred_at") override val occurredAt: Instant,
     override val source: EventSource,
-    val amount: Paise,
+    override val amount: Paise,
     val rail: Rail,
     @SerialName("merchant_raw") val merchantRaw: String?,
     @SerialName("merchant_key") val merchantKey: String?,
@@ -146,9 +203,12 @@ data class Refund(
     @SerialName("original_event_id") val originalEventId: EventId?,
     @SerialName("is_reversal") val isReversal: Boolean,
     @SerialName("balance_after") val balanceAfter: BalanceReading?,
-) : Event
+    @EncodeDefault(EncodeDefault.Mode.NEVER) override val foreign: ForeignAmount? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val international: Boolean = false,
+) : MoneyEvent
 
 /** A card bill payment received, or money credited to a bank account. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @SerialName("payment_received")
 data class PaymentReceived(
@@ -156,10 +216,11 @@ data class PaymentReceived(
     @SerialName("instrument_id") override val instrumentId: InstrumentId,
     @SerialName("occurred_at") override val occurredAt: Instant,
     override val source: EventSource,
-    val amount: Paise,
+    override val amount: Paise,
     val rail: Rail,
     @SerialName("balance_after") val balanceAfter: BalanceReading?,
-) : Event
+    @EncodeDefault(EncodeDefault.Mode.NEVER) override val foreign: ForeignAmount? = null,
+) : MoneyEvent
 
 @Serializable
 @SerialName("statement_generated")
@@ -198,6 +259,7 @@ data class BalanceUpdate(
     val reading: BalanceReading,
 ) : Event
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @SerialName("fee_charged")
 data class FeeCharged(
@@ -205,9 +267,10 @@ data class FeeCharged(
     @SerialName("instrument_id") override val instrumentId: InstrumentId,
     @SerialName("occurred_at") override val occurredAt: Instant,
     override val source: EventSource,
-    val amount: Paise,
+    override val amount: Paise,
     @SerialName("fee_kind") val feeKind: FeeKind,
-) : Event
+    @EncodeDefault(EncodeDefault.Mode.NEVER) override val foreign: ForeignAmount? = null,
+) : MoneyEvent
 
 @Serializable
 @SerialName("emi_conversion")

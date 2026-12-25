@@ -223,7 +223,7 @@ From [docs/notes/decisions.md](docs/notes/decisions.md) and the last sessions. T
 6. Some issuer terms cannot be expressed yet and are logged in [db/seeds/GAPS.md](db/seeds/GAPS.md): per-cycle caps by category, exclusions that cover only part of a key (parking, postal, court fees), education paid through third-party apps, and the Axis base earn rule.
 7. `db/seeds/lounges/test_build_seed.py` still points at an old path for the catalog sources file.
 8. The signed sample snapshot in `docs/specs/fixtures/catalog/` has its own 11 categories, not the seed's 25, by design.
-9. Left out of the any-bank work (Q24): a payment whose message names no card or account, foreign-currency amounts, wallets and prepaid cards as their own kind, messages not in English, a two-digit card ending.
+9. Left out of the any-bank work (Q24): a payment whose message names no card or account, wallets and prepaid cards as their own kind, messages not in English, a two-digit card ending.
 10. Where the screens do not follow the UI spec yet is listed in ui-design.md, "Where the code does not follow this yet".
 
 ## 11. Where to start

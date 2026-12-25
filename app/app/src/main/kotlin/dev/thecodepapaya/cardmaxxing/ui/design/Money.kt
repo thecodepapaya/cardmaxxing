@@ -57,6 +57,7 @@ import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
 import dev.thecodepapaya.cardmaxxing.theme.Motion
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
 import dev.thecodepapaya.cardmaxxing.ui.format.MoneyParts
+import androidx.compose.ui.semantics.semantics
 
 /** How an amount is coloured (ui-design.md "Amount display"). */
 enum class AmountTone {
@@ -310,6 +311,7 @@ private fun lerp(a: Long, b: Long, t: Float): Long = a + ((b - a) * t.toDouble()
 /**
  * The hero figure of a screen: a label, the amount, and one supporting line (ui-design.md "Amount display").
  * At most one per screen. [caption] says where the figure comes from ("Updated 2 hours ago") or the count behind the total.
+ * [note] is a [ForeignNote].
  */
 @Composable
 fun MoneyHeadline(
@@ -319,6 +321,7 @@ fun MoneyHeadline(
     caption: String? = null,
     estimated: Boolean = false,
     tag: (@Composable () -> Unit)? = null,
+    note: String? = null,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         HeroLabel(label)
@@ -331,5 +334,17 @@ fun MoneyHeadline(
                 caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
             }
         }
+        note?.let { ForeignNote(it) }
     }
+}
+
+/** What a rupee total leaves out, in one quiet line under it: `Format.notInRupees` (ui-design.md "Other currencies"). Never an alert. */
+@Composable
+fun ForeignNote(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier.semantics { contentDescription = text.replace("+", "plus").replace("−", "minus") },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

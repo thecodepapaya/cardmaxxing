@@ -12,8 +12,10 @@ import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FeeCharged
 import dev.thecodepapaya.cardmaxxing.core.model.FeeKind
+import dev.thecodepapaya.cardmaxxing.core.model.ForeignAmount
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.LoungeVoucherIssued
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
 import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
@@ -24,6 +26,9 @@ import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.StatementGenerated
 import dev.thecodepapaya.cardmaxxing.core.model.TermsChange
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.INDIA
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.StatedMoney
+import dev.thecodepapaya.cardmaxxing.core.parsing.template.Normalization
 import dev.thecodepapaya.cardmaxxing.core.ports.EventFactory
 import dev.thecodepapaya.cardmaxxing.core.ports.FieldExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.MerchantNormaliser
@@ -40,7 +45,9 @@ import java.time.ZonedDateTime
  *   date is, else the SMS's receivedAt.
  * - Merchant key and spend category come from [merchants] (core-merchant's categoriser in the app), so spend
  *   aggregation and benefit exclusions all see the same category.
- * - A non-INR currency yields no event (an INR ledger cannot use it).
+ * - The currency of an amount is read from the message at that amount, for every parser ([StatedMoney.amount], 8.8): an event's
+ *   `amount` is rupees or zero, and an amount in another currency is in `foreign`. No rate is ever applied.
+ * - Balances and dues that stand only in another currency are left out; an EMI in one yields no event.
  * - `voucher_code` is never copied out of the SMS.
  *
  * [merchants] is read on every call, so the app can swap in a normaliser for a newly installed catalog.
@@ -51,33 +58,41 @@ class DefaultEventFactory(private val merchants: () -> MerchantNormaliser) : Eve
 
     override fun build(sms: RawSms, extraction: FieldExtraction, instrument: Instrument, parserVersion: ParserVersion): List<Event> {
         val f = extraction.fields
-        if (f.currency != null && f.currency != "INR") return emptyList()
+        val text = Lexicon.fold(Normalization.canonicalText(sms.body))
+        val figures = Lexicon.figures(text)
+        val money = f.amount?.let { StatedMoney.amount(text, figures, it.value, f.currency) ?: return emptyList() }
+        val foreign = money?.foreign
+        val international = foreign != null || StatedMoney.saysInternational(text)
+        fun rupees(p: Paise?): Paise? = p?.takeIf { StatedMoney.inRupees(text, figures, it.value) }
+        val balance = balanceReading(f)?.takeIf { rupees(it.amount) != null }
         val id = EventId("sms:${sms.id.value}:0")
         val source = EventSource.Sms(sms.id, parserVersion)
         val at = occurredAt(f, sms.receivedAt)
         val iid = instrument.id
         val rail = extraction.rail ?: Rail.OTHER
         val event: Event? = when (extraction.eventType) {
-            EventType.SPEND -> f.amount?.let { amount ->
+            EventType.SPEND -> money?.let {
                 val (key, category) = merchant(f)
-                Spend(id, iid, at, source, amount, rail, f.merchant, key, category, f.upiRef, balanceReading(f))
+                Spend(id, iid, at, source, it.rupees, rail, f.merchant, key, category, f.upiRef, balance, foreign, international)
             }
-            EventType.REFUND -> f.amount?.let { amount ->
+            EventType.REFUND -> money?.let {
                 val (key, category) = merchant(f)
                 Refund(
-                    id, iid, at, source, amount, rail, f.merchant, key, category, f.upiRef,
+                    id, iid, at, source, it.rupees, rail, f.merchant, key, category, f.upiRef,
                     originalEventId = null,
                     isReversal = sms.body.contains("revers", ignoreCase = true),
-                    balanceAfter = balanceReading(f),
+                    balanceAfter = balance,
+                    foreign = foreign,
+                    international = international,
                 )
             }
-            EventType.PAYMENT_RECEIVED -> f.amount?.let { PaymentReceived(id, iid, at, source, it, rail, balanceReading(f)) }
-            EventType.STATEMENT_GENERATED -> StatementGenerated(id, iid, at, source, f.statementDate, f.totalDue, f.minimumDue, f.dueDate)
-            EventType.DUE_REMINDER -> DueReminder(id, iid, at, source, f.dueDate, f.totalDue, f.minimumDue)
-            EventType.BALANCE_UPDATE -> balanceReading(f)?.let { BalanceUpdate(id, iid, at, source, it) }
-            EventType.FEE_CHARGED -> f.amount?.let { FeeCharged(id, iid, at, source, it, feeKind(f.feeDescription)) }
-            EventType.EMI_CONVERSION -> f.amount?.let {
-                EmiConversion(id, iid, at, source, it, f.emiTenureMonths?.toInt(), originalEventId = null)
+            EventType.PAYMENT_RECEIVED -> money?.let { PaymentReceived(id, iid, at, source, it.rupees, rail, balance, foreign) }
+            EventType.STATEMENT_GENERATED -> StatementGenerated(id, iid, at, source, f.statementDate, rupees(f.totalDue), rupees(f.minimumDue), f.dueDate)
+            EventType.DUE_REMINDER -> DueReminder(id, iid, at, source, f.dueDate, rupees(f.totalDue), rupees(f.minimumDue))
+            EventType.BALANCE_UPDATE -> balance?.let { BalanceUpdate(id, iid, at, source, it) }
+            EventType.FEE_CHARGED -> money?.let { FeeCharged(id, iid, at, source, it.rupees, feeKind(f.feeDescription), foreign) }
+            EventType.EMI_CONVERSION -> money?.takeIf { foreign == null || foreign.rupees != null }?.let {
+                EmiConversion(id, iid, at, source, it.rupees, f.emiTenureMonths?.toInt(), originalEventId = null)
             }
             EventType.REWARD_POINTS_CREDITED -> f.points?.let { RewardPointsCredited(id, iid, at, source, it, f.pointsBalance) }
             EventType.LOUNGE_VOUCHER_ISSUED ->
@@ -116,7 +131,7 @@ class DefaultEventFactory(private val merchants: () -> MerchantNormaliser) : Eve
                 "joining" in d -> FeeKind.JOINING
                 "late" in d -> FeeKind.LATE_PAYMENT
                 "interest" in d || "finance charge" in d -> FeeKind.INTEREST
-                "markup" in d || "cross currency" in d -> FeeKind.FOREX_MARKUP
+                "markup" in d || "cross currency" in d || "forex" in d || "foreign currency" in d -> FeeKind.FOREX_MARKUP
                 "gst" in d || "tax" in d -> FeeKind.TAX
                 else -> FeeKind.OTHER
             }

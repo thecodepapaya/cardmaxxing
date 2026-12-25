@@ -6,6 +6,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.isUnconverted
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.indiaDate
 import dev.thecodepapaya.cardmaxxing.ui.common.Ledger
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
@@ -105,10 +106,10 @@ data class Found(val spend: FoundSpend? = null, val cards: List<FoundCard> = emp
 
         /**
          * This month's spending, or until some is found the latest month that has any (messages are read oldest first).
-         * The page shows an earlier month only once reading has finished. Same totals as Home and Spend.
+         * The page shows an earlier month only once reading has finished. Same totals as Home and Spend, so rupees only.
          */
         private fun spend(events: List<Event>, today: LocalDate): FoundSpend? {
-            val latest = events.filterIsInstance<Spend>().map { it.occurredAt.indiaDate() }.filterNot { it.isAfter(today) }.maxOrNull() ?: return null
+            val latest = events.filterIsInstance<Spend>().filterNot { it.isUnconverted }.map { it.occurredAt.indiaDate() }.filterNot { it.isAfter(today) }.maxOrNull() ?: return null
             val total = Ledger.totals(events, null, Ledger.month(latest), today).net
             val thisMonth = YearMonth.from(latest) == YearMonth.from(today)
             val label = if (thisMonth) "Spent this month" else "Spent in " + latest.format(MONTH)

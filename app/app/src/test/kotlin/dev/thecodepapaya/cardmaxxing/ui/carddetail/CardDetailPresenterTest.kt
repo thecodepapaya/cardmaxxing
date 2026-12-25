@@ -462,4 +462,17 @@ class CardDetailPresenterTest {
         assertEquals(FakeUiSource.FROM_MESSAGES, vm.current)
         assertTrue(vm.state.value.needsMapping)
     }
+
+    @Test fun aPaymentNotInRupeesYetIsInNoFigureOfTheBill() {
+        val usd = dev.thecodepapaya.cardmaxxing.ui.preview.SpendFakeData.abroad.first()
+        val before = CardDetailSamples.estimated
+        val s = CardDetailSamples.build(FakeData.HARBOR, events = FakeData.events + usd)
+        assertEquals(before.cycle!!.spendThisCycle, s.cycle!!.spendThisCycle)
+        assertEquals(before.cycle!!.predictedStatement, s.cycle!!.predictedStatement)
+        assertEquals("+ USD 25.00 not in rupees yet", s.cycle!!.foreignNote!!.replace('\u00A0', ' '))
+        assertEquals("Your actual bill may be higher.", s.cycle!!.caveat)
+        assertNull(before.cycle!!.foreignNote)
+        val row = s.recent.first { "USD" in it.amount }
+        assertTrue(row.subtitle, row.subtitle.replace('\u00A0', ' ').endsWith("Not in rupees yet"))
+    }
 }

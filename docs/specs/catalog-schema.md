@@ -295,7 +295,7 @@ A `spend` or `refund` event counts for a rule on an instrument when all of these
 4. Its category is not in `excluded_categories`. A null category is never excluded.
 5. If `eligible_categories` or `eligible_merchants` is non-empty: its category is in `eligible_categories` or its `merchant_key` is in `eligible_merchants`.
 
-Net eligible spend = sum of eligible spend amounts minus sum of eligible refund amounts, floored at 0. Payments, fees, EMI conversions and every other event type are never spend.
+Net eligible spend = sum of eligible spend amounts minus sum of eligible refund amounts, floored at 0. Payments, fees, EMI conversions and every other event type are never spend. Amounts are rupees: a spend or refund in another currency counts from the moment its rupee value is known (stated by the bank or typed by the user) and counts 0 until then, for gates and for earning (phone-data-model.md 8.8). No rate is ever applied.
 
 ### 4.5 Gates
 

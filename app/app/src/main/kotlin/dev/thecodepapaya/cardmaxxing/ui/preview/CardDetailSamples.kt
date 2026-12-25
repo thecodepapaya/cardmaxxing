@@ -11,7 +11,7 @@ import java.time.LocalDate
  * cards and merchants; no personal data).
  */
 object CardDetailSamples {
-    private fun build(
+    internal fun build(
         id: InstrumentId,
         catalog: Boolean = true,
         events: List<dev.thecodepapaya.cardmaxxing.core.model.Event> = FakeData.events,
@@ -52,6 +52,9 @@ object CardDetailSamples {
 
     /** First launch before the catalog has downloaded: names and benefits unknown, spend already tracked. */
     val catalogMissing: CardDetailUiState get() = build(FakeData.AURORA, catalog = false)
+
+    /** Payments in other currencies: one not in rupees yet, one whose rupees the user typed. */
+    val abroad: CardDetailUiState get() = build(FakeData.HARBOR, events = FakeData.events + SpendFakeData.abroad)
 
     val loading = CardDetailUiState(id = FakeData.AURORA)
     val error = CardDetailUiState(loading = false, error = true, id = FakeData.AURORA)

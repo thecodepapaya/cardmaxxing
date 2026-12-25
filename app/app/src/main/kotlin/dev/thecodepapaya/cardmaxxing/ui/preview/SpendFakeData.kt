@@ -3,12 +3,14 @@ package dev.thecodepapaya.cardmaxxing.ui.preview
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
+import dev.thecodepapaya.cardmaxxing.core.model.ForeignAmount
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
+import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendCategory
@@ -64,6 +66,14 @@ object SpendFakeData {
     )
 
     val events: List<Event> = FakeData.events + extra
+
+    /** Payments abroad: two not in rupees yet, one whose rupees the user typed, one whose rupees the bank stated. */
+    val abroad: List<Event> = listOf(
+        spend("f01", FakeData.HARBOR, "2026-12-22T17:20:00Z", 0, 0, Rail.CARD, "STREAMBOX.COM", "entertainment").copy(foreign = ForeignAmount(2_500, "USD"), international = true),
+        spend("f02", FakeData.AURORA, "2026-12-20T10:05:00Z", 0, 0, Rail.CARD, "CAFE LUMEN", "dining").copy(foreign = ForeignAmount(1_450, "EUR"), international = true),
+        spend("f03", FakeData.HARBOR, "2026-12-20T09:05:00Z", 2_104, 55, Rail.CARD, "PIXEL CLOUD", "online_shopping").copy(foreign = ForeignAmount(2_500, "USD", RupeeSource.USER), international = true),
+        spend("f04", FakeData.AURORA, "2026-12-18T09:05:00Z", 1_065, 20, Rail.CARD, "BOOKNOOK", "online_shopping").copy(foreign = ForeignAmount(999, "GBP", RupeeSource.STATED), international = true),
+    )
 
     /** One spend in every seed category, largest first, so the full breakdown shows all of them (screenshots). */
     val everyCategory: List<Event> = seedCategories.mapIndexed { i, c ->

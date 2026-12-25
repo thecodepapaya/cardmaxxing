@@ -66,7 +66,7 @@ class EntityMappersTest {
         assertEquals("2024-02-29", e.cardSince)
         assertEquals(t0.toEpochMilli(), e.discoveredAt)
         assertEquals(i, e.toModel())
-        // Nothing of P36 set: the columns hold what the migration's defaults give an old row.
+        // Nothing of P36 set: the columns hold their defaults.
         assertEquals(InstrumentEntity(e.id, e.kind, e.issuerId, e.last4, e.productId, e.nickname, e.discoveredAt, e.discoveredFrom, e.cardSince, e.statementDayOverride, e.archived), e)
         assertEquals("[]", e.declinedProductIds)
     }

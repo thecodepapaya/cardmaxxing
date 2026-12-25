@@ -102,7 +102,10 @@ data class EventEntity(
     /** 'sms' or 'manual'. */
     val source: String,
     @ColumnInfo(name = "raw_sms_id") val rawSmsId: String?,
+    /** Hundredths of [currency]: paise for INR. */
     val amount: Long?,
+    /** ISO 4217 code of [amount], null with it; not INR only while no rupee value is known (8.8). */
+    val currency: String?,
     val rail: String?,
     @ColumnInfo(name = "upi_ref") val upiRef: String?,
     /** Set when UpiDeduplicator removed this event in favour of another. */
@@ -220,5 +223,14 @@ data class SyncStateEntity(
 data class CategoryOverrideEntity(
     @PrimaryKey @ColumnInfo(name = "merchant_key") val merchantKey: String,
     val category: String?,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+
+/** USER DATA. The rupee value the user typed for a payment in another currency (8.8). Survives a rebuild: event ids follow from the message. */
+@Entity(tableName = "rupee_amounts")
+data class RupeeAmountEntity(
+    @PrimaryKey @ColumnInfo(name = "event_id") val eventId: String,
+    /** Paise, above zero. */
+    val amount: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
 )

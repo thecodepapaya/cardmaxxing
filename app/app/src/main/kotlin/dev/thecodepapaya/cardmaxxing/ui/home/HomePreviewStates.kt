@@ -11,6 +11,7 @@ import dev.thecodepapaya.cardmaxxing.theme.CardMaxxingTheme
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
+import dev.thecodepapaya.cardmaxxing.ui.preview.SpendFakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import dev.thecodepapaya.cardmaxxing.ui.source.nowListedOffers
 
@@ -20,6 +21,10 @@ import dev.thecodepapaya.cardmaxxing.ui.source.nowListedOffers
  */
 object HomePreviewStates {
     private val f = FakeData
+
+    /** Payments in other currencies, two of them not in rupees yet. */
+    fun abroad(): HomeUiState =
+        HomePresenter.build(f.catalog, f.instruments, f.events + SpendFakeData.abroad, f.cycles, f.entitlements, 0, f.TODAY)
 
     /** Everything at once: benefits by card, a new card, review items, a gate in progress and a bill. */
     fun populated(): HomeUiState =

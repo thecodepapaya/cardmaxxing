@@ -93,7 +93,7 @@ Issuers and the issuer registry (their domains and listing pages), the nine hand
    3. On-device LLM, where the phone has one
    4. Backend templating: send the scrubbed SMS, get a template back, parse locally
    5. Manual review queue
-3. **Literal-presence guard.** An amount or card number extracted by the model or the structural extractor is accepted only if it appears literally in the SMS text.
+3. **Literal-presence guard.** An amount or card number extracted by the model or the structural extractor is accepted only if it appears literally in the SMS text, with its currency.
 4. **Rebuildable store.** Raw SMS is kept encrypted along with the parser version. Everything else is derived, so history can be re-parsed when templates improve. Not kept: a held first message no second one confirmed (deleted after 45 days), and an unreadable message from a sender that counts on no card.
 
 In the code the order is: sender admission, templates, event detector (not an event: dropped, nothing stored), store the raw SMS, structural extractor, on-device LLM, backend templating, review queue (`DefaultParsePipeline` in `app/core-parsing`, phone-data-model.md 8.1). The first import of past messages is one WorkManager job run as a foreground service with a silent progress notification, so it carries on when the app is closed (D99, P33). A message that fails while the inbox is imported waits on a short list and is tried again by later runs, because raw SMS is what everything is rebuilt from. A failed try counts only when storing works (the run stored something, or a test row could be written and deleted), and at most once a day; after three counted tries the message is given up and Settings says how many were. So an outage gives up nothing and stops the run early, and bad messages cannot block the ones behind them.
@@ -178,6 +178,7 @@ Spend, refund or reversal, payment received, statement generated, due reminder, 
 - The payment rail (card swipe, UPI) is modelled separately from the funding source (credit card, bank account). UPI on a RuPay credit card is credit card spend, often with different reward rules.
 - UPI events are deduplicated by UPI reference number. A copy on a hidden card is kept only when no visible card or account has one.
 - A payment reported by the bank and again by a shop or payment app is counted once (`CrossSenderDeduplicator`, P34).
+- A payment in another currency keeps its amount and currency. It counts in rupee totals and spend gates only once its rupees are known: stated in the message, posted later by the bank (`ForeignSettlement`) or typed by the user. No exchange rate is used (P62; phone-data-model.md 8.8).
 - Debit cards have no billing cycle, but they do carry spend-gated benefits such as lounge access.
 
 ### Balance tracking

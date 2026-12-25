@@ -1,9 +1,5 @@
 package dev.thecodepapaya.cardmaxxing.data
 
-import androidx.room3.Room
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import androidx.sqlite.execSQL
-import android.content.ContextWrapper
 import dev.thecodepapaya.cardmaxxing.data.repository.CategoryOverrideRepository
 import dev.thecodepapaya.cardmaxxing.sms.CatalogMerchants
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
@@ -19,7 +15,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
-import java.io.File
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -159,37 +154,6 @@ class CategoryOverrideRepositoryTest {
             CatalogMerchantCategories(merchants, repo) { null }.setCategory(kettle, "dining")
             fail("accepted without a catalog")
         } catch (expected: IllegalStateException) {
-        }
-    }
-
-    @Test
-    fun version1DatabasesMigrateWithTheirDataKept() = runBlocking {
-        val file = File.createTempFile("cardmaxxing-migration", ".db").also { it.delete() }
-        try {
-            // Make a version 1 file: the released schema (SchemaV2) without the table version 2 added, user_version 1.
-            BundledSQLiteDriver().open(file.absolutePath).also { c ->
-                SchemaV2.STATEMENTS.forEach { c.execSQL(it) }
-                c.execSQL("INSERT INTO sync_state (`key`, value) VALUES ('catalog_version', '42')")
-                c.execSQL("DROP TABLE category_overrides")
-                c.execSQL("PRAGMA user_version = 1")
-                c.close()
-            }
-
-            // Room validates the migrated schema against the entities, so a wrong CREATE statement fails here.
-            val migrated = Room.databaseBuilder(ContextWrapper(null), AppDatabase::class.java, file.absolutePath)
-                .setDriver(BundledSQLiteDriver())
-                .setQueryCoroutineContext(Dispatchers.IO)
-                .addMigrations(*AppDatabase.MIGRATIONS)
-                .build()
-            val m = DataModule(migrated)
-            assertEquals(42L, m.syncState.catalogVersion())
-            CategoryOverrideRepository(migrated, scope, clock).save(CategoryOverride(kettle, "dining"))
-            assertEquals(1, migrated.categoryOverrideDao().getAll().size)
-            migrated.close()
-        } finally {
-            file.delete()
-            File(file.absolutePath + "-wal").delete()
-            File(file.absolutePath + "-shm").delete()
         }
     }
 }

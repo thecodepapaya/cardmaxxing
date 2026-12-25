@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.carddetail
 
+import dev.thecodepapaya.cardmaxxing.ui.design.ForeignNote
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -336,7 +337,7 @@ private fun LazyListScope.content(
         state.monthSpend?.let { spend ->
             gap("hero", Spacing.xl)
             item(key = "month", contentType = "month") {
-                MonthSpendCard(spend, state.monthWindow, Modifier.animateItem().gutter())
+                MonthSpendCard(spend, state.monthWindow, state.monthForeignNote, Modifier.animateItem().gutter())
             }
         }
     } else {
@@ -347,6 +348,7 @@ private fun LazyListScope.content(
                     label = "Spent this month",
                     amount = spend,
                     caption = state.monthWindow,
+                    note = state.monthForeignNote,
                     modifier = Modifier.animateItem().gutter().padding(top = Spacing.sm),
                 )
             }
@@ -511,6 +513,7 @@ private fun CycleCard(cycle: CycleSection, showNextBill: Boolean, modifier: Modi
         Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             Text("Spent since your last bill", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             AnimatedMoneyText(cycle.spendThisCycle, style = CcTheme.numbers.large)
+            cycle.foreignNote?.let { ForeignNote(it) }
         }
         Column(
             Modifier.fillMaxWidth().clearAndSetSemantics {
@@ -625,13 +628,14 @@ internal const val PAYMENT_DETAILS_TAG = "payment-details"
 
 /** A bank account's spend this month, as one quiet row under the balance hero. */
 @Composable
-private fun MonthSpendCard(spend: String, window: String?, modifier: Modifier = Modifier) {
+private fun MonthSpendCard(spend: String, window: String?, foreignNote: String?, modifier: Modifier = Modifier) {
     CcCard(modifier) {
         // A large amount takes its own line instead of squeezing the label.
         EndOrBelow(endAlign = Alignment.End, modifier = Modifier.semantics(mergeDescendants = true) {}) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Spent this month", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                 window?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
+                foreignNote?.let { ForeignNote(it) }
             }
             MoneyText(spend)
         }

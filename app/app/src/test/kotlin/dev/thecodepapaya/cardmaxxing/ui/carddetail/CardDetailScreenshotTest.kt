@@ -143,4 +143,7 @@ class CardDetailScreenshotTest : ScreenshotTest() {
         heightDp = 1150,
         action = { composeRule.onNodeWithTag(PAYMENT_DETAILS_TAG).performClick() },
     ) { CardDetailScreen(CardDetailSamples.credit, onBack = {}) }
+
+    /** Payments in other currencies: beside the figure, and in Recent activity. */
+    @Test fun otherCurrencies() = shot("other_currencies", 2000, CardDetailSamples.abroad)
 }

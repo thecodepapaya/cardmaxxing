@@ -9,6 +9,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.FeeCharged
 import dev.thecodepapaya.cardmaxxing.core.model.FeeKind
+import dev.thecodepapaya.cardmaxxing.core.model.ForeignAmount
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
@@ -90,6 +91,7 @@ object TestData {
         category: String? = null,
         merchantKey: String? = "fake mart",
         balanceAfter: BalanceReading? = null,
+        foreign: ForeignAmount? = null,
     ) = Spend(
         id = id?.let(::EventId) ?: nextId("spend"),
         instrumentId = on,
@@ -102,6 +104,8 @@ object TestData {
         category = category,
         upiRef = upiRef,
         balanceAfter = balanceAfter,
+        foreign = foreign,
+        international = foreign != null,
     )
 
     fun refund(
@@ -116,6 +120,7 @@ object TestData {
         reversal: Boolean = false,
         original: String? = null,
         balanceAfter: BalanceReading? = null,
+        foreign: ForeignAmount? = null,
     ) = Refund(
         id = id?.let(::EventId) ?: nextId("refund"),
         instrumentId = on,
@@ -130,6 +135,8 @@ object TestData {
         originalEventId = original?.let(::EventId),
         isReversal = reversal,
         balanceAfter = balanceAfter,
+        foreign = foreign,
+        international = foreign != null,
     )
 
     fun payment(on: InstrumentId, date: String, amount: Paise, time: String = "12:00", id: String? = null, balanceAfter: BalanceReading? = null) =

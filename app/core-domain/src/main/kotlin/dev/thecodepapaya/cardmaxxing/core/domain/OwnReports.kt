@@ -103,9 +103,12 @@ object OwnReports {
 /**
  * The events that count, from all of them, in one place for what is stored (DerivedViewsRefresher) and what is shown
  * (RepositoryUiSource): [OwnReports] first, so a message that is nobody's report can never stand in for the bank's own;
- * then one UPI payment reported twice (D35); then one payment reported by two senders (P34).
+ * then one UPI payment reported twice (D35); then one payment reported by two senders (P34); then one payment told in
+ * another currency first and posted in rupees later (P62, [ForeignSettlement]).
  */
 class CountedEvents(private val upi: UpiDeduplicator, private val crossSender: CrossSenderDeduplicator? = null) {
+    private val foreign = ForeignSettlement()
+
     /**
      * [DedupResult.duplicateOf] names, for an event removed as a duplicate, the event that is still counted. An event
      * [OwnReports] leaves out is in neither [DedupResult.kept] nor there.
@@ -114,12 +117,14 @@ class CountedEvents(private val upi: UpiDeduplicator, private val crossSender: C
         val notCounted = OwnReports.notCounted(events, instruments, originOf)
         val own = if (notCounted.isEmpty()) events else events.filter { it.id !in notCounted }
         val once = upi.dedupe(own, instruments)
-        val cross = crossSender?.dedupe(once.kept, originOf) ?: return once
-        return DedupResult(
-            kept = cross.kept,
-            // A removed event points at the event that is still counted, also when that one was kept by the first step only.
-            duplicateOf = once.duplicateOf.mapValues { (_, kept) -> cross.duplicateOf[kept] ?: kept } + cross.duplicateOf,
-            readingsFromRemoved = once.readingsFromRemoved + cross.readingsFromRemoved,
-        )
+        val cross = crossSender?.dedupe(once.kept, originOf)?.let { then(once, it) } ?: once
+        return then(cross, foreign.settle(cross.kept, originOf))
     }
+
+    private fun then(before: DedupResult, after: DedupResult) = DedupResult(
+        kept = after.kept,
+        // A removed event points at the event that is still counted, also when that one was kept by the earlier step only.
+        duplicateOf = before.duplicateOf.mapValues { (_, kept) -> after.duplicateOf[kept] ?: kept } + after.duplicateOf,
+        readingsFromRemoved = before.readingsFromRemoved + after.readingsFromRemoved,
+    )
 }

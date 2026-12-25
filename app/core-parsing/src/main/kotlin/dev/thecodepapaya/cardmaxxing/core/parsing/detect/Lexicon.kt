@@ -29,19 +29,32 @@ object Lexicon {
 
     // ------------------------------------------------------------------------------------------------ money
 
-    /** A currency mark next to a number. [range] covers both, [number] the digits with their separators. */
-    data class Money(val range: IntRange, val number: IntRange)
+    /**
+     * A currency mark next to a number. [range] covers both, [number] the digits with their separators, [mark] the mark.
+     * For a figure that is not in rupees, [currency] is its ISO code and [hundredths] its value; either is null when the
+     * text does not say for certain (8.8), and then the figure must not be used as an amount.
+     */
+    data class Money(
+        val range: IntRange,
+        val number: IntRange,
+        val mark: IntRange,
+        val currency: String? = "INR",
+        val hundredths: Long? = null,
+    ) {
+        val isRupees: Boolean get() = currency == "INR"
+    }
 
     private const val NUM = """[0-9]+(?:,[0-9]+)*(?:\.[0-9]{1,2})?(?![0-9])"""
-    private const val FOREIGN_CODES = "usd|eur|gbp|aed|sgd|jpy|aud|cad|chf|sar|qar|thb|myr|hkd|cny"
     private const val NOT_AFTER_TOKEN = """(?<![a-z0-9*•.,/:\-])"""
 
     private val INR_BEFORE = Regex("""(?:(?<![a-z0-9])(?:rs|inr)[.:]?|₹) ?($NUM)""")
     private val INR_AFTER = Regex("""$NOT_AFTER_TOKEN($NUM) ?(?:(?:inr|rs)(?![a-z])|₹)(?! ?[0-9])""")
-    private val FOREIGN_BEFORE = Regex("""(?:(?<![a-z0-9])(?:$FOREIGN_CODES)|[$€£¥]) ?($NUM)""")
-    private val FOREIGN_AFTER = Regex("""$NOT_AFTER_TOKEN($NUM) ?(?:(?:$FOREIGN_CODES)(?![a-z])|[$€£¥])(?! ?[0-9])""")
-    private val LOOSE_MONEY =
-        Regex("""(?:\brs[.:]?|\binr[.:]?|₹|\busd|\beur|\bgbp|\baed) ?[0-9]|[0-9][0-9,]*\.[0-9]{2}\b|[0-9] ?(?:inr|rs\b)""")
+    private val CODES = ForeignCurrency.CODE_PATTERN
+    private val FOREIGN_BEFORE = Regex("""(${ForeignCurrency.BEFORE_PATTERN}) ?(${ForeignCurrency.NUMBER_PATTERN})""")
+    private val FOREIGN_AFTER = Regex("""$NOT_AFTER_TOKEN(${ForeignCurrency.NUMBER_PATTERN}) ?\(?(${ForeignCurrency.AFTER_PATTERN})(?! ?[0-9])""")
+    private val LOOSE_MONEY = Regex(
+        """(?:\brs[.:]?|\binr[.:]?|₹|\b(?:$CODES)|[$€£¥]) ?[0-9]|[0-9][0-9,]*\.[0-9]{2}\b|[0-9] ?(?:inr|rs\b|(?:$CODES)\b|[$€£¥])""",
+    )
 
     /**
      * Rupee figures (8.5 item 1): `rs`, `rs.`, `rs:`, `inr` or `₹` next to a number, mark first or number first, in text
@@ -49,8 +62,44 @@ object Lexicon {
      */
     fun money(folded: String): List<Money> = figures(folded, INR_BEFORE, INR_AFTER)
 
-    /** Figures in another currency (a code such as `usd`, or `$`, `€`, `£`, `¥`), same shape as [money]. */
-    fun foreignMoney(folded: String): List<Money> = figures(folded, FOREIGN_BEFORE, FOREIGN_AFTER)
+    /**
+     * Figures in another currency (8.8): a code such as `usd`, a symbol or a name, next to a number, in text order. One
+     * whose number or mark can be read two ways is there with no value.
+     */
+    fun foreignMoney(folded: String): List<Money> {
+        val out = ArrayList<Money>()
+        fun add(all: IntRange, mark: IntRange, number: IntRange) {
+            if (out.any { it.number.first <= number.last && number.first <= it.number.last }) return
+            val m = folded.substring(mark)
+            val n = folded.substring(number)
+            if (!ForeignCurrency.isMoney(m, n)) return
+            val code = ForeignCurrency.codeOf(m)
+            out += Money(all, number, mark, code, code?.let { ForeignCurrency.hundredths(n, it) })
+        }
+        for (m in FOREIGN_BEFORE.findAll(folded)) add(m.range, m.groups[1]!!.range, m.groups[2]!!.range)
+        for (m in FOREIGN_AFTER.findAll(folded)) add(m.range, m.groups[2]!!.range, m.groups[1]!!.range)
+        out.sortBy { it.range.first }
+        return out
+    }
+
+    /**
+     * Every money figure, [money] and [foreignMoney], in text order. A number between two marks belongs to
+     * the one before it ("INR 500 USD"), unless a number stands before that one too ("25.00 USD 2,104.55 INR"): then no one can tell.
+     */
+    fun figures(folded: String): List<Money> {
+        val rupees = money(folded)
+        val foreign = foreignMoney(folded)
+        if (foreign.isEmpty()) return rupees
+        fun Money.markFirst() = mark.first < number.first
+        fun overlap(a: Money, b: Money) = a.number.first <= b.number.last && b.number.first <= a.number.last
+        fun afterANumber(m: Money) = folded.substring(0, m.mark.first).trimEnd().lastOrNull() in '0'..'9'
+        fun Money.orUnclear(others: List<Money>) =
+            if (markFirst() && afterANumber(this) && others.any { !it.markFirst() && overlap(it, this) }) copy(currency = null, hundredths = null) else this
+        return (
+            rupees.filter { r -> r.markFirst() || foreign.none { it.markFirst() && overlap(it, r) } }.map { it.orUnclear(foreign) } +
+                foreign.filter { f -> f.markFirst() || rupees.none { overlap(it, f) } }.map { it.orUnclear(rupees) }
+            ).sortedBy { it.range.first }
+    }
 
     /**
      * The detector's wider test: any rupee or foreign figure, or a bare number with two decimals. Used to decide
@@ -60,10 +109,15 @@ object Lexicon {
 
     private fun figures(t: String, before: Regex, after: Regex): List<Money> {
         val out = ArrayList<Money>()
-        for (m in before.findAll(t)) out += Money(m.range, m.groups[1]!!.range)
+        for (m in before.findAll(t)) {
+            val number = m.groups[1]!!.range
+            out += Money(m.range, number, m.range.first until number.first)
+        }
         for (m in after.findAll(t)) {
             val number = m.groups[1]!!.range
-            if (out.none { it.number.first <= number.last && number.first <= it.number.last }) out += Money(m.range, number)
+            if (out.none { it.number.first <= number.last && number.first <= it.number.last }) {
+                out += Money(m.range, number, number.last + 1..m.range.last)
+            }
         }
         out.sortBy { it.range.first }
         return out
@@ -87,8 +141,8 @@ object Lexicon {
         Triple(Regex("""\b(?:refund|reversal)\b"""), Direction.REFUND, false),
     )
 
-    private const val FIGURE_NEXT = """(?=(?:rs|inr|₹|[0-9]))"""
-    private const val FIGURE_AHEAD = """(?=[^.!?]{0,120}?(?:\brs|\binr|₹))"""
+    private val FIGURE_NEXT = """(?=(?:rs|inr|₹|[0-9]|(?:$CODES)[.:]? ?[0-9]|[a-z.]{0,4}[$€£¥]))"""
+    private val FIGURE_AHEAD = """(?=[^.!?]{0,120}?(?:\brs|\binr|₹|\b(?:$CODES) ?[0-9]|[$€£¥]|[0-9] ?(?:$CODES)\b))"""
 
     /** The card or account was used: "has been used for Rs 500", "was used at … for Rs 500". Not "can be used". */
     private val USED = Regex("""(?<!\bbe )(?<!\bnot )\b(?:used|swiped) (?:for|at|to|in|on)\b$FIGURE_AHEAD""")
@@ -232,7 +286,7 @@ object Lexicon {
     /**
      * Sentences (8.5): one ends at `.`, `!` or `?` followed by a space or the end, or at a dot between a digit
      * and a letter. A dot inside a number, or after `rs`, `inr`, `no`, `a/c`, `ac`, `acct`, `ref`, `txn`, `avl`, `bal` or
-     * a single letter ("w.e.f."), does not end one. Each range runs from the first character that is not a space to the closing mark, so the ranges cover the text
+     * a single letter ("w.e.f."), or after a currency code before its number ("USD. 25"), does not end one. Each range runs from the first character that is not a space to the closing mark, so the ranges cover the text
      * except the spaces between them. Blank text gives no sentence.
      */
     fun sentences(folded: String): List<IntRange> {
@@ -250,7 +304,7 @@ object Lexicon {
             // "on 24-12-26.Not you?", "Rs.500.Avl bal": many banks leave the space out.
             val runsOn = c == '.' && i > 0 && folded[i - 1] in '0'..'9' && i + 1 < folded.length && folded[i + 1] in 'a'..'z'
             if (i + 1 < folded.length && folded[i + 1] != ' ' && !runsOn) continue
-            if (c == '.' && abbreviationBefore(folded, start, i)) continue
+            if (c == '.' && (abbreviationBefore(folded, start, i) || codeOfNextFigure(folded, i))) continue
             close(i)
         }
         if (start < folded.length) close(folded.length - 1)
@@ -263,6 +317,12 @@ object Lexicon {
         val token = t.substring(j, dot)
         return token in NOT_A_STOP || (token.length == 1 && token[0] in 'a'..'z')
     }
+
+    /** "USD. 25 spent": the dot belongs to the mark. "Spent 25 USD. Not you?" ends a sentence. */
+    private fun codeOfNextFigure(t: String, dot: Int): Boolean =
+        DOTTED_CODE.containsMatchIn(t.substring(maxOf(0, dot - 4), dot)) && t.substring(dot + 1, minOf(t.length, dot + 3)).trimStart().firstOrNull() in '0'..'9'
+
+    private val DOTTED_CODE = Regex("""(?:^|[^a-z0-9])(?:$CODES)$""")
 
     /** The sentence of [sentences] that holds [index], or null when the index sits between two. */
     fun sentenceAt(sentences: List<IntRange>, index: Int): IntRange? = sentences.firstOrNull { index in it }
@@ -324,7 +384,7 @@ object Lexicon {
         val s = sentence.substring(from)
         val end = PART_END.findAll(s).map { it.range.first }.firstOrNull { i ->
             val part = s.substring(0, i)
-            money(part).isNotEmpty() && hasCompletedVerb(part) && maskedTails(part).isNotEmpty()
+            figures(part).isNotEmpty() && hasCompletedVerb(part) && maskedTails(part).isNotEmpty()
         } ?: s.length
         return s.substring(0, end).trim()
     }

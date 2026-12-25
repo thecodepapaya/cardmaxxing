@@ -31,14 +31,17 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
+import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
+import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendCategory
+import dev.thecodepapaya.cardmaxxing.core.model.withRupees
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.Placeholder
 import dev.thecodepapaya.cardmaxxing.core.ports.ScrubResult
@@ -303,6 +306,20 @@ class FakeUiSource(
                 }
             }
         }
+        return true
+    }
+
+    override suspend fun setRupeeAmount(eventId: EventId, amount: Paise?): Boolean {
+        writeError?.let { throw it }
+        val e = events.value.firstOrNull { it.id == eventId } as? MoneyEvent ?: return false
+        val foreign = e.foreign?.takeIf { it.rupees == null || it.rupees == RupeeSource.USER } ?: return false
+        actions += "rupees ${eventId.value} ${amount?.value}"
+        val open = when (e) {
+            is Spend -> e.copy(amount = Paise.ZERO, foreign = foreign.copy(rupees = null))
+            is Refund -> e.copy(amount = Paise.ZERO, foreign = foreign.copy(rupees = null))
+            else -> return false
+        }
+        events.update { list -> list.map { if (it.id != eventId) it else if (amount == null) open else open.withRupees(amount, RupeeSource.USER) } }
         return true
     }
 
