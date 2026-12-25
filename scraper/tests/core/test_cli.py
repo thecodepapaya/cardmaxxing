@@ -9,7 +9,8 @@ from datetime import UTC, date, datetime
 import pytest
 
 from scraper.core import cli
-from scraper.core.models import ChangedDocument, FetchResult, ReconcileResult
+from scraper.core.keys import public_key_b64
+from scraper.core.models import ChangedDocument, FetchResult, PackResult, ReconcileResult
 from scraper.core.runs import get_run_row
 from scraper.extract.stage import ExtractStageResult
 
@@ -263,43 +264,63 @@ def test_fetch_retry_failed_reaches_the_stage_and_dry_run_only_lists(env, pg_con
     assert run_cli(["fetch", "--dry-run"], env, stages=stages)[0] == 2
 
 
-def test_snapshot_passes_signing_key(env, monkeypatch, test_signing_key):
-    from scraper.core.keys import public_key_b64
+def fake_module(monkeypatch, name, **functions):
+    module = types.ModuleType(name)
+    module.__dict__.update(functions)
+    monkeypatch.setitem(sys.modules, name, module)
 
+
+def test_snapshot_needs_no_signing_key(env, monkeypatch):
     seen = {}
-    fake = types.ModuleType("scraper.publish")
-
-    def build_snapshot(conn, run, *, signing_key, now):
-        seen["pub"] = public_key_b64(signing_key)
-        seen["now"] = now
-
-    fake.build_snapshot = build_snapshot
-    monkeypatch.setitem(sys.modules, "scraper.publish", fake)
-    code, _ = run_cli(["snapshot"], env)
-    assert code == 0
-    assert seen == {"pub": test_signing_key["public_key_base64"], "now": NOW}
+    fake_module(
+        monkeypatch,
+        "scraper.publish",
+        build_snapshot=lambda conn, run, *, now: seen.update(now=now),
+    )
+    no_key = {k: v for k, v in env.items() if not k.startswith("SNAPSHOT_")}
+    assert run_cli(["snapshot"], no_key)[0] == 0
+    assert seen == {"now": NOW}
 
 
-def test_rollback(env, monkeypatch):
+def test_rollback_then_pack(env, monkeypatch, test_signing_key):
     seen = {}
-    fake = types.ModuleType("scraper.publish")
 
-    def rollback_snapshot(conn, *, to_version, reason, signing_key, now):
+    def rollback_snapshot(conn, *, to_version, reason, now):
         seen.update(to_version=to_version, reason=reason)
         return 7
 
-    fake.rollback_snapshot = rollback_snapshot
-    monkeypatch.setitem(sys.modules, "scraper.publish", fake)
-    code, out = run_cli(["rollback", "--to", "3", "--reason", "bad lounge data"], env)
+    def assemble_pack(conn, run, *, pack_dir, signing_key, key_id, now):
+        seen.update(run=run, dir=str(pack_dir), pub=public_key_b64(signing_key), key_id=key_id)
+        return PackResult(version=9, key_id=key_id)
+
+    fake_module(monkeypatch, "scraper.publish", rollback_snapshot=rollback_snapshot)
+    fake_module(monkeypatch, "scraper.pack.assemble", assemble_pack=assemble_pack)
+    argv = ["rollback", "--to", "3", "--reason", "bad lounge data"]
+    code, out = run_cli(argv, {**env, "PACK_DIR": "/srv/pack"})
     assert code == 0
-    assert seen == {"to_version": 3, "reason": "bad lounge data"}
-    assert json.loads(out) == {"rolled_back_to": 3, "new_version": 7}
+    assert seen == {
+        "to_version": 3,
+        "reason": "bad lounge data",
+        "run": None,
+        "dir": "/srv/pack",
+        "pub": test_signing_key["public_key_base64"],
+        "key_id": test_signing_key["key_id"],
+    }
+    assert json.loads(out) == {"rolled_back_to": 3, "new_version": 7, "pack_version": 9}
+
+
+def test_rollback_without_a_key_changes_nothing(env, monkeypatch):
+    calls = []
+    fake_module(monkeypatch, "scraper.publish", rollback_snapshot=lambda *a, **k: calls.append(a))
+    no_key = {k: v for k, v in env.items() if k != "SNAPSHOT_SIGNING_KEY"}
+    assert run_cli(["rollback", "--to", "3", "--reason", "x"], no_key)[0] == 2
+    assert calls == []
 
 
 def test_config_errors_exit_2(env):
     assert run_cli(["run"], {"OPENROUTER_API_KEY": "x"})[0] == 2
     no_key = {k: v for k, v in env.items() if k != "SNAPSHOT_SIGNING_KEY"}
-    assert run_cli(["snapshot"], no_key)[0] == 2
+    assert run_cli(["pack"], no_key)[0] == 2
     assert run_cli(["run"], no_key)[0] == 2
     no_llm = {k: v for k, v in env.items() if k != "OPENROUTER_API_KEY"}
     assert run_cli(["extract"], no_llm)[0] == 2
@@ -337,7 +358,7 @@ def test_python_dash_m_entry_point():
         [sys.executable, "-m", "scraper", "--help"], capture_output=True, text=True, timeout=60
     )
     assert proc.returncode == 0
-    for command in ("run", "nightly", "fetch", "rollback", "keygen"):
+    for command in ("run", "nightly", "fetch", "pack", "rollback", "keygen"):
         assert command in proc.stdout
 
 

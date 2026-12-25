@@ -1,6 +1,9 @@
+from pathlib import Path
+
 import pytest
 
 from scraper.core.config import ConfigError, Settings, load_settings
+from tests.conftest import REPO_ROOT
 
 BASE = {"DATABASE_URL": "postgres://u:p@localhost:5432/db", "OPENROUTER_API_KEY": "sk-test"}
 
@@ -12,6 +15,7 @@ def test_defaults():
     assert s.openrouter_base_url == "https://openrouter.ai/api/v1"
     assert s.user_agent == "cardmaxxing-scraper/1.0"
     assert s.log_level == "info"
+    assert s.pack_dir == REPO_ROOT / "data" / "pack"
     assert s.snapshot_signing_key is None and s.snapshot_key_id is None
 
 
@@ -23,6 +27,7 @@ def test_overrides_and_trailing_slash():
             "OPENROUTER_MODEL": "openai/other",
             "SNAPSHOT_SIGNING_KEY": "abc=",
             "SNAPSHOT_KEY_ID": "prod-2027-01",
+            "PACK_DIR": "/srv/pack",
             "SCRAPER_USER_AGENT": "agent/2",
             "LOG_LEVEL": "DEBUG",
         }
@@ -30,6 +35,7 @@ def test_overrides_and_trailing_slash():
     assert s.openrouter_base_url == "http://127.0.0.1:9999/v1"
     assert s.openrouter_model == "openai/other"
     assert s.snapshot_key_id == "prod-2027-01"
+    assert s.pack_dir == Path("/srv/pack")
     assert s.user_agent == "agent/2"
     assert s.log_level == "debug"
 

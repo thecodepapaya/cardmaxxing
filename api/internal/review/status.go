@@ -15,6 +15,7 @@ type Status struct {
 	Status   string          `json:"status"` // ok | stale | failed | empty
 	Now      string          `json:"now"`
 	Snapshot *StatusSnapshot `json:"snapshot"`
+	Pack     *StatusPack     `json:"pack"` // the newest data pack
 	LastRun  *StatusRun      `json:"last_run"`
 	// FreshAsOf is the later of the latest snapshot's created_at and the
 	// latest succeeded run's finished_at: a night with no catalog change
@@ -31,6 +32,12 @@ type StatusSnapshot struct {
 	AgeSeconds int64  `json:"age_seconds"`
 }
 
+// StatusPack describes the newest data pack.
+type StatusPack struct {
+	Version   int64  `json:"version"`
+	CreatedAt string `json:"created_at"`
+}
+
 // StatusRun describes a pipeline run.
 type StatusRun struct {
 	RunDate    string  `json:"run_date"`
@@ -43,6 +50,7 @@ type StatusRun struct {
 type statusInput struct {
 	snapVersion   int64
 	snapCreated   *time.Time    // nil: no snapshot
+	pack          *StatusPack   // nil: no pack
 	lastRun       *statusRunRow // latest run by run_date, any status
 	lastFinished  string        // status of the latest finished run; "" if none
 	lastSucceeded *time.Time    // finished_at of the latest succeeded run
@@ -61,7 +69,7 @@ func rfc3339(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 // latest finished run failed; else "stale" when the catalog was last proven
 // current (FreshAsOf) longer than maxAge ago; else "ok".
 func computeStatus(now time.Time, in statusInput, maxAge time.Duration) Status {
-	st := Status{Now: rfc3339(now), MaxSnapshotAgeSeconds: int64(maxAge / time.Second)}
+	st := Status{Now: rfc3339(now), Pack: in.pack, MaxSnapshotAgeSeconds: int64(maxAge / time.Second)}
 	if r := in.lastRun; r != nil {
 		sr := &StatusRun{RunDate: r.runDate.Format("2006-01-02"), Status: r.status, StartedAt: rfc3339(r.startedAt)}
 		if r.finishedAt != nil {
@@ -105,6 +113,17 @@ func (s *server) loadStatusInput(ctx context.Context) (statusInput, error) {
 	switch {
 	case err == nil:
 		in.snapCreated = &created
+	case !noRows(err):
+		return in, err
+	}
+	var p StatusPack
+	var packed time.Time
+	err = s.db.QueryRow(ctx,
+		`SELECT version, created_at FROM packs ORDER BY version DESC LIMIT 1`).Scan(&p.Version, &packed)
+	switch {
+	case err == nil:
+		p.CreatedAt = rfc3339(packed)
+		in.pack = &p
 	case !noRows(err):
 		return in, err
 	}

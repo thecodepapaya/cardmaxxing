@@ -10,6 +10,7 @@ import (
 
 	"thecodepapaya.dev/cardmaxxing/api/internal/openrouter"
 	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
+	"thecodepapaya.dev/cardmaxxing/api/internal/scrubcheck"
 )
 
 // Every text here is synthetic.
@@ -141,7 +142,7 @@ func TestUnscrubbedTextNeverLeavesTheServer(t *testing.T) {
 		reqBody("AUBANK", "Card XX４８２１", ""),
 		reqBody("AUBANK", "Rs.{AMT}\u00a0spent", ""),
 		reqBody("AUBANK", "Rs.{AMT}\nspent", ""),
-		`{"sender_id":"AUBANK","scrubbed_text":"Card XX\u0034\u0038\u0032\u0031 used"}`,
+		`{"sender_id":"AUBANK","scrubbed_text":"Card XX\u0034\u0038\u0032\u0031 used","scrub_rules":"` + scrubcheck.SHA256 + `"}`,
 	}
 	for _, b := range bodies {
 		r := e.post(t, testToken, b)
@@ -168,7 +169,7 @@ func TestUnscrubbedTextNeverLeavesTheServer(t *testing.T) {
 // hide behind a scrubbed one.
 func TestDuplicateJSONKeysCannotSmuggleText(t *testing.T) {
 	e := newEnv(t, 1000)
-	r := e.post(t, testToken, `{"sender_id":"AUBANK","scrubbed_text":"Rs.{AMT} ok","scrubbed_text":"Card XX4821"}`)
+	r := e.post(t, testToken, `{"sender_id":"AUBANK","scrubbed_text":"Rs.{AMT} ok","scrubbed_text":"Card XX4821","scrub_rules":"`+scrubcheck.SHA256+`"}`)
 	if r.code != http.StatusUnprocessableEntity || errCode(r) != platform.CodeUnscrubbedText {
 		t.Fatalf("got %d %v", r.code, r.body)
 	}

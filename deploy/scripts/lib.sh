@@ -101,6 +101,14 @@ release_lock() {
   for d in ${LOCK_DIRS[@]+"${LOCK_DIRS[@]}"}; do rm -rf "${d:?}"; done
 }
 
+# Optional: a ScrapingBee key file that is gone must not stop the scraper (Compose cannot mount it).
+drop_lost_scrapingbee_key() {
+  if [ -n "${SCRAPINGBEE_KEY_FILE:-}" ] && [ ! -f "$(deploy_path "$SCRAPINGBEE_KEY_FILE")" ]; then
+    err "$SCRAPINGBEE_KEY_FILE is missing; running without ScrapingBee (make secrets clears the setting)"
+    export SCRAPINGBEE_KEY_FILE=
+  fi
+}
+
 # free_mb PATH: free space in MB on the file system holding PATH; empty if PATH is not visible here.
 free_mb() { df -Pk "$1" 2>/dev/null | awk 'NR==2 {print int($4 / 1024)}' || true; }
 

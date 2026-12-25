@@ -214,7 +214,7 @@ def extract_documents(
     ``stats.discover.model_usage``. Replies that state no cost count at a high
     estimate (LLMUsage.spend_usd). ``deadline`` is a value of ``clock``: the run's
     own limit for this stage, besides ``time_budget``. ``mcc`` defaults to the table in
-    ``PACK_DIR``.
+    ``settings.pack_dir``.
 
     The call budget is checked before each document, money and time also between the
     parts of one: a document cut short there is not extracted and stays pending. It
@@ -243,7 +243,7 @@ def extract_documents(
     if cost_before_usd is None:
         cost_before_usd = max(usage_before.spend_usd, _discover_cost(conn, run))
 
-    catalog = _load_catalog(conn, mcc if mcc is not None else load_table())
+    catalog = _load_catalog(conn, mcc if mcc is not None else load_table(limits.pack_dir))
     docs = list(dict.fromkeys(changed))
     index = index_sources(conn, [d.source_id for d in docs])
     end_read(conn)

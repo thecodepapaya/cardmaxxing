@@ -84,10 +84,10 @@ section h2 { margin-top: 1.5rem; }
 <li>Nothing is sent unless you tap to send that message. Each message needs its own choice.</li>
 </ol>
 <p>Hiding details is automatic and can miss something, such as an unusual name. Please check the copy, and do not send it if anything personal is left.</p>
-<p>What we receive is the copy, the sender's SMS name (for example, the bank's short name) and, sometimes, the kind of message, such as "spend". The original message, your name and your phone number are not attached. Our server replies with a rule, called a template, for reading messages like it.</p>
+<p>What we receive is the copy, the sender's SMS name (for example, the bank's short name) and, sometimes, the kind of message, such as "spend". The request also says which version of the checking rules the app used, which is the same for everyone with that version. The original message, your name and your phone number are not attached. Our server replies with a rule, called a template, for reading messages like it.</p>
 
 <h3>Regular updates</h3>
-<p>The app regularly downloads the card list and templates from our server. These requests do not say which cards you hold or contain anything from your messages.</p>
+<p>The app regularly downloads the card list, templates and other reference data, such as lists of SMS sender names, from our server. These requests do not say which cards you hold or contain anything from your messages.</p>
 
 <h3>Your IP address</h3>
 <p>As with any internet service, every request to our server carries your IP address. Our server software keeps it briefly in memory to limit how many copies can be sent, and does not write it to its database or its own logs. Those logs record the type of request, the result and how long it took. Cloudflare and the web server in front of our software also handle your IP address to deliver the request, and may record it in their technical logs, for example when there is an error.</p>
@@ -102,7 +102,7 @@ section h2 { margin-top: 1.5rem; }
 <li>the template, and technical details of making it, such as which AI model was used.</li>
 </ul>
 <p>We do not store who sent it: no name, phone number, IP address, or account or device identifier.</p>
-<p>We use this to make, check and improve templates. A template may be sent to another user whose message it fits. After we review it, it is available to everyone who uses the app, through a public download. In both cases the copy it was made from goes with it.</p>
+<p>We use this to make, check and improve templates. A template may be sent to another user who asks for one for the same kind of message, and the copy it was made from goes with it. After we review a template, it is available to everyone who uses the app, through a public download, without the copy.</p>
 <p>We have not set a fixed time after which these records are deleted. They are kept until we remove them. Backups of the database are replaced by newer ones over time.</p>
 </section>
 
@@ -138,7 +138,7 @@ section h2 { margin-top: 1.5rem; }
 <ul>
 <li><strong>On your phone:</strong> data stays until you delete it. Clearing the app's storage in Android settings, or uninstalling the app, deletes everything it saved on the phone. The SMS in your messaging app are not affected.</li>
 <li><strong>Stop reading SMS:</strong> withdraw the SMS permission in Android settings. What the app saved earlier stays until you clear it.</li>
-<li><strong>On our server:</strong> the app hides the personal details it finds before a copy leaves your phone, and nothing we store ties a copy to you or your phone. So we have no record of you to look up or delete. Phones that have already downloaded a template may still hold the copy that came with it.</li>
+<li><strong>On our server:</strong> the app hides the personal details it finds before a copy leaves your phone, and nothing we store ties a copy to you or your phone. So we have no record of you to look up or delete. Phones that have already received a template may still hold a copy that came with it.</li>
 <li><strong>If you ever believe a copy you sent contains personal details:</strong> write to {{if .ContactEmail}}{{.EmailOff}}<a href="mailto:{{.ContactEmail}}">{{.ContactEmail}}</a>{{.EmailOn}}{{else}}us (see "Contact" below){{end}}. Please do not put the message itself or any personal details in a public issue.</li>
 </ul>
 </section>

@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-25
 
-> **Specified, not built yet (D105).** Until it is built, the app, the API and the scraper work as the other specs say: `/v1/catalog/*`, `GET /v1/templates`, files bundled one by one. Section 13 lists what the build removes. Built so far: the bundle in `data/pack/` with `pack-bundle` and `pack-refresh` (section 7), the code that checks, signs and verifies a pack (sections 2 to 4), spec-check's part (section 11), and merchant codes in the scraper (section 9; the phone does not read them yet). No stage assembles or serves a pack yet. Delete this note, and the "target" notes that point here, in the commits that build it.
+> **Being built (D105, D106).** Built: the bundle in `data/pack/` with `pack-bundle` and `pack-refresh` (section 7), the code that checks, signs and verifies a pack (sections 2 to 4), spec-check's part (section 11), the server (the `pack` stage and when it runs, section 5; the routes, section 6; `scrub_rules` and its 409, section 8), and merchant codes in the scraper (section 9). Not built: the app (sections 7 to 9) and what a release checks (sections 4 and 7). Until it is, the app works as phone-data-model.md says and gets 404 from the routes it still asks (section 13). Delete this note, and the "target" notes that point here, in the commits that build the rest.
 
 Everything the phone downloads for all users is one versioned set: the **data pack**. A signed **manifest** names seven **parts** by SHA-256. The app ships a pack (the floor), and a newer one from the API replaces it as a whole.
 
@@ -108,7 +108,7 @@ An app reads a set of (name, format) pairs built into it. This is the only compa
 | Event | Pack |
 |---|---|
 | Nightly run | the last stage |
-| Deploy, and a rollback of one | `deploy.sh` runs `scraper pack` once the api it switched to is healthy; a failure is reported and changes nothing else (an image from before the pack has no such command). This is how a change of a file in `data/pack/` reaches phones |
+| Deploy, and a rollback of one | `deploy.sh` runs `scraper pack` once the api it switched to is healthy, while it still holds the nightly lock; a failure is reported (`pack` in `deploy.status`) and changes nothing else (an image from before the pack has no such command). The deploy timer also makes one when none was tried for the running version: so the deploy that brings the pack, done by the script before it, is followed by the first pack within 5 minutes. This is how a change of a file in `data/pack/` reaches phones |
 | Owner's review actions | the next nightly run, or `make pack` at once; phones ask once a day. So a bad template that is withdrawn can live on a phone for about two days, or one with `make pack` |
 | `scraper rollback` | runs `pack` after it stores the restored snapshot |
 
@@ -116,7 +116,7 @@ A weekly job that brings a new header list is not built and not provided for her
 
 There is no pack rollback: a bad catalog is rolled back (server-interfaces.md 4.4), a bad template withdrawn, a bad file reverted and deployed. Each gives a new, higher pack.
 
-**Tables** (migration `NNNN_pack.sql`, the next free number when it is merged; `0008` is taken, and `0009` may be):
+**Tables** (migration `0009_pack.sql`):
 
 ```sql
 CREATE TABLE pack_parts (
@@ -167,7 +167,7 @@ Package `internal/pack` replaces `internal/catalog`. Shapes: [openapi.yaml](../.
 
 - **Why unsigned.** Android's check of the app's own signature protects the bundle. CI can then rebuild it on any commit without a key, a debug build needs no production key, and no test-signed pack can ship.
 - **Packaging.** `core-model` adds `../../data` as a resource directory and includes only `pack/**`, so app and JVM modules read `pack/<file>` from the classpath.
-- **Scraper image.** It copies `data/pack/` and sets `PACK_DIR`. `data/**` is among the paths that trigger CI and CD, and when it changed CD's CI runs the app's tests too: only they run `MerchantRules.validate` and the phone's readers over the committed files.
+- **Scraper image.** It copies `data/pack/` and sets `PACK_DIR`. `data/**` is among the paths that trigger CI and CD, and when it changed CD's CI runs the app's tests too, before anything is published: only they run `MerchantRules.validate` and the phone's readers over the committed files.
 
 One generator, `scraper/scraper/pack/`, the same code that assembles on the server:
 
@@ -248,7 +248,7 @@ A new pack never raises `PIPELINE_VERSION`; that is for changes of code.
 
 **Phone and server in step.** The server applies the rules built into it to every request, as today. The phone says which rules it used, so the server can tell an old phone from a bad text:
 
-1. `POST /v1/templates/generate` gains `scrub_rules`, the SHA-256 of the `scrub_rules` part the phone checked with. It is the same for everyone on that pack, says nothing about the user, and is not stored.
+1. `POST /v1/templates/generate` gains `scrub_rules`, the SHA-256 of the `scrub_rules` part the phone checked with. It is the same for everyone on that pack, says nothing about the user, and is not stored. A value that is not 64 lower-case hex digits is a malformed request: 400 `bad_request`, whatever the text.
 2. The text passes the server's rules: the hash is not looked at.
 3. The text breaks one and the hash is the server's own (the SHA-256 of its embedded file): 422 `unscrubbed_text` or `text_too_long`, as today.
 4. The text breaks one and the hash is another or missing: **409 `scrub_rules_outdated`**. Nothing is stored or forwarded, as with 422.
@@ -355,7 +355,7 @@ Documents read before this is built give the fact when they are read again (`scr
 
 ## 12. Moving production
 
-1. The deploy that brings the pack applies the migration, and its `scraper pack` makes the first pack from the latest snapshot in the database, whatever its version and whitespace (the part is its canonical form).
+1. The deploy that brings the pack applies the migration, and the `scraper pack` after it (section 5, "When") makes the first pack from the latest snapshot in the database, whatever its version and whitespace (the part is its canonical form).
 2. The first bundle is made by hand, before the old routes go, from the public `GET /v1/catalog/{version}` and `GET /v1/templates`, with no `production-pack.json`. `make pack-refresh` replaces it after step 1; release builds fail until then.
 3. A phone with v0.1.1 or v0.1.2 gets 404 from the old routes and keeps the data it has until it is updated. The update keeps cards, messages and corrections.
 

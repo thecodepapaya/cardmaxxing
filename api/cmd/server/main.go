@@ -18,12 +18,11 @@ import (
 	"syscall"
 	"time"
 
-	"thecodepapaya.dev/cardmaxxing/api/internal/catalog"
 	"thecodepapaya.dev/cardmaxxing/api/internal/openrouter"
+	"thecodepapaya.dev/cardmaxxing/api/internal/pack"
 	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
 	"thecodepapaya.dev/cardmaxxing/api/internal/privacy"
 	"thecodepapaya.dev/cardmaxxing/api/internal/review"
-	"thecodepapaya.dev/cardmaxxing/api/internal/templates"
 	"thecodepapaya.dev/cardmaxxing/api/internal/templating"
 )
 
@@ -82,8 +81,7 @@ func run(ctx context.Context, getenv func(string) string) error {
 		name string
 		fn   func(platform.Muxes, platform.Deps) error
 	}{
-		{"catalog", catalog.Register},
-		{"templates", templates.Register},
+		{"pack", pack.Register},
 		{"templating", templating.Register},
 		{"privacy", privacy.Register},
 		{"review", review.Register},

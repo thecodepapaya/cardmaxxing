@@ -13,29 +13,30 @@ COPY scraper/pyproject.toml scraper/uv.lock scraper/README.md ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project
 COPY scraper/scraper ./scraper
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-editable
-# extract and publish import jsonschema at runtime: fail the build if a runtime
+# extract, publish and pack import jsonschema at runtime: fail the build if a runtime
 # dependency is missing from the --no-dev environment.
-RUN /app/scraper/.venv/bin/python -c "import jsonschema, scraper.extract.facts, scraper.publish.validate"
+RUN /app/scraper/.venv/bin/python -c "import jsonschema, scraper.extract.facts, scraper.publish.validate, scraper.pack.assemble"
 
 # Runtime: the same Python base without uv or build caches, non-root, read-only friendly.
 FROM python:3.15.3-slim-bookworm@sha256:d774b04182cb28e408cc2857045ca7de23fcd4e813e901ea7c7038c0f43c8017
 ARG VCS_REF=unknown
 ARG SOURCE_URL=
 LABEL org.opencontainers.image.title="cardmaxxing-scraper" \
-      org.opencontainers.image.description="Nightly pipeline: fetch, extract, reconcile, publish, lounges, snapshot" \
+      org.opencontainers.image.description="Nightly pipeline: fetch, discover, extract, reconcile, publish, lounges, snapshot, pack" \
       org.opencontainers.image.source="${SOURCE_URL}" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.licenses="NOASSERTION"
 RUN useradd --system --uid 10001 --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin scraper
 WORKDIR /app/scraper
 COPY --from=build /app/scraper /app/scraper
-# The committed parts of the data pack (docs/specs/data-pack.md); extract reads mcc.json.
+# The committed parts of the data pack (docs/specs/data-pack.md): the pack stage reads them all,
+# extract mcc.json.
 COPY data/pack /app/data/pack
 ENV PATH="/app/scraper/.venv/bin:$PATH" \
     PACK_DIR=/app/data/pack \
     PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 # extract refuses to run without the merchant code table: fail the build instead.
-RUN python -c "from scraper.extract.mcc import load_table; load_table()"
+RUN python -c "import os; from scraper.core.config import pack_dir; from scraper.extract.mcc import load_table; load_table(pack_dir(os.environ))"
 USER 10001:10001
 ENTRYPOINT ["scraper"]
 CMD ["run"]

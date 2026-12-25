@@ -3,15 +3,18 @@
 Commands (server-interfaces.md 4.3):
 
   run (alias nightly)  start_run -> fetch -> discover -> extract -> reconcile
-                       -> publish -> lounges -> snapshot -> finish_run, in one
-                       run record
+                       -> publish -> lounges -> snapshot -> pack -> finish_run,
+                       in one run record
   fetch | discover | extract | reconcile | publish | lounges | snapshot
                        one stage against tonight's run record
   fetch --retry-failed [--dry-run]
                        ask once, now, for every page whose last fetch failed,
                        through ScrapingBee when the direct request fails again
+  pack                 assemble, sign and store the data pack when it changed,
+                       with no run record (after a deploy, or to publish an
+                       owner's decision at once)
   rollback --to N --reason TEXT
-                       re-issue snapshot N as a new, higher version
+                       re-issue snapshot N as a new, higher version, then pack
   requeue --source ID [--source ID ...] [--dry-run]
                        have the next extract ask the model again about these
                        sources' current documents (one or more calls each)
@@ -29,7 +32,7 @@ Exit codes: 0 success, 1 a stage or command failed, 2 bad configuration or usage
 the database has reached its size limit (DATABASE_MAX_MB) and fetch stored nothing more.
 
 RUN_TIME_LIMIT_S bounds the whole run: fetch, discover and extract stop starting work
-early enough that reconcile, publish, lounges and snapshot run inside it.
+early enough that reconcile, publish, lounges, snapshot and pack run inside it.
 
 The nightly model budget (LLM_MAX_COST_USD) covers discover and extract
 together: extract is told what discover spent tonight.
@@ -69,9 +72,10 @@ PIPELINE: tuple[str, ...] = (
     "publish",
     "lounges",
     "snapshot",
+    "pack",
 )
 NEEDS_LLM = frozenset({"discover", "extract"})
-NEEDS_SIGNING_KEY = frozenset({"snapshot"})
+NEEDS_SIGNING_KEY = frozenset({"pack"})
 HTTP_TIMEOUT_S = 60.0
 EXIT_PARTIAL = 3
 # StageContext.extras key: what discover's model calls cost tonight, in US dollars.
@@ -201,8 +205,20 @@ def _run_lounges(ctx: StageContext) -> Any:
 
 
 def _run_snapshot(ctx: StageContext) -> Any:
-    key, _key_id = load_signing_key(ctx.settings)
-    return _stage_module("publish").build_snapshot(ctx.conn, ctx.run, signing_key=key, now=ctx.now)
+    return _stage_module("publish").build_snapshot(ctx.conn, ctx.run, now=ctx.now)
+
+
+def _run_pack(ctx: StageContext) -> Any:
+    return assemble_pack(ctx.conn, ctx.run, ctx.settings, ctx.now)
+
+
+def assemble_pack(
+    conn: psycopg.Connection, run: Run | None, settings: Settings, now: datetime
+) -> Any:
+    key, key_id = load_signing_key(settings)
+    return _stage_module("pack.assemble").assemble_pack(
+        conn, run, pack_dir=settings.pack_dir, signing_key=key, key_id=key_id, now=now
+    )
 
 
 DEFAULT_STAGES: dict[str, StageRunner] = {
@@ -213,6 +229,7 @@ DEFAULT_STAGES: dict[str, StageRunner] = {
     "publish": _run_publish,
     "lounges": _run_lounges,
     "snapshot": _run_snapshot,
+    "pack": _run_pack,
 }
 
 
@@ -296,7 +313,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("run", aliases=["nightly"], help="run every stage in order for tonight")
     for name in PIPELINE:
-        stage = sub.add_parser(name, help=f"run only the {name} stage against tonight's run")
+        what = f"run only the {name} stage against tonight's run"
+        if name == "pack":
+            what = "assemble, sign and store the data pack when it changed"
+        stage = sub.add_parser(name, help=what)
         if name == "fetch":
             stage.add_argument(
                 "--retry-failed", action="store_true",
@@ -382,6 +402,9 @@ def main(
         if command == "rollback":
             return _rollback(conn, settings, args.to_version, args.reason, clock(), out)
 
+        if command == "pack":
+            return _pack(conn, settings, clock(), out)
+
         if command == "requeue":
             return _requeue(conn, args.sources, args.dry_run, out)
 
@@ -428,6 +451,18 @@ def main(
         conn.close()
 
 
+def _pack(conn: psycopg.Connection, settings: Settings, now: datetime, out: Any) -> int:
+    """`scraper pack`: the stage without a run record, so it neither counts as a
+    night's run nor touches the status of one."""
+    try:
+        result = assemble_pack(conn, None, settings, now)
+    except Exception as exc:
+        log.error("pack.failed", extra={"error": f"{type(exc).__name__}: {exc}"[:2000]})
+        return 1
+    print(json.dumps({"new_version": result.version if result else None}), file=out)
+    return 0
+
+
 def _requeue(conn: psycopg.Connection, sources: Sequence[int], dry_run: bool, out: Any) -> int:
     mod = _stage_module("extract")
     try:
@@ -452,10 +487,9 @@ def _rollback(
     if not reason.strip():
         print("scraper: --reason must not be empty", file=sys.stderr)
         return 2
-    key, key_id = load_signing_key(settings)
     try:
         new_version = _stage_module("publish").rollback_snapshot(
-            conn, to_version=to_version, reason=reason, signing_key=key, now=now
+            conn, to_version=to_version, reason=reason, now=now
         )
     except Exception as exc:
         conn.rollback()
@@ -464,11 +498,27 @@ def _rollback(
             extra={"to_version": to_version, "error": f"{type(exc).__name__}: {exc}"},
         )
         return 1
-    log.info(
-        "rollback.done",
-        extra={"to_version": to_version, "new_version": new_version, "key_id": key_id},
+    log.info("rollback.done", extra={"to_version": to_version, "new_version": new_version})
+    try:
+        pack = assemble_pack(conn, None, settings, now)
+    except Exception as exc:
+        log.error("pack.failed", extra={"error": f"{type(exc).__name__}: {exc}"[:2000]})
+        print(
+            f"scraper: snapshot {new_version} is stored, but no pack carries it yet:"
+            " fix the error above and run `scraper pack`",
+            file=sys.stderr,
+        )
+        return 1
+    print(
+        json.dumps(
+            {
+                "rolled_back_to": to_version,
+                "new_version": new_version,
+                "pack_version": pack.version if pack else None,
+            }
+        ),
+        file=out,
     )
-    print(json.dumps({"rolled_back_to": to_version, "new_version": new_version}), file=out)
     return 0
 
 

@@ -2,7 +2,8 @@ name: CI
 
 # Who runs what: the jobs whose files changed. On main, a push that starts CD (cd.yml, its
 # `paths`) runs only the Android job here: CD calls this workflow with `server: true`, which
-# runs every server job, whatever the push touched, before anything is published.
+# runs every server job, whatever the push touched, before anything is published, and the
+# Android job when data/ changed: only the app's tests run the phone's readers over data/pack.
 on:
   push:
     paths:
@@ -40,7 +41,7 @@ on:
   workflow_call:
     inputs:
       server:
-        description: Run every server job, whatever changed, and not the Android job
+        description: Run every server job, whatever changed, and the Android job only for data/
         type: boolean
         default: false
 
@@ -79,10 +80,6 @@ jobs:
           REF: ${{ github.ref }}
         run: |
           set -euo pipefail
-          if [ "$SERVER" = "true" ]; then
-            { echo "app=false"; for c in api scraper contracts seeds e2e deploy; do echo "$c=true"; done; } >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           files=""
           if [ "$EVENT" != "workflow_dispatch" ] && [ -n "${BASE:-}" ] && ! echo "$BASE" | grep -qE '^0+$'; then
             git fetch --no-tags --depth=1 origin "$BASE" 2>/dev/null || true
@@ -91,6 +88,11 @@ jobs:
             files="__ALL__"
           fi
           has() { echo "$files" | grep -qE "$1"; }
+          if [ "$SERVER" = "true" ]; then
+            if has '^(__ALL__$|data/)'; then app=true; else app=false; fi
+            { echo "app=$app"; for c in api scraper contracts seeds e2e deploy; do echo "$c=true"; done; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           out() { if has '^__ALL__$' || has '^(db|docs/specs|\.github/workflows/ci\.yml)/?' || has "$2"; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
           out app '^(app|dev)/'
           # CD runs the server jobs for these paths on main. Keep in step with cd.yml `paths`.
@@ -99,7 +101,8 @@ jobs:
             | grep -qE '^((api|scraper|db|data|deploy)/|(compose\.yaml|Makefile|\.dockerignore|\.github/workflows/cd\.yml)$)'; then
             exit 0
           fi
-          out api '^api/'
+          out app '^(app|dev|data)/' # on main, data/ starts CD, which runs it
+          out api '^(api/|data/|app/core-parsing/.*/ForeignCurrency\.kt$)'
           out scraper '^(scraper|data)/'
           out contracts '^(tools|data)/'
           # The seeds job also checks the files derived from the operators' header list, one of them the app's.
@@ -189,6 +192,8 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
+      - name: The bundled data pack is current and valid
+        run: uv run scraper pack-bundle --check
       - run: uv run pytest -q
 
   android:

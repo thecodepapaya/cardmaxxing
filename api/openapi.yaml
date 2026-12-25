@@ -2,7 +2,7 @@ openapi: 3.1.1
 info:
   title: CardMaxxing public API
   version: 1.0.0
-  summary: Signed card catalog, SMS templates and backend templating for the Android app.
+  summary: The signed data pack and backend templating for the Android app.
   description: |
     Public listener (PUBLIC_ADDR). The owner's review page is HTML for a
     browser, on its own listener and optionally under one password-protected
@@ -16,8 +16,8 @@ info:
       sent to POST /v1/templates/generate.
 
     Shapes owned by other specs:
-    - The catalog snapshot body, its signature envelope and changelog entries
-      follow docs/specs/catalog-schema.md and docs/specs/catalog.schema.json.
+    - The data pack: its signed manifest and its parts follow
+      docs/specs/data-pack.md and docs/specs/data-pack/manifest.schema.json.
     - The template object, event types, sender normalisation and the
       placeholder vocabulary of scrubbed text follow
       docs/specs/template-format.md and docs/specs/template.schema.json.
@@ -28,10 +28,8 @@ servers:
     description: Local development (PUBLIC_ADDR default :8080)
 tags:
   - name: health
-  - name: catalog
-    description: Removed when the data pack is built (docs/specs/data-pack.md section 13).
   - name: pack
-    description: Specified, not built yet (D105, docs/specs/data-pack.md section 6).
+    description: Everything the phone downloads for all users (docs/specs/data-pack.md section 6).
   - name: templates
   - name: privacy
 
@@ -103,149 +101,16 @@ paths:
               schema:
                 $ref: '#/components/schemas/Health'
 
-  /v1/catalog/latest:
-    get:
-      tags: [catalog]
-      operationId: getLatestCatalog
-      summary: Signature envelope and metadata of the newest catalog snapshot.
-      description: |
-        Returns metadata only: the signature envelope of catalog-schema.md
-        section 6 plus `url`, `published_at`, `schema_version` and
-        `rollback_of`. The phone compares `snapshot_version` with the one it
-        holds and downloads `url` when newer. The latest snapshot is always the
-        highest version: a rollback is published as a new, higher version.
-      responses:
-        '200':
-          description: Latest snapshot metadata.
-          headers:
-            Cache-Control:
-              schema: { type: string, example: 'no-cache' }
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CatalogMeta'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-  /v1/catalog/changelog:
-    get:
-      tags: [catalog]
-      operationId: getCatalogChangelog
-      summary: Changelog entries of snapshots newer than `since`.
-      parameters:
-        - name: since
-          in: query
-          required: false
-          description: Return snapshots with version strictly greater than this. Default 0.
-          schema: { type: integer, format: int64, minimum: 0, default: 0 }
-        - name: limit
-          in: query
-          required: false
-          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
-      responses:
-        '200':
-          description: Changelog entries in ascending version order.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CatalogChangelog'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-  /v1/catalog/{version}:
-    get:
-      tags: [catalog]
-      operationId: getCatalogSnapshot
-      summary: The exact signed bytes of one snapshot.
-      description: |
-        The body is byte-for-byte what the scraper serialised and signed; the
-        API never re-serialises it. Before using it the phone checks, per
-        catalog-schema.md section 6: byte count equals `size_bytes`, SHA-256
-        equals `sha256`, and the Ed25519 signature verifies over the 32-byte
-        SHA-256 digest with the app's key for `key_id`. The envelope is in the
-        headers below and at /v1/catalog/{version}/signature.
-        Snapshots are immutable, so responses are cacheable forever.
-      parameters:
-        - name: version
-          in: path
-          required: true
-          schema: { type: integer, format: int64, minimum: 1 }
-      responses:
-        '200':
-          description: Snapshot body. Shape per docs/specs/catalog-schema.md.
-          headers:
-            X-Catalog-Version:
-              schema: { type: integer, format: int64 }
-            X-Catalog-Sha256:
-              description: Lowercase hex sha256 of the body.
-              schema: { type: string, pattern: '^[0-9a-f]{64}$' }
-            X-Catalog-Signature:
-              description: Base64 (standard alphabet, padded) Ed25519 signature over the SHA-256 digest of the body.
-              schema: { type: string, pattern: '^[A-Za-z0-9+/]{86}==$' }
-            X-Catalog-Key-Id:
-              description: Label of the signing key.
-              schema: { type: string, pattern: '^[A-Za-z0-9._-]{1,64}$' }
-            X-Catalog-Algorithm:
-              schema: { type: string, const: ed25519-sha256 }
-            ETag:
-              description: '"<sha256>"'
-              schema: { type: string }
-            Cache-Control:
-              schema: { type: string, example: 'public, max-age=31536000, immutable' }
-          content:
-            application/json:
-              schema:
-                $ref: '../docs/specs/catalog.schema.json'
-        '304':
-          description: Not modified (If-None-Match matched the ETag).
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
-  /v1/catalog/{version}/signature:
-    get:
-      tags: [catalog]
-      operationId: getCatalogSignature
-      summary: Detached signature envelope of one snapshot.
-      parameters:
-        - name: version
-          in: path
-          required: true
-          schema: { type: integer, format: int64, minimum: 1 }
-      responses:
-        '200':
-          description: Envelope per catalog-schema.md section 6.
-          headers:
-            Cache-Control:
-              schema: { type: string, example: 'public, max-age=31536000, immutable' }
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SignatureEnvelope'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
   /v1/pack/manifest:
     get:
       tags: [pack]
       operationId: getPackManifest
       summary: The signed manifest of the newest data pack.
       description: |
-        Specified, not built yet. One JSON object holding the manifest as a
-        string and an Ed25519 signature over the SHA-256 of its bytes
-        (docs/specs/data-pack.md section 3). Served as stored. No app token,
-        not rate limited. An error answer is `Cache-Control: no-store`.
+        One JSON object holding the manifest as a string and an Ed25519
+        signature over the SHA-256 of its bytes (docs/specs/data-pack.md
+        section 3). Served as stored. No app token, not rate limited. An error
+        answer is `Cache-Control: no-store`.
       parameters:
         - name: If-None-Match
           in: header
@@ -277,7 +142,7 @@ paths:
       operationId: getPackPart
       summary: The exact bytes of one part of a stored pack.
       description: |
-        Specified, not built yet. The caller checks size and SHA-256 against
+        The caller checks size and SHA-256 against
         the verified manifest before it reads the content. No app token, not
         rate limited. An error answer is `Cache-Control: no-store`.
       parameters:
@@ -308,47 +173,6 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
-  /v1/templates:
-    get:
-      tags: [templates]
-      operationId: listTemplates
-      summary: Shared template records newer than the caller's dataset version.
-      description: |
-        Delta sync (template-format.md section 11). The phone sends the
-        template dataset version it has fully applied (0 on first launch) and
-        receives every record with status `active` or `withdrawn` whose
-        `version` is greater, in ascending `version` order. Withdrawn records
-        are included so phones stop using them. Candidates are never included.
-
-        Paging: when `has_more` is true, call again with
-        `since_version = next_since_version`. When `has_more` is false,
-        `next_since_version` equals `max_version` and the phone stores it.
-
-        Versions come from one global, strictly increasing sequence and may
-        have gaps. A record gets a new version on insert and on every change
-        to a mutable property (senders, priority, status, description); the
-        phone upserts by `id`.
-      parameters:
-        - name: since_version
-          in: query
-          required: false
-          schema: { type: integer, format: int64, minimum: 0, default: 0 }
-        - name: limit
-          in: query
-          required: false
-          schema: { type: integer, minimum: 1, maximum: 1000, default: 500 }
-      responses:
-        '200':
-          description: Templates newer than since_version.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TemplateSync'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '500':
-          $ref: '#/components/responses/InternalError'
-
   /v1/templates/generate:
     post:
       tags: [templates]
@@ -374,8 +198,7 @@ paths:
         server validates it with rules T01 to T11 of template-format.md,
         including the rehydration check (9.3). The phone uses it at once after
         testing it against the original SMS on the device; other phones
-        receive it through GET /v1/templates only after review sets it
-        `active`.
+        receive it in the data pack, only after review sets it `active`.
 
         An identical earlier request (same sender, same scrubbed text) whose
         template is not `withdrawn` is answered from the database without
@@ -387,11 +210,11 @@ paths:
         `CF-Connecting-IP`) or X-Forwarded-For, trusted only from a loopback
         or private peer (docs/specs/server-interfaces.md section 3.4).
 
-        Specified, not built yet (D107, docs/specs/data-pack.md section 8):
-        an optional body property `scrub_rules`, the SHA-256 (64 lower-case
-        hex digits) of the rule set the phone checked with, and 409 with code
-        `scrub_rules_outdated` when the text breaks a rule and that hash is
-        missing or not the server's: sync the pack, check again, send once more.
+        `scrub_rules` names the rule set the phone checked with. When the text
+        breaks a rule and that is not the server's own set, the answer is 409
+        `scrub_rules_outdated` instead of 422: sync the data pack, check the
+        text again and, if it passes, send it once more
+        (docs/specs/data-pack.md section 8).
 
         Every response, whatever its status (401, 413 and 429 included),
         carries `Cache-Control: no-store`.
@@ -417,6 +240,13 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: |
+            The text breaks a rule of docs/specs/scrub-check.md, and `scrub_rules` is missing or not the
+            SHA-256 of the server's rule set (code `scrub_rules_outdated`). Nothing is stored or forwarded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '413':
           description: Body larger than 8 KiB.
           content:
@@ -424,7 +254,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '422':
           description: |
-            Well-formed but unacceptable. `code` is one of:
+            Well-formed but unacceptable. The two text codes are given only when `scrub_rules` names the
+            server's own rule set (else 409). `code` is one of:
             `unknown_sender` (sender_id is not a valid sender id, holds no letter, or holds a run of 7 or more digits; or the registry lists it as retired or promotional; a sender the registry does not hold at all is accepted),
             `unscrubbed_text` (fails docs/specs/scrub-check.md: a run of 4+ digits, an unscrubbed amount, email, UPI id or link, only spaces, or a non-canonical space),
             `text_too_long` (over 2000 characters).
@@ -461,7 +292,7 @@ components:
 
   responses:
     BadRequest:
-      description: Malformed request (bad query parameter or JSON). code `bad_request`.
+      description: Malformed request (bad path parameter or JSON). code `bad_request`.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -471,7 +302,7 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     InternalError:
-      description: Server error. code `internal`. Also returned when a stored snapshot fails signature verification.
+      description: Server error. code `internal`. Also returned when the stored pack fails signature verification.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -499,6 +330,7 @@ components:
                 - unknown_sender
                 - unscrubbed_text
                 - text_too_long
+                - scrub_rules_outdated
                 - rate_limited
                 - daily_cap_reached
                 - invalid_model_output
@@ -516,108 +348,13 @@ components:
         status: { type: string, enum: [ok, degraded] }
         database: { type: string, enum: [ok, unreachable] }
 
-    SignatureEnvelope:
-      description: Detached signature envelope, catalog-schema.md section 6.
-      type: object
-      additionalProperties: false
-      required: [format, algorithm, key_id, snapshot_version, size_bytes, sha256, signature]
-      properties:
-        format: { type: integer, const: 1 }
-        algorithm: { type: string, const: ed25519-sha256 }
-        key_id: { type: string, pattern: '^[A-Za-z0-9._-]{1,64}$' }
-        snapshot_version: { type: integer, format: int64, minimum: 1 }
-        size_bytes: { type: integer, minimum: 0 }
-        sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
-        signature:
-          type: string
-          pattern: '^[A-Za-z0-9+/]{86}==$'
-          description: Base64 Ed25519 signature over the 32-byte SHA-256 digest of the snapshot bytes.
-
-    CatalogMeta:
-      description: The signature envelope plus where to fetch the snapshot.
-      type: object
-      additionalProperties: false
-      required: [format, algorithm, key_id, snapshot_version, size_bytes, sha256, signature,
-                 schema_version, published_at, url]
-      properties:
-        format: { type: integer, const: 1 }
-        algorithm: { type: string, const: ed25519-sha256 }
-        key_id: { type: string, pattern: '^[A-Za-z0-9._-]{1,64}$' }
-        snapshot_version: { type: integer, format: int64, minimum: 1 }
-        size_bytes: { type: integer, minimum: 0 }
-        sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
-        signature: { type: string, pattern: '^[A-Za-z0-9+/]{86}==$' }
-        schema_version:
-          type: integer
-          minimum: 1
-          description: schema_version of the snapshot body (catalog.schema.json).
-        published_at: { type: string, format: date-time }
-        rollback_of:
-          type: [integer, 'null']
-          format: int64
-          description: Set when this version restores the content of an older version.
-        url:
-          type: string
-          description: Path of the snapshot body, relative to the API base.
-          examples: ['/v1/catalog/42']
-
-    CatalogChangelog:
-      type: object
-      additionalProperties: false
-      required: [since, latest_version, has_more, entries]
-      properties:
-        since: { type: integer, format: int64 }
-        latest_version:
-          type: [integer, 'null']
-          format: int64
-          description: Highest snapshot version, null when none exists.
-        has_more:
-          type: boolean
-          description: True when more entries exist after the last one returned.
-        entries:
-          type: array
-          items: { $ref: '#/components/schemas/ChangelogEntry' }
-
-    ChangelogEntry:
-      type: object
-      additionalProperties: false
-      required: [version, published_at, changes]
-      properties:
-        version: { type: integer, format: int64 }
-        published_at: { type: string, format: date-time }
-        rollback_of: { type: [integer, 'null'], format: int64 }
-        changes:
-          type: array
-          description: The snapshot's own `changelog` array, as stored.
-          items:
-            $ref: '../docs/specs/catalog.schema.json#/$defs/changelog_entry'
-
     SignedPack:
-      description: The signed file of docs/specs/data-pack.md section 3. Specified, not built yet.
+      description: The signed file of docs/specs/data-pack.md section 3.
       $ref: '../docs/specs/data-pack/manifest.schema.json#/$defs/signed_pack'
 
     Template:
       description: The template object of docs/specs/template-format.md section 2.
       $ref: '../docs/specs/template.schema.json'
-
-    TemplateSync:
-      type: object
-      additionalProperties: false
-      required: [max_version, next_since_version, has_more, templates]
-      properties:
-        max_version:
-          type: integer
-          format: int64
-          description: The template dataset version (template-format.md section 11) — the highest version among active and withdrawn records. 0 when none.
-        next_since_version:
-          type: integer
-          format: int64
-          description: Pass as since_version on the next call.
-        has_more: { type: boolean }
-        templates:
-          type: array
-          description: Active and withdrawn records, ascending by version.
-          items: { $ref: '#/components/schemas/Template' }
 
     GenerateTemplateRequest:
       type: object
@@ -636,6 +373,10 @@ components:
         event_type_hint:
           $ref: '../docs/specs/template.schema.json#/properties/event_type'
           description: Optional event type the phone's keyword rules detected.
+        scrub_rules:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: SHA-256 of the `scrub_rules` part of the data pack the phone checked the text with. Not stored.
       examples:
         - sender_id: ABCBNK
           scrubbed_text: 'Rs.{AMT} spent on card XX{CARD4} at {MERCHANT} on {DATE:dd-MMM-yy}. Avl Lmt Rs.{BAL}'

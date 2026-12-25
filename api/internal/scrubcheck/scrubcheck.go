@@ -1,19 +1,21 @@
 // Package scrubcheck answers "is this text really scrubbed?" for the server.
 //
-// The rules are not written here. They are data: docs/specs/scrub-check/scrub-check.json,
-// the one rule set the phone's last check before upload (app net/ScrubbedPayloadGuard)
-// also loads, so the two checks cannot drift (D68). This package is a generic
+// The rules are not written here. They are data: data/pack/scrub_rules.json,
+// the scrub_rules part of the data pack, which the phone's last check before upload
+// also applies, so the two checks cannot drift (D68, D107). This package is a generic
 // interpreter of that file (semantics: docs/specs/scrub-check.md).
 //
 // scrub-check.json in this directory is a byte-for-byte copy, because go:embed
 // cannot reach outside the module. Refresh it with `go generate ./internal/scrubcheck`;
-// TestEmbeddedCopyMatchesSpec and tools/spec-check fail while it differs.
+// TestEmbeddedCopyMatchesPack and tools/spec-check fail while it differs.
 package scrubcheck
 
-//go:generate cp ../../../docs/specs/scrub-check/scrub-check.json scrub-check.json
+//go:generate cp ../../../data/pack/scrub_rules.json scrub-check.json
 
 import (
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -25,6 +27,13 @@ import (
 
 //go:embed scrub-check.json
 var rulesJSON []byte
+
+// SHA256 names the embedded rule set: the hash its scrub_rules part has in the
+// data pack. A phone that checked with it sends the same value.
+var SHA256 = func() string {
+	sum := sha256.Sum256(rulesJSON)
+	return hex.EncodeToString(sum[:])
+}()
 
 // Reason values of the rule file (scrub-check.schema.json $defs/reason).
 const (

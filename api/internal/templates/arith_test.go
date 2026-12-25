@@ -180,6 +180,12 @@ func TestIntegerAndIdentifierConversion(t *testing.T) {
 		{tCurrency, "inr", "INR"},
 		{tCurrency, "₹", "INR"},
 		{tCurrency, "usd", "USD"},
+		{tCurrency, "$", "USD"},
+		{tCurrency, "US$", "USD"},
+		{tCurrency, "€", "EUR"},
+		{tCurrency, "£", "GBP"},
+		{tCurrency, "¥", nil}, // two currencies
+		{tCurrency, "S$", nil},
 		{tCurrency, "US", nil},
 		{tCurrency, "Rs/", nil},
 	}

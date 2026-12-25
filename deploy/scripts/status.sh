@@ -44,6 +44,7 @@ if [ -f "$DSTATUS" ]; then
     failed) echo "  that version is not in use (${why:-not healthy}): journalctl -u cardmaxxing-deploy"; rc=1 ;;
     pending) if [ -n "$why" ]; then echo "  not switched yet ($why); the timer tries again"; rc=1; fi ;;
   esac
+  case "$(status_get "$DSTATUS" pack)" in failed*) echo "  its data pack could not be made after the switch; a nightly run since then has made one, or: make pack" ;; esac
 else
   echo "  no published images deployed yet"
 fi

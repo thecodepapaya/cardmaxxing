@@ -14,12 +14,13 @@ from typing import Any
 
 import httpx
 
+from scraper.core.config import pack_dir as configured_pack_dir
 from scraper.pack import bundle
 from scraper.pack.canonical import PackError
 
 
 def run_command(args: argparse.Namespace, env: Mapping[str, str], out: Any) -> int:
-    pack_dir = Path(args.dir) if args.dir else bundle.default_pack_dir(env)
+    pack_dir = Path(args.dir) if args.dir else configured_pack_dir(env)
     try:
         if args.command == "pack-bundle":
             if args.check:

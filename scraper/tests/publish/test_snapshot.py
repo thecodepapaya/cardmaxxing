@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from scraper.publish import build_snapshot, publish, rollback_snapshot, verify_snapshot
+from scraper.publish import build_snapshot, publish, rollback_snapshot
 from scraper.publish.rollback import RollbackError
-from scraper.publish.snapshot import SnapshotInvalid, resolve_key_id
+from scraper.publish.snapshot import SnapshotInvalid
 from scraper.reconcile import reconcile
 
 pytestmark = pytest.mark.db
@@ -18,7 +19,6 @@ NIGHT1 = date(2026, 12, 23)
 NOW1 = datetime(2026, 12, 22, 21, 30, tzinfo=UTC)
 NIGHT2 = date(2026, 12, 24)
 NOW2 = NOW1 + timedelta(days=1)
-KEY_ID = "test-2026-01"
 SERIES = "zzb-orbit-credit.dom-lounge"
 
 LOUNGE_RULE = {
@@ -112,25 +112,20 @@ def rule_ids(world) -> list[str]:
     return [f"{r['entity_id']}.v{r['id']}" for r in rows]
 
 
-def stored(world, version: int) -> tuple[bytes, dict, dict]:
+def stored(world, version: int) -> tuple[dict, dict]:
     [row] = world.rows("SELECT * FROM catalog_snapshots WHERE version = %s", (version,))
     content = bytes(row["content"])
-    env = {
-        "format": 1, "algorithm": row["algorithm"], "key_id": row["key_id"],
-        "snapshot_version": row["version"], "size_bytes": row["size_bytes"],
-        "sha256": row["sha256"], "signature": row["signature"],
-    }  # fmt: skip
-    return content, env, json.loads(content)
+    return row, json.loads(content)
 
 
-def test_first_snapshot_is_built_signed_and_stamps_the_ledger(world, signing_key) -> None:
+def test_first_snapshot_is_built_unsigned_and_stamps_the_ledger(world) -> None:
     run = night_one(world)
-    result = build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
+    result = build_snapshot(world.conn, run, now=NOW1)
 
-    assert result is not None and result.version == 1 and result.key_id == KEY_ID
-    content, env, doc = stored(world, 1)
-    assert verify_snapshot(content, env, signing_key.public_key(), KEY_ID)
-    assert env["sha256"] == result.sha256
+    assert result is not None and result.version == 1
+    row, doc = stored(world, 1)
+    assert row["sha256"] == result.sha256 == hashlib.sha256(row["content"]).hexdigest()
+    assert row["signature"] is None and row["key_id"] is None  # the pack is what is signed
     assert "previous_version" not in doc and "rollback_of" not in doc
     assert doc["generated_at"] == "2026-12-22T21:30:00Z"
     assert doc["datasets"]["card_rules"]["version"] == doc["datasets"]["lounges"]["version"] == 1
@@ -187,30 +182,26 @@ def pending_ledger_row(world, run) -> None:
     world.conn.commit()
 
 
-def test_unchanged_night_writes_no_new_version(world, signing_key) -> None:
+def test_unchanged_night_writes_no_new_version(world) -> None:
     run = night_one(world)
-    assert build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
+    assert build_snapshot(world.conn, run, now=NOW1)
     # Nothing new at all.
     run2 = world.run(NIGHT2)
-    assert (
-        build_snapshot(world.conn, run2, signing_key=signing_key, now=NOW2, key_id=KEY_ID) is None
-    )
+    assert build_snapshot(world.conn, run2, now=NOW2) is None
     # A night whose ledger rows do not change the content: still no new version.
     world.fact(run2, 20)
     reconcile(world.conn, run2)  # unchanged -> rejected, nothing to publish
     publish(world.conn, run2, now=NOW2)
     pending_ledger_row(world, run2)
-    assert (
-        build_snapshot(world.conn, run2, signing_key=signing_key, now=NOW2, key_id=KEY_ID) is None
-    )
+    assert build_snapshot(world.conn, run2, now=NOW2) is None
     assert len(world.rows("SELECT version FROM catalog_snapshots")) == 1
     # The rows are covered by version 1, so they no longer force a rebuild.
     assert world.rows("SELECT id FROM change_ledger WHERE snapshot_version IS NULL") == []
 
 
-def test_future_dated_devaluation_and_rollback(world, signing_key) -> None:
+def test_future_dated_devaluation_and_rollback(world) -> None:
     run = night_one(world)
-    build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
+    build_snapshot(world.conn, run, now=NOW1)
 
     run2 = world.run(NIGHT2)
     revised = world.add_document("tier 1 document, revised terms")
@@ -233,11 +224,10 @@ def test_future_dated_devaluation_and_rollback(world, signing_key) -> None:
     )  # fmt: skip
     reconcile(world.conn, run2)
     publish(world.conn, run2, now=NOW2)
-    result = build_snapshot(world.conn, run2, signing_key=signing_key, now=NOW2, key_id=KEY_ID)
+    result = build_snapshot(world.conn, run2, now=NOW2)
 
     assert result is not None and result.version == 2
-    content, env, doc = stored(world, 2)
-    assert verify_snapshot(content, env, signing_key.public_key(), KEY_ID)
+    _, doc = stored(world, 2)
     assert doc["previous_version"] == 1
     assert doc["datasets"]["card_rules"] == {"version": 2, "updated_at": "2026-12-23T21:30:00Z"}
     assert doc["datasets"]["lounges"]["version"] == 1  # lounges did not change
@@ -259,19 +249,15 @@ def test_future_dated_devaluation_and_rollback(world, signing_key) -> None:
 
     # A later night whose ledger row changes nothing is covered by version 2...
     pending_ledger_row(world, run2)
-    assert (
-        build_snapshot(world.conn, run2, signing_key=signing_key, now=NOW2, key_id=KEY_ID) is None
-    )
+    assert build_snapshot(world.conn, run2, now=NOW2) is None
 
     # Roll back to version 1.
     new_version = rollback_snapshot(
-        world.conn, to_version=1, reason="devaluation misread", signing_key=signing_key,
-        now=NOW2 + timedelta(hours=1), key_id=KEY_ID,
+        world.conn, to_version=1, reason="devaluation misread", now=NOW2 + timedelta(hours=1),
     )  # fmt: skip
     assert new_version == 3
-    content3, env3, doc3 = stored(world, 3)
-    assert verify_snapshot(content3, env3, signing_key.public_key(), KEY_ID)
-    _, _, doc1 = stored(world, 1)
+    _, doc3 = stored(world, 3)
+    _, doc1 = stored(world, 1)
     assert (doc3["rollback_of"], doc3["previous_version"]) == (1, 2)
     assert doc3["benefit_rules"] == doc1["benefit_rules"]
     assert doc3["datasets"]["card_rules"]["version"] == 3
@@ -290,12 +276,10 @@ def test_future_dated_devaluation_and_rollback(world, signing_key) -> None:
     assert row3["rollback_of"] == 1 and row3["run_id"] is None
 
     # ...so the rollback holds until facts change again.
-    assert (
-        build_snapshot(world.conn, run2, signing_key=signing_key, now=NOW2, key_id=KEY_ID) is None
-    )
+    assert build_snapshot(world.conn, run2, now=NOW2) is None
 
 
-def test_rule_product_comes_from_the_fact_value(world, signing_key) -> None:
+def test_rule_product_comes_from_the_fact_value(world) -> None:
     night_one(world)
     run = world.run(NIGHT2)
     # A series that does not start with its product id.
@@ -315,29 +299,29 @@ def test_rule_product_comes_from_the_fact_value(world, signing_key) -> None:
     )  # fmt: skip
     reconcile(world.conn, run)
     publish(world.conn, run, now=NOW2)
-    result = build_snapshot(world.conn, run, signing_key=signing_key, now=NOW2, key_id=KEY_ID)
+    result = build_snapshot(world.conn, run, now=NOW2)
 
     assert result is not None
-    _, _, doc = stored(world, 1)
+    _, doc = stored(world, 1)
     by_series = {r["series"]: r for r in doc["benefit_rules"]}
     assert set(by_series) == {SERIES, "zzb-partner.lounge"}
     assert by_series["zzb-partner.lounge"]["product_id"] == world.credit
     assert by_series["zzb-partner.lounge"]["id"] == f"zzb-partner.lounge.v{odd}"
 
 
-def test_lounge_joining_a_programme_later_is_not_listed_yet(world, signing_key) -> None:
+def test_lounge_joining_a_programme_later_is_not_listed_yet(world) -> None:
     run = night_one(world)
     world.conn.execute(
         "UPDATE programme_lounges SET effective_from = %s WHERE lounge_id = 'del-t3-zz-lounge'",
         (date(2027, 2, 1),),
     )
     world.conn.commit()
-    build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
-    _, _, doc = stored(world, 1)
+    build_snapshot(world.conn, run, now=NOW1)
+    _, doc = stored(world, 1)
     assert doc["lounges"] == []
 
 
-def test_card_programme_without_its_rule_is_left_out(world, signing_key) -> None:
+def test_card_programme_without_its_rule_is_left_out(world) -> None:
     """server-interfaces.md 4.4: a card programme whose series has no rule in the
     snapshot (the rule awaits review) is left out instead of failing the build."""
     run = night_one(world)
@@ -346,31 +330,25 @@ def test_card_programme_without_its_rule_is_left_out(world, signing_key) -> None
         (f"{world.credit}.awaiting-review", world.credit),
     )
     world.conn.commit()
-    result = build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
+    result = build_snapshot(world.conn, run, now=NOW1)
     assert result is not None
-    _, _, doc = stored(world, 1)
+    _, doc = stored(world, 1)
     assert doc["card_programmes"] == []
     assert [r["series"] for r in doc["benefit_rules"]] == [SERIES]
 
 
-def test_rollback_errors(world, signing_key) -> None:
+def test_rollback_errors(world) -> None:
     run = night_one(world)
-    build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
+    build_snapshot(world.conn, run, now=NOW1)
     with pytest.raises(RollbackError):
-        rollback_snapshot(
-            world.conn, to_version=7, reason="x", signing_key=signing_key, now=NOW1, key_id=KEY_ID
-        )
+        rollback_snapshot(world.conn, to_version=7, reason="x", now=NOW1)
     with pytest.raises(RollbackError):
-        rollback_snapshot(
-            world.conn, to_version=1, reason="x", signing_key=signing_key, now=NOW1, key_id=KEY_ID
-        )
+        rollback_snapshot(world.conn, to_version=1, reason="x", now=NOW1)
     with pytest.raises(RollbackError):
-        rollback_snapshot(
-            world.conn, to_version=1, reason=" ", signing_key=signing_key, now=NOW1, key_id=KEY_ID
-        )
+        rollback_snapshot(world.conn, to_version=1, reason=" ", now=NOW1)
 
 
-def test_invalid_catalog_stores_nothing(world, signing_key) -> None:
+def test_invalid_catalog_stores_nothing(world) -> None:
     run = world.run(NIGHT1)
     bad = dict(LOUNGE_RULE, period="statement_cycle", product_id=world.debit)
     world.fact(
@@ -379,22 +357,22 @@ def test_invalid_catalog_stores_nothing(world, signing_key) -> None:
     reconcile(world.conn, run)
     publish(world.conn, run, now=NOW1)
     with pytest.raises(SnapshotInvalid, match="rule 5"):
-        build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
+        build_snapshot(world.conn, run, now=NOW1)
     assert world.rows("SELECT version FROM catalog_snapshots") == []
     assert len(world.rows("SELECT id FROM change_ledger WHERE snapshot_version IS NULL")) == 1
 
 
-def test_seed_only_change_triggers_a_build(world, signing_key) -> None:
+def test_seed_only_change_triggers_a_build(world) -> None:
     run = night_one(world)
-    build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
+    build_snapshot(world.conn, run, now=NOW1)
     world.conn.execute(
         "INSERT INTO senders (id, issuer_id, display_name, kind) VALUES ('ZZCARD', %s, 'Zephyr Cards', 'service')",
         (world.issuer,),
     )
     world.conn.commit()
-    result = build_snapshot(world.conn, run, signing_key=signing_key, now=NOW2, key_id=KEY_ID)
+    result = build_snapshot(world.conn, run, now=NOW2)
     assert result is not None and result.version == 2
-    _, _, doc = stored(world, 2)
+    _, doc = stored(world, 2)
     [entry] = doc["changelog"]
     assert (entry["op"], entry["entity"], entry["id"], entry["reason"]) == (
         "add",
@@ -403,12 +381,3 @@ def test_seed_only_change_triggers_a_build(world, signing_key) -> None:
         "source_changed",
     )
     assert "citation" not in entry
-
-
-def test_key_id_comes_from_the_environment(monkeypatch) -> None:
-    monkeypatch.setenv("SNAPSHOT_KEY_ID", "env-key")
-    assert resolve_key_id(None) == "env-key"
-    assert resolve_key_id("explicit") == "explicit"
-    monkeypatch.delenv("SNAPSHOT_KEY_ID")
-    with pytest.raises(ValueError):
-        resolve_key_id(None)

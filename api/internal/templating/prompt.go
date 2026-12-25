@@ -108,7 +108,8 @@ REGEX DIALECT (strict; anything else is rejected):
 - Start with ^ (the text has single spaces only, no line breaks). The pattern must not match an empty string. Matching is case-sensitive.
 
 FIELDS: map each named group to exactly one field; every named group must be used. Date fields need "format" (tokens dd d MM M MMM MON mon MMMM MONTH yy yyyy and literals space - / . , '); time fields need "format" (tokens HH H hh h mm ss a and literals : . space; use a with hh or h only). Use the format from the placeholder. All other fields have format null.
-Field values: amounts are captured without the currency prefix; card_last4 is exactly 4 digits; account_suffix is 3 to 6 digits; currency only when the SMS names a currency code next to the amount.
+Field values: amounts are captured without the currency prefix; card_last4 is exactly 4 digits; account_suffix is 3 to 6 digits; currency is the currency code or symbol next to the amount (USD, $, US$, €, £), without the space.
+Map currency whenever a currency other than INR (Rs, INR, ₹) stands next to the amount, before or after it: a foreign code or symbol left as literal text, or captured only in part, is rejected.
 
 EVENT TYPES and their fields ("instrument" = at least one of card_last4, account_suffix):
 - spend, refund, payment_received: required amount + instrument; optional currency, merchant, vpa, upi_ref, txn_ref, txn_date, txn_time, available_balance, available_limit, total_outstanding.

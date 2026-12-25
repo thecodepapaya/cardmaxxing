@@ -1,8 +1,8 @@
 """Merchant category codes: the table, and how the codes a document prints become spend
 categories (data-pack.md section 9). No model is involved.
 
-The table is ``mcc.json`` of the data pack, in ``PACK_DIR`` (default: the repo's
-``data/pack``). A code stands for a whole category only when the table marks it ``main``:
+The table is ``mcc.json`` of the data pack, in ``Settings.pack_dir``
+(``PACK_DIR``). A code stands for a whole category only when the table marks it ``main``:
 "no points on parking (7523)" does not exclude cabs. Or a list stands for it, when it has
 every one of the category's ``core`` codes (D109): all six kinds of school are education.
 
@@ -13,7 +13,6 @@ with an unknown category does. The code itself always stays on the fact.
 from __future__ import annotations
 
 import json
-import os
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -22,7 +21,6 @@ from typing import Any
 
 from scraper.core.codes import RANGE_WORD, covers, find_code
 
-REPO_PACK_DIR = Path(__file__).resolve().parents[3] / "data" / "pack"
 _ITEM_RE = re.compile(rf"(?:MCCs?\s*)?([0-9]{{4}})(?:\s*{RANGE_WORD}\s*([0-9]{{4}}))?", re.I)
 
 
@@ -75,11 +73,11 @@ class MccTable:
         return Kind(categories.pop(), all(k.main for k in found))
 
 
-def load_table(directory: str | Path | None = None) -> MccTable:
-    """The table from ``mcc.json`` in ``directory`` (default ``PACK_DIR``).
+def load_table(pack_dir: Path) -> MccTable:
+    """The table from ``mcc.json`` in ``pack_dir``.
 
     Without it extract must not run: every code would be unknown."""
-    path = Path(directory or os.environ.get("PACK_DIR") or REPO_PACK_DIR) / "mcc.json"
+    path = pack_dir / "mcc.json"
     try:
         doc = json.loads(path.read_text("utf-8"))
     except FileNotFoundError as exc:

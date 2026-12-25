@@ -1,8 +1,8 @@
 """Manual rollback (server-interfaces.md 4.3 and 4.4, rollback; catalog-schema.md 5).
 
 A rollback never rewrites history: it publishes the content of an older
-version as a new, higher version with ``rollback_of`` set, so phones (which
-accept only higher versions) move to it on their next check. The changelog
+version as a new, higher version with ``rollback_of`` set. Phones get it with
+the next data pack, which the CLI assembles right after. The changelog
 lists what the rollback undoes, with reason ``rollback``. A
 ``snapshot_rollback`` ledger row records who-why, stamped with the new version.
 """
@@ -13,12 +13,11 @@ import json
 from datetime import datetime
 
 import psycopg
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from scraper.core.db import transaction
 from scraper.core.runs import night_of
 from scraper.publish.changelog import COLLECTIONS, diff_entries, explain
-from scraper.publish.snapshot import _rows, assemble, resolve_key_id, store_snapshot
+from scraper.publish.snapshot import _rows, assemble, store_snapshot
 
 
 class RollbackError(ValueError):
@@ -26,18 +25,11 @@ class RollbackError(ValueError):
 
 
 def rollback_snapshot(
-    conn: psycopg.Connection,
-    *,
-    to_version: int,
-    reason: str,
-    signing_key: Ed25519PrivateKey,
-    now: datetime,
-    key_id: str | None = None,
+    conn: psycopg.Connection, *, to_version: int, reason: str, now: datetime
 ) -> int:
     """Re-publish version `to_version` as latest + 1. Returns the new version."""
     if not reason or not reason.strip():
         raise RollbackError("a rollback needs a reason")
-    key_id = resolve_key_id(key_id)
     with transaction(conn):
         conn.execute("SELECT pg_advisory_xact_lock(hashtext('catalog_snapshots_version'))")
         latest_rows = _rows(
@@ -65,7 +57,7 @@ def rollback_snapshot(
             now=now,
             rollback_of=to_version,
         )
-        store_snapshot(conn, doc, signing_key=signing_key, key_id=key_id, run_id=None)
+        store_snapshot(conn, doc, run_id=None)
         conn.execute(
             "INSERT INTO change_ledger (night, change_kind, reason, note, snapshot_version)"
             " VALUES (%s, 'snapshot_rollback', 'snapshot_rollback', %s, %s)",

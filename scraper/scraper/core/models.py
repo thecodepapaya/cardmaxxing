@@ -183,8 +183,13 @@ class LoungeMergeResult:
 class SnapshotResult:
     version: int
     sha256: str
-    key_id: str
     not_benefits: int = 0  # published rules left out because they give nothing
+
+
+@dataclass(frozen=True)
+class PackResult:
+    version: int
+    key_id: str
 
 
 def summarise_result(result: Any) -> Any:
@@ -514,8 +519,8 @@ class CatalogSnapshotRow:
     size_bytes: int
     sha256: str
     algorithm: str
-    signature: str
-    key_id: str
+    signature: str | None  # not written since 0009_pack: the pack's manifest is signed
+    key_id: str | None
     changelog: list[Any]
     run_id: int | None
     rollback_of: int | None

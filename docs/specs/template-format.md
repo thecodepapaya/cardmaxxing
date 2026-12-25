@@ -311,9 +311,14 @@ For both, digit isolation applies to the whole of `raw`: the derived value is al
 
 **text.** Remove leading and trailing U+0020. If nothing is left, the field is absent. Otherwise it must be at most 120 code points. Output: string.
 
-> **Target, foreign currency (D107).** What exists: every event type with an amount has the optional field `currency`, captured from the SMS, any three-letter code; `amount` is in hundredths of that unit. `currency` speaks of `amount` alone; balances and limits are in INR. What is added: (1) `$` and `us$` give `USD`, `€` gives `EUR`, `£` gives `GBP`; `¥` stays an error, because it is two currencies. (2) Rule T10 also fails a template whose `amount` stands beside a foreign mark in `scrubbed_sample` (a code of the scrubber's list or one of those symbols, before or after `{AMT}`) unless `currency` captures that mark. Without it a dollar purchase would count as rupees, since an absent currency means INR. (3) No schema change: `currency` is in [template.schema.json](template.schema.json). An amount with three decimals (KWD, BHD, OMR) still does not convert, and the message goes to review.
+**currency.** If `raw`, with ASCII letters lower-cased, is `rs`, `rs.`, `inr` or `₹`, output `"INR"`; `$` and `us$` give `"USD"`, `€` gives `"EUR"`, `£` gives `"GBP"`. `¥` is an error, because it is two currencies. Otherwise `raw` must match `^[A-Za-z]{3}$`; output it in upper case.
 
-**currency.** If `raw`, with ASCII letters lower-cased, is `rs`, `rs.`, `inr` or `₹`, output `"INR"`. Otherwise `raw` must match `^[A-Za-z]{3}$`; output it in upper case.
+- `currency` speaks of `amount` alone, which is then in hundredths of that unit; balances and limits are in INR. An amount with three decimals (KWD, BHD, OMR) does not convert, and the message goes to review.
+- **A foreign amount must say so (D107).** The phone reads the currency from the message itself (phone-data-model.md 8.8), and a template must agree with what it reads: rule T10 also fails one that leaves a foreign mark beside `amount` uncaptured, or calls a rupee amount foreign. A *mark* is a code of the scrubber's list (`ForeignCurrency.CODES` on the phone; words like `try` are not in it) or one of `$ € £ ¥` with the letters printed before it (`US$`, `S$`), at most one space from the figure. The amount's own mark in `scrubbed_sample` is the one before `{AMT}`, else the one after it.
+  - Own mark foreign: `currency` must capture exactly that mark. So `S$` and `¥`, which have no conversion, get no template.
+  - Own mark `Rs`, `Rs.`, `INR` or `₹`: `currency` is absent or converts to `INR`.
+  - Two amounts in one message (`USD {AMT} (INR {AMT})`, `INR {AMT} USD {AMT}`): either may be `amount`, by its own mark. Only an amount with a mark on both sides, the first of them straight after another figure (the second one of `{AMT} USD {AMT} INR`), is refused, because its own mark cannot be told; the first one can be used.
+- The phone's template engine does not convert the symbols until the app's part of the data pack is built; a template that captures one does not match there, and the structural extractor reads the message.
 
 **date.** Parse `raw` with the field's `format` (section 7.2). Output: string `YYYY-MM-DD`.
 
@@ -483,7 +488,7 @@ Each rehydrated match must also give back the sample values: a field captured wh
 2. that placeholder must fit the field: `amount` only `{AMT}`; `available_balance`, `available_limit` and `total_outstanding` only `{BAL}`; other amount and integer fields `{AMT}`, `{BAL}` or `{NUM}`; last4 `{CARD4}`; account_suffix `{ACCT}`; ref `{REF}`; vpa `{VPA}`; date `{DATE:…}`; time `{TIME:…}`;
 3. the field's value must equal the conversion (7.1, with the field's format) of that sample value on its own.
 
-Text and currency fields are not checked against placeholders; a text field may capture wording the scrubber left in place.
+Text and currency fields are not checked against placeholders, but `currency` must fit the mark beside `amount` (7.1, currency); a text field may capture wording the scrubber left in place.
 
 ## 10. Template lifetime on the phone
 
@@ -506,7 +511,7 @@ The phone keeps, for each template `id`, local state the server never sees:
 
 ## 11. Versioning and delta sync
 
-> **Target (D105):** the delta feed goes. All active templates and the ids of withdrawn ones are the `templates` part of the data pack; how a phone applies them is in [data-pack.md](data-pack.md) section 8. The record's `version`, its immutable properties and the direct answer of D55 stay.
+> **The server's delta feed is gone (D105);** the points below on the feed are what the app still does until it reads packs. All active templates and the ids of withdrawn ones are the `templates` part of the data pack; how a phone applies them is in [data-pack.md](data-pack.md) section 8. The record's `version`, its immutable properties and the direct answer of D55 stay.
 
 - `version` is a server-assigned integer from one global, strictly increasing sequence shared by all template records. Each insert of a template, and each change to a mutable property (`senders`, `priority`, `status`, `description`), gives the record the next value. Immutable properties never change after insert.
 - The **template dataset version** is the largest `version` the server has published. It is separate from the card-rules snapshot version (D52).

@@ -7,7 +7,7 @@
 # Checks: first deploy, nothing-to-do, a broken release (rolled back, files restored, not
 # retried), an interrupted one, re-run and older commits, failures before the switch (nothing
 # changes; retried or not), backups and their limits, locks shared with the nightly run,
-# rollback by hand, image clean-up (the superseded Postgres image too), what init-secrets.sh refuses, and that bootstrap-vm.sh
+# rollback by hand, the data pack made after every switch, image clean-up (the superseded Postgres image too), what init-secrets.sh refuses, and that bootstrap-vm.sh
 # touches nothing but cardmaxxing-* units.
 # Removes everything and puts this machine's cardmaxxing-*:latest/:previous tags back.
 set -euo pipefail
@@ -77,11 +77,17 @@ sed -e 's#^IMAGE_REPO=.*#IMAGE_REPO=Smoke/Repo#' -e "s#^NPM_NETWORK=.*#NPM_NETWO
 
 # publish COMMIT RUN [API_DOCKERFILE CONTEXT]: what cd.yml does, bundle last.
 # SKIP=scraper leaves that image unpublished; DB_IMAGE=x puts it in the Compose file;
-# EMPTY_BUNDLE=1 publishes a deploy image without the files.
+# EMPTY_BUNDLE=1 publishes a deploy image without the files; NO_PACK=1 a scraper that has lost
+# its data pack files; MERCHANTS=1 one whose merchant_rules.json is another.
 publish() {
   local sha="sha-${1:0:7}" i
   docker build -q -f "${3:-deploy/api.Dockerfile}" --build-arg "VCS_REF=$1" -t "$R-api:$sha" "${4:-.}" >/dev/null
-  docker build -q -f deploy/scraper.Dockerfile --build-arg "VCS_REF=$1" -t "$R-scraper:$sha" . >/dev/null
+  {
+    cat deploy/scraper.Dockerfile
+    if [ -n "${NO_PACK:-}" ]; then echo 'ENV PACK_DIR=/nonexistent'; fi
+    if [ -n "${MERCHANTS:-}" ]; then printf 'USER 0\nRUN echo >>/app/data/pack/merchant_rules.json\nUSER 10001:10001\n'; fi
+  } >"$WORK/scraper.Dockerfile"
+  docker build -q -f "$WORK/scraper.Dockerfile" --build-arg "VCS_REF=$1" -t "$R-scraper:$sha" . >/dev/null
   rm -rf "${WORK:?}/src"
   mkdir -p "$WORK/src/deploy/secrets"
   cp compose.yaml Makefile "$WORK/src/"
@@ -102,6 +108,10 @@ pull() { on_vm deploy/scripts/deploy.sh pull "$1"; }
 status() { sed -n "s/^$1=//p" "$VM/deploy/state/deploy.status"; }
 api_id() { on_vm docker compose ps -q api; }
 running() { docker inspect -f '{{.State.Health.Status}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$(api_id)"; }
+sql() { on_vm docker compose exec -T db psql -U app -d catalog -v ON_ERROR_STOP=1 -tAq "$@"; }
+packs() { sql -c 'SELECT count(*) FROM packs' </dev/null; }
+part() { sql -c "SELECT sha256 FROM pack_contents WHERE name = '$1' ORDER BY version DESC LIMIT 1" </dev/null; }
+pack_result() { status pack | cut -d' ' -f1; }
 silent() { # silent WHAT: auto exits 0 and prints nothing
   if auto >"$WORK/silent.log" 2>&1 && [ ! -s "$WORK/silent.log" ]; then pass "$1"; else fail "$1:"; cat "$WORK/silent.log"; fi
 }
@@ -141,11 +151,21 @@ check "status file: ok, CD run 5" [ "$(status result) $(status auto_run)" = "ok 
 check "Compose files came from the deploy image" grep -q "release $A" "$VM/compose.yaml"
 check "the deploy image carried no .env or secrets" [ ! -e "$VM/deploy/secrets/x" ]
 check "deploy/.env untouched" grep -q '^IMAGE_REPO=Smoke/Repo' "$VM/deploy/.env"
+check "scraper pack ran, with no snapshot to pack yet" [ "$(pack_result) $(packs)" = "ok 0" ]
 
 step "nothing new"
 before="$(api_id)"
 silent "second auto: exit 0, silent"
 check "api container not replaced" [ "$(api_id)" = "$before" ]
+# As on a VM whose deploy.sh is from before the data pack: a catalog, and no pack recorded.
+python3 -c 'import sys
+c = open("data/pack/catalog.json", "rb").read()
+print("INSERT INTO catalog_snapshots (version, schema_version, content, size_bytes, sha256) SELECT 1, 1, c, length(c), encode(sha256(c), $$hex$$) FROM (SELECT decode($$" + c.hex() + "$$, $$hex$$) AS c) x;")' | sql
+sed -i.bak '/^pack=/d' "$VM/deploy/state/deploy.status"
+succeeds "auto with nothing to deploy, and no pack recorded for this version" auto
+check "it made the first data pack" [ "$(pack_result) $(packs)" = "ok 1" ]
+check "without replacing the api container" [ "$(api_id)" = "$before" ]
+silent "and it is silent again"
 
 step "a release whose api never starts"
 printf 'FROM cardmaxxing-api:latest\nARG VCS_REF\nLABEL org.opencontainers.image.revision=$VCS_REF\nENV MIGRATIONS_DIR=/nonexistent\nENTRYPOINT ["/app/server","no-such-command"]\n' >"$WORK/broken.Dockerfile"
@@ -154,6 +174,7 @@ if auto >"$WORK/3.log" 2>&1; then fail "broken release reported success"; else p
 check "rolled back: api healthy on commit A ($(running))" [ "$(running)" = "healthy $A" ]
 check "Compose files rolled back too" [ "$(grep -c "release $B" "$VM/compose.yaml")" = 0 ]
 check "status file: failed" [ "$(status result)" = failed ]
+check "scraper pack ran after the rollback, and changed nothing" [ "$(pack_result) $(packs) $(grep -c 'making the data pack' "$WORK/3.log")" = "ok 1 1" ]
 silent "the broken commit is not retried"
 check "the broken images are gone" [ "$(docker image ls --format '{{.Repository}}:{{.Tag}}' --filter "label=org.opencontainers.image.revision=$B")" = "$R-deploy:latest" ]
 
@@ -170,8 +191,10 @@ check "with commit A's Compose files" grep -q "release $A" "$VM/compose.yaml"
 
 step "a good release"
 touch "$VM/deploy/scripts/removed-since.sh"
-publish "$C" 9
+merchants="$(part merchant_rules)"
+MERCHANTS=1 publish "$C" 9
 succeeds "auto exited 0" auto
+check "its changed file is in a new data pack" [ "$(packs) $([ "$(part merchant_rules)" = "$merchants" ] && echo same)" = "2 " ]
 check "api healthy on commit C ($(running))" [ "$(running)" = "healthy $C" ]
 check "a script the release does not have is gone" [ ! -e "$VM/deploy/scripts/removed-since.sh" ]
 check "the database was dumped before the switch" [ -n "$(ls "$VM"/deploy/backups/predeploy-*.dump 2>/dev/null)" ]
@@ -186,6 +209,7 @@ check "still on commit C ($(running))" [ "$(running)" = "healthy $C" ]
 publish "$D" 10
 succeeds "pull of an older commit, with a newer one published and not yet seen" pull sha-aaaaaaa
 check "api healthy on commit A ($(running))" [ "$(running)" = "healthy $A" ]
+check "the older commit's file is in a newer pack" [ "$(packs) $(part merchant_rules)" = "3 $merchants" ]
 silent "auto leaves it in force"
 check "still on commit A ($(running))" [ "$(running)" = "healthy $A" ]
 
@@ -211,7 +235,7 @@ silent "not retried"
 check "no leftover container" [ -z "$(docker ps -aq --filter label=cardmaxxing.unpack)$(docker ps -a --format '{{.Image}}' | grep -- "$R-deploy" || true)" ]
 DB_IMAGE=postgres:99 publish "$J" 14
 refused "another Postgres major" 'Postgres major upgrade' auto
-publish "$K" 15
+NO_PACK=1 publish "$K" 15
 DEPLOY_MIN_FREE_MB=999999999 refused "too little disk space" 'MB free on the disk' pull sha-5555555
 echo x >"$WORK/not-a-directory"
 BACKUP_DIR="$WORK/not-a-directory/x" refused "a failing backup" 'not deployed (backup)' pull sha-5555555
@@ -235,10 +259,14 @@ hold 8 deploy
 auto >"$WORK/5.log" 2>&1 && check "the timer steps aside for a running deploy" grep -q 'another deploy is running' "$WORK/5.log"
 succeeds "make deploy waits for it, then deploys" on_vm make deploy
 check "api healthy on commit K ($(running))" [ "$(running)" = "healthy $K" ]
+check "a data pack that cannot be made is reported and fails nothing" grep -q 'scraper pack FAILED' "$WORK/ok.log"
+check "status file: ok, pack failed" [ "$(status result) $(pack_result)" = "ok failed" ]
+silent "it is not tried again every 5 minutes"
 hold 6 deploy nightly
 mv "$VM/deploy/secrets/snapshot_signing_key" "$WORK/key" # nightly.sh then only makes the backup
 if on_vm deploy/scripts/nightly.sh >"$WORK/6.log" 2>&1; then fail "nightly without a signing key succeeded"; fi
 if grep -q 'waiting for it to finish' "$WORK/6.log" && grep -q 'backup OK' "$WORK/6.log"; then pass "nightly waits for a deploy, then runs"; else fail "nightly during a deploy:"; cat "$WORK/6.log"; fi
+mv "$WORK/key" "$VM/deploy/secrets/snapshot_signing_key"
 
 step "rollback by hand"
 cp "$VM/deploy/state/files.previous.tgz" "$WORK/files.tgz"
@@ -248,6 +276,7 @@ refused "across a Postgres major" 'Postgres major upgrade' on_vm deploy/scripts/
 cp "$WORK/files.tgz" "$VM/deploy/state/files.previous.tgz"
 succeeds "rollback exited 0" on_vm deploy/scripts/deploy.sh rollback
 check "api healthy on commit G ($(running))" [ "$(running)" = "healthy $G" ]
+check "with its data pack" [ "$(pack_result)" = ok ]
 silent "auto leaves the rollback in place"
 check "no untagged image left behind" [ -z "$(stranded)" ]
 
@@ -260,6 +289,7 @@ check "over BACKUP_MAX_MB only the newest stays ($(dumps catalog)+$(dumps predep
 
 step "init-secrets.sh does not lock you out"
 init() { on_vm deploy/scripts/init-secrets.sh "$@" </dev/null; }
+mv "$VM/deploy/secrets/snapshot_signing_key" "$WORK/key"
 refused "a lost signing key while its public half is in use" 'snapshot_signing_key is missing but' init
 [ ! -e "$VM/deploy/secrets/snapshot_signing_key" ] || fail "a new signing key was made"
 mv "$WORK/key" "$VM/deploy/secrets/snapshot_signing_key"

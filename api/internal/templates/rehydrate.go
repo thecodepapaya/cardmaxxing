@@ -165,6 +165,56 @@ func placeholderFits(field, ph string) bool {
 	return true
 }
 
+// foreignCodes are the codes the phone's scrubber hides a number beside and its
+// parser reads a foreign amount by (ForeignCurrency.CODES; a test compares them).
+const foreignCodes = `usd|eur|gbp|aed|sgd|jpy|aud|cad|chf|cny|hkd|thb|myr|sar|qar|kwd|omr|bhd|jod|tnd|nzd|lkr|` +
+	`npr|bdt|btn|mvr|mur|idr|vnd|php|krw|twd|zar|sek|nok|dkk|pln|czk|huf|rub|ils|egp|kes|mxn|` +
+	`brl|isk|ars|clp|uah|kzt|uzs|azn|khr|mmk|pkr|ngn|ghs|tzs|ugx|etb|bnd|fjd|iqd|lyd`
+
+// The currency marks of rule T10 (template-format.md 7.1): rupees, those codes, and
+// the symbols with the letters printed before them (US$, S$). At most one space
+// stands between a mark and the amount.
+const currencyMark = `(?i:rs\.?|inr|₹|` + foreignCodes + `|[A-Za-z]*[$€£¥])`
+
+var (
+	markBeforeRe = regexp.MustCompile(`(?:^|[^A-Za-z])(` + currencyMark + `) ?$`)
+	markAfterRe  = regexp.MustCompile(`^ ?(` + currencyMark + `)(?:[^A-Za-z]|$)`)
+	figureEndRe  = regexp.MustCompile(`[0-9] ?$`)
+	rupeeRe      = regexp.MustCompile(`^(?i:rs\.?|inr|₹)$`)
+)
+
+// currencyProblem says why the amount at text[start:end] would be counted in the
+// wrong currency; "" when it would not. The amount's own mark is the one before
+// it, else the one after it: in "INR 2,104.55 USD 25.00" the USD belongs to the
+// second figure. currency is the captured span, nil or negative when there is
+// none, and value what it converted to.
+func currencyProblem(text string, start, end int, currency []int, value any) string {
+	before := markBeforeRe.FindStringSubmatchIndex(text[:start])
+	after := markAfterRe.FindStringSubmatchIndex(text[end:])
+	var s, e int
+	switch {
+	case before != nil && after != nil && figureEndRe.MatchString(text[:before[2]]):
+		return "it cannot be told which of the two marks beside the amount is its own"
+	case before != nil:
+		s, e = before[2], before[3]
+	case after != nil:
+		s, e = end+after[2], end+after[3]
+	default:
+		return ""
+	}
+	mark := text[s:e]
+	if rupeeRe.MatchString(mark) {
+		if value != nil && value != "INR" {
+			return fmt.Sprintf("the amount is in %q and currency gives %v", mark, value)
+		}
+		return ""
+	}
+	if len(currency) != 2 || currency[0] != s || currency[1] != e {
+		return fmt.Sprintf("%q stands beside the amount and is not captured as currency", mark)
+	}
+	return ""
+}
+
 func checkRehydration(t Template) error {
 	receivedAt := time.Date(2026, 12, 15, 12, 0, 0, 0, time.FixedZone("IST", 5*3600+1800))
 	fields, err := ParseFields(t.Fields)
@@ -236,6 +286,18 @@ func checkRehydration(t Template) error {
 			if !cok || !present || !has || !reflect.DeepEqual(want, got) {
 				return fail("T10", "sample set %s: field %q gave %s, want %s", name, field,
 					fmt.Sprint(got), fmt.Sprint(want))
+			}
+			if field == "amount" {
+				var currency []int
+				if c, ok := fields["currency"]; ok {
+					ci := re.SubexpIndex(c.Group)
+					currency = idx[2*ci : 2*ci+2]
+				}
+				// The phone reads a foreign amount's currency from the message itself
+				// (phone-data-model.md 8.8); a template must not say otherwise.
+				if why := currencyProblem(out.CanonicalText, gs, ge, currency, out.Result.Fields["currency"]); why != "" {
+					return fail("T10", "sample set %s: %s", name, why)
+				}
 			}
 		}
 	}

@@ -1,4 +1,4 @@
-"""0006_discovery, 0007_unverified_senders, 0008_sitemaps and
+"""0006_discovery, 0007_unverified_senders, 0008_sitemaps, 0009_pack and
 0010_stepped_fetch (server-interfaces.md section 6).
 
 Two kinds of test: the migrations applied to a database that already holds the
@@ -10,6 +10,8 @@ names are invented.
 from __future__ import annotations
 
 import hashlib
+import io
+import json
 import uuid
 from collections.abc import Iterator
 from dataclasses import fields
@@ -20,6 +22,7 @@ import pytest
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
+from scraper.core import cli
 from scraper.core.db import REQUIRED_MIGRATIONS, Jsonb, require_schema, select_rows
 from scraper.core.llm import LLMUsage
 from scraper.core.models import (
@@ -32,11 +35,12 @@ from scraper.core.models import (
     SourceRow,
     summarise_result,
 )
+from scraper.pack import check_parts, verify
 from tests.conftest import MIGRATIONS_DIR, REPO_ROOT
 
 SEEDS_DIR = REPO_ROOT / "db" / "seeds"
 NEW_MIGRATIONS = (
-    "0006_discovery", "0007_unverified_senders", "0008_sitemaps", "0010_stepped_fetch",
+    "0006_discovery", "0007_unverified_senders", "0008_sitemaps", "0009_pack", "0010_stepped_fetch",
 )  # fmt: skip
 # Seed files of the release before these migrations; 0310 and later need them.
 FIRST_NEW_SEED = "0310"
@@ -188,6 +192,53 @@ def test_seeds_load_again_after_the_migrations(seeded_old_db):
     assert {t: _one(conn, f"SELECT count(*) FROM {t}") for t in tables} == before
 
 
+def test_first_pack_in_production(seeded_old_db, test_signing_key):
+    """Production when the data pack arrives: 0010 applied and 0009 not, every seed, and
+    snapshots signed one by one. 0009 and `scraper pack` make a pack that verifies."""
+    conn = seeded_old_db
+    late = "0009_pack"
+    conn.execute("CREATE TABLE schema_migrations (name text PRIMARY KEY)")
+    for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
+        if path.stem >= NEW_MIGRATIONS[0] and path.stem != late:
+            _apply(conn, path)
+        if path.stem != late:
+            conn.execute("INSERT INTO schema_migrations VALUES (%s)", (path.stem,))
+    for path in sorted(SEEDS_DIR.glob("*.sql")):
+        if path.stem >= FIRST_NEW_SEED:
+            _apply(conn, path)
+    catalog = json.loads((REPO_ROOT / "data" / "pack" / "catalog.json").read_bytes())
+    content = json.dumps(catalog, indent=1).encode()  # stored before there was a canonical form
+    old = (
+        "INSERT INTO catalog_snapshots (version, schema_version, content, size_bytes, sha256,"
+        " signature, key_id) VALUES (%s, 1, %s, %s, %s, %s, 'prod-2027-01')"
+    )
+    sha = hashlib.sha256(content).hexdigest()
+    version = catalog["snapshot_version"]
+    conn.execute(old, (version, content, len(content), sha, "A" * 86 + "=="))
+
+    env = {
+        "DATABASE_URL": conn.info.dsn + f" password={conn.info.password}",
+        "SNAPSHOT_SIGNING_KEY": test_signing_key["private_seed_base64"],
+        "SNAPSHOT_KEY_ID": test_signing_key["key_id"],
+    }
+    assert cli.main(["pack"], env=env, out=io.StringIO()) == 1  # refused, nothing half done
+    _apply(conn, MIGRATIONS_DIR / f"{late}.sql")
+    conn.execute("INSERT INTO schema_migrations VALUES (%s)", (late,))
+    out = io.StringIO()
+    assert cli.main(["pack"], env=env, out=out) == 0
+
+    signed, made = conn.execute("SELECT signed, version FROM packs").fetchone()
+    assert json.loads(out.getvalue()) == {"new_version": made}
+    keys = {test_signing_key["key_id"]: test_signing_key["public_key_base64"]}
+    parts = {n: bytes(c) for n, c in conn.execute("SELECT name, content FROM pack_parts")}
+    check_parts(verify(bytes(signed), keys), parts)
+    assert json.loads(parts["catalog"]) == catalog
+    active = _one(conn, "SELECT count(*) FROM sms_templates WHERE status = 'active'")
+    assert len(json.loads(parts["templates"])["active"]) == active > 0
+    # A rolled-back release still writes its signed snapshots.
+    conn.execute(old, (version + 1, content, len(content), sha, "A" * 86 + "=="))
+
+
 # ---------------------------------------------------------------------------
 # New constraints (migrated test database, no seeds)
 # ---------------------------------------------------------------------------
@@ -219,7 +270,9 @@ CARD = (
 def test_required_migrations_are_there_up_to_the_newest(pg_conn):
     files = sorted(p.stem for p in MIGRATIONS_DIR.glob("*.sql"))
     assert set(REQUIRED_MIGRATIONS) <= set(files) and files[-1] in REQUIRED_MIGRATIONS
-    assert {"0010_stepped_fetch", "0011_reset_confirmed_cards"} <= set(REQUIRED_MIGRATIONS)
+    assert {"0009_pack", "0010_stepped_fetch", "0011_reset_confirmed_cards"} <= set(
+        REQUIRED_MIGRATIONS
+    )
     require_schema(pg_conn, *REQUIRED_MIGRATIONS)
 
 

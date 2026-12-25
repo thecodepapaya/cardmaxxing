@@ -17,9 +17,9 @@
 #   - nightly.sh (scraper run with the fake model, backup), its lock, its status file
 #   - the new path for any bank: robots.txt read but not enforced (FETCH_OBEY_ROBOTS
 #     defaults to false, decisions.md D100), discover proposes an invented
-#     bank's cards from its listing page, and none of it reaches the snapshot unreviewed
+#     bank's cards from its listing page, and none of it reaches the data pack unreviewed
 #   - restore.sh verify (restore into a scratch DB, row counts match)
-#   - the served snapshot verifies against the public key
+#   - the served data pack verifies against the public key, part by part
 # and removes the stack, its volumes and the network. Nothing calls a real model
 # or a real issuer: the seeded real-issuer sources are deactivated in this
 # throwaway database (tests/e2e/fixtures/e2e_seed.sql, e2e_discovery_seed.sql).
@@ -156,12 +156,8 @@ after="$(psql_q -c "SELECT count(*) FROM schema_migrations")"
 
 step "public API through the proxy (api.localhost)"
 [ "$(code api "$PROXY/healthz")" = 200 ] && pass "GET /healthz 200 ($(api "$PROXY/healthz"))" || fail "GET /healthz"
-c="$(code api "$PROXY/v1/catalog/latest")"
-[ "$c" = 404 ] && pass "GET /v1/catalog/latest 404 before any snapshot" || fail "/v1/catalog/latest before run -> $c"
-[ "$(code api "$PROXY/v1/catalog/changelog")" = 200 ] && pass "GET /v1/catalog/changelog 200" || fail "GET /v1/catalog/changelog"
-TPL="$(api "$PROXY/v1/templates")"
-ntpl="$(printf '%s' "$TPL" | python3 -c 'import json,sys;print(len(json.load(sys.stdin)["templates"]))' 2>/dev/null || echo -1)"
-[ "$ntpl" -gt 0 ] && pass "GET /v1/templates 200 with $ntpl templates" || fail "GET /v1/templates: $(printf '%s' "$TPL" | head -c 300)"
+H="$(api -D - -o /dev/null "$PROXY/v1/pack/manifest")"
+head -1 <<<"$H" | grep -q ' 404' && grep -qi '^cache-control: no-store' <<<"$H" && pass "GET /v1/pack/manifest 404, not cacheable, before any pack" || fail "/v1/pack/manifest before run: $H"
 H="$(api -D - -o /dev/null -X POST -H 'Content-Type: application/json' -d '{}' "$PROXY/v1/templates/generate")"
 printf '%s' "$H" | head -1 | grep -q ' 401' && pass "POST /v1/templates/generate without token 401" || fail "generate without token: $(printf '%s' "$H" | head -1)"
 printf '%s' "$H" | grep -qi '^cache-control: no-store' && pass "401 is Cache-Control: no-store" || fail "401 cache header missing"
@@ -245,7 +241,7 @@ SECRETS_DIR="$WORK/secrets-bee" ENV_FILE="$WORK/bee.env" deploy/scripts/init-sec
 SCRAPINGBEE_KEY_FILE="$(sed -n 's/^SCRAPINGBEE_KEY_FILE=//p' "$WORK/bee.env")"; export SCRAPINGBEE_KEY_FILE
 out="$(bee_key)"; unset SCRAPINGBEE_KEY_FILE
 [ "$out" = "key=bee-smoke-key" ] && ! grep -q bee-smoke-key "$WORK/bee.log" && pass "an installed ScrapingBee key reaches the scraper and is not printed" || fail "installed scrapingbee key: $out"
-n="$("${DC[@]}" --profile jobs run --rm --no-deps -T --entrypoint python scraper -c 'from scraper.extract.mcc import load_table; print(len(load_table().codes))' 2>/dev/null || true)"
+n="$("${DC[@]}" --profile jobs run --rm --no-deps -T --entrypoint python scraper -c 'from scraper.core.config import load_settings; from scraper.extract.mcc import load_table; print(len(load_table(load_settings(require_llm=False).pack_dir).codes))' 2>/dev/null || true)"
 [ "${n:-0}" -gt 100 ] && pass "the scraper image has the merchant code table ($n codes)" || fail "merchant code table in the scraper image: '$n'"
 m="$(docker inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$("${DC[@]}" ps -q api)")"
 case "$m" in *snapshot_signing_key*) fail "signing key mounted into the api ($m)";; *) pass "signing key not mounted into the api (mounts: $m)";; esac
@@ -296,28 +292,36 @@ grep -q 'GET /robots.txt' <<<"$docs_log" && pass "robots.txt was requested" || f
 grep -q 'GET /private/' <<<"$docs_log" && pass "the page under /private/ was requested" || fail "no request under /private/"
 c="$(code review -u "owner:$REVIEW_PW" "$PROXY/discovered")"; [ "$c" = 200 ] && pass "review page /discovered 200" || fail "/discovered -> $c"
 c="$(code review -u "owner:$REVIEW_PW" "$PROXY/senders")"; [ "$c" = 200 ] && pass "review page /senders 200" || fail "/senders -> $c"
-snap="$(api "$PROXY$(api "$PROXY/v1/catalog/latest" | python3 -c 'import json,sys;print(json.load(sys.stdin)["url"])' 2>/dev/null)" || true)"
-if ! grep -q '"products"' <<<"$snap"; then fail "no snapshot to look for discovered cards in"
-elif grep -q northwind <<<"$snap"; then fail "an unreviewed bank or card is in the snapshot"
-else pass "nothing discovered is in the snapshot before review"; fi
-[ "$(code api "$PROXY/v1/catalog/latest")" = 200 ] && pass "GET /v1/catalog/latest 200 after run" || fail "/v1/catalog/latest after run"
+part_sha() { api "$PROXY/v1/pack/manifest" | python3 -c 'import json,sys
+print(next(p["sha256"] for p in json.loads(json.load(sys.stdin)["manifest"])["parts"] if p["name"] == sys.argv[1]))' "$1" 2>/dev/null || true; }
+catalog="$(api "$PROXY/v1/pack/parts/$(part_sha catalog)")"
+if ! grep -q '"products"' <<<"$catalog"; then fail "no catalog part to look for discovered cards in"
+elif grep -q northwind <<<"$catalog"; then fail "an unreviewed bank or card is in the data pack"
+else pass "nothing discovered is in the data pack before review"; fi
+H="$(api -D - -o /dev/null "$PROXY/v1/pack/manifest")"
+head -1 <<<"$H" | grep -q ' 200' && grep -qi '^cache-control: no-cache' <<<"$H" && pass "GET /v1/pack/manifest 200, revalidated each time" || fail "/v1/pack/manifest after run: $H"
+H="$(api -D - -o /dev/null "$PROXY/v1/pack/parts/$(part_sha sender_headers)")"
+head -1 <<<"$H" | grep -q ' 200' && grep -qi '^cache-control: public, max-age=31536000, immutable' <<<"$H" && pass "GET /v1/pack/parts/{sha256} 200, cacheable for good" || fail "a part after run: $H"
 st="$(review -u "owner:$REVIEW_PW" "$PROXY/status" | python3 -c 'import json,sys;print(json.load(sys.stdin)["status"])' 2>/dev/null || echo '?')"
 [ "$st" = ok ] && pass "/status reports ok after the run" || fail "/status after run: $st"
 if "${DC[@]}" --profile jobs run --rm --no-deps -T --entrypoint python -e SNAPSHOT_PUBLIC_KEY="$PUBKEY" scraper - <<'PY'
-import base64, hashlib, os, httpx
+import base64, hashlib, json, os, httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-latest = httpx.get("http://api:8080/v1/catalog/latest").json()
-body = httpx.get("http://api:8080" + latest["url"]).content
-env = httpx.get("http://api:8080" + latest["url"] + "/signature").json()
-assert env["format"] == 1 and env["algorithm"] == "ed25519-sha256", env
-assert len(body) == env["size_bytes"], "size"
-digest = hashlib.sha256(body).digest()
-assert digest.hex() == env["sha256"], "sha256"
+signed = httpx.get("http://api:8080/v1/pack/manifest").json()
+assert signed["format"] == 1 and signed["algorithm"] == "ed25519-sha256", signed
 Ed25519PublicKey.from_public_bytes(base64.b64decode(os.environ["SNAPSHOT_PUBLIC_KEY"])).verify(
-    base64.b64decode(env["signature"]), digest)
-print(f"snapshot v{env['snapshot_version']} ({env['size_bytes']} bytes) signature verified, key {env['key_id']}")
+    base64.b64decode(signed["signature"]), hashlib.sha256(signed["manifest"].encode()).digest())
+manifest = json.loads(signed["manifest"])
+for part in manifest["parts"]:
+    body = httpx.get("http://api:8080/v1/pack/parts/" + part["sha256"]).content
+    assert (len(body), hashlib.sha256(body).hexdigest()) == (part["size"], part["sha256"]), part
+assert len(manifest["parts"]) == 7, manifest
+print(f"pack {manifest['version']} signature verified, key {signed['key_id']}, {len(manifest['parts'])} parts match")
 PY
-then pass "served snapshot verifies against SNAPSHOT_PUBLIC_KEY"; else fail "snapshot signature check"; fi
+then pass "the served data pack verifies against SNAPSHOT_PUBLIC_KEY"; else fail "data pack check"; fi
+# As deploy.sh and `make pack` run it: no run record, and nothing stored when nothing changed.
+out="$("${DC[@]}" --profile jobs run --rm -T scraper pack 2>/dev/null || true)"
+[ "$out" = '{"new_version": null}' ] && pass "scraper pack again: nothing changed, nothing stored" || fail "scraper pack again: $out"
 
 step "backup and restore"
 ndump="$(find "$BACKUP_DIR" -name 'catalog-*.dump' | wc -l | tr -d ' ')"
@@ -327,6 +331,12 @@ if deploy/scripts/restore.sh verify >"$WORK/restore.log" 2>&1; then
 else
   fail "restore.sh verify failed:"; tail -20 "$WORK/restore.log"
 fi
+
+step "a change reaches the next data pack"  # after the restore check, which compares the live tables with the dump
+psql_q -c "UPDATE sms_templates SET status = 'withdrawn' WHERE id = (SELECT min(id) FROM sms_templates WHERE status = 'active')" >/dev/null
+before="$(part_sha templates)"
+"${DC[@]}" --profile jobs run --rm -T scraper pack >"$WORK/pack.log" 2>&1 || cat "$WORK/pack.log"
+[ -n "$before" ] && [ "$(part_sha templates)" != "$before" ] && pass "a withdrawn template is in a new pack after scraper pack" || fail "templates part unchanged after a withdrawal"
 
 step "result"
 if [ "$FAILS" -eq 0 ]; then echo "smoke: all checks passed"; else echo "smoke: $FAILS check(s) failed"; exit 1; fi

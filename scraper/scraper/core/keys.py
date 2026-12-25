@@ -1,7 +1,7 @@
-"""Ed25519 key handling for snapshot signing (catalog-schema.md section 6).
+"""Ed25519 key handling for signing the data pack (data-pack.md section 3).
 
-Signing itself (sha256 of the snapshot bytes, then Ed25519) lives in
-scraper.publish; this module only loads and generates keys.
+Signing itself (sha256 of the manifest, then Ed25519) lives in
+scraper.pack; this module only loads and generates keys.
 """
 
 from __future__ import annotations
@@ -43,9 +43,9 @@ def public_key_b64(key: Ed25519PrivateKey) -> str:
 def load_signing_key(settings: Settings) -> tuple[Ed25519PrivateKey, str]:
     """Return (private key, key id). Raises ConfigError if either is missing."""
     if not settings.snapshot_signing_key:
-        raise ConfigError("SNAPSHOT_SIGNING_KEY is required for snapshot and rollback")
+        raise ConfigError("SNAPSHOT_SIGNING_KEY is required for pack and rollback")
     if not settings.snapshot_key_id:
-        raise ConfigError("SNAPSHOT_KEY_ID is required for snapshot and rollback")
+        raise ConfigError("SNAPSHOT_KEY_ID is required for pack and rollback")
     return private_key_from_seed_b64(settings.snapshot_signing_key), settings.snapshot_key_id
 
 

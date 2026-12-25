@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import importlib.util
 from collections.abc import Iterator
@@ -12,7 +11,6 @@ from typing import Any
 
 import psycopg
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from psycopg.types.json import Jsonb
 
 from scraper.core.models import Run
@@ -31,12 +29,6 @@ NIGHT = _world_mod.NIGHT
 @pytest.fixture
 def world(pg_conn: psycopg.Connection) -> Iterator[object]:
     yield World(pg_conn)
-
-
-@pytest.fixture
-def signing_key(test_signing_key: dict[str, str]) -> Ed25519PrivateKey:
-    seed = base64.b64decode(test_signing_key["private_seed_base64"])
-    return Ed25519PrivateKey.from_private_bytes(seed)
 
 
 # ---------------------------------------------------------------------------

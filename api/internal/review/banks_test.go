@@ -36,8 +36,8 @@ func TestBanksPageCounts(t *testing.T) {
 	  SELECT r.id, s.id, 'error', '403 <b>Forbidden</b>' FROM pipeline_runs r, sources s
 	  WHERE r.run_date = '2027-01-10' AND s.url = 'https://harbor.example/cards'`)
 	e.addLoungeRule()
-	e.exec(`INSERT INTO catalog_snapshots (version, schema_version, content, size_bytes, sha256, signature, key_id)
-	  SELECT 7, 1, c, length(c), encode(sha256(c), 'hex'), repeat('A', 86) || '==', 'test-key'
+	e.exec(`INSERT INTO catalog_snapshots (version, schema_version, content, size_bytes, sha256)
+	  SELECT 7, 1, c, length(c), encode(sha256(c), 'hex')
 	  FROM (SELECT convert_to('{"issuers":[{"id":"example-bank"},{"id":"tidewater"}],"products":[{"id":"example-gold","issuer_id":"example-bank"}]}', 'UTF8') c) x`)
 
 	page := e.get("/banks")
@@ -220,8 +220,8 @@ func TestBanksFiguresAgreeWithTheOtherPages(t *testing.T) {
 	e.exec(`INSERT INTO senders (id, issuer_id, display_name, status) VALUES
 	  ('NWACTA', 'northwind', 'Northwind', 'active'), ('NWACTB', 'northwind', 'Northwind', 'active'),
 	  ('NWGONE', 'northwind', 'Northwind', 'retired'), ('NWNEWA', NULL, 'NWNEWA', 'unverified'), ('NWNEWB', NULL, 'NWNEWB', 'unverified')`)
-	e.exec(`INSERT INTO catalog_snapshots (version, schema_version, content, size_bytes, sha256, signature, key_id)
-	  SELECT v, 1, c, length(c), encode(sha256(c), 'hex'), repeat('A', 86) || '==', 'test-key'
+	e.exec(`INSERT INTO catalog_snapshots (version, schema_version, content, size_bytes, sha256)
+	  SELECT v, 1, c, length(c), encode(sha256(c), 'hex')
 	  FROM (VALUES (3, '{"issuers":[],"products":[]}'), (4, '{"issuers":[{"id":"northwind"},{"id":"tidewater"}],"products":[{"id":"nw-classic","issuer_id":"northwind"}]}')) x(v, j),
 	       LATERAL (SELECT convert_to(j, 'UTF8') c) y`)
 

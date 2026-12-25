@@ -266,7 +266,6 @@ type snapshotRow struct {
 	Schema     int
 	Size       int
 	SHA        string
-	KeyID      string
 	RunID      *int64
 	RollbackOf *int64
 	CreatedAt  time.Time
@@ -275,7 +274,7 @@ type snapshotRow struct {
 
 func (s *server) snapshots(r *http.Request) (string, any, error) {
 	rows, err := s.db.Query(r.Context(), `
-SELECT version, schema_version, size_bytes, sha256, key_id, run_id, rollback_of, created_at, jsonb_array_length(changelog)
+SELECT version, schema_version, size_bytes, sha256, run_id, rollback_of, created_at, jsonb_array_length(changelog)
 FROM catalog_snapshots ORDER BY version DESC LIMIT 100`)
 	if err != nil {
 		return "", nil, err
@@ -284,7 +283,7 @@ FROM catalog_snapshots ORDER BY version DESC LIMIT 100`)
 	var out []snapshotRow
 	for rows.Next() {
 		var x snapshotRow
-		if err := rows.Scan(&x.Version, &x.Schema, &x.Size, &x.SHA, &x.KeyID, &x.RunID, &x.RollbackOf, &x.CreatedAt, &x.Changes); err != nil {
+		if err := rows.Scan(&x.Version, &x.Schema, &x.Size, &x.SHA, &x.RunID, &x.RollbackOf, &x.CreatedAt, &x.Changes); err != nil {
 			return "", nil, err
 		}
 		out = append(out, x)

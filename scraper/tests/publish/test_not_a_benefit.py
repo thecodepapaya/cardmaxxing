@@ -15,7 +15,6 @@ pytestmark = pytest.mark.db
 
 NIGHT = date(2026, 12, 24)
 NOW = datetime(2026, 12, 23, 21, 30, tzinfo=UTC)
-KEY_ID = "test-2026-01"
 CARD = "zzb-orbit-credit"
 
 
@@ -60,11 +59,11 @@ def add(world, run, slug, value, **kw):
     )
 
 
-def build(world, signing_key, day):
+def build(world, day):
     run, now = world.run(NIGHT + timedelta(days=day)), NOW + timedelta(days=day)
     reconcile(world.conn, run)
     publish(world.conn, run, now=now)
-    return build_snapshot(world.conn, run, signing_key=signing_key, now=now, key_id=KEY_ID)
+    return build_snapshot(world.conn, run, now=now)
 
 
 def latest(world):
@@ -73,20 +72,20 @@ def latest(world):
 
 
 @pytest.fixture
-def old_snapshot(world, signing_key, monkeypatch):
+def old_snapshot(world, monkeypatch):
     """Version 1 as an earlier scraper built it, with the empty rules in it."""
     run = world.run(NIGHT)
     ids = {slug: add(world, run, slug, v, status="published") for slug, v in NOTHING.items()}
     world.conn.commit()
     with monkeypatch.context() as m:
         m.setattr(snapshot, "not_a_benefit", lambda rule: None)
-        assert build(world, signing_key, 0).version == 1
+        assert build(world, 0).version == 1
     assert len(latest(world)["benefit_rules"]) == len(NOTHING)
     return ids
 
 
-def test_the_next_build_drops_them_with_nothing_else_new(world, signing_key, old_snapshot):
-    result = build(world, signing_key, 1)
+def test_the_next_build_drops_them_with_nothing_else_new(world, old_snapshot):
+    result = build(world, 1)
     assert result.version == 2
     assert summarise_result(result)["not_benefits"] == len(NOTHING)
     doc = latest(world)
@@ -104,34 +103,31 @@ def test_the_next_build_drops_them_with_nothing_else_new(world, signing_key, old
     assert rent["citation"]["quote"]
 
     # Once is enough.
-    assert build(world, signing_key, 2) is None
+    assert build(world, 2) is None
 
 
-def test_a_rollback_still_holds(world, signing_key, old_snapshot):
-    build(world, signing_key, 1)
+def test_a_rollback_still_holds(world, old_snapshot):
+    build(world, 1)
     rollback_snapshot(
-        world.conn, to_version=1, reason="test", signing_key=signing_key,
-        now=NOW + timedelta(days=1), key_id=KEY_ID,
+        world.conn, to_version=1, reason="test", now=NOW + timedelta(days=1),
     )  # fmt: skip
-    assert build(world, signing_key, 2) is None
+    assert build(world, 2) is None
 
 
-def test_a_real_benefit_is_not_held_as_the_duplicate_of_an_empty_one(
-    world, signing_key, old_snapshot
-):
+def test_a_real_benefit_is_not_held_as_the_duplicate_of_an_empty_one(world, old_snapshot):
     run = world.run(NIGHT + timedelta(days=1))
     add(world, run, "quarterly-spends-milestone", VOUCHER, doc=world.add_document("another one"))
     world.conn.commit()
-    build(world, signing_key, 1)
+    build(world, 1)
     assert [r["series"] for r in latest(world)["benefit_rules"]] == [
         f"{CARD}.quarterly-spends-milestone"
     ]
 
 
-def test_the_owner_cannot_approve_one_into_a_snapshot(world, signing_key):
+def test_the_owner_cannot_approve_one_into_a_snapshot(world):
     run = world.run(NIGHT)
     add(world, run, "no-rewards-rent", no_points("rent"), review_decision="approved")
     add(world, run, "milestone", VOUCHER)
     world.conn.commit()
-    build(world, signing_key, 0)
+    build(world, 0)
     assert [r["series"] for r in latest(world)["benefit_rules"]] == [f"{CARD}.milestone"]

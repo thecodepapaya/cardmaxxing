@@ -22,13 +22,11 @@ def _reset(known) -> None:
     known.conn.commit()
 
 
-def _snapshot(known, signing_key, n: int) -> dict | None:
+def _snapshot(known, n: int) -> dict | None:
     run = known.next_run(NIGHTS[n])
     reconcile(known.conn, run)
     publish(known.conn, run, now=known_time(n))
-    result = build_snapshot(
-        known.conn, run, signing_key=signing_key, now=known_time(n), key_id="test-2026-01"
-    )
+    result = build_snapshot(known.conn, run, now=known_time(n))
     if result is None:
         return None
     row = known.one("SELECT content FROM catalog_snapshots WHERE version = %s", (result.version,))
@@ -51,7 +49,7 @@ def _cards(known) -> dict[str, str]:
     return {r["id"]: r["lifecycle"] for r in known.rows("SELECT id, lifecycle FROM card_products")}
 
 
-def test_reset_takes_discovered_cards_out_and_confirming_brings_them_back(known, signing_key):
+def test_reset_takes_discovered_cards_out_and_confirming_brings_them_back(known):
     # A card typed into the seed that has an identity fact, from a rename.
     known.conn.execute(
         "INSERT INTO card_products (id, issuer_id, name, short_name, card_kind, network)"
@@ -70,7 +68,7 @@ def test_reset_takes_discovered_cards_out_and_confirming_brings_them_back(known,
         dict(rule["value"], product_id="nwb-zenith-credit"), "5% cashback on dining with Zenith",
     )  # fmt: skip
     known.night_one()
-    first = _snapshot(known, signing_key, 0)
+    first = _snapshot(known, 0)
     assert _products(first) == sorted(["nwb-aurora-credit", TYPED, *FOUND])
     # Confirmed, not published yet.
     known.decide("nwb-ember-credit")
@@ -106,7 +104,7 @@ def test_reset_takes_discovered_cards_out_and_confirming_brings_them_back(known,
         known.rows("SELECT 1 FROM change_ledger WHERE change_kind = 'owner_cleared'")
     ) == len(ledger)
 
-    second = _snapshot(known, signing_key, 1)
+    second = _snapshot(known, 1)
     assert _products(second) == sorted(["nwb-aurora-credit", TYPED])
     assert not [r for r in second["benefit_rules"] if r["product_id"] in FOUND]
     # A bank keeps its place, and its senders, without a card.
@@ -116,10 +114,10 @@ def test_reset_takes_discovered_cards_out_and_confirming_brings_them_back(known,
     assert gone["nwb-zenith-credit"]["reason"] == "review_approved"
 
     # They wait for the owner, are not published by themselves, and come back whole.
-    assert _snapshot(known, signing_key, 2) is None
+    assert _snapshot(known, 2) is None
     for card in FOUND:
         known.decide(card)
-    third = _snapshot(known, signing_key, 3)
+    third = _snapshot(known, 3)
     assert _products(third) == _products(first)
     assert [r["product_id"] for r in third["benefit_rules"]] == [
         r["product_id"] for r in first["benefit_rules"]

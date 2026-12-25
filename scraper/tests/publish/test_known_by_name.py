@@ -1,4 +1,4 @@
-"""Banks and cards known by name only, from staged identity facts to a signed snapshot
+"""Banks and cards known by name only, from staged identity facts to a snapshot
 (P37; server-interfaces.md 4.4, catalog-schema.md 5).
 
 The catalog is ``KnownWorld`` (conftest): invented banks, with cards that must be in the
@@ -7,13 +7,12 @@ snapshot (one with rules, two known by name) and cards and senders that must not
 a rejected card, retired and unverified senders, a bank nobody confirmed).
 
 The built document is also the shared fixture
-``docs/specs/fixtures/catalog/known-product-snapshot.json`` (with its ``.sig.json``,
-signed with the test key). ``UPDATE_CATALOG_FIXTURES=1`` rewrites both.
+``docs/specs/fixtures/catalog/known-product-snapshot.json``;
+``UPDATE_CATALOG_FIXTURES=1`` rewrites it.
 """
 
 from __future__ import annotations
 
-import base64
 import json
 import os
 from datetime import UTC, date, datetime, timedelta
@@ -22,15 +21,12 @@ from pathlib import Path
 import pytest
 from psycopg.types.json import Jsonb
 
-from scraper.publish import build_snapshot, envelope, publish, verify_snapshot
-from scraper.publish.signing import public_key_from_b64, sign_snapshot
+from scraper.publish import build_snapshot, publish
 from scraper.publish.validate import crossref_problems, schema_problems, validate_snapshot
 from scraper.reconcile import reconcile
 
 FIXTURES = Path(__file__).resolve().parents[3] / "docs" / "specs" / "fixtures" / "catalog"
 SNAPSHOT = FIXTURES / "known-product-snapshot.json"
-ENVELOPE = FIXTURES / "known-product-snapshot.sig.json"
-KEY_ID = "test-2026-01"
 NOW1 = datetime(2026, 12, 22, 21, 30, tzinfo=UTC)
 NIGHT2 = date(2026, 12, 24)
 NOW2 = NOW1 + timedelta(days=1)
@@ -41,22 +37,17 @@ OUT_PRODUCTS = ["nwb-ember-credit", "nwb-quartz-credit", "nwb-relic-credit"]
 OUT_SENDERS = ["TDWOLD", "LKSHOR", "ZZTEST"]
 
 
-def first_snapshot(known, signing_key) -> dict:
+def first_snapshot(known) -> dict:
     run = known.night_one()
-    result = build_snapshot(known.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
+    result = build_snapshot(known.conn, run, now=NOW1)
     assert result is not None and result.version == 1
-    return stored(known, 1)[2]
+    return stored(known, 1)[1]
 
 
-def stored(known, version: int) -> tuple[bytes, dict, dict]:
+def stored(known, version: int) -> tuple[bytes, dict]:
     row = known.one("SELECT * FROM catalog_snapshots WHERE version = %s", (version,))
     content = bytes(row["content"])
-    env = {
-        "format": 1, "algorithm": row["algorithm"], "key_id": row["key_id"],
-        "snapshot_version": row["version"], "size_bytes": row["size_bytes"],
-        "sha256": row["sha256"], "signature": row["signature"],
-    }  # fmt: skip
-    return content, env, json.loads(content)
+    return content, json.loads(content)
 
 
 def assert_known_by_name_catalog(doc: dict) -> None:
@@ -121,12 +112,8 @@ def assert_known_by_name_catalog(doc: dict) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_fixture_is_signed_and_valid(test_signing_key) -> None:
+def test_fixture_is_valid() -> None:
     content = SNAPSHOT.read_bytes()
-    env = json.loads(ENVELOPE.read_text())
-    public = public_key_from_b64(test_signing_key["public_key_base64"])
-    assert verify_snapshot(content, env, public, KEY_ID)
-    assert env["snapshot_version"] == 1 and env["size_bytes"] == len(content)
     assert content.endswith(b"\n")
     assert_known_by_name_catalog(json.loads(content))
 
@@ -239,10 +226,8 @@ def test_a_rejected_card_is_never_listed_by_a_late_approval(known) -> None:
 
 
 @db
-def test_snapshot_holds_known_banks_and_cards_and_leaves_the_rest_out(known, signing_key) -> None:
-    doc = first_snapshot(known, signing_key)
-    content, env, _ = stored(known, 1)
-    assert verify_snapshot(content, env, signing_key.public_key(), KEY_ID)
+def test_snapshot_holds_known_banks_and_cards_and_leaves_the_rest_out(known) -> None:
+    doc = first_snapshot(known)
     assert_known_by_name_catalog(doc)
     # The tier 1 facts about the unreviewed card were published, and still are not in it.
     published = known.rows(
@@ -253,8 +238,8 @@ def test_snapshot_holds_known_banks_and_cards_and_leaves_the_rest_out(known, sig
 
 
 @db
-def test_changelog_for_identity_uses_existing_values(known, signing_key) -> None:
-    doc = first_snapshot(known, signing_key)
+def test_changelog_for_identity_uses_existing_values(known) -> None:
+    doc = first_snapshot(known)
     entries = {(e["entity"], e["id"]): e for e in doc["changelog"]}
     for key in (
         ("issuer", "tdw"),
@@ -271,8 +256,8 @@ def test_changelog_for_identity_uses_existing_values(known, signing_key) -> None
 
 
 @db
-def test_owner_review_of_a_card_is_an_update_entry_without_citation(known, signing_key) -> None:
-    first_snapshot(known, signing_key)
+def test_owner_review_of_a_card_is_an_update_entry_without_citation(known) -> None:
+    first_snapshot(known)
     # The review page renames a listed card: the old name moves to aliases, and an
     # owner_review ledger row records it (server-interfaces.md 3.5).
     c = known.conn
@@ -291,11 +276,9 @@ def test_owner_review_of_a_card_is_an_update_entry_without_citation(known, signi
         ),
     )
     c.commit()
-    result = build_snapshot(
-        c, known.next_run(NIGHT2), signing_key=signing_key, now=NOW2, key_id=KEY_ID
-    )
+    result = build_snapshot(c, known.next_run(NIGHT2), now=NOW2)
     assert result is not None and result.version == 2
-    doc = stored(known, 2)[2]
+    doc = stored(known, 2)[1]
     [entry] = doc["changelog"]
     assert (entry["op"], entry["entity"], entry["id"]) == ("update", "product", "nwb-zenith-credit")
     assert entry["reason"] == "review_approved" and "citation" not in entry
@@ -306,8 +289,8 @@ def test_owner_review_of_a_card_is_an_update_entry_without_citation(known, signi
 
 
 @db
-def test_a_night_with_only_candidates_builds_nothing(known, signing_key) -> None:
-    first_snapshot(known, signing_key)
+def test_a_night_with_only_candidates_builds_nothing(known) -> None:
+    first_snapshot(known)
     c = known.conn
     # Discover mints a card and stages its identity; the API records an unknown sender;
     # the owner retires nothing. None of it can be in a snapshot.
@@ -332,7 +315,7 @@ def test_a_night_with_only_candidates_builds_nothing(known, signing_key) -> None
     )  # fmt: skip
     assert reconcile(c, run).conflicts == 1
     assert publish(c, run, now=NOW2).published == 0
-    assert build_snapshot(c, run, signing_key=signing_key, now=NOW2, key_id=KEY_ID) is None
+    assert build_snapshot(c, run, now=NOW2) is None
     assert known.one("SELECT count(*) AS n FROM catalog_snapshots")["n"] == 1
 
     # An active sender for a bank in the snapshot does count.
@@ -341,9 +324,9 @@ def test_a_night_with_only_candidates_builds_nothing(known, signing_key) -> None
         " ('TDWNEW', 'tdw', 'Tidewater', 'service')"
     )
     c.commit()
-    result = build_snapshot(c, run, signing_key=signing_key, now=NOW2, key_id=KEY_ID)
+    result = build_snapshot(c, run, now=NOW2)
     assert result is not None and result.version == 2
-    [entry] = stored(known, 2)[2]["changelog"]
+    [entry] = stored(known, 2)[1]["changelog"]
     assert (entry["op"], entry["entity"], entry["id"], entry["reason"]) == (
         "add",
         "sender",
@@ -366,36 +349,32 @@ def decide_sender(c, sender: str, status: str, kind: str, old: str, *, ledger: b
 
 @db
 @pytest.mark.parametrize("ledger", [True, False], ids=["review-page", "seed-file"])
-def test_retiring_and_restoring_a_sender_reaches_the_phones(known, signing_key, ledger) -> None:
-    first_snapshot(known, signing_key)
+def test_retiring_and_restoring_a_sender_reaches_the_phones(known, ledger) -> None:
+    first_snapshot(known)
     c = known.conn
     decide_sender(c, "TDWTRB", "retired", "owner_rejected", "active", ledger=ledger)
-    result = build_snapshot(
-        c, known.next_run(NIGHT2), signing_key=signing_key, now=NOW2, key_id=KEY_ID
-    )
+    result = build_snapshot(c, known.next_run(NIGHT2), now=NOW2)
     assert result is not None and result.version == 2
-    doc = stored(known, 2)[2]
+    doc = stored(known, 2)[1]
     assert "TDWTRB" not in {s["key"] for s in doc["senders"]}
     [entry] = doc["changelog"]
     assert (entry["op"], entry["entity"], entry["id"]) == ("remove", "sender", "TDWTRB")
     assert entry["reason"] == ("review_approved" if ledger else "source_changed")
 
     decide_sender(c, "TDWTRB", "active", "owner_confirmed", "retired", ledger=ledger)
-    result = build_snapshot(
-        c, known.next_run(NIGHT2), signing_key=signing_key, now=NOW2, key_id=KEY_ID
-    )
+    result = build_snapshot(c, known.next_run(NIGHT2), now=NOW2)
     assert result is not None and result.version == 3
-    doc = stored(known, 3)[2]
+    doc = stored(known, 3)[1]
     [entry] = doc["changelog"]
     assert (entry["op"], entry["entity"], entry["id"]) == ("add", "sender", "TDWTRB")
 
 
 @db
-def test_owner_review_rows_on_cards_that_are_not_listed_change_nothing(known, signing_key) -> None:
+def test_owner_review_rows_on_cards_that_are_not_listed_change_nothing(known) -> None:
     """The review page writes owner_review ledger rows for candidates too (edit, fold into
     another card with same_as, discontinue). They start a build; the build finds nothing a
     phone could see, stores no version, and stamps the rows so they do not ask again."""
-    first_snapshot(known, signing_key)
+    first_snapshot(known)
     c = known.conn
     c.execute(
         "UPDATE card_products SET lifecycle = 'rejected', status = 'discontinued'"
@@ -419,14 +398,14 @@ def test_owner_review_rows_on_cards_that_are_not_listed_change_nothing(known, si
     )
     c.commit()
     run = known.next_run(NIGHT2)
-    assert build_snapshot(c, run, signing_key=signing_key, now=NOW2, key_id=KEY_ID) is None
+    assert build_snapshot(c, run, now=NOW2) is None
     assert known.one("SELECT count(*) AS n FROM catalog_snapshots")["n"] == 1
     assert not known.rows("SELECT 1 FROM change_ledger WHERE snapshot_version IS NULL")
-    assert_known_by_name_catalog(stored(known, 1)[2])
+    assert_known_by_name_catalog(stored(known, 1)[1])
 
 
 @db
-def test_many_banks_cards_and_senders_build_a_snapshot_the_app_reads(known, signing_key) -> None:
+def test_many_banks_cards_and_senders_build_a_snapshot_the_app_reads(known) -> None:
     """Any bank, any card: 120 more banks found by discovery, each with senders, two
     confirmed cards and one nobody looked at."""
     c = known.conn
@@ -467,7 +446,7 @@ def test_many_banks_cards_and_senders_build_a_snapshot_the_app_reads(known, sign
         "UPDATE conflicts SET status = 'resolved', resolution = 'accept_new', resolved_at = now()"
     )
     c.commit()
-    doc = first_snapshot(known, signing_key)
+    doc = first_snapshot(known)
 
     assert len(doc["issuers"]) == 3 + 120
     assert len(doc["products"]) == 3 + 240
@@ -476,21 +455,13 @@ def test_many_banks_cards_and_senders_build_a_snapshot_the_app_reads(known, sign
     assert not [p for p in doc["products"] if "unseen" in p["id"]]
     assert {p["network"] for p in doc["products"]} == set(networks)
     assert schema_problems(doc) == [] and crossref_problems(doc) == []
-    content, env, _ = stored(known, 1)
-    assert verify_snapshot(content, env, signing_key.public_key(), KEY_ID)
 
 
 @db
-def test_fixture_is_what_the_builder_writes(known, signing_key) -> None:
-    """Byte-stable: the same catalog always serialises and signs to the committed files."""
-    first_snapshot(known, signing_key)
-    content, env, _ = stored(known, 1)
-    signed = sign_snapshot(content, signing_key)
-    assert env == envelope(version=1, key_id=KEY_ID, signed=signed)
-    assert len(base64.b64decode(env["signature"])) == 64
-    env_text = json.dumps(env, indent=2) + "\n"
+def test_fixture_is_what_the_builder_writes(known) -> None:
+    """Byte-stable: the same catalog always serialises to the committed file."""
+    first_snapshot(known)
+    content, _ = stored(known, 1)
     if os.environ.get("UPDATE_CATALOG_FIXTURES") == "1":
         SNAPSHOT.write_bytes(content)
-        ENVELOPE.write_text(env_text)
     assert SNAPSHOT.read_bytes() == content
-    assert ENVELOPE.read_text() == env_text

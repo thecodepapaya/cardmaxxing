@@ -29,7 +29,7 @@ To run the backend on your own machine for the emulator, use the separate dev st
 | `deploy/docker-compose.yml` | The production stack |
 | `deploy/.env.example` → `deploy/.env` | Non-secret settings: hostnames, NPM network, key id, limits. It holds no secrets. |
 | `deploy/secrets/` | One file per secret: `postgres_password`, `app_token`, `openrouter_api_key`, `review_password`, `snapshot_signing_key`, created by `init-secrets.sh`; and, optional and put there by you, `scrapingbee_api_key`. Gitignored. |
-| `deploy/api.Dockerfile`, `deploy/scraper.Dockerfile` | Images. The build context is the repo root, filtered by the root `.dockerignore` allowlist. The scraper's holds `data/pack` too (`PACK_DIR`): extract needs the merchant code table in it. |
+| `deploy/api.Dockerfile`, `deploy/scraper.Dockerfile` | Images. The build context is the repo root, filtered by the root `.dockerignore` allowlist. The scraper's holds `data/pack` too (`PACK_DIR`): the `pack` stage reads it all, extract its merchant code table. |
 | `deploy/bundle.Dockerfile` | The `deploy` image: `compose.yaml`, `Makefile` and `deploy/` of one commit, which `deploy.sh` unpacks on the VM. Its own allowlist is next to it. |
 | `deploy/scripts/` | `bootstrap-vm.sh`, `init-secrets.sh`, `deploy.sh` (switch images, roll back on failure), `nightly.sh`, `backup.sh`, `restore.sh`, `status.sh`, `gen-signing-key.sh`, `smoke.sh` and `smoke-deploy.sh` (local only) |
 | `deploy/systemd/` | `cardmaxxing-nightly` (scraper and backup) and `cardmaxxing-deploy` (new images every 5 minutes), each a `.service` and a `.timer` |
@@ -49,6 +49,7 @@ Run from the repo root (on the VM, from `/opt/cardmaxxing`).
 | `make logs` / `make ps` | Follows the api logs / lists the containers. |
 | `make nightly` | Runs what the timer runs: the scraper (locked, with a timeout), then a backup. |
 | `make scraper-once` | Runs the scraper once, with no lock and no backup. |
+| `make pack` | Makes the data pack phones download now, so a decision on the review page need not wait for the night. Stores nothing when nothing changed. Every deploy and nightly run does it too. |
 | `make backup` | Writes a dump to `deploy/backups/`, checks it and rotates old ones. |
 | `make restore-verify` | Restores the newest dump into a scratch database, compares row counts with the live database, then drops the scratch database. |
 | `make rollback` | Puts back the images and Compose files of the last healthy version before this one. |
@@ -75,7 +76,7 @@ The VM runs published images, so it needs no git checkout and builds nothing. It
 5. **Start:** `make deploy`. The API applies migrations and seeds on its first start. If the first deploy fails there is nothing to roll back to: fix the cause it prints, then `deploy/scripts/deploy.sh pull sha-<commit>`.
 6. **Timers:** `deploy/scripts/bootstrap-vm.sh` (uses sudo, safe to repeat). It checks Docker and the NPM network, installs the four `cardmaxxing-*` systemd units, and turns on the nightly timer (once the OpenRouter key is a real one) and, with `AUTO_DEPLOY=pull`, the deploy timer, which first checks 5 minutes later. With `--no-enable` it installs the units and leaves the timers as they are. It changes nothing else on the VM: no packages, swap or firewall.
 7. **Proxy:** add the [NPM proxy host](#nginx-proxy-manager) for the API, set up [TLS to the VM](#tls-to-the-vm), then check that `https://$API_HOST/healthz` says `ok`. Check the [Cloudflare](#cloudflare) settings.
-8. **First catalog:** `make nightly`, or wait for 03:00 IST. Then `make status` should say OK.
+8. **First catalog:** `make nightly`, or wait for 03:00 IST. It also makes the first data pack; until then phones get 404. Then `make status` should say OK.
 9. **App release,** only once [TLS to the VM](#tls-to-the-vm) is done: set the secrets and variables in [.github/AUTOMATION.md](../.github/AUTOMATION.md#secrets-and-variables) and push a `v*` tag.
 
 Then open the [review page](#review-page): confirm the seeded lounges on **Lounges**, the banks and cards the scraper found on **Cards**, and assign unverified senders on **Senders**. **Banks** shows every bank, whether its site answers and the cards found.
@@ -163,10 +164,10 @@ The chain is client → Cloudflare → NPM → api.
   - *Alternative:* make NPM rewrite the client address. Add `set_real_ip_from <each Cloudflare range>; real_ip_header CF-Connecting-IP;` to NPM, then set `CLIENT_IP_HEADER=` (empty) so the API uses the last `X-Forwarded-For` entry, which NPM then fills with the real client. The default set-up does **not** do this. It uses the header directly, which needs no NPM edits.
 - **Caching:**
   - The API's cache headers are correct for a CDN:
-    - `/v1/catalog/{version}` and its `/signature` are `public, max-age=31536000, immutable`; the snapshot also has an ETag.
-    - `/v1/catalog/latest`, `/changelog` and `/v1/templates` are `no-cache`.
+    - `/v1/pack/parts/{sha256}` is `public, max-age=31536000, immutable`, with an ETag; its errors are `no-store`.
+    - `/v1/pack/manifest` is `no-cache`, with an ETag, so a phone that has the newest pack gets a 304.
     - `POST /v1/templates/generate` (every status) is `no-store`, and so are `/healthz`, the review page and its 401/429 responses.
-  - Cloudflare does not cache JSON on extension-less paths by default. Leave it that way: **no Cache Rules for API paths or `/review`**. The only safe optional one is "Cache Everything" for `/v1/catalog/[0-9]+*`, which is immutable and needs no token.
+  - Cloudflare does not cache JSON on extension-less paths by default. Leave it that way: **no Cache Rules for API paths or `/review`**. The only safe optional one is "Eligible for cache", respecting the origin's headers, for URI paths that start with `/v1/pack/parts/`: a part is named by its hash, never changes and needs no token. Never for `/v1/pack/manifest`.
   - Nothing that depends on `X-App-Token` is cacheable.
 - **HTML pages** (`/review/`, `/privacy-policy.html`): turn off **Rocket Loader** and **Email Address Obfuscation** for `API_HOST` (a Configuration Rule). They add scripts, which these pages refuse to run. Auto Minify no longer exists.
 - **Bots and WAF:** the app cannot solve challenges.
@@ -235,8 +236,8 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
 
 - **Nightly:** `cardmaxxing-nightly.timer` runs `nightly.sh` at 21:30 UTC (03:00 IST). `Persistent=true` runs a missed night after a reboot.
   - Lock: `deploy/state/nightly.lock` uses `flock` on Linux. A second start exits 75 with a clear log line. A deploy holds the same lock: the nightly run waits for it, and a deploy waits for the nightly run.
-  - The scraper is stopped after `NIGHTLY_TIMEOUT` (default 5h; the systemd unit allows 6h30min in all). It is told that limit and shares it: fetch may use 45% of it and discover up to 60%, extract stops 30 minutes before the end, and reconcile, publish, lounges and snapshot always follow. The backup runs even if the scraper failed.
-  - Stages: fetch, discover (cards from banks' listing pages), extract, reconcile, publish, lounges, snapshot. Exit 3 is a partial night: discover or extract left listing pages or documents for the next run, or the database is full (below). The nightly result is then `partial`, the job still exits 0, and `last_success` does not move.
+  - The scraper is stopped after `NIGHTLY_TIMEOUT` (default 5h; the systemd unit allows 6h30min in all). It is told that limit and shares it: fetch may use 45% of it and discover up to 60%, extract stops 30 minutes before the end, and reconcile, publish, lounges, snapshot and pack always follow. The backup runs even if the scraper failed.
+  - Stages: fetch, discover (cards from banks' listing pages), extract, reconcile, publish, lounges, snapshot, pack. Exit 3 is a partial night: discover or extract left listing pages or documents for the next run, or the database is full (below). The nightly result is then `partial`, the job still exits 0, and `last_success` does not move.
   - Logs: `journalctl -u cardmaxxing-nightly`. The last result is in `deploy/state/nightly.status`.
   - Run it now: `sudo systemctl start cardmaxxing-nightly`. Timer state: `systemctl list-timers cardmaxxing-nightly.timer`.
 - **Nightly budgets** (`deploy/.env`, read by the scraper; defaults from docs/specs/server-interfaces.md section 2). Reaching one is not a failure: what is left is done on a later night.
@@ -308,12 +309,13 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
 - **Restore test:** `make restore-verify`. Run it after changes and now and then.
 - **Restore for real:** `deploy/scripts/restore.sh replace deploy/backups/<file>.dump --yes`. It stops the api, recreates the database, runs `pg_restore`, then starts the api and waits until it is healthy. A dump copied in from elsewhere restores the same way.
 - **Update:**
-  - Automatic after every push to `main` that changes what the VM runs: CD publishes the images and the `cardmaxxing-deploy` timer deploys them within about 5 minutes. If the new version is not healthy within 180 s, the last healthy one is put back. How it works: [.github/AUTOMATION.md](../.github/AUTOMATION.md#how-the-vm-gets-a-new-version).
+  - Automatic after every push to `main` that changes what the VM runs: CD publishes the images and the `cardmaxxing-deploy` timer deploys them within about 5 minutes. If the new version is not healthy within 180 s, the last healthy one is put back. After either, `scraper pack` makes the data pack that version calls for; if that fails, the log and `make status` say so and the deploy stands. How it works: [.github/AUTOMATION.md](../.github/AUTOMATION.md#how-the-vm-gets-a-new-version).
   - Now: `make deploy`. Pause: `sudo systemctl disable --now cardmaxxing-deploy.timer`, or `AUTO_DEPLOY=off` and run `bootstrap-vm.sh` again.
   - **When the units change** (`deploy/systemd/`), run `deploy/scripts/bootstrap-vm.sh` once more; a deploy unpacks them but does not install them.
 - **Roll back by hand:** `make rollback` (`:previous`), or `deploy/scripts/deploy.sh pull sha-<older>` for any older published commit. `pull` stays in force until a commit newer than any published so far; `make rollback` until one the VM has not tried yet.
   - A deploy removes the Postgres image the version before it used, unless some container on the VM uses it. Going back to that version pulls it again.
   - Migrations only move forward. Old images must tolerate a newer schema, so migrations are additive; CI refuses `DROP` and `RENAME` without a `-- destructive-ok: <why>` comment.
+  - **Back across migration `0009`** (a version without the data pack): that version starts and stays healthy, so nothing rolls back again, but it has no `/v1/pack/*` and no `scraper pack` (the log and `make status` report the failed pack; ignore it). Its `/v1/catalog/latest` answers 500 while the newest snapshot is one the pack version stored, which has no signature. Its own next new snapshot ends that; at once: `docker compose --profile jobs run --rm scraper rollback --to <any older version> --reason "signed again"`. The packs stay in the database, and going forward again needs nothing.
   - **Back across migrations `0006` and `0007`** (any version without them): that scraper reads whole rows and fails on the new columns, and after 3 nights it gives up on every waiting document. So turn the nightly job off first and leave it off until you are forward again: `sudo systemctl disable --now cardmaxxing-nightly.timer`. The old API runs on the new schema. After rolling forward, `sudo systemctl enable --now cardmaxxing-nightly.timer`. If a nightly did run in between, list the documents it gave up on and requeue their sources (`docker compose --profile jobs run --rm scraper requeue --source ID --source ID`):
 
     ```sql
@@ -352,9 +354,9 @@ Each secret is a file in `deploy/secrets/`. Services read their secrets at start
 | `review_password` | Replace the file, recreate `api` ([Review page login](#review-page-login)). |
 | `scrapingbee_api_key` | Make a new key in the ScrapingBee dashboard, replace the file, run `make secrets`. The next scraper run reads it. |
 | `openrouter_api_key` | Create the new key at OpenRouter. `make secrets` asks for it only when the file is missing, so: `rm deploy/secrets/openrouter_api_key && make secrets && docker compose up -d --force-recreate api`. Then revoke the old key. If the file was a placeholder, run `deploy/scripts/bootstrap-vm.sh` afterwards: it turns on the nightly timer once the key is a real one (`sk-or-...`). |
-| `app_token` | Built into the app (`ccAppToken`), and the API accepts one token. Build and install the app with the new token, then replace the file and recreate `api`. In between, only template generation from an old app fails (401); catalog and template sync need no token. |
+| `app_token` | Built into the app (`ccAppToken`), and the API accepts one token. Build and install the app with the new token, then replace the file and recreate `api`. In between, only template generation from an old app fails (401); the data pack needs no token. |
 | `postgres_password` | 1. `docker compose exec db psql -U app -d postgres -c '\password app'` (asks for the new password twice; it stays out of shell history). 2. Write the same value to the file. 3. Recreate `api`. `POSTGRES_PASSWORD_FILE` only matters on the first initialisation, so `make secrets` refuses to invent a password while the database volume exists. |
-| `snapshot_signing_key` | The app pins public keys by key id, and a build can carry two keys (D61). **Overlap procedure:** 1. `make keygen KEY_ID=prod-2027-07` (new id). 2. Release an app build with **both** keys: `-PccCatalogKeys='prod-2027-01=<old>,prod-2027-07=<new>'`. 3. Wait until your phones run it. 4. On the VM, put the new seed in `deploy/secrets/snapshot_signing_key`, and set `SNAPSHOT_KEY_ID` and `SNAPSHOT_PUBLIC_KEY` to the new pair in `deploy/.env`. 5. Recreate `api`. 6. Re-sign the current catalog at once (the API refuses to serve a snapshot signed with another key): `docker compose --profile jobs run --rm scraper rollback --to <latest version> --reason "re-sign with prod-2027-07"`. 7. A later app release can drop the old key. If the file is lost, `make secrets` refuses to make another key while `SNAPSHOT_PUBLIC_KEY` is set: installed apps would reject it. `init-secrets.sh --force` overrides, then do this procedure. |
+| `snapshot_signing_key` | The app pins public keys by key id, and a build can carry two keys (D61). **Always give a new key a new id:** the unchanged pack is made again only for another id, and phones find the key by it. **Overlap procedure:** 1. `make keygen KEY_ID=prod-2027-07`. 2. Release an app build with **both** keys: `-PccCatalogKeys='prod-2027-01=<old>,prod-2027-07=<new>'`. 3. Wait until your phones run it. 4. On the VM, put the new seed in `deploy/secrets/snapshot_signing_key`, and set `SNAPSHOT_KEY_ID` and `SNAPSHOT_PUBLIC_KEY` to the new pair in `deploy/.env`. 5. Recreate `api`. 6. `make pack` at once: it signs a new pack with the new key (until then the API answers 500, because it refuses to serve one signed with another key). 7. A later app release can drop the old key. If the file is lost, `make secrets` refuses to make another key while `SNAPSHOT_PUBLIC_KEY` is set: installed apps would reject it. `init-secrets.sh --force` overrides, then do this procedure. |
 
 ## Production checklist
 

@@ -44,20 +44,20 @@ def add_not_earned(world, run, categories, mcc=(), **kw):
     )
 
 
-def build(world, signing_key, day=0):
+def build(world, day=0):
     run, now = world.run(NIGHT + timedelta(days=day)), NOW + timedelta(days=day)
     reconcile(world.conn, run)
     publish(world.conn, run, now=now)
-    if build_snapshot(world.conn, run, signing_key=signing_key, now=now, key_id="t") is None:
+    if build_snapshot(world.conn, run, now=now) is None:
         return None
     [row] = world.rows("SELECT content FROM catalog_snapshots ORDER BY version DESC LIMIT 1")
     return json.loads(bytes(row["content"]))
 
 
 @db
-def test_codes_and_their_citation_reach_the_snapshot(world, signing_key):
+def test_codes_and_their_citation_reach_the_snapshot(world):
     add_rule(world, world.run(NIGHT), CODES)
-    [rule] = build(world, signing_key)["benefit_rules"]
+    [rule] = build(world)["benefit_rules"]
     assert rule["mcc_exclude"] == ["6513"]
     assert "mcc_include" not in rule and "mcc_quote" not in rule
     first, second = rule["citations"]
@@ -68,17 +68,17 @@ def test_codes_and_their_citation_reach_the_snapshot(world, signing_key):
 
 
 @db
-def test_a_rule_without_codes_is_as_before(world, signing_key):
+def test_a_rule_without_codes_is_as_before(world):
     add_rule(world, world.run(NIGHT), RATE)
-    [rule] = build(world, signing_key)["benefit_rules"]
+    [rule] = build(world)["benefit_rules"]
     assert not [k for k in rule if k.startswith("mcc")] and len(rule["citations"]) == 1
 
 
 @db
-def test_a_document_with_exclusions_only_gives_the_card_its_not_earned(world, signing_key):
+def test_a_document_with_exclusions_only_gives_the_card_its_not_earned(world):
     run = world.run(NIGHT)
     add_not_earned(world, run, ["rent"], ["6513", "7523"], quote="Rent 6513, parking 7523")
-    doc = build(world, signing_key)
+    doc = build(world)
     assert doc["benefit_rules"] == []
     [card] = doc["products"]
     stated = card["not_earned"]
@@ -88,7 +88,7 @@ def test_a_document_with_exclusions_only_gives_the_card_its_not_earned(world, si
 
     # A longer list is an update of the product, with the new document as its citation.
     add_not_earned(world, world.run(NIGHT + timedelta(days=1)), ["fuel", "rent"], ["6513"])
-    new = build(world, signing_key, 1)
+    new = build(world, 1)
     [entry] = [e for e in new["changelog"] if e["entity"] == "product"]
     assert entry["op"] == "update" and "not_earned" in [f["path"] for f in entry["fields"]]
     assert entry["citation"]
@@ -99,14 +99,14 @@ def test_a_document_with_exclusions_only_gives_the_card_its_not_earned(world, si
 
 
 @db
-def test_every_code_of_a_long_list_is_cited(world, signing_key):
+def test_every_code_of_a_long_list_is_cited(world):
     filler = "a kind of business the bank describes at some length " * 12
     codes = ["5541", "5542", "5960", "6300", "6513", "7523"]
     listed = " ".join(f"{c} {filler}" for c in codes)
     long = f"No reward points on: {listed}"
     add_not_earned(world, world.run(NIGHT), ["fuel"], codes, quote=long)
     add_rule(world, world.run(NIGHT), RATE | {"mcc_exclude": codes, "mcc_quote": {"quote": listed}})
-    doc = build(world, signing_key)
+    doc = build(world)
     for item in (doc["products"][0]["not_earned"], doc["benefit_rules"][0]):
         quotes = [c["quote"] for c in item["citations"]]
         assert not not_quoted(codes, *quotes)
@@ -146,13 +146,11 @@ def second_source(world):
         (["dining", "fuel", "rent"], ["5541-5542", "6513"], None),  # the range has 5541
     ],
 )
-def test_a_shorter_list_of_another_source_is_held(
-    world, signing_key, second_source, categories, codes, missing
-):
+def test_a_shorter_list_of_another_source_is_held(world, second_source, categories, codes, missing):
     old = add_not_earned(world, world.run(NIGHT), ["fuel", "rent"], ["5541", "6513"])
-    build(world, signing_key)
+    build(world)
     new = second_source(world.run(NIGHT + timedelta(days=1)), categories, codes)
-    build(world, signing_key, 1)
+    build(world, 1)
     if missing is None:
         assert world.row("extracted_facts", new)["status"] == "published"
         return
@@ -163,16 +161,16 @@ def test_a_shorter_list_of_another_source_is_held(
     assert (c["kind"], c["existing_fact_id"], c["status"]) == ("needs_review", old, "open")
     assert c["detail"].startswith(f"shorter_list: leaves out {missing}, which fact {old} ")
     # The next night asks nothing again.
-    build(world, signing_key, 2)
+    build(world, 2)
     assert [x["id"] for x in world.rows(query, (new,))] == [c["id"]]
 
 
 @db
-def test_the_same_source_read_again_replaces_its_list(world, signing_key):
+def test_the_same_source_read_again_replaces_its_list(world):
     old = add_not_earned(world, world.run(NIGHT), ["fuel", "rent"], ["5541", "6513"])
-    build(world, signing_key)
+    build(world)
     new = add_not_earned(world, world.run(NIGHT + timedelta(days=1)), ["fuel"], ["5541"])
-    [card] = build(world, signing_key, 1)["products"]
+    [card] = build(world, 1)["products"]
     assert card["not_earned"]["categories"] == ["fuel"]
     assert world.row("extracted_facts", old)["status"] == "superseded"
     assert world.row("extracted_facts", new)["status"] == "published"
@@ -180,24 +178,22 @@ def test_the_same_source_read_again_replaces_its_list(world, signing_key):
 
 @db
 @pytest.mark.parametrize("longer_first", [True, False])
-def test_two_sources_on_one_night_never_lose_a_code(
-    world, signing_key, second_source, longer_first
-):
+def test_two_sources_on_one_night_never_lose_a_code(world, second_source, longer_first):
     run = world.run(NIGHT)
     lists = [["6513", "7523"], ["6513"]]
     first, second = lists if longer_first else lists[::-1]
     add_not_earned(world, run, ["rent"], first)
     later = second_source(run, ["rent"], second)
-    [card] = build(world, signing_key)["products"]
+    [card] = build(world)["products"]
     assert card["not_earned"]["mcc"] == ["6513", "7523"]
     status = "conflict" if longer_first else "published"
     assert world.row("extracted_facts", later)["status"] == status
 
 
 @db
-def test_an_approved_fact_that_names_nothing_known_is_left_out(world, signing_key):
+def test_an_approved_fact_that_names_nothing_known_is_left_out(world):
     add_not_earned(world, world.run(NIGHT), [], review_decision="approved")
-    [card] = build(world, signing_key)["products"]
+    [card] = build(world)["products"]
     assert "not_earned" not in card
 
 

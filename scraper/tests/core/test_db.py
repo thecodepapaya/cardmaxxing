@@ -27,8 +27,8 @@ def test_connect_defaults(pg_conn):
 def test_require_schema(pg_conn):
     require_schema(pg_conn)
     assert pg_conn.info.transaction_status == TransactionStatus.IDLE
-    with pytest.raises(SchemaNotReady, match="9999_future"):
-        require_schema(pg_conn, "9999_future")
+    with pytest.raises(SchemaNotReady, match=r"migration 9999_future has not been applied$"):
+        require_schema(pg_conn, "0001_init", "9999_future")
 
 
 SEEDED_TABLES = (

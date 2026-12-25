@@ -8,14 +8,14 @@ Binding contracts between components. The design and its reasons live in [docs/n
 
 | Spec | Owns |
 |---|---|
-| [server-interfaces.md](server-interfaces.md) | Go package layout, `Register` and `Deps`, env vars, review page routes, Python stage signatures and which tables each reads and writes, the fact entity types and fields, how database rows become snapshot fields, who signs snapshots |
+| [server-interfaces.md](server-interfaces.md) | Go package layout, `Register` and `Deps`, env vars, review page routes, Python stage signatures and which tables each reads and writes, the fact entity types and fields, how database rows become snapshot fields, who signs the data pack |
 | [../../api/openapi.yaml](../../api/openapi.yaml) | Public HTTP API |
 | [../../db/migrations/0001_init.sql](../../db/migrations/0001_init.sql) | Postgres schema |
 | [catalog-schema.md](catalog-schema.md), [catalog.schema.json](catalog.schema.json) | Catalog snapshot document, signature envelope, changelog entries, benefits engine semantics and explanation strings |
 | [template-format.md](template-format.md), [template.schema.json](template.schema.json) | SMS template object, regex dialect, event types, sender normalisation, field conversion, scrubbing placeholders, template lifetime and delta-sync semantics, validator rules T01 to T11 |
 | [scrub-check.md](scrub-check.md), [scrub-check/scrub-check.json](scrub-check/scrub-check.json), [scrub-check.schema.json](scrub-check.schema.json) | The one "is this text really scrubbed?" rule set, loaded by both the phone's last check before upload and the server's check on `POST /v1/templates/generate` (D68) |
 | [phone-data-model.md](phone-data-model.md) | Kotlin core model types (mirrors of both JSON schemas), interfaces between phone modules, parse order, balance and billing-cycle rules, Room entities |
-| [data-pack.md](data-pack.md), [data-pack/manifest.schema.json](data-pack/manifest.schema.json) | **Specified, not built (D105), except merchant codes in the scraper (D106).** The data pack: manifest, parts, canonical bytes, signing, compatibility, assembly, API behaviour, the bundled pack, install and floor on the phone, merchant category codes |
+| [data-pack.md](data-pack.md), [data-pack/manifest.schema.json](data-pack/manifest.schema.json) | **Being built (D105, D106); the server side is.** The data pack: manifest, parts, canonical bytes, signing, compatibility, assembly, API behaviour, the bundled pack, install and floor on the phone, merchant category codes |
 | [lounges-and-benefits.md](lounges-and-benefits.md), [data-pack/lounges.schema.json](data-pack/lounges.schema.json) | **Specified, not built (D108).** The data pack part `lounges`, how cards are tied to lounge lists, premium benefits (golf, concierge, insurance and others), spending abroad, work packages |
 | [fixtures/](fixtures/) | Shared test fixtures: `benefits/` (benefits engine vectors), `catalog/` (signed sample snapshot, tampered copy, test key), `templates/` (conformance cases, `invalid/` validator cases), `scrub/` (scrubbed-text check cases, run by the Go and Kotlin tests), `generic/` (about 990 generated messages from invented banks for sender admission and the structural extractor; written by `tools/sms-fixture-gen`, never edited by hand). All synthetic |
 
@@ -29,10 +29,10 @@ One object, one definition:
 | Event types, `rail`, `funding_source`, template `status`, `origin` | template.schema.json | `sms_templates` CHECKs, Kotlin `EventType`, `Rail`, `FundingSource`, `TemplateStatus`, `TemplateOriginKind` |
 | Normalised sender id `^[A-Z0-9]{2,20}$` | template-format.md 5.1 | template `senders`, catalog `sender.key`, `senders.id`, openapi `sender_id` |
 | Catalog snapshot | catalog.schema.json + catalog-schema.md | Kotlin `CatalogSnapshot`; built from the database per server-interfaces.md 4.4 |
-| Signature envelope | catalog-schema.md 6 | openapi `SignatureEnvelope` and `CatalogMeta`, `catalog_snapshots` columns, Kotlin `SignatureEnvelope` |
+| Signature envelope of a snapshot (only the app still reads it, until it reads packs) | catalog-schema.md 6 | Kotlin `SignatureEnvelope` |
 | Scrubbed-text check rules | scrub-check/scrub-check.json + scrub-check.md | `api/internal/scrubcheck/scrub-check.json` (byte copy for `go:embed`, checked by test and spec-check), Java resource `scrub-check.json` of `core-parsing` (packaged from docs/specs at build time, read by `scrub/ScrubRules`) |
 | Changelog entry | catalog.schema.json `$defs/changelog_entry` | openapi `ChangelogEntry.changes`, `catalog_snapshots.changelog`, Kotlin `ChangelogEntry` |
-| Pack manifest, signed file, and the parts `bank_senders`, `templates`, `merchant_rules`, `mcc` (target) | data-pack/manifest.schema.json + data-pack.md | `packs`, `pack_parts`, `pack_contents`; openapi `SignedPack`; Kotlin `Pack` |
+| Pack manifest, signed file, and the parts `bank_senders`, `templates`, `merchant_rules`, `mcc` | data-pack/manifest.schema.json + data-pack.md | `packs`, `pack_parts`, `pack_contents`; openapi `SignedPack`; Kotlin `Pack` |
 
 ## Directory ownership
 
@@ -48,7 +48,7 @@ Authoritative. Each directory has one owning component; nobody else writes in it
 | `tools/` | Cross-component test tools: the Go modules `spec-check` and `fake-openrouter`, and the Python script `sms-fixture-gen`, which writes `fixtures/generic/`. |
 | `tests/` | End-to-end tests across components (`tests/e2e`). |
 | `docs/specs/` | Contracts and shared fixtures. |
-| `data/` (target, D105) | The bundled data pack, `data/pack/`: files edited by hand, files written by the generator, and the production pack they were refreshed from. Read by the app build and the scraper image. |
+| `data/` (D105) | The bundled data pack, `data/pack/`: files edited by hand, files written by the generator, and the production pack they were refreshed from. Read by the app build and the scraper image. |
 
 ## Rules every spec and fixture follows
 

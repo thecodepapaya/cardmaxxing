@@ -24,24 +24,27 @@ then loads synthetic entities and sources (fixtures/e2e_seed.sql), runs the
 scraper's nightly command twice, and checks the catalog, ledger, template and
 review behaviour end to end, including owner review of seeded lounges (a seeded lounge
 is absent until confirmed on the review page, then present, cited from its seed
-document, in a new signed snapshot).
+document, in a new data pack).
 
 Last it proves the path for a bank nobody typed a card for (P37, P38), with
 invented names only: a listing page of "Northwind Bank" (fixtures/
 e2e_discovery_seed.sql) -> discover proposes its cards, on hold -> the next night
 their own pages are read and the terms linked there found, without the model (P63) ->
 the owner confirms the bank and the cards on /discovered (in bulk, and one by one) ->
-publish lists them -> the signed snapshot carries the bank, its senders and the cards
+publish lists them -> the pack's catalog carries the bank, its senders and the cards
 by name with no rules -> a card's own page is extracted only once the card is listed. With
 FETCH_OBEY_ROBOTS=true a URL robots.txt disallows is never requested; with the
 default (decisions.md D100) the same source is switched on again and read. A
 sender the server has never seen gets a template, waits on /senders, and is in
-the next snapshot once assigned.
+the next catalog once assigned.
 
 Then a bank with no listing page at all (P47, fixtures/e2e_sitemap_seed.sql): its
 sitemap is walked, the card pages it names are read the next night without the model,
 the cards wait on /discovered marked as found in the sitemap, a further night changes
-nothing, and once confirmed they are in the snapshot.
+nothing, and once confirmed they are in the catalog.
+
+Everything is read as a phone reads it: the signed manifest, then its parts, each
+checked against it (docs/specs/data-pack.md).
 
 Nothing here calls a real model or a real issuer.
 
@@ -95,6 +98,7 @@ SCRAPER_DIR = REPO / "scraper"
 FAKE_DIR = REPO / "tools" / "fake-openrouter"
 MIGRATIONS_DIR = REPO / "db" / "migrations"
 SEEDS_DIR = REPO / "db" / "seeds"
+PACK_DIR = REPO / "data" / "pack"
 SPECS = REPO / "docs" / "specs"
 OPENAPI = API_DIR / "openapi.yaml"
 TEST_KEY = SPECS / "fixtures" / "catalog" / "test-signing-key.json"
@@ -102,7 +106,7 @@ TEST_KEY = SPECS / "fixtures" / "catalog" / "test-signing-key.json"
 sys.path.insert(0, str(FIXTURES))
 import make_docs  # noqa: E402  (fixture module next to this script)
 
-# api/openapi.yaml: Cache-Control of /v1/catalog/{version} and its /signature.
+# api/openapi.yaml: Cache-Control of /v1/pack/parts/{sha256}.
 IMMUTABLE = "public, max-age=31536000, immutable"
 ISSUER_ID = "e2e-test-bank"
 PRODUCT_ID = "e2e-test-bank-orbit-credit"
@@ -433,9 +437,12 @@ class Schemas:
         self.openapi = yaml.safe_load(OPENAPI.read_text())
         catalog = json.loads((SPECS / "catalog.schema.json").read_text())
         template = json.loads((SPECS / "template.schema.json").read_text())
+        self.pack_uri = (SPECS / "data-pack" / "manifest.schema.json").as_uri()
+        pack = json.loads((SPECS / "data-pack" / "manifest.schema.json").read_text())
         resources = [(OPENAPI.as_uri(), DRAFT202012.create_resource(self.openapi))]
         for path, doc in ((SPECS / "catalog.schema.json", catalog),
-                          (SPECS / "template.schema.json", template)):
+                          (SPECS / "template.schema.json", template),
+                          (SPECS / "data-pack" / "manifest.schema.json", pack)):
             res = DRAFT202012.create_resource(doc)
             resources.append((path.as_uri(), res))
             if "$id" in doc:
@@ -456,7 +463,13 @@ class Schemas:
         self._validate(f"{OPENAPI.as_uri()}#/components/schemas/{name}", instance, name)
 
     def catalog(self, instance: Any) -> None:
-        self._validate(self.catalog_uri, instance, "snapshot body")
+        self._validate(self.catalog_uri, instance, "catalog part")
+
+    def manifest(self, instance: Any) -> None:
+        self._validate(self.pack_uri, instance, "manifest")
+
+    def part(self, name: str, instance: Any) -> None:
+        self._validate(f"{self.pack_uri}#/$defs/{name}", instance, f"part {name}")
 
     def error(self, resp: httpx.Response, status: int, code: str) -> None:
         check(resp.status_code == status,
@@ -538,7 +551,7 @@ def apply_migrations_like_api(dsn: str, seeds_dir: Path) -> None:
 def table_counts(dsn: str) -> dict[str, int]:
     tables = ["catalog_snapshots", "change_ledger", "extracted_facts", "conflicts",
               "raw_documents", "raw_document_pages", "lounges", "card_programmes",
-              "programme_lounges"]
+              "programme_lounges", "packs", "pack_parts"]
     with db(dsn) as c:
         return {t: c.execute(f"SELECT count(*) AS n FROM {t}").fetchone()["n"] for t in tables}
 
@@ -582,7 +595,7 @@ def http_client(auth: bool = True) -> httpx.Client:
                         auth=(REVIEW_USER, REVIEW_PASSWORD) if auth else None)
 
 
-def run_scraper(ctx: Ctx, label: str, want_exit: int = 0, **more_env: str) -> dict:
+def run_scraper(ctx: Ctx, label: str, want_exit: int = 0, command: str = "run", **more_env: str) -> dict:
     uv = shutil.which("uv")
     if uv is None:
         raise Skip("uv is not on PATH")
@@ -592,6 +605,7 @@ def run_scraper(ctx: Ctx, label: str, want_exit: int = 0, **more_env: str) -> di
         OPENROUTER_BASE_URL=ctx.fake_scraper,
         SNAPSHOT_SIGNING_KEY=ctx.key["private_seed_base64"],
         SNAPSHOT_KEY_ID=ctx.key["key_id"],
+        PACK_DIR=str(PACK_DIR),
         LOG_LEVEL="debug",
         # One local document server: no need to wait between two requests to it.
         FETCH_HOST_DELAY_S="0",
@@ -600,11 +614,56 @@ def run_scraper(ctx: Ctx, label: str, want_exit: int = 0, **more_env: str) -> di
     log_path = ctx.stack.tmp / f"scraper-{label}.log"
     with open(log_path, "wb") as fh:
         p = subprocess.run([uv, "run", "--project", str(SCRAPER_DIR), "--python", "3.15",
-                            "scraper", "run"], cwd=SCRAPER_DIR, env=env, stdout=fh,
+                            "scraper", command], cwd=SCRAPER_DIR, env=env, stdout=fh,
                            stderr=subprocess.STDOUT, timeout=900, check=False)
     tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-30:])
-    check(p.returncode == want_exit, f"scraper run exited {p.returncode}, want {want_exit}:\n{tail}")
+    check(p.returncode == want_exit, f"scraper {command} exited {p.returncode}, want {want_exit}:\n{tail}")
     return {"returncode": p.returncode, "log": log_path}
+
+
+def make_pack(ctx: Ctx, label: str) -> int | None:
+    """`scraper pack`, as after a deploy or `make pack`: the new version, or None."""
+    log = run_scraper(ctx, label, command="pack")["log"].read_text(errors="replace")
+    out = re.findall(r'^\{"new_version": (\d+|null)\}$', log, re.M)
+    check(len(out) == 1, f"scraper pack printed {out}")
+    return None if out[0] == "null" else int(out[0])
+
+
+def verified_manifest(ctx: Ctx, signed: bytes) -> dict:
+    """The manifest of a signed file, once its signature holds (data-pack.md section 3)."""
+    doc = json.loads(signed)
+    check((doc["format"], doc["algorithm"], doc["key_id"]) == (1, "ed25519-sha256", ctx.key["key_id"]),
+          f"format/algorithm/key_id of {({k: v for k, v in doc.items() if k != 'manifest'})}")
+    pk = Ed25519PublicKey.from_public_bytes(base64.b64decode(ctx.key["public_key_base64"]))
+    pk.verify(base64.b64decode(doc["signature"]), hashlib.sha256(doc["manifest"].encode()).digest())
+    return json.loads(doc["manifest"])
+
+
+def served_pack(ctx: Ctx, c: httpx.Client) -> tuple[dict, dict[str, bytes]]:
+    """The newest pack as a phone gets it: signature, then every part's size and hash."""
+    manifest = verified_manifest(ctx, c.get(ctx.public + "/v1/pack/manifest").content)
+    parts = {}
+    for e in manifest["parts"]:
+        body = c.get(ctx.public + f"/v1/pack/parts/{e['sha256']}").content
+        check((len(body), hashlib.sha256(body).hexdigest()) == (e["size"], e["sha256"]),
+              f"part {e['name']}: size or sha256 differs from the manifest")
+        parts[e["name"]] = body
+    return manifest, parts
+
+
+def served_catalog(ctx: Ctx, c: httpx.Client) -> dict:
+    """The catalog part of the newest pack, valid against catalog.schema.json."""
+    doc = json.loads(served_pack(ctx, c)[1]["catalog"])
+    assert ctx.schemas is not None
+    ctx.schemas.catalog(doc)
+    return doc
+
+
+def served_templates(ctx: Ctx, c: httpx.Client) -> dict:
+    doc = json.loads(served_pack(ctx, c)[1]["templates"])
+    assert ctx.schemas is not None
+    ctx.schemas.part("templates", doc)
+    return doc
 
 
 def phase_infrastructure(ctx: Ctx) -> None:
@@ -886,16 +945,24 @@ def phase_nightly(ctx: Ctx) -> None:
         ctx.latest_version = s["version"]
         content = bytes(s["content"])
         check(s["run_id"] == ctx.run1["run"]["id"], "latest snapshot is not from run #1")
-        check(s["key_id"] == ctx.key["key_id"] and s["algorithm"] == "ed25519-sha256",
-              f"key_id/algorithm {s['key_id']}/{s['algorithm']}")
-        digest = hashlib.sha256(content).digest()
-        check(s["sha256"] == digest.hex() and s["size_bytes"] == len(content), "sha256/size")
-        pk = Ed25519PublicKey.from_public_bytes(base64.b64decode(ctx.key["public_key_base64"]))
-        pk.verify(base64.b64decode(s["signature"]), digest)
+        check(s["sha256"] == hashlib.sha256(content).hexdigest() and s["size_bytes"] == len(content),
+              "sha256/size")
         body = json.loads(content)
         check(body["snapshot_version"] == s["version"], "body snapshot_version != row version")
-    r.run("N7", "a signed snapshot row exists; ed25519 over sha256 verifies with the test key",
-          snapshot_row, needs=["N2"])
+        packs = q(ctx.dsn, "SELECT * FROM packs ORDER BY version")
+        check(len(packs) == 2, f"{len(packs)} packs, want the outage night's and this run's")
+        check(packs[-1]["run_id"] == ctx.run1["run"]["id"], "the newest pack is not from run #1")
+        manifest = verified_manifest(ctx, bytes(packs[-1]["signed"]))
+        check(manifest["version"] == packs[-1]["version"], "manifest version != row version")
+        stored = q(ctx.dsn, "SELECT c.name, c.format, c.sha256, length(p.content) AS size, p.content "
+                   "FROM pack_contents c JOIN pack_parts p USING (sha256) WHERE version = %s "
+                   "ORDER BY c.name", (manifest["version"],))
+        check(manifest["parts"] == [{k: x[k] for k in ("name", "format", "sha256", "size")} for x in stored],
+              "the manifest's parts are not the stored ones")
+        check(json.loads(bytes(next(x["content"] for x in stored if x["name"] == "catalog"))) == body,
+              "the pack's catalog is not the latest snapshot")
+    r.run("N7", "a snapshot row exists, and a pack that carries it: ed25519 over the manifest's sha256 "
+          "verifies with the test key", snapshot_row, needs=["N2"])
 
     def model_calls() -> None:
         reqs = fake_requests(ctx.fake_scraper)
@@ -953,7 +1020,7 @@ def phase_nightly(ctx: Ctx) -> None:
         run, _ = rerun_changes_nothing("run2-same-night")
         for name, f in fetches_for(run["id"]).items():
             check(f["outcome"] != "error", f"{name}: run #2 recorded an error: {f['error']}")
-    r.run("N9", "a same-night re-run changes nothing (no new snapshot, ledger rows, facts "
+    r.run("N9", "a same-night re-run changes nothing (no new snapshot, pack, ledger rows, facts "
           "or model calls; run succeeded, no fetch errors)", same_night, needs=["N1", "N7"])
 
     def next_night() -> None:
@@ -998,71 +1065,57 @@ def phase_api(ctx: Ctx) -> None:
                 check(resp.json() == {"status": "ok", "database": "ok"}, resp.text)
     r.run("A1", "/healthz on both listeners matches Health", health, needs=api_needs)
 
-    def latest() -> dict:
+    def manifest() -> None:
         with http_client() as c:
-            resp = c.get(ctx.public + "/v1/catalog/latest")
-        check(resp.status_code == 200, f"latest -> {resp.status_code} {resp.text[:200]}")
-        meta = resp.json()
-        s.component("CatalogMeta", meta)
-        check(resp.headers.get("cache-control") == "no-cache",
-              f"latest Cache-Control {resp.headers.get('cache-control')!r}, want 'no-cache'")
-        row = q1(ctx.dsn, "SELECT version, sha256, signature, size_bytes, key_id, schema_version, "
-                 "rollback_of FROM catalog_snapshots ORDER BY version DESC LIMIT 1")
-        check(meta["snapshot_version"] == row["version"], "latest is not the highest version")
-        check((meta["sha256"], meta["signature"], meta["size_bytes"], meta["key_id"]) ==
-              (row["sha256"], row["signature"], row["size_bytes"], row["key_id"]),
-              "envelope differs from the stored row")
-        check(meta["url"] == f"/v1/catalog/{row['version']}", f"url {meta['url']}")
-        check(meta["format"] == 1 and meta["algorithm"] == "ed25519-sha256", "format/algorithm")
-        ctx.run1["meta"] = meta
-        return meta
-    r.run("A2", "GET /v1/catalog/latest matches CatalogMeta and the stored row", latest,
-          needs=[*api_needs, "N7"])
-
-    def snapshot_body() -> None:
-        meta = ctx.run1["meta"]
-        with http_client() as c:
-            resp = c.get(ctx.public + meta["url"])
-            check(resp.status_code == 200, f"{meta['url']} -> {resp.status_code}")
-            body = resp.content
-            check(resp.headers.get("content-type", "").startswith("application/json"),
-                  f"content-type {resp.headers.get('content-type')}")
-            # Phone verification order, catalog-schema.md section 6.
-            check(len(body) == meta["size_bytes"], "byte count != size_bytes")
-            digest = hashlib.sha256(body).digest()
-            check(digest.hex() == meta["sha256"], "sha256 of served bytes != envelope")
-            pk = Ed25519PublicKey.from_public_bytes(base64.b64decode(ctx.key["public_key_base64"]))
-            pk.verify(base64.b64decode(meta["signature"]), digest)
-            tampered = bytearray(body)
-            tampered[len(tampered) // 2] ^= 0x01
-            try:
-                pk.verify(base64.b64decode(meta["signature"]), hashlib.sha256(tampered).digest())
-                raise AssertionError("signature also verified over tampered bytes")
-            except InvalidSignature:
-                pass
+            resp = c.get(ctx.public + "/v1/pack/manifest")
+            check(resp.status_code == 200, f"manifest -> {resp.status_code} {resp.text[:200]}")
             h = resp.headers
-            check(h.get("x-catalog-version") == str(meta["snapshot_version"]), "X-Catalog-Version")
-            check(h.get("x-catalog-sha256") == meta["sha256"], "X-Catalog-Sha256")
-            check(h.get("x-catalog-signature") == meta["signature"], "X-Catalog-Signature")
-            check(h.get("x-catalog-key-id") == meta["key_id"], "X-Catalog-Key-Id")
-            check(h.get("x-catalog-algorithm") == "ed25519-sha256", "X-Catalog-Algorithm")
-            check(h.get("etag") == f'"{meta["sha256"]}"', f"ETag {h.get('etag')}")
-            check(h.get("cache-control") == IMMUTABLE,
-                  f"snapshot Cache-Control {h.get('cache-control')!r}, want {IMMUTABLE!r}")
-            again = c.get(ctx.public + meta["url"], headers={"If-None-Match": h["etag"]})
-            check(again.status_code == 304, f"If-None-Match -> {again.status_code}")
-        doc = json.loads(body)
-        check(doc["snapshot_version"] == meta["snapshot_version"], "body version != envelope")
-        s.catalog(doc)
-        ctx.run1["snapshot"] = doc
-    r.run("A3", "snapshot bytes verify (size, sha256, ed25519), headers, ETag/304, and the body "
-          "matches catalog.schema.json", snapshot_body, needs=["A2"])
+            check(h.get("content-type", "").startswith("application/json"), f"content-type {h.get('content-type')}")
+            check(h.get("cache-control") == "no-cache", f"Cache-Control {h.get('cache-control')!r}, want 'no-cache'")
+            s.component("SignedPack", resp.json())
+            row = q1(ctx.dsn, "SELECT version, signed FROM packs ORDER BY version DESC LIMIT 1")
+            check(resp.content == bytes(row["signed"]), "served bytes differ from the stored ones")
+            m = verified_manifest(ctx, resp.content)
+            s.manifest(m)
+            check(m["version"] == row["version"], "not the highest version")
+            check(h.get("etag") == f'"{m["version"]}"', f"ETag {h.get('etag')}")
+            for tag in (h["etag"], "W/" + h["etag"]):
+                again = c.get(ctx.public + "/v1/pack/manifest", headers={"If-None-Match": tag})
+                check(again.status_code == 304 and not again.content, f"If-None-Match {tag} -> {again.status_code}")
+        tampered = {**resp.json(), "manifest": resp.json()["manifest"].replace('"size":', '"size":1', 1)}
+        try:
+            verified_manifest(ctx, json.dumps(tampered).encode())
+            raise AssertionError("signature also verified over a tampered manifest")
+        except InvalidSignature:
+            pass
+        ctx.run1["manifest"] = m
+    r.run("A2", "GET /v1/pack/manifest matches SignedPack, is the stored file, and its signature verifies; "
+          "ETag/304", manifest, needs=[*api_needs, "N7"])
+
+    def parts() -> None:
+        with http_client() as c:
+            m, bodies = served_pack(ctx, c)
+            check(m == ctx.run1["manifest"], "the manifest changed between two requests")
+            for e in m["parts"]:
+                url = ctx.public + f"/v1/pack/parts/{e['sha256']}"
+                resp = c.get(url)
+                h = resp.headers
+                want = "application/octet-stream" if e["name"] == "sender_headers" else "application/json"
+                check(resp.status_code == 200 and h.get("content-type", "").startswith(want),
+                      f"{e['name']} -> {resp.status_code} {h.get('content-type')}")
+                check(h.get("etag") == f'"{e["sha256"]}"', f"{e['name']} ETag {h.get('etag')}")
+                check(h.get("cache-control") == IMMUTABLE,
+                      f"{e['name']} Cache-Control {h.get('cache-control')!r}, want {IMMUTABLE!r}")
+                again = c.get(url, headers={"If-None-Match": h["etag"]})
+                check(again.status_code == 304, f"If-None-Match -> {again.status_code}")
+        ctx.run1["parts"] = bodies
+        ctx.run1["snapshot"] = json.loads(bodies["catalog"])
+        s.catalog(ctx.run1["snapshot"])
+    r.run("A3", "GET /v1/pack/parts/{sha256}: every part matches its size and sha256, headers, ETag/304, and "
+          "the catalog matches catalog.schema.json", parts, needs=["A2"])
 
     def snapshot_content() -> None:
-        doc = ctx.run1.get("snapshot")
-        if doc is None:
-            resp = httpx.get(ctx.public + ctx.run1["meta"]["url"], trust_env=False)
-            doc = json.loads(resp.content)
+        doc = ctx.run1["snapshot"]
         raw = json.dumps(doc)
         issuer = next((i for i in doc.get("issuers", []) if i["id"] == ISSUER_ID), None)
         check(issuer is not None, f"issuer {ISSUER_ID} missing from the snapshot")
@@ -1094,70 +1147,47 @@ def phase_api(ctx: Ctx) -> None:
             check(entries and entries[0]["reason"] == "new_source",
                   f"snapshot changelog for {entity} {eid}: {entries}, want reason new_source")
     r.run("A4", "snapshot content: published facts with citations in, fabricated and "
-          "unreviewed facts out, changelog explains why", snapshot_content, needs=["A2", "N3"])
+          "unreviewed facts out, changelog explains why", snapshot_content, needs=["A3", "N3"])
 
-    def signature() -> None:
-        meta = ctx.run1["meta"]
+    def committed_parts() -> None:
+        for name in ("bank_senders", "mcc", "merchant_rules", "scrub_rules", "sender_headers"):
+            file = PACK_DIR / (name + (".bin" if name == "sender_headers" else ".json"))
+            check(ctx.run1["parts"][name] == file.read_bytes(), f"{name} is not {file.name} of data/pack")
+        mcc = json.loads(ctx.run1["parts"]["mcc"])
+        check(len(mcc["codes"]) > 100 and "education" in mcc["core"], "the merchant code table is a stub")
+    r.run("A5", "the five committed parts are the files of data/pack, byte for byte, the merchant code "
+          "table included", committed_parts, needs=["A3"])
+
+    def part_shapes() -> None:
+        for name in ("bank_senders", "mcc", "merchant_rules", "templates"):
+            s.part(name, json.loads(ctx.run1["parts"][name]))
+    r.run("A6", "the JSON parts match their schemas", part_shapes, needs=["A3"])
+
+    def pack_errors() -> None:
         with http_client() as c:
-            resp = c.get(ctx.public + meta["url"] + "/signature")
-        check(resp.status_code == 200, f"signature -> {resp.status_code}")
-        env = resp.json()
-        s.component("SignatureEnvelope", env)
-        check(resp.headers.get("cache-control") == IMMUTABLE,
-              f"signature Cache-Control {resp.headers.get('cache-control')!r}, want {IMMUTABLE!r}")
-        for k in env:
-            check(env[k] == meta[k], f"envelope {k} differs from /latest")
-    r.run("A5", "GET /v1/catalog/{version}/signature matches SignatureEnvelope and /latest",
-          signature, needs=["A2"])
+            for path, status, code in (("0" * 64, 404, "not_found"), ("abc", 400, "bad_request"),
+                                       ("A" * 64, 400, "bad_request")):
+                resp = c.get(ctx.public + "/v1/pack/parts/" + path)
+                s.error(resp, status, code)
+                check(resp.headers.get("cache-control") == "no-store", f"{status} is cacheable")
+            for old in ("/v1/catalog/latest", "/v1/catalog/changelog", "/v1/catalog/1", "/v1/templates"):
+                check(c.get(ctx.public + old).status_code == 404, f"{old} still answers")
+    r.run("A7", "an unknown or malformed part answers 404/400 with the Error schema, never cacheable; the "
+          "catalog and template routes are gone", pack_errors, needs=api_needs)
 
-    def changelog() -> None:
-        v = ctx.run1["meta"]["snapshot_version"]
-        with http_client() as c:
-            resp = c.get(ctx.public + "/v1/catalog/changelog", params={"since": 0})
-            check(resp.status_code == 200, f"changelog -> {resp.status_code}")
-            cl = resp.json()
-            s.component("CatalogChangelog", cl)
-            check(cl["since"] == 0 and cl["latest_version"] == v, f"since/latest {cl}")
-            versions = [e["version"] for e in cl["entries"]]
-            check(versions == sorted(versions) and v in versions, f"versions {versions}")
-            stored = q1(ctx.dsn, "SELECT changelog FROM catalog_snapshots WHERE version = %s", (v,))
-            entry = next(e for e in cl["entries"] if e["version"] == v)
-            check(entry["changes"] == stored["changelog"], "changes differ from the stored array")
-            empty = c.get(ctx.public + "/v1/catalog/changelog", params={"since": v}).json()
-            check(empty["entries"] == [] and not empty["has_more"], f"since=latest: {empty}")
-            s.error(c.get(ctx.public + "/v1/catalog/changelog", params={"since": "-1"}), 400,
-                    "bad_request")
-            s.error(c.get(ctx.public + "/v1/catalog/changelog", params={"limit": "0"}), 400,
-                    "bad_request")
-    r.run("A6", "GET /v1/catalog/changelog matches CatalogChangelog and the stored changelog",
-          changelog, needs=["A2"])
+    def template_part() -> None:
+        doc = json.loads(ctx.run1["parts"]["templates"])
+        for key, status in (("active", "active"), ("withdrawn", "withdrawn")):
+            got = [t["id"] for t in doc["active"]] if key == "active" else doc["withdrawn"]
+            want = sorted(x["id"] for x in q(ctx.dsn, "SELECT id FROM sms_templates WHERE status = %s", (status,)))
+            check(got == want, f"{key}: {len(got)} templates, the database has {len(want)}")
+        check(doc["active"], "no active template")
+    r.run("A8", "the templates part holds every active template and the ids of the withdrawn ones, no "
+          "candidate", template_part, needs=["A3"])
 
-    def catalog_errors() -> None:
-        with http_client() as c:
-            s.error(c.get(ctx.public + "/v1/catalog/999999"), 404, "not_found")
-            s.error(c.get(ctx.public + "/v1/catalog/999999/signature"), 404, "not_found")
-            s.error(c.get(ctx.public + "/v1/catalog/abc"), 400, "bad_request")
-            s.error(c.get(ctx.public + "/v1/templates", params={"since_version": "x"}), 400,
-                    "bad_request")
-    r.run("A7", "catalog and template endpoints answer 404/400 with the Error schema",
-          catalog_errors, needs=api_needs)
-
-    def template_feed() -> None:
-        with http_client() as c:
-            resp = c.get(ctx.public + "/v1/templates", params={"since_version": 0})
-        check(resp.status_code == 200, f"/v1/templates -> {resp.status_code}")
-        page = resp.json()
-        s.component("TemplateSync", page)
-        check(all(t["status"] in ("active", "withdrawn") for t in page["templates"]),
-              "candidate in the shared feed")
-        versions = [t["version"] for t in page["templates"]]
-        check(versions == sorted(versions), "feed not ascending by version")
-        if not page["has_more"]:
-            check(page["next_since_version"] == page["max_version"], "next_since != max")
-        ctx.generated["feed_max"] = page["max_version"]
-    r.run("A8", "GET /v1/templates matches TemplateSync (no candidates, ascending)",
-          template_feed, needs=api_needs)
-
+    # The rules the phone checked with: the scrub_rules part of the pack it holds.
+    scrub_rules = next((e["sha256"] for e in ctx.run1.get("manifest", {}).get("parts", ())
+                        if e["name"] == "scrub_rules"), None)
     gen_url = ctx.public + "/v1/templates/generate"
 
     def gen(c: httpx.Client, text: str, *, token: str | None = None, sender: str = SENDER_ID,
@@ -1166,7 +1196,8 @@ def phase_api(ctx: Ctx) -> None:
         if token is not None:
             headers["X-App-Token"] = token
         body = raw if raw is not None else json.dumps(
-            {"sender_id": sender, "scrubbed_text": text, "event_type_hint": "spend", **(extra or {})}
+            {"sender_id": sender, "scrubbed_text": text, "event_type_hint": "spend",
+             "scrub_rules": scrub_rules, **(extra or {})}
         ).encode()
         return c.post(gen_url, content=body, headers=headers)
 
@@ -1186,13 +1217,19 @@ def phase_api(ctx: Ctx) -> None:
             s.error(gen(c, UNSCRUBBED_SPEND, token=ctx.app_token), 422, "unscrubbed_text")
             s.error(gen(c, "Card XX{CARD4} ref 12345", token=ctx.app_token), 422,
                     "unscrubbed_text")
+            # Checked with other rules: the phone gets the newer pack and tries again.
+            s.error(gen(c, UNSCRUBBED_SPEND, token=ctx.app_token, extra={"scrub_rules": "0" * 64}),
+                    409, "scrub_rules_outdated")
+            s.error(c.post(gen_url, headers={"X-App-Token": ctx.app_token},
+                           json={"sender_id": SENDER_ID, "scrubbed_text": UNSCRUBBED_SPEND}),
+                    409, "scrub_rules_outdated")
         reqs = fake_requests(ctx.fake_api)
         check(len(reqs) == before, "unscrubbed text produced a model call")
         check(all("4321" not in x["body"] for x in reqs), "unscrubbed digits reached the model")
         n_after = q1(ctx.dsn, "SELECT count(*) AS n FROM template_generation_requests")["n"]
         check(n_after == n_rows, "unscrubbed request was stored")
-    r.run("A10", "generate rejects unscrubbed text (422) and never forwards or stores it",
-          gen_unscrubbed, needs=api_needs)
+    r.run("A10", "generate rejects unscrubbed text, 422 when it was checked with the pack's own scrub rules "
+          "and 409 otherwise, and never forwards or stores it", gen_unscrubbed, needs=[*api_needs, "A2"])
 
     def gen_validation() -> None:
         with http_client() as c:
@@ -1207,12 +1244,16 @@ def phase_api(ctx: Ctx) -> None:
             check(not q(ctx.dsn, "SELECT id FROM senders WHERE status = 'unverified'"),
                   "a refused sender id was recorded as a sender")
             s.error(gen(c, "a" * 2001, token=ctx.app_token), 422, "text_too_long")
+            s.error(gen(c, "a" * 2001, token=ctx.app_token, extra={"scrub_rules": "0" * 64}), 409,
+                    "scrub_rules_outdated")
+            s.error(gen(c, SCRUBBED_SPEND, token=ctx.app_token, extra={"scrub_rules": "abc"}), 400,
+                    "bad_request")
             s.error(gen(c, SCRUBBED_SPEND, token=ctx.app_token, extra={"device_id": "x"}), 400,
                     "bad_request")
             s.error(gen(c, "", token=ctx.app_token, raw=b"{not json"), 400, "bad_request")
             s.error(gen(c, "a" * 9000, token=ctx.app_token), 413, "body_too_large")
-    r.run("A11", "generate validates sender, length, unknown fields, JSON and body size",
-          gen_validation, needs=api_needs)
+    r.run("A11", "generate validates sender, length, rules hash, unknown fields, JSON and body size",
+          gen_validation, needs=[*api_needs, "A2"])
 
     def gen_ok() -> None:
         before = len(fake_requests(ctx.fake_api))
@@ -1247,7 +1288,7 @@ def phase_api(ctx: Ctx) -> None:
         check(calls[0]["kind"] == "template", f"model call kind {calls[0]['kind']}")
         ctx.generated["template"] = t
     r.run("A12", "generate with scrubbed text returns a valid template, stored as a candidate",
-          gen_ok, needs=api_needs)
+          gen_ok, needs=[*api_needs, "A2"])
 
     def gen_unknown_sender() -> None:
         before = len(fake_requests(ctx.fake_api))
@@ -1269,22 +1310,16 @@ def phase_api(ctx: Ctx) -> None:
                 check(row is not None, f"no senders row for {sender}")
                 check((row["status"], row["issuer_id"], row["kind"], row["display_name"]) ==
                       ("unverified", None, "transactional", sender), f"senders row {row}")
-            feed = c.get(ctx.public + "/v1/templates", params={"since_version": 0}).json()
             page = c.get(ctx.internal + "/senders")
             home = c.get(ctx.internal + "/")
         check(len(fake_requests(ctx.fake_api)) == before + 2, "want one model call per sender")
-        check(not {x["id"] for x in feed["templates"]} & set(ids),
-              "a template of an unverified sender is in the shared feed before activation")
+        check(make_pack(ctx, "pack-unverified") is None,
+              "a template or sender nobody confirmed made a new pack")
         check(page.status_code == 200 and NW_SENDER in page.text and NW_SENDER_2 in page.text,
               f"/senders -> {page.status_code}, the unverified senders are not listed")
         check(home.status_code == 200, f"review home -> {home.status_code}")
-        if r.ok("A2"):
-            with http_client() as c:
-                doc = c.get(ctx.public + c.get(ctx.public + "/v1/catalog/latest").json()["url"]).json()
-            check(not {NW_SENDER, NW_SENDER_2} & {x["key"] for x in doc["senders"]},
-                  "an unverified sender is in the snapshot")
     r.run("A12b", "a sender the server has never seen gets a template, is recorded as "
-          "unverified with no issuer, and waits on /senders", gen_unknown_sender, needs=api_needs)
+          "unverified with no issuer, and waits on /senders; no pack carries it", gen_unknown_sender, needs=[*api_needs, "A2"])
 
     def gen_cached() -> None:
         t = ctx.generated["template"]
@@ -1295,14 +1330,11 @@ def phase_api(ctx: Ctx) -> None:
             out = resp.json()
             s.component("GenerateTemplateResponse", out)
             check(out["cached"] is True and out["template"]["id"] == t["id"], f"cached {out['cached']}")
-            feed = c.get(ctx.public + "/v1/templates", params={"since_version": 0}).json()
         check(len(fake_requests(ctx.fake_api)) == before, "cached answer called the model")
-        check(all(x["id"] != t["id"] for x in feed["templates"]), "candidate is in the shared feed")
         rows = q(ctx.dsn, "SELECT served_from_cache FROM template_generation_requests "
                  "WHERE template_id = %s ORDER BY id", (t["id"],))
         check([r_["served_from_cache"] for r_ in rows] == [False, True], f"rows {rows}")
-    r.run("A13", "an identical request is answered from the database (cached) and the "
-          "candidate stays out of the feed", gen_cached, needs=["A12"])
+    r.run("A13", "an identical request is answered from the database (cached)", gen_cached, needs=["A12"])
 
     def gen_invalid() -> None:
         with http_client() as c:
@@ -1315,12 +1347,12 @@ def phase_api(ctx: Ctx) -> None:
         bad = q(ctx.dsn, "SELECT id FROM sms_templates WHERE pattern LIKE %s", ("%(?=%",))
         check(not bad, "invalid template was stored")
     r.run("A14", "an invalid model template is rejected (502 invalid_model_output) and not stored",
-          gen_invalid, needs=api_needs)
+          gen_invalid, needs=[*api_needs, "A2"])
 
     def gen_unavailable() -> None:
         with http_client() as c:
             s.error(gen(c, SCRUBBED_UNAVAILABLE, token=ctx.app_token), 503, "llm_unavailable")
-    r.run("A15", "a provider outage maps to 503 llm_unavailable", gen_unavailable, needs=api_needs)
+    r.run("A15", "a provider outage maps to 503 llm_unavailable", gen_unavailable, needs=[*api_needs, "A2"])
 
     def internal_only() -> None:
         with http_client() as c:
@@ -1345,7 +1377,7 @@ def phase_api(ctx: Ctx) -> None:
             for path in REVIEW_PATHS[1:]:
                 resp = c.get(ctx.internal + path)
                 check(resp.status_code == 200, f"internal {path} -> {resp.status_code}")
-            for path in ("/v1/catalog/latest", "/v1/templates"):
+            for path in ("/v1/pack/manifest", "/v1/templates/generate"):
                 resp = c.get(ctx.internal + path)
                 check(resp.status_code == 404, f"internal listener serves public {path}")
     r.run("A16", "the review page is on the internal listener, and nowhere on the public one outside its path", internal_only,
@@ -1370,7 +1402,7 @@ def phase_api(ctx: Ctx) -> None:
                   f"/status -> {resp.status_code} {resp.headers.get('cache-control')}")
             st = resp.json()
             check(st["status"] in ("ok", "stale", "failed", "empty"), f"/status body {st}")
-            check(set(st) >= {"status", "now", "snapshot", "last_run", "max_snapshot_age_seconds"},
+            check(set(st) >= {"status", "now", "snapshot", "pack", "last_run", "max_snapshot_age_seconds"},
                   f"/status keys {sorted(st)}")
         assert ctx.api_bin is not None
         hc = subprocess.run([str(ctx.api_bin), "healthcheck"], capture_output=True, text=True, timeout=30,
@@ -1425,19 +1457,16 @@ def phase_api(ctx: Ctx) -> None:
             resp = c.post(ctx.internal + f"/templates/{t['id']}/activate",
                           data={"note": "e2e review"})
             check(resp.status_code < 400, f"activate -> {resp.status_code} {resp.text[:200]}")
-            feed = c.get(ctx.public + "/v1/templates",
-                         params={"since_version": ctx.generated.get("feed_max", 0)}).json()
-            s.component("TemplateSync", feed)
-            got = [x for x in feed["templates"] if x["id"] == t["id"]]
-            check(len(got) == 1 and got[0]["status"] == "active" and got[0]["version"] > t["version"],
-                  f"activated template in feed: {got}")
+            check(make_pack(ctx, "pack-activated") is not None, "an activation made no new pack")
+            got = [x for x in served_templates(ctx, c)["active"] if x["id"] == t["id"]]
+            check(len(got) == 1 and got[0]["version"] > t["version"], f"activated template in the pack: {got}")
             forged = c.post(ctx.internal + f"/templates/{t['id']}/withdraw", data={"note": "x"},
                             headers={"Origin": "http://evil.example"})
             check(forged.status_code == 403, f"cross-origin POST -> {forged.status_code}")
             row = q1(ctx.dsn, "SELECT status FROM sms_templates WHERE id = %s", (t["id"],))
             check(row["status"] == "active", "a cross-origin POST changed the template")
-    r.run("A17", "review activation puts the candidate in the shared feed with a new version; "
-          "cross-origin POST refused", review_flow, needs=["A12", "A16"])
+    r.run("A17", "review activation puts the candidate in the next pack with a new version; "
+          "cross-origin POST refused", review_flow, needs=["A2", "A12", "A16"])
 
     def privacy() -> None:
         assert ctx.api is not None
@@ -1451,30 +1480,10 @@ def phase_api(ctx: Ctx) -> None:
           needs=["I5"])
 
 
-def served_snapshot(ctx: Ctx, c: httpx.Client) -> tuple[dict, dict]:
-    """The latest snapshot as a phone gets it: size, sha256 and signature checked,
-    then the body validated against catalog.schema.json."""
-    meta = c.get(ctx.public + "/v1/catalog/latest").json()
-    resp = c.get(ctx.public + meta["url"])
-    body = resp.content
-    check(len(body) == meta["size_bytes"], "byte count != size_bytes")
-    digest = hashlib.sha256(body).digest()
-    check(digest.hex() == meta["sha256"], "sha256 of served bytes != envelope")
-    pk = Ed25519PublicKey.from_public_bytes(base64.b64decode(ctx.key["public_key_base64"]))
-    pk.verify(base64.b64decode(meta["signature"]), digest)  # raises if it does not verify
-    doc = json.loads(body)
-    assert ctx.schemas is not None
-    ctx.schemas.catalog(doc)
-    return meta, doc
-
-
 def phase_owner_review(ctx: Ctx) -> None:
     """Seeded lounges reach the snapshot only after the owner confirms them (D70)."""
     r = ctx.report
     pick: dict[str, Any] = {}
-
-    def served_latest(c: httpx.Client) -> tuple[dict, dict]:
-        return served_snapshot(ctx, c)
 
     def absent() -> None:
         row = q1(ctx.dsn, """
@@ -1488,9 +1497,9 @@ def phase_owner_review(ctx: Ctx) -> None:
             ctx.dsn, "SELECT lounge_id FROM programme_lounges WHERE programme_id = %s",
             (row["programme_id"],))}
         with http_client() as c:
-            meta, doc = served_latest(c)
+            doc = served_catalog(ctx, c)
             page = c.get(ctx.internal + "/seeded")
-        pick["version"] = meta["snapshot_version"]
+        pick["version"] = doc["snapshot_version"]
         check(not pick["lounges"] & {x["id"] for x in doc["lounges"]},
               "a seeded, unconfirmed lounge is in the snapshot")
         check(pick["programme"] not in {g["id"] for g in doc["lounge_programmes"]},
@@ -1527,9 +1536,9 @@ def phase_owner_review(ctx: Ctx) -> None:
     def published() -> None:
         run_scraper(ctx, "run-owner-review")
         with http_client() as c:
-            meta, doc = served_latest(c)
-        check(meta["snapshot_version"] > pick["version"],
-              f"no new snapshot version after confirmation ({meta['snapshot_version']})")
+            doc = served_catalog(ctx, c)
+        check(doc["snapshot_version"] > pick["version"],
+              f"no new snapshot version after confirmation ({doc['snapshot_version']})")
         got = {x["id"]: x for x in doc["lounges"] if x["id"] in pick["lounges"]}
         check(set(got) == pick["lounges"], f"confirmed lounges missing: {pick['lounges'] - set(got)}")
         seed = {x["document_sha256"] for x in q(ctx.dsn, "SELECT document_sha256 FROM seed_documents")}
@@ -1544,7 +1553,7 @@ def phase_owner_review(ctx: Ctx) -> None:
         unstamped = q1(ctx.dsn, "SELECT count(*) AS n FROM change_ledger "
                        "WHERE snapshot_version IS NULL")["n"]
         check(unstamped == 0, f"{unstamped} ledger rows left without a snapshot version")
-    r.run("O3", "after confirmation the next scraper run publishes a new signed snapshot "
+    r.run("O3", "after confirmation the next scraper run publishes a new pack whose catalog is a new "
           "version with the lounges, cited from their seed document", published, needs=["O2"])
 
 
@@ -1700,7 +1709,7 @@ def phase_discovery(ctx: Ctx) -> None:
         # Candidates alone build no snapshot and reach no phone.
         check(version() == nw["version"], "a night that only found candidates built a snapshot")
         with http_client() as c:
-            _, doc = served_snapshot(ctx, c)
+            doc = served_catalog(ctx, c)
         check(NW_ISSUER not in {i["id"] for i in doc["issuers"]} and
               not [p_ for p_ in doc["products"] if p_["issuer_id"] == NW_ISSUER],
               "an unreviewed bank or card is in the snapshot")
@@ -1834,12 +1843,12 @@ def phase_discovery(ctx: Ctx) -> None:
         ids = nw["ids"]
         run, hits, calls = night("run-discover-b")
         with http_client() as c:
-            meta, doc = served_snapshot(ctx, c)
-        check(meta["snapshot_version"] == nw["version"] + 1,
-              f"snapshot version {meta['snapshot_version']}, want {nw['version'] + 1}")
-        nw["version"] = meta["snapshot_version"]
+            doc = served_catalog(ctx, c)
+        check(doc["snapshot_version"] == nw["version"] + 1,
+              f"snapshot version {doc['snapshot_version']}, want {nw['version'] + 1}")
+        nw["version"] = doc["snapshot_version"]
         row = q1(ctx.dsn, "SELECT run_id FROM catalog_snapshots WHERE version = %s",
-                 (meta["snapshot_version"],))
+                 (doc["snapshot_version"],))
         check(row["run_id"] == run["id"], "the new snapshot is not from this run")
         issuer, products, senders = snapshot_of(doc)
         check(issuer is not None, f"issuer {NW_ISSUER} is not in the snapshot")
@@ -1861,14 +1870,14 @@ def phase_discovery(ctx: Ctx) -> None:
             check(f["status"] == "published", f"{ids[key]}: identity fact {f['status']}")
             led = q(ctx.dsn, "SELECT snapshot_version FROM change_ledger WHERE fact_id = %s",
                     (f["id"],))
-            check([x["snapshot_version"] for x in led] == [meta["snapshot_version"]],
+            check([x["snapshot_version"] for x in led] == [doc["snapshot_version"]],
                   f"{ids[key]}: ledger rows {led}")
         entries = {e["id"]: e for e in doc["changelog"] if e["entity"] == "product"}
         check(ids["summit"] in entries and ids["harbor"] in entries,
               f"changelog has no entry for the new cards: {sorted(entries)}")
         nw["senders_b"] = senders
         nw["hits_b"], nw["calls_b"] = hits, calls
-    r.run("D8", "after the next run the signed snapshot lists the bank and the confirmed cards "
+    r.run("D8", "after the next run the served catalog lists the bank and the confirmed cards "
           "by name, cited from the listing page, with no fees, rules or programmes; it validates "
           "against catalog.schema.json", listed, needs=["D6"])
 
@@ -1907,10 +1916,10 @@ def phase_discovery(ctx: Ctx) -> None:
         check(not [x for x in calls if x["canned"] == "northwind-breeze"],
               "the page was extracted in the run that listed the card, before publish")
         with http_client() as c:
-            meta, doc = served_snapshot(ctx, c)
-        check(meta["snapshot_version"] == nw["version"] + 1,
-              f"snapshot version {meta['snapshot_version']}, want {nw['version'] + 1}")
-        nw["version"] = meta["snapshot_version"]
+            doc = served_catalog(ctx, c)
+        check(doc["snapshot_version"] == nw["version"] + 1,
+              f"snapshot version {doc['snapshot_version']}, want {nw['version'] + 1}")
+        nw["version"] = doc["snapshot_version"]
         _issuer, products, _senders = snapshot_of(doc)
         check(set(products) == set(ids.values()), f"products in the snapshot: {sorted(products)}")
         check_known_by_name(doc, products[ids["breeze"]], make_docs.BREEZE_NAME, "credit",
@@ -1949,10 +1958,10 @@ def phase_discovery(ctx: Ctx) -> None:
         assign(NW_SENDER_2)
         night("run-discover-e")
         with http_client() as c:
-            meta, doc = served_snapshot(ctx, c)
-        check(meta["snapshot_version"] == nw["version"] + 1,
-              f"assigning a sender built no new snapshot (version {meta['snapshot_version']})")
-        nw["version"] = meta["snapshot_version"]
+            doc = served_catalog(ctx, c)
+        check(doc["snapshot_version"] == nw["version"] + 1,
+              f"assigning a sender built no new snapshot (version {doc['snapshot_version']})")
+        nw["version"] = doc["snapshot_version"]
         _issuer, _products, senders = snapshot_of(doc)
         check(senders == {NW_SENDER, NW_SENDER_2}, f"senders in the snapshot: {sorted(senders)}")
         entry = next(x for x in doc["senders"] if x["key"] == NW_SENDER_2)
@@ -2105,7 +2114,7 @@ def phase_sitemap(ctx: Ctx) -> None:
                 check(resp.status_code == 303, f"confirm {card} -> {resp.status_code}")
         night("run-sitemap-d")
         with http_client() as c:
-            _meta, doc = served_snapshot(ctx, c)
+            doc = served_catalog(ctx, c)
         products = {p["id"]: p for p in doc["products"] if p["issuer_id"] == ML_ISSUER}
         check(set(products) == {ML_LANTERN_ID, ML_THISTLE_ID}, f"in the snapshot: {sorted(products)}")
         cites = products[ML_LANTERN_ID]["citations"]

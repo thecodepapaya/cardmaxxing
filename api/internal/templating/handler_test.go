@@ -15,6 +15,7 @@ import (
 	"thecodepapaya.dev/cardmaxxing/api/internal/openrouter"
 	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
 	"thecodepapaya.dev/cardmaxxing/api/internal/ratelimit"
+	"thecodepapaya.dev/cardmaxxing/api/internal/scrubcheck"
 	"thecodepapaya.dev/cardmaxxing/api/internal/templates"
 )
 
@@ -263,7 +264,7 @@ func errCode(r reply) string {
 }
 
 func reqBody(sender, text string, hint string) string {
-	m := map[string]any{"sender_id": sender, "scrubbed_text": text}
+	m := map[string]any{"sender_id": sender, "scrubbed_text": text, "scrub_rules": scrubcheck.SHA256}
 	if hint != "" {
 		m["event_type_hint"] = hint
 	}
@@ -391,6 +392,8 @@ func TestGenerateRejectsBadRequests(t *testing.T) {
 		{"unknown sender, too long", testToken, reqBody("ZZTEST", long, ""), 422, "text_too_long"},
 		{"missing text", testToken, `{"sender_id":"AUBANK"}`, 400, "bad_request"},
 		{"empty text", testToken, reqBody("AUBANK", "", ""), 400, "bad_request"},
+		{"rules hash upper case", testToken, `{"sender_id":"AUBANK","scrubbed_text":"x {AMT}","scrub_rules":"` + strings.Repeat("A", 64) + `"}`, 400, "bad_request"},
+		{"rules hash short", testToken, `{"sender_id":"AUBANK","scrubbed_text":"x {AMT}","scrub_rules":"abc"}`, 400, "bad_request"},
 		{"bad hint", testToken, reqBody("AUBANK", auSample, "purchase"), 400, "bad_request"},
 		{"too long", testToken, reqBody("AUBANK", long, ""), 422, "text_too_long"},
 		{"card digits", testToken, reqBody("AUBANK", "Spent on card XX1234 at {MERCHANT}", ""), 422, "unscrubbed_text"},
@@ -420,6 +423,48 @@ func TestGenerateRejectsBadRequests(t *testing.T) {
 	}
 	if len(e.repo.senders) != 4 {
 		t.Fatalf("a rejected request recorded a sender: %v", e.repo.senders)
+	}
+}
+
+// TestScrubRulesHash: the hash matters only for a text that breaks a rule, and
+// then tells an old phone (409) from a bad text (422). data-pack.md section 8.
+func TestScrubRulesHash(t *testing.T) {
+	const unscrubbed = "Rs.500 spent on card XX{CARD4}"
+	long := strings.Repeat("Rs.{AMT} ", 223)
+	other := strings.Repeat("0", 64)
+	body := func(text, rules string) string {
+		m := map[string]any{"sender_id": "AUBANK", "scrubbed_text": text}
+		if rules != "" {
+			m["scrub_rules"] = rules
+		}
+		b, _ := json.Marshal(m)
+		return string(b)
+	}
+	for _, c := range []struct {
+		name, text, rules string
+		status            int
+		code              string
+	}{
+		{"same rules, unscrubbed", unscrubbed, scrubcheck.SHA256, 422, "unscrubbed_text"},
+		{"same rules, too long", long, scrubcheck.SHA256, 422, "text_too_long"},
+		{"other rules, unscrubbed", unscrubbed, other, 409, "scrub_rules_outdated"},
+		{"other rules, too long", long, other, 409, "scrub_rules_outdated"},
+		{"no hash, unscrubbed", unscrubbed, "", 409, "scrub_rules_outdated"},
+		{"same rules, clean", auSample, scrubcheck.SHA256, 200, ""},
+		{"other rules, clean", auSample, other, 200, ""},
+		{"no hash, clean", auSample, "", 200, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t, 10)
+			e.llm.Replies = []openrouter.FakeReply{{Response: platform.ChatResponse{Content: auOutput(auPattern), Model: "m"}}}
+			r := e.post(t, testToken, body(c.text, c.rules))
+			if r.code != c.status || errCode(r) != c.code {
+				t.Fatalf("got %d %q, want %d %q", r.code, errCode(r), c.status, c.code)
+			}
+			if c.status != 200 && (len(e.llm.Calls()) != 0 || len(e.repo.rows) != 0) {
+				t.Error("a refused text was forwarded or stored")
+			}
+		})
 	}
 }
 

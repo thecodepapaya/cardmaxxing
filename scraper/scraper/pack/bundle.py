@@ -34,13 +34,6 @@ NO_PRODUCTION = (1, "2026-01-01T00:00:00Z")
 FROM_PRODUCTION = ("catalog", "templates")
 
 
-def default_pack_dir(env: Mapping[str, str]) -> Path:
-    """PACK_DIR, else data/pack of the repository this code runs from."""
-    if env.get("PACK_DIR"):
-        return Path(env["PACK_DIR"])
-    return Path(__file__).resolve().parents[3] / "data" / "pack"
-
-
 def production_path(pack_dir: Path) -> Path:
     return pack_dir.resolve().parent / PRODUCTION
 

@@ -373,6 +373,12 @@ func convert(ft fieldType, f FieldSpec, text string, start, end int, receivedAt 
 		switch strings.ToLower(raw) {
 		case "rs", "rs.", "inr", "₹":
 			return "INR", true, true
+		case "$", "us$":
+			return "USD", true, true
+		case "€":
+			return "EUR", true, true
+		case "£":
+			return "GBP", true, true
 		}
 		if !alpha3Re.MatchString(raw) {
 			return nil, false, false

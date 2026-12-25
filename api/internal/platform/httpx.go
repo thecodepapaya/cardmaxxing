@@ -23,6 +23,7 @@ const (
 	CodeUnknownSender      = "unknown_sender"
 	CodeUnscrubbedText     = "unscrubbed_text"
 	CodeTextTooLong        = "text_too_long"
+	CodeScrubRulesOutdated = "scrub_rules_outdated"
 	CodeRateLimited        = "rate_limited"
 	CodeDailyCapReached    = "daily_cap_reached"
 	CodeInvalidModelOutput = "invalid_model_output"

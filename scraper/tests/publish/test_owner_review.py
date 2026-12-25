@@ -17,7 +17,7 @@ import pytest
 
 from scraper.core.models import Run
 from scraper.lounges import merge_lounges
-from scraper.publish import build_snapshot, verify_snapshot
+from scraper.publish import build_snapshot
 
 pytestmark = pytest.mark.db
 
@@ -25,7 +25,6 @@ NIGHT1 = date(2026, 12, 23)
 NOW1 = datetime(2026, 12, 22, 21, 30, tzinfo=UTC)
 NIGHT2 = date(2026, 12, 24)
 NOW2 = NOW1 + timedelta(days=1)
-KEY_ID = "test-2026-01"
 SERIES = "zzb-orbit-credit.dom-lounge"
 SEED_PROG = "zz-seed-pass"
 SEED_SHA = hashlib.sha256(b"seed list bytes read at research time").hexdigest()
@@ -155,40 +154,32 @@ def confirm_lounge(world, lounge_id, decision="confirmed", kind="owner_confirmed
           (SEED_PROG, lounge_id), decision, kind)  # fmt: skip
 
 
-def doc_of(world, version: int, signing_key) -> dict:
+def doc_of(world, version: int) -> dict:
     [row] = world.rows("SELECT * FROM catalog_snapshots WHERE version = %s", (version,))
     content = bytes(row["content"])
-    env = {
-        "format": 1, "algorithm": row["algorithm"], "key_id": row["key_id"],
-        "snapshot_version": row["version"], "size_bytes": row["size_bytes"],
-        "sha256": row["sha256"], "signature": row["signature"],
-    }  # fmt: skip
-    assert verify_snapshot(content, env, signing_key.public_key(), KEY_ID)
     return json.loads(content)
 
 
-def test_unconfirmed_seeded_rows_stay_out(world, signing_key) -> None:
+def test_unconfirmed_seeded_rows_stay_out(world) -> None:
     run = seeded(world)
-    result = build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
+    result = build_snapshot(world.conn, run, now=NOW1)
     assert result is not None
-    doc = doc_of(world, result.version, signing_key)
+    doc = doc_of(world, result.version)
     assert doc["lounges"] == []
     assert SEED_PROG not in {g["id"] for g in doc["lounge_programmes"]}
 
 
-def test_confirmed_row_publishes_a_new_version_cited_from_its_seed_document(
-    world, signing_key
-) -> None:
+def test_confirmed_row_publishes_a_new_version_cited_from_its_seed_document(world) -> None:
     run = seeded(world)
-    v1 = build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
+    v1 = build_snapshot(world.conn, run, now=NOW1)
     assert v1 is not None
     confirm_lounge(world, "bom-t2-alpha-lounge")
     confirm_lounge(world, "maa-t1-gamma-lounge", "rejected", "owner_rejected")
 
     run2 = world.run(NIGHT2)
-    v2 = build_snapshot(world.conn, run2, signing_key=signing_key, now=NOW2, key_id=KEY_ID)
+    v2 = build_snapshot(world.conn, run2, now=NOW2)
     assert v2 is not None and v2.version == v1.version + 1
-    doc = doc_of(world, v2.version, signing_key)
+    doc = doc_of(world, v2.version)
     [lounge] = doc["lounges"]  # beta unreviewed, gamma rejected: both left out
     assert lounge["id"] == "bom-t2-alpha-lounge" and lounge["programme_ids"] == [SEED_PROG]
     [cit] = lounge["citations"]
@@ -207,15 +198,15 @@ def test_confirmed_row_publishes_a_new_version_cited_from_its_seed_document(
     # Undo: the next build removes it again.
     confirm_lounge(world, "bom-t2-alpha-lounge", None, "owner_cleared")
     run3 = world.run(NIGHT2 + timedelta(days=1))
-    v3 = build_snapshot(world.conn, run3, signing_key=signing_key, now=NOW2, key_id=KEY_ID)
+    v3 = build_snapshot(world.conn, run3, now=NOW2)
     assert v3 is not None
-    doc3 = doc_of(world, v3.version, signing_key)
+    doc3 = doc_of(world, v3.version)
     assert doc3["lounges"] == []
     [gone] = [e for e in doc3["changelog"] if e["entity"] == "lounge"]
     assert gone["op"] == "remove" and gone["summary"].endswith("decision withdrawn.")
 
 
-def test_unconfirmed_membership_does_not_leak_into_programme_ids(world, signing_key) -> None:
+def test_unconfirmed_membership_does_not_leak_into_programme_ids(world) -> None:
     """A lounge cited through one programme does not list a programme whose row is unconfirmed."""
     run = seeded(world)
     world.conn.execute(
@@ -226,13 +217,13 @@ def test_unconfirmed_membership_does_not_leak_into_programme_ids(world, signing_
     )
     world.conn.commit()
     confirm_lounge(world, "blr-t1-beta-lounge")
-    result = build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
+    result = build_snapshot(world.conn, run, now=NOW1)
     assert result is not None
-    [lounge] = doc_of(world, result.version, signing_key)["lounges"]
+    [lounge] = doc_of(world, result.version)["lounges"]
     assert lounge["programme_ids"] == [SEED_PROG]
 
 
-def test_owner_confirmed_card_programme_carries_its_rule_citations(world, signing_key) -> None:
+def test_owner_confirmed_card_programme_carries_its_rule_citations(world) -> None:
     run = seeded(world)
     confirm_lounge(world, "bom-t2-alpha-lounge")
     world.conn.execute(
@@ -242,9 +233,9 @@ def test_owner_confirmed_card_programme_carries_its_rule_citations(world, signin
         (world.credit, SEED_PROG, SERIES, world.credit, SERIES),
     )
     world.conn.commit()
-    result = build_snapshot(world.conn, run, signing_key=signing_key, now=NOW1, key_id=KEY_ID)
+    result = build_snapshot(world.conn, run, now=NOW1)
     assert result is not None
-    doc = doc_of(world, result.version, signing_key)
+    doc = doc_of(world, result.version)
     [cp] = doc["card_programmes"]  # the rejected mapping is left out
     [rule] = doc["benefit_rules"]
     assert (cp["product_id"], cp["programme_id"], cp["rule_series"]) == (

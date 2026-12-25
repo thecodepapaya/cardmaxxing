@@ -68,17 +68,17 @@ Card rules are extracted automatically from bank documents, so confirm with your
 ```mermaid
 flowchart LR
     docs[Bank documents] --> scraper[Nightly scraper]
-    scraper -->|signed catalog| db[(Postgres)]
+    scraper -->|signed data pack| db[(Postgres)]
     db <--> api[API]
-    api -->|catalog, SMS templates| phone[Android app]
+    api -->|signed data pack| phone[Android app]
     phone -->|scrubbed text, if approved| api
 ```
 
 | Part | What it is |
 |---|---|
 | [`app/`](app/) | Android app in Kotlin and Jetpack Compose |
-| [`api/`](api/) | Go service: serves the signed catalog and SMS templates, and an internal review page |
-| [`scraper/`](scraper/) | Python pipeline, run nightly: fetches bank documents, extracts cited facts, builds and signs the catalog |
+| [`api/`](api/) | Go service: serves the signed data pack (catalog, SMS templates and rules), writes new templates, and has an internal review page |
+| [`scraper/`](scraper/) | Python pipeline, run nightly: fetches bank documents, extracts cited facts, builds the catalog and signs the data pack |
 | [`db/`](db/) | Postgres migrations and seed data |
 | [`deploy/`](deploy/) | Docker Compose stack and scripts for a single VM |
 

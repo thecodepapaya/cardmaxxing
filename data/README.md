@@ -33,10 +33,10 @@ While `docs/specs/scrub-check/scrub-check.json` and the app's `merchant-rules.js
 
 Made by hand on 2026-12-25 (data-pack.md 12), before production served a pack:
 
-- `catalog.json`: `GET /v1/catalog/5`, the latest snapshot (generated 2026-12-25T08:09:18Z), in canonical form. Before the conversion, its size, SHA-256 and signature were checked against the key `prod-2027-01`.
-- `templates.json`: `GET /v1/templates?since_version=0` (dataset version 130): the 115 active templates, none withdrawn, sorted by id, without `description` and `scrubbed_sample`. Every one is a hand-written template of `db/seeds/` with the same pattern; none was written from a user's message.
+- `catalog.json`: `GET /v1/catalog/5` (a route since removed), the latest snapshot (generated 2026-12-25T08:09:18Z), in canonical form. Before the conversion, its size, SHA-256 and signature were checked against the key `prod-2027-01`.
+- `templates.json`: `GET /v1/templates?since_version=0` (also removed; dataset version 130): the 115 active templates, none withdrawn, sorted by id, without `description` and `scrubbed_sample`. Every one is a hand-written template of `db/seeds/` with the same pattern; none was written from a user's message.
 
-Until `production-pack.json` exists, nothing proves these two came from production, the manifest is version 1 of 2026-01-01, and a release build fails. After the server's deploy: `pack-refresh`, read the diff (git keeps it for good, so look for a name or number in a new template's pattern), commit.
+Until `production-pack.json` exists, nothing proves these two came from production, the manifest is version 1 of 2026-01-01, and a release build fails. Once production serves a pack (`GET /v1/pack/manifest` is no longer 404): `make pack-refresh KEYS='keyId=base64'`, read the diff (git keeps it for good, so look for a name or number in a new template's pattern), commit.
 
 ## Merchant category codes (`pack/mcc.json`)
 

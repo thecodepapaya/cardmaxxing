@@ -4,12 +4,11 @@ Last updated: 2026-12-25
 
 Binding contract for the Go API (`api/`), the Python scraper (`scraper/`), and the Postgres schema they share (`db/migrations/0001_init.sql`). The public HTTP API is specified in [api/openapi.yaml](../../api/openapi.yaml). Shapes owned by other specs:
 
-- Catalog snapshot body, signature envelope and changelog entries: [catalog-schema.md](catalog-schema.md) and [catalog.schema.json](catalog.schema.json).
+- Catalog snapshot body and changelog entries: [catalog-schema.md](catalog-schema.md) and [catalog.schema.json](catalog.schema.json).
+- The data pack (manifest, parts, signature, how it is assembled and served): [data-pack.md](data-pack.md). What phones download is this pack and nothing else.
 - The template object (one `sms_templates` column per property), event types, sender normalisation, validator rules T01 to T11 and the placeholder vocabulary of scrubbed text: [template-format.md](template-format.md) and [template.schema.json](template.schema.json).
 
 Where this file and one of those specs disagree about a shape they own, that spec wins. Where they disagree about a table, column, route or env var, this file wins.
-
-> **Target, specified and not built yet (D105):** the data pack replaces the routes, signing and files marked "target" below, and adds stage `pack`. [data-pack.md](data-pack.md) owns all of it.
 
 ## 1. Product rules the server enforces
 
@@ -20,7 +19,7 @@ Where this file and one of those specs disagree about a shape they own, that spe
 7. **Issuers are curated; cards never are (P37).** The issuer registry is a seed, checked against the regulator's published list. No card product, and no source for one, is typed by hand any more: the `discover` stage finds them on the issuers' own listing pages, and a card's existence is a cited fact like any other. The model never supplies an id, a URL or a network that is not on the page.
 8. **A sender nobody has verified may ask for a template (P38)**, under rule 2 unchanged. The server records the sender's public header and nothing about who asked. Such a sender is in no snapshot, and its templates reach other phones only after the owner activates them.
 9. **Snapshots stay readable by a released app (P39).** The first protected app is 0.1.3; nothing is frozen before the commit just ahead of its tag (D105). From then on a new property or enum value in the catalog is a new format of its part ([data-pack.md](data-pack.md) section 4).
-5. Snapshots are signed by the scraper at build time. The API serves the stored bytes and signature envelope unchanged.
+5. The scraper assembles and signs the data pack. The API verifies the signature and serves the stored bytes unchanged.
 6. No LLM is involved in anything the phone treats as a rule. The LLM fills facts (which must cite literal text) and writes SMS templates (which the phone tests locally).
 
 ## 2. Environment variables
@@ -35,12 +34,12 @@ Where this file and one of those specs disagree about a shape they own, that spe
 | `OPENROUTER_API_KEY` | api, scraper | api: no; scraper: yes | | Empty on the API disables generation (503 `llm_unavailable`) |
 | `OPENROUTER_BASE_URL` | api, scraper | no | `https://openrouter.ai/api/v1` | Tests point this at a fake server |
 | `OPENROUTER_MODEL` | api, scraper | no | `openai/gpt-6-luna` | |
-| `SNAPSHOT_SIGNING_KEY` | scraper | yes for `snapshot`, `rollback` | | Base64 (standard, padded) of the 32-byte Ed25519 seed (private key). Never given to the API container |
-| `SNAPSHOT_KEY_ID` | scraper, api | yes | | Label of the key pair, `^[A-Za-z0-9._-]{1,64}$`, e.g. `prod-2027-01`. Written into each snapshot's envelope; the app ships the public key under this label |
+| `SNAPSHOT_SIGNING_KEY` | scraper | yes for `run`, `pack`, `rollback` | | Base64 (standard, padded) of the 32-byte Ed25519 seed (private key). Never given to the API container |
+| `SNAPSHOT_KEY_ID` | scraper, api | api: yes; scraper: with `SNAPSHOT_SIGNING_KEY` | | Label of the key pair, `^[A-Za-z0-9._-]{1,64}$`, e.g. `prod-2027-01`. Written into each signed pack; a new id gives a new pack. The app ships the public key under this label |
 | `SNAPSHOT_PUBLIC_KEY` | api | yes | | Base64 of the raw 32-byte Ed25519 public key. The same key is built into the app |
 | `MIGRATIONS_DIR` | api | no | `db/migrations` | Directory of `NNNN_name.sql` files. The Docker image copies `db/migrations` to `/app/db/migrations` and sets this |
 | `SEEDS_DIR` | api | no | `db/seeds` | Directory of seed `.sql` files; may be absent |
-| `PACK_DIR` | scraper | no | `data/pack` of the repo | Directory with the committed parts of the data pack (D105); extract reads `mcc.json` from it and fails without it. The image copies `data/pack` and sets this |
+| `PACK_DIR` | scraper | no | `data/pack` of the repo | Directory with the committed parts of the data pack (D105), `Settings.pack_dir`: the `pack` stage reads them all, extract `mcc.json`; each fails without its files. The image copies `data/pack` and sets this |
 | `TEMPLATE_RATE_PER_MINUTE` | api | no | `6` | Per-client token bucket refill for generation |
 | `TEMPLATE_RATE_BURST` | api | no | `3` | Per-client bucket size |
 | `TEMPLATE_DAILY_CAP` | api | no | `200` | Model calls per India-time day, across all clients |
@@ -73,7 +72,7 @@ Where this file and one of those specs disagree about a shape they own, that spe
 | `LLM_MAX_COST_USD` | scraper | no | `2.00` | Cost a night over discover and extract, summed from the `cost` OpenRouter reports per reply; a reply that states none counts at a high estimate from its tokens (`estimated_cost_usd`). Reaching it ends the stage as partial. A placeholder until production figures are read (`pipeline_runs.stats`) |
 | `RUN_TIME_LIMIT_S` | scraper | no | `10800` | Seconds a run may take in all, `0` for no limit; how the stages share it: 4.3. `deploy/scripts/nightly.sh` sets it from `NIGHTLY_TIMEOUT` |
 
-Signing follows catalog-schema.md section 6: algorithm `ed25519-sha256`, i.e. Ed25519 (RFC 8032, pure) over the 32-byte SHA-256 digest of the exact snapshot bytes, signature encoded base64 standard padded (88 chars). `scraper keygen --key-id LABEL` prints a fresh pair in these formats. The test key in `fixtures/catalog/test-signing-key.json` is for tests only.
+Signing follows data-pack.md section 3: algorithm `ed25519-sha256`, i.e. Ed25519 (RFC 8032, pure) over the 32-byte SHA-256 digest of the exact bytes of the manifest string, signature encoded base64 standard padded (88 chars). `scraper keygen --key-id LABEL` prints a fresh pair in these formats. The test key in `fixtures/catalog/test-signing-key.json` is for tests only.
 
 "Night" and "today" always mean the calendar date in `Asia/Kolkata`.
 
@@ -89,8 +88,8 @@ api/
   openapi.yaml
   cmd/server/main.go           config, pool, migrations, Deps, Register calls, two http.Servers, graceful shutdown
   internal/platform/           config, db pool, migration runner, http helpers, LLM interface, health
-  internal/catalog/            GET /v1/catalog/* incl. signature envelope (public)
-  internal/templates/          GET /v1/templates, template Store         (public)
+  internal/pack/               GET /v1/pack/*, the signed data pack      (public)
+  internal/templates/          template Store and validator              (library, no routes)
   internal/templating/         POST /v1/templates/generate               (public)
   internal/privacy/            GET /privacy-policy.html, embedded page   (public)
   internal/openrouter/         OpenRouter client implementing platform.LLM (library, no routes)
@@ -208,31 +207,27 @@ Migration runner (`Migrate`):
 
 ### 3.3 Feature package contract
 
-Every feature package (`catalog`, `templates`, `templating`, `privacy`, `review`) exports exactly this entry point, called once by `cmd/server`:
+Every feature package (`pack`, `templating`, `privacy`, `review`) exports exactly this entry point, called once by `cmd/server`:
 
 ```go
 func Register(m platform.Muxes, d platform.Deps) error
 ```
 
-- Routes use Go `ServeMux` patterns with method and wildcards, e.g. `m.Public.Handle("GET /v1/catalog/{version}", h)`.
+- Routes use Go `ServeMux` patterns with method and wildcards, e.g. `m.Public.Handle("GET /v1/pack/parts/{sha256}", h)`.
 - A package registers only the routes listed for it below. Public packages never touch `m.Internal`; `review` touches `m.Public` only to mount itself under `REVIEW_PUBLIC_PATH` when that is set (3.5).
 - A package wraps its own handlers with the middleware it needs (`RequireAppToken`, `LimitBody`, rate limiting). `cmd/server` wraps each whole mux with `Recover` and `AccessLog`, and registers `GET /healthz` on both muxes with `platform.HealthHandler`. On the public mux it also answers `GET /` (the root path only, `GET /{$}`) with 200 `{"status":"ok"}`, `Cache-Control: no-store`, with no token, rate limit or database call; every other unknown public route answers 404 with the `Error` body.
 - `Register` returns an error for bad configuration; it does no I/O beyond preparing handlers.
 
-`cmd/server` order: `LoadConfig` → `OpenPool` → `Migrate` → build `Deps` (`LLM = openrouter.New(...)` when the key is set, else nil) → `catalog.Register`, `templates.Register`, `templating.Register`, `privacy.Register`, `review.Register` → serve both listeners (the internal one wrapped in `review.Protect`) → on SIGINT/SIGTERM log `shutting down`, drain in-flight requests within `SHUTDOWN_TIMEOUT` (default 10 s), log `stopped`. Server timeouts: ReadHeader 5 s, Read 15 s, Write 60 s (generation waits on the model), Idle 60 s.
+`cmd/server` order: `LoadConfig` → `OpenPool` → `Migrate` → build `Deps` (`LLM = openrouter.New(...)` when the key is set, else nil) → `pack.Register`, `templating.Register`, `privacy.Register`, `review.Register` → serve both listeners (the internal one wrapped in `review.Protect`) → on SIGINT/SIGTERM log `shutting down`, drain in-flight requests within `SHUTDOWN_TIMEOUT` (default 10 s), log `stopped`. Server timeouts: ReadHeader 5 s, Read 15 s, Write 60 s (generation waits on the model), Idle 60 s.
 
 ### 3.4 Public packages
 
-**catalog** — `GET /v1/catalog/latest`, `GET /v1/catalog/changelog`, `GET /v1/catalog/{version}`, `GET /v1/catalog/{version}/signature`.
-- Reads `catalog_snapshots` only. Latest = highest `version`.
-- Before serving bytes or metadata for a version, checks `key_id = Config.SnapshotKeyID` and verifies `signature` over `sha256(content)` with `Config.SnapshotPublicKey`; a failure logs an error and returns 500 `internal`. Results may be cached per version (rows are immutable).
-- Envelope = `{format: 1, algorithm, key_id, snapshot_version: version, size_bytes, sha256, signature}` from the row's columns. `/latest` adds `schema_version`, `published_at` (= `created_at`), `rollback_of`, `url` = `/v1/catalog/<version>`.
-- Body of `/{version}` is `content` verbatim, `Content-Type: application/json`, envelope in `X-Catalog-*` headers, `ETag: "<sha256>"`.
-- Changelog: rows with `version > since` ascending, `changes` = the stored `changelog` array as is.
+**pack** — `GET /v1/pack/manifest`, `GET /v1/pack/parts/{sha256}` ([data-pack.md](data-pack.md) section 6). No app token and no rate limit; `HEAD` works.
+- Reads `packs` and `pack_parts` only. The manifest is the `signed` bytes of the highest `version`, a part is its `content`, both verbatim.
+- Before a manifest is served, its `key_id` must be `Config.SnapshotKeyID` and its signature must verify with `Config.SnapshotPublicKey`; a failure logs an error and returns 500 `internal`. A pass is remembered per version.
+- `If-None-Match` is compared weakly (`W/` ignored, lists and `*` understood). Every error carries `Cache-Control: no-store`.
 
-**pack** (target, replaces `catalog` and `GET /v1/templates`) — `GET /v1/pack/manifest`, `GET /v1/pack/parts/{sha256}`: [data-pack.md](data-pack.md) section 6. Reads `packs` and `pack_parts` only.
-
-**templates** — `GET /v1/templates`, plus the Store used by `templating` and `review`:
+**templates** — no routes: the Store and the validator used by `templating` and `review`. Phones get active templates and the ids of withdrawn ones in the pack's `templates` part:
 
 ```go
 package templates
@@ -256,16 +251,8 @@ type Template struct {
     ScrubbedSample string          `json:"scrubbed_sample,omitempty"`
 }
 
-type SyncPage struct {
-    MaxVersion       int64      `json:"max_version"`
-    NextSinceVersion int64      `json:"next_since_version"`
-    HasMore          bool       `json:"has_more"`
-    Templates        []Template `json:"templates"`
-}
-
 type Store struct{ /* *pgxpool.Pool */ }
 func NewStore(db *pgxpool.Pool) *Store
-func (s *Store) Sync(ctx context.Context, sinceVersion int64, limit int) (SyncPage, error)
 // InsertCandidate inserts t (Version and Status ignored; status 'candidate').
 // If a row with the same event_type and pattern exists it returns that row and existed=true;
 // when that row's senders lack t.Senders[0], it appends it in the same transaction (the
@@ -285,21 +272,21 @@ func Validate(t Template) error
 var ErrNotFound = errors.New("template not found")
 ```
 
-`Sync` semantics (openapi `TemplateSync`): `templates` = rows with `status IN ('active','withdrawn') AND version > since`, ascending, at most `limit`; `max_version` = `max(version)` over active and withdrawn rows (0 if none); `next_since_version` = last returned version when `has_more`, else `max_version`. The versioning trigger serialises version assignment with an advisory lock so versions become visible in commit order; readers need no extra locking. Validation is shared with the conformance fixtures in `fixtures/templates/`; the Go tests run them.
+The versioning trigger serialises version assignment with an advisory lock, so versions become visible in commit order. Validation is shared with the conformance fixtures in `fixtures/templates/`; the Go tests run them.
 
 **templating** — `POST /v1/templates/generate`. Handler order:
 
-1. `NoStore` (every response, errors included, carries `Cache-Control: no-store` for the CDN) → `RequireAppToken` (401) → rate limit by `ClientKeyFunc(CLIENT_IP_HEADER)` (429 `rate_limited`, `Retry-After`) → `LimitBody(8 KiB)` (413) → decode JSON, unknown fields rejected (400).
-2. `sender_id` must match `^[A-Z0-9]{2,20}$`, hold at least one letter and no run of 7 or more digits (it would be, or contain, a phone number, which the server never stores), and must not be a `retired` or `promotional` row of `senders` (422 `unknown_sender` otherwise). It need not be in `senders` at all (P38): a bank nobody has listed gets a template like any other. Then the shared scrubbed-text check of [scrub-check.md](scrub-check.md) (`internal/scrubcheck`): rule `too_long` (over 2000 code points) → 422 `text_too_long`; any other rule (empty, digit run, non-canonical space, amount, e-mail or UPI id, link) → 422 `unscrubbed_text`. Target (D107): the body has an optional `scrub_rules` (64 lower-case hex digits, never stored or logged with the request), and a text that breaks any rule gets 409 `scrub_rules_outdated` instead when that is missing or not the SHA-256 of the embedded rule file (data-pack.md section 8). Step 6's prompt asks for `currency` whenever a currency other than INR stands beside the amount (template-format.md 7.1).
+1. `NoStore` (every response, errors included, carries `Cache-Control: no-store` for the CDN) → `RequireAppToken` (401) → rate limit by `ClientKeyFunc(CLIENT_IP_HEADER)` (429 `rate_limited`, `Retry-After`) → `LimitBody(8 KiB)` (413) → decode JSON, unknown fields and a `scrub_rules` that is not 64 lower-case hex digits rejected (400).
+2. `sender_id` must match `^[A-Z0-9]{2,20}$`, hold at least one letter and no run of 7 or more digits (it would be, or contain, a phone number, which the server never stores), and must not be a `retired` or `promotional` row of `senders` (422 `unknown_sender` otherwise). It need not be in `senders` at all (P38): a bank nobody has listed gets a template like any other. Then the shared scrubbed-text check of [scrub-check.md](scrub-check.md) (`internal/scrubcheck`): rule `too_long` (over 2000 code points) → 422 `text_too_long`; any other rule (empty, digit run, non-canonical space, amount, e-mail or UPI id, link) → 422 `unscrubbed_text`. The optional `scrub_rules` is the SHA-256 of the rule file the phone checked with (D107; never stored or logged with the request). It is looked at only when the text breaks a rule: missing or not the SHA-256 of the embedded rule file → 409 `scrub_rules_outdated` in place of the 422 (data-pack.md section 8). Step 6's prompt asks for `currency` whenever a currency other than INR stands beside the amount (template-format.md 7.1).
 3. Cache: if an earlier `succeeded` request has the same `sender_id` and `scrubbed_sha256` (sha256 of the UTF-8 text) and its template is not `withdrawn`, insert a request row with `served_from_cache = true`, `status = 'succeeded'`, and return that template with `cached: true`.
 4. Daily cap: count of rows today (Asia/Kolkata) with `served_from_cache = false` ≥ `TemplateDailyCap` → 429 `daily_cap_reached`.
 5. `Deps.LLM == nil` → 503 `llm_unavailable`.
 6. A `sender_id` with no `senders` row gets one now, in the transaction that inserts the request row: `issuer_id` NULL, `display_name` = the id, `kind` `transactional`, `status` `unverified`. It is created only here, after the rate limit and the daily cap, so at most `TemplateDailyCap` rows a day can appear, and never more than 500 `unverified` rows in all: one more takes the place of the oldest one with no succeeded request, no request today and no template naming it (its row and its failed requests are deleted); when there is none, the request is refused with 429 `daily_cap_reached` and nothing is written. Nothing else is recorded about it. Insert request row `pending`; call `LLM.Chat` with no temperature (`Temperature` 0, which is not sent) and a JSON schema asking only for `event_type`, `rail`, `funding_source`, `pattern`, `fields` and `description`. Never send anything but the scrubbed text, sender id, event type hint and fixed instructions (the template-format rules, the placeholder vocabulary and sub-patterns of 9.2).
 7. The server fills the rest: `format_version = 1`, `id = "gen-" + first 16 hex of sha256(event_type + "\n" + pattern)`, `senders = [sender_id]`, `priority = 90` (below the usual 100 of curated templates, so a curated template wins when both match), `status = 'candidate'`, `origin = 'generated'`, `scrubbed_sample` = the request text.
 8. `templates.Validate` fails → mark request `failed` with the rule code, 502 `invalid_model_output`. `ErrLLMUnavailable` → `failed`, 503.
-9. `Store.InsertCandidate`; mark request `succeeded` with `template_id`, token counts, latency; return 200 `cached: false` with the stored row (an existing row if the same pattern was already stored). `sender_id` is added to an existing row's senders, which gives it a new version that every phone syncs, only when the row is still a `candidate` or the sender is not `unverified`: a template the owner has decided on is widened to an unverified sender by the owner alone. The answer to the phone that asked names `sender_id` in `senders` either way, here and from the cache (step 3), so its D43 test can match (unless the row already has 50 senders). If that existing row is `withdrawn`, mark the request `failed` and return 502 `invalid_model_output` instead: a withdrawn template is never handed out.
+9. `Store.InsertCandidate`; mark request `succeeded` with `template_id`, token counts, latency; return 200 `cached: false` with the stored row (an existing row if the same pattern was already stored). `sender_id` is added to an existing row's senders, which gives it a new version (and every phone the wider list with the next pack, if it is active), only when the row is still a `candidate` or the sender is not `unverified`: a template the owner has decided on is widened to an unverified sender by the owner alone. The answer to the phone that asked names `sender_id` in `senders` either way, here and from the cache (step 3), so its D43 test can match (unless the row already has 50 senders). If that existing row is `withdrawn`, mark the request `failed` and return 502 `invalid_model_output` instead: a withdrawn template is never handed out.
 
-An `unverified` sender changes nothing else in this handler: the same checks, cache, cap and validation, and the template is a `candidate` like any generated one. The phone that asked uses it at once (D55). Other phones get it only when the owner activates it (3.5), and the sender enters a snapshot only when the owner assigns it to an issuer.
+An `unverified` sender changes nothing else in this handler: the same checks, cache, cap and validation, and the template is a `candidate` like any generated one. The phone that asked uses it at once (D55). Other phones get it only with the first pack made after the owner activates it (3.5), and the sender enters a snapshot only when the owner assigns it to an issuer.
 
 Rate limiting (`internal/ratelimit`):
 
@@ -455,17 +442,18 @@ What protects both:
 - Every response, errors and 401/429 included, carries `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'` (no script at all).
 - The `Authorization` header is never logged.
 
-**`GET /status`** answers 200 with `Cache-Control: no-store` whenever the database answers (500 `internal` otherwise); the verdict is in the body: Target: `"pack": {"version", "created_at"} | null` is added (data-pack.md section 6).
+**`GET /status`** answers 200 with `Cache-Control: no-store` whenever the database answers (500 `internal` otherwise); the verdict is in the body:
 
 ```json
 {"status": "ok|stale|failed|empty", "now": "RFC 3339",
  "snapshot": {"version": 12, "created_at": "RFC 3339", "age_seconds": 3600} | null,
+ "pack": {"version": 1798234805, "created_at": "RFC 3339"} | null,
  "last_run": {"run_date": "YYYY-MM-DD", "status": "running|succeeded|partial|failed", "started_at": "RFC 3339", "finished_at": "RFC 3339" | null} | null,
  "fresh_as_of": "RFC 3339" | null, "fresh_age_seconds": 3600 | null,
  "max_snapshot_age_seconds": 129600}
 ```
 
-`last_run` is the latest run by `run_date`, whatever its status. `status` is `empty` when no snapshot exists; else `failed` when the latest finished run failed; else `stale` when `fresh_age_seconds` exceeds `STATUS_MAX_SNAPSHOT_AGE`; else `ok`. Freshness (`fresh_as_of`) is the later of the latest snapshot's `created_at` and the latest succeeded run's `finished_at`, because a night with no catalog change writes no snapshot (4.4, snapshot stage) and a succeeded run still proves the catalog current. A `partial` run (4.3) is not a failure, and does not prove the catalog current either.
+`pack` is the newest data pack; it does not change `status`. `last_run` is the latest run by `run_date`, whatever its status. `status` is `empty` when no snapshot exists; else `failed` when the latest finished run failed; else `stale` when `fresh_age_seconds` exceeds `STATUS_MAX_SNAPSHOT_AGE`; else `ok`. Freshness (`fresh_as_of`) is the later of the latest snapshot's `created_at` and the latest succeeded run's `finished_at`, because a night with no catalog change writes no snapshot (4.4, snapshot stage) and a succeeded run still proves the catalog current. A `partial` run (4.3) is not a failure, and does not prove the catalog current either.
 
 ### 3.6 Listeners and Docker
 
@@ -494,8 +482,9 @@ scraper/
   scraper/discover/          discover_products (listing pages to candidate cards and sources)
   scraper/extract/           extract_documents, verify_citation
   scraper/reconcile/         reconcile
-  scraper/publish/           publish, build_snapshot, rollback_snapshot, signing
+  scraper/publish/           publish, build_snapshot, rollback_snapshot
   scraper/lounges/           merge_lounges, normalise_lounge_name
+  scraper/pack/              assemble_pack; the canonical form, checks and signature of a pack
   scraper/tests/<area>/
 ```
 
@@ -511,6 +500,7 @@ class Settings:
     openrouter_model: str = "openai/gpt-6-luna"
     snapshot_signing_key: str | None = None  # base64 32-byte seed
     snapshot_key_id: str | None = None       # SNAPSHOT_KEY_ID
+    pack_dir: Path = DEFAULT_PACK_DIR        # PACK_DIR; <repo>/data/pack
     user_agent: str = "cardmaxxing-scraper/1.0"
     log_level: str = "info"
     fetch_max_requests: int = 800            # section 2, and below likewise
@@ -529,8 +519,8 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings: ...
 
 # scraper/core/db.py
 def connect(settings: Settings) -> psycopg.Connection: ...           # autocommit off, dict rows
-def require_schema(conn: psycopg.Connection, migration: str = "0001_init") -> None:
-    """Raise unless schema_migrations contains `migration` (the API applies migrations)."""
+def require_schema(conn: psycopg.Connection, migrations: Sequence[str] = ("0001_init",)) -> None:
+    """Raise unless schema_migrations contains every one of `migrations` (the API applies them)."""
 
 # scraper/core/runs.py
 def start_run(conn, run_date: date) -> Run: ...   # upsert pipeline_runs row for the night; status 'running'
@@ -579,7 +569,8 @@ class ExtractedFact:
 #                 duplicate_benefits: int, released_conflicts: int, rekeyed_lounges: int)
 # PublishResult(published: int, superseded: int, rejected: int, ledger_ids: list[int], withdrawn: int)
 # LoungeMergeResult(lounges_added: int, aliases_added: int, ambiguous: int, unlinked_card_programmes: int)
-# SnapshotResult(version: int, sha256: str, key_id: str, not_benefits: int)
+# SnapshotResult(version: int, sha256: str, not_benefits: int)
+# PackResult(version: int, key_id: str)
 
 # scraper/core/llm.py
 @dataclass(frozen=True)
@@ -621,11 +612,11 @@ Every stage takes an open connection and commits its own work in one transaction
 | reconcile | `reconcile(conn, run: Run) -> ReconcileResult` | `extracted_facts`, `sources`, `conflicts` | `extracted_facts.status / status_reason`, `extracted_facts.entity_id` (old lounge ids, see below), `conflicts` (opens, and resolves settled ones) |
 | publish | `publish(conn, run: Run, *, now: datetime) -> PublishResult` | `extracted_facts`, `conflicts` | `extracted_facts` (status, `status_reason`, dates, `published_at`, `superseded_by`; a fact held back for review gets `review_decision`/`reviewed_at` cleared), `change_ledger`, `conflicts` (`needs_review`, see below; also for a withdrawn duplicate) |
 | lounges | `merge_lounges(conn, run: Run) -> LoungeMergeResult` | `change_ledger` (this night, or not yet in a snapshot), `extracted_facts` (published), `lounges`, `lounge_aliases`, `lounge_programmes`, `card_products`, owner decisions on `programme_lounges` / `card_programmes` | `lounges`, `lounge_aliases`, `programme_lounges`, `card_programmes`, `conflicts` |
-| snapshot | `build_snapshot(conn, run: Run, *, signing_key: Ed25519PrivateKey, now: datetime) -> SnapshotResult \| None` | `issuers`, `card_products`, `lounge_programmes`, `lounges`, `programme_lounges`, `card_programmes`, `lounge_aliases`, `seed_documents`, `senders`, `spend_categories`, `extracted_facts` (published), `sources`, `source_fetches`, `raw_documents` (`first_seen_at`), `change_ledger`, `catalog_snapshots` | `catalog_snapshots`, `change_ledger.snapshot_version` |
-| rollback (manual) | `rollback_snapshot(conn, *, to_version: int, reason: str, signing_key: Ed25519PrivateKey, now: datetime) -> int` | `catalog_snapshots` | `catalog_snapshots`, `change_ledger` (`snapshot_rollback`) |
-| pack (target) | `assemble_pack(conn, run: Run \| None, *, pack_dir: Path, signing_key: Ed25519PrivateKey, key_id: str, now: datetime) -> PackResult \| None` | `catalog_snapshots`, `sms_templates`, `pack_parts`, `packs`, the files of `PACK_DIR` | `pack_parts`, `packs`, `pack_contents` ([data-pack.md](data-pack.md) section 5) |
+| snapshot | `build_snapshot(conn, run: Run, *, now: datetime) -> SnapshotResult \| None` | `issuers`, `card_products`, `lounge_programmes`, `lounges`, `programme_lounges`, `card_programmes`, `lounge_aliases`, `seed_documents`, `senders`, `spend_categories`, `extracted_facts` (published), `sources`, `source_fetches`, `raw_documents` (`first_seen_at`), `change_ledger`, `catalog_snapshots` | `catalog_snapshots`, `change_ledger.snapshot_version` |
+| rollback (manual) | `rollback_snapshot(conn, *, to_version: int, reason: str, now: datetime) -> int` | `catalog_snapshots` | `catalog_snapshots`, `change_ledger` (`snapshot_rollback`) |
+| pack | `assemble_pack(conn, run: Run \| None, *, pack_dir: Path, signing_key: Ed25519PrivateKey, key_id: str, now: datetime) -> PackResult \| None` | `catalog_snapshots`, `sms_templates`, `pack_parts`, `packs`, `pack_contents`, the files of `PACK_DIR` | `pack_parts`, `packs`, `pack_contents` ([data-pack.md](data-pack.md) section 5) |
 
-`scraper run` = `start_run` → fetch → discover → extract → reconcile → publish → lounges → snapshot → `finish_run`. A stage that raises ends the run as `failed`, and later stages do not run. When discover or extract leaves work for a later run (a budget, the clock, failures), or fetch or discover finds the database at `DATABASE_MAX_MB`, the later stages do run and the run ends `partial`, with the reason in `pipeline_runs.error` and in `stats.<stage>.partial_reason`. A due source fetch leaves for another night because of its own budgets is not a partial run (`stats.fetch.budget_reached`). One command that runs stages at a time: each holds the Postgres advisory lock `scraper_pipeline` until it ends, and a second one exits 1 having done nothing. Exit codes: 0 succeeded, 1 failed, 2 bad configuration or usage, 3 partial. A systemd timer on the VM runs it nightly through `deploy/scripts/nightly.sh` (deploy owns the schedule). Other subcommands: `fetch`, `discover`, `extract`, `reconcile`, `publish`, `lounges`, `snapshot` (single stages against today's run), `fetch --retry-failed [--dry-run]` (4.4, "Stepped fetch"), `rollback --to N --reason TEXT`, `requeue --source ID [--source ID ...] [--dry-run]` (4.4, extract; needs only `DATABASE_URL`), `keygen`. Target: `pack` runs last, after snapshot; `snapshot` and `rollback` lose `signing_key`.
+`scraper run` = `start_run` → fetch → discover → extract → reconcile → publish → lounges → snapshot → pack → `finish_run`. A stage that raises ends the run as `failed`, and later stages do not run. When discover or extract leaves work for a later run (a budget, the clock, failures), or fetch or discover finds the database at `DATABASE_MAX_MB`, the later stages do run and the run ends `partial`, with the reason in `pipeline_runs.error` and in `stats.<stage>.partial_reason`. A due source fetch leaves for another night because of its own budgets is not a partial run (`stats.fetch.budget_reached`). One command that runs stages at a time: each holds the Postgres advisory lock `scraper_pipeline` until it ends, and a second one exits 1 having done nothing. `pack` by itself and `rollback` do not take it: assembling has its own lock, held for one short transaction inside which nothing else is waited for, so a pack made after a deploy never collides with a run. Exit codes: 0 succeeded, 1 failed, 2 bad configuration or usage, 3 partial. A systemd timer on the VM runs it nightly through `deploy/scripts/nightly.sh` (deploy owns the schedule). Other subcommands: `fetch`, `discover`, `extract`, `reconcile`, `publish`, `lounges`, `snapshot` (single stages against today's run), `fetch --retry-failed [--dry-run]` (4.4, "Stepped fetch"), `pack` (no run record, so `packs.run_id` is null; prints `{"new_version": N}`, or `null` when nothing was stored; exit 1 when a part breaks its rules), `rollback --to N --reason TEXT` (then `pack`; exit 1 when only the pack fails, and the restored snapshot stays stored), `requeue --source ID [--source ID ...] [--dry-run]` (4.4, extract; needs only `DATABASE_URL`), `keygen`.
 
 **Time.** A run always gets to publish: of `RUN_TIME_LIMIT_S`, 30 minutes (a quarter, if that is less) are kept for the stages after extract and for the request or model call under way when a stage must stop. Of the rest, fetch starts nothing new after 45%, discover after 60% and extract after all of it, counted from the start of the run; time a stage does not use goes to the next. The last of the three in a command gets everything.
 
@@ -831,7 +822,7 @@ Every night the stage also counts the `card_programmes` rows the snapshot must l
 
 Owner decisions are never overridden silently. Before a link row is written for a fact, rows of the same link with an owner decision and `fact_id` NULL that overlap the fact's period are checked: exactly one, `confirmed`, with the same period (and, for a card programme, the same `rule_series`) → the fact attaches (`fact_id` set; dates and decision kept); otherwise (other period or series, a `rejected` row, several rows) → nothing is written and an `owner_review_disagrees` conflict opens with detail `<table>:<row id>; owner <decision> [from, to); fact says [from, to)[ rule_series …]`. The review page resolves it (3.5). When a fact that had attached to an owner-decided row is later superseded or rejected, the row returns to the owner (`fact_id` set back to NULL) instead of being deleted.
 
-**snapshot.** Builds the document per catalog-schema.md from published facts and the entity tables, as of tonight, including future-dated facts with their dates. Skips (returns None) when a snapshot exists and no `change_ledger` row has `snapshot_version IS NULL` (two other causes for a build are below: seed-only changes, and rules that give nothing). New `version` = latest + 1. Serialises once to UTF-8 bytes, signs `sha256(bytes)` (catalog-schema.md section 6), stores `content`, `size_bytes`, `sha256`, `signature`, `key_id` (`SNAPSHOT_KEY_ID`), `schema_version`, `changelog` (the snapshot's own changelog array), `rollback_of` and `run_id`, then stamps the included ledger rows with the version. Ledger reasons map to changelog reasons: `auto_publish_tier1` → `source_changed` (or `new_source` for a source's first document), `review_approved` → `review_approved`, `corrected` and `withdrawn` rows → `correction`, `snapshot_rollback` → `rollback`, `owner_review` → `review_approved` with no `citation` and the summary followed by "Confirmed by owner review.", "Rejected in owner review." or "Owner review decision withdrawn." (an `owner_review` row explains its lounge or card programme first and its lounge programme second).
+**snapshot.** Builds the document per catalog-schema.md from published facts and the entity tables, as of tonight, including future-dated facts with their dates. Skips (returns None) when a snapshot exists and no `change_ledger` row has `snapshot_version IS NULL` (two other causes for a build are below: seed-only changes, and rules that give nothing). New `version` = latest + 1. Serialises once to UTF-8 bytes, stores `content`, `size_bytes`, `sha256`, `schema_version`, `changelog` (the snapshot's own changelog array), `rollback_of` and `run_id`, then stamps the included ledger rows with the version. Ledger reasons map to changelog reasons: `auto_publish_tier1` → `source_changed` (or `new_source` for a source's first document), `review_approved` → `review_approved`, `corrected` and `withdrawn` rows → `correction`, `snapshot_rollback` → `rollback`, `owner_review` → `review_approved` with no `citation` and the summary followed by "Confirmed by owner review.", "Rejected in owner review." or "Owner review decision withdrawn." (an `owner_review` row explains its lounge or card programme first and its lounge programme second).
 
 Database rows to snapshot fields (the snapshot must pass catalog.schema.json and the cross-reference rules, or the build fails and nothing is stored):
 
@@ -847,7 +838,9 @@ Database rows to snapshot fields (the snapshot must pass catalog.schema.json and
 - **Changelog entities.** Fact `issuer` → `issuer`, `card_product` → `product`, `benefit_rule` → `benefit_rule` (id = the rule id), `lounge_listing` → `lounge` (id = `lounges.id`), `card_programme` → `card_programme` (id `<product_id>/<programme_id>`).
 - **Seed-only changes.** A build also runs when a row of `issuers`, `card_products`, `lounge_programmes`, `senders` or `spend_categories` has `updated_at` or `created_at` later than the latest snapshot's `created_at`. Such changes get changelog entries with reason `source_changed` and no `citation`. Rows that were never in a snapshot do not count: a card that is not `listed`, an `unverified` sender. A `retired` sender counts, since it may just have left. An `owner_review` ledger row on a sender (3.5) starts a build too and gives its entry the reason `review_approved`. So a night that only found candidates, or only recorded an unverified sender, builds nothing.
 
-**rollback.** Reads version `to_version`, re-emits its data as version latest + 1 with `rollback_of = to_version` (header fields such as version and changelog rewritten per catalog-schema.md), signs, stores, and writes a `snapshot_rollback` ledger row stamped with the new version. The next nightly build only runs when new ledger rows exist, so the rollback holds until facts change; fix or reject the bad facts in review before then.
+**rollback.** Reads version `to_version`, re-emits its data as version latest + 1 with `rollback_of = to_version` (header fields such as version and changelog rewritten per catalog-schema.md), stores, and writes a `snapshot_rollback` ledger row stamped with the new version. The next nightly build only runs when new ledger rows exist, so the rollback holds until facts change; fix or reject the bad facts in review before then.
+
+**pack.** [data-pack.md](data-pack.md) section 5 is the contract. In one transaction under an advisory lock: the newest snapshot in canonical form, the templates, and the five files of `PACK_DIR` are checked, compared with the newest pack, and stored with a signed manifest when a part or the key id changed. Then packs beyond the newest 30 are deleted, and the parts none of the rest names. A run whose pack fails is `failed`; phones keep the pack they have.
 
 **Merchant category codes and `not_earned` (D106, D107).** [data-pack.md](data-pack.md) section 9 is the contract; in short:
 
@@ -860,7 +853,7 @@ Database rows to snapshot fields (the snapshot must pass catalog.schema.json and
 
 ### 4.5 Who signs
 
-The scraper signs at build time with `SNAPSHOT_SIGNING_KEY`; only the scraper container receives that key. The API holds only `SNAPSHOT_PUBLIC_KEY` and `SNAPSHOT_KEY_ID`, verifies before serving, and serves `content` and the stored envelope byte for byte. The app verifies with the public key it ships for that `key_id`. Target: it signs the manifest of a data pack and nothing else ([data-pack.md](data-pack.md) sections 3 and 5).
+The scraper signs the manifest of a data pack, and nothing else, with `SNAPSHOT_SIGNING_KEY` ([data-pack.md](data-pack.md) sections 3 and 5); only the scraper container receives that key. The API holds only `SNAPSHOT_PUBLIC_KEY` and `SNAPSHOT_KEY_ID`, verifies before serving, and serves the stored bytes unchanged. The app verifies with the public key it ships for that `key_id`.
 
 ## 5. Table ownership summary
 
@@ -880,9 +873,9 @@ The scraper signs at build time with `SNAPSHOT_SIGNING_KEY`; only the scraper co
 | `change_ledger` | publish, rollback, api review (`owner_review` rows only: seeded rows, discovered cards and senders); snapshot stamps `snapshot_version` | lounges, snapshot, review |
 | `lounges`, `lounge_aliases`, `programme_lounges`, `card_programmes` | lounges stage; seeds (seeded lounges, aliases and memberships); review adds manual aliases, sets owner decisions on rows with no fact, inserts owner-confirmed `card_programmes` rows and applies a fact accepted in an `owner_review_disagrees` conflict | snapshot, review |
 | `seed_documents` | seeds (`0210_lounge_seed_documents.sql`) | snapshot, review |
-| `catalog_snapshots` | snapshot, rollback (insert only; rows immutable) | api catalog, review |
-| `packs`, `pack_contents`, `pack_parts` (target, the next free migration) | pack | pack, api pack, api `/status` |
-| `sms_templates` | seeds (`origin = 'curated'`), api templating (insert), api review (status, senders) | api templates |
+| `catalog_snapshots` | snapshot, rollback (insert only; rows immutable) | pack, api review |
+| `packs`, `pack_contents`, `pack_parts` | pack | pack, api pack, api `/status` |
+| `sms_templates` | seeds (`origin = 'curated'`), api templating (insert), api review (status, senders) | api templates, pack |
 | `template_generation_requests` | api templating | api templating, review |
 | `schema_migrations` | api platform migration runner | scraper `require_schema` |
 
@@ -891,7 +884,7 @@ The scraper signs at build time with `SNAPSHOT_SIGNING_KEY`; only the scraper co
 - Catalog ids match `^[a-z0-9][a-z0-9._-]{0,79}$` (catalog.schema.json `id`). Sources have bigint ids; the snapshot renders them as decimal strings.
 - Date ranges in the database are half-open (`effective_to` exclusive); the snapshot's are inclusive (section 4.4, snapshot).
 - Every issuer and card product has a `short_name`, every lounge a `city`, every airport lounge a `zone` and no railway lounge one (NOT NULL and CHECK constraints). Sender ids match `^[A-Z0-9]{2,20}$`, as in both JSON schemas.
-- `extracted_facts`: at most one `published` fact per (entity_type, entity_id, field) on any day (exclusion constraint over `daterange(effective_from, effective_to, '[)')`). Published requires `citation_verified` or a review approval. Facts, raw documents, templates and snapshots are never deleted; the ledger is append-only apart from stamping `snapshot_version` once.
+- `extracted_facts`: at most one `published` fact per (entity_type, entity_id, field) on any day (exclusion constraint over `daterange(effective_from, effective_to, '[)')`). Published requires `citation_verified` or a review approval. Facts, raw documents, templates and snapshots are never deleted (packs are: the newest 30 stay); the ledger is append-only apart from stamping `snapshot_version` once.
 - `lounges`: unique by kind, location code, terminal, zone and normalised name (0005 added the zone).
 - `sms_templates.version` is assigned by trigger on insert and on any change to `senders`, `priority`, `status` or `description`; callers never set it. Versions strictly increase and may have gaps. Immutable template properties cannot be updated (trigger), and every entry of `senders` must exist in `senders` (trigger).
 - `change_ledger` rows with `reason = 'owner_review'` have `change_kind` `owner_confirmed`, `owner_rejected` or `owner_cleared` and no fact, source, tier or citation; every other non-rollback row has all of them (0003). `change_kind = 'withdrawn'` goes with `reason = 'duplicate_benefit'` and only with it (0005). `programme_lounges` and `card_programmes` carry `owner_decision`, `owner_decided_at` and `owner_decided_by = 'owner-review'` together or not at all.
@@ -899,8 +892,9 @@ The scraper signs at build time with `SNAPSHOT_SIGNING_KEY`; only the scraper co
 - `template_generation_requests.scrubbed_text` cannot contain a run of 4+ digits, and `scrubbed_sha256` must equal its hash.
 - **`0006_discovery.sql` (P37), additive.** `issuers`: `issuer_type` (`public`, `private`, `foreign`, `small_finance`, `payments`, `nbfc`, `cooperative`, `rrb`; NULL for rows the registry has not reached), `domains text[] NOT NULL DEFAULT '{}'` (lower-case host names), `size_rank smallint NOT NULL DEFAULT 0` (0 to 9). `card_products`: `lifecycle text NOT NULL DEFAULT 'listed'` (`candidate`, `listed`, `rejected`), so every existing row behaves as before; `product_url` (NULL or `^https?://`); `network` becomes nullable with CHECK `network IS NOT NULL OR lifecycle <> 'listed'`. `sources`: `role text NOT NULL DEFAULT 'document'` (`document`, `index`, `product`), `origin text NOT NULL DEFAULT 'seed'` (`seed`, `discovered`), `discovered_from bigint REFERENCES sources(id)`, `priority integer NOT NULL DEFAULT 0`, `consecutive_errors smallint NOT NULL DEFAULT 0`, `next_fetch_after timestamptz`, `fetch_state text NOT NULL DEFAULT 'ok'` (`ok`, `disallowed`, `blocked`, `needs_render`), `discovered_text_sha256`, `discover_failures smallint NOT NULL DEFAULT 0`, `discover_after timestamptz`. `change_ledger`: `owner_review` rows may also have `entity_type` `card_product` or `sender`. No conflict kind is added: `not_listed`, `network_unknown` and `possible_duplicate_product` are details of `needs_review`.
 - **`0007_unverified_senders.sql` (P38), additive.** `senders.status` gains `unverified`; `senders.issuer_id` becomes nullable with CHECK `issuer_id IS NOT NULL OR status IN ('unverified', 'retired')`, so a header that is no bank's can be retired without an issuer; an `active` sender always has one. The trigger that requires every template sender to exist in `senders` is unchanged, and an unverified row satisfies it.
-- Seeds added with them, as new files because applied seed files never run again: `0310_issuer_registry.sql` (issuers not yet present, `ON CONFLICT DO NOTHING`; `issuer_type`, `domains`, `size_rank` and a missing `website` filled for those that are; the index sources) and `0311_blocked_sources_inactive.sql` (the hand-typed sources recorded as blocked become `active = false`, `fetch_state = 'blocked'`, except one this database has a document of). `0312_moved_source_urls.sql` gives a seeded source whose document moved to another host its new URL on the same row (the DreamFolks railway list, which now redirects from `.in` to `.com`: a redirect fetch refuses for a source without an issuer); it changes nothing when the old row is absent or the new URL exists. The first two sort after `0300`, which creates 26 of the issuer rows. `0313_header_list_senders.sql` (D102) adds the headers the access providers' header list (as on 25 December 2026) registers to 56 of the registry's issuers, matched by legal name through a reviewed alias table (which also names 9 headers left out because the bank holds them for another company): 1,415 headers, 1,372 of them new rows, `kind` `transactional`, `status` `active`, `display_name` ending "(DLT header list)". It inserts only: a `senders` row that exists (seeded earlier, assigned or retired by the owner, or recorded `unverified` by template generation) is never changed. The key is the header, so a later job that refreshes the list can run the same insert with more rows. The next nightly `snapshot` carries the new rows as a seed-only change. `0314_index_sources_update.sql` brings a database that applied `0310` earlier to the registry's index sources: a moved page keeps its row under the new URL, missing pages are inserted, and one seeded inactive is turned on when its address has since been established, only while its description still carries `0310`'s "[not fetched on" mark and it was never fetched (a source switched off or blocked later stays off). `require_schema` asks for `0008_sitemaps`.
+- Seeds added with them, as new files because applied seed files never run again: `0310_issuer_registry.sql` (issuers not yet present, `ON CONFLICT DO NOTHING`; `issuer_type`, `domains`, `size_rank` and a missing `website` filled for those that are; the index sources) and `0311_blocked_sources_inactive.sql` (the hand-typed sources recorded as blocked become `active = false`, `fetch_state = 'blocked'`, except one this database has a document of). `0312_moved_source_urls.sql` gives a seeded source whose document moved to another host its new URL on the same row (the DreamFolks railway list, which now redirects from `.in` to `.com`: a redirect fetch refuses for a source without an issuer); it changes nothing when the old row is absent or the new URL exists. The first two sort after `0300`, which creates 26 of the issuer rows. `0313_header_list_senders.sql` (D102) adds the headers the access providers' header list (as on 25 December 2026) registers to 56 of the registry's issuers, matched by legal name through a reviewed alias table (which also names 9 headers left out because the bank holds them for another company): 1,415 headers, 1,372 of them new rows, `kind` `transactional`, `status` `active`, `display_name` ending "(DLT header list)". It inserts only: a `senders` row that exists (seeded earlier, assigned or retired by the owner, or recorded `unverified` by template generation) is never changed. The key is the header, so a later job that refreshes the list can run the same insert with more rows. The next nightly `snapshot` carries the new rows as a seed-only change. `0314_index_sources_update.sql` brings a database that applied `0310` earlier to the registry's index sources: a moved page keeps its row under the new URL, missing pages are inserted, and one seeded inactive is turned on when its address has since been established, only while its description still carries `0310`'s "[not fetched on" mark and it was never fetched (a source switched off or blocked later stays off). `require_schema` asks for `0009_pack` and `0010_stepped_fetch`: `0010` reached production first, so neither proves the other.
 - **`0008_sitemaps.sql` (P47), additive.** `sources.role` gains `sitemap` and `sources.sitemap_url` (`^https?://`) is added; a `sitemap` row has a `sitemap_url` and an issuer, no card, and `origin = 'discovered'` (CHECK). `issuer_sitemaps`, one row per issuer: `rules jsonb` (`include` `[{path, kind}]`, `exclude`, `sitemaps`, `off`), `walked_at`, `next_walk_after`, `result` (`ok`, `truncated`, `none`, `failed: …`), `files`, `urls`, `card_pages`. Seed `0315_issuer_sitemap_rules.sql` writes `rules` only, and only where they differ.
+- **`0009_pack.sql` (D105).** `pack_parts` (`sha256` checked against `content`), `packs`, `pack_contents`: data-pack.md section 5. `catalog_snapshots.signature` and `key_id` become nullable, and nothing writes them any more; they stay so that a rolled-back release still runs on this schema.
 - **`0010_stepped_fetch.sql` (P64), additive.** `sources.fetch_step` (`direct` by default) and `cheaper_tried_at`; `source_fetches.fetch_step` (NULL when nothing was requested, `held` when the host was left alone); `pipeline_runs.scrapingbee_credits`. Step names have a format CHECK only, so a new step needs no migration. The scraper needs it (`REQUIRED_MIGRATIONS`, which names every migration it relies on, because they may land out of order).
 - **`0011_reset_confirmed_cards.sql` (P63), data only.** Every discovered card confirmed before P63 waits again: its confirmed `identity` facts go back to `staging` (`conflict` when one is open) with no decision and no dates, a `listed` card is a `candidate`, and each card gets one `owner_cleared` ledger row. The nine cards typed into seed `0120` are named in the file and left alone; banks, rejected cards and the facts on fees and benefits are untouched. The next snapshot leaves the reset cards out until they are confirmed again. Nothing on an empty database. The scraper needs it too, so that it never publishes on the old confirmations.
 - **D100 needs no migration and no seed.** `sources.fetch_state = 'disallowed'` is written only by a fetch run with `FETCH_OBEY_ROBOTS=true`; a run with the default sets such rows back to `ok` and `active` (4.4, fetch).

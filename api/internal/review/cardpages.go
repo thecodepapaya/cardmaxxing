@@ -132,7 +132,7 @@ func judge(sources []cardSource, said map[string]*pageText) {
 				c.State = pageStateLabels[pageUnread]
 			case t.gone:
 				c.State = "says the page is not there"
-			case !named && !(document && ownPage):
+			case !named && (!document || !ownPage):
 				c.State = "does not name this card"
 			case t.short:
 				c.State = "has too little text"

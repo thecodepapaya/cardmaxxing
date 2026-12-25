@@ -154,7 +154,7 @@
 
 {{define "templates"}}{{template "head" .}}
 <h1>Message templates</h1>
-<p class="lead">A template teaches phones to read one kind of bank message. Approve it if the coloured parts are right: the check only knows that a value is a valid amount or date, not that it is the right one.</p>
+<p class="lead">A template teaches phones to read one kind of bank message. Approve it if the coloured parts are right: the check only knows that a value is a valid amount or date, not that it is the right one. Phones get an approved one with the first data pack made after it, normally the next night's.</p>
 <form class="do find" method="get" action="{{base}}/templates" role="search">{{if ne .Show "waiting"}}<input type="hidden" name="show" value="{{.Show}}">{{end}}<input class="grow" type="search" name="q" value="{{.Q}}" maxlength="80" placeholder="Bank, sender or kind of message" aria-label="Search templates"><button type="submit">Search</button>{{if .Q}}<a class="btn" href="{{base}}/templates{{if ne .Show "waiting"}}?show={{.Show}}{{end}}">Clear</a>{{end}}</form>
 <div class="tabs">
 <a href="{{base}}/templates{{.View.With "waiting"}}"{{if eq .Show "waiting"}} class="on" aria-current="true"{{end}}>Waiting for you ({{index .Need "waiting"}})</a>
@@ -257,8 +257,8 @@
 <h1>Catalog snapshots</h1>
 <p class="lead">Each version of the catalog phones download, newest first.</p>
 {{if not .Rows}}<p class="empty">No snapshots yet.</p>{{else}}
-<div class="panel"><table class="stack"><thead><tr><th>Version</th><th>Created</th><th class="n">Changes</th><th class="n">Bytes</th><th>Made by</th><th class="n">Schema</th><th>Key</th><th>SHA-256</th></tr></thead><tbody>
-{{range .Rows}}<tr><td><b>v{{.Version}}</b></td><td class="nw" data-l="Created">{{ts .CreatedAt}}</td><td class="n" data-l="Changes">{{.Changes}}</td><td class="n" data-l="Bytes">{{.Size}}</td><td class="nw" data-l="Made by">{{with .RollbackOf}}rollback of v{{.}}{{else}}{{with .RunID}}run {{.}}{{end}}{{end}}</td><td class="n" data-l="Schema">{{.Schema}}</td><td class="nw" data-l="Key">{{.KeyID}}</td><td data-l="SHA-256"><code>{{.SHA}}</code></td></tr>{{end}}</tbody></table></div>{{end}}
+<div class="panel"><table class="stack"><thead><tr><th>Version</th><th>Created</th><th class="n">Changes</th><th class="n">Bytes</th><th>Made by</th><th class="n">Schema</th><th>SHA-256</th></tr></thead><tbody>
+{{range .Rows}}<tr><td><b>v{{.Version}}</b></td><td class="nw" data-l="Created">{{ts .CreatedAt}}</td><td class="n" data-l="Changes">{{.Changes}}</td><td class="n" data-l="Bytes">{{.Size}}</td><td class="nw" data-l="Made by">{{with .RollbackOf}}rollback of v{{.}}{{else}}{{with .RunID}}run {{.}}{{end}}{{end}}</td><td class="n" data-l="Schema">{{.Schema}}</td><td data-l="SHA-256"><code>{{.SHA}}</code></td></tr>{{end}}</tbody></table></div>{{end}}
 {{template "foot"}}{{end}}
 
 {{define "seeded"}}{{template "head" .}}

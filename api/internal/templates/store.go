@@ -1,6 +1,7 @@
 // Package templates holds the shared SMS template records: the Store used by
-// the generation and review packages, the delta-sync endpoint, the validator
-// (rules T01 to T11 of docs/specs/template-format.md) and a reference matcher.
+// the generation and review packages, the validator (rules T01 to T11 of
+// docs/specs/template-format.md) and a reference matcher. Phones get the active
+// templates in the data pack, which the scraper assembles.
 package templates
 
 import (
@@ -32,14 +33,6 @@ type Template struct {
 	ScrubbedSample string          `json:"scrubbed_sample,omitempty"`
 }
 
-// SyncPage is the response of GET /v1/templates.
-type SyncPage struct {
-	MaxVersion       int64      `json:"max_version"`
-	NextSinceVersion int64      `json:"next_since_version"`
-	HasMore          bool       `json:"has_more"`
-	Templates        []Template `json:"templates"`
-}
-
 // ErrNotFound is returned when no template has the requested id.
 var ErrNotFound = errors.New("template not found")
 
@@ -69,55 +62,6 @@ func scan(r pgx.Row) (Template, error) {
 		t.ScrubbedSample = *sample
 	}
 	return t, nil
-}
-
-// Sync returns the active and withdrawn records with version > sinceVersion,
-// ascending, at most limit. Both reads share one snapshot so max_version is
-// consistent with the page.
-func (s *Store) Sync(ctx context.Context, sinceVersion int64, limit int) (SyncPage, error) {
-	page := SyncPage{Templates: []Template{}}
-	if limit < 1 {
-		return page, fmt.Errorf("templates: limit must be positive")
-	}
-	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
-	if err != nil {
-		return page, err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	rows, err := tx.Query(ctx,
-		`SELECT `+columns+` FROM sms_templates
-		  WHERE status IN ('active','withdrawn') AND version > $1
-		  ORDER BY version LIMIT $2`, sinceVersion, limit+1)
-	if err != nil {
-		return page, err
-	}
-	for rows.Next() {
-		t, err := scan(rows)
-		if err != nil {
-			rows.Close()
-			return page, err
-		}
-		if len(page.Templates) == limit {
-			page.HasMore = true
-			break
-		}
-		page.Templates = append(page.Templates, t)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return page, err
-	}
-	if err := tx.QueryRow(ctx,
-		`SELECT coalesce(max(version), 0) FROM sms_templates WHERE status IN ('active','withdrawn')`,
-	).Scan(&page.MaxVersion); err != nil {
-		return page, err
-	}
-	if page.HasMore {
-		page.NextSinceVersion = page.Templates[len(page.Templates)-1].Version
-	} else {
-		page.NextSinceVersion = page.MaxVersion
-	}
-	return page, nil
 }
 
 type queryer interface {
@@ -213,7 +157,7 @@ func insertCandidateTx(ctx context.Context, q queryer, t Template) (Template, bo
 }
 
 // addSender appends t.Senders[0] to an existing row that lacks it. The
-// trigger gives the row a new version, so phones receive the wider sender list.
+// trigger gives the row a new version, so the next data pack carries the wider sender list.
 // The row is returned unchanged when it has the maximum number of senders, and
 // when the owner has already decided on it (it is not a candidate) and nobody
 // has verified the sender: only the owner may widen such a template then.

@@ -20,6 +20,11 @@
 # deploy/.env, secrets, backups and state are never touched. Migrations only move forward, so
 # old images must tolerate a newer schema (migrations are additive by convention).
 #
+# After every switch, a rollback too, `scraper pack` makes the data pack that version calls for
+# (nothing when it is unchanged), so a changed file of data/pack/ reaches phones without a
+# nightly run. A failure is reported and fails nothing. `auto` also makes it when no deploy
+# recorded one for the running version.
+#
 # One deploy at a time (deploy/state/deploy.lock), and never together with the nightly run
 # (nightly.lock is held too). The outcome is in deploy/state/deploy.status.
 # Env: DEPLOY_WAIT, DEPLOY_MAX_TRIES, DEPLOY_MIN_FREE_MB (1024), DEPLOY_SKIP_BACKUP=1,
@@ -59,6 +64,7 @@ on_exit() {
 #   auto_tag/_run     the newest commit seen as deploy:latest and its CD run number
 #   healthy           image ids of the last version that was healthy: the only one worth
 #                     keeping as :previous
+#   pack              ok or failed, and the image ids `scraper pack` was last run for
 load_status() {
   S_tag="$(status_get "$STATUS" tag || true)"
   S_result="$(status_get "$STATUS" result || true)"
@@ -68,12 +74,14 @@ load_status() {
   S_auto_tag="$(status_get "$STATUS" auto_tag || true)"
   S_auto_run="$(status_get "$STATUS" auto_run || true)"
   S_healthy="$(status_get "$STATUS" healthy || true)"
+  S_pack="$(status_get "$STATUS" pack || true)"
   S_tries="${S_tries:-0}" S_auto_run="${S_auto_run:-0}"
 }
 
 save_status() {
   write_status "$STATUS" "tag=$S_tag" "result=$S_result" "at=$S_at" "why=$S_why" "tries=$S_tries" \
-    "auto_tag=$S_auto_tag" "auto_run=$S_auto_run" "healthy=$S_healthy"
+    "auto_tag=$S_auto_tag" "auto_run=$S_auto_run" "healthy=$S_healthy" \
+    "pack=$S_pack"
 }
 
 record() { # record RESULT [WHY]
@@ -330,11 +338,31 @@ switch_and_wait() {
   restore_files || err "could not put the previous Compose files back ($FILES_PREV)"
   if up; then
     S_healthy="$(image_ids latest)"
+    S_pack="" # the version that failed may have loaded its seeds: make_pack looks again
     err "rolled back to the previous images; stack healthy"
   else
     err "rollback ALSO failed; check 'docker compose logs api'"
   fi
   return 1
+}
+
+pack_due() { # once per version that is healthy, whether it worked or not
+  local ids
+  ids="$(image_ids latest)"
+  [ "$S_healthy" = "$ids" ] && [ "${S_pack#* }" != "$ids" ]
+}
+
+make_pack() { # needs the nightly lock
+  local result=ok
+  pack_due || return 0
+  drop_lost_scrapingbee_key
+  log "making the data pack"
+  if ! compose --profile jobs run --rm -T scraper pack </dev/null 8>&- 9>&-; then
+    result=failed
+    err "scraper pack FAILED: phones keep the pack they have. The next nightly run makes one; at once: make pack"
+  fi
+  S_pack="$result $S_healthy"
+  save_status
 }
 
 deploy_tag() { # deploy_tag TAG
@@ -375,10 +403,12 @@ deploy_tag() { # deploy_tag TAG
   if switch_and_wait; then
     S_tries=0
     record ok
+    make_pack
     clean_images
     clean_postgres
   else
     record failed "not healthy"
+    make_pack
     clean_images
     exit 1
   fi
@@ -427,7 +457,12 @@ case "${1:-}" in
     if [ -n "$target" ]; then
       S_tries=0 S_why=""
     else # finish what was interrupted or is to be tried again
-      case "$S_result:$S_tag" in pending:sha-* | deploying:sha-*) target="$S_tag" ;; *) exit 0 ;; esac
+      case "$S_result:$S_tag" in pending:sha-* | deploying:sha-*) target="$S_tag" ;; esac
+    fi
+    if [ -z "$target" ]; then
+      # Asked before the lock: a tick with nothing to do must not hold it as the nightly run starts.
+      if pack_due && acquire_lock nightly; then make_pack; fi
+      exit 0
     fi
     if ! acquire_lock nightly; then log "$target is waiting for the nightly run to finish"; exit 0; fi
     if [ "$target" = "$NEW_TAG" ]; then note_newest; fi
@@ -451,7 +486,7 @@ case "${1:-}" in
     lock_nightly
     S_tag=local
     record deploying
-    if switch_and_wait; then record ok; else record failed "not healthy"; exit 1; fi
+    if switch_and_wait; then record ok; make_pack; else record failed "not healthy"; make_pack; exit 1; fi
     clean_superseded
     ;;
   save-previous)
@@ -472,8 +507,9 @@ case "${1:-}" in
     if ! up; then record failed "rollback by hand not healthy"; err "not healthy; check 'docker compose logs api'"; exit 1; fi
     S_healthy="$(image_ids latest)"
     record rolled_back_by_hand
+    make_pack
     log "rollback OK"
     compose ps
     ;;
-  *) sed -n '2,27p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,32p' "$0" >&2; exit 2 ;;
 esac

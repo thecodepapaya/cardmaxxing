@@ -1,4 +1,4 @@
-"""Snapshot stage: build, validate, sign and store the catalog snapshot.
+"""Snapshot stage: build, validate and store the catalog snapshot.
 
 Contract: catalog-schema.md (document, signing, versioning) and
 server-interfaces.md 4.4 (snapshot: how database rows become snapshot fields).
@@ -23,15 +23,14 @@ build, unless it is a rollback, which holds until facts change.
 
 from __future__ import annotations
 
+import hashlib
 import json
-import os
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import psycopg
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from psycopg.rows import dict_row
 
 from scraper.core.codes import find_code, quote_parts
@@ -47,7 +46,6 @@ from scraper.publish.changelog import (
     diff_entries,
     explain,
 )
-from scraper.publish.signing import sign_snapshot
 from scraper.publish.validate import SnapshotInvalid, validate_snapshot
 from scraper.reconcile.benefits import not_a_benefit
 from scraper.reconcile.periods import contains
@@ -747,46 +745,32 @@ def assemble(
 
 
 def store_snapshot(
-    conn: psycopg.Connection,
-    doc: dict[str, Any],
-    *,
-    signing_key: Ed25519PrivateKey,
-    key_id: str,
-    run_id: int | None,
+    conn: psycopg.Connection, doc: dict[str, Any], *, run_id: int | None
 ) -> SnapshotResult:
-    """Validate, serialise once, sign and insert. Caller owns the transaction."""
+    """Validate, serialise once and insert. Caller owns the transaction."""
     validate_snapshot(doc)
     content = serialise(doc)
-    signed = sign_snapshot(content, signing_key)
+    sha256 = hashlib.sha256(content).hexdigest()
     with conn.cursor() as cur:
         cur.execute(
             """
             INSERT INTO catalog_snapshots
-                (version, schema_version, content, size_bytes, sha256, algorithm, signature,
-                 key_id, changelog, run_id, rollback_of)
-            VALUES (%s, %s, %s, %s, %s, 'ed25519-sha256', %s, %s, %s, %s, %s)
+                (version, schema_version, content, size_bytes, sha256, changelog, run_id,
+                 rollback_of)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 doc["snapshot_version"],
                 doc["schema_version"],
                 content,
-                signed.size_bytes,
-                signed.sha256,
-                signed.signature,
-                key_id,
+                len(content),
+                sha256,
                 Jsonb(doc["changelog"]),
                 run_id,
                 doc.get("rollback_of"),
             ),
         )
-    return SnapshotResult(version=doc["snapshot_version"], sha256=signed.sha256, key_id=key_id)
-
-
-def resolve_key_id(key_id: str | None) -> str:
-    key_id = key_id or os.environ.get("SNAPSHOT_KEY_ID")
-    if not key_id:
-        raise ValueError("SNAPSHOT_KEY_ID is required to sign a snapshot")
-    return key_id
+    return SnapshotResult(version=doc["snapshot_version"], sha256=sha256)
 
 
 def _seed_tables_changed(conn: psycopg.Connection, since: datetime) -> bool:
@@ -807,19 +791,8 @@ def _carries_non_benefits(latest: dict[str, Any]) -> bool:
     return "rollback_of" not in doc and any(not_a_benefit(r) for r in doc["benefit_rules"])
 
 
-def build_snapshot(
-    conn: psycopg.Connection,
-    run: Run,
-    *,
-    signing_key: Ed25519PrivateKey,
-    now: datetime,
-    key_id: str | None = None,
-) -> SnapshotResult | None:
-    """Build and store the next snapshot, or return None when nothing changed.
-
-    `key_id` defaults to the SNAPSHOT_KEY_ID environment variable.
-    """
-    key_id = resolve_key_id(key_id)
+def build_snapshot(conn: psycopg.Connection, run: Run, *, now: datetime) -> SnapshotResult | None:
+    """Build and store the next snapshot, or return None when nothing changed."""
     with transaction(conn):
         # Serialise concurrent builds; the insert trigger takes the same lock.
         conn.execute("SELECT pg_advisory_xact_lock(hashtext('catalog_snapshots_version'))")
@@ -857,7 +830,7 @@ def build_snapshot(
         doc = assemble(
             version=version, previous=previous, body=built.body, changelog=changelog, now=now
         )
-        result = store_snapshot(conn, doc, signing_key=signing_key, key_id=key_id, run_id=run.id)
+        result = store_snapshot(conn, doc, run_id=run.id)
         if ledger:
             conn.execute(
                 "UPDATE change_ledger SET snapshot_version = %s WHERE id = ANY(%s)",

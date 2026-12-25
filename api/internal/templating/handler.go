@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
+	"thecodepapaya.dev/cardmaxxing/api/internal/scrubcheck"
 	"thecodepapaya.dev/cardmaxxing/api/internal/templates"
 )
 
@@ -43,6 +44,7 @@ var ist = time.FixedZone("Asia/Kolkata", 5*3600+30*60)
 var (
 	reSenderID = regexp.MustCompile(`^[A-Z0-9]{2,20}$`)
 	reDigitRun = regexp.MustCompile(`[0-9]{7}`)
+	reSHA256   = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // validSenderID reports whether id has the shape of a normalised sender id
@@ -137,6 +139,9 @@ type generateRequest struct {
 	SenderID      *string `json:"sender_id"`
 	ScrubbedText  *string `json:"scrubbed_text"`
 	EventTypeHint *string `json:"event_type_hint"`
+	// ScrubRules is the SHA-256 of the rule set the phone checked with. It is
+	// neither stored nor logged.
+	ScrubRules *string `json:"scrub_rules"`
 }
 
 type generateResponse struct {
@@ -194,7 +199,15 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		platform.WriteError(w, http.StatusUnprocessableEntity, platform.CodeUnknownSender, "sender_id is a retired or promotional sender")
 		return
 	}
-	switch checkText(text) {
+	problem := checkText(text)
+	if problem != textOK && (req.ScrubRules == nil || *req.ScrubRules != scrubcheck.SHA256) {
+		// The phone checked with other rules, so the text need not be its fault:
+		// it gets the newer pack and checks again (data-pack.md section 8).
+		platform.WriteError(w, http.StatusConflict, platform.CodeScrubRulesOutdated,
+			"scrubbed_text breaks a rule of the server's rule set, which is not the one it was checked with; sync the data pack and check again")
+		return
+	}
+	switch problem {
 	case textTooLong:
 		platform.WriteError(w, http.StatusUnprocessableEntity, platform.CodeTextTooLong, "scrubbed_text is longer than 2000 characters")
 		return
@@ -410,7 +423,7 @@ func decodeRequest(body []byte) (generateRequest, string) {
 	dec.DisallowUnknownFields()
 	var req generateRequest
 	if err := dec.Decode(&req); err != nil {
-		return req, "body must be a JSON object with sender_id, scrubbed_text and optional event_type_hint"
+		return req, "body must be a JSON object with sender_id, scrubbed_text and optional event_type_hint and scrub_rules"
 	}
 	if _, err := dec.Token(); err != io.EOF {
 		return req, "unexpected data after the JSON object"
@@ -423,6 +436,9 @@ func decodeRequest(body []byte) (generateRequest, string) {
 	}
 	if !utf8.ValidString(*req.ScrubbedText) {
 		return req, "scrubbed_text must be valid UTF-8"
+	}
+	if req.ScrubRules != nil && !reSHA256.MatchString(*req.ScrubRules) {
+		return req, "scrub_rules must be 64 lower-case hex digits"
 	}
 	if req.EventTypeHint != nil {
 		ok := false

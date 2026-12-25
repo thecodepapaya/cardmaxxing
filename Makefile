@@ -8,11 +8,11 @@ PLATFORMS      ?= linux/arm64,linux/amd64
 
 .PHONY: help build test run api-build api-test api-run scraper-build scraper-test scraper-run \
         app-build app-test db-up db-down seeds images images-multiarch secrets up deploy rollback down down-volumes \
-        ps logs status scraper-once nightly backup restore-verify keygen compose-config smoke smoke-deploy
+        ps logs status scraper-once nightly pack pack-refresh backup restore-verify keygen compose-config smoke smoke-deploy
 
 help:
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/' || true
-	@echo "Targets: build test run | api-{build,test,run} | scraper-{build,test,run} | app-{build,test} | db-up db-down seeds | images images-multiarch secrets up deploy rollback down down-volumes ps logs status scraper-once nightly backup restore-verify keygen compose-config smoke smoke-deploy"
+	@echo "Targets: build test run | api-{build,test,run} | scraper-{build,test,run} | app-{build,test} | db-up db-down seeds | images images-multiarch secrets up deploy rollback down down-volumes ps logs status scraper-once nightly pack pack-refresh backup restore-verify keygen compose-config smoke smoke-deploy"
 
 build: api-build scraper-build app-build  ## build every component
 test: api-test scraper-test app-test      ## run every component's tests
@@ -33,6 +33,9 @@ scraper-test:
 	cd scraper && uv run pytest
 scraper-run:                              ## one nightly pipeline run against $$DATABASE_URL
 	cd scraper && uv run scraper run
+PACK_API       ?= https://cardmaxxing.thecodepapaya.dev
+pack-refresh:                             ## take catalog and templates from the live pack into data/pack; needs KEYS='<keyId>=<base64 public key>'
+	cd scraper && uv run scraper pack-refresh --api '$(PACK_API)' --keys '$(KEYS)'
 
 # ---- Android app (the JDK and SDK installed on this machine: dev/android-env.sh) ----
 app-build:
@@ -88,6 +91,8 @@ scraper-once:                             ## one scraper run in its container, n
 	$(COMPOSE) --profile jobs run --rm scraper run
 nightly:                                  ## what the systemd timer runs: locked scraper run + backup
 	deploy/scripts/nightly.sh
+pack:                                     ## on the VM: make the data pack now (after a decision on the review page), no nightly run
+	$(COMPOSE) --profile jobs run --rm scraper pack
 backup:                                   ## pg_dump to deploy/backups, checked and rotated
 	deploy/scripts/backup.sh
 restore-verify:                           ## restore the newest backup into a scratch db and compare row counts

@@ -6,10 +6,13 @@ import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
 
 DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_OPENROUTER_MODEL = "openai/gpt-6-luna"
+# data/pack of the repository this code runs from; the image sets PACK_DIR.
+DEFAULT_PACK_DIR = Path(__file__).resolve().parents[3] / "data" / "pack"
 DEFAULT_USER_AGENT = "cardmaxxing-scraper/1.0"
 DEFAULT_FETCH_MAX_REQUESTS = 800
 DEFAULT_FETCH_MAX_PER_HOST = 60
@@ -58,6 +61,7 @@ class Settings:
     openrouter_model: str = DEFAULT_OPENROUTER_MODEL
     snapshot_signing_key: str | None = None  # base64 32-byte Ed25519 seed
     snapshot_key_id: str | None = None  # SNAPSHOT_KEY_ID
+    pack_dir: Path = DEFAULT_PACK_DIR  # the committed parts of the data pack
     user_agent: str = DEFAULT_USER_AGENT
     log_level: str = "info"
     # Nightly budgets (section 2). Fetch reads the first four; the database size
@@ -88,7 +92,8 @@ class Settings:
             f"openrouter_base_url={self.openrouter_base_url!r}, "
             f"openrouter_model={self.openrouter_model!r}, "
             f"snapshot_signing_key={'<set>' if self.snapshot_signing_key else None}, "
-            f"snapshot_key_id={self.snapshot_key_id!r}, user_agent={self.user_agent!r}, "
+            f"snapshot_key_id={self.snapshot_key_id!r}, pack_dir={str(self.pack_dir)!r}, "
+            f"user_agent={self.user_agent!r}, "
             f"log_level={self.log_level!r}, "
             f"fetch_max_requests={self.fetch_max_requests}, "
             f"fetch_max_per_host={self.fetch_max_per_host}, "
@@ -193,6 +198,12 @@ def _with_password(database_url: str, password: str) -> str:
     return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
 
 
+def pack_dir(env: Mapping[str, str]) -> Path:
+    """PACK_DIR: the directory with the committed parts of the data pack. For the
+    commands that need no other setting; the rest read ``Settings.pack_dir``."""
+    return Path(_get(env, "PACK_DIR") or DEFAULT_PACK_DIR)
+
+
 def load_settings(env: Mapping[str, str] = os.environ, *, require_llm: bool = True) -> Settings:
     """Read Settings from `env`.
 
@@ -238,6 +249,7 @@ def load_settings(env: Mapping[str, str] = os.environ, *, require_llm: bool = Tr
         openrouter_model=_get(env, "OPENROUTER_MODEL") or DEFAULT_OPENROUTER_MODEL,
         snapshot_signing_key=_get(env, "SNAPSHOT_SIGNING_KEY"),
         snapshot_key_id=key_id,
+        pack_dir=pack_dir(env),
         user_agent=_get(env, "SCRAPER_USER_AGENT") or DEFAULT_USER_AGENT,
         log_level=log_level,
         fetch_max_requests=_int(env, "FETCH_MAX_REQUESTS", DEFAULT_FETCH_MAX_REQUESTS),

@@ -390,7 +390,7 @@ Example from fixture 14: `4 domestic airport lounge visits available: 1 on North
 
 The scraper signs every snapshot (D14). The app holds the public keys.
 
-> **Target (D105):** a snapshot is not signed by itself. It is the `catalog` part of the data pack, whose manifest is signed with the same algorithm and key; it then has a canonical form ([data-pack.md](data-pack.md) section 3). The envelope below goes.
+> **The server no longer does this (D105);** it describes what the app still expects until it reads packs. A snapshot is not signed by itself any more. It is the `catalog` part of the data pack, whose manifest is signed with the same algorithm and key; it then has a canonical form ([data-pack.md](data-pack.md) section 3). The envelope below goes.
 
 1. The scraper serialises the snapshot to bytes once (UTF-8 JSON). Those exact bytes are what is stored, served and hashed. Nobody re-serialises them; there is no canonical form.
 2. `digest = SHA-256(bytes)`, the 32 raw bytes.

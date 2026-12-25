@@ -77,18 +77,20 @@ func TestStatusRoute(t *testing.T) {
 		return rec.Code, m, rec.Header().Get("Cache-Control")
 	}
 	code, m, cc := get()
-	if code != 200 || m["status"] != "empty" || m["snapshot"] != nil || m["last_run"] != nil || cc != "no-store" {
+	if code != 200 || m["status"] != "empty" || m["snapshot"] != nil || m["pack"] != nil || m["last_run"] != nil || cc != "no-store" {
 		t.Fatalf("empty db: %d %v %q", code, m, cc)
 	}
 	if m["max_snapshot_age_seconds"] != float64(36*3600) {
 		t.Errorf("maxAge age %v", m["max_snapshot_age_seconds"])
 	}
 
+	e.exec(`INSERT INTO packs (version, signed, key_id, created_at)
+	        VALUES (7, 'x', 'test', '2027-01-08T20:31:00Z'), (6, 'x', 'test', '2027-01-07T20:31:00Z')`)
 	e.exec(`INSERT INTO pipeline_runs (run_date, status, started_at, finished_at)
 	        VALUES ('2027-01-08', 'succeeded', '2027-01-08T20:00:00Z', '2027-01-08T20:30:00Z'),
 	               ('2027-01-09', 'failed',    '2027-01-09T20:00:00Z', '2027-01-09T20:10:00Z')`)
-	e.exec(`INSERT INTO catalog_snapshots (version, schema_version, content, size_bytes, sha256, signature, key_id, algorithm, created_at, changelog)
-	        SELECT 1, 1, '{}'::bytea, 2, encode(sha256('{}'::bytea), 'hex'), repeat('A', 86) || '==', 'test', 'ed25519-sha256', '2027-01-08T20:30:00Z', '[]'`)
+	e.exec(`INSERT INTO catalog_snapshots (version, schema_version, content, size_bytes, sha256, created_at, changelog)
+	        SELECT 1, 1, '{}'::bytea, 2, encode(sha256('{}'::bytea), 'hex'), '2027-01-08T20:30:00Z', '[]'`)
 	code, m, _ = get()
 	if code != 200 || m["status"] != "failed" {
 		t.Fatalf("after failed run: %d %v", code, m)
@@ -96,6 +98,9 @@ func TestStatusRoute(t *testing.T) {
 	snap, _ := m["snapshot"].(map[string]any)
 	if snap["version"] != float64(1) || snap["created_at"] != "2027-01-08T20:30:00Z" || snap["age_seconds"] != float64(37*3600) {
 		t.Errorf("snapshot %v", snap)
+	}
+	if p, _ := m["pack"].(map[string]any); len(p) != 2 || p["version"] != float64(7) || p["created_at"] != "2027-01-08T20:31:00Z" {
+		t.Errorf("pack %v", m["pack"])
 	}
 	lr, _ := m["last_run"].(map[string]any)
 	if lr["run_date"] != "2027-01-09" || lr["status"] != "failed" || lr["finished_at"] != "2027-01-09T20:10:00Z" {

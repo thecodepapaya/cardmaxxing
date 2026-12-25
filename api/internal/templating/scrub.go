@@ -4,7 +4,7 @@ import "thecodepapaya.dev/cardmaxxing/api/internal/scrubcheck"
 
 // MaxTextCodePoints is the longest scrubbed text accepted (openapi
 // GenerateTemplateRequest.scrubbed_text, rule too_long of
-// docs/specs/scrub-check/scrub-check.json).
+// data/pack/scrub_rules.json).
 const MaxTextCodePoints = 2000
 
 // textProblem names why a request text is unacceptable; "" means acceptable.

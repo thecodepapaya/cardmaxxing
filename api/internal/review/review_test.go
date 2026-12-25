@@ -674,10 +674,10 @@ func TestRunsSignalsSnapshots(t *testing.T) {
 		t.Error("stale signal listed")
 	}
 
-	e.exec(`INSERT INTO catalog_snapshots (version, schema_version, content, size_bytes, sha256, signature, key_id, changelog)
-	  VALUES (1, 1, '\x7b7d', 2, encode(sha256('\x7b7d'::bytea), 'hex'), repeat('A', 86) || '==', 'test-key', '[{"a":1},{"b":2}]')`)
+	e.exec(`INSERT INTO catalog_snapshots (version, schema_version, content, size_bytes, sha256, changelog)
+	  VALUES (1, 1, '\x7b7d', 2, encode(sha256('\x7b7d'::bytea), 'hex'), '[{"a":1},{"b":2}]')`)
 	snap := e.get("/snapshots")
-	contains(t, snap, "v1", "test-key")
+	contains(t, snap, "v1", "44136fa3")
 	idx := e.get("/")
 	contains(t, idx, "v1")
 }

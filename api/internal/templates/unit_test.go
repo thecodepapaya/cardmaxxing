@@ -3,6 +3,9 @@ package templates
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 )
@@ -309,6 +312,79 @@ func TestGeneratedTemplateSampleCopiedAsLiteralFailsT10(t *testing.T) {
 	tpl.Pattern = `^Spent Rs\.(?<amt>1,234\.56) on card XX(?<card>[0-9]{4})`
 	if got := ruleOf(Validate(tpl)); got != "T10" {
 		t.Errorf("literal copy: got %q", got)
+	}
+}
+
+// TestForeignCodesAreThePhones: a code only the phone knows would let a template
+// through whose amount the phone reads in another currency.
+func TestForeignCodesAreThePhones(t *testing.T) {
+	src, err := os.ReadFile("../../../app/core-parsing/src/main/kotlin/dev/thecodepapaya/cardmaxxing/core/parsing/detect/ForeignCurrency.kt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := regexp.MustCompile(`(?s)val CODES = listOf\((.*?)\)`).FindSubmatch(src)
+	if list == nil {
+		t.Fatal("no CODES list in ForeignCurrency.kt")
+	}
+	var codes []string
+	for _, m := range regexp.MustCompile(`"([a-z]{3})"`).FindAllSubmatch(list[1], -1) {
+		codes = append(codes, string(m[1]))
+	}
+	if got := strings.Join(codes, "|"); got != foreignCodes {
+		t.Errorf("foreignCodes differs from ForeignCurrency.CODES:\n%s", got)
+	}
+}
+
+// TestForeignMarkBesideAmountMustBeCaptured: a template must say itself that a
+// dollar purchase is in dollars.
+func TestForeignMarkBesideAmountMustBeCaptured(t *testing.T) {
+	const (
+		plain = `{"amount":{"group":"amt"},"card_last4":{"group":"card"}}`
+		cur   = `{"amount":{"group":"amt"},"card_last4":{"group":"card"},"currency":{"group":"cur"}}`
+		amt   = `(?<amt>[0-9,]+(?:\.[0-9]{1,2})?)`
+		tail  = ` on card XX(?<card>[0-9]{4})`
+	)
+	for _, c := range []struct{ name, sample, pattern, fields, want string }{
+		{"code literal", "USD {AMT}", `^USD ` + amt, plain, "T10"},
+		{"code captured", "USD {AMT}", `^(?<cur>[A-Z]{3}) ` + amt, cur, ""},
+		{"code lower case, no space", "Paid usd{AMT}", `^Paid usd` + amt, plain, "T10"},
+		{"code after", "{AMT} AED", `^` + amt + ` AED`, plain, "T10"},
+		{"code after, captured", "{AMT} AED", `^` + amt + ` (?<cur>[A-Z]{3})`, cur, ""},
+		{"a code the scrub rules do not list", "IDR {AMT}", `^IDR ` + amt, plain, "T10"},
+		{"dollar literal", "${AMT}", `^\$` + amt, plain, "T10"},
+		{"dollar captured", "${AMT}", `^(?<cur>\$)` + amt, cur, ""},
+		{"US$ captured", "US$ {AMT}", `^(?<cur>US\$) ` + amt, cur, ""},
+		{"US$ captured in part", "US$ {AMT}", `^US(?<cur>\$) ` + amt, cur, "T10"},
+		{"S$ is not USD", "S${AMT}", `^S(?<cur>\$)` + amt, cur, "T10"},
+		{"euro after", "{AMT}€", `^` + amt + `€`, plain, "T10"},
+		{"pound captured", "£{AMT}", `^(?<cur>£)` + amt, cur, ""},
+		{"yen has no code", "¥{AMT}", `^(?<cur>¥)` + amt, cur, "T10"},
+		// Both amounts of a foreign purchase stated: either can be the amount.
+		{"two currencies, foreign one", "USD {AMT} (INR {AMT})", `^(?<cur>[A-Z]{3}) ` + amt + ` \(INR [0-9,.]+\)`, cur, ""},
+		{"two currencies, foreign one uncaptured", "USD {AMT} (INR {AMT})", `^USD ` + amt + ` \(INR [0-9,.]+\)`, plain, "T10"},
+		{"two currencies, rupee one", "USD {AMT} (INR {AMT})", `^USD [0-9,.]+ \(INR ` + amt + `\)`, plain, ""},
+		{"side by side, rupee one", "INR {AMT} USD {AMT}", `^INR ` + amt + ` USD [0-9,.]+`, plain, ""},
+		{"side by side, rupee one called USD", "INR {AMT} USD {AMT}", `^INR ` + amt + ` (?<cur>[A-Z]{3}) [0-9,.]+`, cur, "T10"},
+		{"side by side, foreign one", "INR {AMT} USD {AMT}", `^INR [0-9,.]+ (?<cur>[A-Z]{3}) ` + amt, cur, ""},
+		{"side by side, foreign one first", "USD {AMT} INR {AMT}", `^(?<cur>[A-Z]{3}) ` + amt + ` INR [0-9,.]+`, cur, ""},
+		{"side by side, foreign one called INR", "USD {AMT} INR {AMT}", `^USD ` + amt + ` (?<cur>[A-Z]{3}) [0-9,.]+`, cur, "T10"},
+		{"two foreign ones", "EUR {AMT} USD {AMT}", `^(?<cur>[A-Z]{3}) ` + amt + ` USD [0-9,.]+`, cur, ""},
+		{"marks behind, first", "{AMT} USD {AMT} INR", `^` + amt + ` (?<cur>[A-Z]{3}) [0-9,.]+ INR`, cur, ""},
+		{"marks behind, second called USD", "{AMT} USD {AMT} INR", `^[0-9,.]+ (?<cur>[A-Z]{3}) ` + amt + ` INR`, cur, "T10"},
+		{"rupees captured", "Rs.{AMT}", `^(?<cur>Rs)\.` + amt, cur, ""},
+		{"currency captured elsewhere", "INR USD {AMT}", `^(?<cur>INR) USD ` + amt, cur, "T10"},
+		{"rupees", "Rs.{AMT}", `^Rs\.` + amt, plain, ""},
+		{"word ending in a code", "Spent THEUSD {AMT}", `^Spent THEUSD ` + amt, plain, ""},
+		{"code elsewhere", "Rs.{AMT} for a USD order", `^Rs\.` + amt + ` for a USD order`, plain, ""},
+	} {
+		tpl := spend()
+		tpl.Origin = "generated"
+		tpl.ScrubbedSample = c.sample + " on card XX{CARD4}"
+		tpl.Pattern = c.pattern + tail
+		tpl.Fields = json.RawMessage(c.fields)
+		if got := ruleOf(Validate(tpl)); got != c.want {
+			t.Errorf("%s: got %q (%v), want %q", c.name, got, Validate(tpl), c.want)
+		}
 	}
 }
 

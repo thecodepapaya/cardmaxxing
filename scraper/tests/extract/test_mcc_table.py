@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
+from scraper.core.config import DEFAULT_PACK_DIR
 from scraper.extract.mcc import Kind, load_table, map_codes, parse_items
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -15,7 +16,7 @@ SPECS = ROOT / "docs" / "specs"
 SEED = json.loads((ROOT / "db/seeds/catalog/catalog_seed.json").read_text())
 CATEGORIES = frozenset(c["id"] for c in SEED["spend_categories"])
 DOC = json.loads(FILE.read_text())
-TABLE = load_table()
+TABLE = load_table(DEFAULT_PACK_DIR)
 
 
 def test_shape_order_and_no_overlap():
@@ -128,13 +129,12 @@ def test_lookups_of_the_shared_fixture():
     assert table.find("9999") is None
 
 
-def test_pack_dir_names_the_directory(monkeypatch, tmp_path):
-    monkeypatch.setenv("PACK_DIR", str(tmp_path))
+def test_a_missing_empty_or_newer_table_is_refused(tmp_path):
     with pytest.raises(FileNotFoundError, match=r"mcc\.json is missing: set PACK_DIR"):
-        load_table()
+        load_table(tmp_path)
     (tmp_path / "mcc.json").write_text('{"format": 1, "codes": [], "ranges": []}')
     with pytest.raises(ValueError, match="is empty"):
-        load_table()
+        load_table(tmp_path)
     (tmp_path / "mcc.json").write_text('{"format": 2, "codes": [], "ranges": []}')
     with pytest.raises(ValueError, match="format 2"):
-        load_table()
+        load_table(tmp_path)

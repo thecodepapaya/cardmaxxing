@@ -50,11 +50,7 @@ if [ ! -s "$secrets_dir/snapshot_signing_key" ]; then
   err "$secrets_dir/snapshot_signing_key is missing or empty; refusing to run the scraper (backup only)"
   scraper_rc=2
 else
-  # Optional: a key file that is gone must not cost the night (Compose cannot mount it).
-  if [ -n "${SCRAPINGBEE_KEY_FILE:-}" ] && [ ! -f "$(deploy_path "$SCRAPINGBEE_KEY_FILE")" ]; then
-    err "$SCRAPINGBEE_KEY_FILE is missing; running without ScrapingBee (make secrets clears the setting)"
-    export SCRAPINGBEE_KEY_FILE=
-  fi
+  drop_lost_scrapingbee_key
   limit="$(to_seconds "${NIGHTLY_TIMEOUT:-5h}")"
   name="cardmaxxing-nightly-$(date -u +%Y%m%dT%H%M%S)"
   log "scraper run starting (container $name, timeout ${limit}s)"

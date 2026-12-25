@@ -5,7 +5,7 @@
 #   dev/dev.sh all         backend + one scraper run, app build at the same time; then install and launch the app
 #   dev/dev.sh up          Postgres + API on 127.0.0.1:8080 (review page 127.0.0.1:8081), wait until healthy
 #   dev/dev.sh scrape      one run of the nightly scraper container (fake model, synthetic documents); or run-scraper
-#   dev/dev.sh status      containers, API health, newest catalog snapshot, freshness
+#   dev/dev.sh status      containers, API health, newest data pack, freshness
 #   dev/dev.sh logs [svc]  follow the backend's logs (all services, or the named ones: api, db, ...)
 #   dev/dev.sh app-build   build the debug APK
 #   dev/dev.sh app-run     build, install and launch on the emulator
@@ -28,6 +28,8 @@ DC=(docker compose -p cardmaxxing-dev -f dev/compose.yaml)
 say() { printf '==> %s\n' "$*"; }
 die() { printf 'dev.sh: %s\n' "$*" >&2; exit 1; }
 
+pack_version() { curl -fsS -m 5 "$API/v1/pack/manifest" 2>/dev/null | sed -n 's/.*\\"version\\":\([0-9]*\).*/\1/p'; }
+
 port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
 up() {
@@ -45,7 +47,7 @@ scrape() {
   up
   "${DC[@]}" --profile jobs build -q scraper
   "${DC[@]}" --profile jobs run --rm -T scraper run
-  say "newest snapshot: $(curl -fsS "$API/v1/catalog/latest")"
+  say "newest data pack: version $(pack_version)"
 }
 
 android_env() {
@@ -100,7 +102,9 @@ status() {
     return 1
   fi
   say "API: healthy on $API"
-  say "newest snapshot: $(curl -fsS -m 5 "$API/v1/catalog/latest" 2>/dev/null || echo 'none yet; run dev/dev.sh scrape')"
+  local version
+  version="$(pack_version)"
+  say "newest data pack: ${version:-none yet; run dev/dev.sh scrape}"
   say "review /status: $(curl -fsS -m 5 -u owner:local-dev-review http://127.0.0.1:8081/status 2>/dev/null || echo unavailable)"
 }
 

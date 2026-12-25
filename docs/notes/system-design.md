@@ -46,7 +46,7 @@ flowchart LR
     T4 --> SCR
     LP -- "discover: candidate cards" --> SCR
     SCR -- "list cards on a page,<br/>extract facts with citations" --> OR
-    SCR -- "facts, ledger,<br/>Ed25519-signed snapshot" --> PG
+    SCR -- "facts, ledger, snapshots,<br/>Ed25519-signed data pack" --> PG
     SEED -- "applied by the API at start-up" --> PG
     PG --> API
     API -- "same listener,<br/>REVIEW_PUBLIC_PATH" --> REV
@@ -55,7 +55,7 @@ flowchart LR
     NPM --- CF
     PG -. "nightly dump" .-> BAK
 
-    CF -- "signed catalog snapshot, SMS templates<br/>first launch, then daily check" --> CAT
+    CF -- "signed data pack: catalog, templates,<br/>sender lists, rules; first launch, then daily<br/>(the app does not read it yet)" --> CAT
     ING -- "scrubbed unmatched SMS,<br/>after user consent" --> CF
     API -- "write template; record an<br/>unlisted sender as unverified" --> OR
     CF -- "new template" --> ING
@@ -72,12 +72,12 @@ flowchart LR
 
 What crosses the phone boundary:
 
-- **Down:** the signed catalog snapshot and the SMS templates, fetched on first launch and checked once a day by a WorkManager job. A template written for an unmatched message also comes back directly. The scraper signs the snapshot; the API checks the signature and serves the bytes unchanged; the app verifies them against public keys built into it (`ccCatalogKeys`) before installing.
+- **Down:** the signed data pack, checked for once a day by a WorkManager job (until the app reads it, the app asks for routes that are gone). A template written for an unmatched message also comes back directly. The scraper signs the pack; the API checks the signature and serves the bytes unchanged; the app verifies them against public keys built into it (`ccCatalogKeys`) before installing.
 - **Up:** scrubbed text of messages no template matched, with the sender's header. Nothing else. A sender the phone learned stays on the phone; the server learns a header only from such a request, and records it as unverified.
 
-## Data pack (target, D105, not built yet)
+## Data pack (D105; the server side is built, the app is not)
 
-Replaces the arrows "signed catalog snapshot, SMS templates" and "Header lists shipped in the app" above. Contract: [data-pack.md](../specs/data-pack.md).
+What the arrow "signed data pack" above carries. Once the app reads it, it also replaces "Header lists shipped in the app". Contract: [data-pack.md](../specs/data-pack.md).
 
 ```mermaid
 flowchart LR
@@ -146,7 +146,7 @@ flowchart TD
     RC -- "yes" --> KS["Sign with Ed25519, store"]
 ```
 
-Stage order: fetch, discover, extract, reconcile, publish, lounges, snapshot. A stage that runs out of budget or time leaves the rest for the next night, the later stages still run, and the run ends `partial`.
+Stage order: fetch, discover, extract, reconcile, publish, lounges, snapshot, pack. A stage that runs out of budget or time leaves the rest for the next night, the later stages still run, and the run ends `partial`.
 
 The discover stage (P37, built 2026-12-25, not confirmed by the owner): how cards get into the catalog without anyone typing them.
 

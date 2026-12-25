@@ -14,7 +14,6 @@ pytestmark = pytest.mark.db
 
 NIGHT = date(2026, 12, 24)
 NOW = datetime(2026, 12, 23, 21, 30, tzinfo=UTC)
-KEY_ID = "test-2026-01"
 PRODUCT = "zzb-orbit-credit"
 
 
@@ -35,12 +34,12 @@ MILESTONE = rule(
 )  # fmt: skip
 
 
-def night(world, signing_key, day):
+def night(world, day):
     run = world.run(NIGHT + timedelta(days=day))
     now = NOW + timedelta(days=day)
     reconcile(world.conn, run)
     result = publish(world.conn, run, now=now)
-    snap = build_snapshot(world.conn, run, signing_key=signing_key, now=now, key_id=KEY_ID)
+    snap = build_snapshot(world.conn, run, now=now)
     return result, snap
 
 
@@ -54,7 +53,7 @@ def series(doc):
 
 
 @pytest.fixture
-def production(world, signing_key):
+def production(world):
     """Snapshot v1 as the first production run left it: two benefits published twice."""
     run = world.run(NIGHT)
     other_doc = world.add_document("another tier 1 document")
@@ -79,13 +78,13 @@ def production(world, signing_key):
             (NIGHT, ids[slug]),
         )
     world.conn.commit()
-    snap = build_snapshot(world.conn, run, signing_key=signing_key, now=NOW, key_id=KEY_ID)
+    snap = build_snapshot(world.conn, run, now=NOW)
     assert snap.version == 1 and len(latest(world)["benefit_rules"]) == 5
     return ids
 
 
-def test_next_run_withdraws_the_later_duplicates(world, signing_key, production):
-    result, snap = night(world, signing_key, 1)
+def test_next_run_withdraws_the_later_duplicates(world, production):
+    result, snap = night(world, 1)
     assert (result.withdrawn, result.published) == (2, 0)
     assert snap.version == 2
     doc = latest(world)
@@ -107,11 +106,11 @@ def test_next_run_withdraws_the_later_duplicates(world, signing_key, production)
     assert (entry["op"], entry["reason"]) == ("remove", "correction")
 
     # Once is enough.
-    result, snap = night(world, signing_key, 2)
+    result, snap = night(world, 2)
     assert result.withdrawn == 0 and snap is None
 
 
-def test_one_cashback_in_percent_and_in_points(world, signing_key):
+def test_one_cashback_in_percent_and_in_points(world):
     run = world.run(NIGHT)
     categories = [r["id"] for r in world.rows("SELECT id FROM spend_categories")]
     percent = rule(cap={"amount": 100000}, excluded_categories=["fuel", "rent"])
@@ -126,7 +125,7 @@ def test_one_cashback_in_percent_and_in_points(world, signing_key):
             status="published",
         )  # fmt: skip
     world.conn.commit()
-    result, _ = night(world, signing_key, 0)
+    result, _ = night(world, 0)
     assert result.withdrawn == 1
     assert series(latest(world)) == ["other-spend-cashback"]
 
@@ -159,21 +158,21 @@ def test_published_rules_that_differ_are_left_alone(world, a, b):
 
 
 @pytest.mark.parametrize(("decision", "back"), [("approved", True), ("rejected", False)])
-def test_the_owner_has_the_last_word(world, signing_key, production, decision, back):
-    night(world, signing_key, 1)
+def test_the_owner_has_the_last_word(world, production, decision, back):
+    night(world, 1)
     gone = production["other-spends-cashback"]
     world.conn.execute(
         "UPDATE extracted_facts SET review_decision = %s, reviewed_at = now() WHERE id = %s",
         (decision, gone),
     )
     world.conn.commit()
-    result, _ = night(world, signing_key, 2)
+    result, _ = night(world, 2)
     assert result.published == int(back)
-    assert night(world, signing_key, 3)[0].withdrawn == 0
+    assert night(world, 3)[0].withdrawn == 0
     assert ("other-spends-cashback" in series(latest(world))) is back
 
 
-def test_a_past_period_is_history(world, signing_key):
+def test_a_past_period_is_history(world):
     run = world.run(NIGHT)
     for slug, end in (("base", None), ("base-spends", date(2026, 1, 1))):
         world.fact(

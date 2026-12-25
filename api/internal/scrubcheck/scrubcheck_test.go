@@ -14,14 +14,15 @@ import (
 
 const specDir = "../../../docs/specs"
 
-// TestEmbeddedCopyMatchesSpec: the embedded file is the spec file, byte for byte.
-func TestEmbeddedCopyMatchesSpec(t *testing.T) {
-	spec, err := os.ReadFile(filepath.Join(specDir, "scrub-check", "scrub-check.json"))
+// TestEmbeddedCopyMatchesPack: the embedded file is the scrub_rules part of the
+// data pack, byte for byte.
+func TestEmbeddedCopyMatchesPack(t *testing.T) {
+	part, err := os.ReadFile("../../../data/pack/scrub_rules.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(spec, rulesJSON) {
-		t.Fatal("internal/scrubcheck/scrub-check.json differs from docs/specs/scrub-check/scrub-check.json: run `go generate ./internal/scrubcheck`")
+	if !bytes.Equal(part, rulesJSON) {
+		t.Fatal("internal/scrubcheck/scrub-check.json differs from data/pack/scrub_rules.json: run `go generate ./internal/scrubcheck`")
 	}
 }
 
