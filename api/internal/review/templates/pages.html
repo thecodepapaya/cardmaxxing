@@ -47,6 +47,7 @@
 <div class="tile"><b>{{.PagesAnswering}}</b>Listing pages answer<span class="muted">{{.PagesRefusing}} refuse or fail, {{.PagesRender}} need a browser, {{.PagesNever}} not fetched yet{{with .PagesOff}}, {{.}} off{{end}}</span></div>
 <a class="tile" href="{{base}}/senders"><b>{{.SendersActive}}</b>Active senders<span class="muted">{{.SendersUnverified}} unverified</span></a>
 <a class="tile" href="{{base}}/templates?show=phones"><b>{{.TemplatesActive}}</b>Active templates<span class="muted">{{.TemplatesCandidate}} to check</span></a>
+{{template "from-phones-tile" $.FromPhones}}
 <div class="tile"><b>{{.Rules}}</b>Benefit rules<span class="muted">published</span></div>
 <a class="tile" href="{{base}}/seeded"><b>{{.LoungesConfirmed}}</b>Lounges confirmed<span class="muted">{{$.Counts.Seeded}} to confirm</span></a>
 <a class="tile" href="{{base}}/snapshots"><b>{{with .SnapshotVersion}}v{{.}}{{else}}none{{end}}</b>Snapshot on phones{{with .SnapshotAt}}<span class="muted">{{tsp .}}</span>{{end}}</a>
@@ -175,12 +176,10 @@
 <tr id="t-{{.ID}}"><td>{{with .Anchor}}<span class="at" id="t-{{.}}"></span>{{end}}<b>{{.Kind}}</b>
 <span class="row">{{template "template-state" $state}}</span>
 <span class="row muted">{{if eq .Origin "generated"}}Written by the model{{else}}Written by hand{{end}}, {{day .CreatedAt}}</span>
-{{if .Asked}}<span class="row muted">Asked for {{if eq .Asked 1}}once{{else}}{{.Asked}} times{{end}}, last on {{day .LastAsked}}</span>{{end}}
+{{template "template-asked" .}}
 {{if .FromMemory}}<span class="row warn">Wording from memory: nobody has seen the real message yet.</span>{{end}}</td>
-<td data-l="Example">{{with .Example}}{{if .Parts}}<p class="sms">{{range .Parts}}{{if .Label}}<mark class="{{.Class}}">{{.Text}}&nbsp;<i>{{.Label}}</i></mark>{{else}}{{.Text}}{{end}}{{end}}</p>
-<span class="row muted">{{if .FromPhone}}A message from a phone, with invented values.{{else}}An invented message.{{end}}</span>{{else}}<span class="muted">{{if .Hidden}}Not shown: it may hold personal details.{{else}}No example is kept for this one.{{end}}</span>{{end}}{{end}}</td>
-<td data-l="What phones read from it">{{with .Example}}{{if .Values}}<dl class="reads">{{range .Values}}<dt>{{.Label}}</dt><dd><mark class="{{.Class}}">{{.Text}}</mark>{{with .Inside}} <span class="muted">inside {{.}}</span>{{end}}</dd>{{end}}</dl>{{end}}
-{{if .Problem}}<span class="tag bad">fails its example</span><span class="row">{{.Problem}}</span>{{else if .Values}}<span class="tag ok">reads its example</span>{{end}}{{end}}</td>
+<td data-l="Example">{{template "template-example" .Example}}</td>
+<td data-l="What phones read from it">{{template "template-reads" .Example}}</td>
 <td><div class="do">
 {{if eq $state "phones"}}<details><summary class="btn">Withdraw</summary><form class="do fields" method="post" action="{{base}}/templates/{{.ID}}/withdraw{{$.Back}}"><label class="tickline"><input type="checkbox" name="confirm" value="1" required> Phones stop using it</label><input type="text" name="note" placeholder="Note (optional)" aria-label="Note"><button class="reject" type="submit">Withdraw it</button></form></details>
 {{else if .Blocked}}{{if and .Unassigned (not .Example.Problem)}}<a class="btn approve" href="{{base}}/senders?q={{index .Unassigned 0}}">Assign the sender first</a>{{end}}
@@ -206,6 +205,14 @@
 {{template "foot"}}{{end}}
 
 {{define "template-state"}}{{if eq . "waiting"}}<span class="tag warn">waiting for you</span>{{else if eq . "phones"}}<span class="tag ok">on phones</span>{{else}}<span class="tag bad">{{.}}</span>{{end}}{{end}}
+
+{{define "template-example"}}{{if .Parts}}<p class="sms">{{range .Parts}}{{if .Label}}<mark class="{{.Class}}">{{.Text}}&nbsp;<i>{{.Label}}</i></mark>{{else}}{{.Text}}{{end}}{{end}}</p>
+<span class="row muted">{{if .FromPhone}}A message from a phone, with invented values.{{else}}An invented message.{{end}}</span>{{else}}<span class="muted">{{if .Hidden}}Not shown: it may hold personal details.{{else}}No example is kept for this one.{{end}}</span>{{end}}{{end}}
+
+{{define "template-reads"}}{{if .Values}}<dl class="reads">{{range .Values}}<dt>{{.Label}}</dt><dd><mark class="{{.Class}}">{{.Text}}</mark>{{with .Inside}} <span class="muted">inside {{.}}</span>{{end}}</dd>{{end}}</dl>{{end}}
+{{if .Problem}}<span class="tag bad">fails its example</span><span class="row">{{.Problem}}</span>{{else if .Values}}<span class="tag ok">reads its example</span>{{end}}{{end}}
+
+{{define "template-asked"}}{{if .Asked}}<span class="row muted">Asked for {{if eq .Asked 1}}once{{else}}{{.Asked}} times{{end}}, last on {{day .LastAsked}}</span>{{end}}{{end}}
 
 {{define "ledger"}}{{template "head" .}}
 <h1>Changes</h1>

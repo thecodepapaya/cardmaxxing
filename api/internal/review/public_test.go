@@ -86,10 +86,11 @@ func TestPublicPathPages(t *testing.T) {
 	e.seedLounges()
 	e.dropPages("nw-gold") // a card on hold, and the links to it
 	e.exec(`INSERT INTO senders (id, issuer_id, display_name, status) VALUES ('ZZTEST', NULL, 'ZZTEST', 'unverified')`)
+	e.addTemplate(90, "ZZTEST", spendPattern, spendSample)
 	c := e.addConflict(e.addFact(1, "benefit_rule", "fake:public-test", "rule", `{"v": 1}`, "conflict", "quoted"), nil, "needs_review")
 
 	pages := []string{"/", "/conflicts", fmt.Sprintf("/conflicts/%d", c), "/templates", "/seeded", "/discovered",
-		"/discovered?open=northwind", "/discovered?show=network", "/banks", "/senders", "/ledger", "/runs", "/signals", "/snapshots"}
+		"/discovered?open=northwind", "/discovered?show=network", "/banks", "/banks/from-phones", "/senders", "/ledger", "/runs", "/signals", "/snapshots"}
 	links := map[string]bool{}
 	for _, p := range pages {
 		rec := e.public("GET", publicBase+p, nil, signedIn(nil))

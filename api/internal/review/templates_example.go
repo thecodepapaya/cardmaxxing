@@ -66,6 +66,32 @@ func (s *server) exampleOf(t templates.Template) tplExample {
 	return s.checkExample(t)
 }
 
+// problemOf is exampleOf's Problem. Every view counts the templates that fail, so
+// it is kept: only another version of a template (its trigger gives each change
+// one) can have another answer.
+func (s *server) problemOf(t templates.Template) string {
+	key := tplVersion{t.ID, t.Version}
+	if p, ok := s.problems.Load(key); ok {
+		return p.(string)
+	}
+	p := s.exampleOf(t).Problem
+	s.problems.Store(key, p)
+	return p
+}
+
+type tplVersion struct {
+	id      string
+	version int64
+}
+
+// withExamples fills in the examples of the rows a page shows.
+func (s *server) withExamples(rows []tplRow) []tplRow {
+	for i := range rows {
+		rows[i].Example = s.exampleOf(rows[i].Template)
+	}
+	return rows
+}
+
 func (s *server) checkExample(t templates.Template) tplExample {
 	var e tplExample
 	text, other, at := "", "", generatedAt

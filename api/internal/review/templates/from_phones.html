@@ -1,0 +1,43 @@
+{{define "from-phones-tile"}}<a class="tile" href="{{base}}/banks/from-phones"><b>{{.All}}</b>Templates from phones<span class="muted">{{if .All}}{{.Week}} new in the last 7 days, {{.Waiting}} waiting for you{{else}}none sent in yet{{end}}</span></a>{{end}}
+
+{{define "from-phones-how"}}When a phone gets a bank message that no template can read, its user can agree to send it in. The phone first replaces amounts, numbers and names with placeholders. From that text the server writes a template, and it is listed here. Who sent it is not stored.{{end}}
+
+{{define "from-phones"}}{{template "head" .}}
+<p><a href="{{base}}/banks">All banks</a></p>
+<h1>Templates from phones</h1>
+<p class="lead">Templates the server wrote from messages that people's phones sent in. This page only shows them; you decide on each one under <a href="{{base}}/templates">Templates</a>.</p>
+{{if not .T.All}}<div class="empty"><p><b>No template has come from a phone yet.</b></p>
+<p class="lead" style="margin:0 auto">{{template "from-phones-how"}}</p>
+{{with .Asked}}<p>Phones have asked {{if eq . 1}}once{{else}}{{.}} times{{end}} so far, and no new template came of it.</p>{{end}}</div>
+{{else}}
+<details class="help"><summary>How does a template get here?</summary><p>{{template "from-phones-how"}}</p></details>
+{{if not .Q}}{{with .T}}<div class="tiles">
+<div class="tile"><b>{{.All}}</b>Templates from phones</div>
+<div class="tile{{if not .Week}} zero{{end}}"><b>{{.Week}}</b>New in the last 7 days</div>
+<div class="tile{{if not .Month}} zero{{end}}"><b>{{.Month}}</b>New in the last 30 days</div>
+<div class="tile{{if not .Banks}} zero{{end}}"><b>{{.Banks}}</b>{{if eq .Banks 1}}Bank{{else}}Banks{{end}}{{with .NoBank}}<span class="muted">and {{.}} {{if eq . 1}}template{{else}}templates{{end}} whose sender has no bank</span>{{end}}</div>
+</div>{{end}}{{end}}
+<form class="do find" method="get" action="{{base}}/banks/from-phones" role="search">{{if ne .Show "all"}}<input type="hidden" name="show" value="{{.Show}}">{{end}}<input class="grow" type="search" name="q" value="{{.Q}}" maxlength="80" placeholder="Bank, sender or kind of message" aria-label="Search templates from phones"><button type="submit">Search</button>{{if .Q}}<a class="btn" href="{{base}}{{.Clear}}">Clear</a>{{end}}</form>
+<div class="tabs">{{range .Tabs}}<a href="{{base}}{{.Link}}"{{if .On}} class="on" aria-current="true"{{end}}>{{.Label}} ({{.N}})</a>{{end}}</div>
+{{if .Q}}<p class="muted">Showing what matches “{{.Q}}”; the numbers on the filters count matches only.</p>{{end}}
+{{if not .Banks}}<p class="empty">{{if .Q}}Nothing here matches “{{.Q}}”.{{else if eq .Show "waiting"}}Nothing waits for you.{{else if eq .Show "phones"}}None of them is on phones.{{else if eq .Show "withdrawn"}}None of them is withdrawn.{{else}}Each of them reads its example.{{end}}</p>{{end}}
+{{if gt .Pages 1}}{{template "sender-pages" .}}{{end}}
+{{range .Banks}}
+<details class="fold" id="b-{{or .ID "none"}}"{{if .Open}} open{{end}}><summary><b>{{if .ID}}{{.Name}}{{else}}Sender not assigned to a bank{{end}}</b> <span class="muted">{{.Total}} {{if eq .Total 1}}template{{else}}templates{{end}}{{if ne (len .Rows) .Total}}, {{len .Rows}} on this page{{end}}{{with .Waiting}}, {{.}} waiting for you{{end}}, newest {{day .Newest}}</span></summary>
+<table class="stack fixed">
+<thead><tr><th style="width:21%">Kind of message</th><th style="width:36%">Example</th><th style="width:25%">What phones read from it</th><th>State</th></tr></thead><tbody>
+{{range .Rows}}{{$state := .State}}
+<tr id="t-{{.ID}}"><td><b>{{.Kind}}</b>{{with .About}}<span class="row muted">{{.}}</span>{{end}}
+{{range .From}}<span class="row">Sender {{.ID}}<span class="row muted" style="margin:0">{{if eq .Status "active"}}assigned to {{.Bank}}{{else if eq .Status "retired"}}retired{{else}}not assigned to a bank yet{{end}}</span></span>{{end}}</td>
+<td data-l="Example">{{template "template-example" .Example}}</td>
+<td data-l="What phones read from it">{{template "template-reads" .Example}}</td>
+<td data-l="State">{{template "template-state" $state}}
+<span class="row muted">Written {{day .CreatedAt}}</span>
+{{template "template-asked" .}}
+<span class="row"><a href="{{base}}{{.Link}}">{{if eq $state "waiting"}}Decide on it{{else}}Open it{{end}} under Templates</a></span></td></tr>
+{{end}}</tbody></table>
+</details>
+{{end}}
+{{if gt .Pages 1}}{{template "sender-pages" .}}{{end}}
+{{end}}
+{{template "foot"}}{{end}}

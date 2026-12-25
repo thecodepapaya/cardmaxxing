@@ -116,11 +116,16 @@ type tplRow struct {
 	LastAsked  *time.Time
 
 	BankID, Bank string // "" when no sender it names is assigned
+	From         []tplSender
 	Unassigned   []string
 	Retired      []string
 	Example      tplExample
 	Anchor       string // id of a template that has just left the view, above this one
 }
+
+// tplSender is a sender a template names: its status in the registry, and the
+// name of its bank, "" when it has none.
+type tplSender struct{ ID, Status, Bank string }
 
 func (t tplRow) State() string {
 	switch {
@@ -168,7 +173,7 @@ func (s *server) templates(r *http.Request) (string, any, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	all, err := s.templateRows(r.Context())
+	all, err := s.templateRows(r.Context(), "")
 	if err != nil {
 		return "", nil, err
 	}
@@ -209,7 +214,7 @@ func (s *server) templates(r *http.Request) (string, any, error) {
 	}
 	v.page = min(v.page, pages)
 	first := (v.page - 1) * templatesPerPage
-	rows = rows[first:min(total, first+templatesPerPage)]
+	rows = s.withExamples(rows[first:min(total, first+templatesPerPage)])
 
 	// What waits, what is wrong and what was searched for is there to be read;
 	// a long rest is a list of banks to open.
@@ -236,10 +241,12 @@ func (s *server) templates(r *http.Request) (string, any, error) {
 	}, nil
 }
 
-// templateRows are all templates, in the order the page lists them: by bank, the
-// ones whose sender has none last, then by sender and kind. The order does not
-// depend on the status, so a decision never moves a template.
-func (s *server) templateRows(ctx context.Context) ([]tplRow, error) {
+// templateRows are all templates, or those of one origin when it is not "", in
+// the order the page lists them: by bank, the ones whose sender has none last,
+// then by sender and kind. The order does not depend on the status, so a
+// decision never moves a template. Of the example they carry only the problem;
+// withExamples reads the rest for the rows a page shows.
+func (s *server) templateRows(ctx context.Context, origin string) ([]tplRow, error) {
 	type sender struct{ status, bankID, bank string }
 	senders := map[string]sender{}
 	rows, err := s.db.Query(ctx, `
@@ -268,7 +275,8 @@ SELECT t.id, t.version, t.format_version, t.senders, t.event_type, t.rail, t.fun
        t.review_note, t.created_at, t.activated_at IS NOT NULL, coalesce(g.n, 0), g.last
 FROM sms_templates t LEFT JOIN (
   SELECT template_id, count(*) AS n, max(created_at) AS last FROM template_generation_requests GROUP BY template_id
-) g ON g.template_id = t.id`)
+) g ON g.template_id = t.id
+WHERE $1 = '' OR t.origin = $1`, origin)
 	if err != nil {
 		return nil, err
 	}
@@ -286,6 +294,7 @@ FROM sms_templates t LEFT JOIN (
 		t.Kind = tplKind(t.EventType, t.Rail, t.FundingSource)
 		for _, id := range t.Senders {
 			x := senders[id]
+			t.From = append(t.From, tplSender{id, x.status, x.bank})
 			if t.BankID == "" {
 				t.BankID, t.Bank = x.bankID, x.bank
 			}
@@ -296,7 +305,7 @@ FROM sms_templates t LEFT JOIN (
 				t.Retired = append(t.Retired, id)
 			}
 		}
-		t.Example = s.exampleOf(t.Template)
+		t.Example.Problem = s.problemOf(t.Template)
 		out = append(out, t)
 	}
 	if err := rows.Err(); err != nil {

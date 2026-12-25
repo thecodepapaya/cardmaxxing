@@ -10,7 +10,8 @@
 // its edits of a card row write owner_review ledger rows too. Senders that
 // template generation recorded are assigned or retired on /senders (senders.go).
 // SMS templates are approved or withdrawn on /templates (templates.go).
-// /banks (banks.go) only reads: every bank with its pages, cards and senders.
+// /banks (banks.go) only reads: every bank with its pages, cards and senders,
+// and so does /banks/from-phones (from_phones.go), the templates phones' messages gave.
 package review
 
 import (
@@ -27,6 +28,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	_ "time/tzdata" // Asia/Kolkata must resolve on minimal images
 
@@ -51,6 +53,8 @@ type server struct {
 	ist   *time.Location
 	// examples are the seeded templates' messages, by template id.
 	examples map[string]seedExample
+	// problems remembers which templates fail their example (problemOf), by tplVersion.
+	problems sync.Map
 	// pages remembers what cards' stored pages say (cardpages.go).
 	pages pageTexts
 }
@@ -170,6 +174,7 @@ func newServer(base string, d platform.Deps) (*server, error) {
 func (s *server) routes(mux *http.ServeMux) {
 	mux.Handle("GET /{$}", s.page(s.index))
 	mux.Handle("GET /banks", s.page(s.banks))
+	mux.Handle("GET /banks/from-phones", s.page(s.fromPhones))
 	mux.Handle("GET /conflicts", s.page(s.conflicts))
 	mux.Handle("GET /conflicts/{id}", s.page(s.conflict))
 	mux.Handle("POST /conflicts/{id}/resolve", s.post(s.resolveConflict))

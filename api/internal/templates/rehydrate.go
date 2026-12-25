@@ -253,7 +253,8 @@ func checkRehydration(t Template) error {
 		if idx == nil {
 			return fail("T10", "sample set %s: pattern does not match the canonical text", name)
 		}
-		for field, f := range fields {
+		for _, field := range sortedKeys(fields) {
+			f := fields[field]
 			ft := fieldTypes[field]
 			if ft == tText || ft == tCurrency {
 				continue

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -17,6 +19,10 @@ func (e *RuleError) Error() string { return e.Code + ": " + e.Detail }
 func fail(code, format string, a ...any) error {
 	return &RuleError{Code: code, Detail: fmt.Sprintf(format, a...)}
 }
+
+// sortedKeys is the order fields are checked in: with several faults, the same
+// one is reported every time.
+func sortedKeys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys(m)) }
 
 // FieldSpec is one entry of a template's field map.
 type FieldSpec struct {
@@ -99,7 +105,8 @@ func ParseFields(raw json.RawMessage) (map[string]FieldSpec, error) {
 		return nil, fmt.Errorf("fields is empty")
 	}
 	out := make(map[string]FieldSpec, len(generic))
-	for name, v := range generic {
+	for _, name := range sortedKeys(generic) {
+		v := generic[name]
 		ft, ok := fieldTypes[name]
 		if !ok {
 			return nil, fmt.Errorf("unknown field %q", name)
@@ -201,7 +208,7 @@ func contains(list []string, s string) bool {
 
 func checkFieldsForEvent(t Template, fields map[string]FieldSpec) error {
 	er := eventRules[t.EventType]
-	for name := range fields {
+	for _, name := range sortedKeys(fields) {
 		if !contains(er.required, name) && !contains(er.optional, name) {
 			inSet := false
 			for _, set := range er.sets {
@@ -286,7 +293,8 @@ func Validate(t Template) error {
 		return fail("T03", "pattern does not compile: %v", cerr)
 	}
 	used := map[string]int{}
-	for name, f := range fields {
+	for _, name := range sortedKeys(fields) {
+		f := fields[name]
 		if !contains(groups, f.Group) {
 			return fail("T04", "field %q uses group %q, which is not in the pattern", name, f.Group)
 		}
@@ -303,7 +311,8 @@ func Validate(t Template) error {
 	if err := checkRail(t, fields); err != nil {
 		return err
 	}
-	for name, f := range fields {
+	for _, name := range sortedKeys(fields) {
+		f := fields[name]
 		switch fieldTypes[name] {
 		case tDate:
 			if _, err := parseDateFormat(f.Format); err != nil {

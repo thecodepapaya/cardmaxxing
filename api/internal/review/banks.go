@@ -240,6 +240,10 @@ SELECT (SELECT count(*) FROM senders WHERE status = 'active'),
 		Scan(&t.RunDate, &t.RunStatus, &t.RunStarted); err != nil && !noRows(err) {
 		return "", nil, err
 	}
+	fromPhones, err := s.fromPhonesTotals(ctx)
+	if err != nil {
+		return "", nil, err
+	}
 	t.Banks = len(banks)
 	for _, b := range banks {
 		b.Open = b.ID == q.Get("open")
@@ -293,7 +297,7 @@ SELECT (SELECT count(*) FROM senders WHERE status = 'active'),
 		banks = slices.DeleteFunc(banks, func(b *bankRow) bool { return !b.find(words) })
 	}
 	return "banks", map[string]any{"Nav": "banks", "T": t, "Banks": banks, "Sort": sort, "Sorts": bankSorts,
-		"Q": text}, nil
+		"FromPhones": fromPhones, "Q": text}, nil
 }
 
 // find reports whether the search is about the bank or one of its cards; when

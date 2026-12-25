@@ -201,11 +201,11 @@ func TestSeededTemplatesReadTheirExamples(t *testing.T) {
 	if s.examples, err = loadSeedExamples(); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := s.templateRows(context.Background())
+	rows, err := s.templateRows(context.Background(), "")
 	if err != nil || len(rows) < 100 {
 		t.Fatalf("%d templates, %v", len(rows), err)
 	}
-	for _, x := range rows {
+	for _, x := range s.withExamples(rows) {
 		if x.Blocked() || len(x.Example.Parts) < 2 || len(x.Example.Values) == 0 || x.Example.FromPhone {
 			t.Errorf("%s: %+v", x.ID, x.Example)
 		}
