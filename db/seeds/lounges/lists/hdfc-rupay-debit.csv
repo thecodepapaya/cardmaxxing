@@ -1,0 +1,12 @@
+ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,inferred,note
+1,Blr Domestic Lounge,Terminal 1,airport,BLR,Kempegowda International Airport,Bengaluru,T1,domestic,080 Domestic Lounge - East,name,"the 080 Domestic Lounge - East: HDFC writes 'erstwhile BLR Lounge', and Visa gives that room the code BLR104 that Mastercard and IndusInd give the BLR Domestic Lounge"
+2,Travel Club Lounge B,Terminal 1,airport,MAA,Chennai International Airport,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge B,name,the room the other lists call Travel Club Lounge -T1 Lounge B
+3,Travel Club Lounge A,Terminal 1,airport,MAA,Chennai International Airport,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge A,name,the room the other lists call Travel Club Lounge -T1 Lounge A
+4,Travel Club Lounge,Terminal 2,airport,MAA,Chennai International Airport,Chennai,T2,international,Travel Club Lounge - T2 Terminal,name,the room the other lists call Travel Club Lounge - T2 Terminal
+5,Encalm Lounge,Terminal 1,airport,HYD,Rajiv Gandhi International Airport,Hyderabad,T1,international,,,
+6,Encalm lounge,Terminal 1,airport,HYD,Rajiv Gandhi International Airport,Hyderabad,T1,domestic,,,
+7,Travel Club Lounge,Terminal 1,airport,CCU,Netaji Subhas Chandra Bose International Airport,Kolkata,T1,domestic,Travel Club Lounge Domestic,name,the room the other lists call Travel Club Lounge Domestic
+8,Adani East Lounge,Terminal 2,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T2,international,,,
+9,Adani Lounge,Terminal 2,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T2,domestic,,,
+10,Encalm Lounge,Terminal 3,airport,DEL,Indira Gandhi International Airport,New Delhi,T3,international,,,
+11,Encalm Lounge,Terminal 3,airport,DEL,Indira Gandhi International Airport,New Delhi,T3,domestic,,,

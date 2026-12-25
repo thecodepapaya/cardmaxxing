@@ -1,0 +1,17 @@
+ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,inferred,note
+BLR-080-T2,`080,Terminal 2,airport,BLR,Kempegowda International Airport,Bengaluru,T2,domestic,080 Domestic Lounge,name,the room the other lists call 080 Domestic Lounge
+MAA-T4,Travel Club Lounge,Terminal 4,airport,MAA,Chennai International Airport,Chennai,T4,domestic,Travel Club Lounge - T4 Terminal,name,the room the other lists call Travel Club Lounge - T4 Terminal
+GOX-T1,Encalm Lounge,Terminal 1,airport,GOX,Manohar International Airport,Goa,T1,domestic,,,
+HYD-DOM,Encalm Lounge,Terminal 1,airport,HYD,Rajiv Gandhi International Airport,Hyderabad,T1,domestic,,,
+CCU-T2,Travel Club Lounge,Terminal 2,airport,CCU,Netaji Subhas Chandra Bose International Airport,Kolkata,T2,domestic,,,
+DEL-T3,Encalm Lounge,Terminal 3,airport,DEL,Indira Gandhi International Airport,New Delhi,T3,domestic,,,
+DEL-T2,Encalm Lounge,Terminal 2,airport,DEL,Indira Gandhi International Airport,New Delhi,T2,domestic,,,
+DEL-T1D,Encalm Lounge,Terminal 1D,airport,DEL,Indira Gandhi International Airport,New Delhi,T1,domestic,,terminal,"the list prints Terminal 1D, the other lists have this room in T1"
+IXC-DOM,Primus Lounge,Terminal 1,airport,IXC,Chandigarh International Airport,Chandigarh,,domestic,,terminal,other lists give no terminal number for this airport; kept with none so the rows merge
+AMD-T1,The Lounge,Terminal 1,airport,AMD,Sardar Vallabhbhai Patel International Airport,Ahmedabad,T1,domestic,,,
+BOM-T2,Travel Club,Terminal 2,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T2,domestic,,,
+BOM-T1B,Oasis,T1-B,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T1B,domestic,Adani Lounge,name,"Oasis is the former name: the Axis Mastercard, HDFC and IndusInd lists say so"
+PNQ-DOM,ELYSIAN LOUNGE,New Terminal,airport,PNQ,Pune International Airport,Pune,,domestic,,,
+CNN-DOM,Pearl Lounge,Terminal 1,airport,CNN,Kannur International,Kannur,,domestic,Pearl Lounge Domestic,terminal;name,other lists give no terminal number for this airport; kept with none so the rows merge; the room the other lists call Pearl Lounge Domestic
+IDR-DOM,Primus Lounge,Terminal 1,airport,IDR,Devi Ahilya Bai Holkar Airport,Indore,,domestic,,terminal,other lists give no terminal number for this airport; kept with none so the rows merge
+LKO-T3,Adani Lounge,Terminal 3,airport,LKO,Chaudhary Charan Singh International Airport,Lucknow,T3,domestic,,,

@@ -1,5 +1,5 @@
 {
-  "comment": "Lounge programmes and the published lounge lists behind db/seeds/lounges. Every list records the URL it was read from, the date it was read and the sha256 of the bytes read. verification is 'primary' for a card network's or issuer's own document and 'unverified' for anything from a secondary source. See README.md. Lists whose source_owner is 'catalog' come from documents that db/seeds/catalog registers (with their programmes, listed in external_programmes); this seed then inserts no sources row for them and needs the catalog seed applied first.",
+  "comment": "Lounge programmes and the published lounge lists behind db/seeds/lounges. Every list records the URL it was read from, the date it was read and the sha256 of the bytes read. verification is 'primary' for a card network's or issuer's own document and 'unverified' for anything from a secondary source. See README.md. Lists whose source_owner is 'catalog' come from documents that db/seeds/catalog registers (with their programmes, listed in external_programmes); this seed then inserts no sources row for them and needs the catalog seed applied first. A programme or list with seed '0316' was added after 0200 and 0210 had been applied in production and is written to 0316_lounge_lists.sql; new lists go last. issuer and label are the bank a list belongs to and what the bank calls it when it has several.",
   "programmes": [
     {
       "id": "visa-india-domestic-lounges",
@@ -13,42 +13,177 @@
       "name": "Visa India domestic lounge programme (Standard Chartered list)",
       "operator": "visa",
       "website": "https://www.visa.co.in/",
-      "note": "The second table of the same Visa PDF, headed 'Domestic Lounge Programme StandardChartered Bank'. A subset of the main table."
+      "note": "The second table of the same Visa PDF, headed 'Domestic Lounge Programme StandardChartered Bank'. A subset of the main table.",
+      "issuer": "standard-chartered"
     },
     {
       "id": "mastercard-india-lounges",
       "name": "Mastercard India lounge programme",
       "operator": "mastercard",
       "website": "https://www.mastercard.co.in/",
-      "note": "No current Mastercard-published India list was found; no lounges seeded. See GAPS.md."
+      "note": "Mastercard's longer India list (lounge group MASTER_GROUP_EXTENDED_3), read from the copy Jammu and Kashmir Bank publishes for its World debit card. Mastercard's own page could not be read (GAPS.md).",
+      "label": "67 lounge list"
     },
     {
       "id": "sbi-card-domestic-lounges",
       "name": "SBI Card domestic airport lounge programme",
       "operator": "issuer",
       "website": "https://www.sbicard.com/en/personal/benefits/airport-lounge-access.page",
-      "note": "SBI Card's own list for cards whose lounge programme is managed by the network partners, effective 10 Jan 2026."
+      "note": "SBI Card's own list, effective 10 Jan 2026, for the cards it names as Set A.",
+      "issuer": "sbi-card",
+      "label": "Set A"
     },
     {
       "id": "sbi-card-irctc-railway-lounges",
       "name": "SBI Card IRCTC railway lounge programme",
       "operator": "issuer",
       "website": "https://www.sbicard.com/",
-      "note": "Railway lounges for the IRCTC SBI Platinum Card on RuPay."
+      "note": "Railway lounges for the IRCTC SBI Platinum Card on RuPay.",
+      "issuer": "sbi-card"
     },
     {
       "id": "rbl-irctc-executive-lounges",
       "name": "RBL Bank IRCTC Executive Lounge programme",
       "operator": "issuer",
       "website": "https://www.rbl.bank.in/",
-      "note": "Railway lounges for the IRCTC RBL Bank credit card. RBL's terms say usage is recorded through a DreamFolks-provided system."
+      "note": "Railway lounges for the IRCTC RBL Bank credit card. RBL's terms say usage is recorded through a DreamFolks-provided system.",
+      "issuer": "rbl-bank"
     },
     {
       "id": "bobcard-irctc-railway-lounges",
       "name": "BOBCARD RuPay IRCTC railway lounge programme",
       "operator": "issuer",
       "website": "https://www.bobcard.co.in/",
-      "note": "Railway lounges for the RuPay IRCTC BOBCARD."
+      "note": "Railway lounges for the RuPay IRCTC BOBCARD.",
+      "issuer": "bobcard"
+    },
+    {
+      "id": "axis-domestic-airport-set-b",
+      "name": "Axis Bank credit cards domestic airport lounge access programme, Set B",
+      "operator": "issuer",
+      "website": "https://www.axis.bank.in/docs/default-source/default-document-library/axis-bank-airport-lounge-access-program.pdf",
+      "issuer": "axis",
+      "label": "Set B",
+      "seed": "0316",
+      "note": "The larger of the two lounge sets in Axis Bank's document; its cards are named there."
+    },
+    {
+      "id": "sbi-card-domestic-lounges-set-b",
+      "name": "SBI Card domestic airport lounge programme, Set B",
+      "operator": "issuer",
+      "website": "https://www.sbicard.com/en/personal/benefits/airport-lounge-access.page",
+      "issuer": "sbi-card",
+      "label": "Set B",
+      "seed": "0316",
+      "note": "SBI Card's own list, effective 10 Jan 2026, for the cards it names as Set B (PRIME, SELECT and others)."
+    },
+    {
+      "id": "mastercard-india-lounges-25",
+      "name": "Mastercard India lounge programme, 25 lounge list",
+      "operator": "mastercard",
+      "website": "https://jkb.bank.in/sites/default/files/Platinum%20Debit.pdf",
+      "label": "25 lounge list",
+      "seed": "0316",
+      "note": "Mastercard's shorter India list (lounge group MASTER_GROUP), read from the copy Jammu and Kashmir Bank publishes."
+    },
+    {
+      "id": "axis-mastercard-lounges",
+      "name": "Mastercard airport lounge list for Axis Bank cards",
+      "operator": "mastercard",
+      "website": "https://www.axis.bank.in/docs/default-source/default-document-library/lounge-list-mastercard.pdf",
+      "issuer": "axis",
+      "seed": "0316",
+      "note": "The Mastercard list Axis Bank publishes for its own cards; newer and longer than the 67 lounge list."
+    },
+    {
+      "id": "amex-platinum-travel-lounges",
+      "name": "American Express Platinum Travel lounge list",
+      "operator": "amex",
+      "website": "https://www.americanexpress.com/content/dam/amex/in/legal/other-disclosures/Platinum-Travel-Lounge-List.pdf",
+      "issuer": "american-express",
+      "label": "Platinum Travel",
+      "seed": "0316",
+      "note": "Lounges of the Platinum Travel card."
+    },
+    {
+      "id": "amex-platinum-reserve-lounges",
+      "name": "American Express Platinum Reserve lounge list",
+      "operator": "amex",
+      "website": "https://www.americanexpress.com/content/dam/amex/in/legal-disclosures/Lounge-list-Platres.pdf",
+      "issuer": "american-express",
+      "label": "Platinum Reserve",
+      "seed": "0316",
+      "note": "Lounges of the Platinum Reserve card."
+    },
+    {
+      "id": "hdfc-tata-neu-infinity-lounges",
+      "name": "HDFC Bank Tata Neu Infinity lounge list",
+      "operator": "issuer",
+      "website": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/tata-neu-infinity-credit-card/pdf/complimentary-domestic-airport-lounge-access-tata-neu-infinity.pdf",
+      "issuer": "hdfc",
+      "label": "Tata Neu Infinity",
+      "seed": "0316",
+      "note": "Lounges of the Tata Neu Infinity HDFC Bank credit card."
+    },
+    {
+      "id": "hdfc-tata-neu-plus-lounges",
+      "name": "HDFC Bank Tata Neu Plus lounge list",
+      "operator": "issuer",
+      "website": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/tata-neu-plus-hdfc-bank-credit-card/pdfs/complimentary-domestic-airport-lounge-access-tata-neu-plus.pdf",
+      "issuer": "hdfc",
+      "label": "Tata Neu Plus",
+      "seed": "0316",
+      "note": "Lounges of the Tata Neu Plus HDFC Bank credit card."
+    },
+    {
+      "id": "hdfc-phonepe-ultimo-lounges",
+      "name": "PhonePe HDFC Bank Ultimo lounge list",
+      "operator": "issuer",
+      "website": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/phonepe-hdfc-bank-ultimo-credit-card/phonepe-ultimo-cc-lounge-access-t-and-cs.pdf",
+      "issuer": "hdfc",
+      "label": "PhonePe Ultimo",
+      "seed": "0316",
+      "note": "Lounges of the PhonePe HDFC Bank Ultimo credit card."
+    },
+    {
+      "id": "hdfc-rupay-debit-lounges",
+      "name": "HDFC Bank RuPay debit card lounge voucher programme",
+      "operator": "issuer",
+      "website": "https://www.hdfc.bank.in/debit-cards/services/airport-lounge-access-on-rupay-debit-cards",
+      "issuer": "hdfc",
+      "label": "RuPay debit cards",
+      "seed": "0316",
+      "note": "Lounges of HDFC Bank's RuPay Platinum debit cards."
+    },
+    {
+      "id": "indusind-lounges-indulge-pioneer",
+      "name": "IndusInd Bank lounge programme: Indulge, Pioneer, Crest, Solitaire and others",
+      "operator": "issuer",
+      "website": "https://www.indusind.bank.in/content/dam/indusind-corporate/Other/Airport-Lounge-Access-Program.pdf",
+      "issuer": "indusind",
+      "label": "Indulge, Pioneer and others",
+      "seed": "0316",
+      "note": "First of the three lists in IndusInd Bank's document."
+    },
+    {
+      "id": "indusind-lounges-pinnacle-cashin",
+      "name": "IndusInd Bank lounge programme: Pinnacle and Cashin Plus",
+      "operator": "issuer",
+      "website": "https://www.indusind.bank.in/content/dam/indusind-corporate/Other/Airport-Lounge-Access-Program.pdf",
+      "issuer": "indusind",
+      "label": "Pinnacle and Cashin Plus",
+      "seed": "0316",
+      "note": "Second of the three lists in IndusInd Bank's document."
+    },
+    {
+      "id": "indusind-lounges-amex",
+      "name": "IndusInd Bank lounge programme: American Express cards",
+      "operator": "issuer",
+      "website": "https://www.indusind.bank.in/content/dam/indusind-corporate/Other/Airport-Lounge-Access-Program.pdf",
+      "issuer": "indusind",
+      "label": "American Express cards",
+      "seed": "0316",
+      "note": "Third of the three lists in IndusInd Bank's document."
     }
   ],
   "lists": [
@@ -161,7 +296,7 @@
     {
       "file": "lists/axis-domestic-airport.csv",
       "programme_id": "axis-domestic-airport",
-      "title": "Axis Bank: Credit Cards Domestic Airport Lounge Access Program (Sets A and B)",
+      "title": "Axis Bank: Credit Cards Domestic Airport Lounge Access Program (Set A)",
       "url": "https://www.axis.bank.in/docs/default-source/default-document-library/axis-bank-airport-lounge-access-program.pdf",
       "source_type": "issuer_document",
       "format": "pdf",
@@ -170,7 +305,7 @@
       "effective_from": null,
       "verification": "primary",
       "source_owner": "catalog",
-      "note": "Participating list effective 1 June 2023, with Chennai T4, Jaipur and Goa (Manohar) added from 1 November 2024; mentions the Airtel card change of 12 April 2026. Set A (11 entries) is a subset of Set B (20 entries; one entry names Chennai T1 lounges A and B); loaded as the union under one programme, set noted per row (see GAPS.md)."
+      "note": "Participating list effective 1 June 2023, with Chennai T4, Jaipur and Goa (Manohar) added from 1 November 2024; mentions the Airtel card change of 12 April 2026. 11 entries, 12 rooms: one entry names Chennai T1 lounges A and B."
     },
     {
       "file": "lists/hdfc-debit-airport.csv",
@@ -191,7 +326,9 @@
       "programme_id": "au-railway",
       "title": "DreamFolks partner lounges page linked as 'All cards (Railways)' from AU Small Finance Bank's railway lounge programme PDF",
       "url": "https://info.dreamfolks.com/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09",
-      "former_urls": ["https://info.dreamfolks.in/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09"],
+      "former_urls": [
+        "https://info.dreamfolks.in/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09"
+      ],
       "source_type": "lounge_programme_page",
       "format": "html",
       "retrieved_on": "2026-12-23",
@@ -199,28 +336,232 @@
       "effective_from": null,
       "verification": "primary",
       "note": "The lounge list of AU's railway programme: AU's own PDF (https://www.au.bank.in/pdf/ixigo-railway-lounge.pdf, dated 04 October 2024, sha256 85c728e632cb9adac992545fabf8237c6d1878a6d3ff5c51b2da976afc632504) links to this DreamFolks page instead of listing lounges. Nine outlets; the three Asansol outlets are marked Non-Operational and are not loaded (GAPS.md). Read on 2026-12-23 at info.dreamfolks.in, which since answers 301 to info.dreamfolks.com for the page and for robots.txt (checked 2026-12-25, same nine outlets); the scraper follows no redirect off a source's own host, so the URL is the .com one and 0312 moves the row."
+    },
+    {
+      "file": "lists/axis-domestic-airport-set-b.csv",
+      "programme_id": "axis-domestic-airport-set-b",
+      "title": "Axis Bank: Credit Cards Domestic Airport Lounge Access Program (Set B)",
+      "url": "https://www.axis.bank.in/docs/default-source/default-document-library/axis-bank-airport-lounge-access-program.pdf",
+      "source_type": "issuer_document",
+      "format": "pdf",
+      "retrieved_on": "2026-12-23",
+      "document_sha256": "4e8240f10b28f1b9360382edc93fe8348ba38fc7db85008b61c7c8f1d338712f",
+      "effective_from": null,
+      "verification": "primary",
+      "seed": "0316",
+      "source_owner": "catalog",
+      "split_from": "axis-domestic-airport",
+      "note": "20 entries, 21 rooms: one entry names Chennai T1 lounges A and B. Same document as Set A, whose 11 entries are all in Set B."
+    },
+    {
+      "file": "lists/sbi-card-domestic-set-b-2026-01-10.csv",
+      "programme_id": "sbi-card-domestic-lounges-set-b",
+      "title": "SBI Card: Airport lounge access, Set B list of participating Domestic Airport Lounges - w.e.f. 10 Jan'26",
+      "url": "https://www.sbicard.com/en/personal/benefits/airport-lounge-access.page",
+      "source_type": "issuer_page",
+      "format": "html",
+      "retrieved_on": "2026-12-25",
+      "document_sha256": "399cfa8c54f04d1bcd664871f23bdb8f4e1d51c1e65201150dc944443780be18",
+      "effective_from": "2026-01-10",
+      "verification": "primary",
+      "seed": "0316",
+      "note": "30 rows. Row 30 (Visakhapatnam, The Airr Lounge) is not loaded: it is the old airport's lounge (GAPS.md)."
+    },
+    {
+      "file": "lists/mastercard-india-67.csv",
+      "programme_id": "mastercard-india-lounges",
+      "title": "Mastercard India Lounge Program (67 Lounge List), as published by Jammu and Kashmir Bank for its World debit card",
+      "url": "https://jkb.bank.in/sites/default/files/World%20Debit.pdf",
+      "source_type": "network_page",
+      "format": "pdf",
+      "retrieved_on": "2026-12-25",
+      "document_sha256": "ed952baf1b0d256ae7ae45f5146d0c7981ee40b5049296fbd24ae1bdc1373ff2",
+      "effective_from": null,
+      "verification": "primary",
+      "seed": "0316",
+      "note": "Undated; the PDF was made on 2025-09-17. IDBI Bank publishes the same file. 67 rows, 63 loaded: not the two arrival lounges, Delhi T2 (Non - Operational) or Visakhapatnam (GAPS.md)."
+    },
+    {
+      "file": "lists/mastercard-india-25.csv",
+      "programme_id": "mastercard-india-lounges-25",
+      "title": "Mastercard India Lounge Program (25 Lounge List), as published by Jammu and Kashmir Bank for its Platinum debit card",
+      "url": "https://jkb.bank.in/sites/default/files/Platinum%20Debit.pdf",
+      "source_type": "network_page",
+      "format": "pdf",
+      "retrieved_on": "2026-12-25",
+      "document_sha256": "cd469000a1387c3f4a7fb511efc05f6fd16e42a027225ed7c0568492d268b208",
+      "effective_from": null,
+      "verification": "primary",
+      "seed": "0316",
+      "note": "Undated; the PDF was made on 2025-09-17. 26 rows, 25 loaded: Delhi T2 is Non - Operational."
+    },
+    {
+      "file": "lists/axis-mastercard-2026-12.csv",
+      "programme_id": "axis-mastercard-lounges",
+      "title": "Axis Bank: Mastercard Airport Lounge List",
+      "url": "https://www.axis.bank.in/docs/default-source/default-document-library/lounge-list-mastercard.pdf",
+      "source_type": "issuer_document",
+      "format": "pdf",
+      "retrieved_on": "2026-12-25",
+      "document_sha256": "71c9e63e8f9f1a1389ce91ef0bc896216d53c2550aac581eaa1c0a7fb4c1120d",
+      "effective_from": null,
+      "verification": "primary",
+      "seed": "0316",
+      "note": "The PDF was made on 2026-12-11 and says 'applicable till 31st Dec 2027'. 74 rows, 70 loaded: not the four arrival lounges (GAPS.md)."
+    },
+    {
+      "file": "lists/amex-platinum-travel.csv",
+      "programme_id": "amex-platinum-travel-lounges",
+      "title": "American Express: Eligible Lounges for American Express Platinum Travel Credit Card",
+      "url": "https://www.americanexpress.com/content/dam/amex/in/legal/other-disclosures/Platinum-Travel-Lounge-List.pdf",
+      "source_type": "issuer_document",
+      "format": "pdf",
+      "retrieved_on": "2026-12-25",
+      "document_sha256": "d053fa50854178ebad408b9664d5940512a2a8ac18d001d595fd279f046c0b1a",
+      "effective_from": null,
+      "verification": "primary",
+      "seed": "0316",
+      "note": "Undated; the PDF was made on 2026-11-30. Rows marked Not Available or Non-Operational are not loaded, nor the two Available rows that do not say which room they mean (Bengaluru T1, Chennai T1; GAPS.md)."
+    },
+    {
+      "file": "lists/amex-platinum-reserve.csv",
+      "programme_id": "amex-platinum-reserve-lounges",
+      "title": "American Express: Eligible Lounges for American Express Platinum Reserve Credit Card",
+      "url": "https://www.americanexpress.com/content/dam/amex/in/legal-disclosures/Lounge-list-Platres.pdf",
+      "source_type": "issuer_document",
+      "format": "pdf",
+      "retrieved_on": "2026-12-25",
+      "document_sha256": "40d8cd2dd5ba5df2ec48046e948926b77a3010f42b9306d5506891b5749805b5",
+      "effective_from": null,
+      "verification": "primary",
+      "seed": "0316",
+      "note": "Undated; the PDF was made on 2026-11-30. Rows marked Non-Operational are not loaded, nor the three rows that do not say which room they mean (Bengaluru T1 twice, Chennai T1; GAPS.md)."
+    },
+    {
+      "file": "lists/hdfc-tata-neu-infinity.csv",
+      "programme_id": "hdfc-tata-neu-infinity-lounges",
+      "title": "HDFC Bank: Complimentary Domestic Airport Lounge Access, Tata Neu Infinity HDFC Bank Credit Card",
+      "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/tata-neu-infinity-credit-card/pdf/complimentary-domestic-airport-lounge-access-tata-neu-infinity.pdf",
+      "source_type": "issuer_document",
+      "format": "pdf",
+      "retrieved_on": "2026-12-25",
+      "document_sha256": "1c8925b15782ab6e04dd6dc804a622ccda509fcf0db4ed49ab0e64454b33791c",
+      "effective_from": null,
+      "verification": "primary",
+      "seed": "0316",
+      "note": "'Updated on 21-Jul-26', in effect from 15 May 2023. The heading says 18 lounges, the table has 21 rows; all are loaded."
+    },
+    {
+      "file": "lists/hdfc-tata-neu-plus.csv",
+      "programme_id": "hdfc-tata-neu-plus-lounges",
+      "title": "HDFC Bank: Complimentary Domestic Airport Lounge Access, Tata Neu Plus HDFC Bank Credit Card",
+      "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/tata-neu-plus-hdfc-bank-credit-card/pdfs/complimentary-domestic-airport-lounge-access-tata-neu-plus.pdf",
+      "source_type": "issuer_document",
+      "format": "pdf",
+      "retrieved_on": "2026-12-25",
+      "document_sha256": "708b058a0f9544a3b66f34b8fce7b9c72623507a7a60b5987f12c33adcf86359",
+      "effective_from": null,
+      "verification": "primary",
+      "seed": "0316",
+      "note": "'Updated on 21-Jul-26', in effect from 15 May 2023. The heading says 12 lounges, the table has 15 rows; all are loaded."
+    },
+    {
+      "file": "lists/hdfc-phonepe-ultimo.csv",
+      "programme_id": "hdfc-phonepe-ultimo-lounges",
+      "title": "HDFC Bank: PhonePe HDFC Bank Ultimo Credit Card, Complimentary Domestic Airport Lounge Access TnCs",
+      "url": "https://www.hdfc.bank.in/content/dam/hdfcbankpws/in/en/personal-banking/discover-products/cards/credit-cards/phonepe-hdfc-bank-ultimo-credit-card/phonepe-ultimo-cc-lounge-access-t-and-cs.pdf",
+      "source_type": "issuer_document",
+      "format": "pdf",
+      "retrieved_on": "2026-12-25",
+      "document_sha256": "da4f0939e664722c57eb3927b700f7d0ed6535fc5016c251ee29d0431e21f42e",
+      "effective_from": null,
+      "verification": "primary",
+      "seed": "0316",
+      "note": "'Version 2 (9th Apr'26)'. 14 rows, 13 loaded: Pune's Earth Lounge is marked Non-operational."
+    },
+    {
+      "file": "lists/hdfc-rupay-debit.csv",
+      "programme_id": "hdfc-rupay-debit-lounges",
+      "title": "HDFC Bank: Airport Lounge Access on RuPay Debit Cards (lounge table)",
+      "url": "https://www.hdfc.bank.in/debit-cards/services/airport-lounge-access-on-rupay-debit-cards",
+      "source_type": "issuer_page",
+      "format": "html",
+      "retrieved_on": "2026-12-25",
+      "document_sha256": "36888e6a3e6074967c92d5ba6090137713d78cf66b8c11c92b59d263e01a6006",
+      "effective_from": null,
+      "verification": "primary",
+      "seed": "0316",
+      "note": "HTML page; the sha256 is of the bytes served on 2026-12-25 and will differ on the next fetch. 11 rows; the voucher programme applies from 20 April 2026."
+    },
+    {
+      "file": "lists/indusind-indulge-pioneer.csv",
+      "programme_id": "indusind-lounges-indulge-pioneer",
+      "title": "IndusInd Bank: Credit Cards Domestic Airport Lounge Access Program, first list (Indulge, Pioneer Heritage, Private and Legacy, Crest, Solitaire, Avios Infinite, Club Vistara, Bajaj Tiger)",
+      "url": "https://www.indusind.bank.in/content/dam/indusind-corporate/Other/Airport-Lounge-Access-Program.pdf",
+      "source_type": "issuer_document",
+      "format": "pdf",
+      "retrieved_on": "2026-12-25",
+      "document_sha256": "89e22ca4b88dfa6aa8a633b16b59c9b6debd9111a873e925562e4ea6ed1a6ab1",
+      "effective_from": null,
+      "verification": "primary",
+      "seed": "0316",
+      "note": "Undated; the PDF was made on 2026-12-09. 69 rows, 63 loaded: not the six arrival lounges (GAPS.md)."
+    },
+    {
+      "file": "lists/indusind-pinnacle-cashin.csv",
+      "programme_id": "indusind-lounges-pinnacle-cashin",
+      "title": "IndusInd Bank: Credit Cards Domestic Airport Lounge Access Program, second list (Pinnacle, Cashin Plus)",
+      "url": "https://www.indusind.bank.in/content/dam/indusind-corporate/Other/Airport-Lounge-Access-Program.pdf",
+      "source_type": "issuer_document",
+      "format": "pdf",
+      "retrieved_on": "2026-12-25",
+      "document_sha256": "89e22ca4b88dfa6aa8a633b16b59c9b6debd9111a873e925562e4ea6ed1a6ab1",
+      "effective_from": null,
+      "verification": "primary",
+      "seed": "0316",
+      "note": "Second list of the same document. 38 rows, 32 loaded: not the six arrival lounges (GAPS.md)."
+    },
+    {
+      "file": "lists/indusind-amex.csv",
+      "programme_id": "indusind-lounges-amex",
+      "title": "IndusInd Bank: Credit Cards Domestic Airport Lounge Access Program, third list (Amex Credit Card)",
+      "url": "https://www.indusind.bank.in/content/dam/indusind-corporate/Other/Airport-Lounge-Access-Program.pdf",
+      "source_type": "issuer_document",
+      "format": "pdf",
+      "retrieved_on": "2026-12-25",
+      "document_sha256": "89e22ca4b88dfa6aa8a633b16b59c9b6debd9111a873e925562e4ea6ed1a6ab1",
+      "effective_from": null,
+      "verification": "primary",
+      "seed": "0316",
+      "note": "Third list of the same document. 42 rows, 41 loaded: not Pune's Earth Lounge, which this list alone calls domestic (GAPS.md)."
     }
   ],
   "external_programmes": [
     {
       "id": "icici-domestic-airport",
-      "defined_in": "db/seeds/catalog/0130_catalog_lounge_programmes.sql"
+      "defined_in": "db/seeds/catalog/0130_catalog_lounge_programmes.sql",
+      "issuer": "icici"
     },
     {
       "id": "icici-railway",
-      "defined_in": "db/seeds/catalog/0130_catalog_lounge_programmes.sql"
+      "defined_in": "db/seeds/catalog/0130_catalog_lounge_programmes.sql",
+      "issuer": "icici"
     },
     {
       "id": "axis-domestic-airport",
-      "defined_in": "db/seeds/catalog/0130_catalog_lounge_programmes.sql"
+      "defined_in": "db/seeds/catalog/0130_catalog_lounge_programmes.sql",
+      "issuer": "axis",
+      "label": "Set A"
     },
     {
       "id": "au-railway",
-      "defined_in": "db/seeds/catalog/0130_catalog_lounge_programmes.sql"
+      "defined_in": "db/seeds/catalog/0130_catalog_lounge_programmes.sql",
+      "issuer": "au"
     },
     {
       "id": "hdfc-debit-airport",
-      "defined_in": "db/seeds/catalog/0130_catalog_lounge_programmes.sql"
+      "defined_in": "db/seeds/catalog/0130_catalog_lounge_programmes.sql",
+      "issuer": "hdfc"
     }
   ]
 }

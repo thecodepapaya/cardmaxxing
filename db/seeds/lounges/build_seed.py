@@ -14,6 +14,9 @@ Outputs: ../0200_lounges.sql  rows for lounge_programmes, sources, lounges,
          ../0312_moved_source_urls.sql  moves a sources row from a list's `former_urls` to its
                             `url` (same row, so its id, tier, type and history stay), for
                             databases that applied 0200 before the URL changed
+         ../0316_lounge_lists.sql  everything of the programmes and lists marked "seed": "0316",
+                            the bank and label of the earlier ones, and the rooms of Axis Bank's
+                            Set B moved to a list of their own (migration 0013)
          merged-lounges.csv the merged lounge database, for review
 
 Merging follows docs/specs/catalog-schema.md (lounge) and server-interfaces.md 4.4
@@ -37,7 +40,7 @@ import json
 import re
 import sys
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -52,6 +55,17 @@ DOCS_SQL_OUT = HERE.parent / "0210_lounge_seed_documents.sql"
 # row is given the new URL. A separate file for the same reason; 0200 carries the same
 # statements first, so db/seeds/load.sh (which applies every file again) never makes a second row.
 MOVED_SQL_OUT = HERE.parent / "0312_moved_source_urls.sql"
+
+# Lists added after 0200 and 0210 had been applied in production (sources.json `seed`). The API
+# applies each seed file once, so they are a file of their own; 0200 and 0210 leave them out.
+ADDED = "0316"
+ADDED_SQL_OUT = HERE.parent / "0316_lounge_lists.sql"
+# A scraped listing that put Prayagraj's Zesto lounge at Agartala (IXA); the room is
+# ixd-x-zesto-execustive-lounge. The row can only exist where the scraper has run.
+WRONG_LOUNGES = ("ixa-t1-zesto-lounge",)
+# Rooms 0200 loaded twice, under an old and a new name: {old id: the room that stays}. The lists
+# give both one name now, so a fresh database never has the old one.
+SAME_ROOMS = {"blr-t1-blr-domestic-lounge": "blr-t1-080-domestic-lounge-east"}
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
 LOCATION_RE = re.compile(r"^[A-Z]{2,5}$")
@@ -143,9 +157,13 @@ class Lounge:
 @dataclass
 class Dataset:
     programmes: list[dict]
-    external_programmes: list[str]
+    external: list[dict]
     lists: list[dict]
     lounges: list[Lounge]
+
+    @property
+    def external_programmes(self) -> list[str]:
+        return [p["id"] for p in self.external]
 
     @property
     def owned_lists(self) -> list[dict]:
@@ -155,15 +173,30 @@ class Dataset:
     def catalog_urls(self) -> list[str]:
         return sorted({m["url"] for m in self.lists if m.get("source_owner") == "catalog"})
 
+    def part(self, added: bool) -> Dataset:
+        """The rows of the first seed (0200, 0210), or of the lists added since (0316). The
+        merge is always done over all of them, so both parts agree on every name and id."""
+        lists = [m for m in self.lists if is_added(m) == added]
+        files = {m["file"] for m in lists}
+        lounges = [replace(x, listings=[l for l in x.listings if l.list_file in files])
+                   for x in self.lounges]
+        return Dataset(programmes=[p for p in self.programmes if is_added(p) == added],
+                       external=[] if added else self.external, lists=lists,
+                       lounges=[x for x in lounges if x.listings])
+
+
+def is_added(entry: dict) -> bool:
+    return entry.get("seed") == ADDED
+
 
 # ---------------------------------------------------------------------------
 # Loading and validation
 # ---------------------------------------------------------------------------
 
-def load_sources(base: Path) -> tuple[list[dict], list[str], list[dict]]:
+def load_sources(base: Path) -> tuple[list[dict], list[dict], list[dict]]:
     doc = json.loads((base / "sources.json").read_text(encoding="utf-8"))
     programmes, lists = doc["programmes"], doc["lists"]
-    external = [p["id"] for p in doc.get("external_programmes", [])]
+    external = doc.get("external_programmes", [])
     seen_ids, seen_names = set(), set()
     for p in programmes:
         if not ID_RE.match(p["id"]):
@@ -176,10 +209,30 @@ def load_sources(base: Path) -> tuple[list[dict], list[str], list[dict]]:
             raise SeedError(f"programme {p['id']}: duplicate id or name")
         seen_ids.add(p["id"])
         seen_names.add(p["name"])
-    for pid in external:
-        if not ID_RE.match(pid) or pid in seen_ids:
-            raise SeedError(f"external programme {pid!r}: bad or duplicate id")
-        seen_ids.add(pid)
+    for p in external:
+        if not ID_RE.match(p["id"]) or p["id"] in seen_ids:
+            raise SeedError(f"external programme {p['id']!r}: bad or duplicate id")
+        seen_ids.add(p["id"])
+    for p in [*programmes, *external]:
+        if p.get("issuer") is not None and not ID_RE.match(p["issuer"]):
+            raise SeedError(f"programme {p['id']}: bad issuer {p['issuer']!r}")
+        if p.get("label") is not None and not p["label"].strip():
+            raise SeedError(f"programme {p['id']}: an empty label")
+    for x in [*programmes, *external, *lists]:
+        if x.get("seed") not in (None, ADDED):
+            raise SeedError(f"{x.get('file') or x['id']}: seed must be {ADDED} or absent")
+    new = {p["id"] for p in programmes if is_added(p)}
+    late = False
+    for l in lists:
+        late = late or is_added(l)
+        if late and not is_added(l):
+            raise SeedError(f"{l['file']}: lists of seed {ADDED} go last, or they would change "
+                            "the names of rooms already loaded")
+        if l.get("programme_id") in new and not is_added(l):
+            raise SeedError(f"{l['file']}: its programme is only added by seed {ADDED}")
+        if l.get("split_from") is not None and (
+                not is_added(l) or l["split_from"] not in seen_ids or l["split_from"] in new):
+            raise SeedError(f"{l['file']}: split_from must name an earlier programme")
     for l in lists:
         where = l.get("file", "?")
         if l["programme_id"] not in seen_ids:
@@ -389,7 +442,7 @@ def build(base: Path = HERE) -> Dataset:
     programmes, external, lists = load_sources(base)
     listings = load_listings(base, lists)
     lounges = merge(listings, [m["file"] for m in lists])
-    return Dataset(programmes=programmes, external_programmes=external, lists=lists,
+    return Dataset(programmes=programmes, external=external, lists=lists,
                    lounges=lounges)
 
 
@@ -447,6 +500,7 @@ def render_moved_sql(ds: Dataset) -> str:
 
 
 def render_sql(ds: Dataset) -> str:
+    ds = ds.part(added=False)
     out = io.StringIO()
     w = out.write
     w("-- Lounge seed: programmes, source lists and the merged lounge database.\n")
@@ -485,6 +539,15 @@ def render_sql(ds: Dataset) -> str:
         for p in ds.programmes))
     w("\nON CONFLICT DO NOTHING;\n\n")
 
+    w(render_rows(ds))
+    return out.getvalue()
+
+
+def render_rows(ds: Dataset, known: set[str] | None = None) -> str:
+    """The inserts both seeds share: source documents, lounges, aliases, access rows. `known`
+    are the rooms an earlier file has inserted."""
+    out = io.StringIO()
+    w = out.write
     w("-- Source documents (one row per URL; fetch fills last_* on its first run)\n")
     by_url: dict[str, dict] = {}
     for m in ds.owned_lists:
@@ -507,12 +570,12 @@ def render_sql(ds: Dataset) -> str:
     w("WHERE NOT EXISTS (SELECT 1 FROM sources s WHERE s.url = v.url)\n")
     w("ON CONFLICT DO NOTHING;\n\n")
 
-    w("-- Merged lounges\n")
+    w("-- Merged lounges%s\n" % ("" if known is None else ": the rooms no earlier list names"))
     w("INSERT INTO lounges (id, kind, location_code, location_name, city, country, terminal, zone, name, normalised_name) VALUES\n")
     w(",\n".join(
         f"    ({q(x.id)}, {q(x.kind)}, {q(x.location_code)}, {q(x.location_name)}, {q(x.city)}, 'IN', "
         f"{q(x.terminal)}, {q(x.zone)}, {q(x.name)}, {q(x.normalised_name)})"
-        for x in ds.lounges))
+        for x in ds.lounges if known is None or x.id not in known))
     w("\nON CONFLICT DO NOTHING;\n\n")
 
     w("-- How each provider listing maps onto a merged lounge\n")
@@ -550,6 +613,7 @@ def render_sql(ds: Dataset) -> str:
 
 
 def render_documents_sql(ds: Dataset) -> str:
+    ds = ds.part(added=False)
     out = io.StringIO()
     w = out.write
     w("-- Seed documents: which document each seeded lounge list was transcribed from.\n")
@@ -563,8 +627,15 @@ def render_documents_sql(ds: Dataset) -> str:
     w("-- The scraper never stored those bytes. A seeded programme_lounges row the owner confirms\n")
     w("-- on the review page is cited from this record, with the alias's raw name as the quote\n")
     w("-- (server-interfaces.md 4.4, snapshot). Unconfirmed rows are never published.\n\n")
+    w(render_document_rows(ds.lists))
+    return out.getvalue()
+
+
+def render_document_rows(lists: list[dict]) -> str:
+    out = io.StringIO()
+    w = out.write
     by_url: dict[str, dict] = {}
-    for m in ds.lists:
+    for m in lists:
         by_url.setdefault(m["url"], m)
     rows = [
         f"    ({q(url)}, {q(m['document_sha256'])}, TIMESTAMPTZ {q(m['retrieved_on'] + ' 00:00:00+05:30')})"
@@ -578,6 +649,81 @@ def render_documents_sql(ds: Dataset) -> str:
     w("JOIN sources s ON s.url = v.url\n")
     w("WHERE NOT EXISTS (SELECT 1 FROM seed_documents d WHERE d.source_id = s.id)\n")
     w("ON CONFLICT DO NOTHING;\n")
+    return out.getvalue()
+
+
+def split_rooms(ds: Dataset) -> list[tuple[str, str, list[str]]]:
+    """(old programme, new programme, rooms) of every list that used to be loaded as part of
+    another one: the rooms the old programme no longer lists."""
+    moves = []
+    for m in ds.lists:
+        if m.get("split_from"):
+            rooms = [x.id for x in ds.lounges
+                     if m["programme_id"] in x.programme_ids and m["split_from"] not in x.programme_ids]
+            moves.append((m["split_from"], m["programme_id"], rooms))
+    return moves
+
+
+def render_added_sql(ds: Dataset) -> str:
+    new = ds.part(added=True)
+    out = io.StringIO()
+    w = out.write
+    w("-- Lounge lists added after the first lounge seed (0200, 0210).\n")
+    w("-- GENERATED by db/seeds/lounges/build_seed.py from sources.json (seed 0316) and lists/*.csv.\n")
+    w("-- Do not edit by hand; edit the inputs and re-run the script.\n")
+    w("--\n")
+    w("-- A file of its own because the API applies each seed file once, and 0200 has already run\n")
+    w("-- in production. Needs migration 0013. Safe to apply more than once: every statement skips\n")
+    w("-- what is there already, and none changes an owner's decision. No personal data.\n\n")
+    w("SET standard_conforming_strings = on;\n\n")
+
+    w("-- Lounge programmes\n")
+    w("INSERT INTO lounge_programmes (id, name, operator, website, issuer_id, label) VALUES\n")
+    w(",\n".join(
+        f"    ({q(p['id'])}, {q(p['name'])}, {q(p['operator'])}, {q(p.get('website'))}, "
+        f"{q(p.get('issuer'))}, {q(p.get('label'))})" for p in new.programmes))
+    w("\nON CONFLICT DO NOTHING;\n\n")
+
+    w("-- The bank and the label of the programmes loaded before migration 0013 had the columns\n")
+    w("UPDATE lounge_programmes p\n   SET issuer_id = v.issuer_id, label = v.label\n  FROM (VALUES\n")
+    w(",\n".join(f"    ({q(p['id'])}, {q(p.get('issuer'))}, {q(p.get('label'))})"
+                 for p in [*ds.programmes, *ds.external]
+                 if not is_added(p) and (p.get("issuer") or p.get("label"))))
+    w("\n) AS v(id, issuer_id, label)\n WHERE p.id = v.id AND p.issuer_id IS NULL AND p.label IS NULL;\n\n")
+
+    for old, prog, rooms in split_rooms(ds):
+        ids = ",\n        ".join(q(x) for x in rooms)
+        w(f"-- {old} was loaded with the rooms of both sets. Those only in {prog}\n")
+        w("-- move there, each row with its decision and fact. A no-op where 0200 is this version.\n")
+        w(f"UPDATE programme_lounges p\n   SET programme_id = {q(prog)}\n WHERE p.programme_id = {q(old)}\n")
+        w(f"   AND p.lounge_id IN (\n        {ids})\n")
+        w("   AND NOT EXISTS (SELECT 1 FROM programme_lounges n\n")
+        w(f"                    WHERE n.programme_id = {q(prog)} AND n.lounge_id = p.lounge_id);\n")
+        w(f"UPDATE lounge_aliases a\n   SET programme_id = {q(prog)}\n WHERE a.programme_id = {q(old)}\n")
+        w(f"   AND a.lounge_id IN (\n        {ids})\n")
+        w("   AND NOT EXISTS (SELECT 1 FROM lounge_aliases n\n")
+        w(f"                    WHERE n.programme_id = {q(prog)} AND n.location_code = a.location_code\n")
+        w("                      AND coalesce(n.raw_terminal, '') = coalesce(a.raw_terminal, '')\n")
+        w("                      AND n.normalised_name = a.normalised_name);\n\n")
+
+    for old, kept in SAME_ROOMS.items():
+        w(f"-- {old} is {kept} under its old name. Its lists, names and exceptions move there,\n")
+        w("-- each row with its decision and fact, and it closes. A no-op where 0200 is this version.\n")
+        w(f"UPDATE programme_lounges p\n   SET lounge_id = {q(kept)}\n WHERE p.lounge_id = {q(old)}\n")
+        w("   AND NOT EXISTS (SELECT 1 FROM programme_lounges n\n")
+        w(f"                    WHERE n.programme_id = p.programme_id AND n.lounge_id = {q(kept)});\n")
+        w(f"UPDATE lounge_aliases\n   SET lounge_id = {q(kept)}, match_method = 'manual'\n WHERE lounge_id = {q(old)};\n")
+        w(f"UPDATE card_programmes\n   SET except_lounges = array_replace(except_lounges, {q(old)}, {q(kept)})\n")
+        w(f" WHERE {q(old)} = ANY (except_lounges);\n")
+        w(f"UPDATE lounges SET status = 'closed' WHERE id = {q(old)} AND status <> 'closed';\n\n")
+
+    w(render_rows(new, {x.id for x in ds.part(added=False).lounges}))
+    w("\n-- The document behind each list (as 0210 for the first ones)\n")
+    known = {m["url"] for m in ds.lists if not is_added(m)}
+    w(render_document_rows([m for m in new.lists if m["url"] not in known]))
+    w("\n-- A room the scraper made at the wrong airport: Prayagraj's lounge read as Agartala's\n")
+    w("UPDATE lounges SET status = 'closed'\n")
+    w(f" WHERE id IN ({', '.join(q(x) for x in WRONG_LOUNGES)}) AND status <> 'closed';\n")
     return out.getvalue()
 
 
@@ -607,6 +753,7 @@ def main(argv: list[str]) -> int:
         SQL_OUT: render_sql(ds),
         DOCS_SQL_OUT: render_documents_sql(ds),
         MOVED_SQL_OUT: render_moved_sql(ds),
+        ADDED_SQL_OUT: render_added_sql(ds),
         HERE / "merged-lounges.csv": render_csv(ds),
     }
     stale = [p.name for p, text in outputs.items()

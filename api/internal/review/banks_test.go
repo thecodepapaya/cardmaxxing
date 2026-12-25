@@ -73,7 +73,7 @@ func TestBanksPageCounts(t *testing.T) {
 		}
 	}
 	ex := e.bankRowHTML("example-bank", "/banks")
-	for _, want := range []string{`data-l="Rules">1</td>`, `data-l="On phones"><span class="tag ok">1 card</span>`,
+	for _, want := range []string{`data-l="Rules">1<span class="row"><a href="/lounges?show=cards&amp;open=example-bank#b-example-bank">1 for lounges</a>`, `data-l="On phones"><span class="tag ok">1 card</span>`,
 		`<a href="/senders?open=example-bank#s-example-bank">`} {
 		if !strings.Contains(ex, want) {
 			t.Errorf("example-bank: no %q in\n%s", want, ex)
@@ -277,7 +277,7 @@ func TestHostileAddressValues(t *testing.T) {
 	for _, v := range []string{"//evil.example", "https://evil.example/", "\r\nSet-Cookie: x=1", `"><script>alert(1)</script>`, "ready\r\nX: y"} {
 		q := url.QueryEscape(v)
 		for _, p := range []string{"/discovered?show=", "/discovered?open=", "/discovered?msg=", "/discovered?msg=bulk_discovered&confirmed=",
-			"/senders?open=", "/senders?msg=", "/banks?open=", "/banks?sort=", "/seeded?open="} {
+			"/senders?open=", "/senders?msg=", "/banks?open=", "/banks?sort=", "/lounges?show=cards&open=", "/lounges?msg=", "/lounges?show="} {
 			if r := e.get(p + q); strings.Contains(r.Body, "evil.example") || strings.Contains(r.Body, "alert(1)") || strings.Contains(r.Body, "Set-Cookie") {
 				t.Errorf("%s%s is printed on the page", p, q)
 			}

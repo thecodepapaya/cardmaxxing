@@ -23,7 +23,7 @@
 <div class="tiles">{{with .Counts}}
 <a class="tile{{if not .Discovered}} zero{{end}}" href="{{base}}/discovered"><b>{{.Discovered}}</b>Cards and banks waiting</a>
 <a class="tile{{if not .Senders}} zero{{end}}" href="{{base}}/senders"><b>{{.Senders}}</b>Unverified senders</a>
-<a class="tile{{if not .Seeded}} zero{{end}}" href="{{base}}/seeded"><b>{{.Seeded}}</b>Lounges to confirm</a>
+<a class="tile{{if not .Lounges}} zero{{end}}" href="{{base}}/lounges"><b>{{.Lounges}}</b>Lounges to confirm{{with $.LoungeExtras}}<span class="muted">{{.}}</span>{{end}}</a>
 <a class="tile{{if not .Conflicts}} zero{{end}}" href="{{base}}/conflicts"><b>{{.Conflicts}}</b>Open conflicts</a>
 <a class="tile{{if not .Templates}} zero{{end}}" href="{{base}}/templates"><b>{{.Templates}}</b>Message templates to check</a>
 {{end}}</div>
@@ -49,7 +49,7 @@
 <a class="tile" href="{{base}}/templates?show=phones"><b>{{.TemplatesActive}}</b>Active templates<span class="muted">{{.TemplatesCandidate}} to check</span></a>
 {{template "from-phones-tile" $.FromPhones}}
 <div class="tile"><b>{{.Rules}}</b>Benefit rules<span class="muted">published</span></div>
-<a class="tile" href="{{base}}/seeded"><b>{{.LoungesConfirmed}}</b>Lounges confirmed<span class="muted">{{$.Counts.Seeded}} to confirm</span></a>
+<a class="tile" href="{{base}}/lounges"><b>{{.LoungesConfirmed}}</b>Lounges confirmed<span class="muted">{{$.Counts.Lounges}} to confirm</span></a>
 <a class="tile" href="{{base}}/snapshots"><b>{{with .SnapshotVersion}}v{{.}}{{else}}none{{end}}</b>Snapshot on phones{{with .SnapshotAt}}<span class="muted">{{tsp .}}</span>{{end}}</a>
 <a class="tile" href="{{base}}/runs"><b{{if eq (deref .RunStatus) "failed"}} class="bad"{{end}}>{{with .RunStatus}}{{.}}{{else}}none{{end}}</b>Last nightly run{{with .RunStarted}}<span class="muted">{{tsp .}}</span>{{end}}</a>
 </div>
@@ -69,7 +69,7 @@
 <td class="n" data-l="Network known">{{.WithNetwork}}{{with .NoNetwork}}<span class="row id warn">{{.}} not stated</span>{{end}}</td>
 <td class="n" data-l="Senders">{{if .Senders}}<a href="{{base}}/senders?open={{.ID}}#s-{{.ID}}">{{.Senders}}</a>{{else}}0{{end}}</td>
 <td class="n" data-l="Templates">{{.ActiveTemplates}}{{with .CandidateTemplates}}<span class="row muted">{{.}} to check</span>{{end}}</td>
-<td class="n" data-l="Rules">{{.Rules}}</td>
+<td class="n" data-l="Rules">{{.Rules}}{{with .LoungeRules}}<span class="row"><a href="{{base}}/lounges?show=cards&amp;open={{$b}}#b-{{$b}}">{{.}} for lounges</a></span>{{end}}</td>
 <td data-l="On phones">{{if .SnapshotCards}}<span class="tag ok">{{.SnapshotCards}} {{if eq .SnapshotCards 1}}card{{else}}cards{{end}}</span>{{else if .InSnapshot}}<span class="tag">name only</span>{{else}}<span class="tag">no</span>{{end}}</td></tr>
 <tr class="sub"><td colspan="10">{{with .WhyNoCards}}<p class="warn">No cards: {{.}}</p>{{end}}
 {{if or .Cards .Pages}}<details{{if .Open}} open{{end}}><summary>{{len .Cards}} {{if eq (len .Cards) 1}}card{{else}}cards{{end}}, {{len .Pages}} listing {{if eq (len .Pages) 1}}page{{else}}pages{{end}}</summary>
@@ -128,7 +128,7 @@
 </form>
 {{else if eq .Kind "owner_review_disagrees"}}
 <h2>Decide</h2>
-<p class="muted">This published fact disagrees with an owner decision on a seeded row (see <a href="{{base}}/seeded">Lounges</a>). Approving applies the fact to that row now and clears the owner decision; rejecting keeps the owner decision. Either way it reaches phones with the next nightly snapshot.</p>
+<p class="muted">This published fact disagrees with an owner decision on a lounge or a link (see <a href="{{base}}/lounges">Lounges</a>). Approving applies the fact to that row now and clears the owner decision; rejecting keeps the owner decision. Either way it reaches phones with the next nightly snapshot.</p>
 <form class="do" method="post" action="{{base}}/conflicts/{{.ID}}/resolve">
 <input class="grow" type="text" name="note" placeholder="Note (optional)" aria-label="Note">
 <button class="approve" type="submit" name="resolution" value="accept_new">Apply the fact</button>
@@ -271,56 +271,140 @@
 {{range .Rows}}<tr><td><b>v{{.Version}}</b></td><td class="nw" data-l="Created">{{ts .CreatedAt}}</td><td class="n" data-l="Changes">{{.Changes}}</td><td class="n" data-l="Bytes">{{.Size}}</td><td class="nw" data-l="Made by">{{with .RollbackOf}}rollback of v{{.}}{{else}}{{with .RunID}}run {{.}}{{end}}{{end}}</td><td class="n" data-l="Schema">{{.Schema}}</td><td data-l="SHA-256"><code>{{.SHA}}</code></td></tr>{{end}}</tbody></table></div>{{end}}
 {{template "foot"}}{{end}}
 
-{{define "seeded"}}{{template "head" .}}
-<h1>Lounges to confirm</h1>
-<p class="lead">Lounges copied from the programmes' own lists. A lounge reaches phones only after you confirm it here. <b>{{.Unreviewed}}</b> {{if eq .Unreviewed 1}}lounge waits{{else}}lounges wait{{end}} for you.</p>
-<details class="help"><summary>How this works</summary><p>A confirmed lounge is in the next data pack (tonight, or at once with <code>make pack</code>), cited from the list it was copied from (the quote in its row), and the change ledger records it as owner review. A rejected one never reaches phones. Undo withdraws a decision. Rows already backed by a published fact are listed for context and take no decision.</p></details>
-{{if not .Programmes}}<p class="empty">No lounges to confirm.</p>{{end}}
-{{range .Programmes}}
-<details id="p-{{.ID}}"{{if .Open}} open{{end}} class="fold"><summary><b class="wide">{{.Name}}</b> {{if .Unreviewed}}<span class="tag warn">{{.Unreviewed}} waiting</span>{{else}}<span class="tag ok">all decided</span>{{end}} <span class="muted">{{.Confirmed}} confirmed, {{.Rejected}} rejected{{with .Cited}}, {{.}} backed by a fact{{end}}</span></summary>
-<div class="body">
-<div class="do">{{if .Unreviewed}}<form method="post" action="{{base}}/seeded/programmes/{{.ID}}/confirm"><button class="approve" type="submit">Confirm all {{.Unreviewed}}</button></form>{{end}}
-{{if or .Confirmed .Rejected}}<form method="post" action="{{base}}/seeded/programmes/{{.ID}}/undo"><button type="submit">Undo all decisions</button></form>{{end}}<span class="id">{{.ID}}</span></div>
-{{if .Uncitable}}<p class="bad">{{.Uncitable}} rows have no seed document to cite and cannot be published even when confirmed.</p>{{end}}
+{{define "lounges"}}{{template "head" .}}
+<h1>Lounges</h1>
+<p class="lead">Lists of lounges that banks and networks publish, and the cards that open them. A lounge reaches phones only after you confirm it.</p>
+<div class="tiles">{{with .T}}
+<div class="tile"><b>{{.Rooms}}</b>Different lounges<span class="muted">{{.Domestic}} domestic, {{.International}} international, {{.Railway}} railway</span></div>
+<div class="tile{{if not .Waiting}} zero{{end}}"><b>{{.Waiting}}</b>Waiting for you<span class="muted">a lounge counts once on each of {{.Lists}} lists</span></div>
+<div class="tile{{if not .OnPhones}} zero{{end}}"><b>{{.OnPhones}}</b>Confirmed<span class="muted">{{.Rejected}} rejected</span></div>
+<a class="tile" href="{{base}}/lounges?show=cards"><b>{{.Linked}} of {{.Rules}}</b>Card benefits with a list<span class="muted">visits a card gives, each spent at a list</span></a>
+{{end}}</div>
+<div class="tabs" role="navigation" aria-label="Lounges">
+<a href="{{base}}/lounges"{{if eq .Show "lists"}} class="on" aria-current="page"{{end}}>Lists ({{len .Lists}})</a>
+<a href="{{base}}/lounges?show=cards"{{if eq .Show "cards"}} class="on" aria-current="page"{{end}}>Cards and their lists ({{.T.Rules}})</a>
+<a href="{{base}}/lounges?show=gaps"{{if eq .Show "gaps"}} class="on" aria-current="page"{{end}}>What is missing ({{.Missing}})</a>
 </div>
-<table class="stack">
-<thead><tr><th>Lounge</th><th>Where</th><th>The list says</th><th>Status</th><th style="width:200px">Decision</th></tr></thead><tbody>
-{{range .Rows}}
-<tr><td><b>{{.Name}}</b><span class="row id">{{.LoungeID}}</span></td>
-<td data-l="Where">{{.Code}}{{with .Terminal}} {{.}}{{end}}, {{.City}}<span class="row muted">{{.Kind}}{{with .Zone}}, {{.}}{{end}}{{with date .From}}, from {{.}}{{end}}{{with date .To}}, until {{.}}{{end}}</span></td>
-<td data-l="The list says">{{with .Quote}}{{template "quote" .}}{{else}}<span class="bad">no seed document</span>{{end}}{{with .SourceURL}}<span class="row">{{template "link" .}}</span>{{end}}</td>
-<td data-l="Status">{{if .FactID}}<span class="tag ok">fact {{.FactID}}</span>{{end}}{{with deref .Decision}}<span class="tag{{if eq . "confirmed"}} ok{{else}} bad{{end}}">{{.}}</span>{{else}}{{if not .FactID}}<span class="tag warn">waiting</span>{{end}}{{end}}{{with .DecidedAt}}<span class="row muted">{{tsp .}}</span>{{end}}</td>
-<td>{{if not .FactID}}{{$d := deref .Decision}}<div class="do">
-{{if ne $d "confirmed"}}<form method="post" action="{{base}}/seeded/lounges/{{.ID}}/confirm"><button class="approve" type="submit">Confirm</button></form>{{end}}
-{{if ne $d "rejected"}}<form method="post" action="{{base}}/seeded/lounges/{{.ID}}/reject"><button class="reject" type="submit">Reject</button></form>{{end}}
-{{if .Decision}}<form method="post" action="{{base}}/seeded/lounges/{{.ID}}/undo"><button type="submit">Undo</button></form>{{end}}
-</div>{{end}}</td></tr>
-{{end}}
-</tbody></table>
-</details>
+{{if eq .Show "lists"}}{{template "lounge-lists" .}}{{else if eq .Show "cards"}}{{template "lounge-cards" .}}{{else}}{{template "lounge-gaps" .}}{{end}}
+{{template "foot"}}{{end}}
+
+{{define "lounge-lists"}}
+<p class="muted">Open a list to see its lounges and to confirm them, one by one or all at once.</p>
+{{if not .Lists}}<p class="empty">No lounge list yet.</p>{{else}}
+<div class="panel"><table class="stack">
+<thead><tr><th style="width:32%">List</th><th style="width:30%">Read from</th><th class="n">Domestic</th><th class="n">International</th><th class="n">Railway</th><th class="n">Cards</th><th>Status</th></tr></thead><tbody>
+{{$last := ""}}{{range .Lists}}{{if ne .Publisher $last}}{{$last = .Publisher}}<tr class="group"><th colspan="7">{{.Publisher}}</th></tr>{{end}}
+<tr id="l-{{.ID}}"><td><a href="{{base}}/lounges/lists/{{.ID}}"><b>{{.Name}}</b></a>{{with .Label}} <span class="tag">{{.}}</span>{{end}}</td>
+<td data-l="Read from">{{template "list-sources" .}}</td>
+<td class="n" data-l="Domestic">{{template "count" .Domestic}}</td><td class="n" data-l="International">{{template "count" .International}}</td><td class="n" data-l="Railway">{{template "count" .Railway}}</td><td class="n" data-l="Cards">{{template "count" .Cards}}</td>
+<td data-l="Status">{{template "list-state" .}}</td></tr>
+{{end}}</tbody></table></div>{{end}}
 {{end}}
 
-<h2>Which lounges a card opens</h2>
-<p class="lead">Link a card's published lounge rule to the programme whose lounges it covers. A card with domestic and international visits gets a link for each rule. The link reaches phones with the next snapshot, if that rule is in it.</p>
-{{if .Rules}}
-<form class="card do" method="post" action="{{base}}/seeded/card-programmes">
-<select class="grow" name="rule" required aria-label="Card lounge rule"><option value="">Card lounge rule</option>{{range .Rules}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select>
-<select class="grow" name="programme" required aria-label="Programme"><option value="">Programme</option>{{range .AllProgrammes}}<option value="{{.ID}}">{{.Label}} ({{.ID}})</option>{{end}}</select>
-<select class="grow" name="zones" aria-label="Where these visits work"><option value="">Works at: every lounge on the list</option><option value="domestic">Works at: domestic lounges in India</option><option value="international">Works at: international lounges in India</option><option value="abroad">Works at: lounges outside India</option><option value="abroad,international">Works at: international lounges in India and abroad</option></select>
-<input class="grow" type="text" name="note" placeholder="Note (optional)" aria-label="Note"><button class="approve" type="submit">Set and confirm</button>
-</form>
-{{else}}<p class="empty">No published lounge rule yet; a link needs one.</p>{{end}}
-{{if .Cards}}
-<div class="panel"><table class="stack">
-<thead><tr><th>Card</th><th>Programme</th><th>Rule</th><th>Status</th><th>Decision</th></tr></thead><tbody>
-{{range .Cards}}{{$d := deref .Decision}}
-<tr><td><code>{{.Product}}</code></td><td data-l="Programme"><code>{{.Programme}}</code></td><td data-l="Rule"><code>{{deref .Series}}</code>{{range .Zones}} <span class="tag">{{.}}</span>{{end}}</td>
-<td data-l="Status">{{with deref .Decision}}<span class="tag{{if eq . "confirmed"}} ok{{else}} bad{{end}}">{{.}}</span>{{else}}<span class="tag warn">waiting</span>{{end}}{{with .DecidedAt}}<span class="row muted">{{tsp .}}</span>{{end}}</td>
-<td><div class="do">{{if ne $d "confirmed"}}<form method="post" action="{{base}}/seeded/card-programmes/{{.ID}}/confirm"><button class="approve" type="submit">Confirm</button></form>{{end}}
-{{if ne $d "rejected"}}<form method="post" action="{{base}}/seeded/card-programmes/{{.ID}}/reject"><button class="reject" type="submit">Reject</button></form>{{end}}
-{{if .Decision}}<form method="post" action="{{base}}/seeded/card-programmes/{{.ID}}/undo"><button type="submit">Undo</button></form>{{end}}</div></td></tr>
+{{define "count"}}{{if .}}{{.}}{{else}}<span class="muted">0</span>{{end}}{{end}}
+
+{{define "list-sources"}}{{range $i, $s := .Sources}}<span{{if $i}} class="row"{{end}}>{{template "link" .URL}}</span><span class="row muted">{{.Kind}}, {{with .ReadAt}}read {{day .}}{{else}}not read yet{{end}}</span>{{else}}<span class="muted">no page that could be read</span>{{end}}{{end}}
+
+{{define "list-state"}}{{if ne .Lifecycle "listed"}}{{if eq .Lifecycle "candidate"}}<span class="tag warn">new list</span><span class="row muted">found by the nightly run; it cannot be confirmed here yet</span>{{else}}<span class="tag bad">list {{.Lifecycle}}</span>{{end}}{{end}}{{if not .Total}}<span class="tag">no lounges</span>{{else}}{{if .Waiting}}<span class="tag warn">{{.Waiting}} waiting</span>{{end}}{{if .Confirmed}}<span class="tag ok">{{.Confirmed}} confirmed</span>{{end}}{{if .Cited}}<span class="tag ok">{{.Cited}} from a document</span>{{end}}{{if .Rejected}}<span class="tag bad">{{.Rejected}} rejected</span>{{end}}{{end}}{{end}}
+
+{{define "lounge-state"}}{{if eq . "waiting"}}<span class="tag warn">waiting</span>{{else if eq . "confirmed"}}<span class="tag ok">confirmed</span>{{else if eq . "document"}}<span class="tag ok">from a document</span>{{else}}<span class="tag bad">{{.}}</span>{{end}}{{end}}
+
+{{define "lounge-cards"}}
+<p class="muted">A card gives a number of visits; its list says where they can be used. A card with domestic and international visits needs a list for each.</p>
+{{if not .Banks}}<p class="empty">No card has a published lounge benefit yet. One appears here after its terms are read and published.</p>{{end}}
+{{range .Banks}}
+<details id="b-{{.ID}}"{{if .Open}} open{{end}} class="fold"><summary><b>{{.Name}}</b> {{if .NoList}}<span class="tag warn">{{.NoList}} without a list</span>{{else}}<span class="tag ok">all have a list</span>{{end}} <span class="muted">{{len .Rules}} {{if eq (len .Rules) 1}}benefit{{else}}benefits{{end}}</span></summary>
+<table class="stack">
+<thead><tr><th style="width:26%">Card and visits</th><th>List</th><th style="width:20%">Opens</th><th style="width:15%">Status</th><th style="width:230px">Decision</th></tr></thead><tbody>
+{{range .Rules}}{{$u := .}}{{range $i, $l := .Links}}
+<tr id="k-{{.ID}}"{{if $i}} class="sub"{{end}}><td>{{if not $i}}{{template "rule" $u}}{{end}}</td>{{template "link-cells" .}}</tr>
 {{end}}
-</tbody></table></div>
+{{if not .Linked}}<tr{{if .Links}} class="sub"{{end}}><td>{{if not .Links}}{{template "rule" .}}{{end}}</td><td data-l="List"><span class="muted">none yet</span></td><td></td><td></td><td><a class="btn approve" href="{{base}}{{.Choose}}">Choose a list</a></td></tr>
+{{else}}<tr class="sub"><td></td><td colspan="4"><a href="{{base}}{{.Choose}}">Add another list</a></td></tr>{{end}}
+{{end}}</tbody></table>
+</details>
+{{end}}
+{{with .NoRule}}<h2>Links whose benefit is not published</h2>
+<div class="panel"><table class="stack"><thead><tr><th style="width:26%">Card</th><th>List</th><th style="width:20%">Opens</th><th style="width:15%">Status</th><th style="width:230px">Decision</th></tr></thead><tbody>
+{{range .}}<tr id="k-{{.ID}}"><td><b>{{.Card}}</b><span class="row muted">{{.Bank}}</span></td>{{template "link-cells" .}}</tr>{{end}}</tbody></table></div>{{end}}
+{{end}}
+
+{{define "rule"}}<b>{{.Card}}</b><span class="row muted">{{.Words}}</span>{{end}}
+
+{{define "link-cells"}}<td data-l="List"><a href="{{base}}/lounges/lists/{{.List}}">{{.ListName}}</a><span class="row muted">{{.Where}}{{with .ExceptNames}}, except {{range $i, $n := .}}{{if $i}}; {{end}}{{$n}}{{end}}{{end}}</span>{{if .Quote}}<div class="row">{{template "quote" deref .Quote}}</div>{{end}}</td>
+<td data-l="Opens">{{template "opens" .}}{{with .Problem}}<span class="row bad">Not on phones: {{.}}</span>{{end}}</td>
+<td data-l="Status">{{template "lounge-state" .State}}{{with .DecidedAt}}<span class="row muted">by you, {{day .}}</span>{{end}}</td>
+<td>{{if .FactID}}<span class="muted">stated by a document</span>{{else}}<div class="do">{{if ne .State "confirmed"}}<form method="post" action="{{base}}/lounges/links/{{.ID}}/confirm"><button class="approve" type="submit">Confirm</button></form>{{end}}
+{{if and .Series (not .Problem)}}<a class="btn" href="{{base}}{{.Change}}">Change</a>{{end}}
+{{if ne .State "rejected"}}<form method="post" action="{{base}}/lounges/links/{{.ID}}/reject"><button class="reject" type="submit">Reject</button></form>{{end}}
+{{if .Decision}}<form method="post" action="{{base}}/lounges/links/{{.ID}}/undo"><button type="submit">Undo</button></form>{{end}}</div>{{end}}</td>{{end}}
+
+{{define "opens"}}{{if .Guest}}<span class="muted">guests of the card's own visits</span>{{else if not .Rooms}}<span class="muted">the list has no lounges</span>{{else}}<b>{{.Opens}}</b> {{if eq .Opens 1}}lounge{{else}}lounges{{end}}{{if .Waiting}}<span class="row warn">{{.Waiting}} more when confirmed</span>{{end}}{{end}}{{end}}
+
+{{define "lounge-gaps"}}
+{{if not .Gaps}}<p class="empty">Nothing is missing.</p>{{end}}
+{{range .Gaps}}
+<details id="g-{{.ID}}" class="fold"{{if le .N 12}} open{{end}}><summary><b>{{.Title}}</b> <span class="tag warn">{{.N}}</span></summary>
+<div class="body"><p class="muted" style="margin:0">{{.Why}}</p></div>
+<table class="stack fixed"><colgroup><col style="width:36%"><col><col style="width:170px"></colgroup><tbody>
+{{range .Rules}}<tr><td>{{template "rule" .}}</td><td>{{.Bank}}</td><td><a class="btn approve" href="{{base}}{{.Choose}}">Choose a list</a></td></tr>{{end}}
+{{range .Links}}<tr><td><b>{{.Card}}</b><span class="row muted">{{.Bank}}</span></td><td><a href="{{base}}/lounges/lists/{{.List}}">{{.ListName}}</a><span class="row {{if .Problem}}bad{{else}}muted{{end}}">{{if .Problem}}{{.Problem}}{{else}}{{.Waiting}} of its lounges wait for you{{end}}</span></td><td><a class="btn" href="{{base}}/lounges?show=cards&amp;open={{.Issuer}}#k-{{.ID}}">See the link</a></td></tr>{{end}}
+{{range .Rooms}}<tr><td><b>{{.Name}}</b><span class="row muted">{{.City}} {{.Code}}{{with .Terminal}} {{.}}{{end}}</span></td><td>{{.ListName}}{{with .Missing}}<span class="row muted">missing since {{date .}}</span>{{end}}</td><td><a class="btn" href="{{base}}/lounges/lists/{{.List}}#r-{{.ID}}">See the lounge</a></td></tr>{{end}}
+{{range .Lists}}<tr><td><a href="{{base}}/lounges/lists/{{.ID}}"><b>{{.Name}}</b></a><span class="row muted">{{.Publisher}}</span></td><td>{{if .Total}}{{.Total}} lounges{{else if .Cards}}{{.Cards}} {{if eq .Cards 1}}card uses{{else}}cards use{{end}} it{{else}}<span class="muted">no card uses it</span>{{end}}</td><td></td></tr>{{end}}
+</tbody></table></details>
+{{end}}
+{{end}}
+
+{{define "lounge-list"}}{{template "head" .}}{{$path := .Path}}{{with .L}}
+<p class="muted"><a href="{{base}}/lounges#l-{{.ID}}">All lists</a></p>
+<h1>{{.Name}}{{with .Label}} <span class="tag">{{.}}</span>{{end}}</h1>
+<div class="card"><dl>
+<dt>Belongs to</dt><dd>{{.Publisher}}</dd>
+<dt>Read from</dt><dd>{{template "list-sources" .}}</dd>
+<dt>Lounges</dt><dd>{{template "list-state" .}}</dd>
+<dt>Cards</dt><dd>{{range $.Uses}}<span class="row"><a href="{{base}}/lounges?show=cards&amp;open={{.Issuer}}#k-{{.ID}}">{{.Card}}</a> <span class="muted">{{.Bank}}{{with .Words}}: {{.}}{{end}}</span></span>{{else}}<span class="muted">No card uses this list yet.</span> <a href="{{base}}/lounges?show=cards">Link a card</a>{{end}}</dd>
+</dl>
+{{if .Total}}<div class="do" style="margin-top:12px">{{if .Waiting}}<form method="post" action="{{base}}{{$path}}/confirm"><button class="approve" type="submit">Confirm all {{.Waiting}} waiting</button></form>{{end}}
+{{if .Undo}}<form method="post" action="{{base}}{{$path}}/undo"><button type="submit">Undo all decisions</button></form>{{end}}<span class="muted">Check the list against its source first.</span></div>{{end}}
+{{if .Alone}}<p class="bad">{{.Alone}} of them have no stored document to cite and do not reach phones even when confirmed.</p>{{end}}
+</div>{{end}}
+{{if not .Sections}}<p class="empty">No lounges are known for this list.</p>{{end}}
+{{if gt (len .Sections) 1}}<div class="tabs" role="navigation" aria-label="Zones">{{range .Sections}}<a href="#{{.ID}}">{{.Name}} ({{len .Rooms}})</a>{{end}}</div>{{end}}
+{{range .Sections}}
+<h2 class="at" id="{{.ID}}">{{.Name}} <span class="muted">{{len .Rooms}}</span></h2>
+<div class="panel"><table class="stack fixed">
+<thead><tr><th style="width:17%">Place</th><th>Lounge</th><th style="width:30%">The list says</th><th style="width:13%">Status</th><th style="width:210px">Decision</th></tr></thead><tbody>
+{{range .Rooms}}
+<tr id="r-{{.ID}}"><td><b>{{.City}}</b><span class="row muted">{{.Code}}{{with .Terminal}} {{.}}{{end}}</span></td>
+<td>{{.Name}}{{if or .From .To}}<span class="row muted">{{with date .From}}from {{.}} {{end}}{{with date .To}}until {{.}}{{end}}</span>{{end}}{{with .Missing}}<span class="row bad">not on the list since {{date .}}</span>{{end}}</td>
+<td data-l="The list says">{{with .Quote}}{{template "quote" .}}{{else}}<span class="bad">nothing to cite</span>{{end}}{{if gt (len $.L.Sources) 1}}{{with .SourceURL}}<span class="row">{{template "link" .}}</span>{{end}}{{end}}</td>
+<td data-l="Status">{{template "lounge-state" .State}}{{with .DecidedAt}}<span class="row muted">{{day .}}</span>{{end}}</td>
+<td>{{if and (not .FactID) (ne .State "closed")}}<div class="do">
+{{if ne .State "confirmed"}}<form method="post" action="{{base}}/lounges/rows/{{.ID}}/confirm"><button class="approve" type="submit">Confirm</button></form>{{end}}
+{{if ne .State "rejected"}}<form method="post" action="{{base}}/lounges/rows/{{.ID}}/reject"><button class="reject" type="submit">Reject</button></form>{{end}}
+{{if .Decision}}<form method="post" action="{{base}}/lounges/rows/{{.ID}}/undo"><button type="submit">Undo</button></form>{{end}}
+</div>{{end}}</td></tr>
+{{end}}</tbody></table></div>
+{{end}}
+{{template "foot"}}{{end}}
+
+{{define "lounge-link"}}{{template "head" .}}{{$u := .Rule}}
+<p class="muted"><a href="{{base}}/lounges?show=cards&amp;open={{$u.Issuer}}#b-{{$u.Issuer}}">Cards and their lists</a></p>
+<h1>{{$u.Card}}: where are its visits used?</h1>
+<p class="lead">{{$u.Bank}}. {{$u.Words}}.{{range $u.Links}} Now: {{.ListName}} ({{.State}}).{{end}}</p>
+{{if not .List}}
+<form class="card" method="get" action="{{base}}/lounges/link"><input type="hidden" name="rule" value="{{$u.Value}}">
+<div class="do"><select class="grow" name="list" required aria-label="List"><option value="">Choose the list</option>{{range .Lists}}<option value="{{.ID}}">{{.Publisher}}: {{.Name}}{{with .Label}}, {{.}}{{end}} ({{if .Total}}{{.Total}} lounges{{else}}no lounges known{{end}})</option>{{end}}</select>
+<button class="approve" type="submit">Next</button></div>
+<p class="muted">The bank's own lists come first, then its network's. The card's terms say which one it is.</p></form>
+{{else}}
+<form class="card" method="post" action="{{base}}/lounges/link"><input type="hidden" name="rule" value="{{$u.Value}}"><input type="hidden" name="programme" value="{{.List.ID}}">
+<dl><dt>List</dt><dd><a href="{{base}}/lounges/lists/{{.List.ID}}">{{.List.Name}}</a> <span class="muted">{{.List.Publisher}}, {{.List.Total}} lounges</span> <a href="{{base}}{{$u.Choose}}">Other list</a></dd></dl>
+{{with .ZoneOptions}}<p><label class="field" style="max-width:420px">Which of its lounges<select name="zones"{{if eq $u.Type "international_airport_lounge"}} required{{end}}>{{range .}}<option value="{{.ID}}"{{if eq .ID $.Zones}} selected{{end}}>{{.Label}}</option>{{end}}</select></label></p>{{end}}
+{{with .Rooms}}<details class="help"{{if $.Excepted}} open{{end}}><summary>Except some of them</summary><p class="muted">Tick only the lounges the card's terms leave out.</p><ul class="names" style="list-style:none;padding:0">{{range .}}<li><label class="line"><input type="checkbox" name="except" value="{{.Value}}"{{if .On}} checked{{end}}> <span>{{.Label}}</span></label></li>{{end}}</ul></details>{{end}}
+{{with .Others}}<details class="help"><summary>The same for other {{$u.Bank}} cards</summary><p class="muted">Cards with the same kind of visits that do not have this list.</p><ul class="names" style="list-style:none;padding:0">{{range .}}<li><label class="line"><input type="checkbox" name="rule" value="{{.Value}}"> <span>{{.Label}}</span></label></li>{{end}}</ul></details>{{end}}
+<div class="do"><input class="grow" type="text" name="note" placeholder="Note (optional)" aria-label="Note"><button class="approve" type="submit">Link and confirm</button></div>
+</form>
 {{end}}
 {{template "foot"}}{{end}}
 

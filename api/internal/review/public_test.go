@@ -84,12 +84,14 @@ func TestPublicPathPages(t *testing.T) {
 	e.seedDiscovered()
 	e.seedTemplates()
 	e.seedLounges()
+	e.addLoungeRule()
 	e.dropPages("nw-gold") // a card on hold, and the links to it
 	e.exec(`INSERT INTO senders (id, issuer_id, display_name, status) VALUES ('ZZTEST', NULL, 'ZZTEST', 'unverified')`)
 	e.addTemplate(90, "ZZTEST", spendPattern, spendSample)
 	c := e.addConflict(e.addFact(1, "benefit_rule", "fake:public-test", "rule", `{"v": 1}`, "conflict", "quoted"), nil, "needs_review")
 
-	pages := []string{"/", "/conflicts", fmt.Sprintf("/conflicts/%d", c), "/templates", "/seeded", "/discovered",
+	pages := []string{"/", "/conflicts", fmt.Sprintf("/conflicts/%d", c), "/templates", "/lounges", "/lounges?show=cards", "/lounges?show=gaps", "/lounges/lists/seed-pass",
+		"/lounges/link?rule=example-gold%7Cexample-gold.dom-lounge", "/lounges/link?rule=example-gold%7Cexample-gold.dom-lounge&list=seed-pass", "/discovered",
 		"/discovered?open=northwind", "/discovered?show=network", "/banks", "/banks/from-phones", "/senders", "/ledger", "/runs", "/signals", "/snapshots"}
 	links := map[string]bool{}
 	for _, p := range pages {
@@ -135,6 +137,14 @@ func TestPublicPathPages(t *testing.T) {
 	}
 	if got := e.str(`SELECT status FROM senders WHERE id = 'ZZTEST'`); got != "retired" {
 		t.Errorf("sender is %s", got)
+	}
+
+	// So does the question a bulk action asks first: its form and its way back stay under the path.
+	e.post(fmt.Sprintf("/lounges/rows/%d/confirm", e.plID("bom-t2-alpha")), nil)
+	rec = e.public("POST", publicBase+"/lounges/lists/seed-pass/undo", url.Values{}, signedIn(same))
+	if body := rec.Body.String(); rec.Code != 200 || !strings.Contains(body, `action="`+publicBase+`/lounges/lists/seed-pass/undo"`) ||
+		!strings.Contains(body, `href="`+publicBase+`/lounges/lists/seed-pass">Cancel`) {
+		t.Errorf("the question is not under %s: %d\n%s", publicBase, rec.Code, body)
 	}
 
 	// Errors carry the headers too.

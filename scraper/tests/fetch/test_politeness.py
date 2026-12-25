@@ -1283,7 +1283,7 @@ def test_stage_by_default_follows_a_redirect_robots_forbids_but_not_off_its_host
 
 
 # ---------------------------------------------------------------------------
-# The production database as D100 found it: every seed applied, the 13 sources
+# The production database as D100 found it: only the 13 sources left on that
 # robots.txt kept us from (db/seeds/GAPS.md), all HTTP faked
 # ---------------------------------------------------------------------------
 
@@ -1295,13 +1295,17 @@ def production_shaped(conn) -> tuple[Web, list[int], list[int]]:
     """Seeds applied; only the 13 sources left on. Returns the faked sites, the 8
     PDFs the banks' robots.txt disallows and the 5 Axis sources behind a robots.txt
     that is a redirect loop."""
-    for f in sorted(SEEDS.glob("[0-9]*.sql")):
+    seeds = sorted(SEEDS.glob("[0-9]*.sql"))
+    known = [f for f in seeds if f.name < "0316"]  # 0316 adds an Axis source D100 did not know
+    for f in known:
         conn.execute(f.read_text(encoding="utf-8"))
     rows = conn.execute(
         "SELECT id, url, format FROM sources WHERE active AND (url LIKE %s OR url LIKE %s"
         " OR url LIKE %s) ORDER BY id",
         (f"https://{ICICI}/%.pdf", f"https://{HSBC}/%.pdf", f"https://{AXIS}/%"),
     ).fetchall()
+    for f in seeds[len(known) :]:
+        conn.execute(f.read_text(encoding="utf-8"))
     conn.execute(
         "UPDATE sources SET active = false WHERE id <> ALL(%s)", ([r["id"] for r in rows],)
     )

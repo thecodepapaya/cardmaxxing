@@ -86,6 +86,7 @@ UNION ALL
 SELECT 'source tier mismatch: ' || url FROM sources
  WHERE description LIKE '%Seeded by db/seeds/lounges.%'
    AND NOT ((source_type = 'issuer_document' AND tier = 1)
+         OR (source_type = 'issuer_page' AND tier = 2)
          OR (source_type IN ('network_page', 'lounge_programme_page') AND tier = 3))
 UNION ALL
 SELECT 'seeded link with a fact: ' || id FROM programme_lounges WHERE fact_id IS NOT NULL

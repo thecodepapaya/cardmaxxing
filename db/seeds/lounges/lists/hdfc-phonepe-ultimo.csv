@@ -1,0 +1,14 @@
+ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,inferred,note
+1,The Lounge,T1,airport,AMD,Sardar Vallabhbhai Patel International Airport,Ahmedabad,T1,domestic,,,
+2,Adani Lounge,T2,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T2,domestic,,,
+3,Adani Lounge (erstwhile Oasis Lounge),T1B,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T1B,domestic,Adani Lounge,name,the room the other lists call Adani Lounge
+4,080 Lounge,T2,airport,BLR,Kempegowda International Airport,Bengaluru,T2,domestic,080 Domestic Lounge,name,the room the other lists call 080 Domestic Lounge
+5,080 Domestic Lounge East,T1,airport,BLR,Kempegowda International Airport,Bengaluru,T1,domestic,,,
+6,Travel Club,T1,airport,MAA,Chennai International Airport,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge A,name,the list prints two identical rows and this terminal has two such rooms; one row for each
+7,Travel Club,T1,airport,MAA,Chennai International Airport,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge B,name,the list prints two identical rows and this terminal has two such rooms; one row for each
+8,Travel Club,T1,airport,CCU,Netaji Subhas Chandra Bose International Airport,Kolkata,T1,domestic,Travel Club Lounge Domestic,name,the list prints two identical rows and this terminal has two such rooms; one row for each
+9,Travel Club,T1,airport,CCU,Netaji Subhas Chandra Bose International Airport,Kolkata,T1,domestic,Travel Club Lounge Annex Domestic,name,the list prints two identical rows and this terminal has two such rooms; one row for each
+10,Encalm Lounge Domestic Departure,T1,airport,HYD,Rajiv Gandhi International Airport,Hyderabad,T1,domestic,Encalm Lounge,name,the room the other lists call Encalm Lounge
+11,Encalm Lounge Domestic Departure T2,T2,airport,DEL,Indira Gandhi International Airport,New Delhi,T2,domestic,Encalm Lounge,name,the room the other lists call Encalm Lounge
+12,Encalm Lounge Domestic Departure T3,T3,airport,DEL,Indira Gandhi International Airport,New Delhi,T3,domestic,Encalm Lounge,name,the room the other lists call Encalm Lounge
+13,Earth Lounge,T1,airport,COK,Cochin International Airport,Cochin,T1,domestic,,,

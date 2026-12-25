@@ -1,0 +1,26 @@
+ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,inferred,note
+AMD01,The Lounge Domestic T1 Departure,Terminal 1,airport,AMD,Sardar Vallabhbhai Patel International Airport,Ahmedabad,T1,domestic,The Lounge,name,the room the other lists call The Lounge
+BLR104,BLR Domestic T1 Departure,Terminal 1,airport,BLR,Kempegowda International Airport,Bengaluru,T1,domestic,080 Domestic Lounge - East,name,"the 080 Domestic Lounge - East: HDFC writes 'erstwhile BLR Lounge', and Visa gives that room the code BLR104 that Mastercard and IndusInd give the BLR Domestic Lounge"
+BLR01,080 Domestic T2 Departure,Terminal 2,airport,BLR,Kempegowda International Airport,Bengaluru,T2,domestic,080 Domestic Lounge,name,the room the other lists call 080 Domestic Lounge
+BLRI202,080 International T2 Departure,Terminal 2,airport,BLR,Kempegowda International Airport,Bengaluru,T2,international,080 International Lounge,name,the room the other lists call 080 International Lounge
+MAA03,Travel Club Lounge B Domestic T1 Departure,Terminal 1,airport,MAA,Chennai International Airport,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge B,name,the room the other lists call Travel Club Lounge -T1 Lounge B
+MAA01,Travel Club Lounge A Domestic T1 Departure,Terminal 1,airport,MAA,Chennai International Airport,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge A,name,the room the other lists call Travel Club Lounge -T1 Lounge A
+MAA02,Travel Club Lounge International T2 Departure,Terminal 2,airport,MAA,Chennai International Airport,Chennai,T2,international,Travel Club Lounge - T2 Terminal,name,the room the other lists call Travel Club Lounge - T2 Terminal
+COK02,Earth Lounge International T3 Departure,Terminal 3,airport,COK,Cochin International Airport,Cochin,T3,international,Earth Lounge,name,the room the other lists call Earth Lounge
+COK01,Earth Lounge Domestic T1 Departure,Terminal 1,airport,COK,Cochin International Airport,Cochin,T1,domestic,Earth Lounge,name,the room the other lists call Earth Lounge
+HYD01,Encalm Lounge Domestic T1 Departure,Terminal 1,airport,HYD,Rajiv Gandhi International Airport,Hyderabad,T1,domestic,Encalm Lounge,name,the room the other lists call Encalm Lounge
+HYD02,Encalm Lounge International T1 Departure,Terminal 1,airport,HYD,Rajiv Gandhi International Airport,Hyderabad,T1,international,Encalm Lounge,name,the room the other lists call Encalm Lounge
+CCU04,Travel Club Lounge International T2 Departure,Terminal 2,airport,CCU,Netaji Subhas Chandra Bose International Airport,Kolkata,T2,international,Travel Club Lounge,name,the room the other lists call Travel Club Lounge
+CCU03,Travel Club Lounge Domestic T2 Departure,Terminal 2,airport,CCU,Netaji Subhas Chandra Bose International Airport,Kolkata,T2,domestic,Travel Club Lounge,name,the room the other lists call Travel Club Lounge
+BOM04,Adani Lounge Domestic T2 Departure,Terminal 2,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T2,domestic,Adani Lounge,name,the room the other lists call Adani Lounge
+BOM01,Travel Club Lounge,Terminal 1c,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T1C,domestic,Travel Club,name,the room the other lists call Travel Club
+BOM03,Good Times Bar T1B Domestic Departure,Terminal 1B,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T1B,domestic,Good Times Bar,name,the room the other lists call Good Times Bar
+BOM02,Adani Lounge T1B Domestic Departure,Terminal 1B,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T1B,domestic,Adani Lounge,name,the room the other lists call Adani Lounge
+BOM05,Adani East Lounge T2 International Departure,Terminal 2,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T2,international,Adani East Lounge,name,the room the other lists call Adani East Lounge
+DEL01,Encalm Lounge Domestic T1 Departure,Terminal 1,airport,DEL,Indira Gandhi International Airport,New Delhi,T1,domestic,Encalm Lounge,name,the room the other lists call Encalm Lounge
+DEL04,Encalm Lounge International T3 Departure,Terminal 3,airport,DEL,Indira Gandhi International Airport,New Delhi,T3,international,Encalm Lounge,name,the room the other lists call Encalm Lounge
+DEL03,Encalm Lounge Domestic T3 Departure,Terminal 3,airport,DEL,Indira Gandhi International Airport,New Delhi,T3,domestic,Encalm Lounge,name,the room the other lists call Encalm Lounge
+GOX02,Encalm Lounge Domestic T1 Departure,Terminal 1,airport,GOX,Manohar International Airport,Goa,T1,domestic,Encalm Lounge,name,the room the other lists call Encalm Lounge
+PNQ202,Elysian Lounge International Departure,Main Terminal,airport,PNQ,Pune International Airport,Pune,,international,Elysian Lounge,name,the room the other lists call Elysian Lounge
+PNQ201-FF,Elysian Lounge FF Domestic Departure,Main Terminal,airport,PNQ,Pune International Airport,Pune,,domestic,Elysian Lounge (First Floor),name,the room the other lists call Elysian Lounge (First Floor)
+PNQ201-GF,Elysian Lounge GF Domestic Departure,Main Terminal,airport,PNQ,Pune International Airport,Pune,,domestic,Elysian Lounge (Ground Floor),name,the room the other lists call Elysian Lounge (Ground Floor)

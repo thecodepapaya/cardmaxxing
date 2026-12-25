@@ -1,0 +1,42 @@
+ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,inferred,note
+BLR01,080 Lounge,T2,airport,BLR,Kempegowda International Airport,Bengaluru,T2,domestic,080 Domestic Lounge,name,the room the other lists call 080 Domestic Lounge
+BLR101,080 Domestic Lounge,T1,airport,BLR,Kempegowda International Airport,Bengaluru,T1,domestic,080 Domestic Lounge - West PH 1,name,matched by the lounge code the Visa list also uses
+BLR102,080 Domestic Lounge,T1,airport,BLR,Kempegowda International Airport,Bengaluru,T1,domestic,080 Domestic Lounge - West PH 2,name,matched by the lounge code the Visa list also uses
+BLR104,BLR Domestic,T1,airport,BLR,Kempegowda International Airport,Bengaluru,T1,domestic,080 Domestic Lounge - East,name,"the 080 Domestic Lounge - East: HDFC writes 'erstwhile BLR Lounge', and Visa gives that room the code BLR104 that Mastercard and IndusInd give the BLR Domestic Lounge"
+BLRI202,080 International Lounge,T2,airport,BLR,Kempegowda International Airport,Bengaluru,T2,international,,,
+CCJ02,Bird Lounge,T2,airport,CCJ,Calicut International Airport,Calicut,T1,international,,terminal,"the list prints T2, the other lists have this room in T1"
+IXC01,Plaza Premium Lounge,Domestic Terminal,airport,IXC,Chandigarh International Airport,Chandigarh,,domestic,,,the other lists have a Primus Lounge here; kept apart because the names differ
+IXC02,Plaza Premium Lounge,International Terminal,airport,IXC,Chandigarh International Airport,Chandigarh,,international,,,the other lists have a Primus Lounge here; kept apart because the names differ
+MAA01,Travel Club,T1,airport,MAA,Chennai International Airport,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge A,name,matched by the lounge code the Visa list also uses
+MAA03,Travel Club,T1,airport,MAA,Chennai International Airport,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge B,name,matched by the lounge code the Visa list also uses
+MAA02,Travel Club,T2,airport,MAA,Chennai International Airport,Chennai,T2,international,Travel Club Lounge - T2 Terminal,name,the room the other lists call Travel Club Lounge - T2 Terminal
+MAA04,Travel Club,T4,airport,MAA,Chennai International Airport,Chennai,T4,domestic,Travel Club Lounge - T4 Terminal,name,the room the other lists call Travel Club Lounge - T4 Terminal
+COK02,Earth Lounge,T3,airport,COK,Cochin International Airport,Cochin,T3,international,,,
+COK01,Earth Lounge,T1,airport,COK,Cochin International Airport,Cochin,T1,domestic,,,
+GOX02,Encalm Lounge Domestic T1 Departure,T1,airport,GOX,Manohar International Airport,Goa,T1,domestic,Encalm Lounge,name,the room the other lists call Encalm Lounge
+GOX01,Encalm Lounge International T1 Departure,T1,airport,GOX,Manohar International Airport,Goa,T1,international,Encalm Lounge,name,the room the other lists call Encalm Lounge
+GOI01,Travel Club (New Lounge),T1,airport,GOI,Goa International Airport - Dabolim,Goa,T1,domestic,Travel Club Lounge Domestic,name,the room the other lists call Travel Club Lounge Domestic
+GOI02,Travel Club (New Lounge),T1,airport,GOI,Goa International Airport - Dabolim,Goa,T1,international,Travel Club Lounge International,name,the room the other lists call Travel Club Lounge International
+HYD02,Encalm Lounge International T1 Departure,T1,airport,HYD,Rajiv Gandhi International Airport,Hyderabad,T1,international,Encalm Lounge,name,the room the other lists call Encalm Lounge
+HYD01,Encalm Lounge Domestic T1 Departure,T1,airport,HYD,Rajiv Gandhi International Airport,Hyderabad,T1,domestic,Encalm Lounge,name,the room the other lists call Encalm Lounge
+JAI01,Adani Lounge - Domestic T1,T1,airport,JAI,Jaipur International Airport,Jaipur,T1,domestic,Adani Lounge,name,the other lists have Jaipur's lounge in T2; kept apart because this list says Terminal 1
+CNN01,Pearl Lounge,T1,airport,CNN,Kannur International,Kannur,,international,Pearl Lounge International,terminal;name,other lists give no terminal number for this airport; kept with none so the rows merge; the room the other lists call Pearl Lounge International
+CNN02,Pearl Lounge,T1,airport,CNN,Kannur International,Kannur,,domestic,Pearl Lounge Domestic,terminal;name,other lists give no terminal number for this airport; kept with none so the rows merge; the room the other lists call Pearl Lounge Domestic
+CCU01,Travel Club,T1,airport,CCU,Netaji Subhas Chandra Bose International Airport,Kolkata,T1,domestic,Travel Club Lounge Domestic,name,matched by the lounge code the Visa list also uses
+CCU02,Travel Club,T1,airport,CCU,Netaji Subhas Chandra Bose International Airport,Kolkata,T1,international,Travel Club Lounge International,name,matched by the lounge code the Visa list also uses
+CCU03,Travel Club,T1,airport,CCU,Netaji Subhas Chandra Bose International Airport,Kolkata,T1,domestic,Travel Club Lounge Annex Domestic,name,matched by the lounge code the Visa list also uses
+CCU04,Travel Club,T1,airport,CCU,Netaji Subhas Chandra Bose International Airport,Kolkata,T1,international,Travel Club Lounge Annex International,name,matched by the lounge code the Visa list also uses
+IXM01,Primus Lounge,Main Terminal,airport,IXM,Madurai International,Madurai,,international,,,
+BOM01,Travel Club - Domestic T1- C,T1-C,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T1C,domestic,Travel Club,name,the room the other lists call Travel Club
+BOM02,Adani Lounge - Domestic T1B (Previously 'Oasis'),T1-B,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T1B,domestic,Adani Lounge,name,the room the other lists call Adani Lounge
+BOM03,Good Times Bar - Domestic T1-B,T1-B,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T1B,domestic,Good Times Bar,name,the room the other lists call Good Times Bar
+BOM04,Travel Club - Domestic T2,T2,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T2,domestic,Travel Club,name,the room the other lists call Travel Club
+BOM05,Adani Silver International Lounge,T2,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T2,international,Adani Silver Lounge,name,the room the other lists call Adani Silver Lounge
+NMI01,Adani Silver Lounge,T1,airport,NMI,Navi Mumbai International Airport,Navi Mumbai,T1,domestic,,,
+NAG02,Mandarin Lounge,T1,airport,NAG,Dr. Ambedkar International Airport,Nagpur,,domestic,,terminal,other lists give no terminal number for this airport; kept with none so the rows merge
+DEL01,Encalm Lounge Domestic Departure T1 (New),T1 (New),airport,DEL,Indira Gandhi International Airport,New Delhi,T1,domestic,Encalm Lounge,terminal;name,"the list prints T1 (New), the other lists have this room in T1; the room the other lists call Encalm Lounge"
+DEL04,Encalm Lounge International Departure T3,T3,airport,DEL,Indira Gandhi International Airport,New Delhi,T3,international,Encalm Lounge,name,the room the other lists call Encalm Lounge
+DEL02,Encalm Lounge Domestic Departure T2,T2,airport,DEL,Indira Gandhi International Airport,New Delhi,T2,domestic,Encalm Lounge,name,the room the other lists call Encalm Lounge
+DEL03,Encalm Lounge Domestic Departure T3,T3,airport,DEL,Indira Gandhi International Airport,New Delhi,T3,domestic,Encalm Lounge,name,the room the other lists call Encalm Lounge
+DED11,Carnations Lounge,T1,airport,DED,Jolly Grant Airport,Dehradun,,domestic,,terminal,other lists give no terminal number for this airport; kept with none so the rows merge
+PAT01,Uttham Lounge,T1,airport,PAT,Jayaprakash Narayan,Patna,,domestic,,terminal,other lists give no terminal number for this airport; kept with none so the rows merge

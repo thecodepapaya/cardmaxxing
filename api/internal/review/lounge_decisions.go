@@ -2,10 +2,10 @@ package review
 
 // Owner review of seeded lounge data (decisions.md D70, server-interfaces.md 3.5).
 //
-// Seeded programme_lounges rows have no fact behind them, so the data pack leaves
-// them out until the owner confirms them here. The owner can also set and
-// confirm which lounge programme a card's lounge rule series is spent at
-// (card_programmes). Every decision is recorded on the row (owner_decision,
+// The actions of /lounges; its pages are in lounges.go. Seeded programme_lounges
+// rows have no fact behind them, so the data pack leaves them out until the owner
+// confirms them. The owner can also set and confirm which list the visits of a
+// card's lounge rule are spent at (card_programmes). Every decision is recorded on the row (owner_decision,
 // owner_decided_at, owner_decided_by = 'owner-review') and written to the change
 // ledger with reason 'owner_review'; the next data pack carries it (its lounges
 // part, data-pack.md section 14). Only rows with no fact take
@@ -52,185 +52,6 @@ func zonesProblem(benefitType string, zones []string) string {
 		return "say where these international visits work: banks differ, and it is not guessed"
 	}
 	return ""
-}
-
-type seededProgramme struct {
-	ID, Name                               string
-	Unreviewed, Confirmed, Rejected, Cited int
-	Uncitable                              int
-	Open                                   bool
-	Rows                                   []seededRow
-}
-
-type seededRow struct {
-	ID                         int64
-	LoungeID, Name, Kind, Code string
-	City                       string
-	Terminal, Zone             *string
-	From, To                   *time.Time
-	FactID                     *int64
-	Decision                   *string
-	DecidedAt                  *time.Time
-	Quote, SourceURL           *string
-	Citable                    bool
-}
-
-type ownerCardProgramme struct {
-	ID                 int64
-	Product, Programme string
-	Series             *string
-	Zones              []string
-	Decision           *string
-	DecidedAt          *time.Time
-	From, To           *time.Time
-}
-
-type loungeRuleOption struct {
-	Value, Label string
-}
-
-type option struct{ ID, Label string }
-
-func (s *server) seeded(r *http.Request) (string, any, error) {
-	ctx := r.Context()
-	open := r.URL.Query().Get("open")
-	rows, err := s.db.Query(ctx, `
-SELECT pl.id, pl.programme_id, g.name, l.id, l.name, l.kind, l.location_code, l.city, l.terminal, l.zone,
-       pl.effective_from, pl.effective_to, pl.fact_id, pl.owner_decision, pl.owner_decided_at,
-       sc.raw_name, sc.url
-FROM programme_lounges pl
-JOIN lounge_programmes g ON g.id = pl.programme_id
-JOIN lounges l ON l.id = pl.lounge_id
-LEFT JOIN LATERAL (
-    SELECT a.raw_name, s.url FROM lounge_aliases a
-    JOIN sources s ON s.id = a.source_id
-    JOIN seed_documents d ON d.source_id = a.source_id
-    WHERE a.lounge_id = pl.lounge_id AND a.programme_id = pl.programme_id AND s.tier BETWEEN 1 AND 3
-    ORDER BY a.id LIMIT 1) sc ON true
-WHERE pl.programme_id IN (SELECT programme_id FROM programme_lounges WHERE fact_id IS NULL)
-ORDER BY pl.programme_id, l.location_code, l.name, pl.id`)
-	if err != nil {
-		return "", nil, err
-	}
-	byID := map[string]*seededProgramme{}
-	var order []string
-	for rows.Next() {
-		var x seededRow
-		var pid, pname string
-		if err := rows.Scan(&x.ID, &pid, &pname, &x.LoungeID, &x.Name, &x.Kind, &x.Code, &x.City, &x.Terminal, &x.Zone,
-			&x.From, &x.To, &x.FactID, &x.Decision, &x.DecidedAt, &x.Quote, &x.SourceURL); err != nil {
-			rows.Close()
-			return "", nil, err
-		}
-		x.Citable = x.Quote != nil
-		p := byID[pid]
-		if p == nil {
-			p = &seededProgramme{ID: pid, Name: pname, Open: pid == open}
-			byID[pid] = p
-			order = append(order, pid)
-		}
-		switch {
-		case x.FactID != nil:
-			p.Cited++
-		case x.Decision == nil:
-			p.Unreviewed++
-		case *x.Decision == "confirmed":
-			p.Confirmed++
-		default:
-			p.Rejected++
-		}
-		if x.FactID == nil && !x.Citable {
-			p.Uncitable++
-		}
-		p.Rows = append(p.Rows, x)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return "", nil, err
-	}
-	progs := make([]*seededProgramme, 0, len(order))
-	total := 0
-	for _, id := range order {
-		progs = append(progs, byID[id])
-		total += byID[id].Unreviewed
-	}
-
-	cards, err := s.ownerCardProgrammes(ctx)
-	if err != nil {
-		return "", nil, err
-	}
-	rules, err := s.loungeRuleOptions(ctx)
-	if err != nil {
-		return "", nil, err
-	}
-	allProgs, err := s.programmeOptions(ctx)
-	if err != nil {
-		return "", nil, err
-	}
-	return "seeded", map[string]any{
-		"Nav": "seeded", "Msg": r.URL.Query().Get("msg"), "Programmes": progs, "Unreviewed": total,
-		"Cards": cards, "Rules": rules, "AllProgrammes": allProgs,
-	}, nil
-}
-
-func (s *server) ownerCardProgrammes(ctx context.Context) ([]ownerCardProgramme, error) {
-	rows, err := s.db.Query(ctx, `
-SELECT id, card_product_id, programme_id, rule_series, zones, owner_decision, owner_decided_at, effective_from, effective_to
-FROM card_programmes WHERE fact_id IS NULL ORDER BY card_product_id, programme_id, id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ownerCardProgramme
-	for rows.Next() {
-		var c ownerCardProgramme
-		if err := rows.Scan(&c.ID, &c.Product, &c.Programme, &c.Series, &c.Zones, &c.Decision, &c.DecidedAt, &c.From, &c.To); err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
-}
-
-// loungeRuleOptions lists (product, series) pairs of published lounge rules:
-// the only series a card programme may name (catalog rule 9).
-func (s *server) loungeRuleOptions(ctx context.Context) ([]loungeRuleOption, error) {
-	rows, err := s.db.Query(ctx, `
-SELECT DISTINCT f.value->>'product_id', f.entity_id, f.value->>'benefit_type'
-FROM extracted_facts f JOIN card_products p ON p.id = f.value->>'product_id'
-WHERE f.status = 'published' AND f.entity_type = 'benefit_rule' AND f.field = 'rule'
-  AND f.value->>'benefit_type' = ANY($1)
-ORDER BY 1, 2`, loungeRuleTypes)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []loungeRuleOption
-	for rows.Next() {
-		var product, series, typ string
-		if err := rows.Scan(&product, &series, &typ); err != nil {
-			return nil, err
-		}
-		out = append(out, loungeRuleOption{Value: product + "|" + series, Label: product + ": " + series + " (" + typ + ")"})
-	}
-	return out, rows.Err()
-}
-
-func (s *server) programmeOptions(ctx context.Context) ([]option, error) {
-	rows, err := s.db.Query(ctx, `SELECT id, name FROM lounge_programmes ORDER BY id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []option
-	for rows.Next() {
-		var o option
-		if err := rows.Scan(&o.ID, &o.Label); err != nil {
-			return nil, err
-		}
-		out = append(out, o)
-	}
-	return out, rows.Err()
 }
 
 // ---------------------------------------------------------------------------
@@ -314,18 +135,21 @@ func ownerNote(r *http.Request, def string) *string {
 	return &def
 }
 
-func seededRedirect(msg, programme string) string {
-	v := url.Values{"msg": {msg}}
-	frag := ""
-	if programme != "" {
-		v.Set("open", programme)
-		frag = "#p-" + programme
+// listPath is the page of one list; row, when not 0, is where on it to go back to.
+func listPath(programme, msg string, row int64) string {
+	to := "/lounges/lists/" + url.PathEscape(programme)
+	if msg != "" {
+		to += "?" + url.Values{"msg": {msg}}.Encode()
 	}
-	return "/seeded?" + v.Encode() + frag
+	if row != 0 {
+		to += "#r-" + strconv.FormatInt(row, 10)
+	}
+	return to
 }
 
-func seededBack(programme string) string {
-	return "/seeded?" + url.Values{"open": {programme}}.Encode() + "#p-" + programme
+// linksPath is the block of cards and their lists, open at one bank.
+func linksPath(issuer, msg string) string {
+	return "/lounges?" + url.Values{"show": {"cards"}, "open": {issuer}, "msg": {msg}}.Encode() + "#b-" + url.PathEscape(issuer)
 }
 
 func decisionSQL(decision *string) (any, any) {
@@ -334,6 +158,9 @@ func decisionSQL(decision *string) (any, any) {
 	}
 	return *decision, ownerBy
 }
+
+// decidedMsg is what the page says after an action on one row.
+var decidedMsg = map[string]string{"confirm": "confirmed", "reject": "rejected", "undo": "undone"}
 
 // loungeRowAction confirms, rejects or clears the decision on one seeded row.
 func (s *server) loungeRowAction(r *http.Request) (string, error) {
@@ -367,7 +194,7 @@ FROM programme_lounges WHERE id = $1 FOR UPDATE`, id).Scan(&programme, &lounge, 
 		return "", conflictErr("row %d is backed by published fact %d; owner review applies only to rows with no fact", id, *factID)
 	}
 	if sameDecision(old, decision) {
-		return seededRedirect("unchanged", programme), nil
+		return listPath(programme, "unchanged", id), nil
 	}
 	d, by := decisionSQL(decision)
 	if _, err := tx.Exec(ctx, `UPDATE programme_lounges SET owner_decision = $2::text,
@@ -385,7 +212,7 @@ WHERE id = $1`, id, d, s.now(), by); err != nil {
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
-	return seededRedirect(r.PathValue("action")+"ed", programme), nil
+	return listPath(programme, decidedMsg[r.PathValue("action")], id), nil
 }
 
 func sameDecision(a, b *string) bool {
@@ -398,7 +225,7 @@ func sameDecision(a, b *string) bool {
 // programmeBulk confirms every unreviewed seeded row of a programme, or clears
 // every owner decision on its rows (undo). One ledger row per changed row.
 func (s *server) programmeBulk(r *http.Request) (string, error) {
-	programme := r.PathValue("programme")
+	programme := r.PathValue("list")
 	action := r.PathValue("action")
 	var where string
 	var decision *string
@@ -418,32 +245,39 @@ func (s *server) programmeBulk(r *http.Request) (string, error) {
 		return "", err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var exists bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM lounge_programmes WHERE id = $1)`, programme).Scan(&exists); err != nil {
-		return "", err
-	}
-	if !exists {
+	var listName string
+	err = tx.QueryRow(ctx, `SELECT name FROM lounge_programmes WHERE id = $1`, programme).Scan(&listName)
+	if noRows(err) {
 		return "", notFound("lounge programme")
 	}
+	if err != nil {
+		return "", err
+	}
 	type changed struct {
+		id       int64
 		lounge   string
 		name     string
 		old      *string
 		from, to *time.Time
 	}
-	rows, err := tx.Query(ctx, `SELECT lounge_id, (SELECT l.name || ', ' || l.location_code FROM lounges l WHERE l.id = lounge_id),
-  owner_decision, effective_from, effective_to FROM programme_lounges
-WHERE programme_id = $1 AND fact_id IS NULL AND `+where+` ORDER BY id FOR UPDATE`, programme)
+	// A closed lounge is on no list any more, so it is in no count and not confirmed with the rest.
+	rows, err := tx.Query(ctx, `SELECT pl.id, pl.lounge_id, l.city, l.location_code, l.terminal, l.name,
+  pl.owner_decision, pl.effective_from, pl.effective_to
+FROM programme_lounges pl JOIN lounges l ON l.id = pl.lounge_id
+WHERE pl.programme_id = $1 AND pl.fact_id IS NULL AND l.status = 'active' AND `+where+` ORDER BY pl.id FOR UPDATE OF pl`, programme)
 	if err != nil {
 		return "", err
 	}
 	var todo []changed
 	for rows.Next() {
 		var c changed
-		if err := rows.Scan(&c.lounge, &c.name, &c.old, &c.from, &c.to); err != nil {
+		var city, code, name string
+		var terminal *string
+		if err := rows.Scan(&c.id, &c.lounge, &city, &code, &terminal, &name, &c.old, &c.from, &c.to); err != nil {
 			rows.Close()
 			return "", err
 		}
+		c.name = roomLabel(city, code, terminal, name)
 		todo = append(todo, c)
 	}
 	rows.Close()
@@ -451,37 +285,42 @@ WHERE programme_id = $1 AND fact_id IS NULL AND `+where+` ORDER BY id FOR UPDATE
 		return "", err
 	}
 	if len(todo) == 0 {
-		return seededRedirect("unchanged", programme), nil
+		return listPath(programme, "unchanged", 0), nil
 	}
-	listed := make([]string, len(todo))
+	listed, ids := make([]string, len(todo)), make([]int64, len(todo))
 	for i, c := range todo {
+		ids[i] = c.id
 		if listed[i] = c.lounge; c.old != nil {
 			listed[i] += "\t" + *c.old
 		}
 	}
 	if sure := sureOf(listed, action); (action == "undo" || len(todo) > askAbove) && !agreed(r, sure) {
-		n := strconv.Itoa(len(todo))
-		a := &askFirst{Nav: "seeded", Sure: sure, Title: "Confirm " + n + " lounges?",
-			Text: "The next nightly snapshot gives them to phones. Each can be undone on its own.", Yes: "Yes, confirm " + n + " lounges",
-			Action: "/seeded/programmes/" + programme + "/" + action, Back: seededBack(programme)}
+		n, decisions := strconv.Itoa(len(todo)), " decisions"
+		if len(todo) == 1 {
+			decisions = " decision"
+		}
+		a := &askFirst{Nav: "lounges", Sure: sure, Title: "Confirm " + n + " lounges on " + listName + "?",
+			Text: "Phones get them with the next data pack. Each can be undone on its own.", Yes: "Yes, confirm " + n + " lounges",
+			Action: listPath(programme, "", 0) + "/" + action, Back: listPath(programme, "", 0)}
 		if action == "undo" {
-			a.Title, a.Yes, a.Danger = "Undo "+n+" decisions?", "Yes, undo "+n, true
-			a.Text = "These lounges wait again, and the confirmed ones leave phones with the next nightly snapshot. " +
+			a.Title, a.Yes, a.Danger = "Undo "+n+decisions+" on "+listName+"?", "Yes, undo "+n, true
+			a.Text = "These lounges wait again, and the confirmed ones leave phones with the next data pack. " +
 				"This cannot be taken back: each lounge would have to be decided again."
 		}
 		for _, c := range todo {
 			line := c.name
 			if c.old != nil {
-				line += ": " + *c.old + " now"
+				line += " (" + *c.old + " now)"
 			}
 			a.Names = append(a.Names, line)
 		}
+		slices.Sort(a.Names)
 		return "", a.repeat(r, "note")
 	}
 	d, by := decisionSQL(decision)
 	if _, err := tx.Exec(ctx, `UPDATE programme_lounges SET owner_decision = $2::text,
   owner_decided_at = CASE WHEN $2::text IS NULL THEN NULL ELSE $3::timestamptz END, owner_decided_by = $4::text
-WHERE programme_id = $1 AND fact_id IS NULL AND `+where, programme, d, s.now(), by); err != nil {
+WHERE id = ANY($1)`, ids, d, s.now(), by); err != nil {
 		return "", err
 	}
 	note := ownerNote(r, "bulk owner review of programme "+programme)
@@ -497,10 +336,10 @@ WHERE programme_id = $1 AND fact_id IS NULL AND `+where, programme, d, s.now(), 
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
-	return seededRedirect("bulk_"+action, programme), nil
+	return listPath(programme, "bulk_"+action, 0), nil
 }
 
-func cardState(series *string, zones []string, decision *string, from, to *time.Time) map[string]any {
+func cardState(series *string, zones, except []string, decision *string, from, to *time.Time) map[string]any {
 	m := membershipState(decision, from, to)
 	if series != nil {
 		m["rule_series"] = *series
@@ -510,111 +349,188 @@ func cardState(series *string, zones []string, decision *string, from, to *time.
 	if zones != nil {
 		m["zones"] = zones
 	}
+	if len(except) > 0 {
+		m["except"] = except
+	}
 	return m
 }
 
-// setCardProgramme sets and confirms which programme a card's lounge rule series is spent at.
+// linkRow is one card_programmes row that a set may take over.
+type linkRow struct {
+	id            int64
+	factID        *int64
+	series        *string
+	zones, except []string
+	decision      *string
+	from, to      *time.Time
+}
+
+// ruleRef is a card and one of its lounge rules, as the form names them.
+type ruleRef struct{ product, series string }
+
+// setCardProgramme sets and confirms at which list the visits of a lounge rule are spent,
+// for one card or for several of one bank at once: all of them or none.
 func (s *server) setCardProgramme(r *http.Request) (string, error) {
-	product, series, ok := strings.Cut(r.PostFormValue("rule"), "|")
 	programme := strings.TrimSpace(r.PostFormValue("programme"))
-	if !ok || product == "" || series == "" || programme == "" {
-		return "", badRequest("choose a card lounge rule and a programme")
+	var refs []ruleRef
+	for _, v := range r.PostForm["rule"] {
+		product, series, ok := strings.Cut(v, "|")
+		if !ok || product == "" || series == "" {
+			return "", badRequest("choose a card's lounge rule and a list")
+		}
+		if ref := (ruleRef{product, series}); !slices.Contains(refs, ref) {
+			refs = append(refs, ref)
+		}
+	}
+	if len(refs) == 0 || programme == "" {
+		return "", badRequest("choose a card's lounge rule and a list")
 	}
 	zones, ok := linkZones[r.PostFormValue("zones")]
 	if !ok {
 		return "", badRequest("unknown zones")
 	}
+	except := slices.Clone(r.PostForm["except"])
+	slices.Sort(except)
+	except = slices.Compact(except)
+
 	ctx := r.Context()
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var benefitType *string
-	var progOK bool
-	if err := tx.QueryRow(ctx, `
-SELECT (SELECT f.value->>'benefit_type' FROM extracted_facts f
-         WHERE f.status = 'published' AND f.entity_type = 'benefit_rule'
-           AND f.field = 'rule' AND f.entity_id = $2 AND f.value->>'product_id' = $1
-           AND f.value->>'benefit_type' = ANY($4)
-           AND EXISTS (SELECT 1 FROM card_products p WHERE p.id = $1)
-         ORDER BY f.id DESC LIMIT 1),
-       EXISTS (SELECT 1 FROM lounge_programmes WHERE id = $3)`, product, series, programme, loungeRuleTypes).
-		Scan(&benefitType, &progOK); err != nil {
-		return "", err
+	var listName string
+	var known int
+	err = tx.QueryRow(ctx, `SELECT g.name, (SELECT count(*) FROM programme_lounges pl WHERE pl.programme_id = g.id AND pl.lounge_id = ANY($2))
+FROM lounge_programmes g WHERE g.id = $1 AND g.lifecycle = 'listed'`, programme, except).Scan(&listName, &known)
+	if noRows(err) {
+		return "", badRequest("unknown lounge list")
 	}
-	if benefitType == nil {
-		return "", badRequest("%s is not a published lounge rule series of %s", series, product)
-	}
-	if !progOK {
-		return "", badRequest("unknown lounge programme")
-	}
-	if problem := zonesProblem(*benefitType, zones); problem != "" {
-		return "", badRequest("%s", problem)
-	}
-	type existing struct {
-		id       int64
-		factID   *int64
-		series   *string
-		zones    []string
-		decision *string
-		from, to *time.Time
-	}
-	// A card has one link to a list for each rule: its domestic and its international visits
-	// can both be spent there.
-	rows, err := tx.Query(ctx, `SELECT id, fact_id, rule_series, zones, owner_decision, effective_from, effective_to
-FROM card_programmes WHERE card_product_id = $1 AND programme_id = $2 AND coalesce(rule_series, $3) = $3
-ORDER BY id FOR UPDATE`, product, programme, series)
 	if err != nil {
 		return "", err
 	}
-	var ex []existing
-	for rows.Next() {
-		var e existing
-		if err := rows.Scan(&e.id, &e.factID, &e.series, &e.zones, &e.decision, &e.from, &e.to); err != nil {
-			rows.Close()
+	if known != len(except) {
+		return "", badRequest("an exception is not a lounge of this list")
+	}
+
+	issuer := ""
+	var changed []ruleRef
+	var names, listed []string
+	for _, ref := range refs {
+		var bank, card, benefitType string
+		err := tx.QueryRow(ctx, `
+SELECT p.issuer_id, p.name, f.value->>'benefit_type' FROM extracted_facts f JOIN card_products p ON p.id = f.value->>'product_id'
+WHERE f.status = 'published' AND f.entity_type = 'benefit_rule' AND f.field = 'rule'
+  AND f.entity_id = $2 AND p.id = $1 AND f.value->>'benefit_type' = ANY($3)
+ORDER BY f.id DESC LIMIT 1`, ref.product, ref.series, loungeRuleTypes).Scan(&bank, &card, &benefitType)
+		if noRows(err) {
+			return "", badRequest("%s is not a published lounge rule of %s", ref.series, ref.product)
+		}
+		if err != nil {
 			return "", err
 		}
-		ex = append(ex, e)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return "", err
-	}
-	confirmed := "confirmed"
-	entry := ledgerEntry{Kind: "owner_confirmed", EntityType: "card_programme", EntityID: product + ":" + programme,
-		Field: "rule_series", New: cardState(&series, zones, &confirmed, nil, nil),
-		Note: ownerNote(r, "card lounge programme set on the review page")}
-	switch {
-	case len(ex) == 0:
-		if _, err := tx.Exec(ctx, `INSERT INTO card_programmes (card_product_id, programme_id, rule_series, zones,
-  owner_decision, owner_decided_at, owner_decided_by) VALUES ($1, $2, $3, $4, 'confirmed', $5, $6)`,
-			product, programme, series, zones, s.now(), ownerBy); err != nil {
+		if issuer != "" && bank != issuer {
+			return "", badRequest("set the cards of one bank at a time")
+		}
+		issuer = bank
+		if problem := zonesProblem(benefitType, zones); problem != "" {
+			return "", badRequest("%s", problem)
+		}
+		did, err := s.setLink(ctx, tx, ref, programme, zones, except, ownerNote(r, "card linked to a lounge list on the review page"))
+		if err != nil {
 			return "", err
 		}
-	case len(ex) == 1 && ex[0].factID == nil:
-		e := ex[0]
-		if e.series != nil && *e.series == series && slices.Equal(e.zones, zones) && sameDecision(e.decision, &confirmed) {
-			return seededRedirect("unchanged", ""), nil
+		if did {
+			changed = append(changed, ref)
+			names = append(names, card)
+			listed = append(listed, ref.product+"\t"+ref.series)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE card_programmes SET rule_series = $2, zones = $3, owner_decision = 'confirmed',
-  owner_decided_at = $4, owner_decided_by = $5 WHERE id = $1`, e.id, series, zones, s.now(), ownerBy); err != nil {
-			return "", err
-		}
-		entry.Old = cardState(e.series, e.zones, e.decision, e.from, e.to)
-		entry.New = cardState(&series, zones, &confirmed, e.from, e.to)
-		entry.From, entry.To = e.from, e.to
-	default:
-		return "", conflictErr("%s already has a link of this rule to %s backed by a fact or with dated periods; resolve it in conflicts", product, programme)
 	}
-	if err := s.writeLedger(ctx, tx, entry); err != nil {
-		return "", err
+	if len(changed) == 0 {
+		return linksPath(issuer, "unchanged"), nil
+	}
+	// Asked after trying, so that a set that would fail is refused at once; nothing is kept.
+	what := append([]string{"link", programme, r.PostFormValue("zones")}, except...)
+	if sure := sureOf(listed, what...); len(changed) > askAbove && !agreed(r, sure) {
+		n := strconv.Itoa(len(changed))
+		a := &askFirst{Nav: "lounges", Sure: sure, Title: "Link " + n + " cards to " + listName + "?",
+			Text: "Phones show these cards with the lounges of the list after the next nightly snapshot. Each link can be undone on its own.",
+			Yes:  "Yes, link " + n + " cards", Action: "/lounges/link", Back: linkFormPath(refs[0], programme), Names: names}
+		return "", a.repeat(r, "rule", "programme", "zones", "except", "note")
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
-	return seededRedirect("card_set", ""), nil
+	if len(changed) > 1 {
+		return linksPath(issuer, "cards_set"), nil
+	}
+	return linksPath(issuer, "card_set"), nil
 }
+
+// linkFormPath is the form that links a rule to a list; without a list it asks for one first.
+func linkFormPath(ref ruleRef, programme string) string {
+	v := url.Values{"rule": {ref.product + "|" + ref.series}}
+	if programme != "" {
+		v.Set("list", programme)
+	}
+	return "/lounges/link?" + v.Encode()
+}
+
+// setLink writes one link and its ledger row; false when the row already says all of it.
+func (s *server) setLink(ctx context.Context, tx pgx.Tx, ref ruleRef, programme string, zones, except []string, note *string) (bool, error) {
+	// A card has one link to a list for each rule: its domestic and its international visits
+	// can both be spent there.
+	rows, err := tx.Query(ctx, `SELECT id, fact_id, rule_series, zones, except_lounges, owner_decision, effective_from, effective_to
+FROM card_programmes WHERE card_product_id = $1 AND programme_id = $2 AND coalesce(rule_series, $3) = $3
+ORDER BY id FOR UPDATE`, ref.product, programme, ref.series)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	var ex []linkRow
+	for rows.Next() {
+		var e linkRow
+		if err := rows.Scan(&e.id, &e.factID, &e.series, &e.zones, &e.except, &e.decision, &e.from, &e.to); err != nil {
+			return false, err
+		}
+		ex = append(ex, e)
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	confirmed := "confirmed"
+	entry := ledgerEntry{Kind: "owner_confirmed", EntityType: "card_programme", EntityID: ref.product + ":" + programme,
+		Field: "rule_series", New: cardState(&ref.series, zones, except, &confirmed, nil, nil), Note: note}
+	switch {
+	case len(ex) == 0:
+		if _, err := tx.Exec(ctx, `INSERT INTO card_programmes (card_product_id, programme_id, rule_series, zones, except_lounges,
+  owner_decision, owner_decided_at, owner_decided_by) VALUES ($1, $2, $3, $4, coalesce($5::text[], '{}'), 'confirmed', $6, $7)`,
+			ref.product, programme, ref.series, zones, except, s.now(), ownerBy); err != nil {
+			return false, err
+		}
+	case len(ex) == 1 && ex[0].factID == nil:
+		e := ex[0]
+		if e.series != nil && *e.series == ref.series && slices.Equal(e.zones, zones) && slices.Equal(e.except, except) &&
+			sameDecision(e.decision, &confirmed) {
+			return false, nil
+		}
+		if _, err := tx.Exec(ctx, `UPDATE card_programmes SET rule_series = $2, zones = $3, except_lounges = coalesce($4::text[], '{}'),
+  owner_decision = 'confirmed', owner_decided_at = $5, owner_decided_by = $6 WHERE id = $1`,
+			e.id, ref.series, zones, except, s.now(), ownerBy); err != nil {
+			return false, err
+		}
+		entry.Old = cardState(e.series, e.zones, e.except, e.decision, e.from, e.to)
+		entry.New = cardState(&ref.series, zones, except, &confirmed, e.from, e.to)
+		entry.From, entry.To = e.from, e.to
+	default:
+		return false, conflictErr("%s already has a link of this rule to %s that a document states or that has dated periods; resolve it in conflicts",
+			ref.product, programme)
+	}
+	return true, s.writeLedger(ctx, tx, entry)
+}
+
+// linkMsg is what the page says after an action on one link.
+var linkMsg = map[string]string{"confirm": "link_confirmed", "reject": "link_rejected", "undo": "link_undone"}
 
 // cardRowAction confirms, rejects or clears the owner decision on a card programme row with no fact.
 func (s *server) cardRowAction(r *http.Request) (string, error) {
@@ -632,13 +548,15 @@ func (s *server) cardRowAction(r *http.Request) (string, error) {
 		return "", err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var product, programme string
+	var product, programme, issuer string
 	var series, old *string
-	var zones []string
+	var zones, except []string
 	var factID *int64
 	var from, to *time.Time
-	err = tx.QueryRow(ctx, `SELECT card_product_id, programme_id, rule_series, zones, fact_id, owner_decision, effective_from, effective_to
-FROM card_programmes WHERE id = $1 FOR UPDATE`, id).Scan(&product, &programme, &series, &zones, &factID, &old, &from, &to)
+	err = tx.QueryRow(ctx, `SELECT c.card_product_id, p.issuer_id, c.programme_id, c.rule_series, c.zones, c.except_lounges, c.fact_id,
+  c.owner_decision, c.effective_from, c.effective_to
+FROM card_programmes c JOIN card_products p ON p.id = c.card_product_id WHERE c.id = $1 FOR UPDATE OF c`, id).
+		Scan(&product, &issuer, &programme, &series, &zones, &except, &factID, &old, &from, &to)
 	if noRows(err) {
 		return "", notFound("card programme row")
 	}
@@ -649,7 +567,7 @@ FROM card_programmes WHERE id = $1 FOR UPDATE`, id).Scan(&product, &programme, &
 		return "", conflictErr("row %d is backed by published fact %d; owner review applies only to rows with no fact", id, *factID)
 	}
 	if sameDecision(old, decision) {
-		return seededRedirect("unchanged", ""), nil
+		return linksPath(issuer, "unchanged"), nil
 	}
 	d, by := decisionSQL(decision)
 	if _, err := tx.Exec(ctx, `UPDATE card_programmes SET owner_decision = $2::text,
@@ -659,7 +577,7 @@ WHERE id = $1`, id, d, s.now(), by); err != nil {
 	}
 	if err := s.writeLedger(ctx, tx, ledgerEntry{
 		Kind: kind, EntityType: "card_programme", EntityID: product + ":" + programme, Field: "rule_series",
-		Old: cardState(series, zones, old, from, to), New: cardState(series, zones, decision, from, to), From: from, To: to,
+		Old: cardState(series, zones, except, old, from, to), New: cardState(series, zones, except, decision, from, to), From: from, To: to,
 		Note: ownerNote(r, "owner review on the review page"),
 	}); err != nil {
 		return "", err
@@ -667,7 +585,7 @@ WHERE id = $1`, id, d, s.now(), by); err != nil {
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
-	return seededRedirect(r.PathValue("action")+"ed", ""), nil
+	return linksPath(issuer, linkMsg[r.PathValue("action")]), nil
 }
 
 // ---------------------------------------------------------------------------
@@ -760,10 +678,10 @@ FROM programme_lounges WHERE id = $1 FOR UPDATE`, rowID).Scan(&programme, &loung
 		}
 		var product, programme string
 		var oldSeries, old *string
-		var oldZones []string
+		var oldZones, oldExcept []string
 		var oFrom, oTo *time.Time
-		err := tx.QueryRow(ctx, `SELECT card_product_id, programme_id, rule_series, zones, owner_decision, effective_from, effective_to
-FROM card_programmes WHERE id = $1 FOR UPDATE`, rowID).Scan(&product, &programme, &oldSeries, &oldZones, &old, &oFrom, &oTo)
+		err := tx.QueryRow(ctx, `SELECT card_product_id, programme_id, rule_series, zones, except_lounges, owner_decision, effective_from, effective_to
+FROM card_programmes WHERE id = $1 FOR UPDATE`, rowID).Scan(&product, &programme, &oldSeries, &oldZones, &oldExcept, &old, &oFrom, &oTo)
 		if noRows(err) {
 			return conflictErr("the link row this conflict names no longer exists")
 		}
@@ -777,7 +695,7 @@ FROM card_programmes WHERE id = $1 FOR UPDATE`, rowID).Scan(&product, &programme
 			return asOverlap(err)
 		}
 		entry = ledgerEntry{Kind: "owner_cleared", EntityType: "card_programme", EntityID: product + ":" + programme,
-			Field: "rule_series", Old: cardState(oldSeries, oldZones, old, oFrom, oTo), New: cardState(&link.RuleSeries, link.Zones, nil, from, to)}
+			Field: "rule_series", Old: cardState(oldSeries, oldZones, oldExcept, old, oFrom, oTo), New: cardState(&link.RuleSeries, link.Zones, link.Except, nil, from, to)}
 	}
 	entry.From, entry.To, entry.Note = from, to, &text
 	return s.writeLedger(ctx, tx, entry)
@@ -791,9 +709,35 @@ func asOverlap(err error) error {
 	return err
 }
 
-// countUnreviewedSeeded is the overview count.
-func countUnreviewedSeeded(ctx context.Context, q querier) (int, error) {
+// countLoungesWaiting is the overview count: lounges on lists, as /lounges counts them.
+func countLoungesWaiting(ctx context.Context, q querier) (int, error) {
 	var n int
-	err := q.QueryRow(ctx, `SELECT count(*) FROM programme_lounges WHERE fact_id IS NULL AND owner_decision IS NULL`).Scan(&n)
+	err := q.QueryRow(ctx, `SELECT count(*) FROM programme_lounges pl JOIN lounges l ON l.id = pl.lounge_id
+WHERE pl.fact_id IS NULL AND pl.owner_decision IS NULL AND l.status = 'active'`).Scan(&n)
 	return n, err
+}
+
+// loungeExtras says which card links and lists wait beside the lounges: "1 card link and 2 new lists wait too".
+func (s *server) loungeExtras(ctx context.Context) (string, error) {
+	var links, lists int
+	err := s.db.QueryRow(ctx, `SELECT (SELECT count(*) FROM card_programmes WHERE fact_id IS NULL AND owner_decision IS NULL),
+  (SELECT count(*) FROM lounge_programmes WHERE lifecycle = 'candidate')`).Scan(&links, &lists)
+	var parts []string
+	for _, p := range []struct {
+		n    int
+		what string
+	}{{links, "card link"}, {lists, "new list"}} {
+		if p.n == 1 {
+			parts = append(parts, "1 "+p.what)
+		} else if p.n > 1 {
+			parts = append(parts, strconv.Itoa(p.n)+" "+p.what+"s")
+		}
+	}
+	switch links + lists {
+	case 0:
+		return "", err
+	case 1:
+		return parts[0] + " waits too", err
+	}
+	return strings.Join(parts, " and ") + " wait too", err
 }

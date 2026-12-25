@@ -1,0 +1,22 @@
+ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,inferred,note
+B-Ahmedabad-T1,The Lounge,Domestic Departure T1,airport,AMD,Ahmedabad,Ahmedabad,T1,domestic,,,
+AB-Bengaluru-T1,BLR Domestic Lounge,Domestic Departure T1,airport,BLR,Bengaluru,Bengaluru,T1,domestic,080 Domestic Lounge - East,name,"the 080 Domestic Lounge - East: HDFC writes 'erstwhile BLR Lounge', and Visa gives that room the code BLR104 that Mastercard and IndusInd give the BLR Domestic Lounge; per the list's footnote the Olympus, Primus and Horizon cards are not eligible here and use an 080 Domestic Lounge in T1 instead"
+AB-Bengaluru-T2,080 Domestic Lounge,Domestic Departure T2,airport,BLR,Bengaluru,Bengaluru,T2,domestic,,,
+B-Bhubaneshwar-T1,Bird Lounge,Domestic Departure T1,airport,BBI,Biju Patnaik International Airport,Bhubaneshwar,T1,domestic,,,
+AB-Chennai-T1-A,Travel Club Lounge A/B,Domestic Departure T1,airport,MAA,Chennai,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge A,name,"one list entry names lounges A and B together, loaded as one listing for each"
+AB-Chennai-T1-B,Travel Club Lounge A/B,Domestic Departure T1,airport,MAA,Chennai,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge B,name,"one list entry names lounges A and B together, loaded as one listing for each"
+AB-Chennai-T4,Travel Club Lounge,Domestic Departure T4,airport,MAA,Chennai,Chennai,T4,domestic,Travel Club Lounge - T4 Terminal,name,added to the list from 1 November 2024
+B-Coimbatore-T1,Blackberry Lounge,Domestic Departure T1,airport,CJB,Coimbatore International Airport,Coimbatore,,domestic,BlackBerry Restaurant & Bar,terminal;name,merged with the Visa list's only Coimbatore lounge (no terminal number there)
+B-Dehradun-T1,Bird Lounge,Domestic Departure T1,airport,DED,Jolly Grant Airport,Dehradun,T1,domestic,,,
+B-Goa-T1,Encalm Lounge,Domestic Departure T1,airport,GOX,Manohar International Airport,Goa (Manohar International),T1,domestic,,,added to the list from 1 November 2024
+AB-Hyderabad-T1,Encalm Lounge,Domestic Departure T1,airport,HYD,Hyderabad,Hyderabad,T1,domestic,,,
+B-Jaipur-T2,The Lounge,Domestic Departure T2,airport,JAI,Jaipur International Airport,Jaipur,T2,domestic,,,added to the list from 1 November 2024 (the list's rules call it Jaipur Adani)
+B-Kochi-T1,Earth Lounge,Domestic Departure T1,airport,COK,Cochin International Airport,Kochi,T1,domestic,,,
+AB-Kolkata-T1,Travel Club Lounge,Domestic Departure T1,airport,CCU,Kolkata,Kolkata,T1,domestic,Travel Club Lounge Domestic,name,the room the other lists call Travel Club Lounge Domestic
+AB-Mumbai-T1c,Travel Club Lounge,Domestic Departure T1c,airport,BOM,Mumbai,Mumbai,T1C,domestic,Travel Club,,
+AB-Mumbai-T2,Adani Lounge,Domestic Departure T2,airport,BOM,Mumbai,Mumbai,T2,domestic,,,"per the list, not the Adani East lounge for international departures"
+B-Mumbai-T1B,Adani Lounge,Domestic Departure T1B,airport,BOM,Mumbai,Mumbai,T1B,domestic,,,
+AB-NewDelhi-T1,Encalm Lounge,Domestic Departure T1,airport,DEL,New Delhi,New Delhi,T1,domestic,,,
+AB-NewDelhi-T2,Encalm Lounge,Domestic Departure T2,airport,DEL,New Delhi,New Delhi,T2,domestic,,,
+AB-NewDelhi-T3,Encalm Lounge,Domestic Departure T3,airport,DEL,New Delhi,New Delhi,T3,domestic,,,"a departure lounge, matched to Visa DEL03"
+B-Vadodara-Main,Premium Lounge,Domestic Departure Main,airport,BDQ,Vadodara Airport,Vadodara,,domestic,,,airport code BDQ assigned by us

@@ -380,7 +380,7 @@ How cards, lists and lounges fit together, and every check: [lounges-and-benefit
 5. **A snapshot from before the part** still has the lounges in it, until the first night after the deploy. `scraper pack` leaves them out of the catalog, so that the deploy's own pack is made at once.
 6. **The first bundle** has the lists that the committed catalog's card links name, and no lounges, until `pack-refresh`.
 7. **The golden pack** is written by `scraper/tests/pack/make_golden.py`; run it after a change of a fixture part or of the sample snapshot.
-8. **Size:** all 139 seeded lounges on 11 lists, with 323 entries and 72 places, are 59 KB (7 KB compressed). On a development machine's JVM the phone's reader takes 82 ms the first time and under 8 ms after that; a phone is not measured.
+8. **Size:** all 143 seeded lounges on 25 lists, with 757 entries and 72 places, are 105 KB (10 KB compressed). When they were 59 KB, on a development machine's JVM the phone's reader took 82 ms the first time and under 8 ms after that; a phone is not measured.
 
 ## 15. The part `fx_rates` (D113, P78)
 

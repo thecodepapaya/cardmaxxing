@@ -10,7 +10,7 @@
 <a href="{{base}}/banks"{{if eq .Nav "banks"}} class="on" aria-current="page"{{end}}>Banks</a>
 <a href="{{base}}/discovered"{{if eq .Nav "discovered"}} class="on" aria-current="page"{{end}}>Cards{{with .Counts}}{{with .Discovered}} <i>{{.}}</i>{{end}}{{end}}</a>
 <a href="{{base}}/senders"{{if eq .Nav "senders"}} class="on" aria-current="page"{{end}}>Senders{{with .Counts}}{{with .Senders}} <i>{{.}}</i>{{end}}{{end}}</a>
-<a href="{{base}}/seeded"{{if eq .Nav "seeded"}} class="on" aria-current="page"{{end}}>Lounges{{with .Counts}}{{with .Seeded}} <i>{{.}}</i>{{end}}{{end}}</a>
+<a href="{{base}}/lounges"{{if eq .Nav "lounges"}} class="on" aria-current="page"{{end}}>Lounges{{with .Counts}}{{with .Lounges}} <i>{{.}}</i>{{end}}{{end}}</a>
 <a href="{{base}}/conflicts"{{if eq .Nav "conflicts"}} class="on" aria-current="page"{{end}}>Conflicts{{with .Counts}}{{with .Conflicts}} <i>{{.}}</i>{{end}}{{end}}</a>
 <a href="{{base}}/templates"{{if eq .Nav "templates"}} class="on" aria-current="page"{{end}}>Templates{{with .Counts}}{{with .Templates}} <i>{{.}}</i>{{end}}{{end}}</a>
 <a href="{{base}}/ledger" class="log{{if eq .Nav "ledger"}} on{{end}}"{{if eq .Nav "ledger"}} aria-current="page"{{end}}>Changes</a>
@@ -92,6 +92,7 @@ form{margin:0}.do{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.do for
 .fields label.tickline{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:14px}.fields .tickline input{width:18px}.more .do{align-items:flex-end;margin-top:12px}
 
 .find{max-width:560px;margin:12px 0}.do.find .grow{flex:1 1 180px}.pages{margin:12px 0}
+label.line{display:flex;gap:8px;padding:4px 0}label.line input{flex:none;margin-top:2px}
 .do label.all{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:0 4px 0 0;font-size:14px}
 .set{display:inline-flex;gap:8px;max-width:100%}.picked{position:static;margin:0;border-width:1px 0 0;border-radius:0}
 .fold:has(.pick input:checked,.all input:checked) .picked{position:sticky;box-shadow:0 -4px 12px #0002}

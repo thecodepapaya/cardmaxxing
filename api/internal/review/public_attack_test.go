@@ -66,7 +66,7 @@ func TestPagesEscapeHostileText(t *testing.T) {
 	e.exec(`ALTER TABLE card_products DROP CONSTRAINT card_products_product_url_check`)
 	e.exec(`UPDATE card_products SET product_url = 'javascript:alert(1)'`)
 	for path, shows := range map[string]string{
-		"/conflicts": "&lt;script&gt;", "/templates": "&lt;script&gt;", "/seeded": "&lt;script&gt;",
+		"/conflicts": "&lt;script&gt;", "/templates": "&lt;script&gt;", "/lounges/lists/seed-pass": "&lt;script&gt;",
 		"/senders": "&lt;script&gt;", "/discovered": "ZgotmplZ",
 	} {
 		rec := e.public("GET", publicBase+path, nil, signedIn(nil))

@@ -29,7 +29,11 @@ AND review_decision IS NULL AND field <> 'identity'`).Scan(&d.AwaitingReview); e
 		Scan(&d.RunDate, &d.RunStatus, &d.RunStarted); err != nil && !noRows(err) {
 		return "", nil, err
 	}
-	return "index", map[string]any{"Nav": "home", "D": d}, nil
+	extras, err := s.loungeExtras(r.Context())
+	if err != nil {
+		return "", nil, err
+	}
+	return "index", map[string]any{"Nav": "home", "D": d, "LoungeExtras": extras}, nil
 }
 
 type ledgerRow struct {

@@ -1,5 +1,5 @@
 ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,inferred,note
-1,Blr Domestic Lounge,Terminal 1,airport,BLR,Bengaluru,Bangalore,T1,domestic,BLR Domestic Lounge,,
+1,Blr Domestic Lounge,Terminal 1,airport,BLR,Bengaluru,Bangalore,T1,domestic,080 Domestic Lounge - East,name,"the 080 Domestic Lounge - East: HDFC writes 'erstwhile BLR Lounge', and Visa gives that room the code BLR104 that Mastercard and IndusInd give the BLR Domestic Lounge"
 3,Travel Club,Terminal 4,airport,MAA,Chennai,Chennai,T4,domestic,Travel Club Lounge - T4 Terminal,name,the only Travel Club lounge any list places in Chennai T4
 4,Travel Club,Terminal 2,airport,MAA,Chennai,Chennai,T2,international,Travel Club Lounge - T2 Terminal,name,the only Travel Club lounge any list places in Chennai T2
 5,Encalm Lounge,Terminal 1,airport,HYD,Hyderabad,Hyderabad,T1,international,,,

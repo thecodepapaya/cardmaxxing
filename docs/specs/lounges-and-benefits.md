@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-25
 
-> **Built in part (D108, P55 to P60, P70, P82, P84).** Work packages 1, 2 and 5 (section 11). Package 1: the shapes in the schemas, the checks on both sides, spec-check, the tables, the fixtures, and the part `lounges` end to end. Package 2: extract, reconcile and publish read every kind of benefit, the lists, their rooms and the card links ([server-interfaces.md](server-interfaces.md) 4.4). Package 5: the app counts every kind of benefit and shows them, with the lounge finder ([catalog-schema.md](catalog-schema.md) section 4, [phone-data-model.md](phone-data-model.md) 8.4, [ui-design.md](ui-design.md)). **Not built:** packages 3, 4 and 6, and the hint of section 8. A new list cannot be confirmed before the page of section 6. Each builder folds its part into the spec that owns it and deletes it here.
+> **Built in part (D108, P55 to P60, P70, P82 to P84).** Work packages 1, 2 and 5 (section 11), and parts of 3 and 4. Package 1: the shapes in the schemas, the checks on both sides, spec-check, the tables, the fixtures, and the part `lounges` end to end. Package 2: extract, reconcile and publish read every kind of benefit, the lists, their rooms and the card links ([server-interfaces.md](server-interfaces.md) 4.4). Package 5: the app counts every kind of benefit and shows them, with the lounge finder ([catalog-schema.md](catalog-schema.md) section 4, [phone-data-model.md](phone-data-model.md) 8.4, [ui-design.md](ui-design.md)). Package 3: only the lists that banks publish themselves, seeded (`0316`). Package 4: the review page `/lounges`, but for what section 6 names. **Not built:** the rest of 3 and 4, package 6, and the hint of section 8. A new list that extract finds cannot be confirmed yet. Each builder folds its part into the spec that owns it and deletes it here.
 
 What the app must be able to say: how many lounge visits each card gives now, domestic and international apart, and what spending unlocked them; which lounges a card opens; and what else the card gives (golf, concierge, insurance and so on).
 
@@ -79,7 +79,7 @@ The ninth part of the data pack: `lounges`, `lounges.json`, format 1, canonical 
 | It moves to another terminal | A new room: two known terminals that differ are never one. The old one ends when its lists stop naming it (5.2) |
 | Two rows prove to be one room | The older row stays, the other becomes `closed` (section 6, "Same room as") |
 
-- **Size:** today's 139 seeded lounges with 323 entries, 72 places, 11 lists and 10 documents, all confirmed, are 58,838 bytes and 6,755 compressed (measured with the collector). 1 MiB leaves room for more than ten times that.
+- **Size:** the 143 seeded lounges with 757 entries, 72 places, 25 lists and 21 documents, all confirmed, are 105,375 bytes and 10,243 compressed (measured with the collector, 2026-12-25). 1 MiB leaves room for about ten times that.
 
 **Checks.** *Writer and reader* refuse a part with: a shape the schema refuses; an array out of the schema's order (compared as text), so also a lounge id, a place (kind and code), a programme id, a document id, or a programme within one `access` that occurs twice; a place, programme or document that is named and not there; a place or document that nothing names; a `read_on` that is no day. *The writer alone* also refuses bytes that are not canonical, and a programme that neither an access entry nor a card link names (a rule across parts). `mutations.json` has a case for each that both check.
 
@@ -135,16 +135,7 @@ Budgets, delays, back-off and `FETCH_OBEY_ROBOTS` (D100) apply unchanged. A site
 
 **Built** (server-interfaces.md 4.4): the `identity` fact, the `candidate` row, known or new, and that everything of a list waits for the owner. For the page of section 6: **confirming a list** approves its identity and, with it, every listing of it that is staged and held for no reason of its own; held ones stay in Gaps. Rejecting it sets `lifecycle` `rejected`, and publish rejects them.
 
-**The seed.** Ids that exist stay, so no link moves:
-
-| List | Change |
-|---|---|
-| `axis-domestic-airport` | Becomes Set A (`label` `Set A`, 11 entries, 12 rooms). My Zone, whose link is live, is a Set A card. Rows for rooms of Set B only move to the new list with any decision they carry |
-| `axis-domestic-airport-set-b` | New: Set B's 20 entries |
-| `sbi-card-domestic-lounges` | Is Set A already; gets the label |
-| `sbi-card-domestic-lounges-set-b` | New: 30 lounges, from SBI Card's page, which becomes a source |
-
-A database that is already loaded gets this from a new seed file, as `0314` did for sources; seed files are applied once. The same file closes `ixa-t1-zesto-lounge`, whose code is wrong. No `card_programmes` row is seeded: links come from facts or the owner.
+**The seed** (built, `0316_lounge_lists.sql`): 13 new lists and the lounges of `mastercard-india-lounges`, with `issuer_id` and `label` on the older ones; Axis's union is split into Set A (12 rooms, the id that exists) and Set B, and a row that moves keeps its decision; `ixa-t1-zesto-lounge`, whose code is wrong, is closed. What was read and where: [db/seeds/lounges/README.md](../../db/seeds/lounges/README.md). No `card_programmes` row is seeded: links come from facts or the owner.
 
 ### 5.4 Linking cards
 
@@ -160,11 +151,11 @@ A database that is already loaded gets this from a new seed file, as `0314` did 
 
 ### 5.6 Tables
 
-Built: migration `0013_lounge_lists.sql` ([server-interfaces.md](server-interfaces.md) section 6). Extract writes `issuer_id`, `label` and `lifecycle` of a new list. Nothing writes `aliases`, `missing_since` or `left_list` yet.
+Built: migration `0013_lounge_lists.sql` ([server-interfaces.md](server-interfaces.md) section 6). The seed writes `issuer_id` and `label`; extract writes them and `lifecycle` for a new list. Nothing writes `aliases`, `missing_since` or `left_list` yet. `zones` and `except_lounges` are written when a fact has them, or when the owner sets them on `/lounges`.
 
 ## 6. Review page: `/lounges`
 
-One page in place of `/seeded`; its actions, undo, "asking first" and ledger rows (P48, D70) carry over. Three blocks:
+**Built** (P83): the lists, their lounges, cards and lists, gaps, several cards at once: [server-interfaces.md](server-interfaces.md) section 3.5, **Lounges**. **Not built:** confirming a waiting list, *Rename*, *Same room as…*, *Not right* on what a document gave, and three gaps (a short list, a place or card name not recognised, a document not readable for 30 days). Extract already makes waiting lists (P82): until confirming is built they are shown as new, counted on the overview, and nothing of them is published. The whole target:
 
 1. **Lists.** Each list: operator, number of lounges (confirmed, waiting, from a document), number of cards, source and the day it was last read. A waiting list is confirmed or rejected there (5.3), and its rooms open below it, each with its place, its quote and these actions: *Confirm*, *Reject*, *Rename* (the old name stays as an alias), *Same room as…* (its lists and aliases move to the older room, exceptions that name it follow, and it becomes `closed`).
 2. **Cards and lists.** By bank, each card with a lounge rule: the rule in words ("2 a quarter after ₹50,000 last quarter"), its list, zones, exceptions, **the number of lounges that gives**, and the quote or "set by you". The form sets list, zones and exceptions. Several cards of a bank can be given one list at once.
@@ -177,7 +168,7 @@ One page in place of `/seeded`; its actions, undo, "asking first" and ledger row
 - *Undo* clears the decision, or restores what the ledger row says was there before (P48). For *Same room as* it moves back exactly the rows its ledger entry lists.
 - Every action writes its ledger row and reaches phones with the next pack: rooms and lists with `make pack` or the nightly run, links with the nightly run, since they are in the catalog.
 
-`GET /` counts lists, rooms and links waiting. `/banks` links each bank to its part of block 2.
+`GET /` counts the rooms waiting and, beside them, the links and lists that wait; each bank on `/banks` with a lounge rule leads to its part of block 2 (built).
 
 ## 7. Spending abroad (answers Q27, P60)
 
@@ -198,9 +189,8 @@ Which rooms a card opens and how uses are marked: [phone-data-model.md](phone-da
 | catalog.schema.json, Kotlin `CatalogSnapshot` | the collections and `datasets` of section 4 |
 | `publish/snapshot.py` | building lounges and programmes; it moves to the pack's collector |
 | extract | `location_code` and `city` from the model |
-| Review | `/seeded` |
 
-Gone since package 1: the first two rows.
+Gone: the first two rows (package 1), and the review page's `/seeded`, replaced by `/lounges` (P83).
 
 **Fixtures.** `scraper/tests/pack/make_golden.py` writes the signed ones (the test key is public), and a test runs it. No other package touches them: a test that needs a variant makes it itself.
 

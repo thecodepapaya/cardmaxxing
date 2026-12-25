@@ -228,6 +228,7 @@ class RealDataTest(unittest.TestCase):
         self.assertEqual((HERE / "merged-lounges.csv").read_text(encoding="utf-8"), bs.render_csv(self.ds))
         self.assertEqual(bs.DOCS_SQL_OUT.read_text(encoding="utf-8"), bs.render_documents_sql(self.ds))
         self.assertEqual(bs.MOVED_SQL_OUT.read_text(encoding="utf-8"), bs.render_moved_sql(self.ds))
+        self.assertEqual(bs.ADDED_SQL_OUT.read_text(encoding="utf-8"), bs.render_added_sql(self.ds))
 
     def test_a_moved_document_keeps_its_row(self):
         moves = bs.moved_urls(self.ds.lists)
@@ -273,16 +274,18 @@ class RealDataTest(unittest.TestCase):
                     bs.load_sources(Path(tmp))
 
     def test_every_list_document_is_recorded_once(self):
-        sql = bs.render_documents_sql(self.ds)
-        urls = {m["url"] for m in self.ds.lists}
-        for url in urls:
-            self.assertEqual(sql.count(f"('{url}', "), 1, url)
-        self.assertIn("WHERE NOT EXISTS (SELECT 1 FROM seed_documents d WHERE d.source_id = s.id)", sql)
-        self.assertNotRegex(sql, r"(?im)^\s*(BEGIN|COMMIT)\b")
+        first = bs.render_documents_sql(self.ds)
+        added = bs.render_added_sql(self.ds).split("-- The document behind each list", 1)[1]
+        for url in {m["url"] for m in self.ds.lists}:
+            self.assertEqual((first + added).count(f"('{url}', "), 1, url)
+        for sql in (first, added):
+            self.assertIn("WHERE NOT EXISTS (SELECT 1 FROM seed_documents d WHERE d.source_id = s.id)", sql)
+            self.assertNotRegex(sql, r"(?im)^\s*(BEGIN|COMMIT)\b")
 
     def test_every_list_has_provenance(self):
         for m in self.ds.lists:
-            self.assertEqual(m["retrieved_on"], "2026-12-23", m["file"])
+            day = "2026-12-25" if bs.is_added(m) and "split_from" not in m else "2026-12-23"
+            self.assertEqual(m["retrieved_on"], day, m["file"])
             self.assertRegex(m["url"], r"^https://")
             self.assertIn(m["verification"], {"primary", "unverified"})
 
@@ -304,7 +307,8 @@ class RealDataTest(unittest.TestCase):
         self.assertEqual(len(visa), 80)
         for gone in ("blr-t2-080-arrival", "bom-t2-aviserv-east-lounge", "bom-t2-aviserv-west-lounge"):
             self.assertNotIn(gone, by_id)
-        self.assertEqual(by_id["hyd-t1-encalm-lounge"].programme_ids,
+        first = {x.id: x for x in self.ds.part(added=False).lounges}
+        self.assertEqual(first["hyd-t1-encalm-lounge"].programme_ids,
                          ["axis-domestic-airport", "hdfc-debit-airport", "icici-domestic-airport",
                           "sbi-card-domestic-lounges", "visa-india-domestic-lounges",
                           "visa-india-domestic-lounges-scb"])
@@ -323,17 +327,96 @@ class RealDataTest(unittest.TestCase):
                 if p in counts:
                     counts[p] += 1
         self.assertEqual(counts, {"icici-domestic-airport": 86, "icici-railway": 25,
-                                  "axis-domestic-airport": 21, "au-railway": 6,
+                                  "axis-domestic-airport": 12, "au-railway": 6,
                                   "hdfc-debit-airport": 11})
 
+    def test_added_lists_have_their_rooms(self):
+        counts: dict[str, int] = {}
+        for x in self.ds.part(added=True).lounges:
+            for p in x.programme_ids:
+                counts[p] = counts.get(p, 0) + 1
+        self.assertEqual(counts, {
+            "axis-domestic-airport-set-b": 21, "sbi-card-domestic-lounges-set-b": 29,
+            "mastercard-india-lounges": 63, "mastercard-india-lounges-25": 25, "axis-mastercard-lounges": 70,
+            "amex-platinum-travel-lounges": 16, "amex-platinum-reserve-lounges": 23,
+            "hdfc-tata-neu-infinity-lounges": 21, "hdfc-tata-neu-plus-lounges": 15,
+            "hdfc-phonepe-ultimo-lounges": 13, "hdfc-rupay-debit-lounges": 11,
+            "indusind-lounges-indulge-pioneer": 63, "indusind-lounges-pinnacle-cashin": 32,
+            "indusind-lounges-amex": 41})
+
+    def test_the_first_seed_holds_only_the_first_lists(self):
+        first, added = self.ds.part(added=False), self.ds.part(added=True)
+        self.assertEqual((len(first.lounges), sum(len(x.listings) for x in first.lounges)), (135, 314))
+        self.assertFalse({p["id"] for p in added.programmes} & {p["id"] for p in first.programmes})
+        for text in (bs.render_sql(self.ds), bs.render_documents_sql(self.ds)):
+            for p in added.programmes:
+                self.assertNotIn(f"'{p['id']}'", text)
+        # The rooms no earlier list names, and no other, are inserted by the new file.
+        rooms = bs.render_added_sql(self.ds).split("-- Merged lounges", 1)[1].split("ON CONFLICT", 1)[0]
+        self.assertEqual(re.findall(r"^    \('([^']+)'", rooms, re.M), [
+            "bbi-t1-bird-lounge", "bdq-x-premium-lounge", "ded-t1-bird-lounge",
+            "dxn-t1-travel-club-lounge-vip", "gau-t1-adani-silver-lounge", "ixc-x-plaza-premium-lounge",
+            "ixc-x-plaza-premium-lounge-international", "jai-t1-adani-lounge"])
+
+    def test_axis_set_b_takes_its_own_rooms(self):
+        by_id = {x.id: x for x in self.ds.lounges}
+        set_a = {i for i, x in by_id.items() if "axis-domestic-airport" in x.programme_ids}
+        set_b = {i for i, x in by_id.items() if "axis-domestic-airport-set-b" in x.programme_ids}
+        self.assertLess(set_a, set_b)  # the document: every lounge of Set A is in Set B
+        self.assertEqual(bs.split_rooms(self.ds),
+                         [("axis-domestic-airport", "axis-domestic-airport-set-b", sorted(set_b - set_a))])
+        sql = bs.render_added_sql(self.ds)
+        for table in ("programme_lounges p", "lounge_aliases a"):
+            self.assertIn(f"UPDATE {table}\n   SET programme_id = 'axis-domestic-airport-set-b'\n", sql)
+        self.assertLess(sql.index("UPDATE programme_lounges"), sql.index("INSERT INTO programme_lounges"))
+        self.assertNotIn("owner_decision", sql)
+        self.assertNotRegex(sql, r"(?i)\bdelete\b")
+
+    def test_a_room_loaded_twice_becomes_one(self):
+        rooms = {x.id: x for x in self.ds.lounges}
+        sql = bs.render_added_sql(self.ds)
+        for old, kept in bs.SAME_ROOMS.items():
+            self.assertNotIn(old, rooms)
+            self.assertIn(kept, rooms)
+            self.assertNotIn(old, bs.render_sql(self.ds))
+            for table in ("programme_lounges p", "lounge_aliases"):
+                self.assertIn(f"UPDATE {table}\n   SET lounge_id = '{kept}'", sql)
+            self.assertIn(f"UPDATE lounges SET status = 'closed' WHERE id = '{old}'", sql)
+        # HDFC prints "080 Domestic Lounge East (erstwhile BLR Lounge)"; code BLR104 is both names.
+        names = {l.raw_name for l in rooms["blr-t1-080-domestic-lounge-east"].listings}
+        self.assertLessEqual({"BLR Domestic Lounge", "BLR Domestic", "080 Domestic Lounge - East",
+                              "080 Domestic Lounge East (erstwhile BLR Lounge)"}, names)
+
+    def test_a_copied_list_is_not_the_networks_own_document(self):
+        """Tier 1 publishes a listing without the owner. A bank's undated copy of Mastercard's
+        list must wait for one, like Visa's own list does."""
+        for m in self.ds.lists:
+            if m["programme_id"].startswith("mastercard-india-lounges"):
+                self.assertEqual(m["source_type"], "network_page", m["url"])
+
+    def test_added_lists_are_validated(self):
+        def bad(change):
+            doc = json.loads((HERE / "sources.json").read_text(encoding="utf-8"))
+            change(doc)
+            with tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / "sources.json").write_text(json.dumps(doc), encoding="utf-8")
+                with self.assertRaises(bs.SeedError) as cm:
+                    bs.load_sources(Path(tmp))
+            return str(cm.exception)
+        self.assertIn("go last", bad(lambda d: d["lists"].reverse()))
+        self.assertIn("only added by", bad(lambda d: d["lists"][-1].pop("seed")
+                                          and d["lists"].insert(0, d["lists"].pop())))
+        self.assertIn("seed must be", bad(lambda d: d["lists"][-1].update(seed="0400")))
+        self.assertIn("split_from", bad(lambda d: d["lists"][-1].update(split_from="no-such-list")))
+        self.assertIn("bad issuer", bad(lambda d: d["programmes"][0].update(issuer="Not An Id")))
+        self.assertIn("empty label", bad(lambda d: d["programmes"][0].update(label=" ")))
+
     def test_external_programmes_exist_in_catalog_seed(self):
-        catalog = REPO / "db" / "seeds" / "catalog" / "0130_catalog_lounge_programmes.sql"
-        if not catalog.exists():
-            self.skipTest("db/seeds/catalog not present")
+        catalog = REPO / "db" / "seeds" / "0130_catalog_lounge_programmes.sql"
         text = catalog.read_text(encoding="utf-8")
         for pid in self.ds.external_programmes:
             self.assertIn(f"('{pid}',", text)
-        sources = (REPO / "db" / "seeds" / "catalog" / "0140_catalog_sources.sql").read_text(encoding="utf-8")
+        sources = (REPO / "db" / "seeds" / "0140_catalog_sources.sql").read_text(encoding="utf-8")
         for url in self.ds.catalog_urls:
             self.assertIn(f"('{url}',", sources)
 
@@ -412,7 +495,8 @@ class ScraperCompatibilityTest(unittest.TestCase):
                 if d.outcome != "match" or d.lounge_id != x.id:
                     failures.append(f"{l.where()}: {d.outcome} {d.lounge_id} ({d.reason}), want {x.id}")
         self.assertEqual(failures, [])
-        self.assertLess(reviewed, 40)
+        # Mostly rows a bank prints twice for two rooms (Travel Club ×2 at Chennai T1).
+        self.assertLess(reviewed, 90)
 
     def test_international_twins_match_without_identity_clash(self):
         # The '(International)' lounges: an international listing under its raw name finds

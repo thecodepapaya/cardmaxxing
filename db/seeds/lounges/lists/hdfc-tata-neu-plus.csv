@@ -1,0 +1,16 @@
+ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,inferred,note
+1,080 Domestic Lounge West PH1,Terminal 1,airport,BLR,Kempegowda International Airport,Bengaluru,T1,domestic,080 Domestic Lounge - West PH 1,name,the room the other lists call 080 Domestic Lounge - West PH 1
+2,080 Domestic Lounge West PH2,Terminal 1,airport,BLR,Kempegowda International Airport,Bengaluru,T1,domestic,080 Domestic Lounge - West PH 2,name,the room the other lists call 080 Domestic Lounge - West PH 2
+3,080 Domestic Lounge East (erstwhile BLR Lounge),Terminal 1,airport,BLR,Kempegowda International Airport,Bengaluru,T1,domestic,080 Domestic Lounge - East,name,the room the other lists call 080 Domestic Lounge - East
+4,080 International Lounge,Terminal 2,airport,BLR,Kempegowda International Airport,Bengaluru,T2,international,,,
+5,Travel Club Lounge A,Terminal 1,airport,MAA,Chennai International Airport,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge A,name,the room the other lists call Travel Club Lounge -T1 Lounge A
+6,Travel Club Lounge B,Terminal 1,airport,MAA,Chennai International Airport,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge B,name,the room the other lists call Travel Club Lounge -T1 Lounge B
+7,Travel Club Lounge,Terminal 2,airport,MAA,Chennai International Airport,Chennai,T2,international,Travel Club Lounge - T2 Terminal,name,the room the other lists call Travel Club Lounge - T2 Terminal
+8,Encalm Lounge,Terminal 1,airport,HYD,Rajiv Gandhi International Airport,Hyderabad,T1,domestic,,,
+9,Encalm Lounge,Terminal 1,airport,HYD,Rajiv Gandhi International Airport,Hyderabad,T1,international,,,
+10,Travel Club Lounge,Terminal 1,airport,CCU,Netaji Subhas Chandra Bose International Airport,Kolkata,T1,domestic,Travel Club Lounge Domestic,name,the room the other lists call Travel Club Lounge Domestic
+11,Adani Lounge,Terminal 2,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T2,domestic,,,
+12,Adani East Lounge,Terminal 2,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T2,international,,,
+13,Adani Lounge,Terminal 1,airport,NMI,Navi Mumbai International Airport,Navi Mumbai,,domestic,,terminal,other lists give no terminal number for this airport; kept with none so the rows merge
+14,Encalm Lounge,Terminal 3,airport,DEL,Indira Gandhi International Airport,New Delhi,T3,domestic,,,
+15,Encalm Lounge,Terminal 3,airport,DEL,Indira Gandhi International Airport,New Delhi,T3,international,,,

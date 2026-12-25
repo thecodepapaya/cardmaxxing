@@ -1,0 +1,71 @@
+ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,inferred,note
+1,Primus Lounge,T1,airport,ATQ,Sri Guru Ram Dass Jee International Airport,Amritsar,,domestic,,terminal,other lists give no terminal number for this airport; kept with none so the rows merge
+2,Earth Lounge,T3,airport,COK,Cochin International Airport,Cochin,T3,international,,,
+3,Encalm Lounge,T1,airport,DEL,Indira Gandhi International Airport,New Delhi,T1,domestic,,,
+4,Encalm Lounge,T2,airport,DEL,Indira Gandhi International Airport,New Delhi,T2,domestic,,,
+5,Encalm Lounge,T3,airport,DEL,Indira Gandhi International Airport,New Delhi,T3,domestic,,,
+6,Encalm Lounge,T3,airport,DEL,Indira Gandhi International Airport,New Delhi,T3,international,,,
+7,Encalm Lounge,T3,airport,DEL,Indira Gandhi International Airport,New Delhi,T3,domestic,Encalm Lounge (Arrival),name,"the list prints Encalm, Delhi T3, Domestic twice; the Visa list has two such rooms, departure and arrival"
+8,Primus Lounge,T1,airport,DIB,Dibrugarh Mohanbari,Dibrugarh,,domestic,,terminal,other lists give no terminal number for this airport; kept with none so the rows merge
+9,Encalm Lounge,T1,airport,GOX,Manohar International Airport,Goa,T1,international,,,
+10,Encalm Lounge,T1,airport,GOX,Manohar International Airport,Goa,T1,domestic,,,
+11,Encalm Lounge,T1,airport,HYD,Rajiv Gandhi International Airport,Hyderabad,T1,domestic,,,
+12,Encalm Lounge,T1,airport,HYD,Rajiv Gandhi International Airport,Hyderabad,T1,international,,,
+13,Primus Lounge,T1,airport,IXA,Agartala Airport,Agartala,,domestic,,terminal,other lists give no terminal number for this airport; kept with none so the rows merge
+14,Primus Lounge,T1,airport,IXC,Chandigarh International Airport,Chandigarh,,domestic,,terminal,other lists give no terminal number for this airport; kept with none so the rows merge
+15,Primus Lounge,T2,airport,IXC,Chandigarh International Airport,Chandigarh,,international,,terminal,other lists give no terminal number for this airport; kept with none so the rows merge
+16,Primus Lounge,Main Terminal,airport,IXM,Madurai International,Madurai,,international,,,
+17,Primus Lounge,T1,airport,BHO,Bhopal Raja Bhoj,Bhopal,,domestic,,terminal,other lists give no terminal number for this airport; kept with none so the rows merge
+18,080 Lounge,T1,airport,BLR,Kempegowda International Airport,Bengaluru,T1,domestic,080 Domestic Lounge - West PH 1,name,the list prints three identical rows and this terminal has three 080 departure lounges; one row for each
+19,080 Lounge,T1,airport,BLR,Kempegowda International Airport,Bengaluru,T1,domestic,080 Domestic Lounge - West PH 2,name,the list prints three identical rows and this terminal has three 080 departure lounges; one row for each
+20,080 Lounge,T1,airport,BLR,Kempegowda International Airport,Bengaluru,T1,domestic,080 Domestic Lounge - East,name,the list prints three identical rows and this terminal has three 080 departure lounges; one row for each
+23,Travel Club,T1,airport,CCU,Netaji Subhas Chandra Bose International Airport,Kolkata,T1,domestic,Travel Club Lounge Domestic,name,the list prints two identical rows and this terminal has two such rooms; one row for each
+24,Travel Club,T1,airport,CCU,Netaji Subhas Chandra Bose International Airport,Kolkata,T1,international,Travel Club Lounge International,name,the list prints two identical rows and this terminal has two such rooms; one row for each
+25,Travel Club,T1,airport,CCU,Netaji Subhas Chandra Bose International Airport,Kolkata,T1,domestic,Travel Club Lounge Annex Domestic,name,the list prints two identical rows and this terminal has two such rooms; one row for each
+26,Travel Club,T1,airport,CCU,Netaji Subhas Chandra Bose International Airport,Kolkata,T1,international,Travel Club Lounge Annex International,name,the list prints two identical rows and this terminal has two such rooms; one row for each
+27,Pearl Lounge,T1,airport,CNN,Kannur International,Kannur,,international,Pearl Lounge International,terminal;name,other lists give no terminal number for this airport; kept with none so the rows merge; the room the other lists call Pearl Lounge International
+28,Pearl Lounge,T1,airport,CNN,Kannur International,Kannur,,domestic,Pearl Lounge Domestic,terminal;name,other lists give no terminal number for this airport; kept with none so the rows merge; the room the other lists call Pearl Lounge Domestic
+29,Earth Lounge,T1,airport,COK,Cochin International Airport,Cochin,T1,domestic,,,
+30,Bird Lounge,T1,airport,DED,Jolly Grant Airport,Dehradun,T1,domestic,,,
+31,Travel Club Lounge,T1,airport,DXN,Noida International Airport,Noida,T1,domestic,Travel Club,name,the room the other lists call Travel Club
+32,Travel Club Lounge,T1,airport,DXN,Noida International Airport,Noida,T1,international,Travel Club,name,the room the other lists call Travel Club
+33,Travel Club Lounge - VIP,T1,airport,DXN,Noida International Airport,Noida,T1,domestic,,,in no other list
+34,Travel Club (New Lounge),T1,airport,GOI,Goa International Airport - Dabolim,Goa,T1,domestic,Travel Club Lounge Domestic,name,the room the other lists call Travel Club Lounge Domestic
+35,Travel Club (New Lounge),T1,airport,GOI,Goa International Airport - Dabolim,Goa,T1,international,Travel Club Lounge International,name,the room the other lists call Travel Club Lounge International
+36,Primus Lounge,T1,airport,IDR,Devi Ahilya Bai Holkar Airport,Indore,,domestic,,terminal,other lists give no terminal number for this airport; kept with none so the rows merge
+37,Take of Bar,T1,airport,IXB,Bagdogra International Airport,Bagdogra,T1,domestic,Take off Bar,name,the room the other lists call Take off Bar
+38,Zesto Executive Lounge,T1,airport,IXD,Prayagraj Airport,Prayagraj,,domestic,Zesto Execustive Lounge,terminal;name,other lists give no terminal number for this airport; kept with none so the rows merge; the room the other lists call Zesto Execustive Lounge
+39,Travel Club,T1,airport,MAA,Chennai International Airport,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge A,name,the list prints two identical rows and this terminal has two such rooms; one row for each
+40,Travel Club,T2,airport,MAA,Chennai International Airport,Chennai,T2,international,Travel Club Lounge - T2 Terminal,name,the room the other lists call Travel Club Lounge - T2 Terminal
+41,Travel Club,T1,airport,MAA,Chennai International Airport,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge B,name,the list prints two identical rows and this terminal has two such rooms; one row for each
+42,Travel Club,T4,airport,MAA,Chennai International Airport,Chennai,T4,domestic,Travel Club Lounge - T4 Terminal,name,the room the other lists call Travel Club Lounge - T4 Terminal
+43,O’Vetra Domestic,T1,airport,BBI,Biju Patnaik International Airport,Bhubaneshwar,T1,domestic,O’Vetra Domestic Lounge,name,the room the other lists call O’Vetra Domestic Lounge
+44,O’Vetra Domestic,T1,airport,TRZ,Tiruchirappalli International Airport,Tiruchirappalli,T1,domestic,O’Vetra Domestic Departure Lounge,name,the room the other lists call O’Vetra Domestic Departure Lounge
+45,O’Vetra Domestic,T1,airport,TRZ,Tiruchirappalli International Airport,Tiruchirappalli,T1,international,O’Vetra International,name,"the name says Domestic, the terminal type column International; loaded as the column states"
+46,Take off Bar and Lounge,T1,airport,VNS,Lal Bahadur Shastri International Airport,Varanasi,,domestic,,terminal,other lists give no terminal number for this airport; kept with none so the rows merge
+47,Adani Lounge- Dom,T1,airport,AMD,Sardar Vallabhbhai Patel International Airport,Ahmedabad,T1,domestic,Adani Lounge,name,the room the other lists call Adani Lounge
+48,Adani Silver Lounge-Intn'l,T2,airport,AMD,Sardar Vallabhbhai Patel International Airport,Ahmedabad,T2,international,Adani Silver Lounge- International,name,the room the other lists call Adani Silver Lounge- International
+49,Adani Silve Lounge - Domestic,T2,airport,AMD,Sardar Vallabhbhai Patel International Airport,Ahmedabad,T2,domestic,Adani Lounge,name,the only domestic lounge the other lists have in T2
+50,Airr Lounge - International,T1,airport,ATQ,Sri Guru Ram Dass Jee International Airport,Amritsar,,international,The Airr Lounge,terminal;name,other lists give no terminal number for this airport; kept with none so the rows merge; the room the other lists call The Airr Lounge
+51,080 Lounge,T2,airport,BLR,Kempegowda International Airport,Bengaluru,T2,domestic,080 Domestic Lounge,name,the room the other lists call 080 Domestic Lounge
+52,Travel Club,T1-C,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T1C,domestic,,,
+53,Adani Lounge (erstwhile Oasis Lounge),T1-B,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T1B,domestic,Adani Lounge,name,the room the other lists call Adani Lounge
+54,Good Times Bar,T1-B,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T1B,domestic,,,
+55,Adani Lounge,T2,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T2,domestic,,,
+56,Adani Silver Lounge- Intn'l,T2,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T2,international,Adani Silver Lounge,name,the room the other lists call Adani Silver Lounge
+59,Blackberry Lounge,T1,airport,CJB,Coimbatore International Airport,Coimbatore,,domestic,BlackBerry Restaurant & Bar,terminal;name,other lists give no terminal number for this airport; kept with none so the rows merge; the room the other lists call BlackBerry Restaurant & Bar
+60,Adani Silver Lounge- Dom,T1,airport,GAU,Lokpriya Gopinath Bordoloi International Airport,Guwahati,T1,domestic,Adani Silver Lounge,name,in no other list; not matched to the two rooms called The Lounge
+61,Pahun Lounge,T1,airport,GWL,Gwalior Airport,Gwalior,,domestic,Paahun Executive Lounge,terminal;name,other lists give no terminal number for this airport; kept with none so the rows merge; the room the other lists call Paahun Executive Lounge
+62,Pahun Lounge,T1,airport,IXJ,Jammu Airport,Jammu,,domestic,Paahun - The Executive Lounge and Restaurant,terminal;name,other lists give no terminal number for this airport; kept with none so the rows merge; the room the other lists call Paahun - The Executive Lounge and Restaurant
+63,Airr Lounge,T1,airport,IXR,Ranchi Birsa Munda,Ranchi,T1,domestic,The Airr Lounge,name,the room the other lists call The Airr Lounge
+64,Adani Lounge,T2,airport,JAI,Jaipur International Airport,Jaipur,T2,domestic,The Lounge,name,the only lounge the other lists have in T2; Axis's own list calls it Jaipur Adani
+65,Adani Lounge (Domestic),T3,airport,LKO,Chaudhary Charan Singh International Airport,Lucknow,T3,domestic,Adani Lounge,name,the room the other lists call Adani Lounge
+66,Budweiser Bar,T3,airport,LKO,Chaudhary Charan Singh International Airport,Lucknow,T3,international,Budweiser,name,the room the other lists call Budweiser
+67,Airr Lounge,T1,airport,NAG,Dr. Ambedkar International Airport,Nagpur,,domestic,The Airr Lounge,terminal;name,other lists give no terminal number for this airport; kept with none so the rows merge; the room the other lists call The Airr Lounge
+68,Mandarin Lounge,T1,airport,NAG,Dr. Ambedkar International Airport,Nagpur,,domestic,,terminal,other lists give no terminal number for this airport; kept with none so the rows merge
+69,Adani Silver Lounge- Dom,T1,airport,NMI,Navi Mumbai International Airport,Navi Mumbai,T1,domestic,Adani Silver Lounge,name,the room the other lists call Adani Silver Lounge
+70,Elysian Lounge,T1,airport,PNQ,Pune International Airport,Pune,,domestic,,terminal,other lists give no terminal number for this airport; kept with none so the rows merge
+71,Elysian Lounge,T1,airport,PNQ,Pune International Airport,Pune,,international,,terminal,other lists give no terminal number for this airport; kept with none so the rows merge
+72,Pahun Lounge,T1,airport,SXR,Sheikh Ul-Alam International Airport,Srinagar,T1,international,Paahun The Executive Lounge,name,the room the other lists call Paahun The Executive Lounge
+73,The Lounge (International),T2,airport,TRV,Thiruvananthapuram International Airport,Thiruvananthapuram,T2,international,The Lounge,name,the room the other lists call The Lounge
+74,The Lounge,T1,airport,TRV,Thiruvananthapuram International Airport,Thiruvananthapuram,T1,domestic,,,

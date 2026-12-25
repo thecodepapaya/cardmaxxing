@@ -138,7 +138,7 @@ LOUNGE_RULE = {
     "delivery": "swipe", "reward_description": None,
 }
 REVIEW_PATHS = ["/", "/conflicts", "/ledger", "/runs", "/signals", "/snapshots",
-                "/templates?status=candidate", "/seeded", "/discovered", "/senders", "/banks"]
+                "/templates?status=candidate", "/lounges", "/discovered", "/senders", "/banks"]
 # A retired header (fixtures/e2e_seed.sql): no template request for it is accepted.
 RETIRED_SENDER_ID = "E2ERTD"
 # The bank nobody typed a card for (fixtures/e2e_discovery_seed.sql, make_docs.py).
@@ -1519,7 +1519,7 @@ def phase_owner_review(ctx: Ctx) -> None:
             (row["programme_id"],))}
         with http_client() as c:
             m, bodies = served_pack(ctx, c)
-            page = c.get(ctx.internal + "/seeded")
+            page = c.get(ctx.internal + "/lounges")
         doc = json.loads(bodies["lounges"])
         pick["version"], pick["catalog"] = m["version"], bodies["catalog"]
         check(not pick["lounges"] & {x["id"] for x in doc["lounges"]},
@@ -1527,24 +1527,24 @@ def phase_owner_review(ctx: Ctx) -> None:
         check(pick["programme"] not in {g["id"] for g in doc["programmes"]},
               "a programme backed only by unconfirmed seed rows is in the pack")
         check(page.status_code == 200 and pick["programme"] in page.text,
-              f"/seeded -> {page.status_code}, programme not listed")
+              f"/lounges -> {page.status_code}, programme not listed")
     r.run("O1", "seeded lounges are absent from the pack before owner confirmation",
           absent, needs=["A2"])
 
     def confirm() -> None:
         with http_client() as c:
-            forged = c.post(ctx.internal + f"/seeded/programmes/{pick['programme']}/confirm",
+            forged = c.post(ctx.internal + f"/lounges/lists/{pick['programme']}/confirm",
                             headers={"Origin": "http://evil.example"})
             check(forged.status_code == 403, f"cross-origin bulk confirm -> {forged.status_code}")
             form = {"note": "e2e owner review"}
             if pick["n"] > 5:  # the page asks before it decides more than a handful
-                ask = c.post(ctx.internal + f"/seeded/programmes/{pick['programme']}/confirm",
+                ask = c.post(ctx.internal + f"/lounges/lists/{pick['programme']}/confirm",
                              data=form)
                 sure = re.search(rf'name="sure" value="({pick["n"]}-[0-9a-f]+)"', ask.text)
                 check(ask.status_code == 200 and sure,
                       f"bulk confirm of {pick['n']} did not ask first: {ask.status_code}")
                 form["sure"] = sure[1]
-            resp = c.post(ctx.internal + f"/seeded/programmes/{pick['programme']}/confirm",
+            resp = c.post(ctx.internal + f"/lounges/lists/{pick['programme']}/confirm",
                           data=form)
         check(resp.status_code == 303, f"bulk confirm -> {resp.status_code} {resp.text[:200]}")
         rows = q(ctx.dsn, "SELECT change_kind, entity_id, snapshot_version FROM change_ledger "

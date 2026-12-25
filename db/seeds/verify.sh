@@ -12,6 +12,8 @@
 #      row under the new URL, from 0312 alone and from a full reload.
 #   6. the registry's later index source changes (0314) reach a database seeded before them,
 #      and a source switched off since stays off.
+#   7. the lounge lists added since (0316) reach a database that holds Axis Bank's two sets as
+#      one list, as production does: the same lists and rooms as a fresh load, decisions kept.
 # The container is removed on exit. Needs Docker and uv.
 #
 #   db/seeds/verify.sh                       postgres:19-alpine (deploy's image)
@@ -294,4 +296,72 @@ if [[ -n "$index_before" ]]; then
     [[ "$got" == "true false false" ]] || { echo "verify.sh: FAIL 0314 added or switched on the wrong source: $got" >&2; exit 1; }
     echo "verify.sh: 0314 moves, adds and turns on index sources, and leaves one switched off since as it is"
 fi
+
+# Lounge lists added since the first seed (0316). Put a database back to what production holds
+# (one Axis list with the rooms of both sets, none of the new lists, a room the scraper made at
+# the wrong airport), with two decisions on it. 0316 alone, twice, must end like a fresh load.
+lists_dump() {
+    psql_db seeds_psql -At <<'EOF'
+SELECT 'list', id, name, operator, website, issuer_id, label, lifecycle FROM lounge_programmes ORDER BY id;
+SELECT 'room', id, location_name, city, terminal, zone, name, status FROM lounges ORDER BY id;
+SELECT 'entry', programme_id, lounge_id, effective_from, owner_decision, owner_decided_by FROM programme_lounges ORDER BY 2, 3;
+SELECT 'alias', a.programme_id, a.lounge_id, s.url, a.raw_name, a.raw_terminal, a.match_method
+  FROM lounge_aliases a LEFT JOIN sources s ON s.id = a.source_id ORDER BY 2, 3, 6, 5;
+SELECT 'document', s.url, s.tier, s.source_type, s.programme_id, d.document_sha256, d.retrieved_at
+  FROM seed_documents d JOIN sources s ON s.id = d.source_id ORDER BY 2;
+EOF
+}
+back="$(cd "$here" && python3 - <<'EOF'
+import sys
+sys.path.insert(0, "lounges")
+import build_seed as bs
+ds = bs.build()
+first, added = ds.part(added=False), ds.part(added=True)
+ids = lambda xs: ", ".join(bs.q(x) for x in xs)
+[(old, new, moved)] = bs.split_rooms(ds)
+programmes = ids(p["id"] for p in added.programmes)
+filled = ids({m["programme_id"] for m in added.lists} - {p["id"] for p in added.programmes})
+urls = ids({m["url"] for m in added.lists} - {m["url"] for m in first.lists})
+rooms = ids(sorted({x.id for x in added.lounges} - {x.id for x in first.lounges} - set(moved)))
+print("BEGIN;")
+for t in ("programme_lounges", "lounge_aliases"):
+    print(f"UPDATE {t} SET programme_id = {bs.q(old)} WHERE programme_id = {bs.q(new)} AND lounge_id IN ({ids(moved)});")
+    print(f"DELETE FROM {t} WHERE programme_id IN ({programmes}) OR programme_id IN ({filled});")
+print(f"DELETE FROM seed_documents WHERE source_id IN (SELECT id FROM sources WHERE url IN ({urls}));")
+print(f"DELETE FROM sources WHERE url IN ({urls});")
+print(f"DELETE FROM lounge_programmes WHERE id IN ({programmes});")
+print(f"DELETE FROM lounges WHERE id IN ({rooms});")
+print("UPDATE lounge_programmes SET issuer_id = NULL, label = NULL;")
+print(f"UPDATE programme_lounges SET owner_decision = 'confirmed', owner_decided_by = 'owner-review', owner_decided_at = now() WHERE programme_id = {bs.q(old)} AND lounge_id IN ('bdq-x-premium-lounge', 'del-t2-encalm-lounge');")
+print("INSERT INTO lounges (id, kind, location_code, location_name, city, country, terminal, zone, name, normalised_name)"
+      " VALUES ('ixa-t1-zesto-lounge', 'airport', 'IXA', 'Allahabad', 'Allahabad', 'IN', 'T1', 'domestic', 'Zesto Lounge', 'zesto lounge');")
+# The room 0200 used to load twice: Axis's and HDFC's debit list named it by its old name, and the
+# owner confirmed it on Axis's.
+[(twin, kept)] = bs.SAME_ROOMS.items()
+print("INSERT INTO lounges (id, kind, location_code, location_name, city, country, terminal, zone, name, normalised_name)"
+      f" VALUES ({bs.q(twin)}, 'airport', 'BLR', 'Bengaluru', 'Bengaluru', 'IN', 'T1', 'domestic', 'BLR Domestic Lounge', 'blr domestic lounge');")
+print(f"UPDATE programme_lounges SET lounge_id = {bs.q(twin)} WHERE lounge_id = {bs.q(kept)} AND programme_id IN ({bs.q(old)}, 'hdfc-debit-airport');")
+print(f"UPDATE lounge_aliases SET lounge_id = {bs.q(twin)}, match_method = 'exact' WHERE lounge_id = {bs.q(kept)} AND programme_id IN ({bs.q(old)}, 'hdfc-debit-airport');")
+print(f"UPDATE programme_lounges SET owner_decision = 'confirmed', owner_decided_by = 'owner-review', owner_decided_at = now() WHERE programme_id = {bs.q(old)} AND lounge_id = {bs.q(twin)};")
+print("COMMIT;")
+EOF
+)"
+# What a fresh load looks like with those decisions on the rows of their lists, and the room closed.
+lists_dump | sed -E '/^entry\|(axis-domestic-airport-set-b\|bdq-x-premium-lounge|axis-domestic-airport\|(del-t2-encalm-lounge|blr-t1-080-domestic-lounge-east))\|/s/\|\|$/|confirmed|owner-review/' \
+    > "$work/lists-fresh"
+echo 'room|ixa-t1-zesto-lounge|Allahabad|Allahabad|T1|domestic|Zesto Lounge|closed' >> "$work/lists-fresh"
+echo 'room|blr-t1-blr-domestic-lounge|Bengaluru|Bengaluru|T1|domestic|BLR Domestic Lounge|closed' >> "$work/lists-fresh"
+psql_db seeds_psql -f - <<< "$back"
+lists_dump > "$work/lists-old"
+[[ "$(grep -c '^entry|axis-domestic-airport|' "$work/lists-old")" == 21 ]] || { echo "verify.sh: FAIL the old state is not old" >&2; exit 1; }
+for turn in "did not bring an older database to the lists" "applied twice changed the lists"; do
+    psql_db seeds_psql -f - < "$here/0316_lounge_lists.sql"
+    lists_dump > "$work/lists-new"
+    if ! diff -u <(sort "$work/lists-fresh") <(sort "$work/lists-new") > "$work/diff5"; then
+        head -40 "$work/diff5" >&2
+        echo "verify.sh: FAIL 0316 $turn" >&2
+        exit 1
+    fi
+done
+echo "verify.sh: 0316 splits Axis Bank's list, makes one room of the one loaded twice, keeps the decisions, and adds the new lists"
 echo "verify.sh: OK"

@@ -121,6 +121,7 @@ type bankRow struct {
 	ListedWaiting                                int // counted both as listed and as waiting
 	NoTerms                                      int // of the waiting: on hold, no terms or benefits page read
 	Rules, SnapshotCards                         int
+	LoungeRules                                  int // of the rules: lounge visits, shown on /lounges
 	InSnapshot, Open                             bool
 	BankWaits                                    bool // the bank itself waits for a decision
 }
@@ -238,7 +239,8 @@ SELECT (SELECT count(*) FROM senders WHERE status = 'active'),
        (SELECT count(*) FROM sms_templates WHERE status = 'active'),
        (SELECT count(*) FROM sms_templates WHERE status = 'candidate'),
        (SELECT count(*) FROM extracted_facts WHERE entity_type = 'benefit_rule' AND field = 'rule' AND status = 'published'),
-       (SELECT count(*) FROM programme_lounges WHERE fact_id IS NULL AND owner_decision = 'confirmed')`).
+       (SELECT count(*) FROM programme_lounges pl JOIN lounges l ON l.id = pl.lounge_id
+        WHERE pl.fact_id IS NULL AND pl.owner_decision = 'confirmed' AND l.status = 'active')`).
 		Scan(&t.SendersActive, &t.SendersUnverified, &t.TemplatesActive, &t.TemplatesCandidate, &t.Rules, &t.LoungesConfirmed); err != nil {
 		return "", nil, err
 	}
@@ -329,7 +331,7 @@ func (b *bankRow) find(words []string) bool {
 func (s *server) bankRows(ctx context.Context) ([]*bankRow, map[string]*bankRow, error) {
 	rows, err := s.db.Query(ctx, `
 SELECT i.id, i.name, i.website, i.issuer_type, coalesce(sn.n, 0), coalesce(tp.active, 0), coalesce(tp.candidate, 0),
-       coalesce(br.n, 0), w.id IS NOT NULL,
+       coalesce(br.n, 0), coalesce(br.lounges, 0), w.id IS NOT NULL,
        sm.result, coalesce(sm.rules ? 'off', false), coalesce(sm.card_pages, 0), coalesce(sp.n, 0)
 FROM issuers i
 LEFT JOIN issuer_sitemaps sm ON sm.issuer_id = i.id
@@ -339,10 +341,12 @@ LEFT JOIN (SELECT s.issuer_id, count(DISTINCT t.id) FILTER (WHERE t.status = 'ac
                   count(DISTINCT t.id) FILTER (WHERE t.status = 'candidate') candidate
            FROM sms_templates t CROSS JOIN LATERAL unnest(t.senders) x(sender) JOIN senders s ON s.id = x.sender
            GROUP BY 1) tp ON tp.issuer_id = i.id
-LEFT JOIN (SELECT p.issuer_id, count(*) n FROM extracted_facts f JOIN card_products p ON p.id = f.value->>'product_id'
+LEFT JOIN (SELECT p.issuer_id, count(*) n,
+                  count(DISTINCT (p.id, f.entity_id)) FILTER (WHERE f.value->>'benefit_type' = ANY($1)) lounges
+           FROM extracted_facts f JOIN card_products p ON p.id = f.value->>'product_id'
            WHERE f.entity_type = 'benefit_rule' AND f.field = 'rule' AND f.status = 'published' GROUP BY 1) br ON br.issuer_id = i.id
 LEFT JOIN (`+discoveredWaitingSQL+`) w(kind, id) ON w.kind = 'issuer' AND w.id = i.id
-ORDER BY i.name, i.id`)
+ORDER BY i.name, i.id`, loungeRuleTypes)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -352,7 +356,7 @@ ORDER BY i.name, i.id`)
 	for rows.Next() {
 		var b bankRow
 		if err := rows.Scan(&b.ID, &b.Name, &b.Website, &b.Type, &b.Senders, &b.ActiveTemplates, &b.CandidateTemplates,
-			&b.Rules, &b.BankWaits, &b.Sitemap.Result, &b.Sitemap.Off, &b.Sitemap.Pages, &b.Sitemap.ToRead); err != nil {
+			&b.Rules, &b.LoungeRules, &b.BankWaits, &b.Sitemap.Result, &b.Sitemap.Off, &b.Sitemap.Pages, &b.Sitemap.ToRead); err != nil {
 			return nil, nil, err
 		}
 		out = append(out, &b)

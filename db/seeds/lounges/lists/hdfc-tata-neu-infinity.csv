@@ -1,0 +1,22 @@
+ref,raw_name,raw_terminal,kind,location_code,location_name,city,terminal,zone,canonical_name,inferred,note
+1,The Lounge,Terminal 1,airport,AMD,Sardar Vallabhbhai Patel International Airport,Ahmedabad,T1,domestic,,,
+2,080 Domestic Lounge West PH1,Terminal 1,airport,BLR,Kempegowda International Airport,Bengaluru,T1,domestic,080 Domestic Lounge - West PH 1,name,the room the other lists call 080 Domestic Lounge - West PH 1
+3,080 Domestic Lounge West PH2,Terminal 1,airport,BLR,Kempegowda International Airport,Bengaluru,T1,domestic,080 Domestic Lounge - West PH 2,name,the room the other lists call 080 Domestic Lounge - West PH 2
+4,080 Domestic Lounge East (erstwhile BLR Lounge),Terminal 1,airport,BLR,Kempegowda International Airport,Bengaluru,T1,domestic,080 Domestic Lounge - East,name,the room the other lists call 080 Domestic Lounge - East
+5,080 International Lounge,Terminal 2,airport,BLR,Kempegowda International Airport,Bengaluru,T2,international,,,
+6,080 Domestic Lounge,Terminal 2,airport,BLR,Kempegowda International Airport,Bengaluru,T2,domestic,,,
+7,Travel Club Lounge A,Terminal 1,airport,MAA,Chennai International Airport,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge A,name,the room the other lists call Travel Club Lounge -T1 Lounge A
+8,Travel Club Lounge B,Terminal 1,airport,MAA,Chennai International Airport,Chennai,T1,domestic,Travel Club Lounge -T1 Lounge B,name,the room the other lists call Travel Club Lounge -T1 Lounge B
+9,Travel Club Lounge,Terminal 2,airport,MAA,Chennai International Airport,Chennai,T2,international,Travel Club Lounge - T2 Terminal,name,the room the other lists call Travel Club Lounge - T2 Terminal
+10,Encalm Lounge,Terminal 1,airport,HYD,Rajiv Gandhi International Airport,Hyderabad,T1,domestic,,,
+11,Encalm Lounge,Terminal 1,airport,HYD,Rajiv Gandhi International Airport,Hyderabad,T1,international,,,
+12,Earth Lounge,Terminal 1,airport,COK,Cochin International Airport,Cochin,T1,domestic,,,
+13,Travel Club Lounge,Terminal 1,airport,CCU,Netaji Subhas Chandra Bose International Airport,Kolkata,T1,domestic,Travel Club Lounge Domestic,name,the room the other lists call Travel Club Lounge Domestic
+14,Adani Lounge,Terminal 1B,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T1B,domestic,,,
+15,Adani Lounge,Terminal 2,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T2,domestic,,,
+16,Adani East Lounge,Terminal 2,airport,BOM,Chhatrapati Shivaji Maharaj International Airport,Mumbai,T2,international,,,
+17,Adani Lounge,Terminal 1,airport,NMI,Navi Mumbai International Airport,Navi Mumbai,,domestic,,terminal,other lists give no terminal number for this airport; kept with none so the rows merge
+18,Encalm Lounge,Terminal 2,airport,DEL,Indira Gandhi International Airport,New Delhi,T2,domestic,,,
+19,Encalm Lounge,Terminal 3,airport,DEL,Indira Gandhi International Airport,New Delhi,T3,domestic,,,
+20,Encalm Lounge,Terminal 3,airport,DEL,Indira Gandhi International Airport,New Delhi,T3,international,,,
+21,Elysian Lounge,Terminal 2,airport,PNQ,Pune International Airport,Pune,,domestic,,terminal,other lists give no terminal number for this airport; kept with none so the rows merge
