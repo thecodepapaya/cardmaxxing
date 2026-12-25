@@ -165,6 +165,7 @@ printf '%s' "$H" | grep -qi '^cache-control: no-store' && pass "401 is Cache-Con
 c="$(code api "$PROXY/")"
 body="$(api "$PROXY/")"
 [ "$c" = 200 ] && [ "$body" = '{"status":"ok"}' ] && pass "public GET / is the status body, not the review page" || fail "public GET / -> $c $body"
+[ "$(code api "$PROXY/privacy-policy.html")" = 200 ] && pass "GET /privacy-policy.html 200 without a token" || fail "GET /privacy-policy.html"
 c="$(code api -X POST -H "X-App-Token: $APP_TOKEN" -H 'Content-Type: application/json' --data-binary @<(head -c 20000 /dev/zero | tr '\0' 'a') "$PROXY/v1/templates/generate")"
 [ "$c" = 413 ] && pass "20 KB body refused with 413" || fail "large body -> $c"
 

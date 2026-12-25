@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>CardMaxxing privacy policy</title>
+<style>
+:root { color-scheme: light dark; --bg: #fff; --text: #1c1c1e; --muted: #5c5c62; --line: #d9d9de; --link: #0b57d0; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #121214; --text: #ececee; --muted: #a5a5ad; --line: #36363b; --link: #9cc2ff; }
+}
+body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.6 system-ui, sans-serif; overflow-wrap: break-word; }
+main { max-width: 42rem; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
+h1 { font-size: 1.75rem; line-height: 1.25; margin: 0 0 .25rem; }
+h2 { font-size: 1.25rem; line-height: 1.3; margin: 2.25rem 0 .5rem; }
+.meta { color: var(--muted); margin-top: 0; }
+a { color: var(--link); }
+li { margin: .4rem 0; }
+dt { font-weight: 600; margin-top: 1rem; }
+dd { margin: .15rem 0 0; }
+code { font-size: .875em; }
+section { border-top: 1px solid var(--line); margin-top: 2rem; }
+section h2 { margin-top: 1.5rem; }
+</style>
+</head>
+<body>
+<main>
+<h1>CardMaxxing privacy policy</h1>
+<p class="meta">Effective 25 December 2026</p>
+
+<p>CardMaxxing is an Android app that tracks your card spending, bills and card benefits using the SMS your bank sends you. The app's package name is <code>dev.thecodepapaya.cardmaxxing</code>. Its developer is thecodepapaya ("we" on this page). This policy covers the app and the server it talks to.</p>
+
+<h2>In short</h2>
+<ul>
+<li>Your SMS are read and processed on your phone.</li>
+<li>Message text is sent to us in one case only: you choose to send a copy of a bank message the app could not read. The app hides personal details first and shows you the copy.</li>
+<li>There is no account, there are no ads, and we do not sell your data.</li>
+<li>We have no analytics or tracking of our own. A Google component in the app sends Google technical usage data, described below. It does not include your messages.</li>
+</ul>
+
+<section>
+<h2>What the app uses on your phone</h2>
+
+<h3>SMS messages</h3>
+<p>If you allow it, the app goes through the SMS already in your inbox and new SMS as they arrive. Android gives the app access to all SMS, not only those from banks, so the app sorts them on the phone:</p>
+<ul>
+<li>It looks at the sender first. Messages from ordinary phone numbers are skipped without examining or saving their text.</li>
+<li>One-time passwords (OTPs) and offers that it recognises are not saved.</li>
+<li>Bank and card messages are saved in the app. From them it works out amounts, dates, merchants, balances, bills, reference numbers, UPI IDs and the last digits of your cards and accounts.</li>
+<li>If a business sender the app does not know sends something that looks like a payment message, the app keeps that first message aside. It uses it only if the same sender sends a second one. Otherwise it deletes the message about 45 days after it was received.</li>
+</ul>
+<p>This information is used to show your spending, bills, balances and benefits, and for nothing else.</p>
+
+<h3>What you enter</h3>
+<p>The cards you add, payments you enter by hand, category changes and settings are also kept on your phone.</p>
+
+<h3>Permissions</h3>
+<dl>
+<dt>Read SMS (<code>READ_SMS</code>)</dt>
+<dd>To find past bank messages in your inbox, and any that were missed when they arrived.</dd>
+<dt>Receive SMS (<code>RECEIVE_SMS</code>)</dt>
+<dd>To pick up new bank messages as they arrive.</dd>
+<dt>Notifications (<code>POST_NOTIFICATIONS</code>)</dt>
+<dd>To show progress while past messages are being read, and to tell you when a new card is found in your messages.</dd>
+<dt>Internet and network state (<code>INTERNET</code>, <code>ACCESS_NETWORK_STATE</code>)</dt>
+<dd>To download the card list and the message-reading rules when there is a connection, and to send a copy of a message when you choose to.</dd>
+<dt>Background work (<code>FOREGROUND_SERVICE</code>, <code>FOREGROUND_SERVICE_DATA_SYNC</code>, <code>WAKE_LOCK</code>, <code>RECEIVE_BOOT_COMPLETED</code>)</dt>
+<dd>To finish reading past messages after you leave the app, and to keep its regular updates running after the phone restarts.</dd>
+<dt>Google's on-device AI (<code>com.google.android.apps.aicore.service.BIND_SERVICE</code>)</dt>
+<dd>To use the AI model that some phones have built in. See "Google ML Kit" below.</dd>
+</dl>
+<p>The SMS and notification permissions are optional. You can refuse them, or withdraw them later in Android settings, and still add cards and payments by hand. The app does not ask for your location, contacts, camera, microphone or files.</p>
+</section>
+
+<section>
+<h2>What leaves your phone</h2>
+
+<h3>A copy of a message, if you choose to send it</h3>
+<p>When the app cannot read a bank message, it may offer to send us a copy so that it can learn to read messages like it.</p>
+<ol>
+<li>On your phone, the app replaces the personal details it finds, such as amounts, card and account digits, reference numbers, dates, names, shops, phone numbers, UPI IDs and links, with labels.</li>
+<li>It shows you the exact text that would be sent.</li>
+<li>Nothing is sent unless you tap to send that message. Each message needs its own choice.</li>
+</ol>
+<p>Hiding details is automatic and can miss something, such as an unusual name. Please check the copy, and do not send it if anything personal is left.</p>
+<p>What we receive is the copy, the sender's SMS name (for example, the bank's short name) and, sometimes, the kind of message, such as "spend". The original message, your name and your phone number are not attached. Our server replies with a rule, called a template, for reading messages like it.</p>
+
+<h3>Regular updates</h3>
+<p>The app regularly downloads the card list and templates from our server. These requests do not say which cards you hold or contain anything from your messages.</p>
+
+<h3>Your IP address</h3>
+<p>As with any internet service, every request to our server carries your IP address. Our server software keeps it briefly in memory to limit how many copies can be sent, and does not write it to its database or its own logs. Those logs record the type of request, the result and how long it took. Cloudflare and the web server in front of our software also handle your IP address to deliver the request, and may record it in their technical logs, for example when there is an error.</p>
+</section>
+
+<section>
+<h2>What our server keeps</h2>
+<p>For each copy you send, we store:</p>
+<ul>
+<li>the copy with details hidden, the sender's SMS name and the kind of message;</li>
+<li>when it was received, and whether a template could be made;</li>
+<li>the template, and technical details of making it, such as which AI model was used.</li>
+</ul>
+<p>We do not store who sent it: no name, phone number, IP address, or account or device identifier.</p>
+<p>We use this to make, check and improve templates. A template may be sent to another user whose message it fits. After we review it, it is available to everyone who uses the app, through a public download. In both cases the copy it was made from goes with it.</p>
+<p>We have not set a fixed time after which these records are deleted. They are kept until we remove them. Backups of the database are replaced by newer ones over time.</p>
+</section>
+
+<section>
+<h2>Other companies involved</h2>
+<dl>
+<dt>Google ML Kit</dt>
+<dd>On phones that support it, the app uses Google's ML Kit to read some bank messages with an AI model that runs on the phone. Google states that this input and the model's answers are not sent to its servers. ML Kit does send Google technical data for diagnostics and usage analytics, such as the phone's model and Android version, the app's name and version, language settings, identifiers, performance figures and error codes. Google describes this in its <a href="https://developers.google.com/ml-kit/android-data-disclosure">ML Kit data disclosure</a> and <a href="https://policies.google.com/privacy">privacy policy</a>.</dd>
+<dt>OpenRouter</dt>
+<dd>To make a template, our server sends the copy with details hidden, the sender's SMS name and the kind of message to OpenRouter, which passes them to an AI model provider. The model we use is made by OpenAI. We do not send them your IP address. They handle what they receive under their own terms. See <a href="https://openrouter.ai/privacy">OpenRouter's privacy policy</a>.</dd>
+<dt>Cloudflare</dt>
+<dd>Requests from the app, and visits to this page, pass through Cloudflare's network on their way to our server. See <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>.</dd>
+<dt>Oracle Cloud</dt>
+<dd>Our server and its database run on a machine hosted by Oracle Cloud.</dd>
+</dl>
+<p>These companies may process data outside India. We do not sell your data, and we do not share it with anyone for advertising.</p>
+<p>The app can also open web pages, such as a bank's page about a card. Those sites have their own privacy policies.</p>
+</section>
+
+<section>
+<h2>How your data is protected</h2>
+<ul>
+<li>Your messages, cards and payments are kept in an encrypted database on your phone. Its key is protected by Android's Keystore.</li>
+<li>The app turns off Android's backup and device transfer for its data, so it is not copied to the cloud or to a new phone that way.</li>
+<li>The app connects using HTTPS, which encrypts the connection between your phone and Cloudflare. That encryption does not cover the last step, from Cloudflare to our server.</li>
+<li>Both the app and our server check a copy for details that should have been hidden, such as long numbers, and refuse it if they find any.</li>
+</ul>
+<p>No method of storing or sending data is completely secure.</p>
+</section>
+
+<section>
+<h2>Keeping and deleting your data</h2>
+<ul>
+<li><strong>On your phone:</strong> data stays until you delete it. Clearing the app's storage in Android settings, or uninstalling the app, deletes everything it saved on the phone. The SMS in your messaging app are not affected.</li>
+<li><strong>Stop reading SMS:</strong> withdraw the SMS permission in Android settings. What the app saved earlier stays until you clear it.</li>
+<li><strong>On our server:</strong> contact us to ask for a copy you sent to be deleted. We do not know who sent which copy, so tell us the bank and roughly when you sent it, so that we can look for it. Phones that have already downloaded a template may still hold the copy that came with it. Please do not include the message itself or any personal details in a public request.</li>
+</ul>
+</section>
+
+<section>
+<h2>Children</h2>
+<p>CardMaxxing is for people who manage their own cards and payments. It is not directed at children.</p>
+</section>
+
+<section>
+<h2>Changes to this policy</h2>
+<p>If this policy changes, we will publish the new version on this page and change the date at the top.</p>
+</section>
+
+<section>
+<h2>Contact</h2>
+<p>For questions or requests about privacy, open an issue at <a href="https://github.com/thecodepapaya/cardmaxxing/issues">github.com/thecodepapaya/cardmaxxing/issues</a>. Issues are public, so please leave out personal details.</p>
+{{- if .ContactEmail}}
+<p>You can also write to <a href="mailto:{{.ContactEmail}}">{{.ContactEmail}}</a>.</p>
+{{- end}}
+</section>
+</main>
+</body>
+</html>

@@ -1312,6 +1312,9 @@ def phase_api(ctx: Ctx) -> None:
             root = c.get(ctx.public + "/")
             check(root.status_code == 200 and root.json() == {"status": "ok"},
                   f"public / -> {root.status_code} {root.text[:200]}")
+            policy = c.get(ctx.public + "/privacy-policy.html")
+            check(policy.status_code == 200 and policy.headers.get("content-type") == "text/html; charset=utf-8",
+                  f"public /privacy-policy.html -> {policy.status_code}")
             t = ctx.generated.get("template")
             if t:
                 resp = c.post(ctx.public + f"/templates/{t['id']}/activate", data={"note": "x"})

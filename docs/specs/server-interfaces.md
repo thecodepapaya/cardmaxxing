@@ -82,6 +82,7 @@ api/
   internal/catalog/            GET /v1/catalog/* incl. signature envelope (public)
   internal/templates/          GET /v1/templates, template Store         (public)
   internal/templating/         POST /v1/templates/generate               (public)
+  internal/privacy/            GET /privacy-policy.html, embedded page   (public)
   internal/openrouter/         OpenRouter client implementing platform.LLM (library, no routes)
   internal/ratelimit/          in-memory token buckets                   (library, no routes)
   internal/review/             review page                               (internal listener only)
@@ -192,7 +193,7 @@ Migration runner (`Migrate`):
 
 ### 3.3 Feature package contract
 
-Every feature package (`catalog`, `templates`, `templating`, `review`) exports exactly this entry point, called once by `cmd/server`:
+Every feature package (`catalog`, `templates`, `templating`, `privacy`, `review`) exports exactly this entry point, called once by `cmd/server`:
 
 ```go
 func Register(m platform.Muxes, d platform.Deps) error
@@ -203,7 +204,7 @@ func Register(m platform.Muxes, d platform.Deps) error
 - A package wraps its own handlers with the middleware it needs (`RequireAppToken`, `LimitBody`, rate limiting). `cmd/server` wraps each whole mux with `Recover` and `AccessLog`, and registers `GET /healthz` on both muxes with `platform.HealthHandler`. On the public mux it also answers `GET /` (the root path only, `GET /{$}`) with 200 `{"status":"ok"}`, `Cache-Control: no-store`, with no token, rate limit or database call; every other unknown public route answers 404 with the `Error` body.
 - `Register` returns an error for bad configuration; it does no I/O beyond preparing handlers.
 
-`cmd/server` order: `LoadConfig` → `OpenPool` → `Migrate` → build `Deps` (`LLM = openrouter.New(...)` when the key is set, else nil) → `catalog.Register`, `templates.Register`, `templating.Register`, `review.Register` → serve both listeners (the internal one wrapped in `review.Protect`) → on SIGINT/SIGTERM log `shutting down`, drain in-flight requests within `SHUTDOWN_TIMEOUT` (default 10 s), log `stopped`. Server timeouts: ReadHeader 5 s, Read 15 s, Write 60 s (generation waits on the model), Idle 60 s.
+`cmd/server` order: `LoadConfig` → `OpenPool` → `Migrate` → build `Deps` (`LLM = openrouter.New(...)` when the key is set, else nil) → `catalog.Register`, `templates.Register`, `templating.Register`, `privacy.Register`, `review.Register` → serve both listeners (the internal one wrapped in `review.Protect`) → on SIGINT/SIGTERM log `shutting down`, drain in-flight requests within `SHUTDOWN_TIMEOUT` (default 10 s), log `stopped`. Server timeouts: ReadHeader 5 s, Read 15 s, Write 60 s (generation waits on the model), Idle 60 s.
 
 ### 3.4 Public packages
 
@@ -301,6 +302,11 @@ func RetryAfterSeconds(d time.Duration) string
 Keys live only in memory, idle buckets are evicted after 10 minutes, and keys are never logged or stored.
 
 `ClientKeyFunc(header)` picks the client address. A public direct peer (host part of `r.RemoteAddr`) is always the key and every header is ignored, so a client cannot choose its bucket. From a loopback or private peer (a reverse proxy on the host or the Docker network): the IP in `header` (`CLIENT_IP_HEADER`, e.g. `CF-Connecting-IP`) when the request carries that header once with exactly one valid IP; else the last `X-Forwarded-For` entry (the one the nearest proxy appends) when it is a valid IP; else the peer. Production is client → Cloudflare → Nginx Proxy Manager → API, where the last `X-Forwarded-For` entry is a Cloudflare edge address, so `CLIENT_IP_HEADER=CF-Connecting-IP` is what separates clients. The header is only as trustworthy as the proxy: it must accept traffic from Cloudflare only (or overwrite the header), or a client reaching it directly could pick its own key.
+
+**privacy** — `GET /privacy-policy.html` (and HEAD), the app's privacy policy and the address the Google Play listing links to.
+- One self-contained HTML page embedded in the binary, `internal/privacy/privacy-policy.html`: `text/html; charset=utf-8`, `Cache-Control: public, max-age=3600`, an ETag (`If-None-Match` → 304), `nosniff`, `Referrer-Policy: no-referrer` and a CSP that allows only its inline style.
+- No app token, rate limit or database call. Any other method → 405 `method_not_allowed` with `Allow: GET, HEAD`.
+- The constant `contactEmail` in `privacy.go` is the contact address; while it is empty the page leaves it out. A change to what the app reads, sends or stores, or to what the server keeps, changes the page and its date in the same commit.
 
 **openrouter** — library:
 

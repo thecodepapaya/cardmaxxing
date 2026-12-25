@@ -39,6 +39,7 @@ The UI follows [docs/specs/ui-design.md](docs/specs/ui-design.md); change the sp
 
 - Go toolchain: every `go.mod` pins `toolchain go1.27.5`; raise them by hand with the `golang` images (.github/README.md "Dependency upkeep", also for the uv, Postgres and Python pins).
 - Build: `make api-build` (writes `api/bin/server`). Run: `make api-run` (needs the env in docs/specs/server-interfaces.md section 2; secrets may come from `<NAME>_FILE`).
+- Privacy policy (`GET /privacy-policy.html`, linked from Google Play): `api/internal/privacy/privacy-policy.html`; change it, and its date, with any change to what the app reads, sends or stores. Contact email: `contactEmail` in `privacy.go`.
 - Lint: `cd api && go vet ./...` and `golangci-lint run` (v2; CI runs it on `api/` and both `tools/` modules).
 - Test: `make api-test`, or `cd api && go test ./...`. One test: `cd api && go test ./internal/ratelimit -run TestBurstThenRefill`.
 - The scrubbed-text rules are embedded from a copy: after editing `docs/specs/scrub-check/scrub-check.json`, run `cd api && go generate ./internal/scrubcheck` (a test and spec-check fail while the copy differs). The app's generated fixture is refreshed with `UPDATE_SCRUB_FIXTURES=1 ./gradlew --no-daemon :app:testDebugUnitTest --tests '*ScrubbedPayloadGuardRulesTest*'` (see docs/specs/scrub-check.md).

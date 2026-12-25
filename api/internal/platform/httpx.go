@@ -18,6 +18,7 @@ const (
 	CodeBadRequest         = "bad_request"
 	CodeUnauthorized       = "unauthorized"
 	CodeNotFound           = "not_found"
+	CodeMethodNotAllowed   = "method_not_allowed"
 	CodeBodyTooLarge       = "body_too_large"
 	CodeUnknownSender      = "unknown_sender"
 	CodeUnscrubbedText     = "unscrubbed_text"

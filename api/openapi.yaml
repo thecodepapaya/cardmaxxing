@@ -30,6 +30,7 @@ tags:
   - name: health
   - name: catalog
   - name: templates
+  - name: privacy
 
 paths:
   /:
@@ -48,6 +49,37 @@ paths:
                 required: [status]
                 properties:
                   status: { type: string, enum: [ok] }
+
+  /privacy-policy.html:
+    get:
+      tags: [privacy]
+      operationId: getPrivacyPolicy
+      summary: The app's privacy policy, a static page; no token, no database call.
+      description: |
+        The address the Google Play listing links to. HEAD is answered too;
+        any other method gets 405 with `Allow: GET, HEAD`. Not rate limited.
+      responses:
+        '200':
+          description: The policy as one self-contained HTML page.
+          headers:
+            Cache-Control:
+              schema: { type: string, example: 'public, max-age=3600' }
+            ETag:
+              description: '"<sha256 of the page>"'
+              schema: { type: string }
+          content:
+            text/html:
+              schema: { type: string }
+        '304':
+          description: Not modified (If-None-Match matched the ETag).
+        '405':
+          description: Method other than GET or HEAD.
+          headers:
+            Allow:
+              schema: { type: string, example: 'GET, HEAD' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /healthz:
     get:
@@ -381,6 +413,7 @@ components:
                 - bad_request
                 - unauthorized
                 - not_found
+                - method_not_allowed
                 - body_too_large
                 - unknown_sender
                 - unscrubbed_text

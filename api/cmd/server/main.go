@@ -21,6 +21,7 @@ import (
 	"thecodepapaya.dev/cardmaxxing/api/internal/catalog"
 	"thecodepapaya.dev/cardmaxxing/api/internal/openrouter"
 	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
+	"thecodepapaya.dev/cardmaxxing/api/internal/privacy"
 	"thecodepapaya.dev/cardmaxxing/api/internal/review"
 	"thecodepapaya.dev/cardmaxxing/api/internal/templates"
 	"thecodepapaya.dev/cardmaxxing/api/internal/templating"
@@ -84,6 +85,7 @@ func run(ctx context.Context, getenv func(string) string) error {
 		{"catalog", catalog.Register},
 		{"templates", templates.Register},
 		{"templating", templating.Register},
+		{"privacy", privacy.Register},
 		{"review", review.Register},
 	}
 	for _, reg := range registrations {
